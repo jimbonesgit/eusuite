@@ -348,19 +348,26 @@ class SettingsDataStore @Inject constructor(
         return applied
     }
 
-    // ── Active time runs (timers/stopwatches) ─────────────────────────────
-    // JSON snapshot of every in-flight timer/stopwatch, written by TimeKeeper
-    // on each mutation. Wall-clock anchored, so a run survives process death,
-    // reboot and backgrounding — a stopwatch you started IS data in progress
-    // and must never silently vanish.
+    // ── Retired: active time runs ─────────────────────────────────────────
+    // The stopwatch/countdown machinery was removed whole (2026-11-14). Its
+    // in-flight runs were kept under this key; nothing reads it any more, so
+    // it is dropped once at start instead of sitting in the store for good.
 
-    private val activeTimeRunsKey = stringPreferencesKey("active_time_runs")
+    suspend fun clearRetiredTimeRuns() {
+        context.dataStore.edit { it.remove(stringPreferencesKey("active_time_runs")) }
+    }
 
-    val activeTimeRuns: Flow<String?> = context.dataStore.data
-        .map { prefs -> prefs[activeTimeRunsKey] }
+    // ── Timer runs ────────────────────────────────────────────────────────
+    // Every timer in flight (TimerEngine), written on each change: a run is
+    // wall-clock anchored and must survive the process and a reboot.
 
-    suspend fun setActiveTimeRuns(json: String) {
-        context.dataStore.edit { it[activeTimeRunsKey] = json }
+    private val timerRunsKey = stringPreferencesKey("timer_runs")
+
+    val timerRuns: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[timerRunsKey] }
+
+    suspend fun setTimerRuns(json: String) {
+        context.dataStore.edit { it[timerRunsKey] = json }
     }
 
     // ── Pending alarm fires ───────────────────────────────────────────────

@@ -28,13 +28,26 @@ lay() { # lay <from> <to>
 lay "$LAYER/policies.json"  "$FX/distribution/policies.json"
 lay "$LAYER/autoconfig.js"  "$FX/defaults/pref/autoconfig.js"
 lay "$LAYER/eubrowser.cfg"  "$FX/eubrowser.cfg"
+# eulock filling: the module eubrowser.cfg loads, beside the engine (page
+# processes may read only from there). Inert until its switch is on.
+for f in "$LAYER"/eulock/*.sys.mjs; do lay "$f" "$FX/eubrowser-eulock/$(basename "$f")"; done
+# eumessages sending: the same way (inert until its switch is on).
+for f in "$LAYER"/eumessages/*.sys.mjs; do lay "$f" "$FX/eubrowser-eumessages/$(basename "$f")"; done
+# "eubrowser options…" (app menu): the window of switches, nothing else.
+if [ "${1:-}" = "--options" ]; then
+  python3 "$APP/eubrowser_options.py" || true
+  exit 0
+fi
+
 # The one-time carry-over from Firefox: asked at first open, and again at
 # every start until it has been ANSWERED (see carry_over.py). The app
 # menu's "Bring over from Firefox…" asks on purpose later.
+# Once that is answered the same first open asks, once, whether eubrowser
+# should be the default browser.
 if [ "${1:-}" = "--carry-over" ]; then
   shift
   python3 "$APP/carry_over.py" --again || true
-elif [ ! -e "$APP/carry-over" ]; then
+elif [ ! -e "$APP/carry-over" ] || [ ! -e "$APP/default-browser" ]; then
   python3 "$APP/carry_over.py" --first-open || true
 fi
 
@@ -60,4 +73,27 @@ pull_in "$PROFILE/chrome/userContent.css" eubrowser-content.css
 # --name: the window class (X11) and app id (Wayland) — what ties the
 # windows to eubrowser.desktop and so to eubrowser's icon, and what keeps
 # it a separate program from any Firefox that is also running.
-exec "$FX/firefox" --name eubrowser --class eubrowser --profile "$PROFILE" "$@"
+run=("$FX/firefox" --name eubrowser --class eubrowser --profile "$PROFILE")
+
+# Switches changed in "eubrowser options…" wait in options-pending.json:
+# Firefox takes settings from outside only as it starts, so they are handed
+# to eubrowser.cfg here, once — and only when THIS start is the one that
+# really opens eubrowser (a second `eubrowser <link>` just passes the link
+# to the window already open, and the changes keep waiting).
+already_open() { local t; t=$(readlink "$PROFILE/lock" 2>/dev/null) || return 1; [ -d "/proc/${t##*+}" ]; }
+if [ -s "$APP/options-pending.json" ] && ! already_open; then
+  EUBROWSER_PREF_OPS=$(python3 "$APP/eubrowser_options.py" --emit) && export EUBROWSER_PREF_OPS
+  rm -f "$APP/options-pending.json"
+fi
+
+# The hand-off to eumeter (eumeter_outbox.py). ONLY if the person opted in
+# from eumeter — which is what puts request.json there. Without it this is
+# one file test and eubrowser is started exactly as before: nothing read,
+# nothing noted, nothing written.
+if [ -e "$APP/eumeter/request.json" ]; then
+  owner=0; python3 "$APP/eumeter_outbox.py" --session-start || owner=$?
+  rc=0; "${run[@]}" "$@" || rc=$?
+  [ "$owner" = 0 ] && { python3 "$APP/eumeter_outbox.py" --session-end || true; }
+  exit "$rc"
+fi
+exec "${run[@]}" "$@"

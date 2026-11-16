@@ -1,5 +1,6 @@
 package com.eumeter.ui.widget
 
+import com.eumeter.app.domain.sync.BrowserUseFormat
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
 import org.json.JSONObject
@@ -97,7 +98,13 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     SOUND("sound", "Volume", "Ring, media and alarm volume"),
     DISPLAY("display", "Brightness", "Brightness and the display"),
     BATTERY("battery", "Battery saver", "Battery and power saving"),
-    NFC("nfc", "NFC", "Tap-to-pay and NFC");
+    NFC("nfc", "NFC", "Tap-to-pay and NFC"),
+    // A FILE ON ANY OF YOUR DEVICES (Jim, 2026-11-14: file panels on the
+    // home grid). Its `url` is the file's reference (EFileKey:
+    // "efile:<device>:<folder>:<path>", from eufiles' folder lists); a tap
+    // hands it to eufiles, which opens it here, offers the backup copy, or
+    // says which device has it. Added from "+ › A file…", never this list.
+    FILE("file", "File", "A file from any of your devices — opens through eufiles");
 
     companion object {
         fun of(key: String?): WidgetKind? = entries.firstOrNull { it.key == key }
@@ -192,7 +199,19 @@ data class WidgetSpec(
     val hostedId: Int = 0,
     /** HOSTED: the providing component ("pkg/.Cls"), to name it anywhere. */
     val hostedProvider: String = "",
+    /** A WEBSITE TILE THAT COUNTS (Jim, 2026-11-14: "bookmarks or quicklink
+     *  panels that you can turn on time spent as a view, with normal metric
+     *  reset options"): "" = off, else over what stretch the tile shows the
+     *  person's own visits to its site — [VISITS_DAY], [VISITS_WEEK],
+     *  [VISITS_MONTH], [VISITS_ALL]. The numbers are eubrowser's rows, which
+     *  only exist if the person opted in (BrowserUseFormat); the tile stores
+     *  nothing. VISITS FOR NOW — time on the site takes this place when
+     *  eubrowser can measure it. */
+    val visits: String = "",
 ) {
+    /** The site a link stands for, as eubrowser names it: the host, without "www.". "" if there is none. */
+    val site: String get() = siteOf(url.ifBlank { desktopTarget })
+
     /** One of the eu family (eumeter, eusync, euhome, eulock, eumaps) — already drawn in
      *  eumeter's tones, so the eumeter-tone mode leaves its icon alone
      *  (Jim, 2026-10-29). */
@@ -211,6 +230,21 @@ data class WidgetSpec(
         if (!dot) o.put("dot", false) else o.remove("dot")
         if (hostedId != 0) o.put("hostedId", hostedId) else o.remove("hostedId")
         opt("hostedProvider", hostedProvider)
+        // The count is the ordinary machinery, not a widget's own: the config
+        // key that marks eubrowser's rows as this metric's entries, and the
+        // SAME reset keys every metric has (PanelValueEngine.periodStart) —
+        // so the tile's number is a period total like any other.
+        if (visits.isNotBlank() && site.isNotBlank()) {
+            o.put(BrowserUseFormat.CONFIG_KEY, BrowserUseFormat.configValue("visit", site))
+            when (visits) {
+                VISITS_WEEK -> { o.put("resetMode", "rolling"); o.put("periodHours", 168) }
+                VISITS_MONTH -> { o.put("resetMode", "rolling"); o.put("periodHours", 720) }
+                VISITS_ALL -> { o.put("resetMode", "never"); o.remove("periodHours") }
+                else -> { o.put("resetMode", "fixed"); o.remove("periodHours") }      // the day, from the record's day change
+            }
+        } else if (o.optString(BrowserUseFormat.CONFIG_KEY).startsWith("site:")) {
+            o.remove(BrowserUseFormat.CONFIG_KEY); o.remove("resetMode"); o.remove("periodHours")
+        }
         return o.toString()
     }
 
@@ -230,9 +264,34 @@ data class WidgetSpec(
                 dot = o.optBoolean("dot", true),
                 hostedId = o.optInt("hostedId", 0),
                 hostedProvider = o.optString("hostedProvider", ""),
+                visits = if (!o.optString(BrowserUseFormat.CONFIG_KEY).startsWith("site:")) "" else when (o.optString("resetMode")) {
+                    "never", "none" -> VISITS_ALL
+                    "rolling" -> if (o.optDouble("periodHours", 24.0) > 200) VISITS_MONTH else VISITS_WEEK
+                    else -> VISITS_DAY
+                },
             )
         }
     }
+}
+
+const val VISITS_DAY = "day"
+const val VISITS_WEEK = "week"
+const val VISITS_MONTH = "month"
+const val VISITS_ALL = "all"
+
+/** "https://www.example.com/a?b" → "example.com" — the same name eubrowser files a visit under. "" for a command or nothing. */
+fun siteOf(raw: String): String {
+    val t = raw.trim()
+    if (t.isEmpty() || t.contains(' ')) return ""
+    val rest = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").find(t)?.let { m ->
+        if (!m.value.startsWith("http", ignoreCase = true)) return ""
+        t.substring(m.value.length)
+    } ?: t
+    // "mailto:…", "tel:…", "about:blank": a scheme with no "//" is not a site — but "example.com:8080" is a port, not a scheme.
+    if (rest === t && Regex("^[a-zA-Z][a-zA-Z0-9+-]*:(?!\\d+(/|$))").containsMatchIn(t)) return ""
+    val host = rest.substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@').substringBefore(':').lowercase()
+    if (!host.contains('.')) return ""
+    return host.removePrefix("www.")
 }
 
 /** "web.whatsapp.com" → "https://web.whatsapp.com"; anything with a scheme as is. */
@@ -282,6 +341,10 @@ interface WidgetHost {
      *  computer has no source.) The per-panel switch shows only where it
      *  means something. */
     val notificationDots: Boolean get() = false
+    /** Can this device read eubrowser's rows, so a website tile can show a
+     *  count? (The computer can; the phone cannot yet.) The setting and the
+     *  number show only where they mean something. */
+    val browserCounts: Boolean get() = false
     /** Whether this device hands icons over already CUT TO A LAUNCHER MASK
      *  (a phone: every adaptive icon is a circle or rounded square, so its
      *  outline says nothing about the art) — or as the artist drew them (a

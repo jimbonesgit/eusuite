@@ -1,0 +1,210 @@
+package com.eumeter.ui.files
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * EDITING A TEXT FILE (text, code, data, markdown source) — only where the
+ * host can write ([FilePlatform.save]) and only a file read whole. Sleek
+ * until asked: one "Edit" chip beside the viewer's own; the editor is the
+ * text and a Save. Typing is never lost: a failed save keeps the editor and
+ * says why; leaving with changes asks first.
+ */
+internal class EditState(
+    val source: FileSource,
+    private val loadedText: String?,
+    /** The host can write this source at all (else: no chip, nothing said). */
+    val offered: Boolean,
+    /** Why this file can't be edited (said quietly in place of the chip), or null. */
+    val refusal: String?,
+) {
+    /** What the last save wrote, shown in place of what was first read. */
+    var saved by mutableStateOf<String?>(null)
+    val text: String? get() = saved ?: loadedText
+    var editing by mutableStateOf(false)
+        private set
+    /** What editing began from (or last saved), in the editor's form. */
+    var base by mutableStateOf("")
+    var draft by mutableStateOf("")
+    var form = TextFileForm(crlf = false, finalNewline = false, bom = false)
+    var saving by mutableStateOf(false)
+    /** A quiet line beside the buttons: "Saved", or why a save failed. */
+    var note by mutableStateOf<String?>(null)
+    var noteIsError by mutableStateOf(false)
+    var asking by mutableStateOf(false)
+    val dirty: Boolean get() = editing && TextEdit.changed(base, draft)
+
+    fun begin() {
+        val t = text ?: return
+        form = TextEdit.formOf(t)
+        base = TextEdit.editable(t)
+        draft = base
+        note = null
+        editing = true
+    }
+
+    fun end() {
+        editing = false
+        asking = false
+        draft = ""
+        base = ""
+        if (noteIsError) note = null
+    }
+}
+
+@Composable
+internal fun rememberEditState(source: FileSource, loaded: Loaded, startEditing: Boolean): EditState {
+    val platform = LocalFilePlatform.current
+    val offered = platform.save != null && platform.canSave(source)
+    val state = remember(source, loaded, offered) {
+        EditState(
+            source, loaded.text, offered,
+            if (!offered) null else TextEdit.refusal(loaded.bytes, loaded.truncated, loaded.failed),
+        )
+    }
+    LaunchedEffect(state) { if (startEditing && state.offered && state.refusal == null && state.text != null) state.begin() }
+    return state
+}
+
+/** The viewer's Edit chip, or why it can't edit (quietly), or nothing when the host can't write. */
+@Composable
+internal fun EditChip(state: EditState) {
+    if (!state.offered) return
+    val refusal = state.refusal
+    if (refusal != null) {
+        Text(
+            refusal,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 14.dp),
+        )
+        return
+    }
+    FilterChip(selected = false, onClick = { state.begin() }, label = { Text("Edit") })
+    state.note?.takeIf { !state.noteIsError }?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp))
+    }
+    FadeSaved(state)
+}
+
+/** "Saved" shows for a moment, then goes. */
+@Composable
+private fun FadeSaved(state: EditState) {
+    LaunchedEffect(state.note) {
+        if (state.note == SAVED && !state.noteIsError) {
+            delay(1800)
+            if (state.note == SAVED) state.note = null
+        }
+    }
+}
+
+private const val SAVED = "Saved"
+
+/**
+ * The editor: a bar (a quiet note, Cancel/Done, Save) over a full-height
+ * scrolling text field. [closeAfterSave]: markdown goes back to the
+ * rendered page once saved; text stays in the editor.
+ */
+@Composable
+internal fun TextEditor(state: EditState, mono: Boolean, closeAfterSave: Boolean) {
+    val platform = LocalFilePlatform.current
+    val save = platform.save ?: return
+    val scope = rememberCoroutineScope()
+    val dirty = state.dirty
+    val leave = {
+        if (!state.saving) { if (state.dirty) state.asking = true else state.end() }
+    }
+    platform.backHandler?.invoke(true, leave)
+    val tell = rememberUpdatedState(platform.onUnsavedChange)
+    LaunchedEffect(dirty) { tell.value?.invoke(dirty) }
+    DisposableEffect(Unit) { onDispose { tell.value?.invoke(false) } }
+    FadeSaved(state)
+
+    val prefs = LocalFileViewerPrefs.current
+    val style = (if (mono) MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
+                 else MaterialTheme.typography.bodyLarge).scaled(prefs.textScale)
+        .copy(color = MaterialTheme.colorScheme.onSurface, fontFamily = if (mono) FontFamily.Monospace else null)
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                state.note ?: "",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.noteIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f).padding(start = 4.dp),
+            )
+            TextButton(onClick = leave, enabled = !state.saving) { Text(if (dirty) "Cancel" else "Done") }
+            TextButton(
+                enabled = dirty && !state.saving,
+                onClick = {
+                    val text = state.draft
+                    val form = state.form
+                    state.saving = true
+                    state.note = null
+                    state.noteIsError = false
+                    scope.launch {
+                        val bytes = TextEdit.encode(text, form)
+                        val r = withContext(Dispatchers.IO) { runCatching { save(state.source, bytes) } }
+                        state.saving = false
+                        r.onSuccess {
+                            state.saved = String(bytes, Charsets.UTF_8)
+                            state.base = text.replace("\r\n", "\n")
+                            state.note = SAVED
+                            if (closeAfterSave && !state.dirty) state.end()
+                        }.onFailure {
+                            // The typed text stays exactly as it is.
+                            state.note = it.message?.takeIf { m -> m.isNotBlank() } ?: "Couldn't save."
+                            state.noteIsError = true
+                        }
+                    }
+                },
+            ) { Text(if (state.saving) "Saving…" else "Save") }
+        }
+        HorizontalDivider()
+        BasicTextField(
+            value = state.draft,
+            onValueChange = { state.draft = it },
+            textStyle = style,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = if (mono) KeyboardOptions(autoCorrectEnabled = false) else KeyboardOptions.Default,
+            // Bounded height: the field scrolls itself.
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+    if (state.asking) AlertDialog(
+        onDismissRequest = { state.asking = false },
+        title = { Text("Discard changes?") },
+        confirmButton = { TextButton(onClick = { state.end() }) { Text("Discard") } },
+        dismissButton = { TextButton(onClick = { state.asking = false }) { Text("Keep editing") } },
+    )
+}

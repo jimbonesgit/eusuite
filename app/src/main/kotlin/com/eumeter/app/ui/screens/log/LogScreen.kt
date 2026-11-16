@@ -944,7 +944,9 @@ private fun MetricEntryEditDetail(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            PanelInputType.DURATION -> NumericEditField(entry = entry, metric = metric, isInt = true, noteText = noteText.text, viewModel = viewModel)
+            // A timer's run is a length of time like any duration: a
+            // stopwatch left running can be put right afterwards.
+            PanelInputType.DURATION, PanelInputType.TIMER -> NumericEditField(entry = entry, metric = metric, isInt = true, noteText = noteText.text, viewModel = viewModel)
             // Standing-note versions are editable history like everything else:
             // a past period's final text can be corrected after unlock.
             PanelInputType.NOTE, PanelInputType.TODO ->

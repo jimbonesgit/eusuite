@@ -3,7 +3,7 @@
 // results into the page and the document title.
 
 import { Knowledge, normalize } from '../web/src/knowledge.js';
-import { parseOpeningHours, evaluate, opensAfter, opensBefore, hoursStaleness } from '../web/src/hours.js';
+import { parseOpeningHours, evaluate, opensAfter, opensBefore, hoursStaleness, nowAt, nowIn } from '../web/src/hours.js';
 import { placeFromOsm, distanceM, kindsCompatible } from '../web/src/places.js';
 import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES, TIER } from '../web/src/search.js';
 import { encodeState } from '../web/src/state.js';
@@ -50,7 +50,37 @@ async function main() {
   eq(evaluate(h3, TUE_NOON).state, 'open', 'open-ended span counts as open');
   ok(evaluate(h3, TUE_NOON).uncertain, 'open-ended span is flagged uncertain');
   ok(opensAfter(h3, '23:00'), 'open-ended counts as late');
-  eq(parseOpeningHours('Jan-Mar off; Apr-Dec Mo-Su 10:00-18:00'), null, 'months → unknown, not a guess');
+  const season = parseOpeningHours('Jan-Mar off; Apr-Dec Mo-Su 10:00-18:00');
+  eq(evaluate(season, new Date(2026, 1, 11, 12, 0)).state, 'closed', 'season: shut in February');
+  eq(evaluate(season, new Date(2026, 6, 15, 12, 0)).state, 'open', 'season: open in July');
+  eq(evaluate(parseOpeningHours('Mo-Su 11:00-19:00; Jun-Sep Mo-Su 11:00+'), new Date(2026, 6, 15, 21, 0)).state, 'open', 'a summer rule overrides the year-round one');
+  eq(evaluate(parseOpeningHours('Mar-Nov: Mo-Fr 12:00-18:00+; Mar-Nov: Sa off'), new Date(2026, 0, 14, 13, 0)).state, 'unknown', 'outside every season → unknown');
+  eq(parseOpeningHours('Apr 30-Sep 30 Mo-Sa 18:00-24:00'), null, 'dates inside a month → unknown, not a guess');
+  eq(parseOpeningHours('Tu 11:30-19:00; Su[2] 10:00-13:00'), null, 'nth weekday → unknown');
+  eq(evaluate(parseOpeningHours('Mo - Fr 07:00-19:00; Sa 07:00-18:00'), WED_NOON).state, 'open', 'spaces around the day dash');
+  eq(evaluate(parseOpeningHours('Mo–Fr: 07:00 – 19:00'), WED_NOON).state, 'open', 'en dashes and a colon after the days');
+  eq(evaluate(parseOpeningHours('24/7 closed'), WED_NOON).state, 'closed', '24/7 closed');
+  ok(!opensAfter(parseOpeningHours('Mo-Su 09:00-18:00'), '01:00'), 'a day place is not open past 01:00 (the hour after the evening, not before the morning)');
+  ok(opensAfter(parseOpeningHours('Mo-Su 18:00-03:00'), '01:00'), 'open until 03:00 is open past 01:00');
+  ok(!opensAfter(parseOpeningHours('Mo-Su 12:00-18:00+'), '23:00'), '18:00+ is not late night');
+  eq(evaluate(parseOpeningHours('Mo-Su 11:30-14:30,17:30-22:00'), new Date(2026, 10, 11, 15, 0)).opens, 17 * 60 + 30, 'closed between spans says when it opens');
+  { // a named zone reads that zone's clock, daylight saving included
+    const july = new Date(Date.UTC(2026, 6, 15, 16, 30)), jan = new Date(Date.UTC(2026, 0, 15, 16, 30));
+    eq(nowIn('America/Toronto', july).getHours(), 12, 'Toronto in July is UTC−4');
+    eq(nowIn('America/Toronto', jan).getHours(), 11, 'Toronto in January is UTC−5');
+    eq(nowIn('Asia/Bangkok', july).getHours(), 23, 'Bangkok is UTC+7');
+    eq(nowIn('Asia/Kolkata', july).getMinutes(), 0, 'half-hour zones: Kolkata 16:30 UTC is 22:00');
+    eq(nowIn('Pacific/Auckland', new Date(Date.UTC(2026, 6, 15, 20, 0))).getDay(), 4, 'the weekday is the place\'s (Thursday in Auckland, Wednesday in UTC)');
+    eq(nowIn('Not/AZone', july), null, 'an unknown zone → null (the caller falls back)');
+    eq(nowIn(null, july), null, 'no zone → null');
+  }
+  { // a map far from the phone's zone reads the places' clock
+    const noon = new Date(2026, 10, 11, 12, 0);
+    const here = -noon.getTimezoneOffset() / 60;
+    const far = nowAt((here + 7) * 15, noon);
+    eq(Math.round((far - noon) / 3600000), 7, 'seven zones east reads seven hours later');
+    eq(nowAt(here * 15 + 10, noon).getTime(), noon.getTime(), 'nearby longitudes keep the phone clock');
+  }
   eq(parseOpeningHours('sunrise-sunset'), null, 'sunrise → unknown');
   eq(evaluate(parseOpeningHours('Mo-Su,PH 12:00-23:00+'), WED_NOON).state, 'open', 'PH mixed into a day list is ignored');
   const h4 = parseOpeningHours('Mo-Sa 10:30-20:00; Su,PH off');
@@ -298,6 +328,49 @@ async function main() {
   ok(kinds.length > 0 && kinds.every((r) => r.place.kind === 'bakery'), 'kind filter');
   const ranked = searchPlaces(places, parseQuery('pizza', K).chips, DEFAULT_FILTERS, 'google', { ...ctx, googleRanks: new Map([[rizzi.place.key, 2]]), googleQuery: 'pizza' });
   ok(ranked[0].place.key === rizzi.place.key && ranked[0].evidence.some((e) => e.source === SOURCES.GOOGLE && /Google #2/.test(e.text)), 'Google rank becomes evidence and sorts first in Google mode');
+
+  section('dishes and their families (found in Toronto)');
+  {
+    const tp = (id, name, tags = {}) => placeFromOsm({ type: 'node', id, lat: 43.65, lon: -79.38, tags: { amenity: 'restaurant', name, ...tags } });
+    const city = [
+      tp(901, 'Poutine House'), tp(902, 'Butter Tart Bakery'), tp(903, 'Momofuku', { cuisine: 'noodle;ramen' }), tp(904, 'Delhi Momos'),
+      tp(905, 'Banh Mi Boys'), tp(906, 'Corner Sandwich Co', { cuisine: 'sandwich' }), tp(907, 'Shawarma Royal', { cuisine: 'shawarma' }),
+      tp(908, 'Grill Stop', { cuisine: 'kebab' }), tp(909, 'Jerk King'), tp(910, 'Golden Patty'), tp(911, 'Phoenix Diner'), tp(912, 'Pho 369'),
+      tp(913, 'Vegane Fleischerei'), tp(914, 'Burgermeister'), tp(915, 'Kothur Indian Cuisine', { cuisine: 'indian' }), tp(916, 'Sandwich Stop', { cuisine: 'banh_mi' }),
+    ];
+    const tctx = { ...ctx, center: { lat: 43.65, lon: -79.38 }, localCuisines: new Map(), areaNames: {} };
+    const find = (text) => { const r = searchPlaces(city, parseQuery(text, K).chips, DEFAULT_FILTERS, 'evidence', tctx); return (name) => r.find((x) => x.place.name === name); };
+    let f = find('butter tart');
+    ok(f('Butter Tart Bakery')?.tier === TIER.ANSWER, 'butter tart: the place named for it answers');
+    ok(f('Poutine House') && f('Poutine House').tier !== TIER.ANSWER, `butter tart: a poutine place (same dish family) could have it, it does not answer (tier ${f('Poutine House')?.tier})`);
+    f = find('momo');
+    ok(f('Delhi Momos')?.tier === TIER.ANSWER, 'momo: "Momos" in a name answers');
+    ok(!f('Momofuku') || f('Momofuku').tier !== TIER.ANSWER, 'momo: Momofuku is not a momo place');
+    f = find('banh mi');
+    ok(f('Banh Mi Boys')?.tier === TIER.ANSWER, 'banh mi: the name answers');
+    ok(f('Sandwich Stop')?.tier === TIER.ANSWER, 'banh mi: cuisine=banh_mi answers, whatever the name');
+    ok(f('Corner Sandwich Co') && f('Corner Sandwich Co').tier !== TIER.ANSWER, 'banh mi: a sandwich shop could have it, it does not answer');
+    f = find('shawarma');
+    ok(f('Shawarma Royal')?.tier === TIER.ANSWER, 'shawarma: name and tag answer');
+    ok(f('Grill Stop')?.tier === TIER.ANSWER, 'shawarma: a kebab place answers (shawarma is another word for Kebab)');
+    f = find('döner');
+    ok(f('Grill Stop')?.tier === TIER.ANSWER, 'döner: a kebab place answers — the alias means the cuisine');
+    f = find('jerk');
+    ok(f('Jerk King')?.tier === TIER.ANSWER, 'jerk: the name answers');
+    ok(parseQuery('jerk', K).chips.find((c) => c.key === 'cuisine:jamaican')?.origin === 'typed', 'jerk means Jamaican: its places answer');
+    ok(parseQuery('momo', K).chips.find((c) => c.key === 'cuisine:dumpling')?.origin !== 'typed', 'momo under the Dumplings umbrella asks for the dish');
+    f = find('patty');
+    ok(f('Golden Patty')?.tier === TIER.ANSWER && f('Jerk King') && f('Jerk King').tier !== TIER.ANSWER, 'patty: the patty shop answers, the jerk place could have it');
+    f = find('pho');
+    ok(f('Pho 369')?.tier === TIER.ANSWER && !f('Phoenix Diner'), 'pho: not in "Phoenix"');
+    ok(find('vegan')('Vegane Fleischerei') && find('burger')('Burgermeister'), 'an ending or a compound still counts ("Vegane", "Burgermeister")');
+    ok((() => { const r = searchPlaces([tp(920, 'Dal Moro’s Fresh Pasta To Go', { amenity: 'fast_food' })], parseQuery('momo', K).chips, DEFAULT_FILTERS, 'evidence', tctx); return !r.length || r[0].tier !== TIER.ANSWER; })(), 'momo: "Dal" in an Italian name is not Nepalese lentils');
+    const kothu = parseQuery('kothu', K);
+    ok(kothu.chips.some((c) => c.type === 'dish') && !kothu.unknown.includes('kothu'), `one word of a dish name finds the dish: ${kothu.chips.filter((c) => c.type === 'dish').map((c) => c.label).join(', ')}`);
+    ok(parseQuery('peameal', K).chips.some((c) => c.type === 'dish'), 'peameal → peameal bacon');
+    ok(parseQuery('pizza', K).chips.find((c) => c.key === 'cuisine:pizza')?.origin === 'typed', 'a cuisine\'s own name stays the cuisine (pizza)');
+    ok(parseQuery('späti', K).chips.every((c) => c.type === 'kind' || c.type === 'text'), `späti is a shop, not a dish: ${parseQuery('späti', K).chips.map((c) => c.key).join(' ')}`);
+  }
 
   section('several terms (boolean search)');
   eq(splitTerms('pizza, late night ,  ,kebab'), ['pizza', 'late night', 'kebab'], 'commas split terms, blanks dropped');

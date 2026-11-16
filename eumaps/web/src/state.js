@@ -64,6 +64,8 @@ export function encodeState(state) {
 }
 
 let lastWritten = null;
+/** The URL changed under us (Back): what was last written no longer describes it. */
+export function forgetWritten() { lastWritten = null; }
 export function writeState(state, { push = false } = {}) {
   const enc = encodeState(state);
   if (enc === lastWritten) return;

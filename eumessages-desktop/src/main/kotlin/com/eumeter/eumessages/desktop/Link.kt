@@ -1,0 +1,224 @@
+package com.eumeter.eumessages.desktop
+
+import org.json.JSONObject
+import java.io.File
+import java.io.Writer
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** The line to the phone: started with somewhere to put what arrives, written to a line at a time. */
+interface Wire {
+    fun start(onLine: (String) -> Unit)
+    fun write(line: String)
+    fun stop()
+}
+
+/** The real line: the Bluetooth helper (resources/link.py), one process, lines through its pipes. */
+class HelperWire(private val home: File, private val address: String) : Wire {
+    @Volatile private var proc: Process? = null
+    @Volatile private var out: Writer? = null
+    @Volatile private var stopped = false
+
+    override fun start(onLine: (String) -> Unit) {
+        Thread({
+            while (!stopped) {
+                try {
+                    val p = ProcessBuilder("python3", script(home).path, address).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                    proc = p; out = p.outputStream.bufferedWriter()
+                    p.inputStream.bufferedReader().forEachLine(onLine)
+                } catch (t: Throwable) { onLine("#err This computer cannot run the Bluetooth helper (python3).") }
+                out = null
+                if (!stopped) { onLine("#down"); Thread.sleep(15_000) }
+            }
+        }, "eumessages-link").apply { isDaemon = true }.start()
+        Runtime.getRuntime().addShutdownHook(Thread { proc?.destroy() })
+    }
+
+    override fun write(line: String) { runCatching { synchronized(this) { out?.apply { write(line); write("\n"); flush() } } } }
+    override fun stop() { stopped = true; proc?.destroy() }
+
+    companion object {
+        /** The helper, laid out of the program's own resources (and laid again when it changes). */
+        fun script(home: File): File = File(home, "link.py").also { f ->
+            val body = HelperWire::class.java.getResourceAsStream("/link.py")!!.readBytes()
+            if (!f.exists() || !f.readBytes().contentEquals(body)) f.writeBytes(body)
+        }
+
+        /** The phones this computer is paired with: (address, name). */
+        fun paired(home: File): List<Pair<String, String>> = runCatching {
+            val p = ProcessBuilder("python3", script(home).path, "--list").redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            val lines = p.inputStream.bufferedReader().readLines()
+            p.waitFor(5, TimeUnit.SECONDS)
+            lines.mapNotNull { l -> runCatching { JSONObject(l).let { it.getString("addr") to it.getString("name") } }.getOrNull() }
+        }.getOrDefault(emptyList())
+    }
+}
+
+/**
+ * THE PHONE. The phone's eumessages can do what this computer cannot: answer
+ * a conversation through its notification's own reply action. Joined to it
+ * over Bluetooth (no network; the phone's Link.kt is the other end), this
+ * program is told every message the phone writes down — every app the phone
+ * hears, with real senders and times — and hands it what the person types
+ * here, which the phone sends. Enter here, sent there, nothing else opens.
+ *
+ * The wire, one JSON object per line:
+ *   phone → hello {v, epoch, name}            computer → since {epoch, id}
+ *   phone → msg {id, pkg, key, title, group, addr, sender, text, time, out}
+ *   phone → state {convs: [{pkg, key, unread, reply}], label: {pkg: name}}
+ *   computer → send {n, pkg, key, text}       phone → sent {n, ok}
+ *   computer → read {pkg, key}
+ *   computer → face {pkg, key}                phone → face {pkg, key, png}
+ * "epoch" names the phone's store; "id" is the last message row this
+ * computer has from it, so a reconnect brings only what is new.
+ */
+class Link(private val store: Store, private val bus: Bus?, private val wire: (String) -> Wire = { HelperWire(store.home, it) }) {
+
+    private class Sent(val conv: Long, val row: Long, val text: String)
+
+    @Volatile private var line: Wire? = null
+    @Volatile var up = false; private set
+    /** Where the link stands, in words for Settings. */
+    @Volatile var status = ""; private set
+    /** A message that did not go: (conversation, why) — the thread shows it until the next send. */
+    @Volatile var failed: Pair<Long, String>? = null
+    /** The phone-free way to send (through eubrowser), when there is one; asked first. */
+    @Volatile var web: Web? = null
+    private val replyable = ConcurrentHashMap.newKeySet<String>()
+    private val carried = ConcurrentHashMap.newKeySet<String>()
+    private val pending = ConcurrentHashMap<Long, Sent>()
+    private val askedFace = ConcurrentHashMap.newKeySet<String>()
+    private val clock = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "eumessages-link-clock").apply { isDaemon = true } }
+    private var n = 0L
+    private var sinceSaved = 0L
+
+    val address get() = store.pref("link.addr")
+    val name get() = store.pref("link.name")
+
+    fun start() {
+        bus?.carried = { up && it in carried }
+        store.pref("link.labels").lines().forEach { l -> l.split('\t').takeIf { it.size == 2 }?.let { Sources.learnt[it[0]] = it[1] } }
+        if (address.isNotBlank()) open()
+    }
+
+    /** The person chose a phone (or none: "" forgets it). */
+    fun choose(addr: String, name: String) {
+        close()
+        store.setPref("link.addr", addr); store.setPref("link.name", name)
+        if (addr.isNotBlank()) open()
+    }
+
+    private fun open() {
+        status = "Looking for $name…"
+        line = wire(address).also { it.start(::heard) }
+    }
+
+    private fun close() {
+        line?.stop(); line = null
+        down(); status = ""
+    }
+
+    private fun down() {
+        up = false; replyable.clear()
+        for (k in pending.keys.toList()) fail(k, "The phone went out of reach before this was sent.")
+        store.bump()
+    }
+
+    private fun key(pkg: String, key: String) = pkg + "\u0000" + key
+    private fun write(o: JSONObject) { line?.write(o.toString()) }
+
+    /** Whether Enter here sends this conversation's message from the phone, now. */
+    fun canSend(c: Conv): Boolean = up && key(c.pkg, c.key) in replyable
+    /** Whether a phone is chosen at all (for saying why a message cannot go through it). */
+    val chosen get() = address.isNotBlank()
+
+    fun send(c: Conv, text: String) {
+        failed = null; web?.failed = null
+        val id = ++n
+        val row = store.addOutgoing(c.id, text, System.currentTimeMillis())
+        pending[id] = Sent(c.id, row, text)
+        write(JSONObject().put("t", "send").put("n", id).put("pkg", c.pkg).put("key", c.key).put("text", text))
+        clock.schedule({ fail(id, "The phone did not answer. It may have gone out of reach.") }, 20, TimeUnit.SECONDS)
+    }
+
+    private fun fail(id: Long, why: String) {
+        val s = pending.remove(id) ?: return
+        store.unsend(s.conv, s.row, s.text)
+        failed = s.conv to why
+        store.bump()
+    }
+
+    /** Read here: read on the phone too. */
+    fun read(c: Conv) { if (up && c.pkg in carried) write(JSONObject().put("t", "read").put("pkg", c.pkg).put("key", c.key)) }
+
+    /** Asks the phone for a conversation's face, once, when this computer has none. */
+    fun wantFace(c: Conv) {
+        if (!up || c.pkg !in carried || store.avatarFile(c.id).exists() || !askedFace.add(key(c.pkg, c.key))) return
+        write(JSONObject().put("t", "face").put("pkg", c.pkg).put("key", c.key))
+    }
+
+    internal fun heard(l: String) {
+        if (l.startsWith("#")) {
+            when {
+                l == "#ready" -> { status = "Looking for $name…"; store.bump() }
+                l == "#up" -> { status = "Reaching $name…"; store.bump() }
+                l == "#down" -> { if (up) status = "$name is out of reach."; down() }
+                l.startsWith("#err ") -> { status = l.removePrefix("#err "); down() }
+            }
+            return
+        }
+        val o = runCatching { JSONObject(l) }.getOrNull() ?: return
+        when (o.optString("t")) {
+            "hello" -> {
+                val epoch = o.optString("epoch")
+                if (store.pref("link.epoch") != epoch) { store.setPref("link.epoch", epoch); store.setPref("link.id", "0") }
+                sinceSaved = store.pref("link.id", "0").toLongOrNull() ?: 0
+                up = true; status = "Linked with ${o.optString("name").ifBlank { name }}."
+                write(JSONObject().put("t", "since").put("epoch", epoch).put("id", sinceSaved))
+                store.bump()
+            }
+            "msg" -> {
+                val pkg = o.optString("pkg"); val time = o.optLong("time")
+                carried += pkg
+                val now = System.currentTimeMillis()
+                val old = now - time > 20_000
+                val landed = store.ingest(pkg, Parsed(o.optString("key"), o.optString("title"), o.optBoolean("group"), styled = true,
+                    messages = listOf(Incoming(o.optString("sender"), o.optString("text"), time, o.optBoolean("out"))), addr = o.optString("addr")), twin = old)
+                // only what is arriving now is announced; what the phone already had is history
+                if (landed.fresh > 0 && !old && store.deliver) bus?.deliver(landed.conv)
+                val id = o.optLong("id")
+                if (id - sinceSaved >= 50) { sinceSaved = id; store.setPref("link.id", id.toString()) } else if (id > sinceSaved) lastId = id
+            }
+            "state" -> {
+                if (lastId > sinceSaved) { sinceSaved = lastId; store.setPref("link.id", lastId.toString()) }
+                val counts = HashMap<Pair<String, String>, Int>()
+                replyable.clear()
+                val convs = o.optJSONArray("convs")
+                for (i in 0 until (convs?.length() ?: 0)) {
+                    val c = convs!!.getJSONObject(i)
+                    counts[c.optString("pkg") to c.optString("key")] = c.optInt("unread")
+                    if (c.optBoolean("reply")) replyable += key(c.optString("pkg"), c.optString("key"))
+                }
+                o.optJSONObject("label")?.let { lab ->
+                    for (k in lab.keys()) { carried += k; Sources.learnt[k] = lab.optString(k) }
+                    store.setPref("link.labels", Sources.learnt.entries.joinToString("\n") { it.key + "\t" + it.value })
+                }
+                store.setUnread(carried.toSet(), counts)
+                store.bump()
+            }
+            "sent" -> {
+                val id = o.optLong("n")
+                if (o.optBoolean("ok")) pending.remove(id)
+                else fail(id, "Not sent: the phone no longer holds a way to answer this conversation. It gets one back with their next message.")
+            }
+            "face" -> runCatching {
+                val c = store.convByKey(o.optString("pkg"), o.optString("key")) ?: return
+                store.avatarFile(c.id).writeBytes(Base64.getDecoder().decode(o.optString("png")))
+                store.bump()
+            }
+        }
+    }
+    private var lastId = 0L
+}

@@ -11,9 +11,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * AlarmManager schedules die with a reboot; persisted runs and alarm specs do
- * not. Re-arm everything so a stopwatch keeps its wall-clock truth and the
- * next metric alarm still rings.
+ * AlarmManager schedules die with a reboot; alarm and reminder specs do not.
+ * Re-arm everything so the next metric alarm still rings.
  *
  * AND WAKE EUSYNC. This is the one receiver on either app that the system is
  * guaranteed to run after every boot — eusync declares no BOOT_COMPLETED of
@@ -30,8 +29,8 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class BootReceiver : BroadcastReceiver() {
 
-    @Inject lateinit var timeKeeper: TimeKeeper
     @Inject lateinit var alarmEngine: AlarmEngine
+    @Inject lateinit var timerEngine: TimerEngine
     @Inject lateinit var reminderEngine: ReminderEngine
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -53,8 +52,8 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                timeKeeper.restore()
                 alarmEngine.restore()
+                runCatching { timerEngine.restore() }
                 runCatching { reminderEngine.rescheduleAll() }
             } finally {
                 pending.finish()

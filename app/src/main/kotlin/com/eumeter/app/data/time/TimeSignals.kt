@@ -14,8 +14,14 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Countdown completions: normal high-importance channel with the default sound. */
-const val TIME_CHANNEL_ID = "time-signals"
+/** The removed countdown's channel ("Timers"). Deleted from the device at
+ *  start: a channel that nothing posts to is clutter in the system's
+ *  notification settings. */
+private const val RETIRED_TIMER_CHANNEL_ID = "time-signals"
+
+/** A timer IN FLIGHT: quiet, there to be seen and to carry Pause / Stop.
+ *  The ring at zero is the alarm channel's, not this one's. */
+const val TIMER_RUNNING_CHANNEL_ID = "timers-running"
 
 /**
  * Metric alarm rings: the channel itself is SILENT — the ring sound is played
@@ -50,13 +56,21 @@ private const val OLD_REMINDER_CHANNEL_ID = "reminders"
 
 fun ensureTimeChannel(context: Context) {
     val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    if (mgr.getNotificationChannel(TIME_CHANNEL_ID) == null) {
+    if (mgr.getNotificationChannel(RETIRED_TIMER_CHANNEL_ID) != null) {
+        runCatching { mgr.deleteNotificationChannel(RETIRED_TIMER_CHANNEL_ID) }
+    }
+    if (mgr.getNotificationChannel(TIMER_RUNNING_CHANNEL_ID) == null) {
         mgr.createNotificationChannel(
             NotificationChannel(
-                TIME_CHANNEL_ID,
-                "Timers",
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply { description = "Countdown completions" }
+                TIMER_RUNNING_CHANNEL_ID,
+                "Running timers",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "A timer or stopwatch in progress"
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
         )
     }
     if (mgr.getNotificationChannel(OLD_REMINDER_CHANNEL_ID) != null) {
@@ -145,8 +159,8 @@ object AlarmSoundPlayer {
 }
 
 /**
- * Thin wrapper over AlarmManager for the two kinds of time signal eumeter
- * schedules: a countdown reaching zero, and a metric alarm ringing. Exact when
+ * Thin wrapper over AlarmManager for the time signals eumeter schedules:
+ * a metric alarm ringing, its snooze, a reminder coming due. Exact when
  * the OS allows it, best-effort otherwise — the receiving side always
  * re-checks wall-clock time, so a late delivery still records honestly.
  */
@@ -160,11 +174,15 @@ class TimeSignalScheduler @Inject constructor(
     fun exactGrantMissing(): Boolean =
         Build.VERSION.SDK_INT >= 31 && !alarmManager.canScheduleExactAlarms()
 
-    fun scheduleCountdown(metricId: Long, atMs: Long) =
-        schedule(TimeSignalReceiver.ACTION_COUNTDOWN_DUE, metricId, atMs)
+    /** A TIMER's countdown reaching zero. Told to the system as an alarm
+     *  clock, like a ring: that is the one kind of signal Android neither
+     *  defers in Doze nor rations, and the one whose arrival lets the ring
+     *  service start from the background. */
+    fun scheduleTimerDue(metricId: Long, atMs: Long) =
+        schedule(TimeSignalReceiver.ACTION_TIMER_DUE, metricId, atMs)
 
-    fun cancelCountdown(metricId: Long) =
-        cancel(TimeSignalReceiver.ACTION_COUNTDOWN_DUE, metricId)
+    fun cancelTimerDue(metricId: Long) =
+        cancel(TimeSignalReceiver.ACTION_TIMER_DUE, metricId)
 
     fun scheduleAlarm(metricId: Long, atMs: Long) =
         schedule(TimeSignalReceiver.ACTION_ALARM_FIRE, metricId, atMs)
@@ -212,12 +230,13 @@ class TimeSignalScheduler @Inject constructor(
         val pi = pendingIntent(action, metricId)
         val canExact = Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
         val isAlarm = action == TimeSignalReceiver.ACTION_ALARM_FIRE ||
-            action == TimeSignalReceiver.ACTION_ALARM_SNOOZE_FIRE
+            action == TimeSignalReceiver.ACTION_ALARM_SNOOZE_FIRE ||
+            action == TimeSignalReceiver.ACTION_TIMER_DUE
         if (canExact && isAlarm) {
             // AN ALARM IS TOLD TO THE SYSTEM AS AN ALARM CLOCK: that is what
             // puts the next ring on the lock screen and the alarm icon in
             // the status bar, as any clock app's. A ring and its snooze
-            // only — a countdown or a reminder is not "the next alarm".
+            // and a timer's countdown — a reminder is not "the next alarm".
             // Same operation intent as before, so cancel still finds it.
             alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(atMs, alarmClockShowIntent()), pi)
         } else if (canExact) {
@@ -274,24 +293,6 @@ private const val RING_GUARD_REQUEST = 0x50000000
 /** Notification ids: distinct per metric, distinct per signal kind. */
 internal fun notificationId(metricId: Long, alarm: Boolean): Int =
     ((metricId.toInt() and 0x3FFFFFFF) shl 1) or (if (alarm) 1 else 0)
-
-fun postCountdownDoneNotification(context: Context, metricId: Long, metricName: String, loggedSecs: Long) {
-    ensureTimeChannel(context)
-    val open = PendingIntent.getActivity(
-        context, notificationId(metricId, false),
-        Intent(context, MainActivity::class.java),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-    val notification = NotificationCompat.Builder(context, TIME_CHANNEL_ID)
-        .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
-        .setContentTitle(metricName)
-        .setContentText("Timer done — ${formatDurationSecs(loggedSecs)} logged")
-        .setContentIntent(open)
-        .setAutoCancel(true)
-        .setPriority(NotificationCompat.PRIORITY_HIGH)
-        .build()
-    runCatching { NotificationManagerCompat.from(context).notify(notificationId(metricId, false), notification) }
-}
 
 fun postAlarmNotification(
     context: Context,

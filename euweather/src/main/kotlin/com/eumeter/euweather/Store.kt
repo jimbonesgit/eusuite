@@ -46,6 +46,10 @@ class Store(private val ctx: Context) {
         ),
     ); private set
 
+    var theme by mutableStateOf(ThemeMode.entries.firstOrNull { it.key == prefs.getString("theme", null) } ?: ThemeMode.DARK); private set
+
+    fun useTheme(t: ThemeMode) { theme = t; prefs.edit().putString("theme", t.key).apply() }
+
     /** The one model the forecast is taken from; null = the service's best match (More › Forecast from). */
     var source by mutableStateOf(Model.entries.firstOrNull { it.id == prefs.getString("source", null) }); private set
 

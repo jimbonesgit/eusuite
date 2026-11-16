@@ -2,13 +2,40 @@
 <!-- eumessages: messages from every app in one place. SELF-CONTAINED (Jim,
      2026-11-13: "should have what it needs for itself, not all users use
      euhome"): its one access is its OWN notification-listener grant, given
-     by the person in system settings. NO INTERNET, no other permission:
+     by the person in system settings. NO INTERNET; its two permissions are
+     both off until asked for (showing its own notifications; contacts):
      messages are read from, and replies sent through, the notifications the
      messaging apps themselves post. Everything it keeps stays in its private
      database (allowBackup off). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Only for "eumessages delivers the notifications" (off unless the
+         person switches it on, and asked for then): showing its OWN
+         notification for a message. Reading other apps' notifications is the
+         listener grant below, not this. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Asked for only when the person switches contacts on (finding people by
+         name, opening a person's chat or a call in WhatsApp or Signal through
+         the address book's own entries). Everything else works without it. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- The link with eumessages on the person's own computer (Link.kt): a
+         direct Bluetooth connection to ONE paired computer they choose. Off
+         unless asked; asked for only when they switch it on. Still no
+         INTERNET: nothing leaves by any network. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+
+    <!-- The seam to eumeter as the home app (its MessagesSeamProvider):
+         signature-level, our own apps only, nothing a person is asked for. -->
+    <permission
+        android:name="com.eumeter.permission.MESSAGES_SEAM"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.eumeter.permission.MESSAGES_SEAM" />
+
     <queries>
+        <!-- eumeter, for that seam -->
+        <package android:name="com.eumeter.app" />
         <!-- to show each source app's name and icon, and to open it -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -31,6 +58,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <!-- Text shared from anywhere becomes a draft in a conversation the
                  person picks. A chat file an app's own "Export chat" writes
                  (text, or a zip with its pictures) is offered as an import. -->
@@ -49,6 +77,11 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- The buttons on eumessages' own notifications (reply, mark read). -->
+        <receiver android:name=".NotifyActions" android:exported="false" />
+        <!-- The one alarm: a message going later, a conversation to answer later, a round. -->
+        <receiver android:name=".LaterReceiver" android:exported="false" />
 
         <!-- Off until the person grants eumessages notification access. The
              class name is written into Android's settings with the grant:

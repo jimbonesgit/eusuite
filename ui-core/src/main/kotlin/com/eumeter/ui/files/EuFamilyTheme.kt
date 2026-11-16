@@ -1,0 +1,95 @@
+package com.eumeter.ui.files
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * THE EU FAMILY'S LOOK, for eufiles and euview (Jim, 2026-11-14: "eumeter
+ * is a great model of it"). eumeter's own palette, type scale and shapes —
+ * the warm dark grey (never black: eye strain), amber accent, warm off-white
+ * text, 12 dp panels — copied value for value from eumeter's theme
+ * (ui-core theme/Color.kt, app ui/theme) so the apps read as one family.
+ * Kept here, inside the self-contained viewer package, so euview compiles it
+ * without the rest of ui-core.
+ */
+object EuFamilyTheme {
+    private val BackgroundDeep = Color(0xFF14110E)
+    private val SurfaceDark = Color(0xFF1C1815)
+    private val SurfaceElevated = Color(0xFF262119)
+    private val AmberGlow = Color(0xFFD4860A)
+    private val AmberGlowDim = Color(0xFF8A5500)
+    private val GoldBright = Color(0xFFE8B84B)
+    private val ArcHigh = Color(0xFFFDD835)
+    private val OnSurfaceWarm = Color(0xFFE4DACD)
+    private val OnSurfaceMuted = Color(0xFF9A8878)
+    private val OutlineSubtle = Color(0xFF332C26)
+    private val WarmError = Color(0xFFCF4A35)
+
+    val dark: ColorScheme = darkColorScheme(
+        primary = AmberGlow, onPrimary = BackgroundDeep,
+        primaryContainer = AmberGlowDim, onPrimaryContainer = GoldBright,
+        secondary = ArcHigh, onSecondary = BackgroundDeep,
+        secondaryContainer = SurfaceElevated, onSecondaryContainer = OnSurfaceWarm,
+        tertiary = GoldBright,
+        background = BackgroundDeep, onBackground = OnSurfaceWarm,
+        surface = SurfaceDark, onSurface = OnSurfaceWarm,
+        surfaceVariant = SurfaceElevated, onSurfaceVariant = OnSurfaceMuted,
+        outline = OutlineSubtle, outlineVariant = OutlineSubtle,
+        error = WarmError, onError = OnSurfaceWarm,
+        errorContainer = Color(0xFF3A1A14), onErrorContainer = Color(0xFFF2B8AA),
+    )
+
+    val light: ColorScheme = lightColorScheme(
+        primary = AmberGlowDim, onPrimary = OnSurfaceWarm,
+        secondaryContainer = Color(0xFFE6DCCB), onSecondaryContainer = Color(0xFF1A130A),
+        background = Color(0xFFF5EFE6), onBackground = Color(0xFF1A130A),
+        surface = Color(0xFFEDE5D8), onSurface = Color(0xFF1A130A),
+        surfaceVariant = Color(0xFFE6DCCB), onSurfaceVariant = Color(0xFF5E544A),
+        error = WarmError,
+    )
+
+    val typography = Typography(
+        titleLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 22.sp, lineHeight = 28.sp),
+        titleMedium = TextStyle(fontWeight = FontWeight.W500, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp),
+        bodyLarge = TextStyle(fontWeight = FontWeight.W400, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp),
+        bodyMedium = TextStyle(fontWeight = FontWeight.W400, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.25.sp),
+        labelLarge = TextStyle(fontWeight = FontWeight.W500, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
+        labelSmall = TextStyle(fontWeight = FontWeight.W500, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
+    )
+
+    val shapes = Shapes(
+        extraSmall = RoundedCornerShape(4.dp), small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(12.dp),
+        large = RoundedCornerShape(20.dp), extraLarge = RoundedCornerShape(28.dp),
+    )
+
+    /** A chosen accent in place of the amber (the same re-colouring eumeter's theme colour does). */
+    fun withAccent(base: ColorScheme, accent: Color?): ColorScheme {
+        if (accent == null) return base
+        fun mix(a: Color, b: Color, t: Float) = Color(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t, 1f)
+        val on = if (accent.red * 0.299f + accent.green * 0.587f + accent.blue * 0.114f > 0.6f) Color(0xFF14110E) else Color(0xFFE4DACD)
+        return base.copy(primary = accent, onPrimary = on, primaryContainer = mix(accent, Color.Black, 0.45f),
+            onPrimaryContainer = mix(accent, Color.White, 0.55f), tertiary = mix(accent, Color.White, 0.35f))
+    }
+}
+
+/** The family theme around [content]. */
+@Composable
+fun EuFamily(dark: Boolean, accent: Color? = null, content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = EuFamilyTheme.withAccent(if (dark) EuFamilyTheme.dark else EuFamilyTheme.light, accent),
+        typography = EuFamilyTheme.typography,
+        shapes = EuFamilyTheme.shapes,
+        content = content,
+    )
+}

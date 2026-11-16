@@ -95,8 +95,7 @@ class PanelWidget : GlanceAppWidget() {
                     .getOrDefault(emptyList())
             panels.firstOrNull { it.panel.id == pid }
         }
-        val live = WidgetLive.now(entry)
-        provideContent { WidgetContent(pwm, live) }
+        provideContent { WidgetContent(pwm) }
     }
 
     companion object {
@@ -117,23 +116,6 @@ interface WidgetEntryPoint {
     fun panelRepository(): PanelRepository
     fun metricRepository(): MetricRepository
     fun logMetricEntry(): LogMetricEntryUseCase
-    fun timeKeeper(): com.eumeter.app.data.time.TimeKeeper
-}
-
-/**
- * WHAT IS MOVING RIGHT NOW, read once per render: the stopwatches and
- * countdowns running, by metric — the one thing a cell shows that is not
- * in the record yet. A widget is a still picture, so "▶ 12m" is the
- * elapsed time at the moment it was drawn; the next refresh redraws it.
- */
-internal class WidgetLive(val runningMs: Map<Long, Long> = emptyMap()) {
-    companion object {
-        fun now(entry: WidgetEntryPoint, at: Long = System.currentTimeMillis()): WidgetLive = WidgetLive(
-            runCatching { entry.timeKeeper().runs.value }.getOrDefault(emptyMap())
-                .filterValues { it.isRunning }
-                .mapValues { (_, run) -> run.elapsedMs(at) },
-        )
-    }
 }
 
 internal fun widgetEntryPoint(context: Context): WidgetEntryPoint =
@@ -167,7 +149,7 @@ internal fun panelDisplayName(pwm: PanelWithMetrics): String =
         .getOrDefault("")
 
 @Composable
-private fun WidgetContent(pwm: PanelWithMetrics?, live: WidgetLive) {
+private fun WidgetContent(pwm: PanelWithMetrics?) {
     val size = LocalSize.current
     Box(
         modifier = GlanceModifier
@@ -237,7 +219,6 @@ private fun WidgetContent(pwm: PanelWithMetrics?, live: WidgetLive) {
                             metric   = metric,
                             big      = single,
                             modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-                            live     = live,
                         )
                     }
                 }
@@ -252,7 +233,6 @@ internal fun WidgetMetricCell(
     metric: Metric,
     modifier: GlanceModifier,
     big: Boolean = false,
-    live: WidgetLive = WidgetLive(),
 ) {
     val saturation = owner?.metricSaturation?.get(metric.id)
     val active     = owner?.metricActiveThisPeriod?.get(metric.id) ?: true
@@ -280,7 +260,7 @@ internal fun WidgetMetricCell(
             ),
         )
         Text(
-            text     = widgetValueText(owner, metric, live),
+            text     = widgetValueText(owner, metric),
             maxLines = if (big) 2 else 1,
             style    = TextStyle(
                 color      = ColorProvider(fg),
@@ -297,7 +277,6 @@ private fun safeCfg(config: String?): JSONObject =
 internal fun widgetValueText(
     owner: PanelWithMetrics?,
     metric: Metric,
-    live: WidgetLive = WidgetLive(),
     now: Long = System.currentTimeMillis(),
 ): String = when (metric.inputType) {
     Metric.InputType.BOOLEAN ->
@@ -317,19 +296,20 @@ internal fun widgetValueText(
 
     Metric.InputType.SURVEY -> "survey ▸"
 
-    // A clock that is running shows that it is running, with the time it
-    // had reached when the widget was drawn; at rest, the last duration
-    // logged (Jim, 2026-09-30: the widgets must know the newer machinery).
+    // The last duration logged.
     Metric.InputType.DURATION -> {
-        val running = live.runningMs[metric.id]
-        if (running != null) "▶ " + shortElapsed(running) else {
-            val secs = owner?.latestEntries?.get(metric.id)?.let { it.valueInt ?: it.valueNumeric?.toLong() }
-            if (secs == null) "—" else {
-                val h = secs / 3600; val m = (secs % 3600) / 60; val sec = secs % 60
-                if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
-            }
+        val secs = owner?.latestEntries?.get(metric.id)?.let { it.valueInt ?: it.valueNumeric?.toLong() }
+        if (secs == null) "—" else {
+            val h = secs / 3600; val m = (secs % 3600) / 60; val sec = secs % 60
+            if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
         }
     }
+
+    // What a tap on its panel would start. A widget is a still picture, so
+    // a run in flight is not drawn here; its own notification shows it.
+    Metric.InputType.TIMER ->
+        if (com.eumeter.ui.time.timerMode(metric.config) == com.eumeter.ui.time.TIMER_MODE_STOPWATCH) "stopwatch"
+        else com.eumeter.ui.time.formatTimerClock(com.eumeter.ui.time.timerSecs(metric.config))
 
     // The next ring while armed — with its day when that is not today —
     // "off" when disarmed; nothing invented for an alarm with no time.
@@ -396,16 +376,6 @@ internal fun clockWithDay(at: Long, now: Long): String {
         ring.get(java.util.Calendar.DAY_OF_YEAR) == today.get(java.util.Calendar.DAY_OF_YEAR)
     val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(at))
     return if (sameDay) time else java.text.SimpleDateFormat("EEE", java.util.Locale.US).format(java.util.Date(at)) + " " + time
-}
-
-/** "12m", "1h 05m", "45s" — coarse, for a picture that is not ticking. */
-internal fun shortElapsed(ms: Long): String {
-    val s = ms / 1000
-    return when {
-        s >= 3600 -> "%dh %02dm".format(s / 3600, s % 3600 / 60)
-        s >= 60   -> "${s / 60}m"
-        else      -> "${s}s"
-    }
 }
 
 internal fun Metric.widgetCellAction(): Action = when (inputType) {

@@ -151,15 +151,6 @@ class MetricFormTest {
             "until-changed", c.optString("entryBehavior"))
     }
 
-    @Test fun `a countdown timer keeps its minutes`() {
-        val back = roundTrip(
-            MetricForm(name = "n", inputType = PanelInputType.NUMERIC, allowDecimals = true,
-                timerMode = "countdown", countdownMinutes = "25"),
-        )
-        assertEquals("countdown", back.timerMode)
-        assertEquals("25", back.countdownMinutes)
-    }
-
     // ── Duration: the minutes/seconds domain change ─────────────────────────
 
     @Test fun `a duration threshold is entered in minutes and stored in seconds`() {
@@ -172,12 +163,6 @@ class MetricFormTest {
         val back = roundTrip(MetricForm(name = "Focus", inputType = PanelInputType.DURATION,
             numericGoalType = "threshold", goalValue = "90"))
         assertEquals("90", back.goalValue)
-    }
-
-    @Test fun `an empty timer preset list is written explicitly`() {
-        // [] means "typed entry only" — a DIFFERENT thing from the missing-key
-        // default, which is a stopwatch.
-        assertTrue(cfg(MetricForm(name = "d", inputType = PanelInputType.DURATION)).has("timers"))
     }
 
     // ── Periods ─────────────────────────────────────────────────────────────

@@ -39,6 +39,7 @@ class BytesSource(override val name: String, private val bytes: ByteArray, overr
  *    `.md` file reads like a note; null = shown as plain text.
  *  - [openWith]: hand the file to another app (the system chooser / xdg-open);
  *    null hides the button.
+ *  - [save]: write an edit back (euview); null keeps every viewer read-only.
  */
 class FilePlatform(
     val decodeImage: (ByteArray) -> ImageBitmap? = { null },
@@ -62,6 +63,19 @@ class FilePlatform(
      * [enabled]. null = no such gesture on this platform (desktop).
      */
     val backHandler: (@Composable (enabled: Boolean, onBack: () -> Unit) -> Unit)? = null,
+    /**
+     * Writes [bytes] over the whole file (blocking; the viewer calls it off
+     * the main thread). Throws on failure, with a message fit to show as is.
+     * null = the viewers stay read-only (eumeter): no Edit anywhere.
+     */
+    val save: ((FileSource, bytes: ByteArray) -> Unit)? = null,
+    /** Whether [save] has somewhere to write this source (shared text that never was a file: no). */
+    val canSave: (FileSource) -> Boolean = { true },
+    /**
+     * Told whenever the open file gains or loses unsaved edits, so the host
+     * can ask before replacing the file (e.g. a new "Open with" arriving).
+     */
+    val onUnsavedChange: ((Boolean) -> Unit)? = null,
 )
 
 val LocalFilePlatform = staticCompositionLocalOf { FilePlatform() }

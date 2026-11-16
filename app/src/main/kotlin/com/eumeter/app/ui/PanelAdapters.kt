@@ -11,7 +11,6 @@ import com.eumeter.ui.model.PanelEntry
 import com.eumeter.ui.model.PanelInputType
 import com.eumeter.ui.model.PanelMetric
 import com.eumeter.ui.model.PanelWithContent
-import com.eumeter.ui.model.TimerState
 import com.eumeter.ui.model.SliderState
 import com.eumeter.ui.time.PendingFire
 import androidx.compose.ui.graphics.Color
@@ -57,6 +56,7 @@ fun Metric.InputType.toPanelInputType(): PanelInputType = when (this) {
     Metric.InputType.ROOM            -> PanelInputType.ROOM
     Metric.InputType.DURATION        -> PanelInputType.DURATION
     Metric.InputType.ALARM           -> PanelInputType.ALARM
+    Metric.InputType.TIMER           -> PanelInputType.TIMER
     Metric.InputType.TODO            -> PanelInputType.TODO
     Metric.InputType.REMINDER        -> PanelInputType.REMINDER
 }
@@ -74,6 +74,7 @@ fun PanelInputType.toDomainInputType(): Metric.InputType = when (this) {
     PanelInputType.ROOM            -> Metric.InputType.ROOM
     PanelInputType.DURATION        -> Metric.InputType.DURATION
     PanelInputType.ALARM           -> Metric.InputType.ALARM
+    PanelInputType.TIMER           -> Metric.InputType.TIMER
     PanelInputType.TODO            -> Metric.InputType.TODO
     PanelInputType.REMINDER        -> Metric.InputType.REMINDER
 }
@@ -188,9 +189,6 @@ fun PanelWithMetrics.toPanelWithContent(): PanelWithContent = PanelWithContent(
 )
 
 // ── Transient UI state ──────────────────────────────────────────────────────
-
-fun HomeViewModel.TimerState.toShared(): TimerState =
-    TimerState(isRunning = isRunning, elapsedMs = elapsedMs, targetMs = targetMs)
 
 fun HomeViewModel.SliderState.toShared(): SliderState =
     SliderState(

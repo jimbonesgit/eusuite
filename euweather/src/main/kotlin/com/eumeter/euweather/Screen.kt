@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,8 +53,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.eumeter.euweather.core.Air
+import com.eumeter.euweather.core.DailySeries
 import com.eumeter.euweather.core.Forecast
+import com.eumeter.euweather.core.Line
+import com.eumeter.euweather.core.ModelScore
+import com.eumeter.euweather.core.Spread
+import com.eumeter.euweather.core.airUrl
+import com.eumeter.euweather.core.aqiWord
+import com.eumeter.euweather.core.ensembleUrl
+import com.eumeter.euweather.core.parseAir
+import com.eumeter.euweather.core.parseEnsemble
+import com.eumeter.euweather.core.parseMetar
+import com.eumeter.euweather.core.parseStations
+import com.eumeter.euweather.core.parseTruth
+import com.eumeter.euweather.core.zoneOf
+import com.eumeter.euweather.core.scoreModels
 import com.eumeter.euweather.core.Model
+import com.eumeter.euweather.core.Normals
+import com.eumeter.euweather.core.normals
+import com.eumeter.euweather.core.slot
 import com.eumeter.euweather.core.ModelLine
 import com.eumeter.euweather.core.ModelRun
 import com.eumeter.euweather.core.modelsUrl
@@ -90,11 +107,60 @@ private const val STALE_MS = 30 * 60_000L
  *  move hourly at best, and the service is a shared, free one. */
 private const val MANNERS_MS = 60_000L
 
-private enum class Overlay { NONE, PLACES, MORE, AROUND, PAST }
+private enum class Overlay { NONE, PLACES, MORE, PAST, SOURCE, MAP, ACCURACY }
+
+/**
+ * What the weather screen can show BESIDE the forecast, each only once it
+ * exists: the place's climate (kept after Climate is first got), the
+ * ensemble's spread and the air (while their lines are on), and the models'
+ * scores here (kept after they are first measured). The screen never
+ * fetches the costly ones on its own; it offers them.
+ */
+class Extras(
+    val series: DailySeries? = null,
+    val usual: Normals? = null,
+    val spread: Spread? = null,
+    val air: Air? = null,
+    val scores: List<ModelScore> = emptyList(),
+    /** The weather station [scores] were measured against, when it was one; null = the reanalysis. */
+    val scoredBy: String? = null,
+)
+
+/** A kept answer of [kind] if it is at least as new as [freshAfter], else fetched from [url] and kept; the old one stands if that fails. */
+private suspend fun <T> keptOrFetched(store: Store, p: Place, kind: String, freshAfter: Long, url: String, parse: (String) -> T?): T? {
+    val kept = withContext(Dispatchers.IO) { store.readKept(p, kind) }
+    val had = kept?.let { k -> withContext(Dispatchers.Default) { runCatching { parse(k.first) }.getOrNull() } }
+    if (had != null && kept.second >= freshAfter) return had
+    return try {
+        val json = withContext(Dispatchers.IO) { OpenMeteo.get(url) }
+        val got = withContext(Dispatchers.Default) { parse(json) }
+        if (got != null) withContext(Dispatchers.IO) { store.keepAs(p, kind, json) }
+        got ?: had
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        had
+    }
+}
 
 @Composable
 fun App(store: Store, resumed: Int) {
     var overlay by remember { mutableStateOf(Overlay.NONE) }
+    // Where Back (and Done) return to from a view: More if it was opened there, else the forecast.
+    var back by remember { mutableStateOf(Overlay.NONE) }
+    fun open(view: Overlay, from: Overlay = Overlay.NONE) { back = from; overlay = view }
+    // Climate, IN the weather: what is usual here, once Climate has been opened for this
+    // place (the weather screen never fetches it itself), and the date Climate opens on.
+    var series by remember { mutableStateOf<DailySeries?>(null) }
+    var usual by remember { mutableStateOf<Normals?>(null) }
+    var usualFor by remember { mutableStateOf<String?>(null) }
+    var wantClimate by remember { mutableStateOf(false) }
+    var climateBusy by remember { mutableStateOf(false) }
+    var spread by remember { mutableStateOf<Spread?>(null) }
+    var air by remember { mutableStateOf<Air?>(null) }
+    var scores by remember { mutableStateOf<List<ModelScore>>(emptyList()) }
+    var scoredBy by remember { mutableStateOf<String?>(null) }
+    var climateDate by remember { mutableStateOf<LocalDate?>(null) }
     val place = store.selected
 
     var forecast by remember { mutableStateOf<Forecast?>(null) }
@@ -166,6 +232,59 @@ fun App(store: Store, resumed: Int) {
         }
     }
 
+    val settled = overlay == Overlay.NONE
+    // The place's climate: read when it is kept; FETCHED only when asked for (the "Usual" fold's button, or Climate itself).
+    LaunchedEffect(place?.key, settled, wantClimate) {
+        val p = place
+        if (p == null) { usual = null; series = null; usualFor = null; return@LaunchedEffect }
+        if (usualFor != p.key) { usual = null; series = null; usualFor = p.key; wantClimate = false }
+        if (usual != null || !settled) return@LaunchedEffect
+        climateBusy = wantClimate
+        try {
+            pastYears(store, p, LocalDate.now().year, fetch = wantClimate)?.let { (got, _) ->
+                usual = withContext(Dispatchers.Default) { normals(got) }
+                series = got
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Not had; the fold still offers it.
+        } finally {
+            climateBusy = false; wantClimate = false
+        }
+    }
+    // The models' scores here, if they have been measured before (kept; never fetched from this screen).
+    LaunchedEffect(place?.key, settled) {
+        val p = place
+        if (p == null) { scores = emptyList(); return@LaunchedEffect }
+        if (!settled) return@LaunchedEffect
+        val runsKept = withContext(Dispatchers.IO) { store.readKept(p, "accuracy_runs") }
+        val wasKept = withContext(Dispatchers.IO) { store.readKept(p, "accuracy_truth") }
+        val metarKept = withContext(Dispatchers.IO) { store.readKept(p, "accuracy_metar") }
+        val infoKept = withContext(Dispatchers.IO) { store.readKept(p, "accuracy_stations") }
+        // A thermometer's verdict, where one has been asked for, over the reanalysis's (which tilts ECMWF's way).
+        val byStation = if (runsKept == null || metarKept == null || infoKept == null) emptyList() else withContext(Dispatchers.Default) {
+            runCatching { scoreModels(runsKept.first, parseMetar(metarKept.first, zoneOf(runsKept.first)), Model.entries) }.getOrDefault(emptyList())
+        }
+        scoredBy = if (byStation.isNotEmpty()) runCatching { parseStations(infoKept!!.first, p).firstOrNull()?.name }.getOrNull() else null
+        scores = if (byStation.isNotEmpty()) byStation
+        else if (runsKept == null || wasKept == null) emptyList()
+        else withContext(Dispatchers.Default) { runCatching { scoreModels(runsKept.first, parseTruth(wasKept.first), Model.entries) }.getOrDefault(emptyList()) }
+    }
+    // The ensemble's spread and the air: one request each beside a fresh forecast, only while their lines are on.
+    val wantSpread = Line.SPREAD in store.lines
+    LaunchedEffect(shownKey, forecast?.fetchedAt, wantSpread) {
+        val p = place; val f = forecast
+        spread = if (p == null || f == null || shownKey != wantKey || !wantSpread) null
+        else keptOrFetched(store, p, "ensemble", f.fetchedAt - MANNERS_MS, ensembleUrl(p)) { parseEnsemble(it, f) }
+    }
+    val wantAir = Line.AIR in store.lines
+    LaunchedEffect(shownKey, forecast?.fetchedAt, wantAir) {
+        val p = place; val f = forecast
+        air = if (p == null || f == null || shownKey != wantKey || !wantAir) null
+        else keptOrFetched(store, p, "air", f.fetchedAt - MANNERS_MS, airUrl(p)) { parseAir(it, f) }
+    }
+
     val nowMs by produceState(System.currentTimeMillis(), resumed) {
         while (true) { value = System.currentTimeMillis(); delay(30_000) }
     }
@@ -193,24 +312,31 @@ fun App(store: Store, resumed: Int) {
                 } else if (busy) Text("Getting the forecast…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             else -> ForecastScreen(
-                place, f, nowMs, store, runs, busy, problem, cursor, day,
+                place, f, nowMs, store, runs, Extras(series, usual, spread, air, scores, scoredBy), climateBusy, busy, problem, cursor, day,
                 onCursor = { cursor = it },
                 onDay = { day = it; cursor = null },
                 onRefresh = { force = true; asked++ },
                 onPlaces = { overlay = Overlay.PLACES },
                 onMore = { overlay = Overlay.MORE },
+                onSource = { open(Overlay.SOURCE) },
+                onMap = { open(Overlay.MAP) },
+                onClimate = { d -> climateDate = d; open(Overlay.PAST) },
+                onGetClimate = { wantClimate = true },
+                onAccuracy = { open(Overlay.ACCURACY) },
             )
         }
 
         // Places and More lie OVER the forecast, so it is as it was on return.
         if (overlay != Overlay.NONE) Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            // Around and Past years are reached from More, and Back returns there.
-            BackHandler { overlay = if (overlay == Overlay.AROUND || overlay == Overlay.PAST) Overlay.MORE else Overlay.NONE }
+            BackHandler { overlay = if (overlay == Overlay.PLACES || overlay == Overlay.MORE) Overlay.NONE else back }
+            val done = { overlay = back }
             when (overlay) {
                 Overlay.PLACES -> PlacesScreen(store, onDone = { overlay = Overlay.NONE })
-                Overlay.AROUND -> if (place != null) AroundScreen(store, place, forecast?.zone, onDone = { overlay = Overlay.MORE })
-                Overlay.PAST -> if (place != null) PastScreen(store, place, forecast, onDone = { overlay = Overlay.MORE })
-                else -> MoreScreen(store, onDone = { overlay = Overlay.NONE }, onAround = { overlay = Overlay.AROUND }, onPast = { overlay = Overlay.PAST })
+                Overlay.PAST -> if (place != null) ClimateScreen(store, place, forecast, climateDate, done)
+                Overlay.SOURCE -> forecast?.let { f -> if (place != null) SourceScreen(store, place, f, runs, done) }
+                Overlay.MAP -> if (place != null) MapScreen(store, place, forecast?.zone, done)
+                Overlay.ACCURACY -> if (place != null) AccuracyScreen(store, place, done)
+                else -> MoreScreen(store, onDone = { overlay = Overlay.NONE })
             }
         }
     }
@@ -245,6 +371,8 @@ private fun ForecastScreen(
     nowMs: Long,
     store: Store,
     runs: List<ModelRun>,
+    extras: Extras,
+    climateBusy: Boolean,
     busy: Boolean,
     problem: String?,
     cursor: Int?,
@@ -254,7 +382,13 @@ private fun ForecastScreen(
     onRefresh: () -> Unit,
     onPlaces: () -> Unit,
     onMore: () -> Unit,
+    onSource: () -> Unit,
+    onMap: () -> Unit,
+    onClimate: (LocalDate) -> Unit,
+    onGetClimate: () -> Unit,
+    onAccuracy: () -> Unit,
 ) {
+    val usual = extras.usual
     val ctx = LocalContext.current
     val h24 = remember { DateFormat.is24HourFormat(ctx) }
     val locale = remember { Locale.getDefault() }
@@ -264,7 +398,7 @@ private fun ForecastScreen(
     val h = f.hourly
     val units = store.units
     val scheme = MaterialTheme.colorScheme
-    val dark = isSystemInDarkTheme()
+    val dark = LocalDark.current
     val cool = if (dark) Color(0xFF6FA8FF) else Color(0xFF2F5FB3)
     val colors = GraphColors(
         text = scheme.onSurface, muted = scheme.onSurfaceVariant, warmA = scheme.primary, warmB = scheme.secondary,
@@ -281,6 +415,7 @@ private fun ForecastScreen(
     val start = dayStart ?: max(0, nowIdx - 1)
     val count = min(48, h.size - start)
     val look = cursor?.takeIf { it in 0 until h.size }
+    val today = if (nowIdx >= 0) h.time[nowIdx].toLocalDate() else null
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
         PlaceName(place, onPlaces)
@@ -296,7 +431,7 @@ private fun ForecastScreen(
                         style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Light,
                         modifier = Modifier.weight(1f),
                     )
-                    if (whole >= 0) SkyGlyph(skyOf(h.code[whole]), scheme.primary, scheme.secondary, cool, Modifier.size(64.dp))
+                    if (whole >= 0) SkyGlyph(skyOf(h.code[whole]), scheme.primary, scheme.secondary, cool, Modifier.size(64.dp), night = !h.isDay[whole])
                 }
                 Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                     val line = when {
@@ -314,6 +449,12 @@ private fun ForecastScreen(
                         h.feels.at(at).takeIf { !it.isNaN() }?.let { "Feels ${units.temp(it)}" },
                         h.wind.at(at).takeIf { !it.isNaN() }?.let { "wind ${units.wind(it)} ${compass(h.windDir[whole])}".trim() },
                         wet?.let { units.rain(it) },
+                    ) + listOfNotNull(
+                        extras.spread?.takeIf { Line.SPREAD in store.lines && it.known[whole] }?.let { sp ->
+                            (if (units.temp(sp.t10[whole]) == units.temp(sp.t90[whole])) "9 in 10 runs at ${units.temp(sp.t10[whole])}" else "9 in 10 runs ${units.temp(sp.t10[whole])} to ${units.temp(sp.t90[whole])}") +
+                                (if (whole + 1 < h.size && sp.known[whole + 1]) ", rain in ${sp.wet[whole + 1]} of ${sp.members}" else "")
+                        },
+                        extras.air?.takeIf { Line.AIR in store.lines && !it.aqi[whole].isNaN() }?.let { "air ${it.aqi[whole].toInt()} (${aqiWord(it.aqi[whole])})" },
                     ) + conditions.filter { it.holds(h, whole) }.map { it.name }
                     Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 }
@@ -325,6 +466,8 @@ private fun ForecastScreen(
             f, start, count, nowF, look, onCursor = { onCursor(it) }, lines = store.lines, units = units,
             hourTick = { hourTickText(it, h24) }, dayLabel = { weekday(it.toLocalDate()) }, colors = colors,
             conditions = conditions, models = shownRuns.map { ModelLine(it.model.title, modelColor(it.model), it.temp) },
+            usual = usual?.let { n -> { date: LocalDate -> slot(date).let { k -> n.lowQ[2][k] to n.highQ[2][k] } } },
+            spread = extras.spread, air = extras.air?.aqi,
         )
         // Which line is which model, with each one's reading at the hour looked at.
         if (shownRuns.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -346,14 +489,17 @@ private fun ForecastScreen(
             Spacer(Modifier.weight(1f))
             // Back to the present — there only while the finger has left it.
             if (look != null) TextButton(onClick = { onCursor(null) }) { Text("Now") }
+            TextButton(onClick = onMap) { Text("Map") }
             TextButton(onClick = onMore) { Text("More") }
         }
 
         // ── The days. Tapping one moves the graph there; today returns to now. ──
         val known = f.days.filter { !it.min.isNaN() && !it.max.isNaN() }
-        val weekLo = known.minOfOrNull { it.min } ?: 0f
-        val weekHi = known.maxOfOrNull { it.max } ?: 1f
-        val today = if (nowIdx >= 0) h.time[nowIdx].toLocalDate() else null
+        // The bars share one scale: the week's own range, widened to hold what is usual for those dates.
+        val usualLows = if (usual == null) emptyList() else f.days.map { usual.lowQ[2][slot(it.date)] }.filter { !it.isNaN() }
+        val usualHighs = if (usual == null) emptyList() else f.days.map { usual.highQ[2][slot(it.date)] }.filter { !it.isNaN() }
+        val weekLo = (known.map { it.min } + usualLows).minOrNull() ?: 0f
+        val weekHi = (known.map { it.max } + usualHighs).maxOrNull() ?: 1f
         val windows = remember(f, conditions) { conditions.map { c -> c to c.windows(h) } }
         for (d in f.days) {
             if (f.indexOfDay(d.date) < 0) continue
@@ -373,15 +519,26 @@ private fun ForecastScreen(
                     Modifier.width(72.dp), style = MaterialTheme.typography.bodySmall, color = cool, textAlign = TextAlign.End, maxLines = 1,
                 )
                 Text(units.temp(d.min), Modifier.width(44.dp), color = scheme.onSurfaceVariant, textAlign = TextAlign.End)
-                Canvas(Modifier.weight(1f).padding(horizontal = 10.dp).height(6.dp)) {
-                    val r = CornerRadius(size.height / 2)
-                    drawRoundRect(scheme.surfaceVariant, size = size, cornerRadius = r)
+                Canvas(Modifier.weight(1f).padding(horizontal = 10.dp).height(13.dp)) {
+                    val bar = 6.dp.toPx()
+                    val r = CornerRadius(bar / 2)
+                    drawRoundRect(scheme.surfaceVariant, size = Size(size.width, bar), cornerRadius = r)
                     if (!d.min.isNaN() && !d.max.isNaN() && weekHi > weekLo) {
                         val a = (d.min - weekLo) / (weekHi - weekLo) * size.width
                         val b = (d.max - weekLo) / (weekHi - weekLo) * size.width
                         drawRoundRect(
                             Brush.horizontalGradient(listOf(scheme.primary, scheme.secondary), 0f, size.width),
-                            Offset(a, 0f), Size(max(b - a, size.height), size.height), r,
+                            Offset(a, 0f), Size(max(b - a, bar), bar), r,
+                        )
+                    }
+                    // Under it, thin: the usual low to high for this date (the medians) — the forecast against the climate, at a glance.
+                    if (usual != null && weekHi > weekLo) {
+                        val k = slot(d.date)
+                        val ul = usual.lowQ[2][k]; val uh = usual.highQ[2][k]
+                        if (!ul.isNaN() && !uh.isNaN()) drawLine(
+                            scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            Offset((ul - weekLo) / (weekHi - weekLo) * size.width, size.height - 1.5.dp.toPx()),
+                            Offset((uh - weekLo) / (weekHi - weekLo) * size.width, size.height - 1.5.dp.toPx()), 2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round,
                         )
                     }
                 }
@@ -400,14 +557,97 @@ private fun ForecastScreen(
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        SelectionContainer {
-            Text(
-                "Forecast from ${store.source?.title ?: "the best model for this place"} · ${OpenMeteo.ATTRIBUTION}",
-                Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-            )
+        // ── A level deeper, for whoever wants it. Closed, each fold is one line with its own key figure. ──
+        Spacer(Modifier.height(12.dp))
+        val seen = if (whole >= 0) h.time[whole].toLocalDate() else null          // the date being looked at
+        fun dayMonth(d: LocalDate) = "${d.dayOfMonth} ${d.month.getDisplayName(DateTextStyle.FULL_STANDALONE, locale)}"
+
+        // Climate, IN the weather: what this date usually brings, with the forecast set in it.
+        if (seen != null) {
+            val k = slot(seen)
+            val on = f.days.firstOrNull { it.date == seen }
+            val series = extras.series
+            val have = usual != null && series != null
+            val against = if (!have) "" else on?.max?.takeIf { !it.isNaN() && !usual!!.highQ[2][k].isNaN() }?.let { m ->
+                val diff = m - usual!!.highQ[2][k]
+                " · forecast high ${if (diff >= 0) "+" else "−"}${units.tempDiff(diff)} on the median"
+            }.orEmpty()
+            // ONE fold either way, so it stays as it was (open) when the thirty years arrive in it.
+            Fold(
+                "Usual for ${dayMonth(seen)}",
+                if (have) "Highs ${units.temp(usual!!.highQ[1][k])} to ${units.temp(usual.highQ[3][k])}, lows ${units.temp(usual.lowQ[1][k])} to ${units.temp(usual.lowQ[3][k])}$against"
+                else "What this date normally brings here, from 30 years",
+                key = "main-usual",
+            ) {
+                if (have) {
+                    DateSpread(series!!, usual!!, seen, on, units, colors)
+                    TextButton(onClick = { onClimate(seen) }) { Text("All of the climate here ›") }
+                } else {
+                    Note(
+                        "Thirty years of daily weather for ${place.name}, fetched once and kept: the forecast is then shown against what the date usually brings — " +
+                            "here, behind the graph, and under each day's bar.",
+                    )
+                    TextButton(onClick = onGetClimate, enabled = !climateBusy) { Text(if (climateBusy) "Getting 30 years…" else "Get it (one large request)") }
+                }
+            }
         }
-        Spacer(Modifier.height(16.dp))
+
+        // The sun, from the forecast's own figures.
+        val sunDay = f.days.firstOrNull { it.date == seen && it.sunrise != null && it.sunset != null }
+        if (sunDay != null) {
+            fun length(a: LocalDateTime, b: LocalDateTime) = java.time.Duration.between(a, b).toMinutes().let { "${it / 60} h ${it % 60} min" }
+            Fold("Sun", "Up ${clock(sunDay.sunrise!!)}, down ${clock(sunDay.sunset!!)} · ${length(sunDay.sunrise, sunDay.sunset)} of day", key = "main-sun") {
+                SelectionContainer {
+                    Column {
+                        NumberRow(listOf("", "Rise", "Set", "Daylight"), first = 92, head = true)
+                        for (d in f.days) if (d.sunrise != null && d.sunset != null) NumberRow(
+                            listOf(if (d.date == today) "Today" else "${weekday(d.date)} ${d.date.dayOfMonth}", clock(d.sunrise), clock(d.sunset), length(d.sunrise, d.sunset)),
+                            first = 92, tint = if (d.date == seen) scheme.primary else null,
+                        )
+                    }
+                }
+                Note("Sunrise and sunset as the forecast service computes them for the place, in its own time.")
+            }
+        }
+
+        // Which model has been closest here — once measured; offered until then.
+        val ahead = extras.scores.filter { it.lead == 1 }.sortedBy { it.mae }
+        if (ahead.isNotEmpty()) {
+            val best = ahead.first()
+            Fold("Which model does best here", "${best.model.title} was closest a day ahead: ${units.tempDiff(best.mae)} off on average, over ${best.hours} hours" +
+                    (extras.scoredBy?.let { " (against the thermometer at $it)" } ?: " (against the reanalysis)"), key = "main-models") {
+                SelectionContainer {
+                    Column {
+                        NumberRow(listOf("1 day ahead", "Off by", "Leans"), first = 130, head = true)
+                        for (sc in ahead) NumberRow(
+                            listOf(sc.model.title, units.tempDiff(sc.mae), when { kotlin.math.abs(sc.bias) < 0.15f -> "neither"; sc.bias > 0 -> "${units.tempDiff(sc.bias)} warm"; else -> "${units.tempDiff(sc.bias)} cold" }),
+                            first = 130, tint = if (sc.model == store.source) scheme.primary else null,
+                        )
+                    }
+                }
+                if (store.source != best.model) TextButton(onClick = { store.useSource(best.model) }) { Text("Take my forecast from ${best.model.title}") }
+                TextButton(onClick = onAccuracy) { Text("Rain, two and three days ahead, and how this is measured ›") }
+            }
+        } else Fold("Which model does best here", "Each model's last 30 days of forecasts for ${place.name}, measured", key = "main-models") {
+            Note("What each model said one to three days ahead, set against what then happened here. Two requests; kept a day.")
+            TextButton(onClick = onAccuracy) { Text("Measure them ›") }
+        }
+
+        Fold("Around here", "The eight compass points 100 km away, hour by hour", key = "main-around") {
+            AroundContent(store, place, f.zone)
+        }
+
+        // WHOSE forecast, for WHICH grid point, fetched WHEN.
+        val fetchedLocal = java.time.Instant.ofEpochMilli(f.fetchedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+        Fold(
+            "Source",
+            "${store.source?.title ?: "Best match of models"} via Open-Meteo" + (if (f.elevation.isNaN()) "" else " · grid point ${coords(f.gridLat, f.gridLon)}, ${f.elevation.toInt()} m") + " · fetched ${clock(fetchedLocal)}",
+            key = "main-source",
+        ) {
+            ForecastFacts(store, place, f)
+            TextButton(onClick = onSource) { Text("The sentence, the models, and every hour as numbers ›") }
+        }
+        Spacer(Modifier.height(20.dp))
     }
 }
 

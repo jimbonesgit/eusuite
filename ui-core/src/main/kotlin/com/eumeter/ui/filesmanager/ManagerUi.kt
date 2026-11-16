@@ -29,8 +29,35 @@ import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isBackPressed
+import androidx.compose.ui.input.pointer.isForwardPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.MeetingRoom
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Computer
@@ -103,6 +130,34 @@ private sealed interface Screen {
     data object Marks : Screen
     data class Browse(val loc: Loc) : Screen
     data object Trash : Screen
+    data class Archive(val item: Item) : Screen
+    data object Duplicates : Screen
+    data object Recent : Screen
+    data object Starred : Screen
+}
+
+/** One pane's history: a stack (Back pops it) and what Back left behind (Forward). */
+private class Pane(start: List<Screen>) {
+    val id = nextPane++
+    var stack by mutableStateOf(start)
+    var ahead by mutableStateOf(emptyList<Screen>())
+    val top: Screen get() = stack.last()
+    fun go(s: Screen) { if (stack.last() != s) { stack = stack + s; ahead = emptyList() } }
+    fun back() { if (stack.size > 1) { ahead = listOf(stack.last()) + ahead; stack = stack.dropLast(1) } }
+    fun forward() { ahead.firstOrNull()?.let { stack = stack + it; ahead = ahead.drop(1) } }
+    fun replace(s: Screen) { stack = stack.dropLast(1) + s; ahead = emptyList() }
+    fun home() { if (stack.size > 1) { ahead = emptyList(); stack = listOf(Screen.Home) } }
+    /** A fresh pane at the same place (a new tab, the other half of a split). */
+    fun twin() = Pane(if (top == Screen.Home) listOf(Screen.Home) else listOf(Screen.Home, top))
+    companion object { var nextPane = 0 }
+}
+
+/** A tab: one pane, or two side by side (split view, F3). */
+private class Tab(first: Pane) {
+    val id = first.id
+    val panes = androidx.compose.runtime.mutableStateListOf(first)
+    var active by mutableStateOf(0)
+    val pane: Pane get() = panes[active.coerceIn(0, panes.lastIndex)]
 }
 
 /** A copy or move waiting for its destination. */
@@ -113,18 +168,65 @@ private data class Op(val move: Boolean, val fromUid: String, val entry: InvEntr
 
 // ── the app ─────────────────────────────────────────────────────────────────
 
-/** The whole of eufiles: a stack of screens over one [FilesHost]. */
+/**
+ * The whole of eufiles: tabs of one or two panes, each a stack of screens,
+ * over one [FilesHost]. Tabs (Ctrl+T / Ctrl+W / Ctrl+Tab, middle-click a
+ * folder), split view (F3, on a wide window), undo (Ctrl+Z, or the bar),
+ * and the sidebar — what the desktop's file managers have (2026-11-15).
+ */
 @Composable
 fun FilesManager(lib: FilesHost, start: Loc? = null) {
-    var stack by remember { mutableStateOf(listOfNotNull<Screen>(Screen.Home, start?.let { Screen.Browse(it) })) }
-    fun go(s: Screen) { stack = stack + s }
-    fun back() { if (stack.size > 1) stack = stack.dropLast(1) }
-    fun replace(s: Screen) { stack = stack.dropLast(1) + s }
-    lib.BackHandler(enabled = stack.size > 1) { back() }
-    // THE CLIPBOARD: what Copy / Cut picked up, carried between folders until pasted.
+    val prefs = remember(lib) { UiPrefs(lib) }
+    val tabs = remember { androidx.compose.runtime.mutableStateListOf(Tab(Pane(listOfNotNull(Screen.Home, start?.let { Screen.Browse(it) })))) }
+    var current by remember { mutableStateOf(0) }
+    val tab = tabs[current.coerceIn(0, tabs.lastIndex)]
+    val pane = tab.pane
+    // THE CLIPBOARD: what Copy / Cut picked up, carried between folders, panes and tabs until pasted.
     var clip by remember { mutableStateOf<Clip?>(null) }
+    lib.BackHandler(enabled = pane.stack.size > 1) { pane.back() }
+    fun newTab(from: Pane = pane) { tabs.add(current + 1, Tab(from.twin())); current += 1 }
+    fun newTabAt(loc: Loc) { tabs.add(current + 1, Tab(Pane(listOf(Screen.Home, Screen.Browse(loc))))) }
+    fun closeTab(i: Int) { if (tabs.size < 2) return; tabs.removeAt(i); if (i < current) current--; current = current.coerceIn(0, tabs.lastIndex) }
+    fun openRoot(r: BrowseRoot, p: Pane) { if (r.mounted) p.go(Screen.Browse(r.loc)) else lib.mount(r) { p.go(Screen.Browse(it)) } }
+    val rootFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
 
-    Column(Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()
+        .onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) false
+            else if (e.isAltPressed) when (e.key) { Key.DirectionLeft -> { pane.back(); true }; Key.DirectionRight -> { pane.forward(); true }; Key.Home -> { pane.home(); true }; else -> false }
+            else if (e.isCtrlPressed && (e.key == Key.Tab || e.key == Key.PageDown || e.key == Key.PageUp)) {
+                val back = e.isShiftPressed || e.key == Key.PageUp
+                if (tabs.size > 1) current = (current + if (back) tabs.size - 1 else 1) % tabs.size; tabs.size > 1
+            }
+            else false
+        }
+        .onKeyEvent { e ->
+            // what a focused field didn't take
+            if (e.type != KeyEventType.KeyDown || !e.isCtrlPressed) false
+            else when (e.key) {
+                Key.T -> { newTab(); true }
+                Key.W -> { if (tabs.size > 1) { closeTab(current); true } else false }
+                Key.Z -> prefs.undoLast()
+                else -> false
+            }
+        }
+        .focusRequester(rootFocus).focusable()) {
+    val wide = maxWidth >= 840.dp
+    // F3: split (wide windows only — two panes don't fit a phone)
+    fun toggleSplit() {
+        if (tab.panes.size > 1) { val keep = tab.pane; tab.panes.removeAll { it !== keep }; tab.active = 0 }
+        else if (wide) { tab.panes.add(pane.twin()); tab.active = 1 }
+    }
+    Row(Modifier.fillMaxSize().onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.F3) { toggleSplit(); true } else false }) {
+    // THE SIDEBAR on a wide window (Nautilus, Dolphin): places, bookmarks, trash, always one click away
+    if (wide) {
+        Sidebar(lib, prefs, here = (pane.top as? Screen.Browse)?.loc, atHome = pane.top == Screen.Home,
+            onHome = pane::home, onRecent = { pane.go(Screen.Recent) }, onBrowse = { pane.go(Screen.Browse(it)) }, onTrash = { pane.go(Screen.Trash) },
+            onStarred = { pane.go(Screen.Starred) }, onRoot = { openRoot(it, pane) })
+        androidx.compose.material3.VerticalDivider()
+    }
+    Column(Modifier.weight(1f).fillMaxSize()) {
         if (lib.picking) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text("Choose a file to send back", color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
@@ -142,7 +244,16 @@ fun FilesManager(lib: FilesHost, start: Loc? = null) {
                 IconButton(onClick = { lib.problem = null }) { Icon(Icons.Outlined.Close, "Dismiss", tint = MaterialTheme.colorScheme.onErrorContainer) }
             }
         }
-        lib.lastNote?.let { note ->
+        // UNDO: the last change, offered for ten seconds (Ctrl+Z works for the last thirty)
+        var shownUndo by remember { mutableStateOf<Undo?>(null) }
+        val newest = prefs.undos.lastOrNull()
+        LaunchedEffect(newest) { shownUndo = newest; if (newest != null) { kotlinx.coroutines.delay(10_000); if (shownUndo === newest) shownUndo = null } }
+        val u = shownUndo
+        if (u != null && u === newest) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(u.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = { shownUndo = null; prefs.undoLast() }) { Text("Undo") }
+        } else lib.lastNote?.let { note ->
             LaunchedEffect(note) { kotlinx.coroutines.delay(3000); if (lib.lastNote == note) lib.lastNote = null }
             Text(note, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
@@ -154,33 +265,101 @@ fun FilesManager(lib: FilesHost, start: Loc? = null) {
                 confirmButton = { TextButton(onClick = { lib.allowMassChange(m.uid) }) { Text("Back them up") } },
                 dismissButton = { TextButton(onClick = { lib.skipMassChange() }) { Text("Skip this time") } })
         }
-        Box(Modifier.weight(1f)) {
-            when (val s = stack.last()) {
-                is Screen.Browse -> BrowseScreen(lib, s.loc, clip, onClip = { clip = it }, onBack = ::back,
-                    onOpen = { go(Screen.Browse(it)) }, onJump = { replace(Screen.Browse(it)) })
-                Screen.Trash -> TrashScreen(lib, onBack = ::back)
-                Screen.Home -> HomeScreen(lib, onOpenFolder = { d, u ->
-                        val live = if (d == lib.deviceId) lib.locOfTracked(u) else null
-                        go(if (live != null) Screen.Browse(live) else Screen.Folder(d, u, "")) },
-                    onBrowse = { go(Screen.Browse(it)) }, onTrash = { go(Screen.Trash) },
-                    onPlace = { p -> go(Screen.Folder(p.source.deviceId, p.source.uid, if (p.entry.isDir) p.entry.path else p.entry.parent)) },
-                    onReport = { go(Screen.Report(it)) }, onSettings = { go(Screen.Settings) },
-                    onLink = { lib.link(null) }, onConnectRecord = { lib.connectRecord() },
-                    onPhone = { go(Screen.Phone) })
-                is Screen.Folder -> FolderScreen(lib, s, onBack = ::back, onDir = { replace(s.copy(dir = it)) },
-                    onCopyMove = { op -> go(Screen.Pick(op)) }, onRecover = { go(Screen.Recover(s.deviceId, s.uid)) },
-                    onConnectRecord = { lib.connectRecord() })
-                Screen.Phone -> PhoneScreen(lib, onBack = ::back)
-                is Screen.Recover -> RecoverScreen(lib, s, onBack = ::back, onRestore = { op -> go(Screen.Pick(op)) })
-                Screen.Marks -> MarksScreen(onBack = ::back)
-                is Screen.Report -> ReportScreen(lib, s.deviceId, onBack = ::back,
-                    onFile = { inv, e -> go(Screen.Folder(inv.source.deviceId, inv.source.uid, e.parent)) })
-                Screen.Settings -> SettingsScreen(lib, onBack = ::back, onConnectRecord = { lib.connectRecord() },
-                    onLink = { lib.link(null) }, onMarks = { go(Screen.Marks) })
-                is Screen.Pick -> PickScreen(lib, s, onBack = ::back, onNavigate = { replace(it) },
-                    onDone = { stack = stack.dropLast(1) })
+        // TABS — the strip shows only once there are two
+        if (tabs.size > 1) TabStrip(tabs.map { t -> screenTitle(lib, t.pane.top) }, current, onPick = { current = it }, onClose = ::closeTab, onNew = { newTab() })
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            tab.panes.forEachIndexed { i, p ->
+                if (i > 0) androidx.compose.material3.VerticalDivider()
+                Box(Modifier.weight(1f).fillMaxHeight().pointerInput(tab, i) {
+                    // a press makes this pane the active one; the mouse's back/forward buttons work on it
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            if (e.type == PointerEventType.Press) {
+                                tab.active = i
+                                when { e.buttons.isBackPressed -> p.back(); e.buttons.isForwardPressed -> p.forward() }
+                            }
+                        }
+                    }
+                }) {
+                    androidx.compose.runtime.key(p.id) {
+                        PaneView(lib, prefs, p, wide, clip, onClip = { clip = it }, onNewTab = ::newTabAt, openRoot = { openRoot(it, p) },
+                            split = if (wide) ::toggleSplit else null, splitOn = tab.panes.size > 1)
+                    }
+                    if (tab.panes.size > 1 && i == tab.active) Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.primary))
+                }
             }
         }
+    }
+    }
+    }
+}
+
+private fun screenTitle(lib: FilesHost, s: Screen): String = when (s) {
+    is Screen.Browse -> if (Virtual.isVirtual(s.loc)) Virtual.label(lib, s.loc) else lib.label(s.loc)
+    Screen.Home -> "eufiles"; Screen.Trash -> "Trash"; Screen.Recent -> "Recent"; Screen.Starred -> "Starred"
+    Screen.Duplicates -> "Duplicates"; is Screen.Archive -> s.item.name; Screen.Settings -> "Settings"
+    else -> "eufiles"
+}
+
+@Composable
+private fun TabStrip(titles: List<String>, current: Int, onPick: (Int) -> Unit, onClose: (Int) -> Unit, onNew: () -> Unit) {
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+            titles.forEachIndexed { i, t ->
+                val on = i == current
+                Row(Modifier.padding(horizontal = 2.dp, vertical = 4.dp).width(180.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .pointerInput(i) {
+                        // middle-click closes, as in every browser and file manager
+                        awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial)
+                            if (e.type == PointerEventType.Press && e.buttons.isTertiaryPressed) { e.changes.forEach { it.consume() }; onClose(i) } } }
+                    }
+                    .clickable { onPick(i) }.padding(start = 12.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(t, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        color = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = { onClose(i) }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, "Close tab", modifier = Modifier.size(16.dp)) }
+                }
+            }
+        }
+        IconButton(onClick = onNew) { Icon(Icons.Outlined.Add, "New tab", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+/** One pane: whatever screen is on top of its stack. */
+@Composable
+private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, clip: Clip?, onClip: (Clip?) -> Unit, onNewTab: (Loc) -> Unit,
+                     openRoot: (BrowseRoot) -> Unit, split: (() -> Unit)?, splitOn: Boolean) {
+    when (val s = p.top) {
+        is Screen.Browse -> BrowseScreen(lib, prefs, s.loc, clip, onClip = onClip, onBack = p::back,
+            onOpen = { p.go(Screen.Browse(it)) }, onJump = { p.replace(Screen.Browse(it)) }, onArchive = { p.go(Screen.Archive(it)) },
+            onNewTab = onNewTab, split = split, splitOn = splitOn)
+        is Screen.Archive -> ArchiveScreen(lib, s.item, onBack = p::back)
+        Screen.Duplicates -> DuplicatesScreen(lib, onBack = p::back, onFolder = { p.go(Screen.Browse(it)) })
+        Screen.Trash -> TrashScreen(lib, onBack = p::back)
+        Screen.Recent -> RecentScreen(lib, onBack = p::back, onFolder = { p.go(Screen.Browse(it)) })
+        Screen.Starred -> StarredScreen(lib, prefs, onBack = p::back, onFolder = { p.go(Screen.Browse(it)) })
+        Screen.Home -> HomeScreen(lib, prefs, wide, onRecent = { p.go(Screen.Recent) }, onOpenFolder = { d, u ->
+                val live = if (d == lib.deviceId) lib.locOfTracked(u) else null
+                p.go(if (live != null) Screen.Browse(live) else Screen.Folder(d, u, "")) },
+            onBrowse = { p.go(Screen.Browse(it)) }, onTrash = { p.go(Screen.Trash) }, onDuplicates = { p.go(Screen.Duplicates) },
+            onMarks = { p.go(Screen.Marks) },
+            onPlace = { pl -> p.go(Screen.Folder(pl.source.deviceId, pl.source.uid, if (pl.entry.isDir) pl.entry.path else pl.entry.parent)) },
+            onReport = { p.go(Screen.Report(it)) }, onSettings = { p.go(Screen.Settings) },
+            onLink = { lib.link(null) }, onConnectRecord = { lib.connectRecord() },
+            onPhone = { p.go(Screen.Phone) }, onRoot = openRoot, onStarred = { p.go(Screen.Starred) })
+        is Screen.Folder -> FolderScreen(lib, s, onBack = p::back, onDir = { p.replace(s.copy(dir = it)) },
+            onCopyMove = { op -> p.go(Screen.Pick(op)) }, onRecover = { p.go(Screen.Recover(s.deviceId, s.uid)) },
+            onConnectRecord = { lib.connectRecord() })
+        Screen.Phone -> PhoneScreen(lib, onBack = p::back)
+        is Screen.Recover -> RecoverScreen(lib, s, onBack = p::back, onRestore = { op -> p.go(Screen.Pick(op)) })
+        Screen.Marks -> MarksScreen(onBack = p::back)
+        is Screen.Report -> ReportScreen(lib, s.deviceId, onBack = p::back,
+            onFile = { inv, e -> p.go(Screen.Folder(inv.source.deviceId, inv.source.uid, e.parent)) })
+        Screen.Settings -> SettingsScreen(lib, onBack = p::back, onConnectRecord = { lib.connectRecord() },
+            onLink = { lib.link(null) }, onMarks = { p.go(Screen.Marks) })
+        is Screen.Pick -> PickScreen(lib, s, onBack = p::back, onNavigate = { p.replace(it) },
+            onDone = { p.stack = p.stack.dropLast(1) })
     }
 }
 
@@ -199,26 +378,53 @@ internal fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit
 
 // ── home: everything, every device ──────────────────────────────────────────
 
+/**
+ * HOME, the eumeter way (Jim, 2026-11-14: "sleek nice usable elegant,
+ * eumeter is a great model"): the title and two quiet icons; search only
+ * when asked; this device first (where things are, then what's tracked),
+ * eumeter's cabinets and rooms, then each other device; the tools behind ⋮.
+ */
 @Composable
-private fun HomeScreen(lib: FilesHost, onOpenFolder: (String, String) -> Unit, onPlace: (Catalog.Place) -> Unit,
+private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean, onRecent: () -> Unit, onOpenFolder: (String, String) -> Unit, onPlace: (Catalog.Place) -> Unit,
                        onReport: (String) -> Unit, onSettings: () -> Unit, onLink: () -> Unit, onConnectRecord: () -> Unit,
-                       onPhone: () -> Unit, onBrowse: (Loc) -> Unit = {}, onTrash: () -> Unit = {}) {
+                       onPhone: () -> Unit, onBrowse: (Loc) -> Unit = {}, onTrash: () -> Unit = {}, onDuplicates: () -> Unit = {},
+                       onMarks: () -> Unit = {}, onRoot: (BrowseRoot) -> Unit = { onBrowse(it.loc) }, onStarred: () -> Unit = {}) {
+    var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var more by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     val cat = lib.catalog
     val me = lib.deviceId
+    lib.BackHandler(enabled = searching) { searching = false; query = "" }
     Column(Modifier.fillMaxSize()) {
-        TopBar("eufiles") {
-            IconButton(onClick = { lib.refresh() }) { Icon(Icons.Outlined.Refresh, "Refresh") }
-            IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("eufiles", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            val tint = MaterialTheme.colorScheme.onSurfaceVariant
+            IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
+                Icon(if (searching) Icons.Outlined.Close else Icons.Outlined.Search, if (searching) "Close search" else "Find a file", tint = tint)
+            }
+            Box {
+                IconButton(onClick = { more = true }) { Icon(Icons.Outlined.MoreVert, "More", tint = tint) }
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                    DropdownMenuItem(text = { Text("Look again") }, onClick = { more = false; lib.refresh() })
+                    if (lib.folders.isNotEmpty()) DropdownMenuItem(text = { Text("Find duplicates") }, onClick = { more = false; onDuplicates() })
+                    if (lib.trash != null) DropdownMenuItem(text = { Text("Trash") }, onClick = { more = false; onTrash() })
+                    DropdownMenuItem(text = { Text("If this ${lib.deviceNoun} were lost…") }, onClick = { more = false; onReport(me) })
+                    DropdownMenuItem(text = { Text("What the marks mean") }, onClick = { more = false; onMarks() })
+                    DropdownMenuItem(text = { Text("Settings") }, onClick = { more = false; onSettings() })
+                }
+            }
         }
-        OutlinedTextField(
-            value = query, onValueChange = { query = it }, singleLine = true,
-            placeholder = { Text("Find a file on any device") },
-            leadingIcon = { Icon(Icons.Outlined.Search, null) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear") } },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-        if (query.isNotBlank()) {
+        if (searching) {
+            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                placeholder = { Text("Find a file on any device") },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
+            )
+        }
+        if (searching && query.isNotBlank()) {
             val hits = remember(query, cat) { cat.search(query) }
             LazyColumn(Modifier.fillMaxSize()) {
                 if (hits.isEmpty()) item { Quiet("Nothing called that, anywhere.") }
@@ -229,63 +435,96 @@ private fun HomeScreen(lib: FilesHost, onOpenFolder: (String, String) -> Unit, o
             }
             return@Column
         }
+        val recent by produceState(emptyList<Item>(), lib.browseVersion, lib.fullAccess) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { lib.recent(12) }.getOrDefault(emptyList()) }
+        }
         LazyColumn(Modifier.fillMaxSize()) {
-            // BROWSE: the whole device, live — eufiles as the file manager.
-            if (lib.fullAccess == false) item {
-                Card {
-                    Text("Use eufiles as your file manager", style = MaterialTheme.typography.titleSmall)
-                    Text("To browse everything on this ${lib.deviceNoun} — every folder, not only the ones you link — Android asks you to allow eufiles “All files access”. " +
-                        "eufiles still has no internet; it only lists, opens and moves what you ask.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { lib.requestFullAccess() }) { Text("Allow access to all files") }
-                }
-            }
-            if (lib.browseRoots.isNotEmpty()) {
-                item { Section("Browse") }
-                items(lib.browseRoots, key = { "root" + it.loc }) { r -> RootRow(r) { onBrowse(r.loc) } }
-                if (lib.trash != null) item {
-                    Row(Modifier.fillMaxWidth().clickable(onClick = onTrash).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(16.dp))
-                        Text("Trash", style = MaterialTheme.typography.bodyLarge)
+            // ── recent: the files you were just in (Files by Google's first strip) ──
+            if (recent.isNotEmpty()) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { Section("Recent") }
+                        TextButton(onClick = onRecent, modifier = Modifier.padding(top = 12.dp, end = 8.dp)) { Text("See all") }
                     }
                 }
+                item { RecentStrip(lib, recent) { lib.openItem(it) } }
             }
-            if (!lib.recordConnected) item {
-                Card {
-                    Text("See every device's folders here", style = MaterialTheme.typography.titleSmall)
-                    Text("Connect your eumeter folder and each device lists its folders there — names and sizes only — so " +
-                        "any device can see what's where, even files that aren't backed up.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = onConnectRecord) { Text("Connect eumeter folder") }
-                }
+            // ── this device: where things are, then what's tracked ──
+            item { Section((if (lib.deviceNoun == "phone") "This phone" else "This computer") + " · " + lib.deviceName) }
+            if (lib.fullAccess == false) item {
+                NavRow(Icons.Outlined.Storage, "See everything on this ${lib.deviceNoun}",
+                    "Allow eufiles all-files access — it still has no internet", accent = true) { lib.requestFullAccess() }
             }
-            item { DeviceHeader(lib.deviceName + " (this device)", if (lib.deviceNoun == "phone") Icons.Outlined.PhoneAndroid else Icons.Outlined.Computer, null, onReport = { onReport(me) }) }
+            // the usual folders as tiles (Downloads, Pictures…) — the sidebar has them on a wide window
+            if (!wide && lib.quickPlaces.isNotEmpty()) item { PlaceTiles(lib.quickPlaces, onBrowse) }
+            items(lib.browseRoots, key = { "root" + it.loc + it.device }) { r -> RootRow(r, onEject = { lib.unmount(r) }) { onRoot(r) } }
             val mine = lib.folders.map { f -> lib.localInventory(f.uid) ?: Inventory(
                 com.eumeter.ui.files.core.InvSource(f.uid, f.name, me, lib.deviceName, f.provider, f.cloud, backup = f.backup, backedUpAt = f.backedUpAt), emptyList()) }
-            if (mine.isEmpty()) item { Quiet("Link a folder — anything on this phone, or a Dropbox, Drive or server folder its own app keeps in sync.") }
             items(mine, key = { "me" + it.source.uid }) { inv -> SourceRow(inv) { onOpenFolder(me, inv.source.uid) } }
             item {
-                Row(Modifier.fillMaxWidth().clickable(onClick = onPhone).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.PhoneAndroid, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(16.dp))
-                    Column {
-                        Text("Your ${lib.deviceNoun}'s folders", color = MaterialTheme.colorScheme.primary)
-                        Text(lib.usualPlaces.take(3).joinToString(", ") { it.label } + "… one tap each", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box {
+                    NavRow(Icons.Outlined.Add, "Add a folder", null, accent = true) {
+                        if (lib.usualPlaces.isEmpty()) onLink() else adding = true
+                    }
+                    DropdownMenu(expanded = adding, onDismissRequest = { adding = false }) {
+                        DropdownMenuItem(text = { Text("Your ${lib.deviceNoun}'s usual folders") }, onClick = { adding = false; onPhone() })
+                        DropdownMenuItem(text = { Text("Any folder…") }, onClick = { adding = false; onLink() })
                     }
                 }
-                Row(Modifier.fillMaxWidth().clickable(onClick = onLink).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(16.dp))
-                    Text("Link any folder", color = MaterialTheme.colorScheme.primary)
+            }
+            // ── every file of a kind (Files by Google's categories) ──
+            if (!wide && lib.categories.isNotEmpty()) { item { Section("By kind") }; item { PlaceTiles(lib.categories, onBrowse) } }
+            // ── starred ──
+            if (!wide && prefs.starred.isNotEmpty()) item { NavRow(Icons.Outlined.Star, "Starred", "%,d".format(prefs.starred.size), onClick = onStarred) }
+            // ── bookmarks ──
+            if (!wide && prefs.bookmarks.isNotEmpty()) {
+                item { Section("Bookmarks") }
+                items(prefs.bookmarks, key = { "bm" + it.loc }) { b -> NavRow(Icons.Outlined.Bookmark, b.label, null) { onBrowse(b.loc) } }
+            }
+            // ── eumeter: its cabinets and rooms (read-only) ──
+            if (lib.recordAccess != null) item {
+                val scopes by produceState(emptyList<com.eumeter.ui.files.core.RecordScope>(), lib.browseVersion, lib.recordConnected) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Virtual.scopes(lib) }.getOrDefault(emptyList()) }
+                }
+                if (scopes.isNotEmpty()) Column {
+                    Section("eumeter")
+                    scopes.forEach { sc ->
+                        val n = sc.children(null).size
+                        NavRow(if (sc.key.isEmpty()) Icons.Outlined.Inventory2 else Icons.Outlined.MeetingRoom,
+                            if (sc.key.isEmpty()) "Cabinets" else sc.name,
+                            (if (sc.key.isEmpty()) "" else "room · ") + "%,d cabinet%s".format(n, if (n == 1) "" else "s")) {
+                            onBrowse(Loc("eumeter:${sc.key}", ""))
+                        }
+                    }
                 }
             }
+            // ── every other device ──
             for (dev in cat.devices.filter { it.id != me }) {
-                item { DeviceHeader(dev.name, Icons.Outlined.Computer, "seen ${ago(dev.lastSeen)}", onReport = { onReport(dev.id) }) }
+                item { DeviceHeader(dev.name, "seen ${ago(dev.lastSeen)}", onReport = { onReport(dev.id) }) }
                 items(dev.sources, key = { dev.id + it.source.uid }) { inv -> SourceRow(inv) { onOpenFolder(dev.id, inv.source.uid) } }
+            }
+            if (!lib.recordConnected) item {
+                Section("Your other devices")
+                NavRow(Icons.Outlined.Devices, "Connect your eumeter folder",
+                    "Each device lists its folders there (names and sizes, never contents), so you see what's where", accent = true, onClick = onConnectRecord)
             }
             item { Spacer(Modifier.height(32.dp)) }
         }
+    }
+}
+
+/** One row of a list that goes somewhere: icon, title, a quiet second line. */
+@Composable
+internal fun NavRow(icon: ImageVector, title: String, sub: String?, accent: Boolean = false, trailing: @Composable () -> Unit = {}, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+            sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+        trailing()
     }
 }
 
@@ -300,15 +539,15 @@ internal fun Quiet(text: String) = Text(text, style = MaterialTheme.typography.b
     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
 
 @Composable
-private fun DeviceHeader(name: String, icon: ImageVector, sub: String?, onReport: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+private fun DeviceHeader(name: String, sub: String?, onReport: () -> Unit) {
+    // A device is a section like any other — its name as the head — with "if lost" a quiet word beside it.
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(name + (sub?.let { "  ·  $it" } ?: ""), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = onReport) { Text("If lost…", style = MaterialTheme.typography.labelMedium) }
         }
-        TextButton(onClick = onReport) { Text("If lost…") }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
     }
 }
 
@@ -343,10 +582,12 @@ internal enum class MarkKind { CLOUD, BACKUP, BACKUP_PENDING, DEVICE, ONLY_HERE 
 @Composable
 internal fun Mark(kind: MarkKind, label: String?) {
     val (icon, tint, desc) = when (kind) {
-        MarkKind.CLOUD -> Triple(Icons.Outlined.Cloud, MaterialTheme.colorScheme.secondary, "Kept in ${label ?: "the cloud"}")
+        // distinct by SHAPE first, and by tone in eumeter's warm palette: cloud warm white, backup amber,
+        // another device muted, only-here red — never several yellows side by side
+        MarkKind.CLOUD -> Triple(Icons.Outlined.Cloud, MaterialTheme.colorScheme.onSurface, "Kept in ${label ?: "the cloud"}")
         MarkKind.BACKUP -> Triple(Icons.Outlined.Backup, MaterialTheme.colorScheme.primary, "In your eumeter backup")
         MarkKind.BACKUP_PENDING -> Triple(Icons.Outlined.Backup, MaterialTheme.colorScheme.onSurfaceVariant, "Backup not finished yet")
-        MarkKind.DEVICE -> Triple(Icons.Outlined.Devices, MaterialTheme.colorScheme.tertiary, "Also on ${label ?: "another device"}")
+        MarkKind.DEVICE -> Triple(Icons.Outlined.Devices, MaterialTheme.colorScheme.onSurfaceVariant, "Also on ${label ?: "another device"}")
         MarkKind.ONLY_HERE -> Triple(Icons.Outlined.ErrorOutline, MaterialTheme.colorScheme.error, "Only here — not kept anywhere else")
     }
     Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(16.dp))
@@ -385,7 +626,7 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
         }
         HorizontalDivider()
         LazyColumn(Modifier.fillMaxSize()) {
-            if (nodes.isEmpty()) item { Quiet(if (inv.entries.isEmpty() && local != null) "Still reading this folder…" else "Empty.") }
+            if (nodes.isEmpty() && inv.entries.isEmpty() && local != null) item { Quiet("Still reading this folder…") }
             items(nodes, key = { it.entry.path }) { n ->
                 val e = n.entry
                 val locs = if (e.isDir) emptyList() else lib.catalog.locations(inv, e)
@@ -434,9 +675,11 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
             action("Copy to…", ready) { onCopyMove(Op(false, s.uid, e)) }
             action("Move to…", ready) { onCopyMove(Op(true, s.uid, e)) }
             action("Rename", ready) { renaming = e }
-            if (e.isDir && inv.source.backup) {
+            if (inv.source.backup && (e.path in inv.source.backupExcluded || !inv.source.excluded(e.path))) {
+                // per folder AND per file (Jim: choices down to the single file)
                 val out = e.path in inv.source.backupExcluded
-                action(if (out) "Back up this folder again" else "Don't back up this folder") { lib.toggleExcluded(s.uid, e.path) }
+                val what = if (e.isDir) "folder" else "file"
+                action(if (out) "Back up this $what again" else "Don't back up this $what") { lib.toggleExcluded(s.uid, e.path) }
             }
             if (!e.isDir) action("Where is it kept?") { infoFor = e }
             action("Delete", ready) { deleting = e }
@@ -767,8 +1010,12 @@ private fun SettingsScreen(lib: FilesHost, onBack: () -> Unit, onConnectRecord: 
 }
 
 @Composable
-internal fun Section(title: String) = Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-    modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 6.dp))
+internal fun Section(title: String) = Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+    // eumeter's section head: small, bold, muted, over a hairline (CabinetSearchView.SectionHead)
+    Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp))
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+}
 
 // ── words for times ─────────────────────────────────────────────────────────
 
@@ -786,16 +1033,9 @@ internal fun ago(ms: Long): String {
 
 internal fun date(ms: Long): String = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ms))
 
-val EufilesDark = darkColorScheme(
-    primary = Color(0xFFFD5F3A), secondary = Color(0xFFFBB82E),
-    background = Color(0xFF0D0A08), surface = Color(0xFF14110E),
-    surfaceVariant = Color(0xFF2A241F), onSurfaceVariant = Color(0xFFB8AC9F),
-)
-val EufilesLight = lightColorScheme(
-    primary = Color(0xFFC8431F), secondary = Color(0xFFB57F0A),
-    background = Color(0xFFFBF7F2), surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFEFE7DD), onSurfaceVariant = Color(0xFF5E544A),
-)
+/** eufiles wears the family look — see com.eumeter.ui.files.EuFamilyTheme. */
+val EufilesDark get() = com.eumeter.ui.files.EuFamilyTheme.dark
+val EufilesLight get() = com.eumeter.ui.files.EuFamilyTheme.light
 
 // ── your phone, one tap per folder ──────────────────────────────────────────
 

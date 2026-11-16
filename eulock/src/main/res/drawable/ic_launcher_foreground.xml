@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PLACEHOLDER eulock mark (Jim chooses the real one from candidate
+     sheets): the dial's arc standing as a shackle over a body in the brand
+     gradient, one dot for the keyhole. Same geometry as
+     eulock-desktop/src/main/resources/eulock-icon.png. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M43,54 L43,46 A11,11 0 0 1 65,46 L65,54"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="43" android:startY="0" android:endX="65" android:endY="0"
+                android:startColor="#FD5F3A" android:endColor="#FBB82E" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M41,52 L67,52 A5,5 0 0 1 72,57 L72,73 A5,5 0 0 1 67,78 L41,78 A5,5 0 0 1 36,73 L36,57 A5,5 0 0 1 41,52 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="36" android:startY="0" android:endX="72" android:endY="0"
+                android:startColor="#FD5F3A" android:endColor="#FBB82E" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#0D0A08"
+        android:pathData="M50.6,64 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" />
+</vector>

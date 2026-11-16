@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -55,7 +56,13 @@ import com.eumeter.ui.files.LocalFilePlatform
 class ViewActivity : ComponentActivity() {
 
     private var current by mutableStateOf<FileSource?>(null)
+    /** Opened with ACTION_EDIT: start in the editor (when the file can be edited). */
+    private var startEdit by mutableStateOf(false)
     private var showSettings by mutableStateOf(false)
+    /** The open file has unsaved edits (the viewer says so). */
+    private var unsaved = false
+    /** A file that arrived while edits were unsaved, waiting on "Discard changes?". */
+    private var pending by mutableStateOf<Pair<FileSource, Boolean>?>(null)
     private lateinit var settings: SettingsStore
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +70,7 @@ class ViewActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         settings = SettingsStore(this)
         current = sourceFrom(intent)
+        startEdit = intent?.action == Intent.ACTION_EDIT
         setContent {
             val s = settings.current
             val dark = when (s.theme) {
@@ -75,8 +83,8 @@ class ViewActivity : ComponentActivity() {
                 val style = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            val scheme = if (dark) EuDark.copy(primary = s.accent.dark) else EuLight.copy(primary = s.accent.light)
-            MaterialTheme(colorScheme = scheme) {
+            // THE FAMILY LOOK (eumeter's palette, type and shapes), in the chosen accent
+            com.eumeter.ui.files.EuFamily(dark, accent = if (dark) s.accent.dark else s.accent.light) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     CompositionLocalProvider(
                         LocalFilePlatform provides remember { platform() },
@@ -86,7 +94,7 @@ class ViewActivity : ComponentActivity() {
                             if (uri != null) current = UriSource(this, uri, contentResolver.getType(uri))
                         }
                         val src = current
-                        if (src != null) FileViewer(src, Modifier.safeDrawingPadding())
+                        if (src != null) FileViewer(src, Modifier.safeDrawingPadding(), edit = startEdit)
                         else Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                             TextButton(
                                 onClick = { showSettings = true },
@@ -114,6 +122,20 @@ class ViewActivity : ComponentActivity() {
                             BackHandler { showSettings = false }
                             SettingsScreen(settings, dark, onBack = { showSettings = false }, Modifier.safeDrawingPadding())
                         }
+                        pending?.let { (next, edit) ->
+                            AlertDialog(
+                                onDismissRequest = { pending = null },
+                                title = { Text("Discard changes?") },
+                                text = { Text("${current?.name ?: "This file"} has unsaved changes. ${next.name} is waiting to open.") },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        pending = null; unsaved = false
+                                        current = next; startEdit = edit; showSettings = false
+                                    }) { Text("Discard") }
+                                },
+                                dismissButton = { TextButton(onClick = { pending = null }) { Text("Keep editing") } },
+                            )
+                        }
                     }
                 }
             }
@@ -122,13 +144,18 @@ class ViewActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        sourceFrom(intent)?.let { current = it; showSettings = false }
+        val next = sourceFrom(intent) ?: return
+        val edit = intent.action == Intent.ACTION_EDIT
+        // Never drop typing for a file that just arrived: ask first.
+        if (unsaved) pending = next to edit
+        else { current = next; startEdit = edit; showSettings = false }
     }
 
     private fun sourceFrom(intent: Intent?): FileSource? {
         intent ?: return null
         val uri: Uri? = when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data
+            // EDIT carries the same data uri (with a write grant when the sender gave one).
+            Intent.ACTION_VIEW, Intent.ACTION_EDIT -> intent.data
             Intent.ACTION_SEND -> if (android.os.Build.VERSION.SDK_INT >= 33)
                 intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
             else @Suppress("DEPRECATION") (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
@@ -154,6 +181,9 @@ class ViewActivity : ComponentActivity() {
         share = { src -> shareElsewhere(src) },
         onSettings = { showSettings = true },
         backHandler = { enabled, onBack -> BackHandler(enabled, onBack) },
+        save = { src, bytes -> (src as? UriSource)?.write(bytes) ?: throw java.io.IOException("This isn't a file — nothing to save it to.") },
+        canSave = { it is UriSource },
+        onUnsavedChange = { unsaved = it },
     )
 
     /** The system share sheet, with a read grant for the file — never back to euview itself. */
@@ -242,6 +272,40 @@ class UriSource(private val ctx: android.content.Context, val uri: Uri, override
     }
     override val name: String get() = meta.first
     override val size: Long? get() = meta.second
+    /**
+     * Writes [bytes] over the whole file: "wt" (truncate) first, "w" where a
+     * provider doesn't know "wt" — then cut any old tail off ("w" doesn't
+     * always truncate) and read it back to be sure. Throws with a message to
+     * show; the editor keeps the typed text either way.
+     */
+    fun write(bytes: ByteArray) {
+        val cr = ctx.contentResolver
+        fun open(mode: String): java.io.OutputStream = cr.openOutputStream(uri, mode) ?: throw java.io.FileNotFoundException(mode)
+        val out = try { open("wt") }
+        catch (e: SecurityException) { throw java.io.IOException(READ_ONLY) }
+        catch (e: Exception) {
+            // "wt" unknown to this provider, or no write access at all.
+            try { open("w") } catch (e2: Exception) { throw java.io.IOException(READ_ONLY) }
+        }
+        try {
+            out.use {
+                it.write(bytes)
+                it.flush()
+                (it as? java.io.FileOutputStream)?.let { f ->
+                    runCatching { if (f.channel.size() > bytes.size) f.channel.truncate(bytes.size.toLong()) }
+                    runCatching { f.fd.sync() }
+                }
+            }
+        } catch (e: SecurityException) {
+            throw java.io.IOException(READ_ONLY)
+        } catch (e: java.io.IOException) {
+            throw java.io.IOException("Couldn't save: ${e.message ?: "the write failed"}.")
+        }
+        // Read it back: a provider that ignored the truncate would leave the old tail behind.
+        val back = runCatching { read(bytes.size + 1) }.getOrNull() ?: return
+        if (!back.contentEquals(bytes)) throw java.io.IOException("Saved, but the file reads back differently — check it before closing.")
+    }
+
     override fun read(limit: Int): ByteArray =
         ctx.contentResolver.openInputStream(uri)?.use { input ->
             val out = java.io.ByteArrayOutputStream()
@@ -255,6 +319,8 @@ class UriSource(private val ctx: android.content.Context, val uri: Uri, override
             out.toByteArray()
         } ?: ByteArray(0)
 }
+
+private const val READ_ONLY = "This app gave euview a read-only copy — open it from eufiles (or with Open with) to edit."
 
 // The family's colours: eumeter's ground and its logo gradient's ends.
 private val EuDark = darkColorScheme(

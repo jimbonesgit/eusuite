@@ -59,6 +59,57 @@ class ChatExportParserTest {
         assertEquals(at(2024, 3, 4, 10, 0), parse("2024-03-04, 10:00 - Ana: x")!!.messages[0].time)
     }
 
+    @Test fun signalPerChatExport() {
+        val e = parse(
+            """
+            Chat export: Ana
+            Exported on: 2026-01-03 09:00:00
+            ====================
+            [2026-01-02 10:00:00] Ana: hello
+            [2026-01-02 10:01:00] You: [Image: media/2026-01-02-12.jpg] look at this
+            --- 2026-01-02 10:02:00 Ana set disappearing messages to 1 week ---
+            [2026-01-02 10:03:00] Ana: nice
+            """.trimIndent(), "chat.txt",
+        )!!
+        assertTrue(e.signal)
+        assertEquals("Ana", e.title)
+        assertEquals(3, e.messages.size)
+        assertEquals(at(2026, 1, 2, 10, 0), e.messages[0].time)
+        assertEquals("2026-01-02-12.jpg", e.messages[1].attachment)
+        assertEquals("look at this", e.messages[1].text)
+        assertEquals("the event line is nobody's words and ends the message above it", "nice", e.messages[2].text)
+        assertTrue("You" in e.participants)
+    }
+
+    @Test fun signalWholeHistoryJson() {
+        val lines = listOf(
+            """{"version":"1","backupTimeMs":"1767400000000"}""",
+            """{"recipient":{"id":"1","self":{}}}""",
+            """{"recipient":{"id":"2","contact":{"e164":"447700900123","profileGivenName":"Ana","profileFamilyName":"Lopez"}}}""",
+            """{"recipient":{"id":"3","destination":{"group":{"snapshot":{"title":{"title":"Family"}}}}}}""",
+            """{"chat":{"id":"10","recipientId":"2"}}""",
+            """{"chat":{"id":"11","recipientId":"3"}}""",
+            """{"chatItem":{"chatId":"10","authorId":"2","dateSent":"1767300000000","incoming":{},"standardMessage":{"text":{"body":"hello"}}}}""",
+            """{"chatItem":{"chatId":"10","authorId":"1","dateSent":"1767300060000","outgoing":{},"standardMessage":{"text":{"body":"hi Ana"}}}}""",
+            """{"chatItem":{"chatId":"11","authorId":"2","dateSent":"1767300120000","item":{"standardMessage":{"attachments":[{}]}}}}""",
+            """{"chatItem":{"chatId":"11","authorId":"2","dateSent":"1767300180000","updateMessage":{}}}""",
+            "not json at all",
+        )
+        val convs = ArrayList<Triple<String, Boolean, String>>()
+        val landed = HashMap<Long, MutableList<Incoming>>()
+        val r = SignalExport.import(
+            lines.joinToString("\n").byteInputStream(),
+            { t, g, a -> convs += Triple(t, g, a); convs.size.toLong() },
+            { c, l -> landed.getOrPut(c) { ArrayList() } += l; l.size },
+        )
+        assertEquals(2, r.conversations); assertEquals(3, r.messages)
+        assertEquals(Triple("Ana Lopez", false, "+447700900123"), convs[0])
+        assertEquals(Triple("Family", true, ""), convs[1])
+        assertEquals(listOf(false, true), landed[1L]!!.map { it.out })
+        assertEquals("Ana Lopez", landed[1L]!![0].sender)
+        assertEquals("[attachment]", landed[2L]!![0].text)
+    }
+
     @Test fun ordinaryTextIsNotAnExport() {
         assertNull(parse("just a note I shared\nwith two lines"))
         assertTrue(ChatExportParser.isPicture("a.JPG"))

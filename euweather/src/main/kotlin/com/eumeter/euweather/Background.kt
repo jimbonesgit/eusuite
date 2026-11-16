@@ -34,6 +34,11 @@ object Refresher {
 
     /** Starts or stops the hourly job to match what is wanted now. Cheap; call freely. */
     fun arm(ctx: Context) {
+        // Called from screens and from the widget: whatever the system says to it, it must never take the app down.
+        runCatching { armOrThrow(ctx) }
+    }
+
+    private fun armOrThrow(ctx: Context) {
         val app = ctx.applicationContext
         val jobs = app.getSystemService(JobScheduler::class.java) ?: return
         val wanted = Store(app).let { it.selected != null && (it.anyTelling || WeatherWidget.count(app) > 0) }
@@ -111,7 +116,7 @@ object Telling {
             val n = NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_weather)
                 .setContentTitle(a.title)
-                .setContentText(listOf(a.text, place).filter { it.isNotBlank() }.joinToString(" "))
+                .setContentText(listOf(a.text.trimEnd('.'), place).filter { it.isNotBlank() }.joinToString(" · "))
                 .setContentIntent(open).setAutoCancel(true)
                 .setWhen(System.currentTimeMillis())
                 .build()

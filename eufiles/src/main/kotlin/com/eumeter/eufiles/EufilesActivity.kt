@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.compose.ui.graphics.asImageBitmap
 import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -58,8 +59,20 @@ class EufilesActivity : ComponentActivity() {
         picking = intent?.action == Intent.ACTION_GET_CONTENT
         val host = AndroidHost()
         val start = startLoc(intent)
+        // eumeter asked for one file: open it once its folder list is in (local, or the backup copy)
+        if (intent?.action == OPEN_PLACE) intent.getStringExtra("path")?.let { path ->
+            val root = start?.root ?: return@let
+            lifecycleScope.launch {
+                repeat(30) {
+                    val ready = host.catalog.inventories.any { "inv:${it.source.deviceId}:${it.source.uid}" == root }
+                    if (ready) { com.eumeter.ui.filesmanager.Virtual.open(host, com.eumeter.ui.filesmanager.Item(
+                        com.eumeter.ui.filesmanager.Loc(root, path), path.substringAfterLast('/'), false)); return@launch }
+                    kotlinx.coroutines.delay(200)
+                }
+            }
+        }
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) EufilesDark else EufilesLight) {
+            com.eumeter.ui.files.EuFamily(isSystemInDarkTheme()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.safeDrawingPadding()) { FilesManager(host, start = start) }
                 }
@@ -74,8 +87,14 @@ class EufilesActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) { storage.purgeOldTrash() }
     }
 
-    /** "Open folder" from another app: a file:// path, or a storage document id. */
+    /** "Open folder" from another app: a file:// path, or a storage document id; or eumeter's OPEN_PLACE. */
     private fun startLoc(i: Intent?): com.eumeter.ui.filesmanager.Loc? {
+        if (i?.action == OPEN_PLACE) {
+            val dev = i.getStringExtra("deviceId") ?: return null
+            val uid = i.getStringExtra("folderUid") ?: return null
+            val path = i.getStringExtra("path").orEmpty()
+            return com.eumeter.ui.filesmanager.Loc("inv:$dev:$uid", path.substringBeforeLast('/', ""))
+        }
         if (i?.action != Intent.ACTION_VIEW) return null
         val d = i.data ?: return null
         val path = when (d.scheme) {
@@ -230,6 +249,20 @@ class EufilesActivity : ComponentActivity() {
             return com.eumeter.ui.filesmanager.Loc("saf:$uid", "")
         }
 
+        // ── the basics every file manager has (2026-11-15) ──
+        override fun pref(key: String) = lib.store.pref(key)
+        override fun setPref(key: String, value: String?) = lib.store.setPref(key, value)
+        override val quickPlaces get() = storage.quickPlaces(full)
+        override suspend fun recent(limit: Int) = storage.recent(full, limit)
+        override suspend fun thumbnail(item: com.eumeter.ui.filesmanager.Item, px: Int) =
+            storage.thumbnail(item, px, if (item.loc.root == "fs") null else uriOfItem(item))?.asImageBitmap()
+        override val categories get() = storage.categories(full)
+        override val canNewFile = true
+        override fun newFile(dir: com.eumeter.ui.filesmanager.Loc, name: String) = lib.operate("Making “$name”…") { "Made " + storage.newFile(dir, name) }.let {}
+        override fun pathOf(loc: com.eumeter.ui.filesmanager.Loc) = loc.path.takeIf { loc.root == "fs" }
+        override fun locOfPath(text: String) = if (full) storage.locOfPath(text) else null
+        override fun changeStamp(loc: com.eumeter.ui.filesmanager.Loc) = if (loc.root == "fs") java.io.File(loc.path).lastModified() else null
+
         override fun openItem(item: com.eumeter.ui.filesmanager.Item) { uriOfItem(item)?.let { openUri(it, item.mime) } ?: run { lib.problem = "Can't open ${item.name}." } }
         override fun openItemWith(item: com.eumeter.ui.filesmanager.Item) {
             uriOfItem(item)?.let { runCatching { startActivity(Intent.createChooser(intentFor(Intent.ACTION_VIEW, it, item.mime), null)) } }
@@ -244,7 +277,15 @@ class EufilesActivity : ComponentActivity() {
         override fun newFolder(dir: com.eumeter.ui.filesmanager.Loc, name: String) = lib.operate("Making “$name”…") { storage.newFolder(dir, name); "Made $name" }.let {}
         override fun paste(items: List<com.eumeter.ui.filesmanager.Item>, into: com.eumeter.ui.filesmanager.Loc, move: Boolean) =
             lib.operate(if (move) "Moving…" else "Copying…") {
-                val n = items.sumOf { storage.paste(it, into, move) }
+                // PROGRESS: phone-storage copies are counted first ("12 of 340"); linked-folder ones count up as they go
+                val fsItems = items.filter { it.loc.root == "fs" }.map { java.io.File(it.loc.path) }
+                val (total, bytes) = com.eumeter.ui.files.core.FileWalk.count(fsItems)
+                var done = 0
+                val verb = if (move) "Moving" else "Copying"
+                val tick: (String) -> Unit = { name -> done++
+                    lib.progress(if (total > 0 && done <= total) "$verb %,d of %,d (%s) · %s".format(done, total, com.eumeter.ui.files.humanSize(bytes), name)
+                        else "$verb %,d · %s".format(done, name)) }
+                val n = items.sumOf { storage.paste(it, into, move, tick) }
                 if (move) "Moved %,d items".format(items.size) else "Copied %,d files".format(n)
             }.let {}
         override fun renameItem(item: com.eumeter.ui.filesmanager.Item, newName: String) = lib.operate("Renaming…") { storage.rename(item, newName); "Renamed to $newName" }.let {}
@@ -265,6 +306,53 @@ class EufilesActivity : ComponentActivity() {
         override fun deleteFromTrash(id: String) = lib.operate("Deleting for good…") { storage.trash.deleteForever(id); "Deleted for good" }.let {}
         override fun emptyTrash() = lib.operate("Emptying the trash…") { storage.trash.empty(); "Trash emptied" }.let {}
 
+        // ── archives, duplicates ──
+        override fun canOpenArchive(item: com.eumeter.ui.filesmanager.Item) = !item.isDir && com.eumeter.ui.files.core.Archives.isArchive(item.name)
+        override suspend fun archiveEntries(item: com.eumeter.ui.filesmanager.Item): List<com.eumeter.ui.files.core.Archives.Entry> {
+            val f = storage.localFile(item)
+            return try { com.eumeter.ui.files.core.Archives.list(f) } finally { if (item.loc.root != "fs") f.delete() }
+        }
+        override fun extract(item: com.eumeter.ui.filesmanager.Item, into: com.eumeter.ui.filesmanager.Loc, only: Set<String>?) =
+            lib.operate("Extracting ${item.name}…") { "Extracted into " + storage.extract(item, into, only) { n, name -> lib.progress("Extracting %,d · %s".format(n, name)) } }.let {}
+        override fun canCompress(items: List<com.eumeter.ui.filesmanager.Item>) = items.isNotEmpty() && items.all { it.loc.root == "fs" }
+        override fun compress(items: List<com.eumeter.ui.filesmanager.Item>, into: com.eumeter.ui.filesmanager.Loc, zipName: String) =
+            lib.operate("Compressing…") { storage.compress(items, into, zipName) { n, name -> lib.progress("Compressing %,d · %s".format(n, name)) } }.let {}
+        override suspend fun duplicates(onProgress: (String) -> Unit): List<com.eumeter.ui.files.core.Duplicates.Group> {
+            val cands = com.eumeter.ui.files.core.Duplicates.candidates(lib.locals.values.map { it.inventory })
+            val total = cands.sumOf { it.size }
+            return com.eumeter.ui.files.core.Duplicates.confirm(cands, { p -> storage.hash(p.source.uid, p.entry.path) }) { n ->
+                onProgress("Comparing %,d of %,d files of the same size…".format(n, total)) }
+        }
+        override fun itemOf(place: com.eumeter.ui.files.core.Catalog.Place) =
+            if (place.source.deviceId != lib.store.deviceId) null else storage.itemOf(place.source.uid, place.entry, full)
+
+        // ── eumeter's cabinets and rooms (read-only), through the eumeter-folder grant ──
+        override val recordAccess: com.eumeter.ui.files.core.RecordAccess? get() {
+            val tree = lib.store.recordTree.takeIf { lib.recordConnected } ?: return null
+            val saf = Saf(contentResolver)
+            return object : com.eumeter.ui.files.core.RecordAccess {
+                private val root by lazy { saf.rootDocId(tree) }
+                override fun open(rel: String) = saf.find(tree, root, rel)?.let { contentResolver.openInputStream(saf.docUri(tree, it)) }
+                override fun list(rel: String) = saf.find(tree, root, rel)?.let { id ->
+                    saf.children(tree, id).map { com.eumeter.ui.files.core.RecordAccess.Child(it.name, it.isDir, it.size, it.modified) }
+                }
+            }
+        }
+        /** Handed over with READ permission only: a note's readable copy is never edited (eumeter wouldn't read it back). */
+        override fun openRecordFile(rel: String, name: String, mime: String?) {
+            lifecycleScope.launch {
+                val uri = withContext(Dispatchers.IO) {
+                    val tree = lib.store.recordTree ?: return@withContext null
+                    val saf = Saf(contentResolver)
+                    saf.find(tree, saf.rootDocId(tree), rel)?.let { saf.docUri(tree, it) }
+                } ?: run { lib.problem = "That note's copy isn't in the eumeter folder."; return@launch }
+                val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime ?: "text/markdown").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val viaEuview = Intent(view).setPackage("com.eumeter.euview")
+                runCatching { startActivity(if (viaEuview.resolveActivity(packageManager) != null) viaEuview else view) }
+                    .onFailure { lib.problem = "No app here opens notes." }
+            }
+        }
+
         override val picking: Boolean get() = this@EufilesActivity.picking
         override fun pick(item: com.eumeter.ui.filesmanager.Item) {
             val uri = uriOfItem(item) ?: run { lib.problem = "Can't hand that file over."; return }
@@ -274,6 +362,8 @@ class EufilesActivity : ComponentActivity() {
         }
         override fun cancelPick() { setResult(RESULT_CANCELED); finish() }
     }
+
+    companion object { const val OPEN_PLACE = "com.eumeter.eufiles.action.OPEN_PLACE" }
 
     private fun LinkedFolder.info() = FolderInfo(uid, name, provider, cloud, backup, backedUpAt, showHidden, excluded)
 }

@@ -73,11 +73,7 @@ private val SECTIONS = listOf(
     DocSection(
         "Duration",
         "Every entry is a length of time stored as whole seconds in the integer value field. " +
-        "Stopwatch, countdown, custom countdown and typed entry all produce identical rows — " +
-        "the capture method is not recorded, only the duration. " +
-        "A running clock is wall-clock anchored and survives app closes and reboots; " +
-        "a countdown that finishes while the app is closed logs its full length with the timestamp it actually hit zero. " +
-        "Pausing is bookkeeping only — paused time never counts. " +
+        "A duration is typed in; only the duration is recorded. " +
         "Goals entered in minutes are stored and compared in seconds.",
     ),
     DocSection(

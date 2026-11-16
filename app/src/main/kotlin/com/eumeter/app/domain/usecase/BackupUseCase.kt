@@ -2258,6 +2258,7 @@ class BackupUseCase @Inject constructor(
                         put("roomUid", d.roomUid ?: JSONObject.NULL)
                         put("createdAt", d.createdAt)
                         put("deletedAt", d.deletedAt ?: JSONObject.NULL)
+                        put("folderLink", d.folderLink ?: JSONObject.NULL)
                         sync(d.uid, d.updatedAt, d.writerId)
                     })
                 }

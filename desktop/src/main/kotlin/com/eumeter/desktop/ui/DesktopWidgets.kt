@@ -69,6 +69,8 @@ import com.eumeter.ui.widget.normalisedUrl
  * here too.
  */
 class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
+    /** A website tile can count visits here: this computer reads eubrowser's rows (BrowserUseFiles). */
+    override val browserCounts: Boolean get() = com.eumeter.desktop.store.BrowserUseFiles.available()
     var settings by mutableStateOf<Triple<String, String, WidgetSpec>?>(null)
     /** A faded widget was clicked: (metric uid, name, spec) — the direct ask to link it here. */
     var linkAsk by mutableStateOf<Triple<String, String, WidgetSpec>?>(null)
@@ -166,6 +168,15 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
     }
 
     override fun run(metricId: Long, name: String, spec: WidgetSpec) {
+        // A FILE PANEL: the file goes to eufiles (here, the backup copy, or "it's on <device>").
+        if (spec.kind == WidgetKind.FILE) {
+            com.eumeter.ui.filesmanager.EFileKey.parse(spec.url)?.let { (dev, uid, path) ->
+                val bin = java.io.File("/opt/eufiles/bin/eufiles")
+                if (bin.canExecute()) runCatching { ProcessBuilder(bin.absolutePath, "--place=$dev:$uid:$path").start() }
+                else java.awt.Toolkit.getDefaultToolkit().beep()
+            }
+            return
+        }
         // A RESTART OR SHUTDOWN IS NEVER ONE CLICK: the dialog asks, then
         // [runNow] does what this would have.
         if ((spec.kind == WidgetKind.RESTART || spec.kind == WidgetKind.SHUTDOWN) && powerConfirm == null) {

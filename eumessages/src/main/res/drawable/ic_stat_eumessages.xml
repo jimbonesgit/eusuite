@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark for the status bar: one colour, as Android requires there. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M5,3.5 L19,3.5 Q22,3.5 22,6.5 L22,14.5 Q22,17.5 19,17.5 L10,17.5 L5,21.5 L6,17.5 L5,17.5 Q2,17.5 2,14.5 L2,6.5 Q2,3.5 5,3.5 Z M5,5.5 Q4,5.5 4,6.5 L4,14.5 Q4,15.5 5,15.5 L19,15.5 Q20,15.5 20,14.5 L20,6.5 Q20,5.5 19,5.5 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M6.6,10.5 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0 Z M10.6,10.5 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0 Z M14.6,10.5 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0 Z" />
+</vector>

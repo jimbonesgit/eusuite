@@ -159,6 +159,7 @@ fun DrawerEntity.toHistoryJson(): JSONObject = JSONObject().apply {
     put("roomUid", roomUid ?: JSONObject.NULL)
     put("createdAt", createdAt)
     put("deletedAt", deletedAt ?: JSONObject.NULL)
+    put("folderLink", folderLink ?: JSONObject.NULL)
     putSyncStamps(uid, updatedAt, writerId)
 }
 

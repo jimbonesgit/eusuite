@@ -101,9 +101,7 @@ import com.eumeter.app.ui.components.TagPickerSection
 import com.eumeter.app.ui.screens.settings.SettingsViewModel
 import com.eumeter.app.ui.screens.settings.TagsManageContent
 import com.eumeter.app.ui.screens.survey.SurveysManageContent
-import com.eumeter.ui.util.TimerEditItem
 import com.eumeter.app.ui.label
-import com.eumeter.app.ui.util.timerSoundOptions
 import kotlinx.coroutines.launch
 
 /**
@@ -450,7 +448,9 @@ fun MetricDetailScreen(
 
         // An alarm's name is optional and sits behind its "More"; a single
         // reminder is named by its own words.
-        if (state.inputType != Metric.InputType.ALARM && !state.isSingleReminder) {
+        if (state.inputType != Metric.InputType.ALARM && state.inputType != Metric.InputType.TIMER &&
+            !state.isSingleReminder
+        ) {
             OutlinedTextField(
                 value         = state.name,
                 onValueChange = { viewModel.update { copy(name = it) } },
@@ -747,134 +747,6 @@ internal fun NumericGoalFields(
 }
 
 /**
- * Type-specific fields for timer metrics.
- *
- * Mode selector (stopwatch vs. countdown), countdown duration list, and
- * completion-sound picker.
- */
-@Composable
-internal fun TimerTypeFields(
-    state   : CreateMetricUiState,
-    onUpdate: (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
-) {
-    val hasStopwatch = state.timerPresets.any { it.type == "stopwatch" }
-    val hasCountdown = state.timerPresets.any { it.type == "countdown" }
-    val countdownPresets = state.timerPresets.filter { it.type == "countdown" && it.minutes > 0 }
-
-    // ── Capture options: independent toggles — one, both, or neither.
-    //    Typing a duration in is always available on the panel. ──
-    Text(
-        text  = "Capture options",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(4.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(
-            selected = hasStopwatch,
-            onClick  = {
-                onUpdate {
-                    copy(timerPresets = if (hasStopwatch)
-                        timerPresets.filter { it.type != "stopwatch" }
-                    else
-                        listOf(TimerEditItem("stopwatch", 0)) + timerPresets)
-                }
-            },
-            label = { Text("Stopwatch") },
-        )
-        FilterChip(
-            selected = hasCountdown,
-            onClick  = {
-                onUpdate {
-                    copy(timerPresets = if (hasCountdown)
-                        timerPresets.filter { it.type != "countdown" }
-                    else
-                        // Marker item (no length): countdown on, no presets —
-                        // the panel offers a custom length each time.
-                        timerPresets + TimerEditItem("countdown", 0))
-                }
-            },
-            label = { Text("Countdown") },
-        )
-    }
-    Text(
-        text  = "Typing a duration in is always available — clocks are optional.",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-    )
-
-    // ── Countdown presets — optional; none = custom length each time ──
-    if (hasCountdown) {
-        Spacer(Modifier.height(6.dp))
-        if (countdownPresets.isEmpty()) {
-            Text(
-                text  = "No presets — the panel asks for a length each time. Add presets for one-tap starts.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            )
-            Spacer(Modifier.height(4.dp))
-        }
-        state.timerPresets.forEachIndexed { index, item ->
-            if (item.type != "countdown" || item.minutes <= 0) return@forEachIndexed
-            Row(
-                modifier          = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value         = item.minutes.toString(),
-                    onValueChange = { v ->
-                        val mins = v.toIntOrNull() ?: item.minutes
-                        onUpdate {
-                            copy(timerPresets = timerPresets.toMutableList().also {
-                                it[index] = item.copy(minutes = mins)
-                            })
-                        }
-                    },
-                    label      = { Text("Preset (minutes)") },
-                    singleLine = true,
-                    modifier   = Modifier.weight(1f),
-                )
-                IconButton(onClick = {
-                    onUpdate {
-                        val newList = timerPresets.toMutableList().also { it.removeAt(index) }
-                        // Keep the countdown toggle on via a marker when the
-                        // last preset goes — removing a preset is not opting
-                        // out of countdowns.
-                        copy(timerPresets = if (newList.none { p -> p.type == "countdown" })
-                            newList + TimerEditItem("countdown", 0) else newList)
-                    }
-                }) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Remove")
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-        }
-        FilledTonalButton(
-            onClick = {
-                onUpdate {
-                    // Cheap next-length guess: multiples of the first preset
-                    // (5 → 10 → 15 …); 5 when starting fresh.
-                    val presets = timerPresets.filter { it.type == "countdown" && it.minutes > 0 }
-                    val next = if (presets.isEmpty()) 5 else presets.first().minutes * (presets.size + 1)
-                    copy(timerPresets = timerPresets + TimerEditItem("countdown", next))
-                }
-            },
-        ) {
-            Icon(Icons.Outlined.Add, contentDescription = null)
-            Spacer(Modifier.width(4.dp))
-            Text("Add preset")
-        }
-        Spacer(Modifier.height(8.dp))
-        SegmentedSelector(
-            label    = "Completion sound",
-            options  = timerSoundOptions,
-            selected = state.timerSound,
-            onSelect = { onUpdate { copy(timerSound = it) } },
-        )
-    }
-}
-
-/**
  * Type-specific fields for REMINDER metrics: the managed list, one block
  * per reminder — its text, its arm switch, and the shared schedule editor.
  * No sound picker and no message field: a reminder IS its text, and it
@@ -972,6 +844,133 @@ internal fun AlarmScheduleFields(
 ) = com.eumeter.ui.time.AlarmScheduleFields(item, verb, updateItem)
 
 /**
+ * THE RING SOUND ROW — one picker for everything that rings (an alarm, a
+ * timer's countdown): Random first (the default), the phone's default
+ * alarm, its alarm-sound library with a preview on each pick, or a file.
+ * The ✕ goes back to the default and puts the row back behind "More".
+ */
+@Composable
+internal fun RingSoundRow(
+    sound  : String,
+    onPick : (String) -> Unit,
+    onClear: () -> Unit,
+) {
+    Spacer(Modifier.height(4.dp))
+    val soundContext = androidx.compose.ui.platform.LocalContext.current
+    val systemSounds = remember { com.eumeter.app.data.time.AlarmSounds.library(soundContext) }
+    val customSoundPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                soundContext.contentResolver.takePersistableUriPermission(
+                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            onPick(uri.toString())
+        }
+    }
+    var soundMenuOpen by remember { mutableStateOf(false) }
+    val currentSoundName = remember(sound) {
+        if (sound.isBlank()) "Random"
+        else if (sound == com.eumeter.app.data.time.AlarmSounds.SYSTEM) "Phone's default alarm"
+        else systemSounds.firstOrNull { it.second == sound }?.first
+            ?: runCatching {
+                android.media.RingtoneManager.getRingtone(soundContext, android.net.Uri.parse(sound))
+                    ?.getTitle(soundContext)
+            }.getOrNull() ?: "Custom sound"
+    }
+    Row(
+        modifier          = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text  = "Ring sound",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.weight(1f))
+        Box {
+            TextButton(onClick = { soundMenuOpen = true }) { Text(currentSoundName) }
+            DropdownMenu(
+                expanded         = soundMenuOpen,
+                onDismissRequest = {
+                    soundMenuOpen = false
+                    com.eumeter.app.data.time.AlarmSoundPlayer.stop()
+                },
+            ) {
+                // RANDOM FIRST — the default: a different alarm sound every
+                // ring. The preview plays one of them.
+                DropdownMenuItem(
+                    text    = { Text("Random") },
+                    onClick = {
+                        onPick(com.eumeter.app.data.time.AlarmSounds.RANDOM)
+                        com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, systemSounds.randomOrNull()?.second)
+                    },
+                )
+                DropdownMenuItem(
+                    text    = { Text("Phone's default alarm") },
+                    onClick = {
+                        onPick(com.eumeter.app.data.time.AlarmSounds.SYSTEM)
+                        // Preview exactly what the ring will do — alarm stream and all.
+                        com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, null)
+                    },
+                )
+                systemSounds.forEach { (title, uri) ->
+                    DropdownMenuItem(
+                        text    = { Text(title) },
+                        onClick = {
+                            onPick(uri)
+                            com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, uri)
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text    = { Text("Custom file…") },
+                    onClick = {
+                        soundMenuOpen = false
+                        customSoundPicker.launch(arrayOf("audio/*"))
+                    },
+                )
+            }
+        }
+        // Back to the default (random), and the sound back into More.
+        IconButton(onClick = { onClear() }) {
+            Icon(Icons.Outlined.Close, contentDescription = "Back to the default sound")
+        }
+    }
+}
+
+/**
+ * Type-specific fields for timer metrics — the alarm form's shape: an
+ * optional name, the length in view, the ring sound behind "More". Kept
+ * lengths and where runs are logged are set from the panel's own sheet.
+ */
+@Composable
+internal fun TimerTypeFields(
+    state   : CreateMetricUiState,
+    onUpdate: (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
+) {
+    val countdown = state.timerMode == com.eumeter.ui.time.TIMER_MODE_COUNTDOWN
+    var soundShown by remember { mutableStateOf(state.alarmSound.isNotBlank()) }
+    com.eumeter.ui.time.TimerFormFields(
+        name     = state.name,
+        onName   = { v -> onUpdate { copy(name = v) } },
+        mode     = state.timerMode,
+        onMode   = { v -> onUpdate { copy(timerMode = v) } },
+        length   = state.timerLength,
+        onLength = { v -> onUpdate { copy(timerLength = v) } },
+        // Only a countdown rings; a stopwatch has no sound to choose.
+        extras   = if (countdown && !soundShown) listOf("Ring sound" to { soundShown = true }) else emptyList(),
+    )
+    if (countdown && soundShown) RingSoundRow(
+        sound   = state.alarmSound,
+        onPick  = { v -> onUpdate { copy(alarmSound = v) } },
+        onClear = { soundShown = false; onUpdate { copy(alarmSound = "") } },
+    )
+}
+
+/**
  * Type-specific fields for alarm metrics — the QUICK ALARM (Jim,
  * 2026-09-23, 10-02): an optional name, the time with its repeat, and
  * snooze in view; message and ring sound behind the time's "More", each
@@ -1031,92 +1030,11 @@ internal fun AlarmTypeFields(
     }
 
     // ── Ring sound: system alarm-sound library + custom file ────────────────
-    if ("sound" in revealed) {
-    Spacer(Modifier.height(4.dp))
-    val soundContext = androidx.compose.ui.platform.LocalContext.current
-    val systemSounds = remember { com.eumeter.app.data.time.AlarmSounds.library(soundContext) }
-    val customSoundPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                soundContext.contentResolver.takePersistableUriPermission(
-                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-            }
-            onUpdate { copy(alarmSound = uri.toString()) }
-        }
-    }
-    var soundMenuOpen by remember { mutableStateOf(false) }
-    val currentSoundName = remember(state.alarmSound) {
-        if (state.alarmSound.isBlank()) "Random"
-        else if (state.alarmSound == com.eumeter.app.data.time.AlarmSounds.SYSTEM) "Phone's default alarm"
-        else systemSounds.firstOrNull { it.second == state.alarmSound }?.first
-            ?: runCatching {
-                android.media.RingtoneManager.getRingtone(soundContext, android.net.Uri.parse(state.alarmSound))
-                    ?.getTitle(soundContext)
-            }.getOrNull() ?: "Custom sound"
-    }
-    Row(
-        modifier          = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text  = "Ring sound",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.weight(1f))
-        Box {
-            TextButton(onClick = { soundMenuOpen = true }) { Text(currentSoundName) }
-            DropdownMenu(
-                expanded         = soundMenuOpen,
-                onDismissRequest = {
-                    soundMenuOpen = false
-                    com.eumeter.app.data.time.AlarmSoundPlayer.stop()
-                },
-            ) {
-                // RANDOM FIRST — the default: a different alarm sound every
-                // ring. The preview plays one of them.
-                DropdownMenuItem(
-                    text    = { Text("Random") },
-                    onClick = {
-                        onUpdate { copy(alarmSound = com.eumeter.app.data.time.AlarmSounds.RANDOM) }
-                        com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, systemSounds.randomOrNull()?.second)
-                    },
-                )
-                DropdownMenuItem(
-                    text    = { Text("Phone's default alarm") },
-                    onClick = {
-                        onUpdate { copy(alarmSound = com.eumeter.app.data.time.AlarmSounds.SYSTEM) }
-                        // Preview exactly what the ring will do — alarm stream and all.
-                        com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, null)
-                    },
-                )
-                systemSounds.forEach { (title, uri) ->
-                    DropdownMenuItem(
-                        text    = { Text(title) },
-                        onClick = {
-                            onUpdate { copy(alarmSound = uri) }
-                            com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, uri)
-                        },
-                    )
-                }
-                DropdownMenuItem(
-                    text    = { Text("Custom file…") },
-                    onClick = {
-                        soundMenuOpen = false
-                        customSoundPicker.launch(arrayOf("audio/*"))
-                    },
-                )
-            }
-        }
-        // Back to the default (random), and the sound back into More.
-        IconButton(onClick = { revealed = revealed - "sound"; onUpdate { copy(alarmSound = "") } }) {
-            Icon(Icons.Outlined.Close, contentDescription = "Back to the default sound")
-        }
-    }
-    }
+    if ("sound" in revealed) RingSoundRow(
+        sound   = state.alarmSound,
+        onPick  = { v -> onUpdate { copy(alarmSound = v) } },
+        onClear = { revealed = revealed - "sound"; onUpdate { copy(alarmSound = "") } },
+    )
 
     // ── Snooze: its own switch; the minutes are typed freely ─────────────
     // The switch used to BE "is the field non-blank", so clearing the
@@ -1806,8 +1724,6 @@ internal fun MetricTypeFields(
             Spacer(Modifier.height(8.dp))
             PeriodResetFields(state = state, onUpdate = onUpdate, allowRolling = !state.accumulate, isEvent = state.accumulate)
             Spacer(Modifier.height(8.dp))
-            TimerTypeFields(state = state, onUpdate = onUpdate)
-            Spacer(Modifier.height(8.dp))
             NumericGoalFields(state = state, onUpdate = onUpdate, valueLabel = "Target minutes")
         }
 
@@ -1817,6 +1733,10 @@ internal fun MetricTypeFields(
 
         Metric.InputType.REMINDER -> {
             ReminderTypeFields(state = state, onUpdate = onUpdate)
+        }
+
+        Metric.InputType.TIMER -> {
+            TimerTypeFields(state = state, onUpdate = onUpdate)
         }
 
         Metric.InputType.BOOLEAN -> {

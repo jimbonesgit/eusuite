@@ -46,6 +46,8 @@ rm -rf "$APP/layer"; cp -r layer "$APP/layer"
 
 install -Dm755 eubrowser "$HOME/.local/bin/eubrowser"
 install -Dm644 carry_over.py "$APP/carry_over.py"
+install -Dm644 eumeter_outbox.py "$APP/eumeter_outbox.py"
+install -Dm644 eubrowser_options.py "$APP/eubrowser_options.py"
 
 # Icons, from the one mark (eubrowser/art/mark.xml).
 python3 ../art/build_icon.py --out ../art/out >/dev/null

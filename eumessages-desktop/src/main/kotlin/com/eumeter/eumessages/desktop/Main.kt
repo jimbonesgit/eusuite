@@ -1,0 +1,707 @@
+package com.eumeter.eumessages.desktop
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import java.io.File
+import java.io.RandomAccessFile
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+/**
+ * ONE eumessages PER PERSON. The first holds a lock in its folder; a second
+ * start (the dock, a click on a notification) leaves a note there asking the
+ * first to show its window, and ends.
+ */
+private object Instance {
+    private var held: Any? = null
+    fun claim(home: File): Boolean {
+        val lock = runCatching { RandomAccessFile(File(home, "lock"), "rw").channel.tryLock() }.getOrNull() ?: return false
+        held = lock
+        return true
+    }
+    fun ask(home: File) { File(home, "show").writeText("") }
+    fun watch(home: File, show: () -> Unit) {
+        val note = File(home, "show").also { it.delete() }
+        Thread({ while (true) { Thread.sleep(400); if (note.exists()) { note.delete(); show() } } }, "eumessages-show").apply { isDaemon = true }.start()
+    }
+}
+
+fun main(args: Array<String>) {
+    val store = Store(Store.defaultHome())
+    if (!Instance.claim(store.home)) { Instance.ask(store.home); return }
+    Look.load(store)
+    val bus = Bus(store).also { it.start() }
+    val link = Link(store, bus).also { it.start() }
+    link.web = Web(store).also { it.start() }
+    val shown = mutableStateOf("--hidden" !in args)
+    val raise = mutableStateOf(0)
+    val wanted = mutableStateOf<Long?>(null)
+    Instance.watch(store.home) { shown.value = true; raise.value++ }
+    bus.onOpen = { wanted.value = it; shown.value = true; raise.value++ }
+    application {
+        Window(
+            onCloseRequest = { if (store.stayListening) shown.value = false else exitApplication() },
+            visible = shown.value, title = "eumessages", icon = painterResource("eumessages-icon.png"),
+            state = rememberWindowState(size = DpSize(1080.dp, 740.dp)),
+        ) {
+            LaunchedEffect(raise.value) { if (raise.value > 0) { window.toFront(); window.requestFocus() } }
+            App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = ::exitApplication)
+        }
+    }
+}
+
+private sealed interface Pane {
+    data object None : Pane
+    data class Thread(val id: Long) : Pane
+    data object Settings : Pane
+}
+
+/** The whole window: the inbox down the left, what is open beside it. */
+@Composable
+fun App(
+    store: Store, bus: Bus?, link: Link? = null, wanted: Long? = null, taken: () -> Unit = {}, quit: () -> Unit = {},
+    startOpen: Long? = null, startSettings: Boolean = false,
+    send: (Conv, String) -> String = { c, t ->
+        when {
+            // through the service's own page in eubrowser: no phone needed
+            link?.web?.canSend(c) == true -> { link.web!!.send(c, t); "" }
+            // through the phone: sent, and nothing more to say
+            link != null && link.canSend(c) -> { link.send(c, t); "" }
+            link != null && link.chosen && Sources.label(c.pkg).isNotBlank() && (c.pkg == Sources.SIGNAL || c.pkg == Sources.WHATSAPP || !c.key.startsWith("t:")) ->
+                (if (link.up) "Your phone holds no way to answer ${c.title} right now (it gets one with their next message). " else "Your phone is not in reach. ") + Hand.send(store, c, t)
+            else -> Hand.send(store, c, t)
+        }
+    },
+) {
+    val look by Look.state.collectAsState()
+    var pane by remember { mutableStateOf<Pane>(if (startSettings) Pane.Settings else startOpen?.let { Pane.Thread(it) } ?: Pane.None) }
+    LaunchedEffect(wanted) { if (wanted != null) { pane = Pane.Thread(wanted); taken() } }
+    EuTheme(look) {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+            Row {
+                Inbox(store, bus, (pane as? Pane.Thread)?.id, Modifier.width(380.dp).fillMaxHeight(), open = { pane = Pane.Thread(it) }, settings = { pane = if (pane == Pane.Settings) Pane.None else Pane.Settings })
+                Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    when (val p = pane) {
+                        Pane.None -> Resting(store, bus)
+                        Pane.Settings -> SettingsPane(store, bus, link, quit)
+                        is Pane.Thread -> ThreadPane(store, bus, link, p.id, send, gone = { pane = Pane.None })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Re-reads [read] whenever the store says something changed. */
+@Composable
+private fun <T> loaded(store: Store, vararg keys: Any?, read: () -> T): T {
+    val v by store.version.collectAsState()
+    return remember(v, *keys) { read() }
+}
+
+// ── the inbox ───────────────────────────────────────────────────────────────
+
+@Composable
+private fun Inbox(store: Store, bus: Bus?, selected: Long?, modifier: Modifier, open: (Long) -> Unit, settings: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    var query by remember { mutableStateOf("") }
+    var unreadOnly by remember { mutableStateOf(false) }
+    var archived by remember { mutableStateOf(false) }
+    var pkg by remember { mutableStateOf<String?>(null) }
+    val sources = loaded(store) { store.sources().filter { it.included && it.lastTime > 0 } }
+    val archivedCount = loaded(store) { store.archivedCount() }
+    val unreadCount = loaded(store) { store.unreadCount() }
+    val hits = loaded(store, query, unreadOnly, archived, pkg) { store.conversations(pkg, query, archived, unreadOnly) }
+    if (archived && archivedCount == 0) archived = false
+    Column(modifier) {
+        Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            EuMark(30.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("eumessages", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, "Settings", tint = c.onSurfaceVariant) }
+        }
+        Row(
+            Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(c.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), tint = c.onSurfaceVariant)
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) Text("Search", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface), cursorBrush = SolidColor(c.primary), modifier = Modifier.fillMaxWidth())
+            }
+        }
+        if (unreadCount > 0 || sources.size > 1 || archivedCount > 0) Row(
+            Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (unreadCount > 0 || unreadOnly) Chip("Unread", unreadOnly) { unreadOnly = !unreadOnly }
+            if (sources.size > 1) for (s in sources) Chip(Sources.label(s.pkg), pkg == s.pkg) { pkg = if (pkg == s.pkg) null else s.pkg }
+            if (archivedCount > 0) Chip("Archived", archived) { archived = !archived }
+        }
+        if (bus != null && !bus.listening && bus.trouble.isNotBlank()) Notice("Not listening: ${bus.trouble}")
+        for (s in loaded(store) { store.sources().filter { it.included && it.hiddenAt > it.lastTime } })
+            Notice("${Sources.label(s.pkg)} is telling the desktop that messages arrived, but not what they say. That is a setting inside ${Sources.label(s.pkg)}.")
+        Spacer(Modifier.height(6.dp))
+        if (hits.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(if (query.isNotBlank() || unreadOnly || pkg != null || archived) "Nothing here." else "No messages yet.", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+        } else LazyColumn(Modifier.fillMaxSize()) {
+            items(hits, key = { it.conv.id }) { h -> ConvRow(store, bus, h, sources.size > 1, h.conv.id == selected) { open(h.conv.id) } }
+        }
+    }
+}
+
+@Composable
+private fun Notice(text: String) {
+    SelectionContainer {
+        Text(text, Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(10.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+internal fun Chip(label: String, on: Boolean, small: Boolean = false, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(if (on) c.primary.copy(alpha = 0.20f) else c.surfaceVariant.copy(alpha = if (small) 0.6f else 1f))
+            .then(if (on) Modifier.border(1.dp, accentBrush(), RoundedCornerShape(50)) else Modifier)
+            .clickable(onClick = onClick).padding(horizontal = if (small) 10.dp else 12.dp, vertical = if (small) 4.dp else 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { Text(label, style = if (small) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge, color = if (small && !on) c.onSurfaceVariant else c.onSurface) }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun ConvRow(store: Store, bus: Bus?, h: Hit, showSource: Boolean, selected: Boolean, onOpen: () -> Unit) {
+    val c = h.conv
+    val look = LocalLook.current
+    var menu by remember { mutableStateOf(false) }
+    val unread = c.unread > 0
+    val colors = MaterialTheme.colorScheme
+    val own = parseColor(c.color)
+    Box {
+        Row(
+            Modifier.fillMaxWidth().background(if (selected) colors.surfaceContainerHigh else colors.background)
+                .onPointerEvent(PointerEventType.Press) { if (it.buttons.isSecondaryPressed) menu = true }
+                .clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = if (look.compact) 5.dp else 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // a conversation with a colour of its own wears it as a ring round its face
+            Box(if (own != null) Modifier.border(2.dp, own, CircleShape).padding(3.dp) else Modifier) { Face(store, c, if (look.compact) 38 else 46) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal)
+                    if (c.pinned) { Spacer(Modifier.width(6.dp)); Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = colors.onSurfaceVariant) }
+                    if (c.quiet) { Spacer(Modifier.width(6.dp)); Icon(Icons.Outlined.NotificationsOff, "Quiet", Modifier.size(14.dp), tint = colors.onSurfaceVariant) }
+                }
+                when {
+                    h.snippet != null -> Text(h.snippet.replace('\n', ' '), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    c.draft.isNotBlank() -> Row {
+                        Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = colors.primary)
+                        Text(c.draft.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, color = colors.onSurfaceVariant)
+                    }
+                    else -> {
+                        val who = when { c.lastOut -> "You: "; c.group && c.lastSender.isNotEmpty() -> c.lastSender + ": "; else -> "" }
+                        Text(who + c.lastText.replace('\n', ' '), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium, color = if (unread) colors.onSurface else colors.onSurfaceVariant)
+                    }
+                }
+                if (showSource) Text(Sources.label(c.pkg), style = MaterialTheme.typography.labelSmall, color = colors.secondary)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(shortWhen(c.lastTime), style = MaterialTheme.typography.labelMedium, color = if (unread) colors.primary else colors.onSurfaceVariant)
+                if (unread) {
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.clip(CircleShape).background(accentBrush()).padding(horizontal = 7.dp, vertical = 1.dp)) {
+                        Text(c.unread.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = onAccent())
+                    }
+                }
+            }
+        }
+        ConvMenu(store, bus, c, menu, { menu = false }, {})
+    }
+}
+
+/** What can be done with a conversation — the same list from the inbox row (right click) and from inside the thread. */
+@Composable
+private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: () -> Unit, gone: () -> Unit) {
+    var more by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf("") }
+    DropdownMenu(shown && !more, onDismissRequest = close) {
+        if (c.unread > 0) DropdownMenuItem({ Text("Mark read") }, { close(); store.markRead(c.id); bus?.seen(c.id) })
+        else DropdownMenuItem({ Text("Mark unread") }, { close(); store.markUnread(c.id) })
+        DropdownMenuItem({ Text(if (c.pinned) "Unpin" else "Pin") }, { close(); store.setPinned(c.id, !c.pinned) })
+        DropdownMenuItem({ Text(if (c.quiet) "Not quiet" else "Quiet") }, { close(); store.setNotify(c.id, if (c.quiet) 0 else 1) })
+        DropdownMenuItem({ Text(if (c.archived) "Unarchive" else "Archive") }, { close(); store.setArchived(c.id, !c.archived) })
+        DropdownMenuItem({ Text("More…") }, { more = true })
+    }
+    DropdownMenu(shown && more, onDismissRequest = { more = false; close() }) {
+        fun pick(d: String) { more = false; close(); dialog = d }
+        DropdownMenuItem({ Text(if (c.addr.isBlank()) "Their number…" else "Number: ${c.addr}") }, { pick("number") })
+        DropdownMenuItem({ Text(if (c.group) "Not a group" else "This is a group") }, { more = false; close(); store.setGroup(c.id, !c.group) })
+        DropdownMenuItem({ Text("Colour…") }, { pick("colour") })
+        DropdownMenuItem({ Text("Details") }, { pick("details") })
+        DropdownMenuItem({ Text("Delete…", color = MaterialTheme.colorScheme.error) }, { pick("delete") })
+    }
+    when (dialog) {
+        "number" -> {
+            var text by remember { mutableStateOf(c.addr) }
+            AlertDialog(
+                onDismissRequest = { dialog = "" }, title = { Text("Number for ${c.title}") },
+                text = {
+                    Column {
+                        Text("With country code, as in +44 7700 900123. With it, eumessages can open this chat itself when you write to them.", style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    }
+                },
+                confirmButton = { TextButton({ store.setAddr(c.id, text); dialog = "" }) { Text("Save") } },
+                dismissButton = { TextButton({ dialog = "" }) { Text("Cancel") } },
+            )
+        }
+        "colour" -> AlertDialog(
+            onDismissRequest = { dialog = "" }, title = { Text("Colour for ${c.title}") },
+            text = { ColourRow(c.color.ifBlank { null }) { store.setColor(c.id, it.orEmpty()); dialog = "" } },
+            confirmButton = { TextButton({ dialog = "" }) { Text("Close") } },
+        )
+        "details" -> AlertDialog(
+            onDismissRequest = { dialog = "" }, title = { Text("What ${Sources.label(c.pkg)} last showed") },
+            text = { SelectionContainer { Text(store.raw(c.id).ifBlank { "Nothing kept yet." }, Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium) } },
+            confirmButton = { TextButton({ dialog = "" }) { Text("Close") } },
+        )
+        "delete" -> AlertDialog(
+            onDismissRequest = { dialog = "" }, title = { Text("Delete ${c.title}?") },
+            text = { Text("Its messages are removed from eumessages on this computer. Nothing changes in ${Sources.label(c.pkg)}.") },
+            confirmButton = { TextButton({ dialog = ""; gone(); store.deleteConv(c.id) }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton({ dialog = "" }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+internal fun ColourRow(current: String?, pick: (String?) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (hex in Swatches) {
+            val on = hex == current
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).then(if (hex == null) Modifier.background(BrandBrush) else Modifier.background(parseColor(hex)!!))
+                    .then(if (on) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier).clickable { pick(hex) },
+            )
+        }
+    }
+}
+
+// ── nothing open ────────────────────────────────────────────────────────────
+
+@Composable
+private fun Resting(store: Store, bus: Bus?) {
+    val v by store.version.collectAsState()
+    val listening = remember(v) { bus?.listening ?: true }
+    Column(Modifier.fillMaxSize().padding(40.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        EuMark(84.dp, typing = listening)
+        Spacer(Modifier.height(18.dp))
+        Text(
+            if (listening) "Listening. What Signal, a WhatsApp Web tab or your mail program shows the desktop gathers here."
+            else "Not listening.",
+            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 420.dp),
+        )
+    }
+}
+
+// ── a conversation ──────────────────────────────────────────────────────────
+
+private sealed interface Line {
+    data class Day(val label: String) : Line
+    /** [first]/[last] of a run from one sender: the name sits over the first, the clock under the last. */
+    data class Bubble(val m: Msg, val showSender: Boolean, val first: Boolean, val last: Boolean) : Line
+}
+
+private val linkPattern = Regex("""(https?://\S+|www\.\S+)""")
+
+/** The message's words with any web addresses in them made clickable. */
+private fun linked(text: String, color: androidx.compose.ui.graphics.Color): AnnotatedString = buildAnnotatedString {
+    append(text)
+    for (m in linkPattern.findAll(text)) {
+        val url = m.value.trimEnd('.', ',', ')', '!', '?', ';', ':')
+        addLink(LinkAnnotation.Url(if (url.startsWith("www.")) "https://$url" else url, TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))), m.range.first, m.range.first + url.length)
+    }
+}
+
+private fun lines(msgs: List<Msg>, group: Boolean): List<Line> = buildList {
+    var day: LocalDate? = null
+    msgs.forEachIndexed { i, m ->
+        val d = dateOf(m.time)
+        if (d != day) { add(Line.Day(dayLabel(d))); day = d }
+        val prev = msgs.getOrNull(i - 1); val next = msgs.getOrNull(i + 1)
+        fun same(a: Msg?) = a != null && a.out == m.out && a.sender == m.sender && dateOf(a.time) == d && kotlin.math.abs(a.time - m.time) < 5 * 60_000
+        add(Line.Bubble(m, showSender = group && !m.out && m.sender.isNotBlank() && !same(prev), first = !same(prev), last = !same(next)))
+    }
+}
+
+@Composable
+private fun ThreadPane(store: Store, bus: Bus?, link: Link?, id: Long, send: (Conv, String) -> String, gone: () -> Unit) {
+    val conv = loaded(store, id) { store.conv(id) }
+    if (conv == null) { LaunchedEffect(id) { gone() }; return }
+    Tinted(conv.color.ifBlank { null }) {
+        val c = MaterialTheme.colorScheme
+        val msgs = loaded(store, id) { store.messages(id) }
+        val rows = remember(msgs, conv.group) { lines(msgs, conv.group) }
+        val list = rememberLazyListState()
+        var menu by remember { mutableStateOf(false) }
+        var picked by remember(id) { mutableStateOf(-1L) }
+        var draft by remember(id) { mutableStateOf(conv.draft) }
+        var told by remember(id) { mutableStateOf("") }
+        val v by store.version.collectAsState()
+        // a message the phone could not send comes back into the box, with why
+        val failure = remember(v, id) { (link?.web?.failed?.takeIf { it.first == id } ?: link?.failed?.takeIf { it.first == id })?.second }
+        LaunchedEffect(failure) { if (failure != null && draft.isBlank()) draft = store.conv(id)?.draft.orEmpty() }
+        val viaPhone = remember(v, id) { link?.web?.canSend(conv) != true && link?.canSend(conv) == true }
+        // open here = seen here: the count goes, and so does whatever the desktop still shows for it
+        LaunchedEffect(id, msgs.size) {
+            store.openConv = id
+            if (conv.unread > 0) { store.markRead(id); link?.read(conv) }
+            bus?.seen(id)
+            link?.wantFace(conv)
+            if (rows.isNotEmpty()) list.scrollToItem(rows.size - 1)
+        }
+        androidx.compose.runtime.DisposableEffect(id) { onDispose { if (store.openConv == id) store.openConv = -1 } }
+        fun go() {
+            val text = draft.trim()
+            if (text.isEmpty()) return
+            draft = ""; store.setDraft(id, "")
+            told = send(conv, text)
+        }
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Face(store, conv, 40)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    SelectionContainer { Text(conv.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Text(Sources.label(conv.pkg), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+                }
+                IconButton(onClick = { Hand.open(store, conv) }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open in ${Sources.label(conv.pkg)}", tint = c.onSurfaceVariant) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More", tint = c.onSurfaceVariant) }
+                    ConvMenu(store, bus, conv, menu, { menu = false }, gone)
+                }
+            }
+            HorizontalDivider(color = c.outlineVariant)
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), state = list) {
+                items(rows) { l ->
+                    when (l) {
+                        is Line.Day -> Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                            Text(l.label, style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+                        }
+                        is Line.Bubble -> BubbleRow(store, l, picked == l.m.id) { picked = if (picked == l.m.id) -1 else l.m.id }
+                    }
+                }
+            }
+            val line = failure ?: told
+            if (line.isNotBlank()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                SelectionContainer(Modifier.weight(1f)) { Text(line, style = MaterialTheme.typography.bodyMedium, color = if (failure != null) c.error else c.onSurfaceVariant) }
+            }
+            Row(Modifier.padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(c.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 16.dp, vertical = 11.dp)) {
+                    if (draft.isEmpty()) Text(if (viaPhone) "Message — sent by your phone" else "Message", style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
+                    BasicTextField(
+                        draft, { draft = it; store.setDraft(id, it) }, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface), cursorBrush = SolidColor(c.primary), maxLines = 8,
+                        modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { e ->
+                            // Enter sends, Shift+Enter is a new line
+                            if (e.key == Key.Enter && !e.isShiftPressed) { if (e.type == KeyEventType.KeyDown) go(); true } else false
+                        },
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.size(44.dp).clip(CircleShape).background(accentBrush()).clickable(onClick = ::go), contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Outlined.Send, "Send", Modifier.size(20.dp), tint = onAccent())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BubbleRow(store: Store, l: Line.Bubble, picked: Boolean, pick: () -> Unit) {
+    val m = l.m
+    val c = MaterialTheme.colorScheme
+    val look = LocalLook.current
+    val plain = look.bubbles == 2
+    val big = if (look.bubbles == 1) 9.dp else 18.dp; val small = if (look.bubbles == 1) 3.dp else 5.dp
+    // a run from one sender reads as one block: the corners between its bubbles are tight
+    val shape = if (m.out) RoundedCornerShape(big, if (l.first) big else small, if (l.last) big else small, big)
+    else RoundedCornerShape(if (l.first) big else small, big, big, if (l.last) big else small)
+    Column(Modifier.fillMaxWidth().padding(top = if (l.first) (if (look.compact) 4.dp else 6.dp) else 2.dp), horizontalAlignment = if (m.out) Alignment.End else Alignment.Start) {
+        if (l.showSender) Text(m.sender, Modifier.padding(start = if (plain) 2.dp else 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelMedium, color = c.secondary)
+        Column(
+            Modifier.widthIn(max = 460.dp).clip(shape)
+                .then(if (plain) Modifier else Modifier.background(if (m.out) c.primary.copy(alpha = 0.24f) else c.surfaceVariant))
+                .clickable(onClick = pick)
+                .padding(horizontal = if (plain) 2.dp else 12.dp, vertical = if (look.compact) 4.dp else 7.dp),
+        ) {
+            // all shown text is selectable; web addresses in it open
+            SelectionContainer { Text(linked(m.text, c.primary), style = MaterialTheme.typography.bodyLarge, color = if (plain && m.out) c.primary else c.onSurface) }
+            if (l.last || m.star) Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                if (m.star) { Icon(Icons.Outlined.Bookmark, "Kept", Modifier.size(12.dp), tint = c.primary); Spacer(Modifier.width(4.dp)) }
+                if (l.last) Text(clock(m.time), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+            }
+        }
+        if (picked) Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            TextButton(onClick = { pick(); store.setStar(m.id, !m.star) }) { Text(if (m.star) "Unkeep" else "Keep") }
+            TextButton(onClick = { pick(); Hand.copy(m.text) }) { Text("Copy") }
+        }
+    }
+}
+
+// ── settings ────────────────────────────────────────────────────────────────
+
+@Composable
+private fun SettingsPane(store: Store, bus: Bus?, link: Link?, quit: () -> Unit) {
+    val v by store.version.collectAsState()
+    val look by Look.state.collectAsState()
+    val c = MaterialTheme.colorScheme
+    var ask by remember { mutableStateOf(false) }
+    var atLogin by remember { mutableStateOf(Hand.startsAtLogin) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp).widthIn(max = 620.dp)) {
+        Text("Settings", style = MaterialTheme.typography.headlineSmall)
+
+        Head("Listening")
+        val listening = remember(v) { bus?.listening ?: false }
+        SelectionContainer {
+            Text(
+                if (listening) "eumessages reads what programs hand the desktop to show you — the same text as their own notifications. A program must be running (a web messenger's tab open) for its messages to arrive."
+                else "Not listening" + (bus?.trouble?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "."),
+                style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant,
+            )
+        }
+        Toggle("Keep listening when the window is closed", "", store.stayListening) { store.stayListening = it }
+        Toggle("Start with the computer", "Starts without a window.", atLogin, enabled = Hand.canAutostart) { Hand.startsAtLogin = it; atLogin = Hand.startsAtLogin }
+
+        if (link != null) {
+            Head("Phone")
+            SelectionContainer {
+                Text("Linked with eumessages on your phone over Bluetooth, this computer shows every message the phone hears, and what you write here is sent by the phone — Enter, and it has gone. Switch on Computer in the phone app's settings, and choose the phone here.",
+                    style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            }
+            val phones = remember { HelperWire.paired(store.home) }
+            val chosen = remember(v) { link.address }
+            Spacer(Modifier.height(8.dp))
+            if (phones.isEmpty()) Text("Pair the phone with this computer in the desktop's Bluetooth settings first.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((addr, name) in phones) Chip(name, addr == chosen) { if (addr == chosen) link.choose("", "") else link.choose(addr, name) }
+            }
+            val status = remember(v) { link.status }
+            if (status.isNotBlank()) { Spacer(Modifier.height(8.dp)); SelectionContainer { Text(status, style = MaterialTheme.typography.bodyMedium, color = c.onSurface) } }
+        }
+
+        Head("Notifications")
+        Toggle("Notify through eumessages", "One notification per conversation, in one look; a click opens it here.", store.deliver) { store.deliver = it }
+        Toggle("Take the program's own notification down", "A message then shows once, not twice.", store.takeOver, enabled = store.deliver) { store.takeOver = it }
+
+        Head("Appearance")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("As the desktop", "Dark", "Light").forEachIndexed { i, s -> Chip(s, look.mode == i) { Look.set(store) { it.copy(mode = i) } } }
+        }
+        Spacer(Modifier.height(12.dp))
+        ColourRow(look.accent) { hex -> Look.set(store) { it.copy(accent = hex) } }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(0.9f to "Small", 1f to "Standard", 1.15f to "Large", 1.3f to "Larger").forEach { (s, name) -> Chip(name, look.textScale == s) { Look.set(store) { it.copy(textScale = s) } } }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Round bubbles", "Squarer", "Plain lines").forEachIndexed { i, s -> Chip(s, look.bubbles == i) { Look.set(store) { it.copy(bubbles = i) } } }
+        }
+        Toggle("Compact rows", "", look.compact) { on -> Look.set(store) { it.copy(compact = on) } }
+
+        val sources = remember(v) { store.sources() }
+        if (sources.isNotEmpty()) {
+            Head("Messages come from")
+            for (s in sources) Toggle(Sources.label(s.pkg), "", s.included) { store.setIncluded(s.pkg, it) }
+        }
+        val heard = remember(v) { store.pref("heard").split('\n').filter { it.isNotBlank() } }
+        val browsers = heard.filter { it.startsWith("b:") }.map { it.drop(2) }
+        if (browsers.isNotEmpty()) {
+            Head("Browsers")
+            Text("A browser does not say which site a notification is from. If one of these is where a web messenger lives, say which, and its notifications are taken as that messenger's.",
+                style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            for (b in browsers) {
+                val chosen = store.pref("browser.$b")
+                Spacer(Modifier.height(10.dp))
+                Text(b, style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (p in Sources.browserChoices) Chip(Sources.label(p), chosen == p, small = true) { store.setPref("browser.$b", if (chosen == p) "" else p) }
+                }
+            }
+        }
+        val others = heard.filter { it.startsWith("p:") }.map { it.drop(2) }
+        if (others.isNotEmpty()) {
+            Head("Other programs that notify")
+            Text("Only their names are kept. Switch one on to have what it shows gathered here too.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            for (o in others) { val k = "on.desktop:" + o.lowercase(); Toggle(o, "", store.pref(k) == "1") { store.setPref(k, if (it) "1" else "0") } }
+        }
+
+        Head("This computer")
+        SelectionContainer { Text("Everything is kept in ${store.home.path} and goes nowhere else.", style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+        Row {
+            TextButton({ ask = true }) { Text("Delete all messages…", color = c.error) }
+            TextButton(quit) { Text("Quit eumessages") }
+        }
+    }
+    if (ask) AlertDialog(
+        onDismissRequest = { ask = false }, title = { Text("Delete all messages?") },
+        text = { Text("Every conversation eumessages keeps on this computer is removed. Nothing changes in the programs they came from.") },
+        confirmButton = { TextButton({ ask = false; store.deleteAll() }) { Text("Delete", color = c.error) } },
+        dismissButton = { TextButton({ ask = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun Head(text: String) {
+    Spacer(Modifier.height(22.dp))
+    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    Spacer(Modifier.height(8.dp))
+}
+
+/** A switch with its name; one that cannot be used here is shown dimmed, not removed. */
+@Composable
+private fun Toggle(name: String, note: String, on: Boolean, enabled: Boolean = true, set: (Boolean) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, color = if (enabled) c.onSurface else c.onSurface.copy(alpha = 0.4f))
+            if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.4f))
+        }
+        Switch(on && enabled, set, enabled = enabled)
+    }
+}
+
+// ── faces and time ──────────────────────────────────────────────────────────
+
+@Composable
+internal fun Face(store: Store, c: Conv, sizeDp: Int) {
+    val file = store.avatarFile(c.id)
+    val stamp = file.lastModified()
+    val bmp: ImageBitmap? = remember(c.id, stamp) {
+        if (stamp > 0) runCatching { org.jetbrains.skia.Image.makeFromEncoded(file.readBytes()).toComposeImageBitmap() }.getOrNull() else null
+    }
+    Box(Modifier.size(sizeDp.dp)) {
+        if (bmp != null) Image(bmp, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+        else Box(Modifier.fillMaxSize().clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            Text(c.title.trim().take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+private val zone: ZoneId get() = ZoneId.systemDefault()
+private fun dateOf(t: Long): LocalDate = Instant.ofEpochMilli(t).atZone(zone).toLocalDate()
+internal fun clock(t: Long): String = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(Instant.ofEpochMilli(t).atZone(zone))
+
+private fun dayLabel(d: LocalDate): String = when (d) {
+    LocalDate.now(zone) -> "Today"
+    LocalDate.now(zone).minusDays(1) -> "Yesterday"
+    else -> DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).format(d)
+}
+
+/** The inbox's short stamp: the clock today, the weekday this week, the date before that. */
+internal fun shortWhen(t: Long): String {
+    if (t <= 0) return ""
+    val d = dateOf(t); val today = LocalDate.now(zone)
+    return when {
+        d == today -> clock(t)
+        d.isAfter(today.minusDays(6)) -> DateTimeFormatter.ofPattern("EEE").format(d)
+        else -> DateTimeFormatter.ofPattern("d MMM").format(d)
+    }
+}

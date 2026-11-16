@@ -1,9 +1,14 @@
 package com.eumeter.eufiles.desktop
 
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.draganddrop.dragAndDropSource
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.draganddrop.dragData
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.eumeter.ui.files.core.Catalog
 import com.eumeter.ui.files.core.IgnoredNames
 import com.eumeter.ui.files.core.InvEntry
@@ -75,6 +80,9 @@ class DeskConfig(private val file: File = File(System.getProperty("user.home"), 
             p.setProperty("folders", a.toString()); save()
         }
 
+    fun pref(k: String): String? = p.getProperty("pref.$k")
+    fun setPref(k: String, v: String?) { if (v == null) p.remove("pref.$k") else p.setProperty("pref.$k", v); save() }
+
     private fun eumeterDesktopFolder(): String? = runCatching {
         val f = File(System.getProperty("user.home"), ".config/eumeter/desktop.properties")
         Properties().apply { f.inputStream().use { load(it) } }.getProperty("folderPath")
@@ -133,7 +141,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             busy = "Reading ${f.name}…"
             val root = File(f.path)
             if (!root.isDirectory) { problem = "Can't find “${f.name}” at ${f.path}."; continue }
-            fresh[f.uid] = Inventory(source(f), walk(root, f.showHidden))
+            fresh[f.uid] = Inventory(source(f), withHashes(f, walk(root, f.showHidden)))
         }
         locals = fresh; rebuild()
         eumeter?.let { e ->
@@ -211,12 +219,12 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
 
     private fun readManifest(dir: File): MutableMap<String, KeptCopy> =
         runCatching { File(dir, MANIFEST).readLines() }.getOrDefault(emptyList()).filter { it.isNotBlank() }.mapNotNull { line ->
-            runCatching { val o = JSONObject(line); KeptCopy(o.getString("p"), o.optLong("s"), o.optLong("m"), o.optLong("r")) }.getOrNull()
+            runCatching { val o = JSONObject(line); KeptCopy(o.getString("p"), o.optLong("s"), o.optLong("m"), o.optLong("r"), o.optString("h").ifBlank { null }) }.getOrNull()
         }.associateBy { it.path }.toMutableMap()
 
     private fun writeManifest(dir: File, m: Map<String, KeptCopy>) = writeAtomically(File(dir, MANIFEST),
         m.values.sortedBy { it.path }.joinToString("") { k ->
-            JSONObject().put("p", k.path).put("s", k.size).put("m", k.modified).apply { if (k.removedAt > 0) put("r", k.removedAt) }.toString() + "\n"
+            JSONObject().put("p", k.path).put("s", k.size).put("m", k.modified).apply { if (k.removedAt > 0) put("r", k.removedAt); k.hash?.let { put("h", it) } }.toString() + "\n"
         })
 
     internal fun backup(rec: File, f: DeskFolder, inv: Inventory) {
@@ -235,9 +243,12 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             val dst = File(dir, e.path)
             dst.parentFile.mkdirs()
             if (dst.exists()) dst.renameTo(File(dst.parentFile, ".v$started-${dst.name}"))
-            Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.COPY_ATTRIBUTES)
+            // read once, through a digest: the backup also learns the file's content fingerprint
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            java.security.DigestInputStream(src.inputStream().buffered(), digest).use { i -> dst.outputStream().use { i.copyTo(it) } }
+            dst.setLastModified(src.lastModified())
             if (dst.length() != src.length()) { dst.delete(); error("${e.name} copied short") }
-            manifest[e.path] = KeptCopy(e.path, e.size, e.modified)
+            manifest[e.path] = KeptCopy(e.path, e.size, e.modified, hash = digest.digest().joinToString("") { "%02x".format(it) })
             if (i % 50 == 49) writeManifest(dir, manifest)
         }
         val present = inv.files.mapTo(HashSet()) { it.path }
@@ -248,6 +259,15 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             Regex("^\\.v(\\d{10,})-").find(v.name)?.groupValues?.get(1)?.toLongOrNull()?.let { if (it < cutoff) v.delete() }
         }
         updateFolder(f.uid) { it.copy(backedUpAt = started) }
+    }
+
+    /** Files whose backup copy is current carry its SHA-256 in the shared listing (see the phone's Library.withHashes). */
+    private fun withHashes(f: DeskFolder, entries: List<InvEntry>): List<InvEntry> {
+        if (!f.backup) return entries
+        val rec = eumeter ?: return entries
+        val m = readManifest(backupDir(File(rec), deviceId, f.uid))
+        return entries.map { e -> m[e.path]?.takeIf { k -> k.hash != null && k.removedAt == 0L && k.size == e.size && k.modified == e.modified }
+            ?.let { e.copy(hash = it.hash) } ?: e }
     }
 
     override suspend fun removedInBackup(deviceId: String, uid: String): List<KeptCopy> {
@@ -408,14 +428,126 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
 
     override var browseVersion by mutableStateOf(0); private set
 
-    override val browseRoots: List<BrowseRoot> get() {
+    override val browseRoots: List<BrowseRoot> get() = buildList {
+        add(BrowseRoot(Loc("fs", home.absolutePath), "Home", RootKind.HOME, freeBytes = home.usableSpace, totalBytes = home.totalSpace))
+        addAll(driveRoots)
+        add(BrowseRoot(Loc("fs", "/"), "Computer", RootKind.COMPUTER, "everything on this computer"))
+    }
+
+    /** Drives (mounted or not) and network places, looked at every few seconds so a plugged-in stick appears by itself. */
+    private var driveRoots by mutableStateOf<List<BrowseRoot>>(emptyList())
+    init {
+        scope.launch {
+            while (true) {
+                val now = withContext(Dispatchers.IO) { runCatching { readDrives() + readNetwork() }.getOrDefault(emptyList()) }
+                if (now != driveRoots) driveRoots = now
+                kotlinx.coroutines.delay(3000)
+            }
+        }
+    }
+
+    /** Removable / hot-plugged drives from lsblk, plus anything mounted under /media, /run/media or /mnt. */
+    private fun readDrives(): List<BrowseRoot> {
         val user = System.getProperty("user.name").orEmpty()
-        val drives = listOf(File("/media/$user"), File("/run/media/$user"), File("/mnt"))
-            .flatMap { it.listFiles().orEmpty().toList() }.filter { it.isDirectory && it.canRead() }
-        return buildList {
-            add(BrowseRoot(Loc("fs", home.absolutePath), "Home", RootKind.HOME, freeBytes = home.usableSpace, totalBytes = home.totalSpace))
-            drives.forEach { add(BrowseRoot(Loc("fs", it.absolutePath), it.name, RootKind.DRIVE, freeBytes = it.usableSpace, totalBytes = it.totalSpace)) }
-            add(BrowseRoot(Loc("fs", "/"), "Computer", RootKind.COMPUTER, "everything on this computer"))
+        val out = mutableListOf<BrowseRoot>()
+        runCatching {
+            val p = ProcessBuilder("lsblk", "-J", "-b", "-o", "PATH,LABEL,SIZE,MOUNTPOINT,RM,HOTPLUG,TYPE,FSTYPE").redirectErrorStream(true).start()
+            val text = p.inputStream.bufferedReader().readText(); p.waitFor()
+            fun flag(o: JSONObject, k: String) = o.opt(k).let { it == true || it == "1" || it == 1 }
+            fun walk(a: JSONArray, removable: Boolean) {
+                for (i in 0 until a.length()) {
+                    val o = a.getJSONObject(i)
+                    val rm = removable || flag(o, "rm") || flag(o, "hotplug")
+                    val fs = o.optString("fstype").takeIf { it.isNotEmpty() && it != "null" }
+                    val mount = o.optString("mountpoint").takeIf { it.isNotEmpty() && it != "null" }
+                    val path = o.optString("path")
+                    val ours = mount != null && listOf("/media/", "/run/media/", "/mnt/").any { mount.startsWith(it) }
+                    if (fs != null && fs != "swap" && o.optString("type") != "loop" && (rm || ours) && (mount == null || mount != "/" && !mount.startsWith("/boot") && !mount.startsWith("[SWAP]"))) {
+                        val size = o.optLong("size")
+                        val label = o.optString("label").takeIf { it.isNotEmpty() && it != "null" } ?: mount?.let { File(it).name } ?: "${humanBytes(size)} drive"
+                        out += if (mount != null) { val m = File(mount)
+                            BrowseRoot(Loc("fs", mount), label, RootKind.DRIVE, freeBytes = m.usableSpace, totalBytes = m.totalSpace, device = path, mounted = true, ejectable = rm || ours) }
+                        else BrowseRoot(Loc("dev", path), label, RootKind.DRIVE, "not mounted · ${humanBytes(size)}", device = path, mounted = false)
+                    }
+                    o.optJSONArray("children")?.let { walk(it, rm) }
+                }
+            }
+            walk(JSONObject(text).getJSONArray("blockdevices"), false)
+        }
+        // anything else mounted where drives go (lsblk missing, or a bind/fuse mount)
+        listOf(File("/media/$user"), File("/run/media/$user"), File("/mnt")).flatMap { it.listFiles().orEmpty().toList() }
+            .filter { it.isDirectory && it.canRead() && out.none { o -> o.loc.path == it.absolutePath } && (it.list()?.isNotEmpty() == true) }
+            .forEach { out += BrowseRoot(Loc("fs", it.absolutePath), it.name, RootKind.DRIVE, freeBytes = it.usableSpace, totalBytes = it.totalSpace) }
+        return out
+    }
+
+    /**
+     * NETWORK PLACES the system has already connected — eufiles itself never
+     * touches the network: GVFS mounts (/run/user/<uid>/gvfs: what the file
+     * dialogs' "Connect to server" makes) and network filesystems in /proc/mounts.
+     */
+    private fun readNetwork(): List<BrowseRoot> {
+        val out = mutableListOf<BrowseRoot>()
+        val uid = runCatching { File("/proc/self/status").readLines().first { it.startsWith("Uid:") }.split(Regex("\\s+"))[1] }.getOrNull()
+        File("/run/user/$uid/gvfs").listFiles().orEmpty().filter { it.isDirectory }.forEach { d ->
+            val kv = d.name.substringAfter(':').split(',').associate { it.substringBefore('=') to it.substringAfter('=', "") }
+            val scheme = d.name.substringBefore(':').removeSuffix("-share")
+            val label = listOfNotNull(kv["share"], kv["host"] ?: kv["server"]).joinToString(" on ").ifEmpty { d.name }
+            out += BrowseRoot(Loc("fs", d.absolutePath), label, RootKind.NETWORK, scheme, device = "gvfs", ejectable = true)
+        }
+        runCatching { File("/proc/mounts").readLines() }.getOrDefault(emptyList()).forEach { line ->
+            val f = line.split(' ')
+            if (f.size > 2 && f[2] in setOf("cifs", "smb3", "nfs", "nfs4", "fuse.sshfs", "davfs", "fuse.rclone")) {
+                val mp = f[1].replace("\\040", " ")
+                out += BrowseRoot(Loc("fs", mp), File(mp).name, RootKind.NETWORK, "${f[2].removePrefix("fuse.")} · ${f[0]}")
+            }
+        }
+        return out
+    }
+
+    private fun humanBytes(n: Long) = com.eumeter.ui.files.humanSize(n)
+
+    private fun run(vararg cmd: String): String {
+        val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()
+        val text = p.inputStream.bufferedReader().readText().trim()
+        if (p.waitFor() != 0) error(text.lineSequence().lastOrNull { it.isNotBlank() }?.removePrefix("Error ") ?: "That didn't work.")
+        return text
+    }
+
+    /** Mount with udisks (as the desktop's own file manager does; it may ask for a password), then open it. */
+    override fun mount(root: BrowseRoot, then: (Loc) -> Unit) {
+        val dev = root.device ?: return
+        scope.launch {
+            busy = "Mounting ${root.label}…"
+            val r = withContext(Dispatchers.IO) { runCatching { run("udisksctl", "mount", "-b", dev) } }
+            busy = null
+            r.onFailure { problem = "Couldn't mount ${root.label}: ${it.message}" }
+            r.onSuccess { text ->
+                val at = Regex(" at (.+?)\\.?$").find(text.lines().last())?.groupValues?.get(1)
+                driveRoots = withContext(Dispatchers.IO) { readDrives() + readNetwork() }
+                at?.let { then(Loc("fs", it)) }
+            }
+        }
+    }
+
+    override fun unmount(root: BrowseRoot) {
+        scope.launch {
+            busy = "Ejecting ${root.label}…"
+            val r = withContext(Dispatchers.IO) { runCatching {
+                if (root.device == "gvfs") run("gio", "mount", "-u", root.loc.path)
+                else {
+                    val dev = root.device ?: error("Not a drive.")
+                    run("udisksctl", "unmount", "-b", dev)
+                    // a USB stick: power it off too, so it's safe to pull out — only ever a removable / hot-plugged one, never an internal disk
+                    val removable = runCatching { run("lsblk", "-n", "-d", "-o", "RM,HOTPLUG", dev) }.getOrDefault("").contains('1')
+                    if (removable) runCatching { run("udisksctl", "power-off", "-b", dev) }
+                }
+            } }
+            busy = null
+            r.onFailure { problem = "Couldn't eject ${root.label}: ${it.message} — is a file on it still open?" }
+            r.onSuccess { lastNote = "${root.label} can be removed" }
+            driveRoots = withContext(Dispatchers.IO) { readDrives() + readNetwork() }
+            browseVersion++
         }
     }
 
@@ -451,6 +583,86 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
 
     override fun openItem(item: Item) = xdgOpen(File(item.loc.path))
 
+    // ── the basics every file manager has (2026-11-15) ──
+
+    override fun pref(key: String) = cfg.pref(key)
+    override fun setPref(key: String, value: String?) = cfg.setPref(key, value)
+
+    /** The XDG user folders (~/.config/user-dirs.dirs, so renamed / translated ones are found), in Nautilus's order. */
+    override val quickPlaces: List<BrowseRoot> by lazy {
+        val dirs = runCatching { File(home, ".config/user-dirs.dirs").readLines() }.getOrDefault(emptyList()).mapNotNull { line ->
+            Regex("""^XDG_([A-Z]+)_DIR="(.*)"$""").find(line.trim())?.destructured?.let { (k, v) -> k to v.replace("\$HOME", home.absolutePath) }
+        }.toMap()
+        listOf("DESKTOP" to RootKind.DESKTOP, "DOCUMENTS" to RootKind.DOCUMENTS, "DOWNLOAD" to RootKind.DOWNLOADS,
+            "MUSIC" to RootKind.MUSIC, "PICTURES" to RootKind.PICTURES, "VIDEOS" to RootKind.VIDEOS).mapNotNull { (k, kind) ->
+            val fallback = mapOf("DESKTOP" to "Desktop", "DOCUMENTS" to "Documents", "DOWNLOAD" to "Downloads", "MUSIC" to "Music", "PICTURES" to "Pictures", "VIDEOS" to "Videos")[k]!!
+            val f = File(dirs[k] ?: File(home, fallback).absolutePath)
+            f.takeIf { it.isDirectory && it.absolutePath != home.absolutePath }?.let { BrowseRoot(Loc("fs", it.absolutePath), it.name, kind) }
+        }
+    }
+
+    /** The desktop's own recent list (~/.local/share/recently-used.xbel — what every GTK app writes), files still there. */
+    override suspend fun recent(limit: Int): List<Item> = withContext(Dispatchers.IO) {
+        val xbel = File(home, ".local/share/recently-used.xbel").takeIf { it.isFile } ?: return@withContext emptyList()
+        Regex("""<bookmark\s([^>]*)>""").findAll(xbel.readText()).mapNotNull { m ->
+            val attrs = m.groupValues[1]
+            fun attr(n: String) = Regex("""\b$n="([^"]*)"""").find(attrs)?.groupValues?.get(1)
+            val href = attr("href")?.takeIf { it.startsWith("file://") } ?: return@mapNotNull null
+            val f = runCatching { File(java.net.URI(href.replace("&amp;", "&"))) }.getOrNull()?.takeIf { it.isFile && !it.name.startsWith(".") } ?: return@mapNotNull null
+            val at = (attr("modified") ?: attr("visited"))?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: f.lastModified()
+            at to f
+        }.sortedByDescending { it.first }.map { it.second }.distinctBy { it.absolutePath }.take(limit)
+            .map { f -> Item(Loc("fs", f.absolutePath), f.name, false, f.length(), f.lastModified(), mimeOf(f)) }.toList()
+    }
+
+    /** The desktop's thumbnail cache first (videos, PDFs — whatever the system already drew), else the picture itself, read small. */
+    override suspend fun thumbnail(item: Item, px: Int): androidx.compose.ui.graphics.ImageBitmap? = withContext(Dispatchers.IO) {
+        val f = File(item.loc.path).takeIf { it.isFile } ?: return@withContext null
+        val md5 = java.security.MessageDigest.getInstance("MD5").digest(f.toPath().toUri().toString().toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        for (size in listOf(if (px > 128) "large" else "normal", "normal", "large", "x-large")) {
+            val t = File(home, ".cache/thumbnails/$size/$md5.png")
+            if (t.isFile && t.lastModified() >= f.lastModified()) return@withContext runCatching { javax.imageio.ImageIO.read(t)?.toComposeImageBitmap() }.getOrNull()
+        }
+        if (com.eumeter.ui.files.FileKinds.of(f.name, item.mime) != com.eumeter.ui.files.FileKind.IMAGE || f.length() > 64L shl 20) return@withContext null
+        runCatching {
+            javax.imageio.ImageIO.createImageInputStream(f).use { iis ->
+                val r = javax.imageio.ImageIO.getImageReaders(iis).asSequence().firstOrNull() ?: return@runCatching null
+                try {
+                    r.input = iis
+                    val step = maxOf(1, minOf(r.getWidth(0), r.getHeight(0)) / px)
+                    r.read(0, r.defaultReadParam.apply { setSourceSubsampling(step, step, 0, 0) }).toComposeImageBitmap()
+                } finally { r.dispose() }
+            }
+        }.getOrNull()
+    }
+
+    override val canNewFile = true
+    override fun newFile(dir: Loc, name: String) = operate("Making “$name”…") {
+        val f = File(dir.path, name)
+        if (f.exists()) error("Something called “$name” is already there.")
+        if (!f.createNewFile()) error("Couldn't make “$name”.")
+        "Made ${f.name}"
+    }
+    override fun pathOf(loc: Loc): String? = loc.path.takeIf { loc.root == "fs" }
+    override fun locOfPath(text: String): Loc? {
+        val t = text.trim().let { if (it == "~" || it.startsWith("~/")) home.absolutePath + it.drop(1) else it }
+            .let { if (it.startsWith("file://")) runCatching { java.net.URI(it).path }.getOrDefault(it) else it }
+        val f = File(t).takeIf { it.isAbsolute }?.canonicalFile ?: return null
+        return when { f.isDirectory -> Loc("fs", f.absolutePath); f.isFile -> f.parentFile?.let { Loc("fs", it.absolutePath) }; else -> null }
+    }
+    override fun changeStamp(loc: Loc): Long? = if (loc.root == "fs") File(loc.path).lastModified() else null
+
+    override val canTerminal = true
+    /** The system's terminal (whichever the desktop set up), started in [dir]. */
+    override fun openTerminal(dir: Loc) {
+        val d = File(dir.path)
+        val tried = listOf(listOf("xdg-terminal-exec"), listOf("x-terminal-emulator"), listOf("gnome-terminal"), listOf("kgx"), listOf("konsole"),
+            listOf("xfce4-terminal"), listOf("mate-terminal"), listOf("tilix"), listOf("alacritty"), listOf("kitty"), listOf("xterm"))
+        val ok = tried.any { cmd -> runCatching { ProcessBuilder(cmd).directory(d).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start(); true }.getOrDefault(false) }
+        if (!ok) problem = "No terminal found on this computer."
+    }
+
     override fun newFolder(dir: Loc, name: String) = operate("Making “$name”…") {
         val f = File(dir.path, name)
         if (f.exists()) error("Something called “$name” is already there.")
@@ -461,11 +673,16 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override fun paste(items: List<Item>, into: Loc, move: Boolean) = operate(if (move) "Moving…" else "Copying…") {
         val dir = File(into.path)
         var n = 0
+        // PROGRESS: count first, then "Copying 12 of 340 · name" as it goes
+        val (total, bytes) = FileWalk.count(items.map { File(it.loc.path) })
+        var done = 0
+        val verb = if (move) "Moving" else "Copying"
+        val tick: (String) -> Unit = { name -> done++; busy = "$verb %,d of %,d (%s) · %s".format(done, total, com.eumeter.ui.files.humanSize(bytes), name) }
         for (i in items) {
             val src = File(i.loc.path)
             if (src.isDirectory && FileWalk.isInside(dir, src)) error("Can't put “${src.name}” inside itself.")
             val dst = File(dir, FileWalk.freeName(dir, src.name))
-            if (move) FileWalk.move(src, dst) else n += FileWalk.copyTree(src, dst)
+            if (move) FileWalk.move(src, dst, tick) else n += FileWalk.copyTree(src, dst, tick)
         }
         if (move) "Moved %,d items".format(items.size) else "Copied %,d files".format(n)
     }
@@ -506,6 +723,82 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         refresh()
     }
 
+    // ── archives, duplicates, drag and drop ──
+    override fun canOpenArchive(item: Item) = !item.isDir && com.eumeter.ui.files.core.Archives.isArchive(item.name)
+    override suspend fun archiveEntries(item: Item) = com.eumeter.ui.files.core.Archives.list(File(item.loc.path))
+    override fun extract(item: Item, into: Loc, only: Set<String>?) = operate("Extracting ${item.name}…") {
+        val out = com.eumeter.ui.files.core.Archives.extract(File(item.loc.path), File(into.path), only) { n, name -> busy = "Extracting %,d · %s".format(n, name) }
+        "Extracted into ${out.name}"
+    }
+    override fun canCompress(items: List<Item>) = items.isNotEmpty()
+    override fun compress(items: List<Item>, into: Loc, zipName: String) = operate("Compressing…") {
+        val dir = File(into.path)
+        val zip = File(dir, FileWalk.freeName(dir, zipName))
+        val n = runCatching { com.eumeter.ui.files.core.Archives.compress(items.map { File(it.loc.path) }, zip) { k, name -> busy = "Compressing %,d · %s".format(k, name) } }
+            .getOrElse { zip.delete(); throw it }
+        "Packed %,d files into %s".format(n, zip.name)
+    }
+    override suspend fun duplicates(onProgress: (String) -> Unit): List<com.eumeter.ui.files.core.Duplicates.Group> {
+        val cands = com.eumeter.ui.files.core.Duplicates.candidates(locals.values.toList())
+        val total = cands.sumOf { it.size }
+        return com.eumeter.ui.files.core.Duplicates.confirm(cands, { p ->
+            deskFolders.firstOrNull { it.uid == p.source.uid }?.let { f -> runCatching { File(f.path, p.entry.path).inputStream().use { com.eumeter.ui.files.core.Hashing.sha256(it) } }.getOrNull() }
+        }) { n -> onProgress("Comparing %,d of %,d files of the same size…".format(n, total)) }
+    }
+    override fun itemOf(place: Catalog.Place): Item? {
+        if (place.source.deviceId != deviceId) return null
+        val f = deskFolders.firstOrNull { it.uid == place.source.uid }?.let { File(it.path, place.entry.path) } ?: return null
+        return Item(Loc("fs", f.absolutePath), f.name, false, place.entry.size, place.entry.modified, place.entry.mime)
+    }
+    /** Files dragged in from another app land in this folder — copied, never moved (the other app still has them). */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+    @Composable override fun dropTarget(into: Loc): androidx.compose.ui.Modifier {
+        val target = androidx.compose.runtime.remember(into) {
+            object : androidx.compose.ui.draganddrop.DragAndDropTarget {
+                override fun onDrop(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean {
+                    val data = event.dragData() as? androidx.compose.ui.draganddrop.DragData.FilesList ?: return false
+                    val files = data.readFiles().mapNotNull { runCatching { File(java.net.URI(it)) }.getOrNull() }.filter { it.exists() }
+                    if (files.isEmpty()) return false
+                    paste(files.map { f -> Item(Loc("fs", f.absolutePath), f.name, f.isDirectory) }, into, move = false)
+                    return true
+                }
+            }
+        }
+        return androidx.compose.ui.Modifier.dragAndDropTarget(
+            shouldStartDragAndDrop = { it.dragData() is androidx.compose.ui.draganddrop.DragData.FilesList }, target = target)
+    }
+
+    /** Drag files out to other apps (a file manager, an email, an editor): offered as a plain file list, copied by the receiver. */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+    @Composable override fun dragSource(items: () -> List<Item>): androidx.compose.ui.Modifier =
+        androidx.compose.ui.Modifier.dragAndDropSource(drawDragDecoration = {}) {
+            detectDragGestures(onDragStart = {
+                val files = items().map { File(it.loc.path) }.filter { it.exists() }
+                if (files.isNotEmpty()) startTransfer(androidx.compose.ui.draganddrop.DragAndDropTransferData(
+                    transferable = androidx.compose.ui.draganddrop.DragAndDropTransferable(FileListTransfer(files)),
+                    supportedActions = listOf(androidx.compose.ui.draganddrop.DragAndDropTransferAction.Copy),
+                ))
+            }, onDrag = { _, _ -> })
+        }
+
+    // ── eumeter's cabinets and rooms (read-only) ──
+    override val recordAccess: com.eumeter.ui.files.core.RecordAccess? get() = eumeter?.let { root ->
+        object : com.eumeter.ui.files.core.RecordAccess {
+            override fun open(rel: String) = File(root, rel).takeIf { it.isFile }?.inputStream()
+            override fun list(rel: String) = File(root, rel).listFiles()?.map { com.eumeter.ui.files.core.RecordAccess.Child(it.name, it.isDirectory, it.length(), it.lastModified()) }
+        }
+    }
+    /** A note's readable copy, opened as a READ-ONLY temporary file: eumeter never reads the copy back, so editing it would be lost. */
+    override fun openRecordFile(rel: String, name: String, mime: String?) {
+        val src = eumeter?.let { File(it, rel) }?.takeIf { it.isFile } ?: run { problem = "That note's copy isn't in the eumeter folder."; return }
+        val dir = File(System.getProperty("user.home"), ".cache/eufiles/read-only").apply { mkdirs() }
+        val tmp = File(dir, name)
+        runCatching { tmp.setWritable(true); src.copyTo(tmp, overwrite = true); tmp.setReadOnly() }
+            .onFailure { problem = "Couldn't open ${src.name}."; return }
+        lastNote = "Opened a read-only copy — change the note in eumeter."
+        xdgOpen(tmp)
+    }
+
     override val trash = FreedesktopTrash()
     override fun restoreFromTrash(id: String) = operate("Putting back…") { "Put back at ${trash.restore(id).absolutePath}" }
     override fun deleteFromTrash(id: String) = operate("Deleting for good…") { trash.deleteForever(id); "Deleted for good" }
@@ -535,4 +828,16 @@ fun pickDir(title: String): String? {
     }
     val ch = javax.swing.JFileChooser().apply { fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY; dialogTitle = title }
     return if (ch.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) ch.selectedFile.absolutePath else null
+}
+
+/** The AWT shape other desktop apps understand for "these files". */
+private class FileListTransfer(private val files: List<File>) : java.awt.datatransfer.Transferable {
+    private val uriList = java.awt.datatransfer.DataFlavor("text/uri-list;class=java.lang.String")
+    override fun getTransferDataFlavors() = arrayOf(java.awt.datatransfer.DataFlavor.javaFileListFlavor, uriList)
+    override fun isDataFlavorSupported(f: java.awt.datatransfer.DataFlavor) = f in transferDataFlavors
+    override fun getTransferData(f: java.awt.datatransfer.DataFlavor): Any = when (f) {
+        java.awt.datatransfer.DataFlavor.javaFileListFlavor -> files
+        uriList -> files.joinToString("\r\n") { it.toURI().toString() }
+        else -> throw java.awt.datatransfer.UnsupportedFlavorException(f)
+    }
 }

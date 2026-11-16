@@ -52,6 +52,12 @@
         android:name="com.eumeter.permission.HOME_SEAM"
         android:protectionLevel="signature" />
     <uses-permission android:name="com.eumeter.permission.HOME_SEAM" />
+    <!-- The seam towards eumessages (MessagesSeamProvider): signature-level,
+         our own apps only. Not an Android permission — eumeter gains no
+         access by it; it guards what eumeter, as the home app, passes on. -->
+    <permission
+        android:name="com.eumeter.permission.MESSAGES_SEAM"
+        android:protectionLevel="signature" />
 
     <!-- PHONE USE (opt-in, Settings → Phone use) is read by euhome, which
          holds Android's usage access; eumeter asks it over the seam and
@@ -60,6 +66,7 @@
     <queries>
         <package android:name="com.eumeter.eusync" />
         <package android:name="com.eumeter.eulock" /> <!-- euhome: its applicationId never changed -->
+        <package android:name="com.eumeter.eufiles" /> <!-- a cabinet's linked folder: files open in eufiles -->
         <!-- Widgets: the app-shortcut chooser and the app drawer list the
              apps that have a launcher entry — nothing broader. -->
         <intent>
@@ -221,7 +228,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Time signals: countdown completions + metric alarm rings.
+        <!-- Time signals: metric alarm rings + reminders.
              Not exported — only our own AlarmManager PendingIntents target it. -->
         <!-- The ringing alarm, full screen over the lock screen. Its own
              task, never in recents: answering it drops back to whatever
@@ -269,7 +276,7 @@
              that holds that one access; eumeter only taps it on the
              shoulder (data/launcher/Euhome.kt). -->
 
-        <!-- Re-arm persisted timer runs and alarm schedules after a reboot.
+        <!-- Re-arm alarm and reminder schedules after a reboot.
              BOOT_COMPLETED is a protected broadcast: only the system sends it. -->
         <receiver
             android:name=".data.time.BootReceiver"
@@ -288,6 +295,14 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- eumessages asks here for other apps' conversation shortcuts, which
+             Android shows only to the home app. Signature seam only. -->
+        <provider
+            android:name=".MessagesSeamProvider"
+            android:authorities="com.eumeter.app.messages"
+            android:exported="true"
+            android:permission="com.eumeter.permission.MESSAGES_SEAM" />
 
     </application>
 

@@ -238,7 +238,7 @@ fun summarise(entries: List<PanelEntry>): DataSummary {
 
 /** Duration-family metrics store seconds, so they read as durations. */
 fun isDurationLike(type: PanelInputType): Boolean =
-    type == PanelInputType.DURATION || type == PanelInputType.ALARM
+    type == PanelInputType.DURATION || type == PanelInputType.ALARM || type == PanelInputType.TIMER
 
 fun trimNum(d: Double): String =
     if (d == d.roundToLong().toDouble() && abs(d) < 1e15) d.roundToLong().toString()

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import com.eumeter.ui.cabinet.fileSearchItems
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -220,7 +221,6 @@ fun HomeScreen(
     val uiState     by viewModel.uiState.collectAsStateWithLifecycle()
     val allMetrics  by viewModel.allMetrics.collectAsStateWithLifecycle()
     val sliderState by viewModel.sliderState.collectAsStateWithLifecycle()
-    val timerStates   by viewModel.timerStates.collectAsStateWithLifecycle()
     val editModeActive         by viewModel.editModeActive.collectAsStateWithLifecycle()
     val currentPage            by viewModel.currentPage.collectAsStateWithLifecycle()
     val activeRoomId           by viewModel.activeRoomId.collectAsStateWithLifecycle()
@@ -239,17 +239,6 @@ fun HomeScreen(
     // Close app when back is pressed on the home screen (root destination).
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
     val context  = androidx.compose.ui.platform.LocalContext.current
-
-    // Play configured sound when a countdown finishes.
-    LaunchedEffect(Unit) {
-        viewModel.countdownFinished.collect { metricId ->
-            val panels = (viewModel.uiState.value as? HomeUiState.Success)?.panels ?: return@collect
-            val metric = panels.asSequence().flatMap { it.metrics }.firstOrNull { it.id == metricId } ?: return@collect
-            val sound  = try { org.json.JSONObject(metric.config ?: "{}").optString("timerSound", "none") }
-                         catch (_: Exception) { "none" }
-            com.eumeter.app.ui.util.playTimerSound(context, sound)
-        }
-    }
 
     // Hoisted so it survives the toggle between scrollable/non-scrollable modes.
     val scrollState = rememberScrollState()
@@ -379,6 +368,11 @@ fun HomeScreen(
     val cabinetSort by viewModel.cabinetSort.collectAsStateWithLifecycle()
     val cabinetOpened by viewModel.cabinetOpened.collectAsStateWithLifecycle()
     var drawerFiles by remember { mutableStateOf<List<HomeViewModel.CabinetFile>>(emptyList()) }
+    var folderPickerOpen by remember { mutableStateOf(false) }
+    var filePickOpen by remember { mutableStateOf(false) }
+    var folderPanelOpen by remember { mutableStateOf(false) }
+    // every device's folder lists (eufiles), for a cabinet that shows a folder; re-read on entering a cabinet
+    var fileCatalog by remember { mutableStateOf(com.eumeter.ui.files.core.Catalog(emptyList())) }
     LaunchedEffect(activeDrawerUid, importProgress?.finished) {
         // The last listing at once (the SAF walk takes a visible beat on
         // entry — Jim, 2026-11-06: "a lil bit before it shows more"), then
@@ -395,6 +389,13 @@ fun HomeScreen(
     // HOME AS A CABINET (§17.6): the same search from the home header's
     // magnifier covers the whole record — home is the top of the tree.
     var cabinetSearch by rememberSaveable(activeDrawerUid) { mutableStateOf(false) }
+    // every device's folder lists: for a cabinet's linked folder, and for files in search
+    LaunchedEffect(activeDrawerUid, folderPickerOpen, cabinetSearch, filePickOpen) {
+        if (activeDrawerUid != null || cabinetSearch || filePickOpen) fileCatalog = viewModel.fileCatalog()
+    }
+    if (filePickOpen) com.eumeter.ui.filesmanager.FilePickerFlow(fileCatalog,
+        onPick = { inv, e -> filePickOpen = false; viewModel.createWidget(e.name, com.eumeter.ui.widget.fileWidgetSpec(inv, e)) },
+        onDismiss = { filePickOpen = false })
     // THE QUERY IS A STATE OBJECT read only by the field and the results
     // (rememberCabinetSearch): a letter typed recomposes those two, not this
     // whole screen. Reading it here, and running the search on every
@@ -443,8 +444,9 @@ fun HomeScreen(
                             ?.metrics?.singleOrNull()?.let { onViewMetricLog(it.id) }
                     }
             }
-            DrawerListItem.Kind.FILE ->
-                drawerFiles.firstOrNull { "file:" + it.uri == item.key }?.let {
+            DrawerListItem.Kind.FILE -> com.eumeter.ui.filesmanager.EFileKey.parse(item.key)?.let { (dev, uid, path) ->
+                openInEufiles(context, dev, uid, path)
+            } ?: drawerFiles.firstOrNull { "file:" + it.uri == item.key }?.let {
                     viewModel.markCabinetOpened(item.key); openCabinetFile(context, it)
                 }
         }
@@ -947,7 +949,18 @@ fun HomeScreen(
                 onToggleView = { viewModel.setCabinetListView(!listView) },
                 onSearch     = { cabinetSearch = true },
                 onTidy       = { viewModel.tidyDrawerSurface(cur) },
+                onFolder     = { folderPickerOpen = true },
+                hasFolder    = chain.lastOrNull()?.folderLink != null,
             )
+            // A FOLDER SHOWN IN THIS CABINET (folderLink): its files, listed from
+            // eufiles' folder lists; a tap hands the file to eufiles.
+            val link = com.eumeter.ui.files.core.FolderLink.parse(chain.lastOrNull()?.folderLink)
+            if (link != null) com.eumeter.ui.filesmanager.LinkedFolderStrip(fileCatalog, link, onClick = { folderPanelOpen = true },
+                modifier = Modifier.padding(top = 6.dp))
+            if (folderPickerOpen) com.eumeter.ui.filesmanager.FolderLinkPicker(fileCatalog, link,
+                onPick = { l -> folderPickerOpen = false; viewModel.setCabinetFolderLink(cur, l) }, onDismiss = { folderPickerOpen = false })
+            if (folderPanelOpen && link != null) com.eumeter.ui.filesmanager.LinkedFolderPanel(fileCatalog, link,
+                onOpenFile = { inv, e -> openInEufiles(context, inv.source.deviceId, inv.source.uid, e.path) }, onDismiss = { folderPanelOpen = false })
             if (cabinetSearch) {
                 com.eumeter.ui.cabinet.CabinetSearchField(
                     query = cabinetQueryState,
@@ -1409,6 +1422,11 @@ fun HomeScreen(
                         // to go before anything is typed — Unsorted included,
                         // which has no door on the grid unless you put one there.
                         places = if (surfaceDrawerUid == null) homeCabinetItems(drawers, drawerInfo, cabinetOpened) else emptyList(),
+                        // FILES BY NAME: every device's, from home; inside a cabinet, only the folder it shows
+                        files = { q ->
+                            if (surfaceDrawerUid == null) fileCatalog.fileSearchItems(q)
+                            else com.eumeter.ui.files.core.FolderLink.parse(drawers[surfaceDrawerUid]?.folderLink)?.let { fileCatalog.fileSearchItems(q, it) } ?: emptyList()
+                        },
                     )
                 } else if ((listView && surfaceDrawerUid != null) || homeAsList) {
                     // THE CLASSIC VIEW: the same surface as a list — a cabinet's, or home's (§17.6).
@@ -1468,7 +1486,6 @@ fun HomeScreen(
                             onEditDeadSpace         = { if (editPicked.isNotEmpty()) editPicked = emptySet() else viewModel.exitEditMode() },
                             onPutPickedInto         = { target -> viewModel.mergePanelsInto(editPicked.toList(), target); editPicked = emptySet() },
                             allMetrics              = allMetrics,
-                            timerStates             = timerStates,
                             alarmRings              = alarmRings,
                             editModeActive          = editModeActive,
                             recentlyLoggedMetricIds = recentlyLoggedMetricIds,
@@ -1478,7 +1495,6 @@ fun HomeScreen(
                             onFolderOpen            = { panelId -> folderStartEditing = editModeActive; folderNavStack = listOf(panelId) },
                             onEditMetric            = onEditMetric,
                             onViewMetricLog         = onViewMetricLog,
-                            onTimerStart            = { metricId, targetMs -> viewModel.startTimer(metricId, targetMs) },
                             // Settings take the screen: the pick menu and any open drawer
                             // close first, never left floating over the sheet (2026-10-31).
                             onOpenSettings          = { panelId -> editPicked = emptySet(); settingsPanelId = panelId },
@@ -1699,6 +1715,10 @@ fun HomeScreen(
                             "Rings on your schedule and records what happened",
                         ) { onCreatePanel("ALARM") }
                         addOption(
+                            "New timer",
+                            "A countdown or a stopwatch — tap to start, rings when it finishes, every run recorded",
+                        ) { onCreatePanel("TIMER") }
+                        addOption(
                             "New drawer",
                             "An empty compound panel that slides open — drop panels on it to fill it",
                         ) { newCompoundDialog = true }
@@ -1739,6 +1759,10 @@ fun HomeScreen(
                             "New widget",
                             "Flashlight, camera, another app, a website or an app drawer — a panel that does something",
                         ) { newWidgetDialog = true }
+                        addOption(
+                            "A file",
+                            "Any file on any of your devices — tapping it opens it through eufiles",
+                        ) { filePickOpen = true }
                         addOption(
                             "New spacer",
                             "A blank panel for visual spacing — holds no data",
@@ -1966,7 +1990,6 @@ fun HomeScreen(
                 onChildDisplayConfig    = { childId, cfg -> viewModel.updatePanelDisplayConfig(childId, cfg) },
                 onMetricSettings        = { metricId -> folderNavStack = emptyList(); onEditMetric(metricId) },
                 onChildSettings         = { childId -> folderNavStack = emptyList(); settingsPanelId = childId },
-                timerStates             = timerStates,
                 alarmRings              = alarmRings,
                 onAlarmRespond          = { metricId -> viewModel.respondToAlarm(metricId) },
                 onAlarmDismiss          = { metricId -> viewModel.dismissAlarmAsMissed(metricId) },
@@ -2014,16 +2037,6 @@ fun HomeScreen(
                 onManualEntry           = { metricId, isInteger, unit, current ->
                     viewModel.activateManualEntry(metricId, isInteger, unit, current)
                 },
-                onTimerTap    = { metricId ->
-                    val s = timerStates[metricId]
-                    when {
-                        s?.isRunning == true -> viewModel.pauseTimer(metricId)
-                        s != null            -> viewModel.startTimer(metricId, null)
-                    }
-                },
-                onTimerStart  = { metricId, targetMs -> viewModel.startTimer(metricId, targetMs) },
-                onTimerStop   = { metricId -> viewModel.stopAndLogTimer(metricId) },
-                onTimerCancel = { metricId -> viewModel.resetTimer(metricId) },
                 onOpenNote    = { id -> if (viewModel.sessionGateOk()) { viewModel.markCabinetOpened("note:$id"); onOpenNote(id) } },
                 onOpenReminders = { id -> if (viewModel.sessionGateOk()) onOpenReminders(id) },
                 onTakeSurvey  = { id -> if (viewModel.sessionGateOk()) onTakeSurvey(id) },
@@ -2283,7 +2296,7 @@ fun HomeScreen(
             text = {
                 Text(
                     "Android treats to-the-second alarms as a special " +
-                        "permission. Without it, alarms and timers still " +
+                        "permission. Without it, alarms still " +
                         "ring — within about a minute. Grant it and they " +
                         "ring exactly when set.",
                 )
@@ -2845,7 +2858,6 @@ private fun PageEdgeBar(hovered: Boolean, modifier: Modifier = Modifier) {
 private fun HomePanelGrid(
     panels                  : List<PanelWithMetrics>,
     allMetrics              : List<Metric>,
-    timerStates             : Map<Long, HomeViewModel.TimerState>,
     alarmRings              : Map<Long, com.eumeter.app.data.time.AlarmEngine.PendingFire>,
     editModeActive          : Boolean,
     recentlyLoggedMetricIds : Set<Long>,
@@ -2855,7 +2867,6 @@ private fun HomePanelGrid(
     onFolderOpen            : (Long) -> Unit,
     onEditMetric            : (Long) -> Unit,
     onViewMetricLog         : (Long) -> Unit = {},
-    onTimerStart            : (metricId: Long, targetMs: Long?) -> Unit,
     onOpenSettings          : (panelId: Long) -> Unit,
     /** Is the surface (vertical scroll or pager) being dragged right now?
      *  A hold that began a scroll is a scroll, never a long press. */
@@ -2883,13 +2894,11 @@ private fun HomePanelGrid(
     // edit mode"): the same card the home shows, inert — the edit
     // grid's gesture surface lies over it and takes every touch.
     val editMetrics = remember(allMetrics) { allMetrics.toPanelMetrics() }
-    val editTimers  = remember(timerStates) { timerStates.mapValues { it.value.toShared() } }
     val editRings   = remember(alarmRings) { alarmRings.mapValues { it.value.toShared() } }
     val editFace: @Composable (PanelWithMetrics) -> Unit = { pwm ->
         PanelCard(
             panelWithMetrics      = remember(pwm) { pwm.toPanelWithContent() },
             allMetrics            = editMetrics,
-            timerStates           = editTimers,
             alarmRings            = editRings,
             onTapBoolean          = { _, _ -> },
             onTapIncrement        = { _, _, _ -> },
@@ -3034,7 +3043,6 @@ private fun HomePanelGrid(
             // crossfaded over the room's grid) in that one frame: the
             // freeze on the way out (Jim, repeatedly).
             val sharedMetrics = remember(allMetrics) { allMetrics.toPanelMetrics() }
-            val sharedTimers = remember(timerStates) { timerStates.mapValues { it.value.toShared() } }
             val sharedRings = remember(alarmRings) { alarmRings.mapValues { it.value.toShared() } }
             val tileRects = remember { HashMap<Long, androidx.compose.ui.geometry.Rect>() }
             val items = panels.map { pwm ->
@@ -3257,7 +3265,6 @@ private fun HomePanelGrid(
                         PanelCard(
                             panelWithMetrics        = remember(pwm) { pwm.toPanelWithContent() },
                             allMetrics              = sharedMetrics,
-                            timerStates             = sharedTimers,
                             recentlyLoggedMetricIds = recentlyLoggedMetricIds,
                             onTapBoolean      = { metricId, explicitValue ->
                                 viewModel.tapBoolean(metricId, pwm.latestEntries[metricId]?.valueBool, explicitValue)
@@ -3287,14 +3294,6 @@ private fun HomePanelGrid(
                             onMetricsChange   = { metricIds -> viewModel.updatePanelMetrics(pwm.panel.id, metricIds) },
                             onDisplayConfigChange = { config -> viewModel.updatePanelDisplayConfig(pwm.panel.id, config) },
                             onDelete          = { viewModel.removePanel(pwm.panel.id) },
-                            onTimerTap    = { metricId ->
-                                val s = timerStates[metricId]
-                                when {
-                                    s?.isRunning == true -> viewModel.pauseTimer(metricId)
-                                    s != null            -> viewModel.startTimer(metricId, null)
-                                }
-                            },
-                            onTimerStart  = { metricId, targetMs -> onTimerStart(metricId, targetMs) },
                             alarmRings     = sharedRings,
                             onAlarmRespond = { metricId -> viewModel.respondToAlarm(metricId) },
                             onAlarmDismiss = { metricId -> viewModel.dismissAlarmAsMissed(metricId) },
@@ -3305,8 +3304,6 @@ private fun HomePanelGrid(
                             onLogDuration  = { metricId, secs -> viewModel.logIntValue(metricId, secs) },
                             onViewMetric   = onViewMetricLog,
                             onViewedChildChanged = { label -> viewModel.setCompoundViewedChild(pwm.panel.id, label) },
-                            onTimerStop   = { metricId -> viewModel.stopAndLogTimer(metricId) },
-                            onTimerCancel = { metricId -> viewModel.resetTimer(metricId) },
                             onCompoundTap = {
                                 if (!editModeActive) {
                                     // Front summary page (when enabled) is the
@@ -3867,7 +3864,6 @@ private fun CompoundFolderOverlay(
 @Composable
 private fun CompoundFolderAccessOverlay(
     panelWithMetrics        : PanelWithMetrics,
-    timerStates             : Map<Long, HomeViewModel.TimerState>,
     alarmRings              : Map<Long, com.eumeter.app.data.time.AlarmEngine.PendingFire> = emptyMap(),
     onAlarmRespond          : (metricId: Long) -> Unit = {},
     onAlarmDismiss          : (metricId: Long) -> Unit = {},
@@ -3893,10 +3889,6 @@ private fun CompoundFolderAccessOverlay(
     onLogChoice      : (metricId: Long, selected: String) -> Unit,
     onSliderActivate : (metricId: Long, value: Float, min: Float, max: Float, isInteger: Boolean, unit: String) -> Unit,
     onManualEntry    : (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit,
-    onTimerTap       : (metricId: Long) -> Unit,
-    onTimerStart     : (metricId: Long, targetMs: Long?) -> Unit,
-    onTimerStop      : (metricId: Long) -> Unit,
-    onTimerCancel    : (metricId: Long) -> Unit,
     onOpenNote       : (metricId: Long) -> Unit = {},
     onOpenReminders  : (metricId: Long) -> Unit = {},
     onTakeSurvey     : (surveyId: Long) -> Unit = {},
@@ -4180,7 +4172,6 @@ private fun CompoundFolderAccessOverlay(
                                 latestEntry       = panelWithMetrics.latestEntries[item.id]?.toPanelEntry(),
                                 // The drawer's own icon stays on the drawer.
                                 displayConfig     = com.eumeter.ui.panel.PanelIcon.forContents(panelWithMetrics.panel.displayConfig),
-                                timerState        = timerStates[item.id]?.toShared(),
                                 recentlyLogged    = item.id in recentlyLoggedMetricIds,
                                 periodTotal       = panelWithMetrics.periodTotals[item.id],
                                 periodCount       = panelWithMetrics.periodCounts[item.id] ?: 0,
@@ -4197,10 +4188,6 @@ private fun CompoundFolderAccessOverlay(
                                 onSliderActivate  = onSliderActivate,
                                 onLongPress       = { editing = true },
                                 onManualEntry     = onManualEntry,
-                                onTimerTap    = { onTimerTap(item.id) },
-                                onTimerStart  = { targetMs -> onTimerStart(item.id, targetMs) },
-                                onTimerStop   = { onTimerStop(item.id) },
-                                onTimerCancel = { onTimerCancel(item.id) },
                                 alarmRing      = alarmRings[item.id]?.toShared(),
                                 onAlarmRespond = { onAlarmRespond(item.id) },
                                 onAlarmDismiss = { onAlarmDismiss(item.id) },
@@ -5613,6 +5600,20 @@ private fun humanSize(bytes: Long): String = when {
 }
 
 /** Open a cabinet file in whatever app handles it — the SAF document uri with a read grant, no FileProvider. */
+/**
+ * A file in a cabinet's linked folder: eumeter only lists, so the file goes
+ * to eufiles, which opens it when it's on this phone, offers the backup copy,
+ * or says which device has it.
+ */
+private fun openInEufiles(context: android.content.Context, deviceId: String, folderUid: String, path: String) {
+    val i = android.content.Intent("com.eumeter.eufiles.action.OPEN_PLACE").setPackage("com.eumeter.eufiles")
+        .putExtra("deviceId", deviceId).putExtra("folderUid", folderUid).putExtra("path", path)
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(i) }.onFailure {
+        android.widget.Toast.makeText(context, "Install eufiles to open files", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
 private fun openCabinetFile(context: android.content.Context, f: HomeViewModel.CabinetFile) {
     runCatching {
         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
@@ -5656,6 +5657,9 @@ private fun DrawerBreadcrumb(
     onTidy: (() -> Unit)? = null,
     /** A picture under the bar: the icons take the header's quiet well. */
     onBackdrop: Boolean = false,
+    /** "Show a folder's files here…" (the cabinet's folderLink). */
+    onFolder: (() -> Unit)? = null,
+    hasFolder: Boolean = false,
 ) {
     // THE CABINET'S OWN ROW, in the style of the icons that stand over the
     // whole record (gear, sync: 34 dp, onSurfaceVariant, and over a picture
@@ -5721,6 +5725,10 @@ private fun DrawerBreadcrumb(
                             text = { Text("Tidy up \u2014 cabinets first, no gaps") },
                             enabled = !listView,
                             onClick = { more = false; onTidy() },
+                        )
+                        if (onFolder != null) DropdownMenuItem(
+                            text = { Text(if (hasFolder) "Change the folder shown here\u2026" else "Show a folder\u2019s files here\u2026") },
+                            onClick = { more = false; onFolder() },
                         )
                     }
                 }

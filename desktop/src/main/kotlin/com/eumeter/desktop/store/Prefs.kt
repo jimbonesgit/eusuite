@@ -482,20 +482,16 @@ object Prefs {
     fun removeLinkedRoomDir(path: String) =
         writeLinkedRoomDirs(linkedRoomDirs().filter { it != path })
 
-    /**
-     * In-flight timers and stopwatches, as JSON.
-     *
-     * Stored beside the other desktop preferences rather than in the record:
-     * a running timer is this MACHINE'S state, not a fact about you, and
-     * syncing half-finished runs between devices would have two machines
-     * fighting over one stopwatch. What reaches the record is the finished
-     * duration, which is the part that is actually data.
-     */
-    fun activeTimeRuns(): String? = load().getProperty("activeTimeRuns")
+    /** Timers in flight on THIS machine (DesktopTimers), as JSON. Beside
+     *  the other preferences, not in the record: what reaches the record
+     *  is the finished run. */
+    fun timerRuns(): String? = load().getProperty("timerRuns")
 
-    fun setActiveTimeRuns(json: String) {
+    fun setTimerRuns(json: String) {
         val p = load()
-        p.setProperty("activeTimeRuns", json)
+        p.setProperty("timerRuns", json)
+        // The removed stopwatch/countdown kept its runs here; nothing reads them.
+        p.remove("activeTimeRuns")
         store(p)
     }
 

@@ -100,7 +100,8 @@ fun MetricDataScreen(
     val cfg = remember(metricRow) {
         runCatching { JSONObject(metricRow.optString("config").ifBlank { "{}" }) }.getOrDefault(JSONObject())
     }
-    val isNumeric = type == PanelInputType.NUMERIC || type == PanelInputType.INTEGER || type == PanelInputType.DURATION
+    val isNumeric = type == PanelInputType.NUMERIC || type == PanelInputType.INTEGER || type == PanelInputType.DURATION ||
+        type == PanelInputType.TIMER
     val isAlarm = type == PanelInputType.ALARM
     val isBool = type == PanelInputType.BOOLEAN
     val isTextual = type == PanelInputType.STRING || type == PanelInputType.MULTIPLE_CHOICE
@@ -114,7 +115,9 @@ fun MetricDataScreen(
     // A PHONE-USE metric's entries are the phone's sealed day files, read
     // now (PhoneUseFiles); every other metric's are its rows.
     val allRows = remember(revision, metricUid) {
-        com.eumeter.desktop.store.PhoneUseFiles.entryRows(store.folder, metricRow) ?: store.entriesOf(metricUid)
+        com.eumeter.desktop.store.PhoneUseFiles.entryRows(store.folder, metricRow)
+            ?: com.eumeter.desktop.store.BrowserUseFiles.entryRows(store.folder, metricRow)      // eubrowser's rows, the same way
+            ?: store.entriesOf(metricUid)
     }
     val entries = remember(allRows) {
         allRows.filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
@@ -392,6 +395,7 @@ private fun typeDisplayName(type: PanelInputType): String = when (type) {
     PanelInputType.ROOM -> "Room"
     PanelInputType.DURATION -> "Duration"
     PanelInputType.ALARM -> "Alarm"
+    PanelInputType.TIMER -> "Timer"
     PanelInputType.REMINDER -> "Reminder"
 }
 

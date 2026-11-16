@@ -2,7 +2,8 @@ package com.eumeter.euweather
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,11 +11,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +26,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,44 +40,61 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.eumeter.euweather.core.AROUND_KM
+import com.eumeter.euweather.core.AROUND_NAMES
+import com.eumeter.euweather.core.Around
 import com.eumeter.euweather.core.DailySeries
-import com.eumeter.euweather.core.Field
-import com.eumeter.euweather.core.FieldMark
-import com.eumeter.euweather.core.FieldView
 import com.eumeter.euweather.core.Forecast
 import com.eumeter.euweather.core.GraphColors
-import com.eumeter.euweather.core.Layer
 import com.eumeter.euweather.core.MonthBars
 import com.eumeter.euweather.core.OpenMeteo
 import com.eumeter.euweather.core.Place
 import com.eumeter.euweather.core.SLOTS
-import com.eumeter.euweather.core.Span
+import com.eumeter.euweather.core.SkyGlyph
+import com.eumeter.euweather.core.Units
+import com.eumeter.euweather.core.WET_MM
 import com.eumeter.euweather.core.YearChart
 import com.eumeter.euweather.core.YearLine
+import com.eumeter.euweather.core.BoxStrip
+import com.eumeter.euweather.core.Dist
+import com.eumeter.euweather.core.MonthBoxes
+import com.eumeter.euweather.core.YearsChart
+import com.eumeter.euweather.core.Normals
 import com.eumeter.euweather.core.archiveUrl
+import com.eumeter.euweather.core.aroundDate
+import com.eumeter.euweather.core.dist
+import com.eumeter.euweather.core.monthDist
+import com.eumeter.euweather.core.aroundUrl
+import com.eumeter.euweather.core.codeWord
 import com.eumeter.euweather.core.compass
-import com.eumeter.euweather.core.fieldUrl
+import com.eumeter.euweather.core.monthUsual
+import com.eumeter.euweather.core.monthYears
 import com.eumeter.euweather.core.monthly
 import com.eumeter.euweather.core.normals
+import com.eumeter.euweather.core.onThisDay
+import com.eumeter.euweather.core.parseAround
 import com.eumeter.euweather.core.parseDaily
-import com.eumeter.euweather.core.parseField
-import com.eumeter.euweather.core.percent
+import com.eumeter.euweather.core.records
+import com.eumeter.euweather.core.skyOf
 import com.eumeter.euweather.core.slot
 import com.eumeter.euweather.core.soFar
-import com.eumeter.euweather.core.whereIs
+import com.eumeter.euweather.core.trendPerDecade
 import com.eumeter.euweather.core.yearOf
 import com.eumeter.euweather.core.yearStats
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.Month
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as DateTextStyle
 import java.util.Locale
 import kotlin.math.abs
@@ -83,7 +103,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun graphColors(): GraphColors {
     val scheme = MaterialTheme.colorScheme
-    val dark = isSystemInDarkTheme()
+    val dark = LocalDark.current
     return GraphColors(
         text = scheme.onSurface, muted = scheme.onSurfaceVariant, warmA = scheme.primary, warmB = scheme.secondary,
         rain = if (dark) Color(0xFF6FA8FF) else Color(0xFF2F5FB3),
@@ -93,150 +113,251 @@ internal fun graphColors(): GraphColors {
     )
 }
 
-/** The field is kept this long: the models behind it are renewed every few hours at best. */
-private const val FIELD_FRESH_MS = 3 * 3_600_000L
+/** "51.34°N 12.37°E" */
+internal fun coords(lat: Double, lon: Double): String =
+    if (lat.isNaN() || lon.isNaN()) "–" else String.format(Locale.ROOT, "%.2f°%s %.2f°%s", abs(lat), if (lat >= 0) "N" else "S", abs(lon), if (lon >= 0) "E" else "W")
+
+internal fun stamp(millis: Long): String =
+    DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.getDefault()).format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
 
 /**
- * AROUND HERE (More › Around here): the forecast as a pattern across the
- * region — see core/Field.kt. One request per look at most, kept three
- * hours; nothing is asked until this screen is opened.
+ * WHERE SOMETHING COMES FROM, as plain label → value rows, all selectable.
+ * Every data view ends in one of these: which model or dataset, served by
+ * whom, for which grid point, fetched when, by exactly which request.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AroundScreen(store: Store, place: Place, zone: ZoneId?, onDone: () -> Unit) {
+internal fun Facts(rows: List<Pair<String, String>>) {
+    SelectionContainer {
+        Column(Modifier.padding(horizontal = 8.dp)) {
+            for ((label, value) in rows) if (value.isNotBlank()) Column(Modifier.padding(vertical = 5.dp)) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+/** One row of a table of numbers: the first cell reads left, the rest are right-aligned figures. */
+@Composable
+internal fun NumberRow(cells: List<String>, first: Int = 76, head: Boolean = false, strong: Boolean = false, tint: Color? = null) {
+    val style = if (head) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium
+    val color = when { head -> MaterialTheme.colorScheme.onSurfaceVariant; tint != null -> tint; else -> MaterialTheme.colorScheme.onSurface }
+    Row(Modifier.fillMaxWidth().heightIn(min = if (head) 24.dp else 30.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        cells.forEachIndexed { i, c ->
+            val m = if (i == 0) Modifier.width(first.dp) else Modifier.weight(1f)
+            Text(c, m, style = style, color = color, fontWeight = if (strong) FontWeight.SemiBold else null, textAlign = if (i == 0) TextAlign.Start else TextAlign.End, maxLines = 1)
+        }
+    }
+}
+
+/** The nine points are kept this long: the models behind them are renewed every few hours at best. */
+private const val AROUND_FRESH_MS = 3 * 3_600_000L
+
+/**
+ * AROUND HERE, the basic kind — the contents of its fold on the weather
+ * screen: the place and the eight compass points 100 km off, hour by hour
+ * (core/Field.kt). Nine points, one request, made only when the fold is
+ * first opened, kept three hours.
+ */
+@Composable
+fun AroundContent(store: Store, place: Place, zone: ZoneId?) {
     val ctx = LocalContext.current
     val h24 = remember { DateFormat.is24HourFormat(ctx) }
-    var span by remember { mutableStateOf(Span.NEAR) }
-    var layer by remember { mutableStateOf(Layer.RAIN) }
-    var field by remember { mutableStateOf<Field?>(null) }
+    var around by remember(place.key) { mutableStateOf<Around?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
+    var problem by remember(place.key) { mutableStateOf<String?>(null) }
     var hour by remember { mutableIntStateOf(0) }
-    var picked by remember { mutableStateOf(0.5f to 0.5f) }
 
-    LaunchedEffect(place.key, span) {
-        problem = null
-        val kind = "field_${span.key}"
-        val kept = withContext(Dispatchers.IO) { store.readKept(place, kind) }
-        val had = kept?.let { (json, at) -> runCatching { withContext(Dispatchers.Default) { parseField(json, place, span, at) } }.getOrNull() }
-        field = had
-        if (had != null && System.currentTimeMillis() - had.fetchedAt < FIELD_FRESH_MS) return@LaunchedEffect
+    LaunchedEffect(place.key) {
+        val kept = withContext(Dispatchers.IO) { store.readKept(place, "around") }
+        val had = kept?.let { (json, at) -> runCatching { parseAround(json, place, at) }.getOrNull() }
+        around = had
+        if (had != null && System.currentTimeMillis() - had.fetchedAt < AROUND_FRESH_MS) return@LaunchedEffect
         busy = true
         try {
-            val json = withContext(Dispatchers.IO) { OpenMeteo.get(fieldUrl(place, span)) }
-            val f = withContext(Dispatchers.Default) { parseField(json, place, span, System.currentTimeMillis()) }
-            withContext(Dispatchers.IO) { store.keepAs(place, kind, json) }
-            field = f
+            val json = withContext(Dispatchers.IO) { OpenMeteo.get(aroundUrl(place)) }
+            val a = parseAround(json, place, System.currentTimeMillis())
+            withContext(Dispatchers.IO) { store.keepAs(place, "around", json) }
+            around = a
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            problem = if (had == null) "The region's forecast couldn't be had." else "Couldn't update — this is from earlier."
+            problem = if (had == null) "The forecast around ${place.name} couldn't be had." else "Couldn't update — this is from ${stamp(had.fetchedAt)}."
         } finally {
             busy = false
         }
     }
-    // Open on the present hour.
-    LaunchedEffect(field?.fetchedAt, span) {
-        val f = field ?: return@LaunchedEffect
-        if (f.time.isEmpty()) return@LaunchedEffect
-        hour = Duration.between(f.time.first(), LocalDateTime.now(ZoneOffset.UTC)).toHours().toInt().coerceIn(0, f.time.size - 1)
+    LaunchedEffect(around?.fetchedAt) {
+        val a = around ?: return@LaunchedEffect
+        if (a.time.isNotEmpty()) hour = Duration.between(a.time.first(), LocalDateTime.now(ZoneOffset.UTC)).toHours().toInt().coerceIn(0, a.time.size - 1)
     }
 
-    val colors = graphColors()
     val units = store.units
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Header("Around ${place.name}", onDone)
-        FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (l in Layer.entries) FilterChip(selected = layer == l, onClick = { layer = l }, label = { Text(l.title) })
-        }
-        val f = field
-        if (f == null || f.time.isEmpty()) {
-            Note(if (busy) "Getting the region's forecast…" else problem.orEmpty())
-        } else {
-            val hr = hour.coerceIn(0, f.time.size - 1)
-            val marks = remember(f, store.places) {
-                store.places.mapNotNull { p -> f.locate(p.lat, p.lon)?.let { (u, v) -> FieldMark(p.name, u, v, p.key == place.key) } }
-            }
-            FieldView(
-                f, layer, hr, units, colors, marks, picked, onPick = { u, v -> picked = u to v },
-                modifier = Modifier.fillMaxWidth().padding(8.dp).aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface),
-            )
-            // The hour, in the place's own clock.
-            val local = f.time[hr].atOffset(ZoneOffset.UTC).atZoneSameInstant(zone ?: ZoneId.systemDefault()).toLocalDateTime()
-            val (u, v) = picked
-            val a = when (layer) { Layer.RAIN -> f.rain; Layer.WIND -> f.wind; Layer.TEMP -> f.temp; Layer.CLOUD -> f.cloud }
-            val x = f.sample(a, hr, u, v)
-            val said = when (layer) {
-                Layer.RAIN -> units.rain(x)
-                Layer.TEMP -> units.temp(x)
-                Layer.CLOUD -> percent(x)
-                Layer.WIND -> {
-                    val node = (v * (f.n - 1)).roundToInt() * f.n + (u * (f.n - 1)).roundToInt()
-                    "${units.wind(x)} from the ${compass(f.dir[node].getOrElse(hr) { Float.NaN })}"
+    val colors = graphColors()
+    val a = around
+    if (a == null || a.time.isEmpty()) {
+        Note(if (busy) "Getting the forecast around ${place.name}…" else problem.orEmpty())
+        return
+    }
+    val hr = hour.coerceIn(0, a.time.size - 1)
+    val local = a.time[hr].atOffset(ZoneOffset.UTC).atZoneSameInstant(zone ?: ZoneId.systemDefault()).toLocalDateTime()
+    Text(
+        "${local.dayOfWeek.getDisplayName(DateTextStyle.FULL, Locale.getDefault())} ${clockText(local.hour, local.minute, h24)}",
+        Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.titleSmall,
+    )
+    // North at the top, as on a map: three rows of three.
+    SelectionContainer {
+        Column(Modifier.padding(vertical = 6.dp)) {
+            for (r in 0 until 3) Row(Modifier.fillMaxWidth()) {
+                for (c in 0 until 3) {
+                    val p = r * 3 + c
+                    val wet = a.rain[p].getOrElse(hr + 1) { Float.NaN }      // the hour starting now
+                    Column(
+                        Modifier.weight(1f).padding(3.dp).clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (p == 4) 0.9f else 0.45f))
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(if (p == 4) place.name else AROUND_NAMES[p], style = MaterialTheme.typography.labelMedium, color = colors.muted, maxLines = 1)
+                        SkyGlyph(skyOf(a.code[p][hr]), colors.warmA, colors.warmB, colors.rain, Modifier.padding(vertical = 3.dp).size(32.dp))
+                        Text(units.temp(a.temp[p][hr]), style = MaterialTheme.typography.titleMedium)
+                        Text(if (!wet.isNaN() && wet >= WET_MM) units.rain(wet) else codeWord(a.code[p][hr]), style = MaterialTheme.typography.bodySmall, color = if (!wet.isNaN() && wet >= WET_MM) colors.rain else colors.muted, maxLines = 1)
+                        Text("${units.wind(a.wind[p][hr])} ${compass(a.dir[p][hr])}".trim(), style = MaterialTheme.typography.bodySmall, color = colors.muted, maxLines = 1)
+                    }
                 }
             }
-            SelectionContainer {
-                Column(Modifier.padding(horizontal = 8.dp)) {
-                    Text(
-                        "${local.dayOfWeek.getDisplayName(DateTextStyle.SHORT, Locale.getDefault())} ${clockText(local.hour, local.minute, h24)}",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text("${f.whereIs(u, v).replaceFirstChar { it.uppercase() }}: $said", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Slider(
-                value = hr.toFloat(), onValueChange = { hour = it.roundToInt() },
-                valueRange = 0f..(f.time.size - 1).toFloat(), modifier = Modifier.padding(horizontal = 8.dp),
-            )
-            problem?.let { Note(it) }
         }
-        FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (s in Span.entries) FilterChip(selected = span == s, onClick = { span = s }, label = { Text("${s.title} · ${s.km} km each way") })
-        }
-        Note(
-            "A pattern, not a radar: the forecast at 49 points around ${place.name}, filled in between. " +
-                "It shows what is coming and from where — not which street is wet. Drag the slider through the hours; touch the picture to ask about a spot.",
+    }
+    Slider(value = hr.toFloat(), onValueChange = { hour = it.roundToInt() }, valueRange = 0f..(a.time.size - 1).toFloat(), modifier = Modifier.padding(horizontal = 8.dp))
+    Note("The eight points are $AROUND_KM km from ${place.name}. Drag through the next two days. Wind is where it blows FROM: rain to the south-west on a south-west wind is rain on its way.")
+    problem?.let { Note(it) }
+    Fold("Source", "Open-Meteo's best match at nine points · fetched ${stamp(a.fetchedAt)}", boxed = false, key = "around-source") {
+        Facts(
+            listOf(
+                "What" to "The forecast at ${place.name} and at eight points $AROUND_KM km away: nine in all, in one request.",
+                "Model" to "Open-Meteo's best match for each point (this does not follow More › Forecast from).",
+                "Points asked (rounded like everything sent)" to (0 until 9).joinToString("\n") { "${AROUND_NAMES[it]}: ${coords(a.lats[it / 3], a.lons[it % 3])}" },
+                "Kept for" to "Three hours, then asked again when this is next opened.",
+                "Request" to aroundUrl(place),
+                "Licence" to "${OpenMeteo.ATTRIBUTION} — CC BY 4.0.",
+            ),
         )
-        Spacer(Modifier.height(24.dp))
     }
 }
 
 /**
- * PAST YEARS (More › Past years): what is usual here, and how this year and
- * the forecast compare — see core/Climate.kt. The ten past years are fetched
- * once per place and kept; this year so far is renewed every few days.
+ * ONE DATE'S SPREAD, drawn: where its highs and its lows have lain, with
+ * the forecast set among them — shared by Climate's "This date" and the
+ * "Usual" fold on the weather screen, so the two can never tell it
+ * differently.
+ */
+@Composable
+internal fun DateSpread(series: DailySeries, usual: Normals, date: LocalDate, forecastDay: com.eumeter.euweather.core.Day?, units: Units, colors: GraphColors) {
+    val locale = remember { Locale.getDefault() }
+    fun dayMonth(d: LocalDate) = "${d.dayOfMonth} ${d.month.getDisplayName(DateTextStyle.FULL_STANDALONE, locale)}"
+    val k = slot(date)
+    val rows = remember(series, date) { onThisDay(series, date.monthValue, date.dayOfMonth) }
+    val near = remember(series, k) { aroundDate(series, k, usual.halfWindow) }
+    val dh = remember(near) { dist(near.first) }; val dl = remember(near) { dist(near.second) }
+    if (dh == null || dl == null) return
+    for ((label, d, tint, ticks, mark) in listOf(
+        Quint("Highs", dh, colors.warmA, rows.map { it.max }, forecastDay?.max),
+        Quint("Lows", dl, colors.rain, rows.map { it.min }, forecastDay?.min),
+    )) {
+        SelectionContainer {
+            Column(Modifier.padding(horizontal = 8.dp).padding(top = 8.dp)) {
+                Text("$label: usually ${units.temp(d.p25)} to ${units.temp(d.p75)}", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Middle half ${units.tempOne(d.p25)} to ${units.tempOne(d.p75)}, median ${units.tempOne(d.p50)}; nine in ten ${units.tempOne(d.p10)} to ${units.tempOne(d.p90)}." +
+                        (mark?.takeIf { !it.isNaN() }?.let { m ->
+                            val below = (if (label == "Highs") near.first else near.second).count { !it.isNaN() && it < m }
+                            " The forecast ${units.temp(m)} is ${if (label == "Highs") "warmer" else "milder"} than ${(below * 100f / d.n).roundToInt()}% of them."
+                        } ?: ""),
+                    style = MaterialTheme.typography.bodySmall, color = colors.muted,
+                )
+            }
+        }
+        BoxStrip(d, ticks, mark, if (mark != null && !mark.isNaN()) "forecast ${units.temp(mark)}" else "", tint, units, colors, Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(92.dp))
+    }
+    val wetDays = near.third.count { !it.isNaN() && it >= 1f }; val rainKnown = near.third.count { !it.isNaN() }
+    val from = date.minusDays(usual.halfWindow.toLong()); val to = date.plusDays(usual.halfWindow.toLong())
+    SelectionContainer {
+        Text(
+            "From ${dh.n} days: ${dayMonth(from)} to ${dayMonth(to)} in each year ${usual.firstYear}–${usual.lastYear}." +
+                (if (rainKnown > 0) " It rained (1 mm or more) on $wetDays of them — ${(wetDays * 100f / rainKnown).roundToInt()}%." else ""),
+            Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    Fold("How to read this", boxed = false, key = "spread-how") {
+        Note(
+            "The box is the middle half of days; the line through it, nine in ten; the bar, the median (half were warmer, half colder); the dots, the most extreme. " +
+                "Each tick is ${dayMonth(date)} itself in one year. The diamond is the forecast.",
+        )
+    }
+}
+
+/** How many whole past years are read: the span a climate normal is conventionally taken over. */
+internal const val CLIMATE_YEARS = 30
+
+/**
+ * The past years kept for [place] (and when they were fetched) — fetched
+ * now only if [fetch]; the weather screen reads them with fetch = false, so
+ * climate shows IN the weather once Climate has been opened for a place,
+ * and costs nothing until then.
+ */
+internal suspend fun pastYears(store: Store, place: Place, year: Int, fetch: Boolean): Pair<DailySeries, Long>? {
+    val first = year - CLIMATE_YEARS
+    val kind = "climate_${first}_${year - 1}"
+    var kept = withContext(Dispatchers.IO) { store.readKept(place, kind) }
+    if (kept == null) {
+        if (!fetch) return null
+        val json = withContext(Dispatchers.IO) { OpenMeteo.get(archiveUrl(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31))) }
+        withContext(Dispatchers.IO) { store.keepAs(place, kind, json) }
+        kept = json to System.currentTimeMillis()
+    }
+    val json = kept.first
+    return withContext(Dispatchers.Default) { parseDaily(json) } to kept.second
+}
+
+/**
+ * CLIMATE: what is usual at this place and what has actually happened —
+ * to BROWSE. One column of folds, each headed by its own key figure, so the
+ * closed column already reads as a summary; open any for the drawing and
+ * the figures, and inside it again for the tables and the method. Each
+ * claim says what it rests on; Source says which dataset, grid point and
+ * request. See core/Climate.kt. Thirty past years, fetched once per place.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PastScreen(store: Store, place: Place, forecast: Forecast?, onDone: () -> Unit) {
+fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: LocalDate?, onDone: () -> Unit) {
     val locale = remember { Locale.getDefault() }
     val today = remember(forecast) { LocalDate.now(forecast?.zone ?: ZoneId.systemDefault()) }
     val year = today.year
+    val first = year - CLIMATE_YEARS
     var past by remember { mutableStateOf<DailySeries?>(null) }
+    var pastAt by remember { mutableStateOf(0L) }
     var current by remember { mutableStateOf<DailySeries?>(null) }
     var busy by remember { mutableStateOf(true) }
     var problem by remember { mutableStateOf<String?>(null) }
     var shown by remember { mutableStateOf(setOf<Int>()) }
+    var openMonth by remember { mutableStateOf<Int?>(null) }
+    // The date looked at on "This date": the day chosen on the weather screen, else today.
+    var date by remember { mutableStateOf(startDate ?: today) }
+    var lowsNotHighs by remember { mutableStateOf(false) }
 
     LaunchedEffect(place.key) {
         busy = true; problem = null
         try {
-            val kind = "climate_${year - 10}_${year - 1}"
-            var json = withContext(Dispatchers.IO) { store.readKept(place, kind)?.first }
-            if (json == null) {
-                json = withContext(Dispatchers.IO) { OpenMeteo.get(archiveUrl(place, LocalDate.of(year - 10, 1, 1), LocalDate.of(year - 1, 12, 31))) }
-                withContext(Dispatchers.IO) { store.keepAs(place, kind, json) }
-            }
-            past = withContext(Dispatchers.Default) { parseDaily(json) }
+            pastYears(store, place, year, fetch = true)?.let { (series, at) -> past = series; pastAt = at }
             // The archive runs about five days behind the present.
             val end = today.minusDays(6)
             if (end.year == year) {
-                val kept = withContext(Dispatchers.IO) { store.readKept(place, "climate_$year") }
-                kept?.let { current = runCatching { parseDaily(it.first) }.getOrNull() }
-                if (kept == null || System.currentTimeMillis() - kept.second > 3 * 86_400_000L) {
-                    val now = withContext(Dispatchers.IO) { OpenMeteo.get(archiveUrl(place, LocalDate.of(year, 1, 1), end)) }
-                    withContext(Dispatchers.IO) { store.keepAs(place, "climate_$year", now) }
-                    current = parseDaily(now)
+                val now = withContext(Dispatchers.IO) { store.readKept(place, "climate_$year") }
+                now?.let { current = runCatching { parseDaily(it.first) }.getOrNull() }
+                if (now == null || System.currentTimeMillis() - now.second > 3 * 86_400_000L) {
+                    val fresh = withContext(Dispatchers.IO) { OpenMeteo.get(archiveUrl(place, LocalDate.of(year, 1, 1), end)) }
+                    withContext(Dispatchers.IO) { store.keepAs(place, "climate_$year", fresh) }
+                    current = parseDaily(fresh)
                 }
             }
         } catch (e: CancellationException) {
@@ -250,108 +371,248 @@ fun PastScreen(store: Store, place: Place, forecast: Forecast?, onDone: () -> Un
 
     val colors = graphColors()
     val units = store.units
+    val longDate = remember { DateTimeFormatter.ofPattern("d MMMM yyyy", locale) }
     fun letter(m: Int) = Month.of(m).getDisplayName(DateTextStyle.NARROW, locale)
+    fun monthName(m: Int) = Month.of(m).getDisplayName(DateTextStyle.FULL_STANDALONE, locale)
+    fun dayMonth(d: LocalDate) = "${d.dayOfMonth} ${monthName(d.monthValue)}"
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Header("Past years", onDone)
-        Note(place.name)
+        Header("Climate · ${place.name}", onDone)
         val series = past
         val usual = remember(series) { series?.let { normals(it) } }
         if (series == null || usual == null) {
-            Note(if (busy) "Getting ten years of weather for ${place.name} — once; it is kept after this." else problem ?: "There is no past weather for this place.")
+            Note(if (busy) "Getting $CLIMATE_YEARS years of daily weather for ${place.name} — once; it is kept after this." else problem ?: "There is no past weather for this place.")
             return@Column
         }
-
-        // ── Today against what is usual. ──
-        val k = slot(today)
-        val day = forecast?.days?.firstOrNull { it.date == today }
-        SelectionContainer {
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                Text("Today is usually ${units.temp(usual.min[k])} to ${units.temp(usual.max[k])} here.", style = MaterialTheme.typography.titleMedium)
-                if (day != null && !day.min.isNaN() && !day.max.isNaN()) {
-                    val diff = (day.max + day.min) / 2 - (usual.max[k] + usual.min[k]) / 2
-                    val verdict = when { diff >= 2f -> "${units.tempDiff(diff)} warmer than usual"; diff <= -2f -> "${units.tempDiff(diff)} colder than usual"; else -> "about usual" }
-                    Text("The forecast is ${units.temp(day.min)} to ${units.temp(day.max)} — $verdict.", style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-        }
-
-        // ── The year. ──
+        val span = "${usual.firstYear}–${usual.lastYear}"
         val cur = current
-        val lines = remember(series, cur, forecast, shown) {
-            buildList {
-                // Past years asked for: their highs, thin, each its own colour.
-                for ((i, y) in shown.sorted().withIndex()) add(YearLine(YEAR_COLORS[i % YEAR_COLORS.size], yearOf(series, y).first, width = 1f))
-                if (cur != null) { val (mx, mn) = yearOf(cur, year); add(YearLine(colors.warmA, mx)); add(YearLine(colors.warmA.copy(alpha = 0.55f), mn)) }
-                if (forecast != null) {
-                    val mx = FloatArray(SLOTS) { Float.NaN }; val mn = FloatArray(SLOTS) { Float.NaN }
-                    for (d in forecast.days) if (d.date.year == year) { mx[slot(d.date)] = d.max; mn[slot(d.date)] = d.min }
-                    add(YearLine(colors.warmB, mx, dashed = true)); add(YearLine(colors.warmB.copy(alpha = 0.6f), mn, dashed = true))
-                }
-            }
-        }
-        YearChart(usual, lines, k, units, colors, ::letter, Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(220.dp))
-        Note("The band is the usual daily low to high, ${usual.firstYear}–${usual.lastYear}. Orange is this year's highs and lows; dashed, the forecast.")
-        FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (y in usual.lastYear downTo usual.firstYear) FilterChip(selected = y in shown, onClick = { shown = if (y in shown) shown - y else shown + y }, label = { Text("$y") })
-        }
-        if (shown.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            for ((i, y) in shown.sorted().withIndex()) Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(14.dp).height(2.dp).background(YEAR_COLORS[i % YEAR_COLORS.size]))
-                Text("  $y highs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-
-        // ── This year so far. ──
-        val stand = remember(cur, usual) { cur?.let { soFar(it, usual) } }
-        if (cur != null && stand != null) {
-            val (diff, fell, usually) = stand
-            Section("$year so far")
-            SelectionContainer {
-                Text(
-                    (if (abs(diff) < 0.3f) "About as warm as usual" else "${units.tempDiff(diff)} ${if (diff > 0) "warmer" else "colder"} than usual") +
-                        "; ${units.rainTotal(fell)} of rain against a usual ${units.rainTotal(usually)}.",
-                    Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyLarge,
-                )
-            }
-            val fallen = FloatArray(SLOTS) { Float.NaN }
-            for (i in 0 until cur.size) fallen[slot(cur.dates[i])] = cur.rain[i]
-            MonthBars(monthly(usual.rain), monthly(fallen), colors, ::letter, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp).height(130.dp))
-            Note("Rain by month: the wide bars are usual, the blue is this year.")
-        }
-
-        // ── Each year, plainly. ──
         val stats = remember(series) { yearStats(series) }
-        if (stats.isNotEmpty()) {
-            Section("Each year")
-            val lo = stats.minOf { it.meanTemp }; val hi = stats.maxOf { it.meanTemp }
-            SelectionContainer {
-                Column(Modifier.padding(horizontal = 8.dp)) {
-                    for (s in stats) Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${s.year}", Modifier.width(52.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(units.tempOne(s.meanTemp), Modifier.width(56.dp), textAlign = TextAlign.End)
-                        Box(Modifier.weight(1f).padding(horizontal = 10.dp).height(6.dp)) {
-                            Box(
-                                Modifier.fillMaxWidth(if (hi - lo < 0.05f) 0.5f else 0.12f + 0.88f * (s.meanTemp - lo) / (hi - lo)).height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(listOf(colors.warmA, colors.warmB))),
-                            )
+        // The figures the closed folds are headed by.
+        val headK = slot(date)
+        val stand = remember(cur, usual) { cur?.let { soFar(it, usual) } }
+        val slope = remember(stats) { trendPerDecade(stats) }
+        val all = remember(series) { records(series) }
+        val thisMonth = remember(series, today.monthValue) { monthUsual(series, today.monthValue) }
+
+        run {
+            // ── This date: the spread of what it has brought; inside, every year's own figures. ──
+            Fold(
+                "This date", "${dayMonth(date)}: highs usually ${units.temp(usual.highQ[1][headK])} to ${units.temp(usual.highQ[3][headK])}, lows ${units.temp(usual.lowQ[1][headK])} to ${units.temp(usual.lowQ[3][headK])}",
+                initiallyOpen = true, key = "climate-date",
+            ) {
+                val rows = remember(series, date) { onThisDay(series, date.monthValue, date.dayOfMonth) }
+                val day = forecast?.days?.firstOrNull { it.date == date }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { date = date.minusDays(1) }) { Text("‹", style = MaterialTheme.typography.titleLarge) }
+                    Text(dayMonth(date), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    TextButton(onClick = { date = date.plusDays(1) }) { Text("›", style = MaterialTheme.typography.titleLarge) }
+                }
+                if (date != today) TextButton(onClick = { date = today }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Back to today") }
+                DateSpread(series, usual, date, day, units, colors)
+                Fold("Year by year", "${dayMonth(date)} in each of ${rows.size} years", boxed = false, key = "climate-date-years") {
+                    SelectionContainer {
+                        Column {
+                            NumberRow(listOf("Year", "High", "Low", "Rain"), first = 110, head = true)
+                            if (day != null) NumberRow(listOf("${date.year} forecast", units.tempOne(day.max), units.tempOne(day.min), units.rain(day.rain)), first = 110, tint = colors.warmB)
+                            for (r in rows) NumberRow(listOf("${r.year}", units.tempOne(r.max), units.tempOne(r.min), units.rain(r.rain)), first = 110)
                         }
-                        Text(units.rainTotal(s.rain), Modifier.width(76.dp), style = MaterialTheme.typography.bodySmall, color = colors.rain, textAlign = TextAlign.End)
                     }
                 }
             }
-            Note("Each year's average temperature and total rain. Ten years show a spread, not a climate trend — that takes decades.")
+
+            // ── The year: the usual band, this year, the forecast, any past year. ──
+            Fold(
+                "The year", if (stand != null) "$year so far: " + (if (abs(stand.first) < 0.05f) "as warm as usual" else "${units.tempDiff(stand.first)} ${if (stand.first > 0) "warmer" else "colder"} than usual") else "The usual year, and $year against it",
+                key = "climate-year",
+            ) {
+                Row(Modifier.padding(horizontal = 8.dp).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !lowsNotHighs, onClick = { lowsNotHighs = false }, label = { Text("Daily highs") })
+                    FilterChip(selected = lowsNotHighs, onClick = { lowsNotHighs = true }, label = { Text("Daily lows") })
+                }
+                val lines = remember(series, cur, forecast, shown, lowsNotHighs) {
+                    fun pick(p: Pair<FloatArray, FloatArray>) = if (lowsNotHighs) p.second else p.first
+                    buildList {
+                        for ((i, y) in shown.sorted().withIndex()) add(YearLine(YEAR_COLORS[i % YEAR_COLORS.size], pick(yearOf(series, y)), width = 1f))
+                        if (cur != null) add(YearLine(colors.warmA, pick(yearOf(cur, year))))
+                        if (forecast != null) {
+                            val v = FloatArray(SLOTS) { Float.NaN }
+                            for (d in forecast.days) if (d.date.year == year) v[slot(d.date)] = if (lowsNotHighs) d.min else d.max
+                            add(YearLine(colors.warmB, v, dashed = true, width = 2f))
+                        }
+                    }
+                }
+                YearChart(if (lowsNotHighs) usual.lowQ else usual.highQ, lines, slot(today), units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp).height(230.dp))
+                Note(
+                    "Grey: where each day's ${if (lowsNotHighs) "low" else "high"} has lain in $span — the darker band the middle half of days, the paler nine in ten, the line the median " +
+                        "(each day drawn from ${2 * usual.halfWindow + 1} calendar days × the years). Orange: $year. Dashed: the forecast.",
+                )
+                Note("Lay a past year over it:")
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (y in usual.lastYear downTo usual.firstYear) FilterChip(selected = y in shown, onClick = { shown = if (y in shown) shown - y else shown + y }, label = { Text("$y") })
+                }
+                if (shown.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    for ((i, y) in shown.sorted().withIndex()) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(14.dp).height(2.dp).background(YEAR_COLORS[i % YEAR_COLORS.size]))
+                        Text("  $y", style = MaterialTheme.typography.bodySmall, color = colors.muted)
+                    }
+                }
+                if (cur != null && stand != null && cur.size > 0) {
+                    val (diff, fell, usually) = stand
+                    Text("$year so far", Modifier.padding(start = 8.dp, top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    SelectionContainer {
+                        Column(Modifier.padding(horizontal = 8.dp)) {
+                            Text(
+                                (if (abs(diff) < 0.05f) "As warm as usual" else "${units.tempDiff(diff)} ${if (diff > 0) "warmer" else "colder"} than usual") +
+                                    "; ${units.rainTotal(fell)} of rain against a usual ${units.rainTotal(usually)}" +
+                                    (if (usually > 0f) " (${(fell / usually * 100).roundToInt()}%)." else "."),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                "Over ${cur.size} days, 1 January to ${dayMonth(cur.dates.last())} (the archive runs about five days behind): each day's average of high and low, against the usual for that day.",
+                                style = MaterialTheme.typography.bodySmall, color = colors.muted,
+                            )
+                        }
+                    }
+                    val fallen = FloatArray(SLOTS) { Float.NaN }
+                    for (i in 0 until cur.size) fallen[slot(cur.dates[i])] = cur.rain[i]
+                    MonthBars(monthly(usual.rain), monthly(fallen), colors, ::letter, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp).height(130.dp))
+                    Note("Rain by month: wide bars usual, blue $year. The figures are under Months.")
+                }
+            }
+
+            // ── Months: the usual and this year, as figures; a month opens into its years. ──
+            Fold(
+                "Months", thisMonth?.let { "${monthName(today.monthValue)}: highs ${units.tempOne(it.high)}, lows ${units.tempOne(it.low)}, ${units.rainTotal(it.rain)}" } ?: "",
+                key = "climate-months",
+            ) {
+                val boxes = remember(series) { (1..12).map { monthDist(series, it) } }
+                MonthBoxes(boxes.map { it.first }, boxes.map { it.second }, units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp).height(200.dp))
+                Note("Every day of each month, $span: daily highs in orange, lows in blue. Box: the middle half of days; line: nine in ten; bar: the median.")
+                Note("Below, each month's average daily high and low and its total rain. Tap a month for every year.")
+                SelectionContainer {
+                    Column {
+                        NumberRow(listOf("", "High", "Low", "Rain", "$year"), first = 96, head = true)
+                        for (m in 1..12) {
+                            val u = remember(series, m) { monthUsual(series, m) } ?: continue
+                            val mine = cur?.let { c -> c.dates.indices.filter { c.dates[it].monthValue == m && !c.max[it].isNaN() && !c.min[it].isNaN() } }.orEmpty()
+                            // This year's month so far, as an average of high and low — shown with how many days it rests on.
+                            val now = if (cur != null && mine.isNotEmpty()) "${units.tempOne(mine.map { (cur.max[it] + cur.min[it]) / 2 }.average().toFloat())} (${mine.size} d)" else ""
+                            Box(Modifier.clickable { openMonth = if (openMonth == m) null else m }) {
+                                NumberRow(listOf(monthName(m), units.tempOne(u.high), units.tempOne(u.low), units.rainTotal(u.rain), now), first = 96, strong = openMonth == m)
+                            }
+                            if (openMonth == m) {
+                                for (y in remember(series, m) { monthYears(series, m) }) NumberRow(listOf("   ${y.year}", units.tempOne(y.high), units.tempOne(y.low), units.rainTotal(y.rain), ""), first = 96, tint = colors.muted)
+                            }
+                        }
+                    }
+                }
+                Note("The last column is $year's average of daily high and low for the month so far, and the days it is over.")
+            }
+
+            // ── Records: the extremes of the period, with their dates. ──
+            Fold("Records", all.hottest?.let { "Hottest ${units.tempOne(it.value)} on ${longDate.format(it.date)}" } ?: "", key = "climate-records") {
+                Note("The extremes in $span — of this dataset's grid square, not of a weather station (see Source).")
+                Facts(
+                    listOfNotNull(
+                        all.hottest?.let { "Hottest day" to "${units.tempOne(it.value)} on ${longDate.format(it.date)}" },
+                        all.coldest?.let { "Coldest night" to "${units.tempOne(it.value)} on ${longDate.format(it.date)}" },
+                        all.wettest?.let { "Wettest day" to "${units.rain(it.value)} on ${longDate.format(it.date)}" },
+                        stats.maxByOrNull { it.meanTemp }?.let { "Warmest year" to "${it.year}, averaging ${units.tempOne(it.meanTemp)}" },
+                        stats.minByOrNull { it.meanTemp }?.let { "Coldest year" to "${it.year}, averaging ${units.tempOne(it.meanTemp)}" },
+                        stats.maxByOrNull { it.rain }?.let { "Wettest year" to "${it.year}, ${units.rainTotal(it.rain)}" },
+                        stats.minByOrNull { it.rain }?.let { "Driest year" to "${it.year}, ${units.rainTotal(it.rain)}" },
+                    ),
+                )
+                Fold("By month", "Each month's highest, lowest and wettest day", boxed = false, key = "climate-records-months") {
+                SelectionContainer {
+                    Column {
+                        NumberRow(listOf("", "Highest", "Lowest", "Wettest day"), first = 96, head = true)
+                        for (m in 1..12) {
+                            val r = remember(series, m) { records(series, m) }
+                            NumberRow(
+                                listOf(
+                                    monthName(m),
+                                    r.hottest?.let { "${units.tempOne(it.value)} ’${it.date.year % 100}" }.orEmpty(),
+                                    r.coldest?.let { "${units.tempOne(it.value)} ’${it.date.year % 100}" }.orEmpty(),
+                                    r.wettest?.let { "${units.rain(it.value)} ’${it.date.year % 100}" }.orEmpty(),
+                                ),
+                                first = 96,
+                            )
+                        }
+                    }
+                }
+                Note("’18 = in 2018.")
+                }
+            }
+
+            // ── Years: each one's figures, and the trend with how it is worked out. ──
+            Fold(
+                "Years", when { slope == null -> "Each year's average and rain"; abs(slope) < 0.05f -> "No trend, $span"; else -> "${if (slope > 0) "Warming" else "Cooling"} ${units.tempDiff(slope)} per decade, $span" },
+                key = "climate-years",
+            ) {
+                if (slope != null && stats.isNotEmpty()) SelectionContainer {
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+                        Text(
+                            if (abs(slope) < 0.05f) "No trend in the yearly averages over $span."
+                            else "${if (slope > 0) "Warming" else "Cooling"} of ${units.tempDiff(slope)} per decade over $span.",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            "The slope of the straight line that best fits the ${stats.size} yearly averages below (least squares). " +
+                                "It describes this grid square in this dataset over these years — one place, not the planet.",
+                            style = MaterialTheme.typography.bodySmall, color = colors.muted,
+                        )
+                    }
+                }
+                YearsChart(stats, slope, units, colors, Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(170.dp))
+                Note("Each point is a year's average; the dashed line is the fitted trend.")
+                val lo = stats.minOfOrNull { it.meanTemp } ?: 0f; val hi = stats.maxOfOrNull { it.meanTemp } ?: 1f
+                SelectionContainer {
+                    Column(Modifier.padding(horizontal = 8.dp)) {
+                        for (s in stats.sortedByDescending { it.year }) Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${s.year}", Modifier.width(52.dp), style = MaterialTheme.typography.bodyMedium, color = colors.muted)
+                            Text(units.tempOne(s.meanTemp), Modifier.width(56.dp), textAlign = TextAlign.End)
+                            Box(Modifier.weight(1f).padding(horizontal = 10.dp).height(6.dp)) {
+                                Box(
+                                    Modifier.fillMaxWidth(if (hi - lo < 0.05f) 0.5f else 0.12f + 0.88f * (s.meanTemp - lo) / (hi - lo)).height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(listOf(colors.warmA, colors.warmB))),
+                                )
+                            }
+                            Text(units.rainTotal(s.rain), Modifier.width(76.dp), style = MaterialTheme.typography.bodySmall, color = colors.rain, textAlign = TextAlign.End)
+                        }
+                    }
+                }
+                Note("Each year's average temperature (the mean of every day's high and low) and its total rain.")
+            }
+
+            // ── Source: which dataset, which grid point, which request. ──
+            Fold(
+                "Source", "Reanalysis for the grid square at ${coords(series.gridLat, series.gridLon)} · ${series.size} days",
+                key = "climate-source",
+            ) { Facts(
+                listOf(
+                    "Dataset" to "Reanalysis: a weather model run back over the observations of the time, giving a consistent record on a grid. " +
+                        "Open-Meteo's archive serves ERA5 (ECMWF, for the EU's Copernicus Climate Change Service; about 25 km) refined with ERA5-Land (about 10 km) and, for recent years, ECMWF's higher-resolution analysis.",
+                    "What it is not" to "A weather station's record. It is the weather of a grid square: sound for what is usual and for comparing years, weaker for one spot's extremes — a frost hollow or a city centre will differ.",
+                    "Grid point" to "${coords(series.gridLat, series.gridLon)}${if (series.elevation.isNaN()) "" else ", ${series.elevation.roundToInt()} m above sea level"}",
+                    "Place asked" to "${coords(place.lat, place.lon)} (${place.name}, rounded to two decimals before sending)",
+                    "Period" to "1 January ${usual.firstYear} to 31 December ${usual.lastYear}: ${series.size} days. Fetched ${stamp(pastAt)} and kept — the past does not change.",
+                    "$year so far" to (cur?.takeIf { it.size > 0 }?.let { "1 January to ${dayMonth(it.dates.last())}: ${it.size} days; renewed every three days. The archive runs about five days behind." } ?: ""),
+                    "Quantities" to "Each day's highest and lowest temperature 2 m above ground, and its total precipitation (rain and melted snow).",
+                    "“Usual”" to "For a date: the middle half (25th to 75th percentile) of the daily highs, or lows, on the ${2 * usual.halfWindow + 1} calendar days centred on it in every year of the period — about ${usual.samples[slot(today)]} days. " +
+                        "The median is the value half of them lie below. For a month: the average of that month's whole-month figures.",
+                    "Request (past years)" to archiveUrl(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31)),
+                    "Licence" to "${OpenMeteo.ATTRIBUTION} — CC BY 4.0. Contains modified Copernicus Climate Change Service information.",
+                ),
+            ) }
         }
         problem?.let { Note(it) }
-
-        Section("The data")
-        Note(
-            "Past weather here is a reanalysis: a weather model run back over the observations, on a grid of roughly 10–25 km " +
-                "(ERA5 and its successors, by ECMWF for Copernicus), through Open-Meteo's archive. It is the weather of the grid square, " +
-                "not of a station in it — good for what is usual, less so for one street's frost.",
-        )
         Spacer(Modifier.height(24.dp))
     }
 }
+
+/** One distribution to draw on "This date": its name, the spread, its colour, the date's own values, and the forecast to set among them. */
+private data class Quint(val label: String, val d: Dist, val tint: Color, val ticks: List<Float>, val mark: Float?)
 
 /** Colours for past years laid on the chart — clear of the band, this year's orange and the rain's blue. */
 private val YEAR_COLORS = listOf(Color(0xFFB48CFF), Color(0xFF3CCFC0), Color(0xFFFF6B9A), Color(0xFFD6E05A), Color(0xFFCFC6BA))

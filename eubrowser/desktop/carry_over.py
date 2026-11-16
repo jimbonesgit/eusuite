@@ -135,8 +135,42 @@ def copy(src):
     return aside
 
 
+DEFAULT_STATE = os.path.join(APP, "default-browser")
+DESKTOP_ID = "eubrowser.desktop"
+
+def offer_default():
+    """Asked once, after the carry-over: should links from other apps open in eubrowser?
+    Firefox's own "make default" is off in eubrowser — it would register Firefox. This is
+    the desktop's own setting (xdg-settings), the same one System Settings changes."""
+    if os.path.exists(DEFAULT_STATE): return
+    def note(line):
+        os.makedirs(APP, exist_ok=True)
+        with open(DEFAULT_STATE, "w", encoding="utf-8") as f: f.write(line + "\n")
+    if os.environ.get("EUBROWSER_ANSWER") is None:
+        if not shutil.which("xdg-settings"): return
+        try: now = subprocess.run(["xdg-settings", "get", "default-web-browser"], capture_output=True, text=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.SubprocessError): return
+        if now == DESKTOP_ID: note("already"); return
+    a = dialog("Make eubrowser your default browser?\n\nLinks you open from other apps will then open in eubrowser. "
+               "You can change this at any time in your system settings.", "Make default", "Not now")
+    if a == "no": note("declined " + time.strftime("%Y-%m-%d"))
+    elif a == "yes":
+        if os.environ.get("EUBROWSER_ANSWER") is None:
+            r = subprocess.run(["xdg-settings", "set", "default-web-browser", DESKTOP_ID], capture_output=True, text=True)
+            if r.returncode != 0:
+                dialog("eubrowser could not be made the default:\n" + (r.stderr.strip() or "unknown error") + "\n\nYou can set it in your system settings.", "OK"); return
+        note("set " + time.strftime("%Y-%m-%d"))
+    # closed, or no way to ask: not an answer — asked again next start
+
+
 def main(mode):
-    if mode == "--first-open" and os.path.exists(STATE): return 0
+    if mode == "--first-open":
+        rc = carry_over(mode) if not os.path.exists(STATE) else 0
+        if os.path.exists(STATE): offer_default()      # only once the carry-over has been answered
+        return rc
+    return carry_over(mode)
+
+def carry_over(mode):
     if in_use(PROFILE):
         dialog("Close eubrowser first, then choose “Bring over from Firefox…” again.", "OK"); return 1
     src = firefox_profile()

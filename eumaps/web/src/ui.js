@@ -4,7 +4,7 @@
 // things sit behind one "More".
 
 import { KINDS, DIETS, displayNames, fmtDistance, googleMapsUrl, osmUrl } from './places.js';
-import { evaluate, fmtMinutes } from './hours.js';
+import { fmtMinutes, ruleFor } from './hours.js';
 import { weightDots, weightToDots, dotsToWeight } from './search.js';
 
 export function el(tag, attrs = {}, ...children) {
@@ -52,14 +52,19 @@ export function renderChips(container, chips, overrides, onChange, { terms = [],
       },
     }, el('span', { class: 'label' }, c.label), el('span', { class: 'dots', 'aria-hidden': 'true' }, removed ? '○○○' : weightDots(w)), el('span', { class: 'n' }, String(n)));
   };
+  const group_w = (g) => g.map((x) => (overrides[x.key] !== undefined ? overrides[x.key] : x.weight));
   // How many places a chip brings here (the same label may stand for several chips).
   const countOf = (group) => Math.max(0, ...group.map((x) => counts.get(x.key) || 0));
   // Typed words first, then whatever brings the most places; chips that bring nothing go last, ghosted.
   const groups = (list) => {
     const by = new Map();
     for (const c of list) { const k = c.label.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(c); }
+    // What was typed, then what it most strongly suggests, then what brings the most places;
+    // a suggestion that brings nothing goes last. (By count alone, "cheap" and "bread" led "jerk".)
     const typed = (g) => g.some((x) => x.origin === 'typed');
-    return [...by.values()].sort((a, b) => (typed(b) - typed(a)) || (countOf(b) - countOf(a)));
+    const strength = (g) => weightToDots(Math.max(...group_w(g)));
+    const live = (g) => (typed(g) || countOf(g) > 0 ? 1 : 0);
+    return [...by.values()].sort((a, b) => (typed(b) - typed(a)) || (live(b) - live(a)) || (strength(b) - strength(a)) || (countOf(b) - countOf(a)));
   };
   const tunable = chips.filter((c) => c.type !== 'text'); // the raw text always applies; not a thing to tune
   if (terms.length > 1) {
@@ -91,7 +96,7 @@ export function hoursLabel(result, now = new Date()) {
   // Hours OSM last checked years ago: say so in words, not with a stray dot.
   const stale = result.stale?.stale ? el('span', { class: 'stale', title: `Hours in OpenStreetMap last checked ${result.stale.ageMonths != null ? `${Math.round(result.stale.ageMonths / 12)}+ years ago` : 'long ago'}` }, 'hours may be old') : null;
   if (h.state === 'open') return el('span', {}, el('span', { class: 'open', title: result.place.hoursRaw || '' }, `open${h.until ? ` until ${fmtMinutes(h.until)}` : ''}${h.uncertain ? '+' : ''}`), stale ? ' ' : null, stale);
-  return el('span', {}, el('span', { class: 'closed', title: result.place.hoursRaw || '' }, 'closed'), stale ? ' ' : null, stale);
+  return el('span', {}, el('span', { class: 'closed', title: result.place.hoursRaw || '' }, h.opens != null ? `closed · opens ${fmtMinutes(h.opens)}` : 'closed'), stale ? ' ' : null, stale);
 }
 
 export function evidenceBadge(e) {
@@ -141,15 +146,14 @@ function hoursTable(place, now = new Date()) {
   const rows = [];
   for (let i = 0; i < 7; i++) {
     const d = (today + i) % 7;
-    let rule = null;
-    for (const r of place.hours) if (r.days === null || r.days.has(d)) rule = r;
+    const rule = ruleFor(place.hours, d, new Date(now.getTime() + i * 86400000).getMonth());
     const text = !rule ? '—' : rule.off ? 'closed' : rule.spans.map((s) => `${fmtMinutes(s.start)}–${s.openEnded && s.end >= 26 * 60 ? '…' : fmtMinutes(s.end)}${s.openEnded && s.end < 26 * 60 ? '+' : ''}`).join(', ');
     rows.push(el('div', { class: d === today ? 'today' : '' }, `${DAY_NAMES[d]}  ${text}`));
   }
   return el('div', { class: 'hours-table' }, ...rows);
 }
 
-export function renderSheet(container, result, { query, units, areaName, onClose, onCopyAndOpen, knowledge }) {
+export function renderSheet(container, result, { query, units, areaName, onClose, onCopyAndOpen, onShare, knowledge }) {
   const p = result.place;
   const { primary, secondary } = displayNames(p);
   const g = p.google || {};
@@ -190,6 +194,7 @@ export function renderSheet(container, result, { query, units, areaName, onClose
     el('div', { class: 'sheet-actions' },
       el('a', { class: 'btn primary', href: googleMapsUrl(p), target: '_blank', rel: 'noopener' }, 'Open in Google Maps'),
       query ? el('button', { type: 'button', class: 'btn', title: 'Copies the search term, then opens Google Maps — paste it into the reviews search there', onClick: () => onCopyAndOpen(p, query) }, `Check reviews for “${query}”`) : null,
+      onShare ? el('button', { type: 'button', class: 'btn', onClick: () => onShare(p) }, 'Share') : null,
       el('a', { class: 'btn', href: `https://www.openstreetmap.org/edit?${p.osm ? `${p.osm.type}=${p.osm.id}` : `#map=19/${p.lat}/${p.lon}`}`, target: '_blank', rel: 'noopener', title: 'Something wrong? Fix it in OpenStreetMap for everyone' }, 'Fix in OSM'),
     ),
   );

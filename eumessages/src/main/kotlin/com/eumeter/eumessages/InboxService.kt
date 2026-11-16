@@ -36,9 +36,14 @@ class InboxService : NotificationListenerService() {
 
     private val main = Handler(Looper.getMainLooper())
     private val pendingRead = ConcurrentHashMap<String, Runnable>()
+    private val pendingTake = ConcurrentHashMap<String, Runnable>()
+
+    override fun onCreate() { super.onCreate(); Notifier.attach(this) }
 
     override fun onListenerConnected() {
         connected = true
+        Later.arm(this)        // alarms do not outlive a restart of the phone; this service starting again is the moment to set them
+        Link.start(this)       // the computer, if the person linked one
         // Whatever is in the shade right now: lands the messages that arrived
         // while eumessages was not running, and gets their reply doors back.
         runCatching { activeNotifications }.getOrNull()?.forEach { take(it) }
@@ -55,6 +60,7 @@ class InboxService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
         sbn ?: return
+        pendingTake.remove(sbn.key)?.let { main.removeCallbacks(it) }
         val conv = bySbn[sbn.key] ?: return
         // Opened there, or the app took it down itself: it was read in the
         // app. (A swipe away is not reading.) Apps also take a notification
@@ -83,12 +89,32 @@ class InboxService : NotificationListenerService() {
         bySbn[sbn.key] = sbn.packageName to parsed.key
         val reply = replyAction(n)
         live[liveKey(sbn.packageName, parsed.key)] = Live(reply, n.contentIntent, readAction(n), suggestions(sbn, reply))
+        Link.poke()
         val face = face(n, parsed)
+        // an app's silent notification (a muted chat it still shows) stays silent when eumessages delivers it
+        val quiet = runCatching { Ranking().let { currentRanking?.getRanking(sbn.key, it) == true && it.importance < android.app.NotificationManager.IMPORTANCE_DEFAULT } }.getOrDefault(false)
         io.execute {
             runCatching {
                 val withPictures = parsed.copy(messages = parsed.messages.map { m -> m.media?.let { m.copy(media = keepPicture(store, sbn.packageName, parsed.key, m)) } ?: m })
-                val id = store.ingest(sbn.packageName, withPictures)
-                keepFace(store, id, face)
+                val landed = store.ingest(sbn.packageName, withPictures)
+                keepFace(store, landed.conv, face, sbn.packageName, parsed.key)
+                learnNumber(store, landed.conv, parsed)
+                if (landed.fresh > 0) Notifier.publish(this, store, landed.conv)
+                if (store.deliver && Notifier.allowed(this)) {
+                    // Straight through, or held for the next round: a conversation the person marked "always through" is never held.
+                    if (landed.fresh > 0) {
+                        if (Later.holding(store) && store.conv(landed.conv)?.notify != 2) { Later.hold(store, sbn.packageName + parsed.key); Later.arm(this) }
+                        else Notifier.post(this, store, landed.conv, quiet = quiet)
+                    }
+                    // Taken down only after it has stood a few seconds (Android notes a listener that clears
+                    // notifications the instant they change), and after its pictures were read in — they can
+                    // be read only while it is up. Its reply and open doors stay in hand.
+                    if (store.takeOver) {
+                        val r = Runnable { pendingTake.remove(sbn.key); runCatching { cancelNotification(sbn.key) } }
+                        pendingTake.put(sbn.key, r)?.let { main.removeCallbacks(it) }
+                        main.postDelayed(r, TAKE_AFTER)
+                    }
+                }
             }
             store.bump()
         }
@@ -116,13 +142,20 @@ class InboxService : NotificationListenerService() {
         person ?: n.getLargeIcon()
     }.getOrNull()
 
-    private fun keepFace(store: Store, conv: Long, icon: android.graphics.drawable.Icon?) {
-        icon ?: return
+    private val namesTried = ConcurrentHashMap.newKeySet<String>()
+    /** With contacts access: a one-to-one conversation with no number yet takes the number of the contact of the same name. */
+    private fun learnNumber(store: Store, conv: Long, p: Parsed) {
+        if (p.group || p.addr.isNotEmpty() || !Contacts.allowed(this) || !namesTried.add(p.title)) return
+        if (store.conv(conv)?.addr?.isEmpty() != true) return
+        Contacts.numberFor(this, p.title)?.let { store.setAddr(conv, it) }
+    }
+
+    private fun keepFace(store: Store, conv: Long, icon: android.graphics.drawable.Icon?, pkg: String, key: String) {
         val f = store.avatarFile(conv)
         // faces change rarely; look again at most twice a day
         if (f.exists() && System.currentTimeMillis() - f.lastModified() < 12 * 3600_000L) return
-        val d = icon.loadDrawable(this) ?: return
-        val bmp = d.toBitmap(160, 160)
+        // the notification's own picture, else (eumeter as home app) the picture on the chat's shortcut
+        val bmp = icon?.loadDrawable(this)?.toBitmap(160, 160) ?: (if (key.startsWith("t:")) null else Launcher.icon(this, pkg, key)) ?: return
         val tmp = java.io.File(f.parentFile, f.name + ".tmp")
         tmp.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         tmp.renameTo(f)
@@ -159,6 +192,7 @@ class InboxService : NotificationListenerService() {
 
     companion object {
         private const val MAX_PICTURE = 12L * 1024 * 1024
+        private const val TAKE_AFTER = 6000L
         private val io = Executors.newSingleThreadExecutor()
         private val live = ConcurrentHashMap<String, Live>()
         private val bySbn = ConcurrentHashMap<String, Pair<String, String>>()
@@ -216,6 +250,11 @@ class InboxService : NotificationListenerService() {
                     return true
                 } catch (_: PendingIntent.CanceledException) { }
             }
+            // No live notification to open it by. Next best, in order: the home app opens the chat's own shortcut;
+            // the person's contact entry for that app opens their chat; and failing both, the app itself.
+            if (key.isNotEmpty() && !key.startsWith("t:") && Launcher.start(context, pkg, key)) return true
+            val number = runCatching { Store.get(context).convByKey(pkg, key)?.addr }.getOrNull().orEmpty()
+            if (number.isNotEmpty() && Contacts.openChat(context, pkg, number)) return true
             val launch = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
             return runCatching { context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
         }
@@ -267,6 +306,8 @@ class InboxService : NotificationListenerService() {
             Notification.CATEGORY_CALL, Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_PROGRESS,
             Notification.CATEGORY_SERVICE, Notification.CATEGORY_ALARM, Notification.CATEGORY_MISSED_CALL,
         )
+        private val phoneLike = Regex("""[+(]?[\d\s().-]{6,}""")
+        private val waNumber = Regex("""(\d{6,15})@s\.whatsapp\.net""")
         private val countSuffix = Regex("""\s*\(\d+ [^)]+\)$""")
 
         /**
@@ -282,6 +323,24 @@ class InboxService : NotificationListenerService() {
             val x = n.extras ?: return null
             val plainTitle = x.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
             val shortcut = NotificationCompat.getShortcutId(n)
+            val subText = x.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+            // The notification's own description of itself, kept so the person can see (and copy) how an app
+            // names a community, a channel, an account. Names of fields only; the messages are not repeated here.
+            val described = buildString {
+                fun line(k: String, v: Any?) { val t = v?.toString()?.trim(); if (!t.isNullOrEmpty()) append(k).append(": ").append(t).append('\n') }
+                line("title", x.getCharSequence(Notification.EXTRA_TITLE))
+                line("conversation title", x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE))
+                line("is group", if (x.containsKey(Notification.EXTRA_IS_GROUP_CONVERSATION)) x.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION) else null)
+                line("sub text", subText)
+                line("summary text", x.getCharSequence(Notification.EXTRA_SUMMARY_TEXT))
+                line("info text", x.getCharSequence(Notification.EXTRA_INFO_TEXT))
+                line("shortcut id", shortcut)
+                line("group", n.group)
+                line("category", n.category)
+                line("channel", n.channelId)
+                line("tag", sbn.tag)
+                line("layout", x.getString(Notification.EXTRA_TEMPLATE)?.substringAfterLast('$'))
+            }
             val style = runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }.getOrNull()
 
             if (style != null) {
@@ -291,6 +350,22 @@ class InboxService : NotificationListenerService() {
                 val other = raw.lastOrNull { it.person?.name != null && it.person?.name?.toString() != me }?.person?.name?.toString()
                 val title = convTitle ?: other ?: plainTitle.replace(countSuffix, "")
                 if (title.isEmpty()) return null
+                // A group when the app says so, or when more than one other person speaks in it. (A conversation
+                // title alone does not make a group: some apps title one-to-one chats too.)
+                val group = style.isGroupConversation || raw.mapNotNull { it.person?.name?.toString() }.filter { it != me }.distinct().size > 1
+                // The other side's address, where the notification gives it away: WhatsApp names a one-to-one
+                // chat by its number, and a sender may carry a tel: or mailto: address.
+                val addr = if (group) "" else waNumber.matchEntire(shortcut.orEmpty())?.let { "+" + it.groupValues[1] }
+                    ?: raw.lastOrNull { it.person?.name?.toString() != me && it.person?.uri != null }?.person?.uri?.let { u ->
+                        when {
+                            u.startsWith("tel:") -> u.removePrefix("tel:").filter { it.isDigit() || it == '+' }
+                            u.startsWith("mailto:") -> u.removePrefix("mailto:")
+                            else -> null
+                        }
+                    }
+                    // a text-message app names an unsaved sender by the number itself
+                    ?: title.takeIf { t -> phoneLike.matches(t) && t.count { it.isDigit() } >= 6 }?.filter { it.isDigit() || it == '+' }
+                    ?: ""
                 val messages = raw.mapNotNull { m ->
                     val who = m.person?.name?.toString()
                     val out = m.person == null || (me != null && who == me)
@@ -306,7 +381,7 @@ class InboxService : NotificationListenerService() {
                     Incoming(sender = if (out) "" else who ?: title, text = text, time = m.timestamp, out = out, media = picture)
                 }
                 if (messages.isEmpty()) return null
-                return Parsed(key = shortcut ?: "t:$title", title = title, group = style.isGroupConversation || convTitle != null, styled = true, messages = messages)
+                return Parsed(key = shortcut ?: "t:$title", title = title, group = group, styled = true, messages = messages, addr = addr, context = subText, raw = described)
             }
 
             if (n.category != Notification.CATEGORY_MESSAGE && n.category != Notification.CATEGORY_EMAIL) return null
@@ -315,7 +390,7 @@ class InboxService : NotificationListenerService() {
             if (appLabel.isNotEmpty() && plainTitle.equals(appLabel, ignoreCase = true)) return null     // "WhatsApp: 1 new message" — nobody's words
             val time = if (n.`when` > 0) n.`when` else sbn.postTime
             return Parsed(key = shortcut ?: "t:$plainTitle", title = plainTitle, group = false, styled = false,
-                messages = listOf(Incoming(sender = plainTitle, text = text, time = time, out = false)))
+                messages = listOf(Incoming(sender = plainTitle, text = text, time = time, out = false)), context = subText, raw = described)
         }
     }
 }

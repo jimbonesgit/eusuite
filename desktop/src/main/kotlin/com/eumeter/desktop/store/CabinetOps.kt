@@ -88,6 +88,15 @@ object CabinetOps {
         }
     }
 
+    /**
+     * Show one of eufiles' tracked folders in this cabinet (or none): the
+     * synced `folderLink` field — JSON {deviceId, folderUid, name}. The
+     * phone's DrawerEntity.folderLink is the same field.
+     */
+    fun setFolderLink(store: DesktopStore, uid: String, link: String?) {
+        store.editRow(T.DRAWERS, uid) { put("folderLink", link ?: JSONObject.NULL) }
+    }
+
     fun renameDrawer(store: DesktopStore, uid: String, name: String) {
         if (name.isBlank()) return
         store.editRow(T.DRAWERS, uid) { put("name", name.trim()) }

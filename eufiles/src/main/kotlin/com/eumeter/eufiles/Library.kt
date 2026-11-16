@@ -78,7 +78,7 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
             }.getOrNull()
             else runCatching { saf.walk(tree, f.showHidden) { n -> busy = "Reading ${f.name}… %,d".format(n) } }.getOrNull()
             if (walk == null) { problem = "Can't read “${f.name}” — find it again in Settings."; continue }
-            val inv = Inventory(source(f), walk.entries)
+            val inv = Inventory(source(f), withHashes(f, walk.entries))
             fresh[f.uid] = Local(f, inv, walk.docIds)
             runCatching { File(cacheDir, "${f.uid}.jsonl").writeText(InventoryCodec.encode(inv)) }
         }
@@ -154,7 +154,8 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
     // ── back up with eusync ──────────────────────────────────────────────────
 
     /** One line of a backup's manifest: what was copied, and whether the original has since gone. */
-    class Kept(val path: String, val size: Long, val modified: Long, val removedAt: Long = 0L)
+    /** [hash] = SHA-256 of the copy, taken while copying (no extra read). */
+    class Kept(val path: String, val size: Long, val modified: Long, val removedAt: Long = 0L, val hash: String? = null)
 
     private fun backupRoot(tree: Uri, deviceId: String, uid: String, create: Boolean): String? {
         val root = saf.rootDocId(tree)
@@ -166,13 +167,13 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
         val doc = saf.children(tree, dir).firstOrNull { it.name == MANIFEST } ?: return mutableMapOf()
         val text = saf.readText(saf.docUri(tree, doc.docId)) ?: return mutableMapOf()
         return text.lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
-            runCatching { val o = org.json.JSONObject(line); Kept(o.getString("p"), o.optLong("s"), o.optLong("m"), o.optLong("r")) }.getOrNull()
+            runCatching { val o = org.json.JSONObject(line); Kept(o.getString("p"), o.optLong("s"), o.optLong("m"), o.optLong("r"), o.optString("h").ifBlank { null }) }.getOrNull()
         }.associateBy { it.path }.toMutableMap()
     }
 
     private fun writeManifest(tree: Uri, dir: String, m: Map<String, Kept>) {
         val text = m.values.sortedBy { it.path }.joinToString("") { k ->
-            org.json.JSONObject().put("p", k.path).put("s", k.size).put("m", k.modified).apply { if (k.removedAt > 0) put("r", k.removedAt) }.toString() + "\n"
+            org.json.JSONObject().put("p", k.path).put("s", k.size).put("m", k.modified).apply { if (k.removedAt > 0) put("r", k.removedAt); k.hash?.let { put("h", it) } }.toString() + "\n"
         }
         saf.writeText(tree, dir, MANIFEST, text)
     }
@@ -214,13 +215,15 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
             }
             // the previous copy becomes a hidden version, never overwritten
             there.docIds[e.path]?.let { old -> saf.rename(saf.docUri(tree, old), ".v$started-${e.name}") }
-            if (f.path != null) File(f.path, e.path).inputStream().use { saf.copyStream(tree, parent, e.name, e.mime.orEmpty(), it, e.size) }
-            else saf.copyInto(srcTree, srcId, false, e.name, e.mime.orEmpty(), tree, parent)
-            manifest[e.path] = Kept(e.path, e.size, e.modified)
+            // the copy is read once, through a digest: the backup also learns each file's content fingerprint
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            val input = if (f.path != null) File(f.path, e.path).inputStream() else ctx.contentResolver.openInputStream(saf.docUri(srcTree, srcId)) ?: error("can't read ${e.name}")
+            java.security.DigestInputStream(input.buffered(), digest).use { saf.copyStream(tree, parent, e.name, e.mime.orEmpty(), it, e.size) }
+            manifest[e.path] = Kept(e.path, e.size, e.modified, hash = digest.digest().joinToString("") { "%02x".format(it) })
             if (i % 50 == 49) writeManifest(tree, dir, manifest)   // a long first backup survives being interrupted
         }
         val present = l.inventory.files.mapTo(HashSet()) { it.path }
-        for ((p, k) in manifest.toMap()) if (p !in present && k.removedAt == 0L) manifest[p] = Kept(k.path, k.size, k.modified, started)
+        for ((p, k) in manifest.toMap()) if (p !in present && k.removedAt == 0L) manifest[p] = Kept(k.path, k.size, k.modified, started, k.hash)
         writeManifest(tree, dir, manifest)
         pruneVersions(tree, there, started)
         store.update(f.uid) { it.copy(backedUpAt = started) }
@@ -257,6 +260,20 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
 
     fun toggleExcluded(uid: String, path: String) = editFolder(uid) { f ->
         f.copy(excluded = if (path in f.excluded) f.excluded - path else f.excluded + path)
+    }
+
+    /**
+     * CONTENT FINGERPRINTS for the shared listing: files whose backup copy is
+     * current (same size and time) carry its SHA-256, so every device can tell
+     * a true copy from a namesake. Costs one small manifest read per backed-up folder.
+     */
+    private fun withHashes(f: LinkedFolder, entries: List<com.eumeter.ui.files.core.InvEntry>): List<com.eumeter.ui.files.core.InvEntry> {
+        if (!f.backup) return entries
+        val tree = store.recordTree ?: return entries
+        val dir = runCatching { backupRoot(tree, store.deviceId, f.uid, create = false) }.getOrNull() ?: return entries
+        val m = runCatching { readManifest(tree, dir) }.getOrNull() ?: return entries
+        return entries.map { e -> m[e.path]?.takeIf { k -> k.hash != null && k.removedAt == 0L && k.size == e.size && k.modified == e.modified }
+            ?.let { e.copy(hash = it.hash) } ?: e }
     }
 
     /** Files deleted from a folder whose last copy is still in its backup (newest first). */
@@ -349,6 +366,9 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
             }
         }
     }
+
+    /** Progress of the running operation ("Copying 12 of 340 · name"). */
+    fun progress(text: String) { busy = text }
 
     /** Bumped after every operation, so open listings reload. */
     var opVersion by mutableStateOf(0); private set

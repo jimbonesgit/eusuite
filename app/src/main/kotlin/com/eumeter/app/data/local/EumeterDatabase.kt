@@ -65,7 +65,7 @@ import com.eumeter.app.data.local.entity.TagEntity
         DrawerEntity::class,
         com.eumeter.app.data.local.entity.PhoneUseEntity::class,
     ],
-    version = 40,
+    version = 41,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -611,6 +611,14 @@ val MIGRATION_31_32 = object : Migration(31, 32) {
                 "`writerId` TEXT NOT NULL)",
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_history_uid` ON `sync_history` (`uid`)")
+    }
+}
+
+val MIGRATION_40_41 = object : Migration(40, 41) {
+    // A cabinet may show one of eufiles' tracked folders (DrawerEntity.folderLink).
+    // One nullable column; nothing existing changes.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `drawers` ADD COLUMN `folderLink` TEXT")
     }
 }
 

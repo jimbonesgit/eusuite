@@ -43,11 +43,120 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
         val st = runCatching { StatFs(v.absolutePath) }.getOrNull()
         BrowseRoot(Loc("fs", v.absolutePath), volumeLabel(v), if (i == 0) RootKind.STORAGE else RootKind.CARD,
             freeBytes = st?.availableBytes, totalBytes = st?.totalBytes)
-    } else lib.folders.filter { it.path == null }.map { f -> BrowseRoot(Loc("saf:${f.uid}", ""), f.name, RootKind.LINKED, f.provider) }
+    } else emptyList()   // without all-files access the linked folders ARE the places — listed once, as tracked folders
+
+    /** The standard folders on the phone's own storage (Files by Google's first tiles). */
+    fun quickPlaces(full: Boolean): List<BrowseRoot> = if (!full) emptyList() else listOf(
+        Environment.DIRECTORY_DOWNLOADS to RootKind.DOWNLOADS, Environment.DIRECTORY_DCIM to RootKind.CAMERA,
+        Environment.DIRECTORY_PICTURES to RootKind.PICTURES, Environment.DIRECTORY_DOCUMENTS to RootKind.DOCUMENTS,
+        Environment.DIRECTORY_MUSIC to RootKind.MUSIC, Environment.DIRECTORY_MOVIES to RootKind.VIDEOS,
+    ).mapNotNull { (d, kind) ->
+        val f = File(volumes[0], d).let { if (kind == RootKind.CAMERA && File(it, "Camera").isDirectory) File(it, "Camera") else it }
+        f.takeIf { it.isDirectory }?.let { BrowseRoot(Loc("fs", it.absolutePath), when (kind) {
+            RootKind.DOWNLOADS -> "Downloads"; RootKind.CAMERA -> "Camera"; RootKind.VIDEOS -> "Videos"; else -> d }, kind) }
+    }
+
+    /** Files changed lately, newest first, from Android's media index (needs all-files access to see paths). */
+    fun recent(full: Boolean, limit: Int): List<Item> = if (!full) emptyList() else queryFiles(null, false, limit)
+
+    /** EVERY FILE OF A KIND (Files by Google's categories), newest first: "cat:images" and so on. */
+    fun categories(full: Boolean): List<BrowseRoot> = if (!full) emptyList() else listOf(
+        "images" to RootKind.PICTURES, "videos" to RootKind.VIDEOS, "audio" to RootKind.MUSIC, "documents" to RootKind.DOCUMENTS, "apps" to RootKind.APPS,
+    ).map { (k, kind) -> BrowseRoot(Loc("cat:$k", ""), catLabel(k), kind) }
+
+    private fun catLabel(k: String) = when (k) { "images" -> "Images"; "videos" -> "Videos"; "audio" -> "Audio"; "documents" -> "Documents"; "apps" -> "Apps"; else -> k }
+
+    private fun category(k: String, showHidden: Boolean): List<Item> {
+        val m = android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE
+        val mime = android.provider.MediaStore.MediaColumns.MIME_TYPE
+        val sel = when (k) {
+            "images" -> "$m=${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}"
+            "videos" -> "$m=${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO}"
+            "audio" -> "$m=${android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO}"
+            "documents" -> "($mime LIKE 'text/%' OR $mime LIKE 'application/vnd.openxmlformats-officedocument%' OR $mime LIKE 'application/vnd.oasis.opendocument%' " +
+                "OR $mime IN ('application/pdf','application/msword','application/rtf','application/vnd.ms-excel','application/vnd.ms-powerpoint','application/epub+zip'))"
+            "apps" -> "${android.provider.MediaStore.MediaColumns.DATA} LIKE '%.apk'"
+            else -> error("No such kind.")
+        }
+        return queryFiles(sel, showHidden, 5000)
+    }
+
+    private fun queryFiles(sel: String?, showHidden: Boolean, limit: Int): List<Item> {
+        val data = android.provider.MediaStore.MediaColumns.DATA
+        val proj = arrayOf(data, android.provider.MediaStore.MediaColumns.SIZE,
+            android.provider.MediaStore.MediaColumns.DATE_MODIFIED, android.provider.MediaStore.MediaColumns.MIME_TYPE)
+        val where = listOfNotNull(sel, "${android.provider.MediaStore.MediaColumns.MIME_TYPE} IS NOT NULL", "$data NOT LIKE '%/Android/%'",
+            if (showHidden) null else "$data NOT LIKE '%/.%'").joinToString(" AND ")
+        val args = android.os.Bundle().apply {
+            putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, where)
+            putString(android.content.ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "${android.provider.MediaStore.MediaColumns.DATE_MODIFIED} DESC")
+            putInt(android.content.ContentResolver.QUERY_ARG_LIMIT, limit * 2)
+        }
+        val out = mutableListOf<Item>()
+        ctx.contentResolver.query(android.provider.MediaStore.Files.getContentUri("external"), proj, args, null)?.use { c ->
+            while (c.moveToNext() && out.size < limit) {
+                val f = c.getString(0)?.let(::File)
+                if (f != null && f.isFile && (showHidden || !f.name.startsWith("."))) out += Item(Loc("fs", f.absolutePath), f.name, false, c.getLong(1), c.getLong(2) * 1000, c.getString(3))
+            }
+        }
+        return out
+    }
+
+    /** A small picture of an image, video, song (its cover) or PDF. */
+    fun thumbnail(item: Item, px: Int, uri: Uri?): android.graphics.Bitmap? {
+        val kind = com.eumeter.ui.files.FileKinds.of(item.name, item.mime)
+        val size = android.util.Size(px, px)
+        if (item.loc.root != "fs") return if (Build.VERSION.SDK_INT >= 29 && uri != null) runCatching { ctx.contentResolver.loadThumbnail(uri, size, null) }.getOrNull() else null
+        val f = File(item.loc.path)
+        return runCatching {
+            when (kind) {
+                com.eumeter.ui.files.FileKind.PDF -> android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                    android.graphics.pdf.PdfRenderer(pfd).use { r ->
+                        r.openPage(0).use { page ->
+                            val scale = px.toFloat() / maxOf(page.width, page.height)
+                            val bmp = android.graphics.Bitmap.createBitmap(maxOf(1, (page.width * scale).toInt()), maxOf(1, (page.height * scale).toInt()), android.graphics.Bitmap.Config.ARGB_8888)
+                            bmp.eraseColor(android.graphics.Color.WHITE)
+                            page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); bmp
+                        }
+                    }
+                }
+                com.eumeter.ui.files.FileKind.IMAGE -> if (Build.VERSION.SDK_INT >= 29) android.media.ThumbnailUtils.createImageThumbnail(f, size, null) else {
+                    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(f.path, o)
+                    o.inSampleSize = maxOf(1, minOf(o.outWidth, o.outHeight) / px); o.inJustDecodeBounds = false
+                    android.graphics.BitmapFactory.decodeFile(f.path, o)
+                }
+                com.eumeter.ui.files.FileKind.VIDEO -> if (Build.VERSION.SDK_INT >= 29) android.media.ThumbnailUtils.createVideoThumbnail(f, size, null)
+                    else @Suppress("DEPRECATION") android.media.ThumbnailUtils.createVideoThumbnail(f.path, android.provider.MediaStore.Images.Thumbnails.MINI_KIND)
+                com.eumeter.ui.files.FileKind.AUDIO -> if (Build.VERSION.SDK_INT >= 29) android.media.ThumbnailUtils.createAudioThumbnail(f, size, null) else null
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    fun newFile(dir: Loc, name: String): String {
+        if (dir.root == "fs") {
+            val f = File(dir.path, name)
+            if (f.exists()) error("Something called “$name” is already there.")
+            if (!f.createNewFile()) error("Couldn't make “$name”.")
+            return f.name
+        }
+        val (tree, id) = safDoc(dir) ?: error("Can't reach this folder.")
+        DocumentsContract.createDocument(ctx.contentResolver, saf.docUri(tree, id), mimeOf(name) ?: "application/octet-stream", name)
+            ?: error("This folder's app didn't allow a new file.")
+        return name
+    }
+
+    /** A typed path (on a storage volume) as a place. */
+    fun locOfPath(text: String): Loc? {
+        val f = File(text.trim()).takeIf { it.isAbsolute } ?: return null
+        return when { f.isDirectory -> Loc("fs", f.absolutePath); f.isFile -> f.parentFile?.let { Loc("fs", it.absolutePath) }; else -> null }
+    }
 
     // ── listing ──────────────────────────────────────────────────────────────
 
-    fun list(loc: Loc, showHidden: Boolean): List<Item> = if (loc.root == "fs") {
+    fun list(loc: Loc, showHidden: Boolean): List<Item> = if (loc.root.startsWith("cat:")) category(loc.root.removePrefix("cat:"), showHidden)
+    else if (loc.root == "fs") {
         val dir = File(loc.path)
         val kids = dir.listFiles() ?: error(if (!dir.exists()) "This folder isn't there any more." else "Android won't let eufiles read this folder.")
         kids.filter { (showHidden || !it.name.startsWith(".")) && it.name != EufilesTrash.DIR }.map { f ->
@@ -71,12 +180,14 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
     }
 
     fun label(loc: Loc): String = when {
+        loc.root.startsWith("cat:") -> catLabel(loc.root.removePrefix("cat:"))
         loc.root == "fs" -> volumes.firstOrNull { it.absolutePath == loc.path }?.let(::volumeLabel) ?: File(loc.path).name
         loc.path.isEmpty() -> folderOf(loc)?.name ?: "Folder"
         else -> loc.path.substringAfterLast('/')
     }
 
     fun crumbs(loc: Loc): List<Pair<String, Loc>> {
+        if (loc.root.startsWith("cat:")) return emptyList()
         if (loc.root == "fs") {
             val v = volumeOf(File(loc.path))
             val out = mutableListOf(volumeLabel(v) to Loc("fs", v.absolutePath))
@@ -136,12 +247,12 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
     }
 
     /** Copy or move one item into a folder, across any mix of phone storage and linked folders. Returns files copied. */
-    fun paste(item: Item, into: Loc, move: Boolean): Int {
+    fun paste(item: Item, into: Loc, move: Boolean, onFile: (String) -> Unit = {}): Int {
         if (item.loc.root == "fs" && into.root == "fs") {
             val src = File(item.loc.path); val dir = File(into.path)
             if (src.isDirectory && FileWalk.isInside(dir, src)) error("Can't put “${src.name}” inside itself.")
             val dst = File(dir, FileWalk.freeName(dir, src.name))
-            return if (move) { FileWalk.move(src, dst); 1 } else FileWalk.copyTree(src, dst)
+            return if (move) { FileWalk.move(src, dst, onFile); 1 } else FileWalk.copyTree(src, dst, onFile)
         }
         if (item.loc.root.startsWith("saf:") && into.root.startsWith("saf:")) {
             val (st, sid) = safDoc(item.loc) ?: error("Can't reach “${item.name}”.")
@@ -150,7 +261,7 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
                 val parent = safDoc(Loc(item.loc.root, item.loc.path.substringBeforeLast('/', "")))?.second ?: error("Can't reach its folder.")
                 saf.move(st, sid, parent, item.isDir, item.name, item.mime.orEmpty(), dt, did); return 1
             }
-            return saf.copyInto(st, sid, item.isDir, item.name, item.mime.orEmpty(), dt, did)
+            return saf.copyInto(st, sid, item.isDir, item.name, item.mime.orEmpty(), dt, did, onFile)
         }
         // across the two kinds: copy by streams, then (for a move) remove the original
         val n = if (item.loc.root == "fs") fsToSaf(File(item.loc.path), into) else safToFs(item, File(into.path))
@@ -182,6 +293,57 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
         ctx.contentResolver.openInputStream(saf.docUri(st, sid))?.use { input -> dst.outputStream().use { input.copyTo(it) } } ?: error("Can't read ${item.name}.")
         if (item.size > 0 && dst.length() != item.size) { dst.delete(); error("${item.name} copied short") }
         return 1
+    }
+
+    // ── archives and duplicates ──────────────────────────────────────────────
+
+    /** A readable local file for [item]: the real one on storage, else a cached copy of a picker-linked one. */
+    fun localFile(item: Item): File {
+        if (item.loc.root == "fs") return File(item.loc.path)
+        val (t, id) = safDoc(item.loc) ?: error("Can't reach “${item.name}”.")
+        val f = File(ctx.cacheDir, "archive-" + item.name)
+        ctx.contentResolver.openInputStream(saf.docUri(t, id))?.use { i -> f.outputStream().use { i.copyTo(it) } } ?: error("Can't read “${item.name}”.")
+        return f
+    }
+
+    /** Extract into a new folder inside [into] (phone storage directly; a linked folder via a staging copy). */
+    fun extract(item: Item, into: Loc, only: Set<String>?, onFile: (Int, String) -> Unit): String {
+        val zip = localFile(item)
+        try {
+            if (into.root == "fs") return com.eumeter.ui.files.core.Archives.extract(zip, File(into.path), only, onFile).name
+            val stage = File(ctx.cacheDir, "extract-" + System.currentTimeMillis()).apply { mkdirs() }
+            try {
+                val out = com.eumeter.ui.files.core.Archives.extract(zip, stage, only, onFile)
+                fsToSaf(out, into)
+                return out.name
+            } finally { stage.deleteRecursively() }
+        } finally { if (item.loc.root != "fs") zip.delete() }
+    }
+
+    fun compress(items: List<Item>, into: Loc, zipName: String, onFile: (Int, String) -> Unit): String {
+        if (items.any { it.loc.root != "fs" } || into.root != "fs") error("Compressing works on phone storage (allow access to all files).")
+        val dir = File(into.path)
+        val zip = File(dir, FileWalk.freeName(dir, zipName))
+        val n = runCatching { com.eumeter.ui.files.core.Archives.compress(items.map { File(it.loc.path) }, zip, onFile) }.getOrElse { zip.delete(); throw it }
+        return "Packed %,d files into %s".format(n, zip.name)
+    }
+
+    /** SHA-256 of a tracked folder's file (plain path or picker-linked). */
+    fun hash(uid: String, path: String): String? {
+        val f = lib.store.folders.firstOrNull { it.uid == uid } ?: return null
+        val local = f.path ?: pathOfTree(f.treeUri)?.takeIf { hasFullAccess(ctx) }
+        return runCatching {
+            if (local != null) File(local, path).inputStream().use { com.eumeter.ui.files.core.Hashing.sha256(it) }
+            else safDoc(Loc("saf:$uid", path))?.let { (t, id) -> ctx.contentResolver.openInputStream(saf.docUri(t, id))?.use { com.eumeter.ui.files.core.Hashing.sha256(it) } }
+        }.getOrNull()
+    }
+
+    /** The browsable item for a file in one of this phone's tracked folders. */
+    fun itemOf(uid: String, e: com.eumeter.ui.files.core.InvEntry, full: Boolean): Item? {
+        val f = lib.store.folders.firstOrNull { it.uid == uid } ?: return null
+        val local = f.path ?: pathOfTree(f.treeUri)?.takeIf { full }
+        val loc = if (local != null) Loc("fs", "$local/${e.path}") else Loc("saf:$uid", e.path)
+        return Item(loc, e.name, false, e.size, e.modified, e.mime)
     }
 
     /** All volumes' eufiles trashes as one ("<volume index>|<id>"). */

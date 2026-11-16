@@ -11,16 +11,16 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Receives the exact-alarm signals eumeter schedules for itself: a countdown
- * reaching zero, or a metric alarm ringing. All real logic lives in
- * TimeKeeper/AlarmEngine — the receiver just wakes them, and both re-check
- * wall-clock time so a duplicate or late delivery can never double-log.
+ * Receives the exact-alarm signals eumeter schedules for itself: a metric
+ * alarm ringing, a reminder coming due. All real logic lives in the engines
+ * — the receiver just wakes them, and they re-check wall-clock time so a
+ * duplicate or late delivery can never double-log.
  */
 @AndroidEntryPoint
 class TimeSignalReceiver : BroadcastReceiver() {
 
-    @Inject lateinit var timeKeeper: TimeKeeper
     @Inject lateinit var alarmEngine: AlarmEngine
+    @Inject lateinit var timerEngine: TimerEngine
     @Inject lateinit var reminderEngine: ReminderEngine
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -36,8 +36,11 @@ class TimeSignalReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 when (action) {
-                    ACTION_COUNTDOWN_DUE        -> timeKeeper.completeDueCountdowns()
                     ACTION_ALARM_FIRE           -> if (metricId > 0) alarmEngine.onFired(metricId)
+                    ACTION_TIMER_DUE            -> if (metricId > 0) timerEngine.onDue(metricId)
+                    ACTION_TIMER_PAUSE          -> if (metricId > 0) timerEngine.pause(metricId)
+                    ACTION_TIMER_RESUME         -> if (metricId > 0) timerEngine.resume(metricId)
+                    ACTION_TIMER_STOP           -> if (metricId > 0) timerEngine.stop(metricId)
                     ACTION_ALARM_SNOOZE_FIRE    -> if (metricId > 0) alarmEngine.onSnoozeRing(metricId)
                     ACTION_ALARM_RING_GUARD     -> if (metricId > 0) alarmEngine.onRingGuard(metricId)
                     ACTION_ALARM_SNOOZE_REQUEST -> {
@@ -57,8 +60,11 @@ class TimeSignalReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_COUNTDOWN_DUE        = "com.eumeter.app.COUNTDOWN_DUE"
         const val ACTION_ALARM_FIRE           = "com.eumeter.app.ALARM_FIRE"
+        const val ACTION_TIMER_DUE            = "com.eumeter.app.TIMER_DUE"
+        const val ACTION_TIMER_PAUSE          = "com.eumeter.app.TIMER_PAUSE"
+        const val ACTION_TIMER_RESUME         = "com.eumeter.app.TIMER_RESUME"
+        const val ACTION_TIMER_STOP           = "com.eumeter.app.TIMER_STOP"
         const val ACTION_ALARM_SNOOZE_FIRE    = "com.eumeter.app.ALARM_SNOOZE_FIRE"
         const val ACTION_ALARM_RING_GUARD     = "com.eumeter.app.ALARM_RING_GUARD"
         const val ACTION_ALARM_SNOOZE_REQUEST = "com.eumeter.app.ALARM_SNOOZE_REQUEST"

@@ -16,7 +16,7 @@ package com.eumeter.ui.model
 /** How a metric is captured — drives which panel content renders. */
 enum class PanelInputType {
     BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY,
-    SPACER, NOTE, ROOM, DURATION, ALARM, TODO, REMINDER, WIDGET;
+    SPACER, NOTE, ROOM, DURATION, ALARM, TODO, REMINDER, WIDGET, TIMER;
 
     /** The kind's name as the user sees it (the phone's Metric.InputType.displayName). */
     val displayName: String get() = when (this) {
@@ -32,6 +32,7 @@ enum class PanelInputType {
         ROOM -> "Room"
         DURATION -> "Duration"
         ALARM -> "Alarm"
+        TIMER -> "Timer"
         REMINDER -> "Reminder"
     }
 

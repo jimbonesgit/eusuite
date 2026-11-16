@@ -5,17 +5,22 @@ import com.eumeter.euweather.core.ALERT_FROST
 import com.eumeter.euweather.core.ALERT_RAIN
 import com.eumeter.euweather.core.Condition
 import com.eumeter.euweather.core.Forecast
-import com.eumeter.euweather.core.Span
 import com.eumeter.euweather.core.archiveUrl
-import com.eumeter.euweather.core.fieldGrid
-import com.eumeter.euweather.core.fieldUrl
+import com.eumeter.euweather.core.AROUND_NAMES
+import com.eumeter.euweather.core.aroundGrid
+import com.eumeter.euweather.core.aroundUrl
+import com.eumeter.euweather.core.monthUsual
+import com.eumeter.euweather.core.monthYears
+import com.eumeter.euweather.core.onThisDay
+import com.eumeter.euweather.core.parseAround
+import com.eumeter.euweather.core.records
+import com.eumeter.euweather.core.trendPerDecade
+import com.eumeter.euweather.core.YearStat
 import com.eumeter.euweather.core.monthly
 import com.eumeter.euweather.core.normals
 import com.eumeter.euweather.core.parseDaily
-import com.eumeter.euweather.core.parseField
 import com.eumeter.euweather.core.slot
 import com.eumeter.euweather.core.soFar
-import com.eumeter.euweather.core.whereIs
 import com.eumeter.euweather.core.yearOf
 import com.eumeter.euweather.core.yearStats
 import com.eumeter.euweather.core.Model
@@ -234,41 +239,33 @@ class ForecastTest {
 
     // ── Around here ──
 
-    @Test fun theGridIsSquareOnTheGroundAndRoundedLikeEverythingElse() {
+    @Test fun aroundIsNinePointsAHundredKilometresApart() {
         val p = Place("x", "", 60.0, 10.0)
-        val (lats, lons) = fieldGrid(p, Span.NEAR)
-        assertEquals(7, lats.size); assertEquals(60.0, lats[3], 0.0); assertEquals(10.0, lons[3], 0.0)
-        assertTrue(lats[0] > lats[6]); assertTrue(lons[0] < lons[6])
-        // 150 km each way: 1.35° of latitude, and twice that in longitude at 60°N.
-        assertEquals(1.35, lats[0] - 60.0, 0.02); assertEquals(2.70, lons[6] - 10.0, 0.03)
-        val url = fieldUrl(p, Span.NEAR)
-        assertEquals(49, url.substringAfter("latitude=").substringBefore("&").split(",").size)
-        assertTrue(url.contains("timezone=GMT"))
-        assertTrue(url.substringAfter("latitude=").substringBefore("&").split(",").all { it.substringAfter(".").length == 2 })
+        val (lats, lons) = aroundGrid(p)
+        assertEquals(60.0, lats[1], 0.0); assertEquals(10.0, lons[1], 0.0)
+        // 100 km: 0.9° of latitude, and twice that in longitude at 60°N.
+        assertEquals(0.90, lats[0] - 60.0, 0.011); assertEquals(1.80, lons[2] - 10.0, 0.021)
+        val url = aroundUrl(p)
+        val asked = url.substringAfter("latitude=").substringBefore("&").split(",")
+        assertEquals(9, asked.size)
+        assertTrue(asked.all { it.substringAfter(".").length == 2 })            // rounded like everything sent
+        assertEquals(listOf("NW", "N", "NE", "W", "Here", "E", "SW", "S", "SE"), AROUND_NAMES)
+        assertTrue(url.contains("timezone=GMT")); assertTrue(url.contains("forecast_days=2"))
     }
 
-    @Test fun theFieldIsFilledInBetweenItsPoints() {
+    @Test fun aroundReadsThePointsInTheOrderAsked() {
         val p = Place("x", "", 50.0, 10.0)
-        // Rain rises west → east: point (r, c) has c mm in hour 0; one point unknown.
-        val json = (0 until 49).joinToString(",", "[", "]") { i ->
-            val v = if (i == 24) "null" else "${i % 7}.0"
-            """{"hourly":{"time":["2026-11-13T00:00","2026-11-13T01:00"],"precipitation":[$v,0.0],"temperature_2m":[${i / 7},1],
-               "wind_speed_10m":[10,10],"wind_direction_10m":[270,270],"cloud_cover":[50,50]}}"""
+        val json = (0 until 9).joinToString(",", "[", "]") { i ->
+            """{"hourly":{"time":["2026-11-13T00:00","2026-11-13T01:00"],"temperature_2m":[$i,null],"precipitation":[0.0,${i * 0.1}],
+               "weather_code":[${if (i == 3) 61 else 3},null],"wind_speed_10m":[10,10],"wind_direction_10m":[270,270]}}"""
         }
-        val f = parseField(json, p, Span.NEAR, 0L)
-        assertEquals(2, f.time.size)
-        assertEquals(0f, f.sample(f.rain, 0, 0f, 0f), 0.001f)
-        assertEquals(6f, f.sample(f.rain, 0, 1f, 0.2f), 0.001f)
-        assertEquals(1.5f, f.sample(f.rain, 0, 0.25f, 0f), 0.001f)          // halfway between columns 1 and 2
-        assertEquals(3f, f.sample(f.temp, 0, 0.3f, 0.5f), 0.001f)           // rows run north → south
-        assertFalse(f.sample(f.rain, 0, 0.5f, 0.5f).isNaN())                // the unknown point is bridged by its neighbours
-        assertEquals(0f to 6f, f.range(f.rain))
-        assertEquals("here", f.whereIs(0.5f, 0.5f)); assertEquals("150 km N", f.whereIs(0.5f, 0f)); assertEquals("210 km SE", f.whereIs(1f, 1f))
-        val (u, v) = f.locate(50.0, 10.0)!!
-        assertEquals(0.5f, u, 0.01f); assertEquals(0.5f, v, 0.01f)
-        assertEquals(null, f.locate(60.0, 10.0))
-        assertTrue(runCatching { parseField("[]", p, Span.NEAR, 0L) }.isFailure)
-        assertTrue(runCatching { parseField("""{"error":true,"reason":"no"}""", p, Span.NEAR, 0L) }.isFailure)
+        val a = parseAround(json, p, 7L)
+        assertEquals(2, a.time.size); assertEquals(7L, a.fetchedAt)
+        assertEquals(4f, a.temp[4][0], 0f); assertTrue(a.temp[4][1].isNaN())      // "Here" is the middle point
+        assertEquals(61, a.code[3][0]); assertEquals(-1, a.code[3][1])
+        assertEquals(0.8f, a.rain[8][1], 0.001f)
+        assertTrue(runCatching { parseAround("[]", p, 0L) }.isFailure)
+        assertTrue(runCatching { parseAround("""{"error":true,"reason":"no"}""", p, 0L) }.isFailure)
     }
 
     // ── Past years ──
@@ -295,6 +292,54 @@ class ForecastTest {
         assertEquals(6f, stats[0].meanTemp, 0.01f); assertEquals(7f, stats[1].meanTemp, 0.01f); assertEquals(366f, stats[1].rain, 0.01f)
         assertEquals(11f, yearOf(s, 2024).first[10], 0f); assertTrue(yearOf(s, 2022).first.all { it.isNaN() })
         assertEquals(null, normals(parseDaily("{}")))
+    }
+
+    @Test fun everyClaimCarriesItsFigures() {
+        // Two years with one hot day, one cold night and one downpour planted in them.
+        val days = generateSequence(LocalDate.of(2023, 1, 1)) { it.plusDays(1) }.takeWhile { it.year <= 2024 }.toList()
+        fun arr(v: (LocalDate) -> Any) = days.joinToString(",", "[", "]") { v(it).toString() }
+        val s = parseDaily("""{"latitude":51.3,"longitude":12.4,"elevation":116.0,"daily":{"time":${arr { "\"$it\"" }},
+            "temperature_2m_max":${arr { if (it == LocalDate.of(2024, 7, 20)) 36.5 else if (it.year == 2023) 10.0 else 11.0 }},
+            "temperature_2m_min":${arr { if (it == LocalDate.of(2023, 2, 3)) -14.0 else 2.0 }},
+            "precipitation_sum":${arr { if (it == LocalDate.of(2023, 7, 1)) 41.0 else 1.0 }}}}""")
+        assertEquals(51.3, s.gridLat, 0.0); assertEquals(116f, s.elevation, 0f)       // the grid point it is the weather OF
+
+        // "Usual" says how many days it is the average of.
+        val n = normals(s)!!
+        assertEquals(7, n.halfWindow); assertEquals(30, n.samples[100])               // 15 days × 2 years
+        assertEquals(29, n.samples[59 + 7])                                           // a window holding 29 Feb, which 2023 lacks
+
+        // This date in each year, newest first, as it was.
+        val rows = onThisDay(s, 7, 20)
+        assertEquals(listOf(2024, 2023), rows.map { it.year }); assertEquals(36.5f, rows[0].max, 0f); assertEquals(10f, rows[1].max, 0f)
+        assertEquals(1, onThisDay(s, 2, 29).size)
+
+        // Records, with their dates; of the period and of one month.
+        val all = records(s)
+        assertEquals(LocalDate.of(2024, 7, 20), all.hottest!!.date); assertEquals(36.5f, all.hottest!!.value, 0f)
+        assertEquals(LocalDate.of(2023, 2, 3), all.coldest!!.date); assertEquals(LocalDate.of(2023, 7, 1), all.wettest!!.date)
+        assertEquals(11f, records(s, 3).hottest!!.value, 0f); assertEquals(2024, records(s, 3).hottest!!.date.year)
+
+        // A month in each year, and what is usual for it.
+        val july = monthYears(s, 7)
+        assertEquals(listOf(2024, 2023), july.map { it.year })
+        assertEquals(71f, july[1].rain, 0.01f); assertEquals(10f, july[1].high, 0.01f)
+        val usual = monthUsual(s, 7)!!
+        assertEquals(2, usual.year); assertEquals((71f + 31f) / 2, usual.rain, 0.01f)
+        assertEquals(null, monthUsual(parseDaily("{}"), 7))
+    }
+
+    @Test fun aTrendIsALineThroughTenYearsOrNothing() {
+        val warming = (2001..2020).map { YearStat(it, 9f + (it - 2001) * 0.05f, 600f) }
+        assertEquals(0.5f, trendPerDecade(warming)!!, 0.001f)
+        assertEquals(0f, trendPerDecade((2001..2020).map { YearStat(it, 9f, 600f) })!!, 0.001f)
+        assertEquals(null, trendPerDecade(warming.take(9)))
+    }
+
+    @Test fun theForecastKnowsItsGridPoint() {
+        val f = parseForecast("""{"latitude":51.34,"longitude":12.38,"elevation":116.0,"timezone":"UTC","hourly":{"time":["2026-11-13T00:00"],"temperature_2m":[4.0]}}""", 0L)
+        assertEquals(51.34, f.gridLat, 0.0); assertEquals(12.38, f.gridLon, 0.0); assertEquals(116f, f.elevation, 0f)
+        assertTrue(parseForecast("""{"timezone":"UTC","hourly":{"time":[]}}""", 0L).elevation.isNaN())
     }
 
     @Test fun thisYearSoFarAgainstUsual() {

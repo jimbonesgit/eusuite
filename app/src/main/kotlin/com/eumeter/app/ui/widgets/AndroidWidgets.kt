@@ -760,6 +760,13 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
 
     override fun run(metricId: Long, name: String, spec: WidgetSpec) {
         when {
+            // A FILE PANEL: the file goes to eufiles (here, the backup copy, or "it's on <device>").
+            spec.kind == WidgetKind.FILE -> com.eumeter.ui.filesmanager.EFileKey.parse(spec.url)?.let { (dev, uid, path) ->
+                val i = Intent("com.eumeter.eufiles.action.OPEN_PLACE").setPackage("com.eumeter.eufiles")
+                    .putExtra("deviceId", dev).putExtra("folderUid", uid).putExtra("path", path)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (!start(i)) Toast.makeText(context, "Install eufiles to open files", Toast.LENGTH_SHORT).show()
+            }
             spec.kind == WidgetKind.FLASHLIGHT && torchCamera != null ->
                 runCatching { cameras?.setTorchMode(torchCamera!!, !torch) }
                     .onFailure { Toast.makeText(context, "The camera is busy", Toast.LENGTH_SHORT).show() }

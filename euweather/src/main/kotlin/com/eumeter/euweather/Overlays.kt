@@ -20,7 +20,6 @@ import kotlin.math.roundToInt
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
@@ -149,7 +148,7 @@ fun PlacesScreen(store: Store, onDone: () -> Unit) {
             }
         }
     }
-    val cool = if (isSystemInDarkTheme()) Color(0xFF6FA8FF) else Color(0xFF2F5FB3)
+    val cool = if (LocalDark.current) Color(0xFF6FA8FF) else Color(0xFF2F5FB3)
 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -215,12 +214,14 @@ fun PlacesScreen(store: Store, onDone: () -> Unit) {
 }
 
 /**
- * MORE: everything the plain screen leaves out — the extra lines, the other
- * models, your conditions, what to be told, the units, what the data is.
+ * MORE: how the forecast is shown and where it comes from — the settings,
+ * each a fold headed by what it is set to now, so the closed list reads as
+ * the current state. (What the data SAYS — climate, the models' scores,
+ * around, source — is in folds on the weather screen itself.)
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MoreScreen(store: Store, onDone: () -> Unit, onAround: () -> Unit, onPast: () -> Unit) {
+fun MoreScreen(store: Store, onDone: () -> Unit) {
     val ctx = LocalContext.current
     var editing by remember { mutableStateOf<Condition?>(null) }
     var removing by remember { mutableStateOf<Condition?>(null) }
@@ -246,76 +247,100 @@ fun MoreScreen(store: Store, onDone: () -> Unit, onAround: () -> Unit, onPast: (
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Header("More", onDone)
 
-        if (store.selected != null) {
-            LinkRow("Around here", "Rain, wind, temperature and cloud across the region, hour by hour", onAround)
-            LinkRow("Past years", "What is usual here, and how this year compares", onPast)
-        }
-
-        Section("Lines on the graph")
-        FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (l in Line.entries) FilterChip(selected = l in store.lines, onClick = { store.setLine(l, l !in store.lines) }, label = { Text(l.title) })
+        Fold("Lines on the graph", store.lines.sortedBy { it.ordinal }.joinToString(", ") { it.title }.ifBlank { "Temperature and rain only" }, key = "more-lines") {
+            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (l in Line.entries) FilterChip(selected = l in store.lines, onClick = { store.setLine(l, l !in store.lines) }, label = { Text(l.title) })
+            }
+            Note(
+                "“How sure” draws where ECMWF's 51 ensemble runs lie around the forecast: the middle half, and nine in ten. " +
+                    "“Air quality” is the European index from the Copernicus atmosphere models. Each is one more request beside the forecast, only while it is on.",
+            )
         }
 
         // WHOSE forecast this is — said plainly, and the person's to choose.
-        Section("Forecast from")
-        FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = store.source == null, onClick = { store.useSource(null) }, label = { Text("Best match") })
-            for (m in Model.entries) FilterChip(selected = store.source == m, onClick = { store.useSource(m) }, label = { Text(m.title) })
+        Fold("Forecast from", store.source?.title ?: "Best match of models", key = "more-source") {
+            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = store.source == null, onClick = { store.useSource(null) }, label = { Text("Best match") })
+                for (m in Model.entries) FilterChip(selected = store.source == m, onClick = { store.useSource(m) }, label = { Text(m.title) })
+            }
+            Note(store.source?.about ?: BEST_MATCH_ABOUT)
+            Note("Which has been closest at your place is measured under “Which model does best here” on the weather screen.")
         }
-        Note(store.source?.about ?: BEST_MATCH_ABOUT)
 
-        Section("Compare models")
-        FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (m in Model.entries) FilterChip(selected = m in store.models, onClick = { store.useModel(m, m !in store.models) }, label = { Text(m.title) })
+        Fold("Compare models", store.models.sortedBy { it.ordinal }.joinToString(", ") { it.title }.ifBlank { "None drawn" }, key = "more-compare") {
+            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (m in Model.entries) FilterChip(selected = m in store.models, onClick = { store.useModel(m, m !in store.models) }, label = { Text(m.title) })
+            }
+            Note("Each model's temperature is drawn over the forecast. Where they agree the forecast is firm; where they fan out it is not.")
         }
-        Note("Each model's temperature is drawn over the forecast. Where they agree the forecast is firm; where they fan out it is not.")
 
-        Section("Your conditions")
-        for (c in store.conditions) Row(Modifier.fillMaxWidth().clickable { editing = c }.heightIn(min = 52.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(c.name, style = MaterialTheme.typography.bodyLarge)
+        Fold("Your conditions", store.conditions.joinToString(", ") { it.name }.ifBlank { "Weather you care about, in your own terms" }, key = "more-conditions") {
+            for (c in store.conditions) Row(Modifier.fillMaxWidth().clickable { editing = c }.heightIn(min = 52.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(c.name, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        c.summary(store.units) + if (c.notify) " · tells you" else "",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { removing = c }) { Text("Remove") }
+            }
+            TextButton(onClick = { editing = Condition(java.util.UUID.randomUUID().toString(), "") }) { Text("New condition") }
+            if (store.conditions.isEmpty()) Note("Say, a run: 8–18°, dry, wind under 20. The graph marks the hours it holds, and the days name its windows.")
+        }
+
+        val telling = listOfNotNull(if (store.tellRain) "rain within two hours" else null, if (store.tellFrost) "frost tonight" else null) + store.conditions.filter { it.notify }.map { it.name }
+        Fold("Tell me", telling.joinToString(", ").replaceFirstChar { it.uppercase() }.ifBlank { "Nothing" }, key = "more-tell") {
+            store.selected?.let { Note("About ${it.name}, the place shown. Worked out on this phone from the forecast it already has.") }
+            SwitchRow("Rain within two hours", store.tellRain) { store.useTellRain(it); if (it) telling() else Refresher.arm(ctx) }
+            SwitchRow("Frost tonight", store.tellFrost) { store.useTellFrost(it); if (it) telling() else Refresher.arm(ctx) }
+            val blocked = remember(asked, store.anyTelling) {
+                store.anyTelling && !ctx.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
+            }
+            if (blocked) Note("Notifications are off for euweather in the phone's settings, so nothing can be told yet.")
+            Note("A condition tells you when one of its windows opens — switch that on in the condition itself.")
+        }
+
+        val u = store.units
+        Fold("Units", "${u.temp.label} · ${u.wind.label} · ${u.rain.label}", key = "more-units") {
+            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (t in TempUnit.entries) FilterChip(selected = u.temp == t, onClick = { store.useUnits(u.copy(temp = t)) }, label = { Text(t.label) })
+            }
+            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (w in WindUnit.entries) FilterChip(selected = u.wind == w, onClick = { store.useUnits(u.copy(wind = w)) }, label = { Text(w.label) })
+            }
+            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (r in RainUnit.entries) FilterChip(selected = u.rain == r, onClick = { store.useUnits(u.copy(rain = r)) }, label = { Text(r.label) })
+            }
+        }
+
+        // The home-screen widget, offered from here: the launcher's own "add" sheet does the placing.
+        val widgets = remember { android.appwidget.AppWidgetManager.getInstance(ctx) }
+        if (widgets != null && widgets.isRequestPinAppWidgetSupported) Fold("Widget", "The temperature and what is coming, on a home screen", key = "more-widget") {
+            Note("Place, temperature and the one sentence; made taller, it adds the next day as a graph. While one is placed, the forecast is renewed about hourly.")
+            TextButton(onClick = { runCatching { widgets.requestPinAppWidget(android.content.ComponentName(ctx, WeatherWidget::class.java), null, null) } }) { Text("Add to the home screen") }
+        }
+
+        Fold("Appearance", store.theme.label, key = "more-theme") {
+            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (t in ThemeMode.entries) FilterChip(selected = store.theme == t, onClick = { store.useTheme(t) }, label = { Text(t.label) })
+            }
+        }
+
+        Fold("What leaves this phone", "Only the shown place's coordinates, rounded to about a kilometre", key = "more-data") {
+            SelectionContainer {
                 Text(
-                    c.summary(store.units) + if (c.notify) " · tells you" else "",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    "The forecast comes from Open-Meteo (open-meteo.com), which serves the open weather models of national " +
+                        "weather services, under CC BY 4.0. There is no account and no key.\n\n" +
+                        "euweather sends it one thing: the coordinates of the place shown, rounded to two decimals. " +
+                        "Your location is read only when you tap Use my location. What you ask to be told is worked out on this " +
+                        "phone; with nothing to tell and no widget placed, euweather fetches only while it is open. " +
+                        "The map asks its tile services for the tiles in view, as any map does. Measuring the models against a thermometer " +
+                        "— only if you ask for it — sends aviationweather.gov a box about 150 km across around the place.\n\n" +
+                        "Where each figure comes from is under Source, on every view.",
+                    Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = { removing = c }) { Text("Remove") }
-        }
-        TextButton(onClick = { editing = Condition(java.util.UUID.randomUUID().toString(), "") }) { Text("New condition") }
-        if (store.conditions.isEmpty()) Note("Weather you care about, in your own terms — say, a run: 8–18°, dry, wind under 20. The graph marks the hours it holds.")
-
-        Section("Tell me")
-        store.selected?.let { Note("About ${it.name}, the place shown.") }
-        SwitchRow("Rain within two hours", store.tellRain) { store.useTellRain(it); if (it) telling() else Refresher.arm(ctx) }
-        SwitchRow("Frost tonight", store.tellFrost) { store.useTellFrost(it); if (it) telling() else Refresher.arm(ctx) }
-        val blocked = remember(asked, store.anyTelling) {
-            store.anyTelling && !ctx.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
-        }
-        if (blocked) Note("Notifications are off for euweather in the phone's settings, so nothing can be told yet.")
-
-        Section("Units")
-        val u = store.units
-        FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (t in TempUnit.entries) FilterChip(selected = u.temp == t, onClick = { store.useUnits(u.copy(temp = t)) }, label = { Text(t.label) })
-        }
-        FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (w in WindUnit.entries) FilterChip(selected = u.wind == w, onClick = { store.useUnits(u.copy(wind = w)) }, label = { Text(w.label) })
-        }
-        FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (r in RainUnit.entries) FilterChip(selected = u.rain == r, onClick = { store.useUnits(u.copy(rain = r)) }, label = { Text(r.label) })
-        }
-
-        Section("The data")
-        SelectionContainer {
-            Text(
-                "The forecast comes from Open-Meteo (open-meteo.com), which serves the open weather models of national " +
-                    "weather services, under CC BY 4.0. There is no account and no key.\n\n" +
-                    "euweather sends the service one thing: the coordinates of the place shown, rounded to about a kilometre. " +
-                    "Your location is read only when you tap Use my location. What you ask to be told is worked out on this " +
-                    "phone from the forecast it already has; with nothing to tell and no widget placed, euweather fetches " +
-                    "only while it is open.",
-                Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
         Spacer(Modifier.height(24.dp))
     }

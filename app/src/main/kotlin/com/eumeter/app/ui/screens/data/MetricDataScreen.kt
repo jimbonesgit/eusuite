@@ -267,7 +267,7 @@ fun MetricDataScreen(
     val dateTimeFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
     val inputType   = m?.inputType
     val isNumeric   = inputType == Metric.InputType.NUMERIC || inputType == Metric.InputType.INTEGER ||
-                      inputType == Metric.InputType.DURATION
+                      inputType == Metric.InputType.DURATION || inputType == Metric.InputType.TIMER
     val isAlarm     = inputType == Metric.InputType.ALARM
     val isBool      = inputType == Metric.InputType.BOOLEAN
     val isTextual   = inputType == Metric.InputType.STRING || inputType == Metric.InputType.MULTIPLE_CHOICE

@@ -122,6 +122,7 @@ private fun displayName(context: Context, uri: Uri): String = runCatching {
     }
 }.getOrNull() ?: uri.lastPathSegment.orEmpty()
 
+const val SIGNAL = "org.thoughtcrime.securesms"
 private const val NOBODY = "\u0000nobody"
 
 /**
@@ -134,7 +135,13 @@ fun ImportScreen(store: Store, shared: Shared.Export, done: (Long?) -> Unit) {
     val scope = rememberCoroutineScope()
     val export = shared.export
     val two = export.participants.size == 2
-    var me by remember { mutableStateOf(if (two && export.title in export.participants) export.participants.first { it != export.title } else null) }
+    var me by remember {
+        mutableStateOf(when {
+            export.signal && "You" in export.participants -> "You"       // Signal's export says who the person is
+            two && export.title in export.participants -> export.participants.first { it != export.title }
+            else -> null
+        })
+    }
     var title by remember { mutableStateOf(export.title ?: "") }
     var working by remember { mutableStateOf(false) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -180,7 +187,7 @@ fun ImportScreen(store: Store, shared: Shared.Export, done: (Long?) -> Unit) {
                 working = true
                 scope.launch {
                     val id = withContext(Dispatchers.IO) {
-                        val pkg = store.sources().firstOrNull { "whatsapp" in it.pkg }?.pkg ?: "com.whatsapp"
+                        val pkg = if (export.signal) SIGNAL else store.sources().firstOrNull { "whatsapp" in it.pkg }?.pkg ?: "com.whatsapp"
                         val conv = store.convForImport(pkg, title.trim(), group = export.participants.size > 2)
                         val used = HashSet<String>()
                         store.importMessages(conv, export.messages.map { m ->

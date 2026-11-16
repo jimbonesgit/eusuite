@@ -1,12 +1,9 @@
 package com.eumeter.ui.model
 
 import com.eumeter.ui.util.AlarmEditItem
-import com.eumeter.ui.util.TimerEditItem
 import com.eumeter.ui.util.alarmsToJson
 import com.eumeter.ui.util.parseAlarmEditItems
 import com.eumeter.ui.util.parseReminderEditItems
-import com.eumeter.ui.util.parseTimerEditItems
-import com.eumeter.ui.util.timerOptionsToJson
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,7 +11,7 @@ import org.json.JSONObject
  * WHAT A METRIC IS, as a form — and the config JSON it becomes.
  *
  * A metric's behaviour lives almost entirely in its `config` JSON: goals,
- * reset periods, entry method, timers, alarms, colour rules. Reading and
+ * reset periods, entry method, alarms, colour rules. Reading and
  * writing that JSON is the whole substance of the metric editor, and it is
  * pure data work — no Android in it anywhere.
  *
@@ -66,9 +63,6 @@ data class MetricForm(
     val goalValue: String = "",
     val goalDirection: String = "over",
     val goalCheckMode: String = "latest",
-    /** NUMERIC: "none" | "stopwatch" | "countdown" */
-    val timerMode: String = "none",
-    val countdownMinutes: String = "5",
 
     // ── Boolean ─────────────────────────────────────────────────────────────
     /** "toggle" | "split" */
@@ -88,14 +82,20 @@ data class MetricForm(
     val allowFreeEntry: Boolean = false,
 
     // ── Duration / alarm ────────────────────────────────────────────────────
-    val timerPresets: List<TimerEditItem> = emptyList(),
-    val timerSound: String = "none",
     val alarmItems: List<AlarmEditItem> = emptyList(),
     val alarmsOn: Boolean = true,
     val alarmMessage: String = "",
     val alarmSound: String = "",
     /** Snooze choices, comma-separated minutes ("" = none). */
     val alarmSnooze: String = "10",
+
+    // ── Timer ───────────────────────────────────────────────────────────────
+    // The same two things its panel's sheet sets; its ring sound is
+    // [alarmSound], the alarm's own key. Kept lengths and the link are the
+    // sheet's alone and ride through as unknown keys.
+    val timerMode: String = com.eumeter.ui.time.TIMER_MODE_COUNTDOWN,
+    /** The countdown's length as typed: "10", "1:30", "90s". */
+    val timerLength: String = com.eumeter.ui.time.formatTimerClock(com.eumeter.ui.time.TIMER_DEFAULT_SECS),
 
     // ── Reminders (the alarm that doesn't ring) ────────────────────────────
     val reminderItems: List<com.eumeter.ui.util.ReminderEditItem> = emptyList(),
@@ -241,13 +241,6 @@ fun MetricForm.toConfigJson(): String {
             // accumulate read accumulate.
             obj.put("entryBehavior", entryBehavior)
             writePeriodDetails(obj, this)
-            when (timerMode) {
-                "stopwatch" -> obj.put("enableStopwatch", true)
-                "countdown" -> {
-                    obj.put("enableCountdown", true)
-                    countdownMinutes.toIntOrNull()?.let { obj.put("countdownMinutes", it) }
-                }
-            }
         }
 
         PanelInputType.DURATION -> {
@@ -255,10 +248,6 @@ fun MetricForm.toConfigJson(): String {
             obj.put("entryBehavior", "timestamped")
             obj.put("resetMode", resetMode)
             writePeriodDetails(obj, this)
-            // Always explicit: [] means "typed entry only", which is a
-            // different thing from the missing-key default (stopwatch).
-            obj.put("timers", timerOptionsToJson(timerPresets))
-            if (timerSound != "none") obj.put("timerSound", timerSound)
             // Same goal machinery as numerics, except thresholds are entered
             // in minutes and stored in seconds — the value domain.
             writeNumericGoal(obj, scaleThresholdBy = 60.0)
@@ -341,6 +330,19 @@ fun MetricForm.toConfigJson(): String {
             }
         }
 
+        // The length, the mode and the ring sound — what the alarm's form
+        // holds for an alarm. Kept lengths and the link are set from the
+        // panel's own sheet; as keys this form does not model they ride
+        // through a save untouched.
+        PanelInputType.TIMER -> {
+            obj.put("timerMode", timerMode)
+            obj.put(
+                "timerSecs",
+                com.eumeter.ui.time.parseTimerLength(timerLength) ?: com.eumeter.ui.time.TIMER_DEFAULT_SECS,
+            )
+            alarmSound.trim().ifBlank { null }?.let { obj.put("alarmSound", it) }
+        }
+
         PanelInputType.SPACER, PanelInputType.ROOM, PanelInputType.WIDGET -> Unit
     }
 
@@ -386,8 +388,11 @@ fun MetricForm.toConfigJson(): String {
 private val KNOWN_CONFIG_KEYS: Set<String> = setOf(
     // numeric / integer / duration
     "accumulate", "allowDecimals", "tapIncrement", "entryMethod",
-    "min", "max", "sliderScale", "enableStopwatch", "enableCountdown",
-    "countdownMinutes", "timers", "timerSound",
+    "min", "max", "sliderScale",
+    // NOT here on purpose: the removed stopwatch/countdown keys ("timers",
+    // "timerSound", "enableStopwatch", "enableCountdown", "countdownMinutes").
+    // Nothing reads them any more; as unknown keys they ride through a save
+    // untouched, so the lengths people set are still in the record.
     // goals (legacy key family)
     "goalValue", "goalDirection", "goalCheckMode", "goalCount", "goalType",
     "goalFrequencyCount", "goalFrequencyTarget",
@@ -399,6 +404,9 @@ private val KNOWN_CONFIG_KEYS: Set<String> = setOf(
     "noteColourMode", "noteLengthFull", "todoCleanup",
     // alarm
     "alarms", "alarmsOn", "alarmMessage", "alarmSound", "snoozeMinutes",
+    // timer (its kept lengths and link are NOT here: the form has no field
+    // for them, so they must ride through)
+    "timerMode", "timerSecs",
     // reminders
     "reminders", "reminderMode", "clearWhenPassed",
     // periods
@@ -516,12 +524,6 @@ fun metricFormOf(
         goalValue = goalValue,
         goalDirection = cfg.optString("goalDirection", "over").ifBlank { "over" },
         goalCheckMode = cfg.optString("goalCheckMode", "latest").ifBlank { "latest" },
-        timerMode = when {
-            cfg.optBoolean("enableCountdown", false) -> "countdown"
-            cfg.optBoolean("enableStopwatch", false) -> "stopwatch"
-            else -> "none"
-        },
-        countdownMinutes = cfg.optInt("countdownMinutes", 5).toString(),
 
         tapMode = cfg.optString("tapMode", "toggle").ifBlank { "toggle" },
         tapMeans = cfg.optString("tapMeans", "true").ifBlank { "true" },
@@ -539,9 +541,7 @@ fun metricFormOf(
         // The WHOLE config string, not the bare array: both parsers read
         // their array out of a config OBJECT — handing them "[…]" failed
         // JSONObject parsing and silently produced zero rows, so editing an
-        // existing alarm/timer metric opened with its schedule list empty.
-        timerPresets = parseTimerEditItems(cfg.toString()),
-        timerSound = cfg.optString("timerSound", "none").ifBlank { "none" },
+        // existing alarm metric opened with its schedule list empty.
         alarmItems = parseAlarmEditItems(cfg.toString()),
         reminderItems = parseReminderEditItems(cfg.toString()),
         reminderMode = com.eumeter.ui.time.reminderMode(cfg.toString()),
@@ -549,6 +549,8 @@ fun metricFormOf(
         alarmsOn = cfg.optBoolean("alarmsOn", true),
         alarmMessage = cfg.optString("alarmMessage", ""),
         alarmSound = cfg.optString("alarmSound", ""),
+        timerMode = com.eumeter.ui.time.timerMode(cfg.toString()),
+        timerLength = com.eumeter.ui.time.formatTimerClock(com.eumeter.ui.time.timerSecs(cfg.toString())),
         alarmSnooze = cfg.optJSONArray("snoozeMinutes")
             ?.let { arr -> (0 until arr.length()).joinToString(",") { arr.optInt(it).toString() } }
             ?: "10",

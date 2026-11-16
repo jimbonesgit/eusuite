@@ -12,6 +12,19 @@ try {
   const tiles = tilesForBounds(b);
   ok(tiles.every((t) => layer.covers(t) === 'yes'), `Leipzig tiles covered: ${tiles.map((t) => layer.covers(t)).join(',')}`);
   ok(layer.covers({ x: 100, y: 100, z: 14 }) === 'no', 'far away tile → no coverage');
+  // Real coverage and real timezones, from the bake (needs Saxony + Ontario baked).
+  const { lonToX, latToY } = await import('/web/src/overpass.js');
+  const at = (lat, lon) => ({ x: lonToX(lon, 14), y: latToY(lat, 14), z: 14 });
+  if (idx.extracts.includes('ontario')) {
+    ok(layer.covers(at(43.6532, -79.3832)) === 'yes', 'downtown Toronto is covered');
+    ok(layer.covers(at(42.3314, -83.0458)) === 'no', `Detroit, inside Ontario's bounding box, is not claimed (${layer.covers(at(42.3314, -83.0458))})`);
+    ok(layer.covers(at(42.8864, -78.8784)) === 'no', `nor is Buffalo (${layer.covers(at(42.8864, -78.8784))})`);
+    ok(layer.covers(at(48.8566, 2.3522)) === 'no', 'Paris, between the two extracts, is not claimed');
+    ok(layer.tzFor(at(43.6532, -79.3832)) === 'America/Toronto', `Toronto's zone: ${layer.tzFor(at(43.6532, -79.3832))}`);
+    ok(layer.tzFor(at(49.7833, -92.8333)) === 'America/Winnipeg', `Dryden, in Ontario's west, keeps Central time: ${layer.tzFor(at(49.7833, -92.8333))}`);
+  }
+  ok(layer.tzFor(at(51.34, 12.375)) === 'Europe/Berlin', `Leipzig's zone: ${layer.tzFor(at(51.34, 12.375))}`);
+  ok(layer.tzFor(at(48.8566, 2.3522)) === null, 'no zone claimed where nothing was baked');
   let mirrorsAsked = 0;
   const ov = new OverpassClient({ layer, fetchImpl: async () => { mirrorsAsked++; throw new TypeError('no network in test'); } });
   const partials = [];

@@ -52,6 +52,11 @@
                 <category android:name="android.intent.category.OPENABLE" />
                 <data android:mimeType="*/*" />
             </intent-filter>
+            <!-- eumeter: "open this file from a cabinet's linked folder" (device, folder, path) -->
+            <intent-filter>
+                <action android:name="com.eumeter.eufiles.action.OPEN_PLACE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- "Open folder" from other apps -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

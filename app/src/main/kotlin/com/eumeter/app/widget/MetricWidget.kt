@@ -62,8 +62,7 @@ class MetricWidget : GlanceAppWidget() {
                 metric = runCatching { entry.metricRepository().getMetricById(metricId) }.getOrNull()
             }
         }
-        val live = WidgetLive.now(entry)
-        provideContent { MetricWidgetContent(owner, metric, live) }
+        provideContent { MetricWidgetContent(owner, metric) }
     }
 
     companion object {
@@ -76,7 +75,7 @@ class MetricWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 @androidx.compose.runtime.Composable
-private fun MetricWidgetContent(owner: PanelWithMetrics?, metric: Metric?, live: WidgetLive) {
+private fun MetricWidgetContent(owner: PanelWithMetrics?, metric: Metric?) {
     if (metric == null) {
         Box(
             modifier = GlanceModifier
@@ -101,7 +100,6 @@ private fun MetricWidgetContent(owner: PanelWithMetrics?, metric: Metric?, live:
             metric   = metric,
             big      = true,
             modifier = GlanceModifier.fillMaxSize(),
-            live     = live,
         )
     }
 }

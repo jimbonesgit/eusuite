@@ -4,7 +4,6 @@ import com.eumeter.ui.widget.isUnlinkedApp
 import androidx.compose.animation.animateColorAsState
 import com.eumeter.ui.model.PanelInputType
 import com.eumeter.ui.model.RoomDoorInfo
-import com.eumeter.ui.model.TimerState
 import com.eumeter.ui.time.PendingFire
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -85,7 +84,6 @@ import androidx.compose.ui.layout.layout
 fun PanelCard(
     panelWithMetrics: PanelWithContent,
     allMetrics: List<PanelMetric>,
-    timerStates: Map<Long, TimerState> = emptyMap(),
     recentlyLoggedMetricIds: Set<Long> = emptySet(),
     onTapBoolean: (metricId: Long, current: Boolean?) -> Unit,
     onTapIncrement: (metricId: Long, current: Double?, increment: Double) -> Unit,
@@ -99,10 +97,6 @@ fun PanelCard(
     onMetricsChange: (List<Long>) -> Unit,
     onDisplayConfigChange: (String) -> Unit,
     onDelete: () -> Unit,
-    onTimerTap: (metricId: Long) -> Unit = {},
-    onTimerStart: (metricId: Long, targetMs: Long?) -> Unit = { _, _ -> },
-    onTimerStop: (metricId: Long) -> Unit = {},
-    onTimerCancel: (metricId: Long) -> Unit = {},
     alarmRings: Map<Long, PendingFire> = emptyMap(),
     onAlarmRespond: (metricId: Long) -> Unit = {},
     onAlarmDismiss: (metricId: Long) -> Unit = {},
@@ -227,7 +221,6 @@ fun PanelCard(
             metric         = metrics[0],
             latestEntry    = panelWithMetrics.latestEntries[metrics[0].id],
             displayConfig  = panelWithMetrics.panel.displayConfig,
-            timerState     = timerStates[metrics[0].id],
             recentlyLogged = metrics[0].id in recentlyLoggedMetricIds,
             periodTotal    = panelWithMetrics.periodTotals[metrics[0].id],
             periodCount    = panelWithMetrics.periodCounts[metrics[0].id] ?: 0,
@@ -245,10 +238,6 @@ fun PanelCard(
             onLongPress        = onLongPress,
             onManualEntry      = onManualEntry,
             onStringEntry      = onStringEntry,
-            onTimerTap    = { onTimerTap(metrics[0].id) },
-            onTimerStart  = { targetMs -> onTimerStart(metrics[0].id, targetMs) },
-            onTimerStop   = { onTimerStop(metrics[0].id) },
-            onTimerCancel = { onTimerCancel(metrics[0].id) },
             alarmRing      = alarmRings[metrics[0].id],
             onAlarmRespond = { onAlarmRespond(metrics[0].id) },
             onAlarmDismiss = { onAlarmDismiss(metrics[0].id) },
@@ -274,7 +263,6 @@ fun PanelCard(
                 panelWithMetrics        = panelWithMetrics,
                 metrics                 = metrics,
                 displayConfig           = displayConfig,
-                timerStates             = timerStates,
                 recentlyLoggedMetricIds = recentlyLoggedMetricIds,
                 onTapBoolean            = onTapBoolean,
                 onTapIncrement          = onTapIncrement,
@@ -287,10 +275,6 @@ fun PanelCard(
                 onLongPress             = onLongPress,
                 onManualEntry           = onManualEntry,
                 onStringEntry           = onStringEntry,
-                onTimerTap    = onTimerTap,
-                onTimerStart  = onTimerStart,
-                onTimerStop   = onTimerStop,
-                onTimerCancel = onTimerCancel,
                 alarmRings     = alarmRings,
                 onAlarmRespond = onAlarmRespond,
                 onAlarmDismiss = onAlarmDismiss,
@@ -329,7 +313,6 @@ private fun CompoundSlidingPanel(
     panelWithMetrics        : PanelWithContent,
     metrics                 : List<PanelMetric>,
     displayConfig           : String,
-    timerStates             : Map<Long, TimerState>,
     recentlyLoggedMetricIds : Set<Long>,
     onTapBoolean      : (metricId: Long, current: Boolean?) -> Unit,
     onTapIncrement    : (metricId: Long, current: Double?, increment: Double) -> Unit,
@@ -342,10 +325,6 @@ private fun CompoundSlidingPanel(
     onLongPress       : () -> Unit,
     onManualEntry     : (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit,
     onStringEntry     : ((metricId: Long, label: String) -> Unit)? = null,
-    onTimerTap    : (metricId: Long) -> Unit,
-    onTimerStart  : (metricId: Long, targetMs: Long?) -> Unit,
-    onTimerStop   : (metricId: Long) -> Unit,
-    onTimerCancel : (metricId: Long) -> Unit,
     alarmRings    : Map<Long, PendingFire> = emptyMap(),
     onAlarmRespond: (metricId: Long) -> Unit = {},
     onAlarmDismiss: (metricId: Long) -> Unit = {},
@@ -515,7 +494,6 @@ private fun CompoundSlidingPanel(
                             metric            = item.metric,
                             latestEntry       = panelWithMetrics.latestEntries[item.metric.id],
                             displayConfig     = contentsConfig,
-                            timerState        = timerStates[item.metric.id],
                             recentlyLogged    = item.metric.id in recentlyLoggedMetricIds,
                             periodTotal       = panelWithMetrics.periodTotals[item.metric.id],
                             periodCount       = panelWithMetrics.periodCounts[item.metric.id] ?: 0,
@@ -533,10 +511,6 @@ private fun CompoundSlidingPanel(
                             onLongPress        = onLongPress,
                             onManualEntry      = onManualEntry,
                             onStringEntry      = onStringEntry,
-                            onTimerTap    = { onTimerTap(item.metric.id) },
-                            onTimerStart  = { targetMs -> onTimerStart(item.metric.id, targetMs) },
-                            onTimerStop   = { onTimerStop(item.metric.id) },
-                            onTimerCancel = { onTimerCancel(item.metric.id) },
                             alarmRing      = alarmRings[item.metric.id],
                             onAlarmRespond = { onAlarmRespond(item.metric.id) },
                             onAlarmDismiss = { onAlarmDismiss(item.metric.id) },
@@ -1465,7 +1439,6 @@ internal fun SingleMetricPanel(
     metric: PanelMetric,
     latestEntry: PanelEntry?,
     displayConfig: String,
-    timerState: TimerState?,
     recentlyLogged: Boolean = false,
     periodTotal: Double? = null,
     periodCount: Int = 0,
@@ -1480,10 +1453,6 @@ internal fun SingleMetricPanel(
     onLongPress: () -> Unit,
     onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit = { _, _, _, _ -> },
     onStringEntry: ((metricId: Long, label: String) -> Unit)? = null,
-    onTimerTap   : () -> Unit = {},
-    onTimerStart : (Long?) -> Unit = {},
-    onTimerStop  : () -> Unit = {},
-    onTimerCancel: () -> Unit = {},
     alarmRing     : PendingFire? = null,
     onAlarmRespond: () -> Unit = {},
     onAlarmDismiss: () -> Unit = {},
@@ -1528,7 +1497,6 @@ internal fun SingleMetricPanel(
             NumericPanelContent(
                     metric           = metric,
                     latestEntry      = latestEntry,
-                    timerState       = timerState,
                     displayConfig    = displayConfig,
                     recentlyLogged   = recentlyLogged,
                     periodTotal      = periodTotal,
@@ -1540,31 +1508,34 @@ internal fun SingleMetricPanel(
                     onSliderActivate = { value, min, max -> onSliderActivate(metric.id, value, min, max, false, metric.unit ?: "") },
                     onLongPress      = onLongPress,
                     onManualEntry    = { onManualEntry(metric.id, false, metric.unit ?: "", latestEntry?.valueNumeric?.let { "%.4g".format(it) } ?: "") },
-                    onTimerTap    = onTimerTap,
-                    onTimerStop   = onTimerStop,
-                    onTimerCancel = onTimerCancel,
                     onViewData    = onViewData,
                     modifier      = modifier,
                 )
         }
 
-        // Duration: how long something took — captured by stopwatch, countdown
-        // or typed entry, whichever suits the moment. Its own type: a stopwatch
-        // is not a special case of a number.
+        // Duration: how long something took, typed in.
         PanelInputType.DURATION ->
-            TimerPanelContent(
+            DurationPanelContent(
                 metric         = metric,
-                timerState     = timerState,
                 displayConfig  = displayConfig,
                 recentlyLogged = recentlyLogged,
                 latestEntry    = latestEntry,
                 periodTotal    = periodTotal,
-                onTimerTap     = onTimerTap,
-                onTimerStart   = onTimerStart,
-                onTimerStop    = onTimerStop,
-                onTimerCancel  = onTimerCancel,
                 onLongPress    = onLongPress,
                 onLogDuration  = { secs -> onLogDuration(metric.id, secs) },
+                onViewData     = onViewData,
+                modifier       = modifier,
+            )
+
+        // Timer: a countdown or a stopwatch; each run is a row. Its runs and
+        // controls come from LocalTimerHost, not through these parameters.
+        PanelInputType.TIMER ->
+            TimerPanelContent(
+                metric         = metric,
+                displayConfig  = displayConfig,
+                recentlyLogged = recentlyLogged,
+                latestEntry    = latestEntry,
+                onLongPress    = onLongPress,
                 onViewData     = onViewData,
                 modifier       = modifier,
             )
@@ -1603,7 +1574,6 @@ internal fun SingleMetricPanel(
             IntegerPanelContent(
                     metric             = metric,
                     latestEntry        = latestEntry,
-                    timerState         = timerState,
                     displayConfig      = displayConfig,
                     recentlyLogged     = recentlyLogged,
                     periodTotal        = periodTotal,
@@ -1615,9 +1585,6 @@ internal fun SingleMetricPanel(
                     onSliderActivate   = { value, min, max -> onSliderActivate(metric.id, value, min, max, true, metric.unit ?: "") },
                     onLongPress        = onLongPress,
                     onManualEntry      = { onManualEntry(metric.id, true, metric.unit ?: "", latestEntry?.valueInt?.toString() ?: "") },
-                    onTimerTap    = onTimerTap,
-                    onTimerStop   = onTimerStop,
-                    onTimerCancel = onTimerCancel,
                     onViewData    = onViewData,
                     modifier      = modifier,
                 )
@@ -1671,7 +1638,7 @@ internal fun SingleMetricPanel(
         PanelInputType.WIDGET ->
             WidgetPanelContent(
                 metric = metric, displayConfig = displayConfig, onLongPress = onLongPress, modifier = modifier,
-                single = singleCell,
+                single = singleCell, periodTotal = periodTotal,
             )
         // ROOM metrics never exist — door panels are metric-less (see top of PanelCard).
         PanelInputType.ROOM   -> {}

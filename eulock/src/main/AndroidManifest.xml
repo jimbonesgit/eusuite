@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- eulock's ONLY permission: to show the system's own fingerprint /
+         screen-lock prompt for quick unlock. Granted at install, never asked
+         for, reads nothing. NO INTERNET, ever (docs/EULOCK.md §3). The
+         autofill service below needs no permission of eulock's own; the
+         person switches it on in Android's settings when they want it. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- No cloud backup and no device-to-device copy: the vault travels only
+         through the folder the person chooses, and quick unlock is bound to
+         this phone's keystore anyway. -->
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@style/Theme.Eulock"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- FILLING IN OTHER APPS (Jim, 2026-11-15: password-manager
+             permissions may be included, asked for only when used). Android's
+             autofill service: does nothing until the person chooses eulock in
+             Android's settings (eulock Settings › Filling in other apps). Only
+             the system can bind it. It never opens the vault: every fill or
+             save goes through FillActivity's unlock. -->
+        <service
+            android:name=".fill.FillService"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data android:name="android.autofill" android:resource="@xml/autofill_service" />
+        </service>
+
+        <activity
+            android:name=".fill.FillActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Eulock" />
+    </application>
+</manifest>

@@ -1,4 +1,26 @@
 /* eubrowser — the browser's own interface (toolbars, tabs, menus).
    Pulled in by one @import line at the top of the person's own
    chrome/userChrome.css (the launcher adds it), so their rules still apply
-   after ours. */
+   after ours.
+
+   THE THEME IS ONE COLOUR (Jim, 2026-11-13: "minimal and cheap but where
+   feasible eumeterized"). Firefox's interface takes its accent — focus
+   rings, the selected marks, primary buttons, links — from a handful of
+   variables; eubrowser sets those to the family's own orange → amber and
+   touches nothing else. Light or dark, layout, spacing, every shape stay
+   exactly Firefox's and the person's. Cheap to keep: no selectors that a
+   Firefox redesign can break, only the colour variables.
+
+   Family colours (ui-core Color.kt): LogoOrange #FD5F3A, LogoAmber #FBB82E.
+   On a light interface the accent has to carry white text and read as a
+   link on white, so it is the family's deep ember there. */
+@media not (forced-colors) {
+  :root {
+    --color-accent-primary: light-dark(#B9452A, #FBB82E) !important;
+    --color-accent-primary-hover: light-dark(#9E3A22, #FCC658) !important;
+    --color-accent-primary-active: light-dark(#84301C, #FDD47F) !important;
+    --color-accent-primary-selected: light-dark(#B9452A, #FBB82E) !important;
+    --focus-outline-color: light-dark(#B9452A, #FBB82E) !important;
+    --toolbarbutton-icon-fill-attention: light-dark(#B9452A, #FBB82E) !important;
+  }
+}

@@ -142,6 +142,7 @@ fun CreateMetricScreen(
             Metric.InputType.NOTE     -> "standing note"
             Metric.InputType.TODO     -> "to-do list"
             Metric.InputType.ALARM    -> "alarm"
+            Metric.InputType.TIMER    -> "timer"
             Metric.InputType.REMINDER -> "reminder"
             else                      -> "metric"
         }
@@ -230,6 +231,7 @@ fun CreateMetricScreen(
                         Metric.InputType.NOTE   -> "New standing note"
                         Metric.InputType.TODO   -> "New to-do list"
                         Metric.InputType.ALARM  -> "New alarm"
+                        Metric.InputType.TIMER  -> "New timer"
                         Metric.InputType.REMINDER -> "New reminder"
                         Metric.InputType.SPACER -> "New spacer"
                         else                    -> "New Metric"
@@ -244,7 +246,7 @@ fun CreateMetricScreen(
             // An alarm's name is optional and lives behind its "More" —
             // "just an uncategorised alarm is fine as its own thing" (Jim).
             if (state.inputType != Metric.InputType.SPACER && state.inputType != Metric.InputType.ALARM &&
-                !state.isSingleReminder
+                state.inputType != Metric.InputType.TIMER && !state.isSingleReminder
             ) {
                 OutlinedTextField(
                     value         = state.name,
@@ -330,7 +332,7 @@ fun CreateMetricScreen(
             }
 
             if (state.inputType != Metric.InputType.SPACER && state.inputType != Metric.InputType.ALARM &&
-                state.inputType != Metric.InputType.ROOM
+                state.inputType != Metric.InputType.TIMER && state.inputType != Metric.InputType.ROOM
             ) {
                 Spacer(Modifier.height(24.dp))
                 Row(

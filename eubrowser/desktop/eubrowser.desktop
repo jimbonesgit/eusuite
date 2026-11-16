@@ -10,7 +10,7 @@ StartupNotify=true
 StartupWMClass=eubrowser
 Categories=Network;WebBrowser;
 MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
-Actions=new-window;new-private-window;carry-over;
+Actions=new-window;new-private-window;options;carry-over;ad-blocker;
 
 [Desktop Action new-window]
 Name=New window
@@ -20,6 +20,14 @@ Exec=@BIN@ --new-window %u
 Name=New private window
 Exec=@BIN@ --private-window %u
 
+[Desktop Action options]
+Name=eubrowser options…
+Exec=@BIN@ --options
+
 [Desktop Action carry-over]
 Name=Bring over from Firefox…
 Exec=@BIN@ --carry-over
+
+[Desktop Action ad-blocker]
+Name=Add an ad blocker…
+Exec=@BIN@ https://addons.mozilla.org/firefox/addon/ublock-origin/

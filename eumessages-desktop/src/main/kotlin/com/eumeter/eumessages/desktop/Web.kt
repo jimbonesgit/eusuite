@@ -1,0 +1,156 @@
+package com.eumeter.eumessages.desktop
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.StandardProtocolFamily
+import java.net.UnixDomainSocketAddress
+import java.nio.ByteBuffer
+import java.nio.channels.ServerSocketChannel
+import java.nio.channels.SocketChannel
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/**
+ * SENDING WITH NO PHONE (Jim, 2026-11-16: "ideally desktop works even if
+ * phone is dead or not present"). The messenger's own web page, open in a
+ * tab of eubrowser, is the thing on this computer that can send. eubrowser's
+ * layer (eubrowser/desktop/layer/eumessages) asks here for work over a Unix
+ * socket only this user can reach, puts the text into that page's own
+ * message box for the named conversation and presses its Send, as the
+ * person would — one message, typed by them, each time they press Enter
+ * here. Nothing of the page is read back but "is it signed in" and "did it
+ * go".
+ *
+ * The browser asks ({"op":"next","ready":[services]}) and is held up to
+ * [HOLD] seconds for an answer: a job {"send":n,"pkg","title","phone",
+ * "text"} or {}. It reports {"op":"done","n","ok","why"}. While a browser
+ * is asking, the services it named can be sent to.
+ */
+class Web(private val store: Store, private val path: Path = defaultSocket()) {
+    private class Sent(val conv: Long, val row: Long, val text: String)
+
+    /** A message that did not go: (conversation, why). */
+    @Volatile var failed: Pair<Long, String>? = null
+    @Volatile private var ready: Set<String> = emptySet()
+    @Volatile private var seen = 0L
+    private val jobs = LinkedBlockingQueue<JSONObject>()
+    private val pending = ConcurrentHashMap<Long, Sent>()
+    private val clock = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "eumessages-web-clock").apply { isDaemon = true } }
+    private var n = 0L
+    private var server: ServerSocketChannel? = null
+
+    fun start() {
+        runCatching {
+            val dir = path.parent.toFile()
+            dir.mkdirs()
+            runCatching { Files.setPosixFilePermissions(dir.toPath(), PosixFilePermissions.fromString("rwx------")) }
+            Files.deleteIfExists(path)
+            val s = ServerSocketChannel.open(StandardProtocolFamily.UNIX).bind(UnixDomainSocketAddress.of(path))
+            runCatching { Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rw-------")) }
+            server = s
+            Thread({
+                while (s.isOpen) {
+                    val c = runCatching { s.accept() }.getOrNull() ?: break
+                    Thread({ runCatching { serve(c) } }, "eumessages-web-client").apply { isDaemon = true }.start()
+                }
+            }, "eumessages-web").apply { isDaemon = true }.start()
+        }
+        // a browser that stopped asking can no longer send
+        clock.scheduleWithFixedDelay({ if (ready.isNotEmpty() && !live()) { ready = emptySet(); store.bump() } }, 5, 5, TimeUnit.SECONDS)
+    }
+
+    fun stop() { runCatching { server?.close() }; runCatching { Files.deleteIfExists(path) } }
+
+    private fun live() = System.currentTimeMillis() - seen < (HOLD + 8) * 1000L
+
+    /** Whether Enter here sends this conversation's message through its page in eubrowser, now. */
+    fun canSend(c: Conv): Boolean = c.pkg in ready && live() && c.title.isNotBlank()
+
+    fun send(c: Conv, text: String) {
+        failed = null
+        val id = synchronized(this) { ++n }
+        val row = store.addOutgoing(c.id, text, System.currentTimeMillis())
+        pending[id] = Sent(c.id, row, text)
+        jobs.put(JSONObject().put("send", id).put("pkg", c.pkg).put("title", c.title).put("phone", c.addr).put("group", c.group).put("text", text))
+        clock.schedule({ fail(id, "eubrowser did not answer.") }, 45, TimeUnit.SECONDS)
+    }
+
+    private fun fail(id: Long, why: String) {
+        val s = pending.remove(id) ?: return
+        store.unsend(s.conv, s.row, s.text)
+        failed = s.conv to why
+        store.bump()
+    }
+
+    private fun serve(c: SocketChannel) = c.use {
+        val o = JSONObject(readLine(c) ?: return)
+        val answer = when (o.optString("op")) {
+            "next" -> {
+                val now = (o.optJSONArray("ready") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
+                seen = System.currentTimeMillis()
+                if (now != ready) { ready = now; store.bump() }
+                var job: JSONObject? = null
+                val until = System.currentTimeMillis() + HOLD * 1000L
+                while (job == null && System.currentTimeMillis() < until) {
+                    job = jobs.poll(1, TimeUnit.SECONDS)
+                    seen = System.currentTimeMillis()
+                    // a job given up on (timed out) is not sent late
+                    if (job != null && !pending.containsKey(job.getLong("send"))) job = null
+                }
+                job ?: JSONObject()
+            }
+            "done" -> {
+                val id = o.optLong("n")
+                if (o.optBoolean("ok")) { pending.remove(id); store.bump() }
+                else fail(id, why(o.optString("why")))
+                JSONObject()
+            }
+            else -> JSONObject().put("error", "unknown")
+        }
+        val buf = ByteBuffer.wrap((answer.toString() + "\n").toByteArray(Charsets.UTF_8))
+        while (buf.hasRemaining()) c.write(buf)
+    }
+
+    private fun readLine(c: SocketChannel): String? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteBuffer.allocate(4096)
+        while (out.size() < 1 shl 20) {
+            buf.clear()
+            val got = c.read(buf)
+            if (got < 0) break
+            out.write(buf.array(), 0, got)
+            if (got > 0 && buf.array()[got - 1] == '\n'.code.toByte()) break
+        }
+        return out.toString(Charsets.UTF_8).trim().takeIf { it.isNotEmpty() }
+    }
+
+    companion object {
+        const val HOLD = 10
+
+        fun defaultSocket(): Path {
+            val runtime = System.getenv("XDG_RUNTIME_DIR")?.takeIf { it.isNotBlank() }
+                ?: File(System.getProperty("user.home"), ".cache").path
+            return Path.of(runtime, "eumessages", "web.sock")
+        }
+
+        /** The page's step that failed, said plainly. The text is back in the box either way. */
+        internal fun why(code: String): String = when (code.substringBefore(':')) {
+            "signed-out" -> "The page in eubrowser is not signed in."
+            "no-chat" -> "Could not find this conversation on the page in eubrowser."
+            "two-chats" -> "The page in eubrowser shows more than one conversation by this name; not sent, so it cannot go to the wrong one."
+            "wrong-chat" -> "The page in eubrowser did not open this conversation; not sent."
+            "no-box" -> "The page in eubrowser has no message box for this conversation."
+            "not-written" -> "The page in eubrowser did not take the text; not sent."
+            "not-confirmed" -> "The page in eubrowser took the text but did not show it going. Look there before sending again."
+            "gone" -> "The page in eubrowser was closed before this was sent."
+            else -> "The page in eubrowser could not send this" + (if (code.isBlank()) "." else " ($code).")
+        }
+    }
+}

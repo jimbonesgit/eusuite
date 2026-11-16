@@ -1,3 +1,17 @@
-/* eubrowser — pages (web pages and the built-in about: pages).
-   Pulled in by one @import line at the top of the person's own
-   chrome/userContent.css (the launcher adds it). */
+/* eubrowser — pages. Pulled in by one @import line at the top of the
+   person's own chrome/userContent.css (the launcher adds it).
+
+   Only Firefox's OWN pages (Settings, Add-ons, new tab…) take the family
+   accent, so they match the interface around them. Web pages are never
+   touched: a site looks exactly as its author made it. */
+@-moz-document url-prefix("about:") {
+  @media not (forced-colors) {
+    :root {
+      --color-accent-primary: light-dark(#B9452A, #FBB82E) !important;
+      --color-accent-primary-hover: light-dark(#9E3A22, #FCC658) !important;
+      --color-accent-primary-active: light-dark(#84301C, #FDD47F) !important;
+      --color-accent-primary-selected: light-dark(#B9452A, #FBB82E) !important;
+      --focus-outline-color: light-dark(#B9452A, #FBB82E) !important;
+    }
+  }
+}

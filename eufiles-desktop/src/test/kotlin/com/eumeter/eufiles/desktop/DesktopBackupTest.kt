@@ -35,6 +35,9 @@ class DesktopBackupTest {
         assertEquals("one", File(bdir, "a.txt").readText())
         assertEquals("bee", File(bdir, "sub/b.txt").readText())
         assertTrue(cfg.folders[0].backedUpAt > 0)
+        // the copy was read once through a digest: the manifest carries each file's SHA-256
+        val oneHash = com.eumeter.ui.files.core.Hashing.sha256("one".byteInputStream())
+        assertTrue(File(rec, "eufiles/backup/${cfg.deviceId}/f1/.eufiles-backup.jsonl").readText().contains(oneHash))
 
         // change a file (new mtime), delete another
         Thread.sleep(1100)

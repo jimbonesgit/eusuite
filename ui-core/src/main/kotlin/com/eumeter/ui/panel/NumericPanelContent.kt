@@ -2,7 +2,6 @@
 package com.eumeter.ui.panel
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import com.eumeter.ui.model.TimerState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Canvas
@@ -89,7 +88,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.IntOffset
-import com.eumeter.ui.util.parseTimerOptions
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.eumeter.ui.model.PanelMetric
@@ -133,7 +131,6 @@ private const val ICON_HIT_DP         = 44f    // square hit area for each relea
 fun NumericPanelContent(
     metric          : PanelMetric,
     latestEntry     : PanelEntry?,
-    timerState      : TimerState? = null,
     displayConfig   : String = "{}",
     recentlyLogged  : Boolean = false,
     periodTotal     : Double? = null,
@@ -143,9 +140,6 @@ fun NumericPanelContent(
     onLongPress     : () -> Unit,
     onViewData      : () -> Unit = {},
     onManualEntry   : () -> Unit = {},
-    onTimerTap    : () -> Unit = {},
-    onTimerStop   : () -> Unit = {},
-    onTimerCancel : () -> Unit = {},
     goalSatisfied : Boolean? = null,
     goalSaturation: Float? = null,
     activeThisPeriod: Boolean = true,
@@ -157,7 +151,6 @@ fun NumericPanelContent(
     goalSatisfied  = goalSatisfied,
     goalSaturation = goalSaturation,
     activeThisPeriod = activeThisPeriod,
-    timerState     = timerState,
     displayConfig  = displayConfig,
     recentlyLogged = recentlyLogged,
     periodTotal    = periodTotal,
@@ -168,9 +161,6 @@ fun NumericPanelContent(
     onLongPress    = onLongPress,
         onViewData     = onViewData,
     onManualEntry  = onManualEntry,
-    onTimerTap     = onTimerTap,
-    onTimerStop    = onTimerStop,
-    onTimerCancel  = onTimerCancel,
     modifier       = modifier,
 )
 
@@ -178,7 +168,6 @@ fun NumericPanelContent(
 fun IntegerPanelContent(
     metric             : PanelMetric,
     latestEntry        : PanelEntry?,
-    timerState         : TimerState? = null,
     displayConfig      : String = "{}",
     recentlyLogged     : Boolean = false,
     periodTotal        : Double? = null,
@@ -188,9 +177,6 @@ fun IntegerPanelContent(
     onLongPress        : () -> Unit,
     onViewData         : () -> Unit = {},
     onManualEntry      : () -> Unit = {},
-    onTimerTap    : () -> Unit = {},
-    onTimerStop   : () -> Unit = {},
-    onTimerCancel : () -> Unit = {},
     goalSatisfied : Boolean? = null,
     goalSaturation: Float? = null,
     activeThisPeriod: Boolean = true,
@@ -202,7 +188,6 @@ fun IntegerPanelContent(
     goalSatisfied      = goalSatisfied,
     goalSaturation     = goalSaturation,
     activeThisPeriod   = activeThisPeriod,
-    timerState         = timerState,
     displayConfig      = displayConfig,
     recentlyLogged     = recentlyLogged,
     periodTotal        = periodTotal,
@@ -213,9 +198,6 @@ fun IntegerPanelContent(
     onLongPress        = onLongPress,
         onViewData         = onViewData,
     onManualEntry      = onManualEntry,
-    onTimerTap         = onTimerTap,
-    onTimerStop        = onTimerStop,
-    onTimerCancel      = onTimerCancel,
     modifier           = modifier,
 )
 
@@ -224,7 +206,6 @@ private fun NumericOrIntegerContent(
     metric             : PanelMetric,
     latestEntry        : PanelEntry?,
     isInteger          : Boolean,
-    timerState         : TimerState?,
     displayConfig      : String = "{}",
     recentlyLogged     : Boolean = false,
     periodTotal        : Double? = null,
@@ -235,9 +216,6 @@ private fun NumericOrIntegerContent(
     onLongPress        : () -> Unit,
     onViewData         : () -> Unit = {},
     onManualEntry      : () -> Unit,
-    onTimerTap    : () -> Unit,
-    onTimerStop   : () -> Unit,
-    onTimerCancel : () -> Unit,
     goalSatisfied : Boolean? = null,
     goalSaturation: Float? = null,
     activeThisPeriod: Boolean = true,
@@ -253,8 +231,6 @@ private fun NumericOrIntegerContent(
     val cfg = remember(metric.config) {
         try { JSONObject(metric.config ?: "{}") } catch (_: Exception) { JSONObject() }
     }
-    val timerOptions = remember(displayConfig) { parseTimerOptions(displayConfig) }
-    val enableTimer  = timerOptions.isNotEmpty()
 
     val (minF, maxF) = remember(metric.config, isInteger) {
         if (isInteger) {
@@ -505,8 +481,7 @@ private fun NumericOrIntegerContent(
                     is PanelGestureEvent.Down -> Unit  // press cue handled above
                     is PanelGestureEvent.AltOpen -> Unit  // "open aside" means nothing for a value panel
                     is PanelGestureEvent.Tap -> {
-                        if (enableTimer) onTimerTap()
-                        else when (entryMethod) {
+                        when (entryMethod) {
                             "tap"  -> onTap()
                             "free" -> { panelOrigin.capture(); onManualEntry() }
                             else   -> {
@@ -1005,14 +980,6 @@ private fun NumericOrIntegerContent(
 private fun formatNumeric(value: Double): String =
     if (value == value.toLong().toDouble()) value.toLong().toString()
     else "%.1f".format(value)
-
-private fun formatTimerSecs(secs: Long): String {
-    val h = secs / 3600
-    val m = (secs % 3600) / 60
-    val s = secs % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s)
-           else "%02d:%02d".format(m, s)
-}
 
 private fun parseNumericRange(config: String?): Pair<Float, Float> =
     try {

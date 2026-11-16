@@ -1,0 +1,93 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
+// eumessages on the computer. The phone app reads other apps' notifications;
+// this one listens to the desktop's own notification bus the same way (what
+// Signal, a WhatsApp Web tab, a mail program post there) and keeps them in
+// one inbox. No network, no protocol of anybody's: only what the session
+// already shows the person. Same store layout as the phone (messages.db).
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.jetbrains.compose)
+}
+
+kotlin { jvmToolchain(17) }
+
+val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
+
+dependencies {
+    implementation(libs.org.json)
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+    implementation("org.xerial:sqlite-jdbc:3.41.2.2")
+    // raising the window of the program a message came from (plain Xlib, as eumeter does)
+    implementation(libs.jna)
+    implementation(libs.coroutines.swing)
+    testImplementation(libs.junit)
+}
+
+// Same GNOME dock fix as the family's other debs: desktop entry named for
+// WM_CLASS ("eumessages"), StartupWMClass pinned, a version-stamped icon path.
+tasks.matching { it.name == "packageDeb" }.configureEach {
+    val debDirProvider = layout.buildDirectory.dir("compose/binaries/main/deb")
+    doLast {
+        val debDir = debDirProvider.get().asFile
+        val deb = debDir.listFiles()?.firstOrNull { it.name.endsWith(".deb") }
+            ?: error("packageDeb produced no .deb in $debDir")
+        val script = """
+            set -e
+            rm -rf patch-work
+            dpkg-deb -R '${deb.name}' patch-work
+            lib=patch-work/opt/eumessages/lib
+            if [ -f "${'$'}lib/eumessages-eumessages.desktop" ]; then
+                mv "${'$'}lib/eumessages-eumessages.desktop" "${'$'}lib/eumessages.desktop"
+            fi
+            f="${'$'}lib/eumessages.desktop"
+            if [ -f "${'$'}lib/eumessages.png" ]; then
+                cp "${'$'}lib/eumessages.png" "${'$'}lib/eumessages-mark-0.1.png"
+                sed -i 's|^Icon=.*|Icon=/opt/eumessages/lib/eumessages-mark-0.1.png|' "${'$'}f"
+            fi
+            sed -i '/^StartupWMClass=/d' "${'$'}f"
+            echo 'StartupWMClass=eumessages' >> "${'$'}f"
+            sed -i 's/^Categories=.*/Categories=Network;InstantMessaging;/' "${'$'}f"
+            for s in postinst prerm; do
+                sed -i 's|eumessages-eumessages\.desktop|eumessages.desktop|g' "patch-work/DEBIAN/${'$'}s"
+                if ! grep -q -- '--novendor' "patch-work/DEBIAN/${'$'}s"; then
+                    sed -i 's|xdg-desktop-menu install |xdg-desktop-menu install --novendor |' "patch-work/DEBIAN/${'$'}s"
+                    sed -i 's|xdg-desktop-menu uninstall |xdg-desktop-menu uninstall --novendor |' "patch-work/DEBIAN/${'$'}s"
+                fi
+            done
+            dpkg-deb -b patch-work '${deb.name}'
+            rm -rf patch-work
+        """.trimIndent()
+        val proc = ProcessBuilder("fakeroot", "bash", "-c", script)
+            .directory(debDir).redirectErrorStream(true).start()
+        val output = proc.inputStream.bufferedReader().readText()
+        check(proc.waitFor() == 0) { "desktop-entry patch failed:\n$output" }
+        println("patched StartupWMClass=eumessages into ${deb.name}")
+    }
+}
+
+compose.desktop {
+    application {
+        mainClass = "com.eumeter.eumessages.desktop.MainKt"
+        jvmArgs += listOf("-Dawt.application.name=eumessages")
+        javaHome = packagingJdk.get().metadata.installationPath.asFile.absolutePath
+        nativeDistributions {
+            targetFormats(TargetFormat.Deb)
+            packageName = "eumessages"
+            packageVersion = "0.1.0"
+            description = "eumessages — messages from every program in one inbox"
+            modules("java.sql", "jdk.unsupported")
+            linux { iconFile.set(project.file("src/main/resources/eumessages-icon.png")) }
+        }
+    }
+}
+
+// ScreensTest renders the main screens to PNGs when -Peumessages.shots=<dir> is given.
+tasks.test {
+    (project.findProperty("eumessages.shots") as String?)?.let { systemProperty("eumessages.shots", it) }
+    (project.findProperty("eumessages.live") as String?)?.let { systemProperty("eumessages.live", it) }
+    testLogging { showStandardStreams = true }
+}

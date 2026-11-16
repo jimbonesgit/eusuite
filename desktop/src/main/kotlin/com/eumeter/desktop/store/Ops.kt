@@ -182,6 +182,13 @@ object Ops {
                 com.eumeter.ui.time.alarmAutoName(com.eumeter.ui.util.firstAlarmTime(form.alarmItems)),
                 exceptUid = existing?.optString("uid"),
             )
+            // Nor does a timer need a name: left blank it is "Timer".
+            form.inputType == com.eumeter.ui.model.PanelInputType.TIMER &&
+                (form.name.isBlank() || com.eumeter.ui.time.isAutoTimerName(form.name)) -> freeMetricName(
+                store,
+                com.eumeter.ui.time.timerAutoName(form.timerMode),
+                exceptUid = existing?.optString("uid"),
+            )
             form.isSingleReminder -> freeMetricName(store, form.name, exceptUid = existing?.optString("uid"))
             else -> form.name.trim()
         }

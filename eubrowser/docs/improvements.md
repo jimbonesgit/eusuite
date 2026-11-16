@@ -28,6 +28,77 @@ All as changeable defaults (`defaultPref`), never policies: a `policies.json`
 with anything in it makes Firefox say "Your browser is being managed by your
 organization", which is exactly the kind of surprise to avoid.
 
+## Approved 2026-11-13 and applied (desktop)
+
+Jim: "all of the proposals from last messages sounded good, yes."
+APPLIED in `eubrowser.cfg`: staged rollouts off; no first-run tour; Global
+Privacy Control; no trending rows; no Add-ons recommendations pane; AI
+features off by default with Translation kept; real URL on search pages;
+find highlights all; middle-click autoscroll. APPLIED in `carry_over.py`:
+a once-only "Make eubrowser your default browser?" after the carry-over.
+APPLIED in `layer/chrome/`: the one-colour family theme (accent only).
+Android: usage data, sponsored content and remote switches off (`apply.py`).
+
+SWITCHES, NOT DEFAULTS (Jim, same day: "custom is king, and familiar to
+Firefox users is the starting point"):
+- **Vertical tabs** — left off; it is Firefox's own switch (Settings, or
+  right-click the tab bar).
+- **Ad blocker** — never pre-installed; the app icon's menu has "Add an ad
+  blocker…", which opens the add-on's own page for a one-click install.
+Rule from here on: anything visible or opinionated is a switch or an action
+the person takes; only invisible fixes are defaults.
+
+## The options window (built 2026-11-13)
+
+25 switches in `desktop/layer/options.json`, all off until the person turns
+them on: look (tabs down the side, compact, scrollbars, bookmarks bar, dark
+pages), new tab (quiet, blank), warm reading view, tabs (keep window, next
+to current, recent order, restore session, bookmarks in new tab,
+double-click close, warn on close), full address, privacy (strict, clean
+links, https only, no notification asks), features (AI, ask where to save,
+nothing plays by itself, backspace back, quiet translation). Tested: every
+switch on, then off, through a real start in a scratch profile. Not tested:
+each switch's visible effect, and the window itself on screen.
+
+LINK MENU (Jim, 2026-11-14). Android (`apply.py`, in Firefox's shared
+context-menu component): "Open link in new tab" goes there at once; a new
+"Open link in background tab" opens it and stays; "Open link in private
+tab" unchanged (background). Desktop: switch "A link opened in a new tab
+comes to the front" (`browser.tabs.loadInBackground` false); a separate
+"background tab" item in the desktop right-click menu needs the extension.
+
+WAITING ON THE SIGNED EXTENSION (a browser extension of ours, signed free
+by Mozilla under Jim's add-on developer account — release Firefox loads
+nothing unsigned): per-site "always open privately", articles opening
+straight into reading view, send page/selection to a eumeter note, time on
+each site. None of these can be done with settings alone.
+
+More switch ideas, not built: reopen closed tabs after restart, per-site
+zoom memory off, picture-in-picture button on every video, search box
+separate from the address bar, tab unloading when memory is short,
+smooth-scroll off, new-tab shortcuts rows.
+
+The tables below are the original candidate lists, kept for the names.
+
+## Filling logins from eulock (Jim, 2026-11-15)
+
+Two switches in the options window, area "Passwords", both off until chosen:
+
+- **Fill logins from eulock** (`eubrowser.eulock.fill`): an eulock toolbar
+  button and Ctrl+\ fill the page from eulock; a short list appears under a
+  focused login box (eulock's own setting can turn that off); signing in
+  somewhere new shows a bar "Save … to eulock?" / "Update the password of …".
+  Needs eulock running with "Let eubrowser fill and save logins" on; eubrowser
+  asks to connect once and the person allows it in eulock. Built in
+  `layer/eulock/`; tested headless (`tests/eulock_fill_test.py`).
+- **Let eulock keep the passwords** (`signon.rememberSignons` false): Firefox's
+  own password saving and filling off, as 1Password advises for itself.
+
+Android needs nothing: Firefox for Android hands login forms to Android's
+autofill (GeckoView `Autofill.java`: page domain, password/email hints), and
+eulock's autofill service answers there. The person may want to turn off
+eubrowser's own "Save passwords" in its settings — not changed for them.
+
 ## Waiting on Jim — small but noticeable
 
 | Change | Setting | Note |

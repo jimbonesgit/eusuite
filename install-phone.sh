@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs ALL the phone apps (eumeter, eusync, euhome, eumaps, euweather) in one go — never depends on which run
+# Installs ALL the phone apps (eumeter, eusync, euhome, eumaps, euweather, euview, eufiles) in one go — never depends on which run
 # configuration Android Studio happens to have selected. Builds first, then
 # installs over ADB (USB or wireless debugging).
 #
@@ -57,7 +57,7 @@ echo "Device: $TARGET"
 echo "eumeter build: $APP_VARIANT"
 
 java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
-  -Dorg.gradle.java.home="$JBR" $APP_TASK :eusync:assembleDebug :euhome:assembleDebug :eumaps:assembleDebug :euweather:assembleDebug
+  -Dorg.gradle.java.home="$JBR" $APP_TASK :eusync:assembleDebug :euhome:assembleDebug :eumaps:assembleDebug :euweather:assembleDebug :euview:assembleDebug :eufiles:assembleDebug :eumessages:assembleDebug
 
 
 install_to() {
@@ -88,12 +88,15 @@ install_to eusync/build/outputs/apk/debug/eusync-debug.apk com.eumeter.eusync
 install_to euhome/build/outputs/apk/debug/euhome-debug.apk com.eumeter.eulock
 install_to eumaps/android/build/outputs/apk/debug/eumaps-debug.apk com.eumeter.eumaps
 install_to euweather/build/outputs/apk/debug/euweather-debug.apk com.eumeter.euweather
+install_to euview/build/outputs/apk/debug/euview-debug.apk com.eumeter.euview
+install_to eufiles/build/outputs/apk/debug/eufiles-debug.apk com.eumeter.eufiles
+install_to eumessages/build/outputs/apk/debug/eumessages-debug.apk com.eumeter.eumessages
 
 # PROOF, not hope: print what the phone now actually carries. A silent
 # success that left the old build on the device is the failure this whole
 # script exists to prevent.
-echo "installed: eumeter ($APP_VARIANT) + eusync + euhome + eumaps + euweather"
-for pkg in com.eumeter.app com.eumeter.eusync com.eumeter.eulock com.eumeter.eumaps com.eumeter.euweather; do
+echo "installed: eumeter ($APP_VARIANT) + eusync + euhome + eumaps + euweather + euview + eufiles + eumessages"
+for pkg in com.eumeter.app com.eumeter.eusync com.eumeter.eulock com.eumeter.eumaps com.eumeter.euweather com.eumeter.euview com.eumeter.eufiles com.eumeter.eumessages; do
   stamp=$("$ADB" -s "$TARGET" shell dumpsys package "$pkg" 2>/dev/null \
     | awk -F= '/lastUpdateTime/ { print $2; exit }')
   echo "  $pkg  updated ${stamp:-unknown}"

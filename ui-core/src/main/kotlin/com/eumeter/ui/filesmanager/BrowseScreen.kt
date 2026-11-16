@@ -1,0 +1,823 @@
+package com.eumeter.ui.filesmanager
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.eumeter.ui.files.FileKinds
+import com.eumeter.ui.files.humanSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** What Copy / Cut picked up, waiting to be pasted. */
+data class Clip(val items: List<Item>, val move: Boolean)
+
+internal enum class SortBy(val label: String) { NAME("Name"), DATE("Modified"), SIZE("Size"), KIND("Type") }
+
+/** A place's contents, whichever kind of place it is. */
+internal suspend fun listAny(lib: FilesHost, loc: Loc, showHidden: Boolean): List<Item> =
+    if (Virtual.isVirtual(loc)) Virtual.list(lib, loc) else lib.list(loc, showHidden)
+
+private fun keyOf(i: Item) = i.loc.root + "|" + i.loc.path
+
+/** [name] inside the folder [dir], in the folder's own kind of path. */
+internal fun childLoc(dir: Loc, name: String) = Loc(dir.root, if (dir.path.isEmpty()) name else dir.path.trimEnd('/') + "/" + name)
+
+/** A right-click: on an item (or the empty space), where the pointer was. */
+private data class Ctx(val item: Item?, val at: Offset)
+
+/**
+ * BROWSE — any folder, live: the file manager's main screen. Checked
+ * 2026-11-15 against the usual file managers (Nautilus, Dolphin; Files by
+ * Google, Material Files) so the expected things are where people reach:
+ * list or grid with pictures, sort, hidden files, search here and below,
+ * right-click menus, Ctrl/Shift-click, the keyboard (arrows, Enter, F2,
+ * Delete, Ctrl+C/X/V/A, Ctrl+L to type a path, Alt+Up/Backspace for the
+ * folder above, typing a name jumps to it), new folder / new file, rename,
+ * delete to trash, copy path, bookmarks, terminal here — and, inside a
+ * tracked folder, the marks saying where each file is kept. Follows changes
+ * made elsewhere while open.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?, onClip: (Clip?) -> Unit, onBack: () -> Unit,
+                          onOpen: (Loc) -> Unit, onJump: (Loc) -> Unit, onArchive: (Item) -> Unit = {},
+                          onNewTab: ((Loc) -> Unit)? = null, split: (() -> Unit)? = null, splitOn: Boolean = false) {
+    val sort = runCatching { SortBy.valueOf(prefs.sort) }.getOrDefault(SortBy.NAME)
+    val descending = prefs.descending
+    val showHidden = prefs.showHidden
+    var selected by remember(loc) { mutableStateOf(setOf<String>()) }
+    var anchor by remember(loc) { mutableStateOf<String?>(null) }
+    var cursor by remember(loc) { mutableIntStateOf(-1) }
+    var kbd by remember { mutableStateOf(false) }
+    var ctx by remember { mutableStateOf<Ctx?>(null) }
+    var pressAt by remember { mutableStateOf(Offset.Zero) }
+    val mods = remember { BooleanArray(2) }     // ctrl, shift — at the last press
+    var sortMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf<String?>(null) }
+    var targets by remember { mutableStateOf<List<Item>>(emptyList()) }
+    var searching by remember(loc) { mutableStateOf(false) }
+    var query by remember(loc) { mutableStateOf("") }
+    var deep by remember(loc) { mutableStateOf(false) }
+    var editingPath by remember(loc) { mutableStateOf(false) }
+    var tick by remember { mutableIntStateOf(0) }
+    var typed by remember { mutableStateOf("") }
+    var typedAt by remember { mutableStateOf(0L) }
+    val focus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+
+    // the listing — reloads keep the old one on screen until the new one is in
+    var listing by remember(loc, showHidden) { mutableStateOf<Result<List<Item>>?>(null) }
+    LaunchedEffect(loc, showHidden, lib.browseVersion, tick) {
+        listing = withContext(Dispatchers.IO) { runCatching { listAny(lib, loc, showHidden) } }
+    }
+    // changes made elsewhere (a download landing, another app saving): look again
+    LaunchedEffect(loc) {
+        var last = withContext(Dispatchers.IO) { runCatching { lib.changeStamp(loc) }.getOrNull() } ?: return@LaunchedEffect
+        while (true) {
+            delay(2000)
+            val now = withContext(Dispatchers.IO) { runCatching { lib.changeStamp(loc) }.getOrNull() }
+            if (now != null && now != last) { last = now; tick++ }
+        }
+    }
+    // eumeter's cabinets/rooms and other devices' folders are shown, never changed here
+    val readOnly = Virtual.isVirtual(loc)
+    // a COLLECTION (every image on the phone…): its files can be acted on, but it isn't a folder to put things in
+    val collection = loc.root.startsWith("cat:")
+    val fixed = readOnly || collection
+    val items = remember(listing, sort, descending) {
+        val l = listing?.getOrNull().orEmpty()
+        val by: Comparator<Item> = when (sort) {
+            SortBy.NAME -> compareBy { it.name.lowercase() }
+            SortBy.DATE -> compareBy { it.modified }
+            SortBy.SIZE -> compareBy { it.size }
+            SortBy.KIND -> compareBy({ FileKinds.of(it.name, it.mime).ordinal }, { it.name.lowercase() })
+        }
+        // folders always first; the chosen order within each
+        l.sortedWith(compareBy<Item> { !it.isDir }.then(if (descending) by.reversed() else by))
+    }
+
+    // SEARCH: this folder as you type; with "Include subfolders", everything below it
+    val q = query.trim()
+    var deepHits by remember(loc) { mutableStateOf<List<Item>>(emptyList()) }
+    var deepNote by remember(loc) { mutableStateOf<String?>(null) }
+    val deepOn = searching && deep && q.length >= 2
+    LaunchedEffect(q, deepOn, showHidden) {
+        deepHits = emptyList(); deepNote = null
+        if (!deepOn) return@LaunchedEffect
+        delay(250)
+        deepNote = "Looking…"
+        withContext(Dispatchers.IO) {
+            val queue = ArrayDeque(listOf(loc)); val found = mutableListOf<Item>(); var dirs = 0
+            while (queue.isNotEmpty() && dirs < 20_000 && found.size < 500) {
+                ensureActive()
+                val d = queue.removeFirst(); dirs++
+                for (k in runCatching { listAny(lib, d, showHidden) }.getOrDefault(emptyList())) {
+                    if (k.name.contains(q, ignoreCase = true)) found += k
+                    if (k.isDir) queue += k.loc
+                }
+                if (dirs % 25 == 0) { deepHits = found.toList(); deepNote = "Looked in %,d folders…".format(dirs) }
+            }
+            deepHits = found.toList()
+            deepNote = if (queue.isEmpty()) null else "Stopped after %,d folders — search from a folder further down for more.".format(dirs)
+        }
+    }
+    val shown = when {
+        deepOn -> deepHits
+        searching && q.isNotEmpty() -> items.filter { it.name.contains(q, ignoreCase = true) }
+        else -> items
+    }
+    val chosen = shown.filter { keyOf(it) in selected }
+
+    // the marks, inside a tracked folder
+    val spot = if (readOnly) null else lib.trackedSpot(loc)
+    val vspot = if (readOnly) Virtual.spot(lib, loc) else null
+    val inv = vspot?.first ?: spot?.let { lib.localInventory(it.first) }
+    val relHere = vspot?.second ?: spot?.second
+    val byPath = remember(inv) { inv?.entries?.associateBy { it.path }.orEmpty() }
+    fun entryOf(i: Item) = if (parentOf(i.loc) != loc && !readOnly) null else relHere?.let { rel -> byPath[if (rel.isEmpty()) i.name else "$rel/${i.name}"] }
+
+    // ── what the actions do ──
+    fun openIt(i: Item) = when {
+        i.isDir -> onOpen(i.loc)
+        readOnly -> Virtual.open(lib, i)
+        lib.picking -> lib.pick(i)
+        lib.canOpenArchive(i) -> onArchive(i)
+        else -> lib.openItem(i)
+    }
+    fun ask(what: String, t: List<Item>) { if (t.isNotEmpty() || what == "new" || what == "newfile") { targets = t; asking = what } }
+    fun pasteBlock(c: Clip): String? = when {
+        c.items.any { it.isDir && (loc == it.loc || loc.root == it.loc.root && loc.path.startsWith(it.loc.path + "/")) } -> "Not into itself"
+        c.move && c.items.all { parentOf(it.loc) == loc } -> "Already here"
+        else -> null
+    }
+    fun pasteHere() {
+        val c = clip ?: return; if (fixed || pasteBlock(c) != null) return
+        lib.paste(c.items, loc, c.move); if (c.move) onClip(null)
+        // undoable when nothing here had the same name (else the copies were renamed and can't be told apart)
+        val here = items.map { it.name }.toSet()
+        if (c.items.none { it.name in here }) {
+            val landed = c.items.map { it.copy(loc = childLoc(loc, it.name)) }
+            val what = if (c.items.size == 1) "“${c.items[0].name}”" else "%,d items".format(c.items.size)
+            if (c.move) prefs.did("Moved $what") { c.items.zip(landed).groupBy({ parentOf(it.first.loc) }, { it.second }).forEach { (from, l) -> if (from != null) lib.paste(l, from, true) } }
+            else prefs.did("Copied $what") { lib.trashItems(landed) }
+        }
+    }
+    fun trashWithUndo(t: List<Item>) {
+        lib.trashItems(t)
+        val bin = lib.trash
+        if (bin != null && t.all { lib.pathOf(it.loc) != null }) prefs.did("Deleted " + if (t.size == 1) "“${t[0].name}”" else "%,d items".format(t.size)) {
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                val l = runCatching { bin.list() }.getOrDefault(emptyList())
+                t.forEach { i -> l.filter { it.originalPath == i.loc.path }.maxByOrNull { it.deletedAt }?.let { lib.restoreFromTrash(it.id) } }
+            }
+        }
+    }
+    fun copyPaths(t: List<Item>) { t.mapNotNull { lib.pathOf(it.loc) }.takeIf { it.isNotEmpty() }?.let { clipboard.setText(AnnotatedString(it.joinToString("\n"))); lib.lastNote = if (it.size == 1) "Path copied" else "%,d paths copied".format(it.size) } }
+    fun toggle(i: Item) { val k = keyOf(i); selected = if (k in selected) selected - k else selected + k; anchor = k }
+    fun click(i: Item) {
+        cursor = shown.indexOf(i)
+        val (ctrl, shift) = mods[0] to mods[1]
+        when {
+            ctrl -> toggle(i)
+            shift && anchor != null -> {
+                val a = shown.indexOfFirst { keyOf(it) == anchor }.takeIf { it >= 0 } ?: cursor
+                selected = selected + shown.subList(minOf(a, cursor), maxOf(a, cursor) + 1).map(::keyOf)
+            }
+            selected.isNotEmpty() -> toggle(i)
+            else -> openIt(i)
+        }
+    }
+    fun bringIntoView(i: Int) = scope.launch {
+        if (prefs.grid) { if (gridState.layoutInfo.visibleItemsInfo.none { it.index == i && it.offset.y >= 0 }) gridState.scrollToItem(maxOf(0, i)) }
+        else { val v = listState.layoutInfo.visibleItemsInfo; if (v.size < 3 || i <= v.first().index || i >= v.last().index) listState.scrollToItem(maxOf(0, i - 2)) }
+    }
+    fun columns(): Int = if (!prefs.grid) 1 else gridState.layoutInfo.visibleItemsInfo.let { v -> v.count { it.offset.y == v.firstOrNull()?.offset?.y }.coerceAtLeast(1) }
+
+    LaunchedEffect(loc, asking, searching, editingPath) { if (asking == null && !searching && !editingPath) runCatching { focus.requestFocus() } }
+
+    Column(Modifier.fillMaxSize().focusRequester(focus).focusable().onKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+        val ctrl = e.isCtrlPressed || e.isMetaPressed; val shift = e.isShiftPressed; val alt = e.isAltPressed
+        val cur = shown.getOrNull(cursor)
+        val t = if (selected.isNotEmpty()) chosen else listOfNotNull(cur)
+        fun move(to: Int) { if (shown.isEmpty()) return; kbd = true; cursor = to.coerceIn(0, shown.lastIndex)
+            if (shift) selected = selected + keyOf(shown[cursor]); bringIntoView(cursor) }
+        when {
+            (alt && e.key == Key.DirectionUp) || (e.key == Key.Backspace && !ctrl) -> { parentOf(loc)?.let(onOpen); parentOf(loc) != null }
+            alt -> false
+            e.key == Key.DirectionDown -> { move(if (cursor < 0) 0 else cursor + columns()); true }
+            e.key == Key.DirectionUp -> { move(if (cursor < 0) 0 else cursor - columns()); true }
+            e.key == Key.DirectionRight && prefs.grid -> { move(cursor + 1); true }
+            e.key == Key.DirectionLeft && prefs.grid -> { move(cursor - 1); true }
+            e.key == Key.MoveHome -> { move(0); true }
+            e.key == Key.MoveEnd -> { move(shown.lastIndex); true }
+            e.key == Key.PageDown -> { move(cursor + 10 * columns()); true }
+            e.key == Key.PageUp -> { move(cursor - 10 * columns()); true }
+            e.key == Key.Enter || e.key == Key.NumPadEnter -> { cur?.let(::openIt); cur != null }
+            e.key == Key.Spacebar && cur != null && !ctrl -> { toggle(cur); true }
+            e.key == Key.Escape -> when { selected.isNotEmpty() -> { selected = emptySet(); true }; searching -> { searching = false; query = ""; true }; else -> false }
+            ctrl && e.key == Key.A -> { selected = shown.map(::keyOf).toSet(); true }
+            ctrl && e.key == Key.C && !readOnly -> { if (t.isNotEmpty()) { onClip(Clip(t, false)); lib.lastNote = "Copied — paste where it should go" }; true }
+            ctrl && e.key == Key.X && !readOnly -> { if (t.isNotEmpty()) { onClip(Clip(t, true)); lib.lastNote = "Cut — paste where it should go" }; true }
+            ctrl && e.key == Key.V -> { pasteHere(); true }
+            e.key == Key.Delete && !readOnly -> { ask("delete", t); true }
+            e.key == Key.F3 && split != null -> { split(); true }
+            e.key == Key.F2 && !readOnly -> { t.singleOrNull()?.let { ask("rename", listOf(it)) }; true }
+            ctrl && shift && e.key == Key.N && !fixed -> { ask("new", emptyList()); true }
+            ctrl && e.key == Key.H -> { prefs.chooseHidden(!showHidden); true }
+            ctrl && e.key == Key.F -> { searching = true; true }
+            ctrl && e.key == Key.L -> { editingPath = lib.pathOf(loc) != null; true }
+            e.key == Key.F5 || (ctrl && e.key == Key.R) -> { tick++; true }
+            ctrl && e.key == Key.D -> { prefs.toggleBookmark(loc, lib.label(loc)); true }
+            ctrl && e.key == Key.One -> { prefs.chooseGrid(false); true }
+            ctrl && e.key == Key.Two -> { prefs.chooseGrid(true); true }
+            ctrl && e.key == Key.I -> { if (t.size == 1) ask("details", t); true }
+            !ctrl -> {
+                // type a name to jump to it
+                val c = e.utf16CodePoint
+                if (c <= 32 || c == 127) false else {
+                    val now = System.currentTimeMillis()
+                    typed = (if (now - typedAt > 1000) "" else typed) + c.toChar(); typedAt = now
+                    val at = shown.indexOfFirst { it.name.startsWith(typed, ignoreCase = true) }
+                    if (at >= 0) { kbd = true; cursor = at; bringIntoView(at) }
+                    true
+                }
+            }
+            else -> false
+        }
+    }) {
+        // ── the bar ──
+        if (selected.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Outlined.Close, "Done selecting") }
+                Column(Modifier.weight(1f)) {
+                    Text("${selected.size} selected", style = MaterialTheme.typography.titleMedium)
+                    chosen.filter { !it.isDir }.sumOf { it.size }.takeIf { it > 0 }?.let {
+                        Text(humanSize(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                IconButton(onClick = { selected = shown.map(::keyOf).toSet() }) { Icon(Icons.Outlined.SelectAll, "Select all") }
+                if (!readOnly) {
+                    IconButton(onClick = { onClip(Clip(chosen, move = false)); selected = emptySet() }) { Icon(Icons.Outlined.ContentCopy, "Copy") }
+                    IconButton(onClick = { onClip(Clip(chosen, move = true)); selected = emptySet() }) { Icon(Icons.Outlined.ContentCut, "Cut") }
+                    if (lib.canShare && chosen.none { it.isDir }) IconButton(onClick = { lib.shareItems(chosen) }) { Icon(Icons.Outlined.Share, "Share") }
+                    IconButton(onClick = { ask("delete", chosen) }) { Icon(Icons.Outlined.Delete, "Delete") }
+                }
+                Box {
+                    IconButton(onClick = { moreMenu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
+                    DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                        ItemMenu(lib, prefs, loc, chosen, readOnly, basics = false, spot = spot, close = { moreMenu = false },
+                            open = ::openIt, onOpen = onOpen, onArchive = { selected = emptySet(); onArchive(it) },
+                            ask = { w, t -> ask(w, t) }, clip = { c -> onClip(c); selected = emptySet() }, copyPaths = ::copyPaths,
+                            done = { selected = emptySet() })
+                    }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                Column(Modifier.weight(1f)) {
+                    Text(if (readOnly) Virtual.label(lib, loc) else lib.label(loc), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    listing?.getOrNull()?.let { l ->
+                        Text("%,d items".format(l.size) + (spot?.let { " · tracked" } ?: ""), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                val tint = MaterialTheme.colorScheme.onSurfaceVariant
+                IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
+                    Icon(if (searching) Icons.Outlined.Close else Icons.Outlined.Search, if (searching) "Close search" else "Search", tint = tint)
+                }
+                Box {
+                    IconButton(onClick = { moreMenu = true }) { Icon(Icons.Outlined.MoreVert, "More", tint = tint) }
+                    DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                        FolderMenu(lib, prefs, loc, fixed, spot, clip, ::pasteBlock, close = { moreMenu = false },
+                            ask = { w -> ask(w, emptyList()) }, paste = ::pasteHere, selectAll = { selected = shown.map(::keyOf).toSet() },
+                            refresh = { tick++ }, typePath = { editingPath = true }, copyPath = { lib.pathOf(loc)?.let { clipboard.setText(AnnotatedString(it)); lib.lastNote = "Path copied" } },
+                            split = split, splitOn = splitOn, newTab = onNewTab?.let { f -> { f(loc) } })
+                    }
+                }
+            }
+        }
+
+        // ── where you are: crumbs, or a typed path ──
+        if (editingPath) {
+            var text by remember(loc) { mutableStateOf(TextFieldValue(lib.pathOf(loc).orEmpty(), TextRange(0, lib.pathOf(loc).orEmpty().length))) }
+            val pf = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { pf.requestFocus() } }
+            fun go() { val l = lib.locOfPath(text.text.trim()); if (l == null) lib.problem = "There's no folder at “${text.text.trim()}”." else { editingPath = false; if (l != loc) onOpen(l) } }
+            OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text("Go to") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { go() }),
+                trailingIcon = { IconButton(onClick = { editingPath = false }) { Icon(Icons.Outlined.Close, "Cancel") } },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(pf).onKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) false
+                    else if (e.key == Key.Enter || e.key == Key.NumPadEnter) { go(); true }
+                    else if (e.key == Key.Escape) { editingPath = false; true } else false
+                })
+        } else {
+            val crumbs = if (readOnly) Virtual.crumbs(lib, loc) else lib.crumbs(loc)
+            if (crumbs.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    crumbs.forEachIndexed { i, (name, l) ->
+                        if (i > 0) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { if (l != loc) onJump(l) }) { Text(name, maxLines = 1) }
+                    }
+                }
+                // the empty end of the path is where you click to type one (as the desktop's file managers do)
+                Spacer(Modifier.weight(1f).height(40.dp).then(if (lib.pathOf(loc) != null) Modifier.clickable { editingPath = true } else Modifier))
+            }
+        }
+        if (readOnly && loc.root.startsWith("eumeter:")) Text("From eumeter — notes are readable copies; change them in eumeter.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
+
+        // ── search ──
+        if (searching) {
+            val sf = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { sf.requestFocus() } }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text(if (deep) "Search here and below" else "Search this folder") },
+                    modifier = Modifier.weight(1f).focusRequester(sf))
+                Spacer(Modifier.width(8.dp))
+                FilterChip(selected = deep, onClick = { deep = !deep }, label = { Text("Subfolders") })
+            }
+            deepNote?.takeIf { deepOn }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) }
+        } else {
+            // ── sort and view: one quiet strip ──
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    TextButton(onClick = { sortMenu = true }) {
+                        Text(sort.label + if (descending) "  ↓" else "  ↑", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                        SortBy.entries.forEach { s ->
+                            DropdownMenuItem(text = { Text(s.label + if (s == sort) (if (descending) "  ↓" else "  ↑") else "") },
+                                onClick = { prefs.sortBy(s.name, if (sort == s) !descending else s == SortBy.DATE || s == SortBy.SIZE); sortMenu = false })
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { prefs.chooseGrid(!prefs.grid) }) {
+                    Icon(if (prefs.grid) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                        if (prefs.grid) "Show as a list" else "Show as a grid", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        // ── the clipboard, waiting to be pasted ──
+        clip?.takeIf { !fixed }?.let { c ->
+            val block = pasteBlock(c)
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text((if (c.move) "Moving " else "Copying ") + if (c.items.size == 1) "“${c.items[0].name}”" else "%,d items".format(c.items.size),
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(onClick = { onClip(null) }) { Text("Cancel") }
+                FilledTonalButton(enabled = block == null, onClick = ::pasteHere) { Text(block ?: "Paste here") }
+            }
+        }
+        HorizontalDivider()
+
+        // ── the contents ──
+        val r = listing
+        when {
+            r == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+            r.isFailure -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(r.exceptionOrNull()?.message ?: "This folder can't be read.", color = MaterialTheme.colorScheme.error)
+                if (lib.fullAccess == false) TextButton(onClick = { lib.requestFullAccess() }) { Text("Allow access to all files") }
+            }
+            else -> Box(Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    // every press: where (for a right-click menu) and with which keys held (Ctrl/Shift-click)
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            if (e.type == PointerEventType.Press) {
+                                pressAt = e.changes.first().position
+                                mods[0] = e.keyboardModifiers.isCtrlPressed || e.keyboardModifiers.isMetaPressed
+                                mods[1] = e.keyboardModifiers.isShiftPressed
+                                kbd = false
+                            }
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    // a right-click no item took: the folder's own menu
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Main)
+                            if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed && e.changes.none { it.isConsumed }) {
+                                e.changes.forEach { it.consume() }; ctx = Ctx(null, pressAt)
+                            }
+                        }
+                    }
+                }
+                .then(if (fixed) Modifier else lib.dropTarget(loc))) {
+
+                @Composable
+                fun Modifier.itemInput(i: Item): Modifier = this
+                    .pointerInput(i.loc) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val e = awaitPointerEvent(PointerEventPass.Initial)
+                                if (e.type == PointerEventType.Press && e.buttons.isTertiaryPressed && i.isDir && onNewTab != null) {
+                                    e.changes.forEach { it.consume() }; onNewTab(i.loc)
+                                } else if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
+                                    e.changes.forEach { it.consume() }
+                                    if (keyOf(i) !in selected) selected = emptySet()
+                                    cursor = shown.indexOf(i)
+                                    ctx = Ctx(i, pressAt)
+                                }
+                            }
+                        }
+                    }
+                    .then(if (readOnly) Modifier else lib.dragSource { if (keyOf(i) in selected) chosen else listOf(i) })
+                    .combinedClickable(onClick = { click(i) }, onLongClick = { toggle(i) })
+
+                val where: (Item) -> String? = { i -> when {
+                    collection -> parentOf(i.loc)?.let { lib.label(it) }
+                    !deepOn -> null
+                    else -> parentOf(i.loc)?.let { p -> p.path.removePrefix(loc.path).trim('/').replace("/", " › ").ifEmpty { null } }
+                } }
+                if (shown.isEmpty() && searching && q.isNotEmpty() && deepNote == null) Quiet("Nothing called that " + if (deepOn) "here or below." else "in this folder.")
+                if (prefs.grid) LazyVerticalGrid(GridCells.Adaptive(112.dp), state = gridState, modifier = Modifier.fillMaxSize(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
+                    gridItemsIndexed(shown, key = { _, i -> keyOf(i) }) { idx, i ->
+                        val sel = keyOf(i) in selected
+                        Column(Modifier.padding(4.dp).clip(RoundedCornerShape(12.dp))
+                            .background(when { sel -> MaterialTheme.colorScheme.secondaryContainer; kbd && idx == cursor -> MaterialTheme.colorScheme.surfaceVariant; else -> Color.Transparent })
+                            .itemInput(i).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) { ItemThumb(lib, i, 88.dp, sel, iconSize = 48.dp) }
+                            Spacer(Modifier.height(6.dp))
+                            Text(i.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                            where(i)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                    }
+                } else LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    itemsIndexed(shown, key = { _, i -> keyOf(i) }) { idx, i ->
+                        val sel = keyOf(i) in selected
+                        val e = entryOf(i)
+                        Row(Modifier.fillMaxWidth()
+                            .background(when { sel -> MaterialTheme.colorScheme.secondaryContainer; kbd && idx == cursor -> MaterialTheme.colorScheme.surfaceVariant; else -> MaterialTheme.colorScheme.background })
+                            .itemInput(i).padding(horizontal = 20.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            ItemThumb(lib, i, 40.dp, sel)
+                            Spacer(Modifier.width(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(i.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOfNotNull(
+                                    where(i),
+                                    if (i.isDir) i.children?.let { "%,d items".format(it) } else humanSize(i.size),
+                                    i.modified.takeIf { it > 0 }?.let { date(it) },
+                                ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (prefs.isStarred(i.loc)) Icon(Icons.Outlined.Star, "Starred", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp).size(16.dp))
+                            if (e != null && inv != null && !e.isDir) FileMarks(lib.catalog.locations(inv, e))
+                        }
+                    }
+                    item { Spacer(Modifier.height(48.dp)) }
+                }
+
+                // the right-click menu, where the pointer was
+                ctx?.let { c ->
+                    Box(Modifier.offset { IntOffset(c.at.x.toInt(), c.at.y.toInt()) }) {
+                        DropdownMenu(expanded = true, onDismissRequest = { ctx = null }) {
+                            if (c.item == null) FolderMenu(lib, prefs, loc, fixed, spot, clip, ::pasteBlock, close = { ctx = null },
+                                ask = { w -> ask(w, emptyList()) }, paste = ::pasteHere, selectAll = { selected = shown.map(::keyOf).toSet() },
+                                refresh = { tick++ }, typePath = { editingPath = true },
+                                copyPath = { lib.pathOf(loc)?.let { clipboard.setText(AnnotatedString(it)); lib.lastNote = "Path copied" } })
+                            else ItemMenu(lib, prefs, loc, if (keyOf(c.item) in selected) chosen else listOf(c.item), readOnly, basics = true, spot = spot,
+                                close = { ctx = null }, open = ::openIt, onOpen = onOpen, onArchive = onArchive, ask = { w, t -> ask(w, t) },
+                                clip = { cl -> onClip(cl); selected = emptySet() }, copyPaths = ::copyPaths, done = { selected = emptySet() }, onNewTab = onNewTab)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── the asks ──
+    when (asking) {
+        "new", "newfile" -> {
+            val file = asking == "newfile"
+            var name by remember(asking) { mutableStateOf(if (file) TextFieldValue("New document.txt", TextRange(0, 12)) else TextFieldValue("")) }
+            NameDialog(if (file) "New file" else "New folder", name, { name = it }, if (file) "Make" else "Make",
+                ok = name.text.isNotBlank() && '/' !in name.text, onDismiss = { asking = null }) {
+                asking = null; val n = name.text.trim()
+                if (file) lib.newFile(loc, n) else lib.newFolder(loc, n)
+                prefs.did("Made “$n”") { lib.trashItems(listOf(Item(childLoc(loc, n), n, !file))) }
+            }
+        }
+        "rename" -> targets.singleOrNull()?.let { it0 ->
+            // the name selected up to its extension, as file managers do
+            val stem = if (it0.isDir) it0.name.length else it0.name.lastIndexOf('.').takeIf { it > 0 } ?: it0.name.length
+            var name by remember(it0) { mutableStateOf(TextFieldValue(it0.name, TextRange(0, stem))) }
+            NameDialog("Rename", name, { name = it }, "Rename", ok = name.text.isNotBlank() && name.text != it0.name && '/' !in name.text,
+                onDismiss = { asking = null }) {
+                asking = null; selected = emptySet(); val n = name.text.trim(); lib.renameItem(it0, n)
+                prefs.did("Renamed to “$n”") { lib.renameItem(it0.copy(loc = childLoc(parentOf(it0.loc) ?: loc, n), name = n), it0.name) }
+            }
+        } ?: run { asking = null }
+        "delete" -> {
+            val what = if (targets.size == 1) "“${targets[0].name}”" else "%,d items".format(targets.size)
+            AlertDialog(onDismissRequest = { asking = null }, title = { Text("Delete $what?") },
+                text = { Text(lib.deleteWords(targets)) },
+                confirmButton = { TextButton(onClick = { asking = null; val c = targets; selected = emptySet(); trashWithUndo(c) }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error) } },
+                dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } })
+        }
+        "zip" -> {
+            val t = targets
+            var name by remember { mutableStateOf(TextFieldValue((if (t.size == 1) t[0].name.substringBeforeLast('.').ifEmpty { t[0].name } else lib.label(loc)) + ".zip")) }
+            NameDialog("Compress " + if (t.size == 1) "“${t[0].name}”" else "%,d items".format(t.size), name, { name = it }, "Compress",
+                ok = name.text.isNotBlank() && '/' !in name.text, onDismiss = { asking = null }) {
+                asking = null; selected = emptySet(); val n = name.text.trim(); lib.compress(t, loc, if (n.endsWith(".zip", true)) n else "$n.zip")
+            }
+        }
+        "details" -> targets.singleOrNull()?.let { i ->
+            val e = entryOf(i)
+            val path = lib.pathOf(i.loc)
+            // a folder's size is worth the walk, off the main thread
+            val inside by produceState<Pair<Int, Long>?>(null, i) {
+                if (i.isDir) value = withContext(Dispatchers.IO) {
+                    var files = 0; var bytes = 0L; var dirs = 0
+                    val queue = ArrayDeque(listOf(i.loc))
+                    while (queue.isNotEmpty() && dirs < 20_000) {
+                        val d = queue.removeFirst(); dirs++
+                        for (k in runCatching { listAny(lib, d, true) }.getOrDefault(emptyList())) { if (k.isDir) queue += k.loc else { files++; bytes += k.size } }
+                    }
+                    files to bytes
+                }
+            }
+            AlertDialog(onDismissRequest = { asking = null }, title = { Text(i.name) }, text = {
+                SelectionContainer {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(path ?: lib.crumbs(i.loc).joinToString(" › ") { it.first }.ifEmpty { lib.label(i.loc) })
+                        Text(listOfNotNull(if (i.isDir) "Folder" else FileKinds.of(i.name, i.mime).label,
+                            if (i.isDir) inside?.let { (n, b) -> "%,d files · %s".format(n, humanSize(b)) } ?: "counting…" else humanSize(i.size),
+                            i.modified.takeIf { it > 0 }?.let { "changed " + date(it) }).joinToString(" · "),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        i.mime?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        if (e != null && inv != null && !e.isDir) {
+                            val locs = lib.catalog.locations(inv, e)
+                            if (locs.isEmpty()) Text("Only here — not kept anywhere else.", color = MaterialTheme.colorScheme.error)
+                            locs.forEach { l -> Text(when (l) {
+                                is com.eumeter.ui.files.core.Catalog.Location.Cloud -> "Kept in ${l.provider}"
+                                is com.eumeter.ui.files.core.Catalog.Location.Backup -> "In your eumeter backup"
+                                is com.eumeter.ui.files.core.Catalog.Location.Device -> "Also on ${l.name}"
+                            }) }
+                        } else if (spot == null && !i.isDir && !readOnly) Text("Not in a tracked folder, so eufiles doesn't know of other copies.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }, confirmButton = { TextButton(onClick = { asking = null }) { Text("Done") } },
+                dismissButton = { if (path != null) TextButton(onClick = { copyPaths(listOf(i)) }) { Text("Copy path") } })
+        } ?: run { asking = null }
+    }
+}
+
+@Composable
+private fun NameDialog(title: String, value: TextFieldValue, onValue: (TextFieldValue) -> Unit, verb: String, ok: Boolean, onDismiss: () -> Unit, onOk: () -> Unit) {
+    val f = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { f.requestFocus() } }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
+        text = { OutlinedTextField(value = value, onValueChange = onValue, singleLine = true, placeholder = { Text("Name") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { if (ok) onOk() }),
+            modifier = Modifier.focusRequester(f).onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter) && ok) { onOk(); true } else false }) },
+        confirmButton = { TextButton(enabled = ok, onClick = onOk) { Text(verb) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+
+/** What can be done to [t] — the right-click menu, and the selection bar's ⋮ (where [basics] already sit as icons). */
+@Composable
+private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, readOnly: Boolean, basics: Boolean, spot: Pair<String, String>?,
+                     close: () -> Unit, open: (Item) -> Unit, onOpen: (Loc) -> Unit, onArchive: (Item) -> Unit, ask: (String, List<Item>) -> Unit,
+                     clip: (Clip) -> Unit, copyPaths: (List<Item>) -> Unit, done: () -> Unit, onNewTab: ((Loc) -> Unit)? = null) {
+    @Composable fun entry(label: String, danger: Boolean = false, run: () -> Unit) = DropdownMenuItem(
+        text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) }, onClick = { close(); run() })
+    val one = t.singleOrNull()
+    if (one != null) entry("Open") { open(one) }
+    if (one != null && one.isDir && onNewTab != null) entry("Open in new tab") { onNewTab(one.loc) }
+    if (one != null && !one.isDir && !readOnly) entry("Open with…") { lib.openItemWith(one) }
+    if (one != null && one.isDir && lib.canTerminal && !readOnly) entry("Open in terminal") { lib.openTerminal(one.loc) }
+    if (one != null) parentOf(one.loc)?.takeIf { it != loc }?.let { p -> entry("Show in its folder") { onOpen(p) } }
+    if (one != null && !readOnly && lib.canOpenArchive(one)) {
+        entry("Look inside") { onArchive(one) }
+        entry("Extract here") { done(); lib.extract(one, parentOf(one.loc) ?: loc) }
+    }
+    if (basics && !readOnly) {
+        HorizontalDivider()
+        entry("Cut") { clip(Clip(t, move = true)) }
+        entry("Copy") { clip(Clip(t, move = false)) }
+        if (lib.canShare && t.none { it.isDir }) entry("Share") { lib.shareItems(t); done() }
+    }
+    if (!readOnly) {
+        if (one != null) entry("Rename…") { ask("rename", t) }
+        if (lib.canCompress(t)) entry("Compress into a .zip…") { ask("zip", t) }
+    }
+    if (t.any { lib.pathOf(it.loc) != null }) entry(if (t.size == 1) "Copy path" else "Copy paths") { copyPaths(t) }
+    if (one != null && !Virtual.isVirtual(one.loc)) entry(if (prefs.isStarred(one.loc)) "Unstar" else "Star") { prefs.toggleStar(one) }
+    if (one != null && one.isDir) entry(if (prefs.isBookmarked(one.loc)) "Remove bookmark" else "Add to bookmarks") { prefs.toggleBookmark(one.loc, one.name) }
+    if (one != null && one.isDir && lib.canTrack && !readOnly && lib.trackedSpot(one.loc) == null) entry("Keep track of this folder") { lib.track(one.loc); done() }
+    // BACKUP CHOICE, per file or folder, inside a tracked folder that's backed up
+    val spotSel = spot?.let { (uid, rel) -> uid to t.map { c -> if (rel.isEmpty()) c.name else "$rel/${c.name}" } }
+    val folderSel = spotSel?.let { (uid, _) -> lib.folders.firstOrNull { it.uid == uid } }
+    if (spotSel != null && folderSel != null && folderSel.backup && t.all { parentOf(it.loc) == loc }) {
+        val allOut = spotSel.second.all { it in folderSel.excluded }
+        entry(if (allOut) "Back these up again" else "Don't back these up") {
+            spotSel.second.filter { (it in folderSel.excluded) == allOut }.forEach { lib.toggleExcluded(spotSel.first, it) }; done()
+        }
+    }
+    if (one != null) entry("Details") { ask("details", t) }
+    if (basics && !readOnly) { HorizontalDivider(); entry("Delete…", danger = true) { ask("delete", t) } }
+}
+
+/** What can be done here — the ⋮ in the bar, and a right-click on the empty space. */
+@Composable
+private fun FolderMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, readOnly: Boolean, spot: Pair<String, String>?, clip: Clip?,
+                       pasteBlock: (Clip) -> String?, close: () -> Unit, ask: (String) -> Unit, paste: () -> Unit, selectAll: () -> Unit,
+                       refresh: () -> Unit, typePath: () -> Unit, copyPath: () -> Unit,
+                       split: (() -> Unit)? = null, splitOn: Boolean = false, newTab: (() -> Unit)? = null) {
+    @Composable fun entry(label: String, enabled: Boolean = true, trailing: (@Composable () -> Unit)? = null, run: () -> Unit) =
+        DropdownMenuItem(text = { Text(label) }, enabled = enabled, trailingIcon = trailing, onClick = { close(); run() })
+    if (!readOnly) {
+        entry("New folder") { ask("new") }
+        if (lib.canNewFile) entry("New file") { ask("newfile") }
+        if (clip != null) entry(if (clip.move) "Move here" else "Paste here", enabled = pasteBlock(clip) == null) { paste() }
+        HorizontalDivider()
+    }
+    if (newTab != null) entry("Open in new tab", run = newTab)
+    if (split != null) entry(if (splitOn) "Close split view" else "Split view", run = split)
+    entry("Select all", run = selectAll)
+    entry("Show hidden files", trailing = { Checkbox(checked = prefs.showHidden, onCheckedChange = null) }) { prefs.chooseHidden(!prefs.showHidden) }
+    entry("Look again", run = refresh)
+    if (!readOnly && lib.pathOf(loc) != null) {
+        entry("Go to a path…", run = typePath)
+        entry("Copy this folder's path", run = copyPath)
+    }
+    if (!readOnly && lib.canTerminal) entry("Open in terminal") { lib.openTerminal(loc) }
+    entry(if (prefs.isBookmarked(loc)) "Remove bookmark" else "Add to bookmarks") { prefs.toggleBookmark(loc, if (Virtual.isVirtual(loc)) Virtual.label(lib, loc) else lib.label(loc)) }
+    if (lib.canTrack && spot == null && !readOnly) entry("Keep track of this folder") { lib.track(loc) }
+}
+
+// ── recent ──────────────────────────────────────────────────────────────────
+
+/** Files touched lately, newest first (the desktop's recent list; on the phone, its media index). */
+@Composable
+internal fun RecentScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc) -> Unit) {
+    val items by produceState<List<Item>?>(null, lib.browseVersion) {
+        value = withContext(Dispatchers.IO) { runCatching { lib.recent(200) }.getOrDefault(emptyList()) }
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item { TopBar("Recent", null, onBack = onBack) }
+        val l = items
+        if (l == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
+        else if (l.isEmpty()) item { Quiet(if (lib.fullAccess == false) "Recent files show once eufiles can see all files." else "Nothing touched lately.") }
+        else itemsIndexed(l, key = { _, i -> keyOf(i) }) { _, i ->
+            Row(Modifier.fillMaxWidth().clickable { lib.openItem(i) }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ItemThumb(lib, i, 40.dp)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(i.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOfNotNull(parentOf(i.loc)?.let { lib.label(it) }, humanSize(i.size), i.modified.takeIf { it > 0 }?.let { ago(it) }).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                parentOf(i.loc)?.let { p -> IconButton(onClick = { onFolder(p) }) { Icon(Icons.Outlined.Folder, "Show in its folder", tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
+            }
+        }
+        item { Spacer(Modifier.height(32.dp)) }
+    }
+}
+
+// ── starred ─────────────────────────────────────────────────────────────────
+
+/** Files and folders starred anywhere, in the order they were starred. */
+@Composable
+internal fun StarredScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, onFolder: (Loc) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize()) {
+        item { TopBar("Starred", null, onBack = onBack) }
+        itemsIndexed(prefs.starred.reversed(), key = { _, b -> b.loc.root + "|" + b.loc.path }) { _, b ->
+            val i = Item(b.loc, b.label, b.isDir, mime = if (b.isDir) null else java.net.URLConnection.guessContentTypeFromName(b.label))
+            Row(Modifier.fillMaxWidth().clickable {
+                when { b.isDir -> onFolder(b.loc); Virtual.isVirtual(b.loc) -> Virtual.open(lib, i); else -> lib.openItem(i) }
+            }.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ItemThumb(lib, i, 40.dp)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(b.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    parentOf(b.loc)?.let { Text(lib.pathOf(it) ?: lib.label(it), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+                if (!b.isDir) parentOf(b.loc)?.let { p -> IconButton(onClick = { onFolder(p) }) { Icon(Icons.Outlined.Folder, "Show in its folder", tint = MaterialTheme.colorScheme.onSurfaceVariant) } }
+                IconButton(onClick = { prefs.toggleStar(i) }) { Icon(Icons.Outlined.Star, "Unstar", tint = MaterialTheme.colorScheme.primary) }
+            }
+        }
+        item { Spacer(Modifier.height(32.dp)) }
+    }
+}

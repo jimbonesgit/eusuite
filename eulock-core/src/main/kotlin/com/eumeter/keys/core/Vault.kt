@@ -1,0 +1,396 @@
+package com.eumeter.keys.core
+
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.SecureRandom
+
+/**
+ * The vault folder, as it sits in the person's synced folder:
+ *
+ *   eulock/
+ *     eulock.json          plain: {"kind":"eulock-vault","format":1,"keyId":"…","created":…}
+ *     README.txt           plain: what this is and how to recover it
+ *     vault/
+ *       <deviceId>.eulock  one per device that ever wrote — sealed lines only
+ *
+ * RECOVERY NEEDS ONLY THE PHRASE AND WHATEVER .eulock FILES SURVIVE. Nothing
+ * else (not eulock.json, not any device) holds anything needed to read them.
+ *
+ * Every device appends only to its own file, so two devices never write the
+ * same file and a sync tool never has to choose between copies. Conflict
+ * copies a sync tool makes anyway ("abc (1).eulock") are read too: the same
+ * version seen twice is the same version.
+ */
+object Layout {
+    const val DIR = "eulock"
+    const val HEADER = "eulock.json"
+    const val README = "README.txt"
+    const val VAULT = "vault"
+    const val EXT = ".eulock"
+    const val FORMAT = 1
+
+    fun ownFile(deviceId: String) = "$deviceId$EXT"
+
+    fun isVaultFile(name: String) = !name.startsWith(".") && name.contains(EXT)
+
+    data class Header(val format: Int, val keyId: String?)
+
+    fun header(keyId: String, created: Long): String =
+        JSONObject().put("kind", "eulock-vault").put("format", FORMAT).put("keyId", keyId).put("created", created)
+            .toString(2) + "\n"
+
+    fun parseHeader(text: String?): Header? = runCatching {
+        val o = JSONObject(text ?: return null)
+        if (o.optString("kind") != "eulock-vault") return null
+        Header(o.optInt("format", 0), o.optString("keyId").takeIf { it.isNotBlank() })
+    }.getOrNull()
+
+    val README_TEXT = """
+        eulock — an encrypted vault
+        ===========================
+
+        This folder holds an eulock vault: passwords, one-time codes and secure
+        notes, encrypted with a key that only the 24-word recovery phrase can
+        rebuild. Without the phrase it cannot be read by anyone, including us.
+
+        TO RECOVER, you need only two things:
+          1. your 24-word recovery phrase, and
+          2. the files in vault/ (any that survive — each device wrote its own).
+
+        Easiest: install eulock on any phone or computer, choose
+        "I have a recovery phrase", point it at this folder and type the words.
+
+        Without eulock: any computer with Java 11 or newer can run the
+        single-file recovery program Recover.java from eulock's source
+        (eulock-core/recovery/Recover.java):
+
+            java Recover.java /path/to/this/eulock
+
+        It asks for the phrase and prints every entry.
+
+        PLEASE DON'T edit, rename or delete files here. Each device only ever
+        adds to its own file; nothing is lost by keeping old ones.
+
+        Format, for the record: each line of a vault/*.eulock file is
+          EL1 <keyId> <base64(nonce[12] | AES-256-GCM ciphertext | tag[16])>
+        with associated data "EL1 <keyId>". The key is HKDF-SHA256 of the
+        phrase's 32 bytes (BIP39, English list) with salt "eulock/v1" and info
+        "vault-key"; keyId is the hex of 8 bytes with info "key-id".
+    """.trimIndent() + "\n"
+}
+
+/** The eulock/ directory, wherever it lives (a plain folder, or Android's SAF). */
+interface VaultFolder {
+    val label: String
+    fun readText(name: String): String?
+    fun writeText(name: String, text: String)
+    fun vaultFiles(): List<String>
+    fun readVault(name: String): String?
+    /** Replace the whole file (atomically where the platform allows). */
+    fun writeVault(name: String, text: String)
+    /** Add one line, durably. */
+    fun appendVault(name: String, line: String) = appendVaultLines(name, listOf(line))
+
+    /** Add several lines in one write, durably. */
+    fun appendVaultLines(name: String, lines: List<String>) {
+        if (lines.isEmpty()) return
+        val now = readVault(name).orEmpty()
+        writeVault(name, now + (if (now.isEmpty() || now.endsWith("\n")) "" else "\n") + lines.joinToString("\n", postfix = "\n"))
+    }
+}
+
+/** A plain directory: the desktop's folder, and every device's private copy. */
+class FileFolder(val root: File, override val label: String = root.path) : VaultFolder {
+    private val vaultDir get() = File(root, Layout.VAULT)
+
+    override fun readText(name: String): String? = File(root, name).takeIf { it.isFile }?.readText()
+
+    override fun writeText(name: String, text: String) { root.mkdirs(); atomicWrite(File(root, name), text) }
+
+    override fun vaultFiles(): List<String> =
+        vaultDir.listFiles()?.filter { it.isFile && Layout.isVaultFile(it.name) }?.map { it.name }?.sorted().orEmpty()
+
+    override fun readVault(name: String): String? = File(vaultDir, name).takeIf { it.isFile }?.readText()
+
+    override fun writeVault(name: String, text: String) { vaultDir.mkdirs(); atomicWrite(File(vaultDir, name), text) }
+
+    override fun appendVaultLines(name: String, lines: List<String>) {
+        if (lines.isEmpty()) return
+        vaultDir.mkdirs()
+        val f = File(vaultDir, name)
+        val now = f.takeIf { it.isFile }?.readText().orEmpty()
+        val prefix = if (now.isEmpty() || now.endsWith("\n")) "" else "\n"
+        FileOutputStream(f, true).use { out ->
+            out.write((prefix + lines.joinToString("\n", postfix = "\n")).toByteArray(Charsets.UTF_8))
+            out.fd.sync()
+        }
+    }
+
+    private fun atomicWrite(target: File, text: String) {
+        val tmp = File(target.parentFile, ".tmp-" + target.name)
+        FileOutputStream(tmp).use { out -> out.write(text.toByteArray(Charsets.UTF_8)); out.fd.sync() }
+        try {
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+
+/** Every version of one entry, oldest first; the last is the entry. */
+class EntryHistory(val uid: String, val versions: List<EntryVersion>) {
+    val current: EntryVersion get() = versions.last()
+    val deleted: Boolean get() = current.deleted
+}
+
+class VaultState(
+    val entries: List<EntryHistory>,
+    /** Plain sentences, one per file with something wrong. Never fatal. */
+    val problems: List<String>,
+    val maxSeq: Map<String, Long>,
+    val versionCount: Int,
+) {
+    val live: List<EntryHistory> get() = entries.filter { !it.deleted }
+    val bin: List<EntryHistory> get() = entries.filter { it.deleted }
+    fun entry(uid: String): EntryHistory? = entries.firstOrNull { it.uid == uid }
+
+    companion object { val EMPTY = VaultState(emptyList(), emptyList(), emptyMap(), 0) }
+}
+
+object VaultReader {
+    /** Opens every line of every file; skips (and reports) what it can't read. */
+    fun read(keys: VaultKeys, files: List<Pair<String, String>>): VaultState {
+        val byIdentity = LinkedHashMap<String, EntryVersion>()
+        val problems = ArrayList<String>()
+        for ((name, text) in files) {
+            var damaged = 0; var unparsable = 0; var newer = 0; var clash = 0
+            val otherKeys = sortedSetOf<String>()
+            for (line in text.lineSequence()) {
+                when (val o = Seal.open(keys, line)) {
+                    is Seal.Opened.Ok -> {
+                        val v = runCatching { EntryVersion(JSONObject(String(o.plain, Charsets.UTF_8)), name) }.getOrNull()
+                        o.plain.fill(0)
+                        if (v == null || !v.isValid) { unparsable++; continue }
+                        val seen = byIdentity[v.identity]
+                        if (seen == null) byIdentity[v.identity] = v
+                        else if (seen.json.toString() != v.json.toString()) clash++
+                    }
+                    is Seal.Opened.OtherKey -> otherKeys += o.keyId
+                    is Seal.Opened.NewerFormat -> newer++
+                    Seal.Opened.Damaged -> damaged++
+                    Seal.Opened.NotALine -> {}
+                }
+            }
+            val bits = buildList {
+                if (damaged > 0) add("$damaged line${s(damaged)} damaged or cut off")
+                if (unparsable > 0) add("$unparsable line${s(unparsable)} unreadable inside")
+                if (newer > 0) add("$newer line${s(newer)} from a newer eulock")
+                if (otherKeys.isNotEmpty()) add("lines from another phrase (${otherKeys.joinToString()})")
+                if (clash > 0) add("$clash version${s(clash)} that disagree with another copy (the first copy was kept)")
+            }
+            if (bits.isNotEmpty()) problems += "$name: " + bits.joinToString(", ")
+        }
+        val versions = byIdentity.values
+        val entries = versions.groupBy { it.uid }
+            .map { (uid, vs) -> EntryHistory(uid, vs.sortedWith(EntryVersion.ORDER)) }
+            .sortedWith(compareBy({ it.current.title.lowercase() }, { it.uid }))
+        val maxSeq = versions.groupBy { it.dev }.mapValues { (_, vs) -> vs.maxOf { it.seq } }
+        return VaultState(entries, problems, maxSeq, versions.size)
+    }
+
+    private fun s(n: Int) = if (n == 1) "" else "s"
+}
+
+/**
+ * An unlocked vault on one device.
+ *
+ * [local] is this device's private copy (app storage) and the authority for
+ * its own file: a save is appended and synced to disk there FIRST, then the
+ * whole own file is copied to [folder]. If the folder is missing or failing,
+ * nothing is lost — the change waits locally and is copied on the next
+ * successful [refresh] or save, and [pending] says so.
+ *
+ * Lines are never removed, only added: copies are combined line by line
+ * ([union]), keeping every line either side has. The one exception is a line
+ * that is cut off AND is the beginning of a complete line also present — the
+ * leftover of an interrupted write, which says nothing the full line doesn't.
+ *
+ * This device writes only its own file into the folder — except to put back
+ * another device's file that has gone missing there (see [refresh]).
+ */
+class VaultSession(
+    private val keys: VaultKeys,
+    val deviceId: String,
+    private val local: VaultFolder,
+    private val folder: VaultFolder?,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val random: SecureRandom = SecureRandom(),
+) {
+    sealed interface FolderStatus {
+        data object NotChosen : FolderStatus
+        data class Ok(val at: Long) : FolderStatus
+        data class Unavailable(val reason: String) : FolderStatus
+        /** The folder holds a vault made with another phrase. Nothing is written there. */
+        data class OtherVault(val keyId: String) : FolderStatus
+        /** Made by a newer eulock. Nothing is written there, and saves are refused. */
+        data class Newer(val format: Int) : FolderStatus
+    }
+
+    val keyId: String get() = keys.keyId
+    private val own = Layout.ownFile(deviceId)
+
+    var state: VaultState = VaultState.EMPTY; private set
+    var folderStatus: FolderStatus = if (folder == null) FolderStatus.NotChosen else FolderStatus.Unavailable("not read yet"); private set
+
+    /** True when this device has changes the folder doesn't have yet. */
+    var pending: Boolean = false; private set
+
+    val readOnly: Boolean get() = folderStatus is FolderStatus.Newer
+
+    fun refresh() {
+        local.readText(Layout.HEADER).let(Layout::parseHeader)?.let { h ->
+            if (h.format > Layout.FORMAT) { folderStatus = FolderStatus.Newer(h.format); state = readLocal(); return }
+        }
+        if (folder != null) {
+            try {
+                val header = Layout.parseHeader(folder.readText(Layout.HEADER))
+                // No header but sealed lines: whose are they? A folder holding
+                // only another phrase's lines is another vault, header or not.
+                val foreignOnly = if (header?.keyId != null) null else
+                    folder.vaultFiles().flatMap { n -> folder.readVault(n).orEmpty().lineSequence().mapNotNull(Seal::keyIdOf).toList() }
+                        .toSet().takeIf { it.isNotEmpty() && keys.keyId !in it }
+                when {
+                    header != null && header.format > Layout.FORMAT -> folderStatus = FolderStatus.Newer(header.format)
+                    header?.keyId != null && header.keyId != keys.keyId -> folderStatus = FolderStatus.OtherVault(header.keyId)
+                    foreignOnly != null -> folderStatus = FolderStatus.OtherVault(foreignOnly.first())
+                    else -> {
+                        if (header == null) {
+                            folder.writeText(Layout.HEADER, Layout.header(keys.keyId, clock()))
+                        }
+                        if (folder.readText(Layout.README) == null) folder.writeText(Layout.README, Layout.README_TEXT)
+                        val names = (local.vaultFiles() + folder.vaultFiles()).toSortedSet()
+                        for (name in names) {
+                            val mine = local.readVault(name)
+                            val theirs = folder.readVault(name)
+                            val both = union(mine, theirs)
+                            if (both != mine.orEmpty()) local.writeVault(name, both)
+                            if (name == own && both != theirs.orEmpty()) folder.writeVault(own, both)
+                            // Another device's file MISSING from the folder (deleted
+                            // there, or lost by a sync tool) is put back from this
+                            // copy, so the folder alone stays enough to recover.
+                            // Only ever when absent: a present one is its owner's.
+                            if (name != own && theirs == null && both.isNotEmpty()) folder.writeVault(name, both)
+                        }
+                        folderStatus = FolderStatus.Ok(clock())
+                    }
+                }
+            } catch (e: Exception) {
+                folderStatus = FolderStatus.Unavailable(e.message ?: e.javaClass.simpleName)
+            }
+        }
+        if (local.readText(Layout.HEADER) == null) local.writeText(Layout.HEADER, Layout.header(keys.keyId, clock()))
+        state = readLocal()
+        pending = folderStatus !is FolderStatus.Ok && local.readVault(own) != null
+    }
+
+    /** Save a new version; returns the entry's uid. [draft] null = keep content (delete/undelete). */
+    fun save(uid: String?, draft: EntryDraft?, deleted: Boolean = false): String {
+        check(!readOnly) { "this vault was written by a newer eulock — update eulock before changing it" }
+        val id = uid ?: newUid()
+        val previous = state.entry(id)?.current
+        val seq = (state.maxSeq[deviceId] ?: 0L) + 1
+        val json = Edits.next(previous, id, deviceId, seq, clock(), draft, deleted)
+        val bytes = json.toString().toByteArray(Charsets.UTF_8)
+        val line = Seal.seal(keys, bytes, random)
+        bytes.fill(0)
+        local.appendVault(own, line)
+        pushOwn()
+        state = readLocal()
+        return id
+    }
+
+    class ImportReport(val added: Int, val updated: Int, val unchanged: Int)
+
+    /**
+     * Bring a batch in, in ONE write: every item becomes an entry (or a new
+     * version of the entry an earlier import of the same item made), with its
+     * old passwords as history the first time. An item whose content hasn't
+     * changed since the last import adds nothing.
+     */
+    fun importItems(items: List<Import.Item>): ImportReport {
+        check(!readOnly) { "this vault was written by a newer eulock — update eulock before changing it" }
+        var seq = state.maxSeq[deviceId] ?: 0L
+        val now = clock()
+        val current = HashMap<String, EntryVersion>()
+        val lines = ArrayList<String>()
+        var added = 0; var updated = 0; var unchanged = 0
+        fun put(json: JSONObject): EntryVersion {
+            val bytes = json.toString().toByteArray(Charsets.UTF_8)
+            lines += Seal.seal(keys, bytes, random)
+            bytes.fill(0)
+            return EntryVersion(json, own).also { current[it.uid] = it }
+        }
+        for (item in items) {
+            val uid = "imp-" + sha256(item.sourceKey.toByteArray(Charsets.UTF_8)).toHex().take(32)
+            var prev = current[uid] ?: state.entry(uid)?.current
+            val draft = item.draft.normalized()
+            if (prev != null && EntryDraft.of(prev).normalized() == draft && prev.deleted == item.archived) { unchanged++; continue }
+            if (prev == null) {
+                for ((time, old) in item.history) prev = put(Edits.next(prev, uid, deviceId, ++seq, time, draft.copy(password = old), false))
+                added++
+            } else updated++
+            put(Edits.next(prev, uid, deviceId, ++seq, now, draft, item.archived))
+        }
+        if (lines.isNotEmpty()) {
+            local.appendVaultLines(own, lines)
+            pushOwn()
+            state = readLocal()
+        }
+        return ImportReport(added, updated, unchanged)
+    }
+
+    fun delete(uid: String) { save(uid, null, deleted = true) }
+    fun undelete(uid: String) { save(uid, null, deleted = false) }
+
+    /** Make an old version the current one again (a new version with its content). */
+    fun restore(version: EntryVersion) { save(version.uid, EntryDraft.of(version), deleted = false) }
+
+    fun lock() { keys.wipe(); state = VaultState.EMPTY }
+
+    /** The same vault on this device, kept in another folder (call [refresh] next). */
+    fun withFolder(other: VaultFolder?): VaultSession = VaultSession(keys, deviceId, local, other, clock, random)
+
+    private fun pushOwn() {
+        val f = folder ?: run { pending = true; return }
+        if (folderStatus is FolderStatus.OtherVault || folderStatus is FolderStatus.Newer) { pending = true; return }
+        try {
+            val both = union(local.readVault(own), f.readVault(own))
+            if (both != local.readVault(own).orEmpty()) local.writeVault(own, both)
+            f.writeVault(own, both)
+            folderStatus = FolderStatus.Ok(clock())
+            pending = false
+        } catch (e: Exception) {
+            folderStatus = FolderStatus.Unavailable(e.message ?: e.javaClass.simpleName)
+            pending = true
+        }
+    }
+
+    private fun readLocal(): VaultState =
+        VaultReader.read(keys, local.vaultFiles().map { it to local.readVault(it).orEmpty() })
+
+    private fun newUid(): String = ByteArray(16).also { random.nextBytes(it) }.toHex()
+
+    /** Every line of [a], then every line of [b] not already there; see the class note on cut-off lines. */
+    internal fun union(a: String?, b: String?): String {
+        val lines = LinkedHashSet<String>()
+        for (t in listOfNotNull(a, b)) for (l in t.lineSequence()) if (l.isNotBlank()) lines += l.trim()
+        val leftovers = lines.filter { l ->
+            Seal.open(keys, l) == Seal.Opened.Damaged && lines.any { it != l && it.startsWith(l) }
+        }.toSet()
+        val kept = lines.filter { it !in leftovers }
+        return if (kept.isEmpty()) "" else kept.joinToString("\n", postfix = "\n")
+    }
+}

@@ -150,6 +150,7 @@ object DesktopCounterparts {
         WidgetKind.DISPLAY -> settingsPage("display settings", "display", "ms-settings:display")
         WidgetKind.BATTERY -> settingsPage("power settings", "power", "ms-settings:batterysaver")
         WidgetKind.NFC -> null
+        WidgetKind.FILE -> null
         WidgetKind.CAMERA -> when {
             linux -> program(true, "cheese", "kamoso", "guvcview", "snapshot", "webcamoid")
             mac -> macApp("Photo Booth", obvious = true)

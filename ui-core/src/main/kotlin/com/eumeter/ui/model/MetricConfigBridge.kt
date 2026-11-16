@@ -114,7 +114,7 @@ fun effectiveEntrySemantics(cfg: JSONObject, inputType: PanelInputType): String 
         PanelInputType.NUMERIC, PanelInputType.INTEGER, PanelInputType.DURATION ->
             if (cfg.optBoolean("accumulate", true)) "event" else "state"
         // Every alarm ring is an event by nature.
-        PanelInputType.ALARM -> "event"
+        PanelInputType.ALARM, PanelInputType.TIMER -> "event"
         // Text/choice follow their entry behaviour: timestamped entries are
         // point EVENTS (no share-of-time, no staleness — a point never goes
         // stale); until-changed entries are standing STATES. The old

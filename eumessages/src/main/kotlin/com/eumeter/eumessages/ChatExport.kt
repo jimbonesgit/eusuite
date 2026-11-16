@@ -7,7 +7,8 @@ import java.util.TimeZone
 data class ExportMsg(val sender: String, val text: String, val time: Long, val attachment: String?)
 
 /** A parsed chat export: who spoke (most talkative first) and what was said, oldest first. */
-data class ChatExport(val title: String?, val participants: List<String>, val messages: List<ExportMsg>)
+/** [signal] = the file is Signal's per-chat export (it calls the person "You"); otherwise WhatsApp's. */
+data class ChatExport(val title: String?, val participants: List<String>, val messages: List<ExportMsg>, val signal: Boolean = false)
 
 /**
  * READS THE CHAT FILE AN APP'S OWN "EXPORT CHAT" WRITES — the one sanctioned
@@ -27,6 +28,13 @@ data class ChatExport(val title: String?, val participants: List<String>, val me
  * number over 12 settles it, else any second number over 12, else
  * [dayFirstDefault] (the phone's own habit).
  *
+ * Signal's per-chat export is the same idea in its own hand:
+ *
+ *     Chat export: Ana
+ *     [2026-01-02 10:00:00] Ana: text        (the person's own lines say "You")
+ *     [2026-01-02 10:01:00] You: [Image: media/2026-01-02-12.jpg] caption
+ *     --- 2026-01-02 10:02:00 Ana set disappearing messages ---
+ *
  * Pure Kotlin on purpose: it is tested on the desk, not on a phone.
  */
 object ChatExportParser {
@@ -34,6 +42,7 @@ object ChatExportParser {
         """^\[?(\d{1,4})([./-])(\d{1,2})\2(\d{2,4}),? +(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?(?: ?([AaPp])\.? ?[Mm]\.?)?(?:] ?| - )(.*)$"""
     )
     private val attachedAndroid = Regex("""^(.+\.\w{2,5}) \(.+\)$""")
+    private val attachedSignal = Regex("""^\[\w+: (?:[^\]]*/)?([^\]/]+\.\w{2,5})] ?(.*)$""")
     private val attachedIphone = Regex("""^<[^:<>]+: (.+\.\w{2,5})>$""")
     private val fileTitle = Regex("""^WhatsApp Chat (?:with|-) (.+?)\.(?:txt|zip)$""", RegexOption.IGNORE_CASE)
     private val pictureExt = setOf("jpg", "jpeg", "png", "webp", "gif")
@@ -48,11 +57,19 @@ object ChatExportParser {
     fun parse(lines: Sequence<String>, fileName: String?, dayFirstDefault: Boolean, zone: TimeZone = TimeZone.getDefault()): ChatExport? {
         val raws = ArrayList<Raw>()
         var open: Raw? = null
+        var signalTitle: String? = null
         for (line0 in lines) {
             // direction marks and odd spaces the apps sprinkle in
             val line = line0.replace("‎", "").replace("‏", "").replace("﻿", "").replace(' ', ' ').replace(' ', ' ')
             val m = header.matchEntire(line)
-            if (m == null) { open?.text?.append('\n')?.append(line); continue }
+            if (m == null) {
+                when {
+                    open == null && signalTitle == null && line.startsWith("Chat export: ") -> signalTitle = line.removePrefix("Chat export: ").trim()
+                    line.startsWith("--- ") && line.endsWith(" ---") -> open = null          // Signal's note of an event, nobody's words
+                    else -> open?.text?.append('\n')?.append(line)
+                }
+                continue
+            }
             val g = m.groupValues
             val rest = g[9]
             val cut = rest.indexOf(": ")
@@ -84,10 +101,11 @@ object ChatExportParser {
             if (base == lastBase) seq = minOf(seq + 1, 999) else { seq = 0; lastBase = base }
             val body = r.text.toString().trim()
             val first = body.substringBefore('\n')
-            val attached = (attachedIphone.matchEntire(first) ?: attachedAndroid.matchEntire(first))?.groupValues?.get(1)?.takeIf { '/' !in it }
+            val viaSignal = attachedSignal.matchEntire(first)
+            val attached = (viaSignal ?: attachedIphone.matchEntire(first) ?: attachedAndroid.matchEntire(first))?.groupValues?.get(1)?.takeIf { '/' !in it }
             val text = when {
                 attached != null -> {
-                    val caption = body.substringAfter('\n', "").trim()
+                    val caption = (viaSignal?.groupValues?.get(2).orEmpty() + "\n" + body.substringAfter('\n', "")).trim()
                     val tag = if (isPicture(attached)) "[picture]" else "[attachment: $attached]"
                     if (caption.isEmpty()) tag else if (isPicture(attached)) caption else "$tag\n$caption"
                 }
@@ -98,6 +116,6 @@ object ChatExportParser {
         }.filter { it.text.isNotEmpty() }
         if (messages.isEmpty()) return null
         val participants = messages.groupingBy { it.sender }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
-        return ChatExport(fileName?.let { fileTitle.matchEntire(it.trim())?.groupValues?.get(1) }, participants, messages)
+        return ChatExport(signalTitle ?: fileName?.let { fileTitle.matchEntire(it.trim())?.groupValues?.get(1) }, participants, messages, signal = signalTitle != null)
     }
 }

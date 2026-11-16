@@ -79,6 +79,23 @@ fun WidgetSettingsSection(
                 androidx.compose.material3.Switch(checked = spec.dot, onCheckedChange = { onChange(spec.copy(dot = it)) })
             }
         }
+        // A WEBSITE TILE THAT COUNTS (Jim, 2026-11-14): off unless asked
+        // for, and offered only where the numbers can be read and the tile
+        // stands for a site.
+        if (host?.browserCounts == true && spec.site.isNotBlank()) {
+            Text("Count visits", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("" to "Off", VISITS_DAY to "Today", VISITS_WEEK to "7 days", VISITS_MONTH to "30 days", VISITS_ALL to "All").forEach { (v, label) ->
+                    FilterChip(selected = spec.visits == v, onClick = { onChange(spec.copy(visits = v)) }, label = { Text(label) })
+                }
+            }
+            if (spec.visits.isNotBlank()) Text(
+                "Your visits to ${spec.site} in eubrowser, shown on the tile. Counted only while Pages visited is on in Settings › eubrowser.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         Text("Show", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(selected = spec.display == null, onClick = { onChange(spec.copy(display = null)) },

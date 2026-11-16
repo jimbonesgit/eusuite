@@ -608,10 +608,286 @@ managers"):
   trash (put back never overwrites, purge after 30 days) and freedesktop
   Trash parsing and restore.
 
+**Fourth pass (the gaps):**
+- **Zip archives** (`core/Archives.kt`, java.util.zip, so no dependency):
+  - Tap a zip, jar, cbz or epub to look inside like a folder.
+  - *Extract all* or just one file or folder; it always goes into a new folder
+    named after the archive, never over anything.
+  - *Compress into a .zip* from a selection.
+  - Protected against archives naming paths outside their folder ("zip slip").
+  - On the phone, picker-linked archives are read through a temporary copy and
+    extracted via a staging folder. Compressing needs phone storage (all-files
+    access).
+- **Duplicates** (`core/Archives.kt` › `Duplicates`), in this device's tracked
+  folders:
+  - Files of equal size (≥ 1 KB) are compared by SHA-256 only when sizes
+    collide.
+  - Groups are shown biggest saving first, with *Show in its folder* and
+    *Delete this copy*, which uses the usual recoverable delete.
+- **Progress on large copies:** *"Copying 12 of 340 (1.2 GB) · name"*, counted
+  before it starts. Copies into picker-linked folders count up as they go.
+  Extract and compress report too.
+- **Desktop drag and drop:** files dragged from other apps onto a folder in
+  eufiles are copied in. Dragging *out* of eufiles isn't built yet.
+- **euview edits text** (`files/TextEdit.kt`, `files/FileEditor.kt`; a `save`
+  slot on FilePlatform; eumeter stays read-only because it doesn't supply one):
+  - An *Edit* chip on text, code, data and markdown, with Save / Cancel.
+  - A failed save keeps what you typed. Leaving with unsaved changes asks
+    first.
+  - Line endings, the final newline and a UTF-8 BOM are kept as they were, and
+    an unchanged save writes the identical bytes.
+  - euview takes ACTION_EDIT.
+  - Refused on purpose: files cut short by the size limit or over 1 MiB, files
+    that couldn't be fully read, non-UTF-8 text, and read-only grants (said
+    plainly on Save).
+  - Image rotate-and-save was deliberately left out: it would lose EXIF and
+    could save a downsampled copy over the original.
+
+**Fifth pass:**
+- **Backup choice per file:** "Don't back up this file" (and back again) in a
+  tracked folder's file menu, and "Don't back these up" for a selection while
+  browsing.
+- **tar, tar.gz/tgz and single .gz** in the archive engine (`core/Archives.kt`
+  › `Tar`):
+  - Reads ustar names, GNU long names and pax paths, and is tested against
+    real archives made by the system's `tar`.
+  - Links and devices are never recreated; the same "never outside its
+    folder" guard as zip applies.
+  - A `.gz` file unpacks beside itself. 7z needs a library and isn't done.
+  - Uses only APIs available on Android 8+.
+- **Content fingerprints:** the backup reads each file once through a
+  SHA-256 digest (no extra read) and records it in the manifest. Files whose
+  backup copy is current carry the hash in the shared folder list, so other
+  devices tell true copies from namesakes (`Catalog.elsewhere` already
+  respects hashes).
+- **Desktop drag out:** files (or the whole selection) dragged from eufiles
+  into other apps arrive as an ordinary file list, as a copy.
+- **Install scripts:** `install-phone.sh` builds and installs euview and
+  eufiles (and checks them afterwards). `install-desktop.sh` builds, stops
+  and installs eufiles' deb alongside eumeter and eusync.
+
+**Sixth pass (Jim: "both cabinets and rooms should be navigable within the
+eufiles system. Adding a field to cabinets in the synced record is fine"):**
+- **The record field:** `drawers.folderLink` (JSON `{deviceId, folderUid,
+  name}`):
+  - Phone DB **v41** (`MIGRATION_40_41`, one nullable column).
+  - Read and written by `SyncRowCodec.drawer`, the main export
+    (BackupUseCase) and the history snapshot.
+  - Rooms carry it inside their own record, because room exports filter the
+    main export.
+  - Desktop sets it with `CabinetOps.setFolderLink`, editing the row in place.
+- **eufiles shows eumeter** (`core/RecordView.kt`, `filesmanager/Virtual.kt`),
+  as an *eumeter* section with *Cabinets* and each room:
+  - Every cabinet, including empty ones, from the record's `drawers` table.
+    It's scanned out of data.json as a stream (`JsonScan`), never loading
+    the whole record, and re-read only when data.json changes.
+  - Notes appear as their readable copies under `cabinets/`. They open
+    read-only: euview gets a read grant only on the phone, and desktop
+    opens a read-only temp copy, because eumeter never reads those copies
+    back.
+  - A cabinet's linked folder appears inside it, and any device's folder
+    browses from its list.
+  - These places are read-only in eufiles: no new folder, paste, rename,
+    delete or drag.
+- **eumeter shows the folder:**
+  - Phone: the cabinet's "⋮" gets *Show a folder's files here… / Change the
+    folder shown here…*.
+  - Desktop: a folder button on the cabinet bar.
+  - Shared `FolderLinkPicker` / `LinkedFolderStrip` / `LinkedFolderPanel`
+    list every device's tracked folders and their files, with marks.
+  - Tapping a file hands it to eufiles: on the phone the explicit
+    `com.eumeter.eufiles.action.OPEN_PLACE` intent, on the desktop
+    `eufiles --place=device:folder:path`. eufiles opens it if it's here,
+    offers the backup copy, or says which device has it.
+  - eumeter only reads its eumeter folder: no new permission, no file
+    access. The phone manifest just gains package visibility for eufiles.
+- Tests: `RecordViewTest` covers the stream scan around tricky strings and
+  nesting, cabinets including empty ones (deleted ones dropped), the
+  sanitised folder names, notes, rooms and link parsing.
+
+**Seventh pass (2026-11-14/15): file panels, file search, and a design pass**
+- **File search in eumeter:** eumeter's search shows a *Files · N* section
+  after the record's own results (`CabinetSearchResults(files = …)` /
+  `fileHits`).
+  - From home it searches every device's files.
+  - Inside a cabinet it searches only the folder that cabinet shows.
+  - A hit opens through eufiles (`EFileKey`
+    "efile:<device>:<folder>:<path>").
+- **File panels:** a new widget kind `WidgetKind.FILE`, made from
+  *+ › A file* on both apps.
+  - `FilePickerFlow` picks the folder, then the file.
+  - Its `url` is the EFileKey, so it syncs like any widget. A tap hands it to
+    eufiles; the face shows a document glyph and the file's name.
+  - Being a widget metric, it can't be swept as an empty panel.
+- **Design pass, eumeter as the model:**
+  - **One family look:** `files/EuFamilyTheme.kt` copies eumeter's palette
+    value for value (warm dark grey `#14110E`, never black; amber accent;
+    warm off-white), along with its type scale and 12 dp shapes. Both eufiles
+    and euview use it. euview's accent choices start with eumeter's own amber,
+    which is the default.
+  - **eufiles home, sleek until asked:**
+    - The title, a search icon (the field appears only when asked) and ⋮
+      (look again, duplicates, trash, if-lost, the marks, settings).
+    - *This phone/computer* first: storage, tracked folders with marks, then
+      one quiet *Add a folder*. Then *eumeter* (cabinets and rooms), then each
+      other device as a section with a quiet *If lost…*.
+    - The cards became single quiet rows, and the redundant refresh button is
+      gone.
+  - **eumeter's section head everywhere:** small, bold, muted text over a
+    hairline.
+  - **Never label an absence:** empty-folder lines removed (search still
+    says when nothing matches).
+  - **Marks** are told apart by shape, then by tone: cloud warm white, backup
+    amber, other device muted, only-here red, instead of three yellows.
+  - **euview's header:** icons rather than words for *Open with* and *More*,
+    drawn in-package (`EuGlyphs`) so euview still needs no icon library.
+  - Without all-files access, linked folders were listed twice on the phone;
+    now once.
+
+**Eighth pass (2026-11-15): what every file manager has**
+Checked against Nautilus and Dolphin (desktop) and Files by Google and
+Material Files (Android), so eufiles can stand in for the built-in one.
+Shared code is `filesmanager/BrowseScreen.kt` and `Basics.kt`; every new host
+call has a default (`FilesHost`: `pref`, `quickPlaces`, `recent`,
+`thumbnail`, `newFile`, `pathOf`, `locOfPath`, `changeStamp`,
+`openTerminal`).
+- **Navigation:**
+  - Forward as well as back (Alt+←/→, and the mouse's back/forward buttons);
+    Alt+Home goes home.
+  - Alt+↑ or Backspace goes to the folder above.
+  - Clicking the empty end of the path, Ctrl+L, or ⋮ › *Go to a path…* turns
+    the crumbs into a typed path (`~` and file:// work; a file's path opens
+    its folder).
+  - **Sidebar on a wide window** (≥ 840 dp; the desktop now opens at
+    1100 × 820 with no column cap): eufiles, Recent, Places (the standard
+    folders and drives), Bookmarks (pinned, then tracked folders) and Trash.
+    The current place is highlighted.
+- **Standard folders:**
+  - Desktop: read from `~/.config/user-dirs.dirs`, so renamed or translated
+    ones are found.
+  - Phone (with all-files access): Downloads, Camera, Pictures, Documents,
+    Music and Videos.
+  - On a narrow screen these show as tiles on home.
+- **Recent:**
+  - Desktop: the system's `recently-used.xbel`.
+  - Phone: Android's media index (needs all-files access).
+  - A strip of pictures at the top of home, with *See all*.
+- **Bookmarks:** any folder (⋮, a right-click, or Ctrl+D). Kept on this
+  device.
+- **List or grid,** with pictures of images, videos, PDFs and album covers.
+  - Desktop: the system's thumbnail cache first, otherwise the image read at
+    reduced size.
+  - Phone: Android's thumbnailer, with PdfRenderer for PDFs.
+  - Ctrl+1 and Ctrl+2 switch between them.
+- **Remembered:** the sort, its direction, hidden files and grid/list
+  (`pref`, device-local).
+- **Mouse:** right-click menus on an item (open, open with, terminal, show
+  in its folder, cut/copy/share, rename, compress, copy path, bookmark, keep
+  track, backup choice, details, delete) and on empty space (new folder, new
+  file, paste, select all, hidden, look again, go to a path, copy path,
+  terminal, bookmark, keep track). Ctrl-click and Shift-click select.
+- **Keyboard:**
+  - ↑ ↓ (and ← → in the grid), Home/End and PgUp/PgDn move; Enter opens;
+    Space selects.
+  - Shift extends the selection; Esc clears it, then closes the search.
+  - Ctrl+A, Ctrl+C/X/V, Delete (asks first), F2 rename.
+  - Ctrl+Shift+N new folder, Ctrl+H hidden, Ctrl+F search, F5 or Ctrl+R look
+    again, Ctrl+I details.
+  - Typing a name jumps to it.
+- **Search in a folder:** filters as you type. *Subfolders* searches
+  everything below, showing each hit's location, and stops at 20,000 folders
+  or 500 hits (and says so).
+- **New file** (the name is selected up to `.txt`). Rename selects the name
+  up to its extension.
+- **Details:** the full path (selectable, with *Copy path*), the MIME type,
+  and a folder's size and file count, walked in the background.
+- **Selection:** a check replaces the icon; the bar shows the count and
+  total size.
+- **Follows changes made elsewhere:** the open folder looks again when its
+  modified time changes (checked every 2 s), and the old listing stays on
+  screen while reloading.
+- **Ninth pass, the rest (2026-11-15):**
+  - **Tabs:**
+    - Ctrl+T opens a tab at the current place; Ctrl+W closes it;
+      Ctrl+Tab and Ctrl+PgUp/PgDn switch between tabs.
+    - A middle-click on a folder, or *Open in new tab*, opens it in a tab;
+      a middle-click on a tab closes it.
+    - The strip shows only once there are two tabs.
+  - **Split view:** F3 or ⋮ › *Split view*, on a wide window. Each pane has
+    its own history; a press makes a pane active (marked by a thin amber
+    line). Cut in one pane, paste in the other.
+  - **Undo:** Ctrl+Z (up to 30 steps this session), and the bar offers
+    *Undo* for 10 s after:
+    - a rename;
+    - a move (put back where it came from);
+    - a copy (the copies go to the trash);
+    - a new folder or file (it goes to the trash);
+    - a delete (restored from the trash, matched by original path; only
+      where the trash is recoverable).
+    - Pastes into a folder that already has one of the names are not
+      undoable, because the copies got new names. New files no longer take a
+      free name, so undo can only ever remove what it made.
+  - **Starred:** any file or folder (right-click › *Star*). A star shows in
+    the list; *Starred* is in the sidebar or on home. Kept on this device.
+  - **Android category views** (with all-files access): Images, Videos,
+    Audio, Documents and Apps (APKs), from the media index, newest first
+    (`cat:<kind>` places).
+    - The files can be opened, shared, renamed, moved and deleted, but the
+      view isn't a folder to put things into.
+    - Each file shows its folder; tiles under *By kind* on home.
+  - **Drives (desktop):**
+    - Removable and hot-plugged drives come from `lsblk` every 3 s, so a
+      stick appears by itself.
+    - An unmounted one is listed dimmed; a click mounts it with `udisksctl`
+      (which may ask for the password) and opens it.
+    - ⏏ unmounts, and powers the drive off only when `lsblk` says it is
+      removable.
+  - **Network places (desktop):**
+    - What the system has already connected: GVFS mounts in
+      `/run/user/<uid>/gvfs` (smb/sftp/…, ejectable via `gio mount -u`), and
+      cifs/nfs/sshfs/davfs/rclone mounts in `/proc/mounts`.
+    - eufiles opens no network connection itself. A *Connect to server…* that
+      calls `gio mount` is NOT built: it is Jim's call whether eufiles may
+      start network connections, even through the system.
+  - **Phone:** smb/sftp would need internet access, which eufiles doesn't
+    have, so it is not built. Drives on the phone are the volumes Android
+    mounts itself.
+
 **Not yet:**
-- Per-file backup choices.
+- 7z archives (needs a library).
 - eumeter's own cabinets and the desktop showing the same inventories.
 - Hashing (matching is by name + size).
+
+### 5.3 Files inside eumeter's cabinets — A built (2026-11-13/14), B–C proposed
+
+The last piece of the umbrella: eumeter's own cabinets showing files, as
+§2.4 imagined. What makes it cheap: eumeter **already reads its eumeter
+folder** (that's the record), and eufiles' folder lists
+(`eufiles/inventory/…`) live there. So eumeter can show every device's files
+**with no new permission and no file access at all**. It only lists; opening
+and organising stay with eufiles and euview.
+
+- **A. A cabinet that *is* a folder** (recommended first):
+  - A cabinet's settings gain *Show a folder's files here*, which picks a
+    tracked folder (any device's) from the folder lists.
+  - The cabinet then shows, below its notes and metrics, that folder's
+    sub-folders and files with the marks (cloud / backup / other device /
+    only here).
+  - Tapping a file hands it to eufiles (an explicit intent naming device,
+    folder and path). eufiles opens it in euview when the file is on this
+    device, or offers the backup copy or "it's on <device>" when it isn't.
+  - eumeter never writes files; *Organise in eufiles* is one tap away.
+  - Data: one field on the cabinet (`folderLink: {deviceId, folderUid}`),
+    synced like the rest of the cabinet. *This is where the record changes,
+    so it needs your sign-off.*
+- **B. File panels** (BUILT, seventh pass): a window to one file on any surface, showing
+  its kind, size, marks and, later, a thumbnail. Tapping opens it in euview.
+  It uses the panel model's existing "window" idea.
+- **C. Search** (BUILT, seventh pass): eumeter's cabinet search also finds files by name across
+  all folder lists. It's the same engine as eufiles' search
+  (`Catalog.search`).
+
+Desktop eumeter gets all three at the same time (shared ui-core, as always).
 
 ## 6. Order of work
 

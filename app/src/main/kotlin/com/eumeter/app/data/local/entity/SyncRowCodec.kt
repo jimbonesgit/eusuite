@@ -230,6 +230,7 @@ object SyncRowCodec {
         createdAt = row.lng("createdAt") ?: 0L,
         deletedAt = row.lng("deletedAt"),
         uid = uid, updatedAt = row.stamp(), writerId = row.writer(),
+        folderLink = (row.opt("folderLink") as? String)?.takeIf { it.isNotBlank() },
     )
 
     fun room(row: JSONObject, config: String, uid: String) = RoomEntity(

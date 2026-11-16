@@ -89,6 +89,46 @@ const ATTR_LABELS = {
 
 export function chipKey(type, ref) { return `${type}:${ref}`; }
 
+/** The same word, give or take a plural: "burger" and "Burgers". */
+function sameWord(a, b) { const s = (x) => x.replace(/s$/, ''); return a === b || s(a) === s(b); }
+
+/** word → Map(dish id → the dish name it is a word of), over every multi-word latin dish name. Built once. */
+const dishWords = new WeakMap();
+function dishWordIndex(knowledge) {
+  let idx = dishWords.get(knowledge);
+  if (!idx) {
+    idx = new Map();
+    for (const [name, ids] of knowledge.nameToDish) {
+      if (!name.includes(' ') || !/^[a-z0-9 ]+$/.test(name)) continue;
+      for (const w of name.split(' ')) {
+        if (w.length < 4) continue;
+        if (!idx.has(w)) idx.set(w, new Map());
+        for (const id of ids) if (!idx.get(w).has(id)) idx.get(w).set(id, knowledge.dish(id).names.find((x) => normalize(x.text) === name)?.text || name);
+      }
+    }
+    dishWords.set(knowledge, idx);
+  }
+  return idx;
+}
+
+/**
+ * A word (or phrase) standing in a name from the start of a word: "vegan" in "Vegane
+ * Fleischerei", "burger" in "Burgermeister", "momo" in "Momos" — but a short word is not the
+ * start of a long unrelated one: "momo" is not in "Momofuku", "pho" not in "Phoenix".
+ */
+const ENDINGS = new Set(['s', 'es', 'e', 'n', 'en', 'er', 'i', 'a', 'o', 'ria', 'rie']);
+function inName(hay, x) {
+  for (let i = hay.indexOf(x); i >= 0; i = hay.indexOf(x, i + 1)) {
+    if (i > 0 && hay[i - 1] !== ' ') continue;
+    let end = hay.indexOf(' ', i + x.length);
+    if (end < 0) end = hay.length;
+    const rest = hay.slice(i + x.length, end);
+    // The word itself, the word with an ending ("momos", "vegane"), or a long word leading a compound ("Burgermeister").
+    if (!rest || ENDINGS.has(rest) || x.length >= 6) return true;
+  }
+  return false;
+}
+
 function addChip(map, chip) {
   const key = chipKey(chip.type, chip.ref);
   const prev = map.get(key);
@@ -128,13 +168,25 @@ export function parseQuery(text, knowledge) {
         for (const id of dishes) {
           const d = knowledge.dish(id);
           const label = d.names.find((x) => normalize(x.text) === phrase)?.text || d.names[0].text;
-          addChip(chips, { type: 'dish', ref: id, label, weight: 1, origin: 'typed' });
+          addChip(chips, { type: 'dish', ref: id, label, phrase, weight: 1, origin: 'typed' });
           for (const [c, w] of Object.entries(d.cuisines)) if (knowledge.cuisine(c)) addChip(chips, { type: 'cuisine', ref: c, label: knowledge.cuisine(c).label, weight: w, origin: 'dish' });
           for (const a of d.attrs) if (DESCRIPTIVE_ATTRS.has(a)) addChip(chips, { type: 'attr', ref: a, label: ATTR_LABELS[a] || a.replace(/_/g, ' '), weight: 0.35, origin: 'dish' });
         }
       }
       const cuisines = knowledge.aliasToCuisine.get(phrase);
-      if (cuisines) { hit = true; for (const c of cuisines) addChip(chips, { type: 'cuisine', ref: c, label: knowledge.cuisine(c).label, weight: 1, origin: 'typed' }); }
+      if (cuisines) {
+        hit = true;
+        for (const c of cuisines) {
+          const label = knowledge.cuisine(c).label;
+          // Another word for a cuisine means the cuisine, and its places answer: döner is Kebab,
+          // jerk is Jamaican, sashimi is Sushi, ceviche is Peruvian. The exception is an umbrella
+          // style (cuisines.json `umbrella`), which gathers unrelated dishes: "banh mi" under
+          // Sandwiches, "momo" under Dumplings, "bagel" under Deli ask for the dish — the
+          // style's places could have it, they do not answer it.
+          const own = !dishes || !knowledge.cuisine(c).umbrella || c === phrase.replace(/ /g, '_') || sameWord(normalize(label), phrase);
+          addChip(chips, own ? { type: 'cuisine', ref: c, label, weight: 1, origin: 'typed' } : { type: 'cuisine', ref: c, label, weight: 0.8, origin: 'dish' });
+        }
+      }
       const kind = kindIndex.get(phrase);
       if (kind) { hit = true; addChip(chips, { type: 'kind', ref: kind, label: KINDS[kind], weight: 1, origin: 'typed' }); }
       const lex = knowledge.wordTokens.get(phrase);
@@ -148,6 +200,19 @@ export function parseQuery(text, knowledge) {
         }
       }
       if (hit) for (let j = i; j < i + n; j++) used[j] = true;
+    }
+  }
+  // One word of a dish's name ("kothu" of kothu parotta, "peameal" of peameal bacon): the
+  // dish, when the word points at one or two and nothing else claimed it.
+  for (let i = 0; i < ws.length; i++) {
+    if (used[i] || ws[i].length < 4) continue;
+    const ids = dishWordIndex(knowledge).get(ws[i]);
+    if (!ids || ids.size > 2) continue;
+    used[i] = true;
+    for (const [id, full] of ids) {
+      const d = knowledge.dish(id);
+      addChip(chips, { type: 'dish', ref: id, label: full, phrase: ws[i], weight: 1, origin: 'typed' });
+      for (const [c, w] of Object.entries(d.cuisines)) if (knowledge.cuisine(c)) addChip(chips, { type: 'cuisine', ref: c, label: knowledge.cuisine(c).label, weight: w, origin: 'dish' });
     }
   }
   // CJK / Thai / other unspaced scripts: try substrings of the whole query against dish names and aliases.
@@ -178,7 +243,7 @@ export function parseQuery(text, knowledge) {
     for (const p of cu.parents) if (knowledge.cuisine(p)) addChip(chips, { type: 'cuisine', ref: p, label: knowledge.cuisine(p).label, weight: round(c.weight * 0.4), origin: 'graph' });
   }
   // The raw words always match names directly.
-  addChip(chips, { type: 'text', ref: normalize(raw), label: `“${raw}” in the name`, weight: 1, origin: 'text' });
+  addChip(chips, { type: 'text', ref: normalize(raw), raw, label: `“${raw}” in the name`, weight: 1, origin: 'text' });
 
   // A dish chip that reads the same as a cuisine chip ("pizza" / "Pizza") would look like a duplicate; keep the cuisine.
   const cuisineLabels = new Set([...chips.values()].filter((c) => c.type === 'cuisine').map((c) => normalize(c.label)));
@@ -249,7 +314,18 @@ export function applyChipOverrides(chips, overrides) {
 const PRICE_LEVELS = { PRICE_LEVEL_FREE: 0, PRICE_LEVEL_INEXPENSIVE: 1, PRICE_LEVEL_MODERATE: 2, PRICE_LEVEL_EXPENSIVE: 3, PRICE_LEVEL_VERY_EXPENSIVE: 4 };
 
 /** Per-place derived facts, computed once per place per search. */
+const analysed = new WeakMap(); // place → { hits, minute, a }
 function analyse(place, knowledge, ctx) {
+  const hits = knowledge.placeNameHits(place);
+  const minute = Math.floor(ctx.now.getTime() / 60000);
+  const was = analysed.get(place);
+  // The same place, the same knowledge, the same minute, the same Google fields: the same answer.
+  if (was && was.hits === hits && was.minute === minute && was.google === place.google && was.gAt === place.google?.fetchedAt) return was.a;
+  const a = analyseNow(place, knowledge, ctx);
+  analysed.set(place, { hits, minute, google: place.google, gAt: place.google?.fetchedAt, a });
+  return a;
+}
+function analyseNow(place, knowledge, ctx) {
   const cuisineIds = new Set();
   const cuisineById = new Map(); // id → osm value that gave it
   for (const v of place.cuisines) for (const id of knowledge.cuisinesForOsmValue(v)) { cuisineIds.add(id); if (!cuisineById.has(id)) cuisineById.set(id, v); }
@@ -326,12 +402,30 @@ function evalSignal(signal, place, a, knowledge, ctx, vibeId) {
   }
 }
 
+/**
+ * chipEvidence, remembered per place: what a chip says about a place changes only with the
+ * chip (its weight, the word typed), the place's analysis (renewed each minute, for hours)
+ * and the area (what counts as local). The map moving or tiles arriving re-run the same
+ * search over thousands of places; only a new word needs new work.
+ */
+const evidenceMemo = new WeakMap(); // place → Map(key → evidence[]) for one analysis
+function evidenceFor(chip, place, a, knowledge, ctx, areaKey) {
+  let m = evidenceMemo.get(place);
+  if (!m || m.a !== a || m.size > 200) { m = new Map(); m.a = a; evidenceMemo.set(place, m); }
+  const k = `${chip.key}|${chip.weight}|${chip.phrase || ''}|${areaKey}`;
+  let e = m.get(k);
+  if (!e) { e = chipEvidence(chip, place, a, knowledge, ctx); m.set(k, e); }
+  return e;
+}
+
 /** Evidence a chip gives for a place. Returns [] when it does not apply. */
 function chipEvidence(chip, place, a, knowledge, ctx) {
   const out = [];
   const push = (source, text, weight, confidence, extra = {}) => { if (weight !== 0) out.push({ source, text, weight: round(weight), confidence, chip: chip.key, group: `${source}|${text}`, ...extra }); };
   switch (chip.type) {
     case 'cuisine': {
+      // Nothing about the place speaks of any cuisine (a bar, a supermarket, an untagged café): nothing to weigh.
+      if (!a.cuisineIds.size && !a.lexHits.length && !a.dishHits.length && !a.googleCuisines.size) break;
       const desc = knowledge.descendants(chip.ref);
       const anc = knowledge.ancestors(chip.ref);
       const label = knowledge.cuisine(chip.ref)?.label || chip.ref;
@@ -398,7 +492,8 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
       for (const h of a.dishHits) {
         const main = mainWeight(h.dish.cuisines);
         for (const [id, w] of Object.entries(h.dish.cuisines)) {
-          const link = nameLink(id, w, main);
+          let link = nameLink(id, w, main);
+          if (link && h.small && link.tier === 'answer') link = { ...link, tier: 'possible', f: 0.5 }; // "dal", "sub": a small word, a weak sign
           if (link && better({ ...link, w: w * link.f }, bestDish)) bestDish = { ...link, w: w * link.f, h };
         }
       }
@@ -410,7 +505,13 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
     }
     case 'dish': {
       const h = a.dishHits.find((x) => x.dish.id === chip.ref);
-      if (h) push(SOURCES.OURS, `“${h.text}” in the name`, chip.weight, 0.9, { group: `Ours|name:${h.text}` });
+      if (!h) break;
+      // Dishes are filed in families (poutine, butter tart and smoked meat together). The name
+      // holding what was typed answers it; the name holding a sibling ("Poutine House" for
+      // butter tart) is a kitchen that could have it.
+      const names = [place.name, ...Object.values(place.names || {})].filter(Boolean).map(normalize);
+      if (!chip.phrase || h.text.includes(chip.phrase) || names.some((n) => inName(n, chip.phrase))) push(SOURCES.OURS, `“${h.text}” in the name`, chip.weight, 0.9, { group: `Ours|name:${h.text}` });
+      else push(SOURCES.OURS, `“${h.text}” in the name — the same kitchen as ${chip.label}`, chip.weight * 0.45, 0.6, { group: `Ours|name:${h.text}`, tier: 'possible', says: `“${h.text}”`, hops: 1 });
       break;
     }
     case 'attr': {
@@ -428,7 +529,8 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
         if (!hit) continue;
         const factor = hit.factor ?? 1;
         // Tag hits read best as "note (key=value)"; everything else already says what it is.
-        const text = /^(tag|no_tag|kind):/.test(r.signal) && r.note ? `${r.note} (${hit.text})` : hit.text;
+        // …and a place type says it all by itself ("a pub", not "a pub (Pub)").
+        const text = /^kind:/.test(r.signal) && r.note ? r.note : /^(tag|no_tag):/.test(r.signal) && r.note ? `${r.note} (${hit.text})` : hit.text;
         push(hit.source, text, chip.weight * r.weight * factor, r.confidence, { learned: hit.learned, group: hit.group });
       }
       break;
@@ -439,8 +541,11 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
       // Whole words, from their start: "late" is not in "Chocolaterie", "pho" not in "Phoenix",
       // but "vegan" is in "Vegane Fleischerei" and "burger" in "Burgermeister".
       const hay = [place.name, ...Object.values(place.names || {}), place.google?.displayName?.text].filter(Boolean).map(normalize);
-      const atWordStart = (h, x) => h.startsWith(x) || h.includes(` ${x}`);
-      if (hay.some((h) => atWordStart(h, q))) push(SOURCES.OSM, `name contains “${q}”`, chip.weight, 1);
+      const atWordStart = inName;
+      // The place's own cuisine tag saying exactly what was typed (cuisine=shawarma, cuisine=banh_mi).
+      const said = place.cuisines.find((v) => normalize(v.replace(/_/g, ' ')) === q);
+      if (said) push(SOURCES.OSM, `cuisine=${said}`, chip.weight, 0.95, { group: `OSM|cuisine:${said}` });
+      if (hay.some((h) => atWordStart(h, q))) push(SOURCES.OSM, `name contains “${chip.raw || q}”`, chip.weight, 1); // as typed ("späti"), not as compared ("spati")
       else {
         const parts = q.split(' ').filter((w) => w.length > 2);
         const found = parts.filter((p) => hay.some((h) => atWordStart(h, p)));
@@ -500,6 +605,7 @@ export function searchPlaces(places, chips, filters, sort, ctx) {
   const topDish = Math.max(0, ...dishCuisines.map((c) => c.weight));
   const likelyKeys = new Set(dishCuisines.filter((c) => c.weight >= 0.5 || c.weight === topDish).map((c) => c.key));
   const chipByKey = new Map(chips.map((c) => [c.key, c]));
+  const areaKey = Object.keys(ctx.areaNames || {}).join(',');
   const results = [];
   for (const place of places) {
     const a = analyse(place, knowledge, ctx);
@@ -508,8 +614,14 @@ export function searchPlaces(places, chips, filters, sort, ctx) {
     // one badge per distinct reason, keeping the strongest.
     // Every piece counts toward the score; the badges show one reason per thing looked at
     // (the strongest), so "pho" in a name is one badge, not one per cuisine it implies.
+    // A guess on top of a suggestion is noise: "beer" suggests Izakaya, and every place that
+    // says only "Asian" then "could be Izakaya". A suggestion counts where the place says it;
+    // "says only something broader" is for what was asked (or a dish's own cuisine).
     const all = [];
-    for (const chip of chips) all.push(...chipEvidence(chip, place, a, knowledge, ctx));
+    for (const chip of chips) {
+      const guessOk = directKeys.has(chip.key) || likelyKeys.has(chip.key);
+      for (const e of evidenceFor(chip, place, a, knowledge, ctx, areaKey)) if (guessOk || e.tier !== 'possible') all.push(e);
+    }
     // What was asked speaks first: cuisine=asian searching sushi reads "could be Sushi",
     // not "could be Korean" from a suggestion that happened to weigh more.
     const voice = (e) => (directKeys.has(e.chip) ? 2 : likelyKeys.has(e.chip) ? 1 : 0);
@@ -572,7 +684,13 @@ export function searchPlaces(places, chips, filters, sort, ctx) {
   if (sort === 'nearest') results.sort((x, y) => tier(x, y) || byDist(x, y));
   else if (sort === 'google') results.sort((x, y) => tier(x, y) || (x.googleRank || 999) - (y.googleRank || 999) || y.score - x.score || byDist(x, y));
   else if (terms.length > 1 && match === 'any') results.sort((x, y) => tier(x, y) || y.termsMatched.length - x.termsMatched.length || y.score - x.score || byDist(x, y));
-  else results.sort((x, y) => tier(x, y) || y.score - x.score || byDist(x, y));
+  else {
+    // Best match: the evidence, eased by distance — the search reaches a few kilometres, and
+    // an equal pizzeria at the corner should not list under one across town. Close costs
+    // nothing; the far edge of the area gives up a quarter.
+    const eased = (r) => r.score * (1 - 0.25 * Math.min(1, (r.distance ?? 0) / 2500));
+    results.sort((x, y) => tier(x, y) || eased(y) - eased(x) || byDist(x, y));
+  }
   return results;
 }
 

@@ -627,6 +627,8 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
+        EubrowserDataSection(store)
+
         Spacer(Modifier.height(24.dp))
         Text("Record", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)

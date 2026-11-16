@@ -10,14 +10,6 @@ package com.eumeter.ui.model
  * hands over these.
  */
 
-/** A running (or paused) timer/duration panel. */
-data class TimerState(
-    val isRunning: Boolean = false,
-    val elapsedMs: Long = 0L,
-    /** Non-null = countdown mode. */
-    val targetMs: Long? = null,
-)
-
 /** The value-picking overlay opened by holding a numeric panel. */
 data class SliderState(
     val metricId: Long,

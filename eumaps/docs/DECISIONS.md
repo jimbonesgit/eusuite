@@ -4,6 +4,155 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2026-11-15 — real timezones, freer gestures, Toronto as the second city
+
+Jim: use real timezone data; every gesture smooth and not overly constrained;
+test Toronto (a more varied food scene, niche things hard to find), then see
+what the fixes do to Leipzig and back. Ontario baked beside Saxony: 60,676
+places, 1,885 bundles, 26 MB, eight minutes. `tests/battery.sh` runs a list of
+searches in the real app and prints answers, first rows and chips.
+
+**Timezones are real.** The baker stamps every bundle with its IANA zone
+(`timezonefinder`, real boundaries; Ontario alone has four); the app reads
+weekday, hour and month in that zone through the browser's own timezone
+database (`nowIn`), daylight saving included. Outside a baked area: the
+country's zone when the whole country keeps one clock
+(`web/data/timezones.json`, 224 countries from IANA `zone.tab`), and only
+then the sun's hour by longitude. Toronto at 14:25 read from a phone at 20:25
+shows a café "open until 20:00", not closed.
+
+**Coverage is the extract's own boundary.** The first two-extract bake used a
+bounding box, which claimed everything between Leipzig and Toronto; cells of
+seen nodes still claimed downtown Detroit and Buffalo, because a 7 km bundle
+on a border river holds both banks. The baker now reads the `.poly` Geofabrik
+publishes beside each extract (thinned to a point every 200 m, a few hundred
+corners) and the app tests each tile's centre against it. Without a `.poly`
+the seen-cells fallback stands, approximate at the edge.
+
+**Gestures.** The bar between map and list takes the whole range — all map,
+all list, anywhere between — and stays where it is let go (ends snap within
+40 px; a tap hides and shows). Sheets follow the finger from anywhere on
+them, buttons included; the body too when it is scrolled to its top
+(`touch-action: pan-down` set ahead of the touch, so the browser hands
+downward pulls over and keeps the upward scroll); release speed is read from
+the last moments, not the whole drag; a quarter of the height or a flick
+closes; the scrim fades with the pull; pulling up stretches a little and
+lets go. Nine checks with synthetic pointers in `tests/app.test.html`. Not
+yet felt on a real phone.
+
+**What Toronto showed, as rules (each pinned in `tests/engine.test.js`).**
+- *A dish family is not the dish.* Dishes are filed in families (poutine,
+  butter tart and smoked meat together). "butter tart" returned poutine
+  shops as answers. The name holding what was typed answers; a sibling in
+  the name is "the same kitchen", possible.
+- *A dish listed as another word for a broad cuisine asks for the dish.*
+  "banh mi" (an alias of Sandwiches) answered with all 127 sandwich shops;
+  "momo" with every dumpling place; "bagel" with every deli. The cuisine's
+  places could have it; the cuisine's own name ("pizza", "tacos", "pho")
+  stays the cuisine. banh mi: 127 answers → 7. A `cuisine=` tag that says
+  exactly what was typed (cuisine=shawarma) answers, whatever the name.
+- *A short word is not the start of a long one.* "momo" matched Momofuku,
+  "pho" would match Phoenix. A word matches in a name as itself, with an
+  ending ("Momos", "Vegane"), or — six letters and up — leading a compound
+  ("Burgermeister").
+- *One word of a dish's name finds the dish*: "kothu" (kothu parotta),
+  "peameal" (peameal bacon) were unknown words.
+- *Chips lead with what was typed, then strength, then count.* By count
+  alone "cheap" and "bread" led "jerk".
+- *One row per place*: the same name within ~40 m is one place (OSM's point
+  and building); the fuller record stays.
+
+**Back in Leipzig.** Same battery before and after: "pizza" 65 answers, the
+Späti, Korean, late-night and coffee lists unchanged. "döner" first fell from
+63 answers to 22: the alias rule above was too blunt — it demoted every
+cuisine one of whose aliases is also a dish (230 of them: döner→Kebab,
+jerk→Jamaican, sashimi→Sushi, ceviche→Peruvian), when those aliases are the
+knowledge layer saying *the word means the cuisine*. Jim: kebab shops are
+direct answers for döner, in Germany and beyond. **So the knowledge says
+which styles are umbrellas** (`"umbrella": true` in cuisines.json: Dumplings,
+Sandwiches, Deli, Pastry, Cake, Desserts, Pancakes, Donuts, Street food,
+Small plates, Cheese, Noodles, Curry — styles gathering unrelated dishes).
+Only under an umbrella does a typed dish ask for the dish alone; everywhere
+else an alias means the cuisine and its places answer. döner: 62 answers
+again; jerk: 29 (Jamaican places); banh mi stays at 7. A small everyday word
+that is also a dish ("dal", "sub", "pan") alone in a name keeps a place
+possible, not an answer ("Dal Moro's Fresh Pasta" answered "momo" through
+Nepalese dal). A change tried and reverted: demoting "says only Asian —
+could be Tibetan" for a dish search to related broke the pinned bibimbap
+decision (broader places stay possible, nearer first).
+
+**Speed.** 3,241 places in view in Toronto. A search was ~115 ms on the
+desktop; places that say nothing about any cuisine now skip cuisine
+weighing, a place's analysis is kept for the minute, and what a chip says
+about a place is remembered per place: a new word ~80 ms, the same search
+again (the map moved, tiles arrived) 14–22 ms.
+
+**Known and left.** Hours in Toronto are sparse in OSM (2,468 of 3,241 places
+have none). "Guyanese", "Somali", "pupusa" have no direct answers downtown —
+the data, not the engine. "schnitzel" in Leipzig answers with a Knödel place
+through its dish family's cuisines.
+
+## 2026-11-13 — accuracy pass on real data (baked Leipzig, 1,243 places in view)
+
+Measured in the real app with the Saxony bake (`tests/harness.sh` + `tests/cdp.py`),
+not guessed. What was wrong, and what it is now:
+
+**"Late night" matched 996 of 1,243 places.** `open_after:01:00` compared
+against 01:00 as minutes of the same day, so every place that opens at all was
+"open past 01:00". Hours before 06:00 now mean the night after the evening
+(`opensAfter`); an open-ended span counts as late only when it already runs to
+22:00. Late night is 239 answers, bars with real hours first.
+
+**Hours.** Whole-month seasons are understood (`Apr-Oct: Mo-Su 10:00-18:00`,
+a summer rule overriding the year-round one); dates inside a month, nth
+weekdays, sunrise and week numbers still say unknown. `Mo - Fr`, en dashes,
+`Mo-Fr: …`, `24/7 closed` parse. Unparsed values in Leipzig: 33 → 14 of
+1,413 (the rest are free text). A closed place with a span still to come
+says "closed · opens 17:30". **Opening hours are read on the places' clock**
+(`nowAt`): a map more than 2.5 h of sun away from the phone's zone uses the
+longitude's hour — Bangkok from Leipzig no longer reads as Leipzig time. No
+timezone data ships, so this is the sun's hour, not the legal one.
+
+**A guess on top of a suggestion is dropped.** "beer" suggests Izakaya, and
+every place saying only "Asian" then "could be Izakaya" (76 of them); "döner"
+listed every German restaurant as "could be Berlin". "Says only something
+broader" is now for what was asked or a dish's own cuisine; a suggestion
+counts where the place says it. A Späti is a shop kind, not a Berlin dish
+(it suggested German, Kebab, Street food).
+
+**Best match eases by distance.** The search reaches 2.5 km; equal evidence at
+the corner lists above equal evidence across town (up to a quarter off at the
+far edge). Nearest is unchanged.
+
+**The list stays still.** It is rebuilt only when what it shows changed (a
+signature of the rows), keeps its scroll when it is, and the chips row keeps
+its sideways scroll: tiles and location fixes used to rebuild it under a
+scrolling finger and snap it back to a stale position. 300 rows, then "Show
+300 more". **Every result has its dot** (was the nearest 300 — the rest of the
+map looked empty); shops draw smaller and dimmer than places to eat when
+nothing is searched.
+
+**Reopening where you were is real now.** The open place (`p=`) and the
+list's scroll (`sc=`) were written to the URL and never read back. A tapped
+row whose place is outside the map brings it into view; that move is the
+app's, so the list is not re-centred under the finger (`searchArea` follows
+only the user's own moves). The open sheet redraws when its place's details
+arrive.
+
+**In the family.** eumaps answers `geo:` links and the Maps category (the
+home screen's Maps tile, an address in another app): `geo:lat,lon?z=` shows
+the spot, `geo:0,0?q=pizza` searches where the map was. A place has Share
+(the phone's share sheet: name, kind, address, map link). On the emulator
+the spot and search links and the bundled layer work (1,243 places for
+Leipzig, no Overpass); the pin form `q=lat,lon(Label)` and Share were not
+exercised (the emulator ran out of memory), and nothing of this round has
+run on a real phone yet.
+
+**Smaller.** Evidence reads "name contains “späti”" (as typed), "a pub" (not
+"a pub (Pub)"). The baked date left the map (it is in Settings; the map says
+so only past 60 days). Chip counts reuse the search just run. Back resets
+what the URL writer remembers.
+
 ## 2026-11-07 (evening) — the baked food layer, and wider
 
 **Overpass is no longer the base list; a baked layer is.** `bake/bake.py`

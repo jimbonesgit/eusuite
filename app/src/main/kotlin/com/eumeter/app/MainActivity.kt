@@ -349,6 +349,7 @@ open class MainActivity : ComponentActivity() {
             // the tutorial while DataStore loads.
             val tutorialSeen by settings.tutorialSeen.collectAsState(initial = true)
             EumeterTheme(darkTheme = isDark, accentHex = accentHex) {
+                com.eumeter.app.ui.ProvideTimerHost {
                 EumeterRoot(
                     pendingSurveyId  = pendingSurveyId,
                     onSurveyConsumed = { pendingSurveyId.value = null },
@@ -365,6 +366,7 @@ open class MainActivity : ComponentActivity() {
                         overridePendingTransition(0, android.R.anim.fade_out)
                     },
                 )
+                }
                 // FIRST-USE CONSENT for Android's cloud backup (Jim):
                 // most people want it included; nobody gets it silently.
                 // One ask after the tutorial; changeable in Settings.

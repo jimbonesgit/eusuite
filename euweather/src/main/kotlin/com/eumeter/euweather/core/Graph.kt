@@ -45,6 +45,8 @@ enum class Line(val key: String, val title: String, val strip: Boolean) {
     PRESSURE("pressure", "Pressure", true),
     HUMIDITY("humidity", "Humidity", true),
     UV("uv", "UV", true),
+    AIR("air", "Air quality", true),
+    SPREAD("spread", "How sure (the runs' spread)", false),
 }
 
 class GraphColors(
@@ -93,6 +95,16 @@ fun Meteogram(
     modifier: Modifier = Modifier,
     conditions: List<Condition> = emptyList(),
     models: List<ModelLine> = emptyList(),
+    /**
+     * Climate, IN the weather: for a date, the usual low and high there (the
+     * medians, from Climate) — drawn as a faint band behind each day, so a
+     * forecast is seen against what the date normally brings. Null = not known.
+     */
+    usual: ((java.time.LocalDate) -> Pair<Float, Float>?)? = null,
+    /** The ensemble's spread round the temperature (Line.SPREAD), when it has been fetched. */
+    spread: Spread? = null,
+    /** The air-quality index for the Line.AIR strip, on the forecast's hours. */
+    air: FloatArray? = null,
 ) {
     val h = f.hourly
     if (count < 2 || start < 0 || start + count > h.size) return
@@ -161,10 +173,45 @@ fun Meteogram(
         }
         var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
         for (a in onAxis) for (i in start..end) if (!a[i].isNaN()) { lo = minOf(lo, a[i]); hi = maxOf(hi, a[i]) }
+        if (spread != null && Line.SPREAD in lines) for (i in start..end) if (spread.known[i]) { lo = minOf(lo, spread.t10[i]); hi = maxOf(hi, spread.t90[i]) }
+        // Each day in view with its usual range, as (first hour, last hour, low, high).
+        val usualDays = ArrayList<FloatArray>()
+        if (usual != null) {
+            var i = start
+            while (i <= end) {
+                var j = i
+                while (j + 1 <= end && h.time[j + 1].toLocalDate() == h.time[i].toLocalDate()) j++
+                usual(h.time[i].toLocalDate())?.let { (l, u) -> if (!l.isNaN() && !u.isNaN()) { usualDays += floatArrayOf(i.toFloat(), j.toFloat(), l, u); lo = minOf(lo, l); hi = maxOf(hi, u) } }
+                i = j + 1
+            }
+        }
         if (lo <= hi) {
             if (hi - lo < 4f) { val mid = (hi + lo) / 2; lo = mid - 2f; hi = mid + 2f }
             val top = 36.dp.toPx(); val bottom = mainH - 24.dp.toPx()
             fun y(v: Float) = bottom - (v - lo) / (hi - lo) * (bottom - top)
+            for (u in usualDays) {
+                val x0 = (x(u[0]) - step / 2).coerceAtLeast(0f); val x1 = (x(u[1]) + step / 2).coerceAtMost(size.width)
+                drawRect(colors.muted.copy(alpha = 0.13f), Offset(x0, y(u[3])), Size(x1 - x0, y(u[2]) - y(u[3])))
+            }
+            // Where the runs lie: nine in ten of them (pale), the middle half (darker).
+            if (spread != null && Line.SPREAD in lines) {
+                fun band(top: FloatArray, bottom: FloatArray, alpha: Float) {
+                    var i = start
+                    while (i <= end) {
+                        if (!spread.known[i]) { i++; continue }
+                        var j = i
+                        while (j + 1 <= end && spread.known[j + 1]) j++
+                        val p = Path()
+                        for (k in i..j) if (k == i) p.moveTo(x(k.toFloat()), y(top[k])) else p.lineTo(x(k.toFloat()), y(top[k]))
+                        for (k in j downTo i) p.lineTo(x(k.toFloat()), y(bottom[k]))
+                        p.close()
+                        drawPath(p, colors.warmB.copy(alpha = alpha))
+                        i = j + 1
+                    }
+                }
+                band(spread.t90, spread.t10, 0.13f)
+                band(spread.t75, spread.t25, 0.2f)
+            }
             val line = path(h.temp, start, end, ::x, ::y)
             val warm = Brush.horizontalGradient(listOf(colors.warmA, colors.warmB), 0f, size.width)
 
@@ -212,11 +259,13 @@ fun Meteogram(
             val top = stripsTop + stripH * n
             val a = when (s) {
                 Line.WIND -> h.wind; Line.CLOUD -> h.cloud; Line.PRESSURE -> h.pressure
-                Line.HUMIDITY -> h.humidity; else -> h.uv
+                Line.HUMIDITY -> h.humidity; Line.AIR -> air ?: FloatArray(h.size) { Float.NaN }; else -> h.uv
             }
             val second = if (s == Line.WIND) h.gusts else null
             fun say(v: Float): String = when (s) {
-                Line.WIND -> units.wind(v); Line.PRESSURE -> pressure(v); Line.UV -> uv(v); else -> percent(v)
+                Line.WIND -> units.wind(v); Line.PRESSURE -> pressure(v); Line.UV -> uv(v)
+                Line.AIR -> if (v.isNaN()) "–" else "${v.roundToInt()} · ${aqiWord(v)}"
+                else -> percent(v)
             }
             var sLo = Float.MAX_VALUE; var sHi = -Float.MAX_VALUE
             for (arr in listOfNotNull(a, second)) for (i in start..end) if (!arr[i].isNaN()) { sLo = minOf(sLo, arr[i]); sHi = maxOf(sHi, arr[i]) }
@@ -227,13 +276,14 @@ fun Meteogram(
                 Line.CLOUD, Line.HUMIDITY -> 0f to 100f
                 Line.WIND -> 0f to max(20f, sHi)
                 Line.UV -> 0f to max(8f, sHi)
+                Line.AIR -> 0f to max(60f, sHi)
                 else -> if (!known) 0f to 1f else if (sHi - sLo < 6f) ((sHi + sLo) / 2 - 3f) to ((sHi + sLo) / 2 + 3f) else sLo to sHi
             }
             val pTop = top + 20.dp.toPx(); val pBottom = top + stripH - 6.dp.toPx()
             fun y(v: Float) = pBottom - (v - aLo) / (aHi - aLo) * (pBottom - pTop)
             if (known) {
                 val p = path(a, start, end, ::x, ::y)
-                if (s == Line.CLOUD || s == Line.UV) {
+                if (s == Line.CLOUD || s == Line.UV || s == Line.AIR) {
                     val fo = (start..end).first { !a[it].isNaN() }; val la = (start..end).last { !a[it].isNaN() }
                     val fill = Path().apply { addPath(p); lineTo(x(la.toFloat()), pBottom); lineTo(x(fo.toFloat()), pBottom); close() }
                     drawPath(fill, colors.muted.copy(alpha = 0.18f))

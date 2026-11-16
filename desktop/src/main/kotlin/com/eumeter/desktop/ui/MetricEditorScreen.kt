@@ -75,14 +75,13 @@ import com.eumeter.ui.time.AlarmScheduleFields
 import com.eumeter.ui.time.SegmentedSelector
 import com.eumeter.ui.util.AlarmEditItem
 import com.eumeter.ui.util.COLOUR_PRESETS
-import com.eumeter.ui.util.TimerEditItem
 import com.eumeter.ui.util.parseColorOrDefault
 import com.eumeter.ui.util.parseColorOrNull
 
 // A PORT OF the phone's metric editor: CreateMetricScreen.kt (the create
 // wrapper), MetricDetailScreen (ManageScreen.kt — the edit wrapper) and
 // MetricTypeFields with every helper it calls (PeriodResetFields,
-// NumericGoalFields, TimerTypeFields, AlarmTypeFields, ReminderTypeFields,
+// NumericGoalFields, AlarmTypeFields, ReminderTypeFields,
 // GoalPeriodExpander, ColourPickerRow, the "More options" tail). Same
 // sections, same order, same strings, same progressive disclosure. The
 // form is :ui-core's MetricForm, so the CONFIG written is identical; this
@@ -111,7 +110,8 @@ internal fun typeDescription(type: PanelInputType): String = when (type) {
     PanelInputType.NOTE            -> "A living document you keep editing — pages, markdown, full history kept. An optional reset period logs and clears it each cycle (e.g. a daily diary)."
     PanelInputType.TODO            -> "A task list with markdown checkboxes. Panel colour follows completion; an optional reset period clears finished tasks each cycle — unchecked ones carry over, completed ones stay in history."
     PanelInputType.ROOM            -> "A separate homescreen you enter through this panel, with its own panels and its own record. Sessions are optional per room \u2014 off unless you switch them on \u2014 and when on, starting one times the visit and makes it one data point (study or experiment data). Otherwise a room is simply somewhere to keep and record things."
-    PanelInputType.DURATION        -> "How long something took. Capture it however suits the moment — run a stopwatch, set a countdown, or just type the time in. Every entry is a duration."
+    PanelInputType.DURATION        -> "How long something took, typed in. Every entry is a duration."
+    PanelInputType.TIMER           -> "A countdown or a stopwatch. Tap to start the last length; tap the time to change it. A countdown rings like an alarm when it finishes. Every run is recorded, and can also be logged into a duration metric."
     PanelInputType.ALARM           -> "An alarm that rings on your schedule and records what happened: when it rang, when you turned it off, snoozes, and misses. Great for wake times and prompted check-ins."
     PanelInputType.REMINDER        -> "Gentle nudges as ordinary notifications — no ringing, your device's sound rules decide. One panel manages any number: one-offs (tap to arm), daily or weekly times, every-N-hours. Each firing is recorded, and whether you responded."
 }
@@ -130,6 +130,7 @@ internal fun typeLabel(type: PanelInputType): String = when (type) {
     PanelInputType.ROOM -> "Room"
     PanelInputType.DURATION -> "Duration"
     PanelInputType.ALARM -> "Alarm"
+    PanelInputType.TIMER -> "Timer"
     PanelInputType.REMINDER -> "Reminder"
 }
 
@@ -161,6 +162,7 @@ private fun newTitleFor(lockedType: PanelInputType?): String = when (lockedType)
     PanelInputType.NOTE     -> "New standing note"
     PanelInputType.TODO     -> "New to-do list"
     PanelInputType.ALARM    -> "New alarm"
+    PanelInputType.TIMER    -> "New timer"
     PanelInputType.REMINDER -> "New reminder"
     PanelInputType.SPACER   -> "New spacer"
     else                    -> "New Metric"
@@ -204,9 +206,12 @@ fun MetricEditorScreen(
     val problem = error ?: when {
         // An alarm may go unnamed: it is called after its time at save.
         form.inputType != PanelInputType.SPACER && form.inputType != PanelInputType.ALARM &&
+            form.inputType != PanelInputType.TIMER &&
             !form.isSingleReminder && form.name.isBlank() -> "Give the metric a name."
         isNew && nameTaken -> "You already have a metric called that."
         form.inputType == PanelInputType.ALARM -> com.eumeter.ui.util.alarmItemsProblem(form.alarmItems)
+        form.inputType == PanelInputType.TIMER ->
+            com.eumeter.ui.time.timerFormProblem(form.timerMode, form.timerLength)
         form.inputType == PanelInputType.MULTIPLE_CHOICE &&
             form.multipleChoiceOptions.count { it.isNotBlank() } < 2 ->
             "A multiple-choice metric needs at least two options."
@@ -252,7 +257,7 @@ fun MetricEditorScreen(
             // An alarm's name is optional and sits behind its "More"; a
             // single reminder is named by its own words.
             if (form.inputType != PanelInputType.SPACER && form.inputType != PanelInputType.ALARM &&
-                !form.isSingleReminder
+                form.inputType != PanelInputType.TIMER && !form.isSingleReminder
             ) {
                 OutlinedTextField(
                     value         = form.name,
@@ -413,7 +418,7 @@ fun MetricEditorScreen(
 
             val hideShowValue = if (isNew) {
                 form.inputType == PanelInputType.SPACER || form.inputType == PanelInputType.ALARM ||
-                    form.inputType == PanelInputType.ROOM
+                    form.inputType == PanelInputType.TIMER || form.inputType == PanelInputType.ROOM
             } else form.inputType == PanelInputType.ROOM
             if (!hideShowValue) {
                 Spacer(Modifier.height(24.dp))
@@ -614,8 +619,6 @@ private fun MetricTypeFields(
             Spacer(Modifier.height(8.dp))
             PeriodResetFields(form = form, on = on, allowRolling = !form.accumulate, isEvent = form.accumulate)
             Spacer(Modifier.height(8.dp))
-            TimerTypeFields(form = form, on = on)
-            Spacer(Modifier.height(8.dp))
             NumericGoalFields(form = form, on = on, valueLabel = "Target minutes")
         }
 
@@ -625,6 +628,10 @@ private fun MetricTypeFields(
 
         PanelInputType.REMINDER -> {
             ReminderTypeFields(form = form, on = on)
+        }
+
+        PanelInputType.TIMER -> {
+            TimerTypeFields(form = form, on = on)
         }
 
         PanelInputType.BOOLEAN -> {
@@ -1363,125 +1370,6 @@ private fun NumericGoalFields(
     Spacer(Modifier.height(8.dp))
 }
 
-// ── TimerTypeFields ──────────────────────────────────────────────────────────
-
-/** Labels shown in the timer sound picker UI, in order (the phone's). */
-private val timerSoundOptions: List<Pair<String, String>> = listOf(
-    "none"  to "None",
-    "chime" to "Chime",
-    "bell"  to "Bell",
-)
-
-@Composable
-private fun TimerTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
-    fun up(block: MetricForm.() -> MetricForm) = on(form.block())
-    val hasStopwatch = form.timerPresets.any { it.type == "stopwatch" }
-    val hasCountdown = form.timerPresets.any { it.type == "countdown" }
-    val countdownPresets = form.timerPresets.filter { it.type == "countdown" && it.minutes > 0 }
-
-    Text(
-        text  = "Capture options",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(4.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(
-            selected = hasStopwatch,
-            onClick  = {
-                up {
-                    copy(timerPresets = if (hasStopwatch)
-                        timerPresets.filter { it.type != "stopwatch" }
-                    else
-                        listOf(TimerEditItem("stopwatch", 0)) + timerPresets)
-                }
-            },
-            label = { Text("Stopwatch") },
-        )
-        FilterChip(
-            selected = hasCountdown,
-            onClick  = {
-                up {
-                    copy(timerPresets = if (hasCountdown)
-                        timerPresets.filter { it.type != "countdown" }
-                    else
-                        timerPresets + TimerEditItem("countdown", 0))
-                }
-            },
-            label = { Text("Countdown") },
-        )
-    }
-    Text(
-        text  = "Typing a duration in is always available — clocks are optional.",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-    )
-
-    if (hasCountdown) {
-        Spacer(Modifier.height(6.dp))
-        if (countdownPresets.isEmpty()) {
-            Text(
-                text  = "No presets — the panel asks for a length each time. Add presets for one-tap starts.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            )
-            Spacer(Modifier.height(4.dp))
-        }
-        form.timerPresets.forEachIndexed { index, item ->
-            if (item.type != "countdown" || item.minutes <= 0) return@forEachIndexed
-            Row(
-                modifier          = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value         = item.minutes.toString(),
-                    onValueChange = { v ->
-                        val mins = v.toIntOrNull() ?: item.minutes
-                        up {
-                            copy(timerPresets = timerPresets.toMutableList().also {
-                                it[index] = item.copy(minutes = mins)
-                            })
-                        }
-                    },
-                    label      = { Text("Preset (minutes)") },
-                    singleLine = true,
-                    modifier   = Modifier.weight(1f),
-                )
-                IconButton(onClick = {
-                    up {
-                        val newList = timerPresets.toMutableList().also { it.removeAt(index) }
-                        copy(timerPresets = if (newList.none { p -> p.type == "countdown" })
-                            newList + TimerEditItem("countdown", 0) else newList)
-                    }
-                }) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Remove")
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-        }
-        FilledTonalButton(
-            onClick = {
-                up {
-                    val presets = timerPresets.filter { it.type == "countdown" && it.minutes > 0 }
-                    val next = if (presets.isEmpty()) 5 else presets.first().minutes * (presets.size + 1)
-                    copy(timerPresets = timerPresets + TimerEditItem("countdown", next))
-                }
-            },
-        ) {
-            Icon(Icons.Outlined.Add, contentDescription = null)
-            Spacer(Modifier.width(4.dp))
-            Text("Add preset")
-        }
-        Spacer(Modifier.height(8.dp))
-        SegmentedSelector(
-            label    = "Completion sound",
-            options  = timerSoundOptions,
-            selected = form.timerSound,
-            onSelect = { up { copy(timerSound = it) } },
-        )
-    }
-}
-
 // ── ReminderTypeFields ───────────────────────────────────────────────────────
 
 @Composable
@@ -1562,6 +1450,57 @@ private fun ReminderTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
     }
 }
 
+// ── TimerTypeFields ──────────────────────────────────────────────────────────
+
+/** What the stored ring sound is, in the phone picker's words. Blank is
+ *  the default: a different alarm sound every ring. */
+private fun ringSoundLabel(sound: String): String = when {
+    sound.isBlank() || sound == "random" -> "Random"
+    sound == "system" -> "Phone's default alarm"
+    else -> "Custom sound"
+}
+
+/**
+ * A timer in the editor, the phone's line for line: an optional name, the
+ * length in view, the ring sound behind "More" (shown, and chosen on the
+ * phone — the device that rings). Kept lengths and where runs are logged
+ * are set from the panel's own sheet.
+ */
+@Composable
+private fun TimerTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
+    fun up(block: MetricForm.() -> MetricForm) = on(form.block())
+    val countdown = form.timerMode == com.eumeter.ui.time.TIMER_MODE_COUNTDOWN
+    var soundShown by remember { mutableStateOf(form.alarmSound.isNotBlank()) }
+    com.eumeter.ui.time.TimerFormFields(
+        name     = form.name,
+        onName   = { v -> up { copy(name = v) } },
+        mode     = form.timerMode,
+        onMode   = { v -> up { copy(timerMode = v) } },
+        length   = form.timerLength,
+        onLength = { v -> up { copy(timerLength = v) } },
+        extras   = if (countdown && !soundShown) listOf("Ring sound" to { soundShown = true }) else emptyList(),
+    )
+    if (countdown && soundShown) Row(
+        modifier          = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text  = "Ring sound",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text  = ringSoundLabel(form.alarmSound) + " — chosen on the phone",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        )
+        IconButton(onClick = { soundShown = false; up { copy(alarmSound = "") } }) {
+            Icon(Icons.Outlined.Close, contentDescription = "Back to the default sound")
+        }
+    }
+}
+
 // ── AlarmTypeFields ──────────────────────────────────────────────────────────
 
 /**
@@ -1631,7 +1570,7 @@ private fun AlarmTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
             )
             Spacer(Modifier.weight(1f))
             Text(
-                text  = (if (form.alarmSound.isBlank()) "Default alarm" else "Custom sound") + " — chosen on the phone",
+                text  = ringSoundLabel(form.alarmSound) + " — chosen on the phone",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             )

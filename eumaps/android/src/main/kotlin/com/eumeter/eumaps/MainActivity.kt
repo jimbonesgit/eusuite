@@ -54,7 +54,43 @@ class MainActivity : Activity() {
         web = newWebView()
         // Back where you were: the page keeps everything (query, chips, map view,
         // the open place) in its URL, so the URL is the whole state to restore.
-        web.loadUrl(lastUrl())
+        // Opened from a geo: link (the family's map tiles, an address tapped in another app):
+        // start there. Otherwise, back where you were.
+        web.loadUrl(geoUrl(intent) ?: lastUrl())
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        geoUrl(intent)?.let { web.loadUrl(it) } // the same page with a new #state: the page follows it without a reload
+    }
+
+    /**
+     * A geo: link as the page's own URL: geo:51.34,12.37?z=15 shows that spot,
+     * geo:0,0?q=pizza (or ?q=51.34,12.37(Name)) searches or shows what q names.
+     * geo:0,0 with nothing else is just "open the map": null, so the last view returns.
+     */
+    private fun geoUrl(intent: Intent?): String? {
+        val uri = intent?.data ?: return null
+        if (intent.action != Intent.ACTION_VIEW || uri.scheme != "geo") return null
+        val ssp = uri.schemeSpecificPart ?: return null
+        val coords = ssp.substringBefore('?').substringBefore(';').split(',')
+        var lat = coords.getOrNull(0)?.toDoubleOrNull()
+        var lon = coords.getOrNull(1)?.toDoubleOrNull()
+        val params = ssp.substringAfter('?', "").split('&').mapNotNull { val i = it.indexOf('='); if (i > 0) it.substring(0, i) to Uri.decode(it.substring(i + 1)) else null }.toMap()
+        var query = params["q"]?.trim().orEmpty()
+        // q=lat,lon(Label): a pin, not a search.
+        Regex("^(-?\\d+(?:\\.\\d+)?),\\s*(-?\\d+(?:\\.\\d+)?)(?:\\s*\\((.*)\\))?$").find(query)?.let { m ->
+            lat = m.groupValues[1].toDoubleOrNull(); lon = m.groupValues[2].toDoubleOrNull(); query = ""
+        }
+        val here = lat != null && lon != null && !(lat == 0.0 && lon == 0.0) && lat!! in -90.0..90.0 && lon!! in -180.0..180.0
+        if (!here && query.isEmpty()) return null
+        val zoom = params["z"]?.toDoubleOrNull()?.coerceIn(3.0, 19.0) ?: 15.0
+        val parts = mutableListOf<String>()
+        if (query.isNotEmpty()) parts += "q=" + Uri.encode(query)
+        if (here) parts += "v=%.5f,%.5f,%.2f".format(java.util.Locale.ROOT, lat, lon, zoom)
+        else lastUrl().substringAfter('#', "").split('&').firstOrNull { it.startsWith("v=") }?.let { parts += it } // search where the map already was
+        return "$ORIGIN/index.html#" + parts.joinToString("&")
     }
 
     private fun lastUrl(): String =
@@ -231,6 +267,16 @@ class MainActivity : Activity() {
         fun open(url: String) {
             val uri = Uri.parse(url)
             if (uri.scheme == "https" || uri.scheme == "http" || uri.scheme == "tel" || uri.scheme == "geo") runOnUiThread { openOutside(uri) }
+        }
+
+        /** Share a place as plain text: the phone's share sheet (a message, a note, any app that takes text). */
+        @JavascriptInterface
+        fun share(text: String) {
+            runOnUiThread {
+                try {
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+                } catch (_: ActivityNotFoundException) { }
+            }
         }
 
         /** Copy, the phone's way (the web clipboard needs focus a WebView may not have). */

@@ -46,6 +46,8 @@ enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK
 
 /** An accent: its tone on the dark ground and on the light one. */
 enum class Accent(val label: String, val dark: Color, val light: Color) {
+    // eumeter's own amber first, and the default: the family reads as one (Jim, 2026-11-14).
+    EUMETER("eumeter", Color(0xFFD4860A), Color(0xFF8A5500)),
     ORANGE("Orange", Color(0xFFFD5F3A), Color(0xFFC8431F)),
     AMBER("Amber", Color(0xFFFBB82E), Color(0xFFA06F06)),
     ROSE("Rose", Color(0xFFFF6B9A), Color(0xFFB8336A)),
@@ -61,7 +63,7 @@ enum class ReadingWidth(val label: String, val width: Dp) { NARROW("Narrow", 560
 
 data class EuviewSettings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
-    val accent: Accent = Accent.ORANGE,
+    val accent: Accent = Accent.EUMETER,
     val textSize: TextSize = TextSize.NORMAL,
     val wrapCode: Boolean = false,
     val readingWidth: ReadingWidth = ReadingWidth.NORMAL,

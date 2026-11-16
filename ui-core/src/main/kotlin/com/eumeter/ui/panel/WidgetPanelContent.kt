@@ -75,6 +75,8 @@ fun WidgetPanelContent(
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
     single: Boolean = false,
+    /** This metric's total for its reset period — only a website tile that counts shows it. */
+    periodTotal: Double? = null,
 ) {
     val host = LocalWidgetHost.current
     val defaults = LocalWidgetDefaults.current
@@ -276,6 +278,22 @@ fun WidgetPanelContent(
                     textAlign = TextAlign.Center,
                 )
             }
+        }
+        // THE COUNT of a website tile that was asked to count (Jim,
+        // 2026-11-14): the person's visits to its site over the stretch they
+        // chose, small in the lower corner so the tile stays a tile at every
+        // size. Nothing at all where this device cannot read the numbers.
+        if (spec != null && spec.visits.isNotBlank() && host?.browserCounts == true && !unlinked) {
+            val n = (periodTotal ?: 0.0).toLong()
+            Text(
+                if (n >= 10_000) "${n / 1000}k" else n.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                color = surface,
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).alpha(ghost)
+                    .background(content.copy(alpha = 0.86f), androidx.compose.foundation.shape.RoundedCornerShape(50))
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+            )
         }
         val cueAlpha by pressCueAlpha(pressed)
         if (cueAlpha > 0f) Box(Modifier.fillMaxSize().background(content.copy(alpha = cueAlpha)))

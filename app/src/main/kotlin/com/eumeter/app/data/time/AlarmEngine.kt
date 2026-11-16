@@ -111,6 +111,7 @@ class AlarmEngine @Inject constructor(
     private val metricRepository: MetricRepository,
     private val logMetricEntry: LogMetricEntryUseCase,
     private val scheduler: TimeSignalScheduler,
+    private val timerEngine: dagger.Lazy<TimerEngine>,
 ) {
     /** metricId → the unanswered ring. One ring + its snoozes + the final off
      *  (or miss) is ONE alarm event and produces ONE entry — snoozes are steps
@@ -133,6 +134,10 @@ class AlarmEngine @Inject constructor(
          *  its latest snooze. The guard and the alarm screen restart a
          *  silent ring only within [AlarmRingService.MAX_RING_MS] of it. */
         val ringingSince: Long = firedAt,
+        /** A TIMER's finished countdown, ringing through this same path
+         *  (TimerEngine). It is answered and silenced exactly as an alarm
+         *  is; what it RECORDS is the timer's run, not an alarm entry. */
+        val timer: Boolean = false,
     ) {
         val snoozeCount: Int get() = snoozeTimes.size
     }
@@ -238,7 +243,7 @@ class AlarmEngine @Inject constructor(
         // One alarm failing here (its metric deleted, say) must not cost
         // the others theirs.
         waiting.forEach { f -> runCatching { showSnoozed(f.metricId, f.snoozedUntil ?: return@forEach) } }
-        lapsed.forEach { f -> runCatching { logMissed(f) } }
+        lapsed.forEach { f -> runCatching { if (!f.timer) logMissed(f) } }
     }
 
     /**
@@ -355,7 +360,7 @@ class AlarmEngine @Inject constructor(
         // it off during the snooze still calls the ring off.
         val specs = parseAlarmSpecs(metric.config)
         val oneShot = specs.isNotEmpty() && specs.all { it is AlarmSpec.Once }
-        if (!alarmsOn(metric.config) && !oneShot) { AlarmLog.append(context, "snooze over: '${metric.name}' was switched off — no ring"); return }
+        if (!fire.timer && !alarmsOn(metric.config) && !oneShot) { AlarmLog.append(context, "snooze over: '${metric.name}' was switched off — no ring"); return }
         ring(metricId, metric.name, metric.config, fire.timeLabel, fire.soundUri)
     }
 
@@ -497,10 +502,15 @@ class AlarmEngine @Inject constructor(
     private val GUARD_EVERY_MS = 60_000L
 
     private fun ring(metricId: Long, name: String, config: String?, label: String, soundUri: String?) {
+        // A timer's ring says what finished; it has no message or snooze of
+        // its own to read out of the config.
+        val timer = _pendingFires.value[metricId]?.timer == true
+        val message = if (timer) "Timer done · $label" else alarmMessage(config)
+        val snoozes = if (timer) emptyList() else alarmSnoozeMinutes(config)
         // Null sound = the phone's default tone (SYSTEM, or no library).
         val started = AlarmRingService.start(
             context, metricId, name, label,
-            alarmMessage(config), alarmSnoozeMinutes(config), soundUri,
+            message, snoozes, soundUri,
         )
         if (!started) {
             // Android refused the foreground start (an inexact alarm, say):
@@ -511,8 +521,8 @@ class AlarmEngine @Inject constructor(
             AlarmLog.append(context, "ring: '$name' falling back to the in-process player")
             postAlarmNotification(
                 context, metricId, name, label,
-                message       = alarmMessage(config),
-                snoozeMinutes = alarmSnoozeMinutes(config),
+                message       = message,
+                snoozeMinutes = snoozes,
             )
             AlarmSoundPlayer.play(context, soundUri, loop = true)
         }
@@ -548,6 +558,11 @@ class AlarmEngine @Inject constructor(
             f
         }
         val now = System.currentTimeMillis()
+        if (fire.timer) {
+            // The run is the record, and the timer engine writes it.
+            timerEngine.get().onRingEnded(metricId, offAt = now)
+            return null
+        }
         val latencySecs = ((now - fire.firedAt) / 1000L).coerceAtLeast(0L)
         val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
         val offAt = fmt.format(java.util.Date(now))
@@ -577,7 +592,42 @@ class AlarmEngine @Inject constructor(
             clearSnoozeLocked(f)
             f
         }
-        logMissed(fire)
+        if (fire.timer) timerEngine.get().onRingEnded(metricId, offAt = null)
+        else logMissed(fire)
+    }
+
+    /**
+     * A TIMER'S COUNTDOWN FINISHED: ring it as an alarm rings — the same
+     * service, notification, screen and guard — from the signal that just
+     * arrived as an exact alarm. [label] is the length that ran ("10:00").
+     */
+    suspend fun ringTimer(metricId: Long, name: String, config: String?, label: String) {
+        ensureLoaded()
+        val now = System.currentTimeMillis()
+        val fire = mutex.withLock {
+            // Anything this timer left up goes, so the ring is posted NEW
+            // and its full-screen intent opens.
+            cancelAlarmNotification(context, metricId)
+            val (soundUri, soundTitle) = AlarmSounds.resolve(context, config, avoid = lastSound[metricId])
+            soundUri?.let { lastSound[metricId] = it }
+            val f = PendingFire(metricId, now, label, soundUri = soundUri, soundTitle = soundTitle, timer = true)
+            _pendingFires.value = _pendingFires.value + (metricId to f)
+            persist()
+            f
+        }
+        ring(metricId, name, config, label, fire.soundUri)
+    }
+
+    /** A finished timer's ring ended with nothing to record (its run was
+     *  discarded): silence it and forget it. */
+    suspend fun endTimerRing(metricId: Long) {
+        stopRinging(metricId)
+        ensureLoaded()
+        mutex.withLock {
+            if (_pendingFires.value[metricId]?.timer != true) return
+            _pendingFires.value = _pendingFires.value - metricId
+            persist()
+        }
     }
 
     /**
@@ -636,6 +686,7 @@ internal fun pendingFiresToJson(fires: Collection<AlarmEngine.PendingFire>): Str
             if (f.snoozeTimes.isNotEmpty()) put("snoozeTimes", JSONArray(f.snoozeTimes))
             f.snoozedUntil?.let { put("snoozedUntil", it) }
             put("ringingSince", f.ringingSince)
+            if (f.timer) put("timer", true)
         })
     }
     return arr.toString()
@@ -659,6 +710,7 @@ internal fun pendingFiresFromJson(json: String): Map<Long, AlarmEngine.PendingFi
             soundTitle  = o.optString("soundTitle", "").ifBlank { null },
             snoozedUntil = if (o.has("snoozedUntil") && !o.isNull("snoozedUntil")) o.getLong("snoozedUntil") else null,
             ringingSince = o.optLong("ringingSince", o.getLong("firedAt")),
+            timer        = o.optBoolean("timer", false),
         )
     }.associateBy { it.metricId }
 }.getOrElse { emptyMap() }

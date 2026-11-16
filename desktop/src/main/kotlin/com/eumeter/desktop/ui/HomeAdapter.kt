@@ -100,18 +100,40 @@ class HomeAdapter(
     // of the phone's sealed files, recomputed when a new day file lands.
     private var phoneSig: String? = null
     private var phoneCache: List<PanelEntry> = emptyList()
+    /** How far back a browser-use metric's home total can reach: its own reset
+     *  stretch — a website tile may count 30 days, or everything (null = every file). */
+    private fun browserSince(m: org.json.JSONObject): String? {
+        val cfg = runCatching { org.json.JSONObject(m.optString("config")) }.getOrDefault(org.json.JSONObject())
+        return when (cfg.optString("resetMode").ifEmpty { cfg.optString("periodMode", "fixed") }) {
+            "none", "never" -> null
+            "fixed" -> com.eumeter.desktop.store.PhoneUseFiles.dateDaysAgo(8)
+            else -> com.eumeter.desktop.store.PhoneUseFiles.dateDaysAgo((cfg.optDouble("periodHours", 24.0) / 24.0).toInt() + 2)
+        }
+    }
+
     private fun phoneUseEntries(): List<PanelEntry> {
         val since = com.eumeter.desktop.store.PhoneUseFiles.dateDaysAgo(8)
+        // …and BROWSER USE the same way (BrowserUseFiles): its metrics' entries
+        // are eubrowser's rows, sealed days from the record and today's from the outbox.
         val phoneMetrics = store.rows(T.METRICS).filter {
-            it.isLive && com.eumeter.app.domain.sync.PhoneUseFormat.keyOf(it.optString("config")) != null
+            it.isLive && (com.eumeter.app.domain.sync.PhoneUseFormat.keyOf(it.optString("config")) != null ||
+                com.eumeter.app.domain.sync.BrowserUseFormat.keyOf(it.optString("config")) != null)
         }
         if (phoneMetrics.isEmpty()) return emptyList()
-        val sig = com.eumeter.desktop.store.PhoneUseFiles.signature(store.folder, since) + "#" + phoneMetrics.size
+        val sig = com.eumeter.desktop.store.PhoneUseFiles.signature(store.folder, since) + "#" + phoneMetrics.size +
+            // the browser files as far back as the longest-reaching tile needs — every file only if one counts "all"
+            "#" + com.eumeter.desktop.store.BrowserUseFiles.signature(
+                store.folder,
+                phoneMetrics.filter { com.eumeter.app.domain.sync.BrowserUseFormat.keyOf(it.optString("config")) != null }
+                    .map { browserSince(it) }.let { if (it.isEmpty() || it.any { d -> d == null }) (if (it.isEmpty()) since else null) else it.filterNotNull().min() },
+            ) +
+            "#" + phoneMetrics.joinToString(",") { it.optString("uid") + ":" + it.optString("updatedAt") }
         if (sig == phoneSig) return phoneCache
         val idOf = metrics().second
         phoneCache = phoneMetrics.flatMap { m ->
             val id = idOf[m.optString("uid")] ?: return@flatMap emptyList()
-            com.eumeter.desktop.store.PhoneUseFiles.entryRows(store.folder, m, since).orEmpty().map { r ->
+            (com.eumeter.desktop.store.PhoneUseFiles.entryRows(store.folder, m, since)
+                ?: com.eumeter.desktop.store.BrowserUseFiles.entryRows(store.folder, m, browserSince(m))).orEmpty().map { r ->
                 PanelEntry(
                     metricId = id,
                     timestamp = r.optLong("timestamp"),

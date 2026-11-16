@@ -70,6 +70,42 @@
       ok(!!sheet.querySelector('details.more'), 'details sit behind More');
       ok(sheet.textContent.includes('Check reviews for'), 'review-term copy button present when a query is set');
       ok(w.location.hash.includes('p=osm:'), 'open place recorded in the URL');
+      // Gestures (synthetic pointers): the sheet follows a drag, springs back from a short one, leaves on a long one.
+      const drag = async (target, y0, y1, steps = 6, type = 'touch') => {
+        const ev = (name, y) => target.dispatchEvent(new w.PointerEvent(name, { bubbles: true, pointerId: 7, pointerType: type, clientX: 100, clientY: y, isPrimary: true }));
+        ev('pointerdown', y0);
+        for (let i = 1; i <= steps; i++) { ev('pointermove', y0 + ((y1 - y0) * i) / steps); await sleep(16); }
+        ev('pointerup', y1);
+      };
+      const head = sheet.querySelector('.sheet-head');
+      await drag(head, 400, 430);
+      await sleep(260);
+      ok(!sheet.hidden && !sheet.style.transform, 'a short pull on the sheet springs back');
+      const body = sheet.querySelector('.sheet-body');
+      ok(body.style.touchAction === 'pan-down', `the body at its top hands downward pulls to the sheet (touch-action ${body.style.touchAction})`);
+      await drag(body, 400, 700);
+      await sleep(260);
+      ok(sheet.hidden && !w.location.hash.includes('p=osm:'), 'dragging the body down from its top closes the sheet');
+      d.querySelector('#list .row').click(); await sleep(30);
+      await drag(sheet.querySelector('.sheet-actions'), 600, 300);
+      await sleep(260);
+      ok(!sheet.hidden, 'pulling up stretches and lets go, the sheet stays');
+      await drag(sheet.querySelector('.grab'), 400, 700);
+      await sleep(260);
+      ok(sheet.hidden, 'a long pull on the grabber closes the sheet');
+      // The divider: the whole height is the map's to take, and a tap hides and shows it.
+      const div = d.querySelector('#divider'), mw = d.querySelector('#map-wrap');
+      const dy0 = div.getBoundingClientRect().top + 10;
+      await drag(div, dy0, 2000); await sleep(300);
+      ok(d.querySelector('#list-wrap').getBoundingClientRect().height < 4, `dragged to the bottom the map takes the whole height (list ${Math.round(d.querySelector('#list-wrap').getBoundingClientRect().height)} px)`);
+      await drag(div, div.getBoundingClientRect().top + 10, 300); await sleep(300);
+      const mid = Math.round(mw.getBoundingClientRect().height);
+      ok(mid > 100 && mid < 400, `released mid-way it stays where it was let go (${mid} px)`);
+      await drag(div, div.getBoundingClientRect().top + 10, -500); await sleep(300);
+      ok(mw.getBoundingClientRect().height < 4, 'dragged to the top the map folds away');
+      await drag(div, div.getBoundingClientRect().top + 10, div.getBoundingClientRect().top + 10, 1); await sleep(300);
+      ok(Math.abs(mw.getBoundingClientRect().height - mid) < 3, 'a tap brings the map back at the height it last had');
+      d.querySelector('#list .row').click(); await sleep(30);
       // Filters: open now reduces; independent hides brands.
       const openNow = d.querySelector('#filters input[data-filter="openNow"]');
       openNow.click(); await sleep(30);

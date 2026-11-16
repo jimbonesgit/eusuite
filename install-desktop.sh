@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and installs BOTH desktop apps (eumeter + eusync) — the desktop
+# Builds and installs the desktop apps (eumeter + eusync + eufiles + eumessages) — the desktop
 # twin of install-phone.sh. Prompts once for sudo.
 #
 # dpkg -i, NOT apt install: apt SKIPS a package whose version equals the
@@ -12,10 +12,12 @@ cd "$(dirname "$0")"
 JBR=/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
 
 java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
-  -Dorg.gradle.java.home="$JBR" :desktop:packageDeb :eusync-desktop:packageDeb
+  -Dorg.gradle.java.home="$JBR" :desktop:packageDeb :eusync-desktop:packageDeb :eufiles-desktop:packageDeb :eumessages-desktop:packageDeb
 
 EUMETER_DEB=$(ls desktop/build/compose/binaries/main/deb/*.deb)
 EUSYNC_DEB=$(ls eusync-desktop/build/compose/binaries/main/deb/*.deb)
+EUFILES_DEB=$(ls eufiles-desktop/build/compose/binaries/main/deb/*.deb)
+EUMESSAGES_DEB=$(ls eumessages-desktop/build/compose/binaries/main/deb/*.deb)
 
 # STOP THE RUNNING COPIES FIRST. Installing over a running JVM swaps the
 # jars underneath it; its next class load throws, and the tray sits there
@@ -27,15 +29,17 @@ EUMETER_WAS_RUNNING=0
 pgrep -f '^/opt/eumeter/bin/eumeter' >/dev/null && EUMETER_WAS_RUNNING=1
 pkill -f '^/opt/eumeter/bin/eumeter' 2>/dev/null || true
 pkill -f '^/opt/eusync/bin/eusync' 2>/dev/null || true
+pkill -f '^/opt/eufiles/bin/eufiles' 2>/dev/null || true
+pkill -f '^/opt/eumessages/bin/eumessages' 2>/dev/null || true
 for _ in $(seq 1 20); do
-  pgrep -f '^/opt/(eumeter|eusync)/bin/' >/dev/null || break
+  pgrep -f '^/opt/(eumeter|eusync|eufiles|eumessages)/bin/' >/dev/null || break
   sleep 0.5
 done
-pkill -9 -f '^/opt/(eumeter|eusync)/bin/' 2>/dev/null || true
+pkill -9 -f '^/opt/(eumeter|eusync|eufiles|eumessages)/bin/' 2>/dev/null || true
 
-sudo dpkg -i "$EUMETER_DEB" "$EUSYNC_DEB"
+sudo dpkg -i "$EUMETER_DEB" "$EUSYNC_DEB" "$EUFILES_DEB" "$EUMESSAGES_DEB"
 
-echo "installed: $(basename "$EUMETER_DEB") + $(basename "$EUSYNC_DEB")"
+echo "installed: $(basename "$EUMETER_DEB") + $(basename "$EUSYNC_DEB") + $(basename "$EUFILES_DEB") + $(basename "$EUMESSAGES_DEB")"
 
 # eubrowser is not a Gradle module (see eubrowser/CLAUDE.md): its own
 # installer lays the layer, launcher and icon under ~/.local, no sudo. It

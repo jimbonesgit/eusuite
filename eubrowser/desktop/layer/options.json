@@ -1,0 +1,273 @@
+{
+  "about": "eubrowser's switches (Jim, 2026-11-13: 'custom is king'). ONE list, read by eubrowser_options.py (the options window) and applied through eubrowser.cfg. Each switch is real Firefox settings: ON writes `prefs` as the person's own choice, OFF clears them back to the default. Nothing here is on unless the person switches it on. A switch's ON value must DIFFER from the default: Firefox does not store a choice equal to the default, so such a switch would read as off again. Every name was checked against Firefox 160's source; re-check when the engine moves far. To add a switch: add an entry here — nothing else.",
+  "options": [
+    {
+      "key": "vertical-tabs",
+      "area": "Look",
+      "title": "Tabs down the side",
+      "says": "Tabs in a column at the left instead of a row along the top.",
+      "prefs": {
+        "sidebar.verticalTabs": true
+      }
+    },
+    {
+      "key": "compact",
+      "area": "Look",
+      "title": "Compact toolbars",
+      "says": "Tighter toolbars and tabs — more room for the page.",
+      "prefs": {
+        "browser.uidensity": 1
+      }
+    },
+    {
+      "key": "scrollbars",
+      "area": "Look",
+      "title": "Scrollbars always visible",
+      "says": "A solid scrollbar at the edge instead of one that fades away.",
+      "prefs": {
+        "widget.gtk.overlay-scrollbars.enabled": false
+      }
+    },
+    {
+      "key": "bookmarks-bar",
+      "area": "Look",
+      "title": "Bookmarks bar always showing",
+      "says": "Under the address bar on every page, not only on a new tab.",
+      "prefs": {
+        "browser.toolbars.bookmarks.visibility": "always"
+      }
+    },
+    {
+      "key": "dark-pages",
+      "area": "Look",
+      "title": "Ask sites for their dark version",
+      "says": "Pages that have a dark look use it, whatever the system theme.",
+      "prefs": {
+        "layout.css.prefers-color-scheme.content-override": 0
+      }
+    },
+    {
+      "key": "quiet-newtab",
+      "area": "New tab",
+      "title": "Quiet new tab",
+      "says": "No stories and no weather — just search and your own shortcuts.",
+      "prefs": {
+        "browser.newtabpage.activity-stream.feeds.section.topstories": false,
+        "browser.newtabpage.activity-stream.showWeather": false
+      }
+    },
+    {
+      "key": "blank-newtab",
+      "area": "New tab",
+      "title": "Blank new tab",
+      "says": "A new tab is an empty page.",
+      "prefs": {
+        "browser.newtabpage.enabled": false
+      }
+    },
+    {
+      "key": "reading-look",
+      "area": "Reading",
+      "title": "Warm reading view",
+      "says": "Reader view (the page icon in the address bar, or F9) in eumeter's dark, warm colours with roomier lines.",
+      "prefs": {
+        "reader.color_scheme": "custom",
+        "reader.custom_colors.background": "#14110e",
+        "reader.custom_colors.foreground": "#e4dacd",
+        "reader.custom_colors.unvisited-links": "#fbb82e",
+        "reader.custom_colors.visited-links": "#d4860a",
+        "reader.custom_colors.selection-highlight": "#8a5500",
+        "reader.line_height": 5
+      }
+    },
+    {
+      "key": "keep-window",
+      "area": "Tabs",
+      "title": "Keep the window when the last tab closes",
+      "says": "Closing the last tab leaves an empty window instead of closing it.",
+      "prefs": {
+        "browser.tabs.closeWindowWithLastTab": false
+      }
+    },
+    {
+      "key": "links-front",
+      "area": "Tabs",
+      "title": "A link opened in a new tab comes to the front",
+      "says": "\"Open link in new tab\" takes you there at once, instead of opening it behind the page you are on.",
+      "prefs": {
+        "browser.tabs.loadInBackground": false
+      }
+    },
+    {
+      "key": "tabs-next",
+      "area": "Tabs",
+      "title": "New tabs open next to this one",
+      "says": "Instead of at the far end of the row.",
+      "prefs": {
+        "browser.tabs.insertAfterCurrent": true
+      }
+    },
+    {
+      "key": "recent-order",
+      "area": "Tabs",
+      "title": "Ctrl+Tab goes to the tab you just used",
+      "says": "Switches in the order you used them, not left to right.",
+      "prefs": {
+        "browser.ctrlTab.sortByRecentlyUsed": true
+      }
+    },
+    {
+      "key": "restore-session",
+      "area": "Tabs",
+      "title": "Open where I left off",
+      "says": "Starts with the windows and tabs from last time.",
+      "prefs": {
+        "browser.startup.page": 3
+      }
+    },
+    {
+      "key": "bookmarks-tabs",
+      "area": "Tabs",
+      "title": "Bookmarks open in a new tab",
+      "says": "Instead of replacing the page you are on.",
+      "prefs": {
+        "browser.tabs.loadBookmarksInTabs": true
+      }
+    },
+    {
+      "key": "dblclick-close",
+      "area": "Tabs",
+      "title": "Double-click a tab to close it",
+      "says": "",
+      "prefs": {
+        "browser.tabs.closeTabByDblclick": true
+      }
+    },
+    {
+      "key": "warn-close",
+      "area": "Tabs",
+      "title": "Ask before closing several tabs",
+      "says": "A confirmation when a window with more than one tab is closed.",
+      "prefs": {
+        "browser.tabs.warnOnClose": true
+      }
+    },
+    {
+      "key": "full-url",
+      "area": "Address bar",
+      "title": "Show the whole address",
+      "says": "Keeps https:// and www. visible.",
+      "prefs": {
+        "browser.urlbar.trimURLs": false
+      }
+    },
+    {
+      "key": "strict",
+      "area": "Privacy",
+      "title": "Strict tracking protection",
+      "says": "Blocks more trackers. Now and then a page's login or embedded video may need it relaxed (the shield in the address bar).",
+      "prefs": {
+        "browser.contentblocking.category": "strict"
+      }
+    },
+    {
+      "key": "strip-tracking",
+      "area": "Privacy",
+      "title": "Clean tracking codes out of links",
+      "says": "Removes the known tracking parts of an address when you follow a link.",
+      "prefs": {
+        "privacy.query_stripping.enabled": true
+      }
+    },
+    {
+      "key": "https-only",
+      "area": "Privacy",
+      "title": "Secure connections only",
+      "says": "Always uses https; warns before opening a site that has none.",
+      "prefs": {
+        "dom.security.https_only_mode": true
+      }
+    },
+    {
+      "key": "no-notify-asks",
+      "area": "Privacy",
+      "title": "Sites cannot ask to send notifications",
+      "says": "No more \"allow notifications?\" prompts. Sites you already allowed keep working.",
+      "prefs": {
+        "permissions.default.desktop-notification": 2
+      }
+    },
+    {
+      "key": "ai",
+      "area": "Features",
+      "title": "AI features",
+      "says": "The chatbot sidebar, AI tab grouping and link summaries. Off in eubrowser unless switched on; translation works either way.",
+      "prefs": {
+        "browser.ai.control.default": "available"
+      }
+    },
+    {
+      "key": "ask-save",
+      "area": "Features",
+      "title": "Ask where to save each download",
+      "says": "Instead of always using the Downloads folder.",
+      "prefs": {
+        "browser.download.useDownloadDir": false
+      }
+    },
+    {
+      "key": "no-autoplay",
+      "area": "Features",
+      "title": "Nothing plays by itself",
+      "says": "Video and sound wait for you to press play.",
+      "prefs": {
+        "media.autoplay.default": 5
+      }
+    },
+    {
+      "key": "backspace-back",
+      "area": "Features",
+      "title": "Backspace goes back a page",
+      "says": "",
+      "prefs": {
+        "browser.backspace_action": 0
+      }
+    },
+    {
+      "key": "quiet-translate",
+      "area": "Features",
+      "title": "Translation waits to be asked",
+      "says": "The translate panel no longer opens by itself on foreign pages; it stays in the address bar.",
+      "prefs": {
+        "browser.translations.automaticallyPopup": false
+      }
+    },
+    {
+      "key": "eulock-fill",
+      "area": "Passwords",
+      "title": "Fill logins from eulock",
+      "says": "An eulock button and Ctrl+\\ fill the page you're on from eulock; signing in somewhere new offers to save it there. Needs eulock running on this computer, with filling switched on in its Settings.",
+      "prefs": {
+        "eubrowser.eulock.fill": true
+      }
+    },
+    {
+      "key": "eulock-only",
+      "area": "Passwords",
+      "title": "Let eulock keep the passwords",
+      "says": "eubrowser stops offering to save and fill passwords itself, so only eulock does (as 1Password advises for its own). Passwords eubrowser already saved stay where they are.",
+      "prefs": {
+        "signon.rememberSignons": false
+      }
+    },
+    {
+      "key": "eumessages-send",
+      "area": "Messages",
+      "title": "Send from eumessages",
+      "says": "A message you write in eumessages on this computer is put into WhatsApp Web's own box here and sent, without your phone and without switching windows. Needs WhatsApp Web open and signed in in a tab (it can be in the background), and eumessages running.",
+      "prefs": {
+        "eubrowser.eumessages.send": true
+      }
+    }
+  ]
+}

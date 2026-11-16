@@ -14,8 +14,6 @@ import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
 import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.repository.TagRepository
-import com.eumeter.ui.util.TimerEditItem
-import com.eumeter.ui.util.timerOptionsToJson
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -89,15 +87,13 @@ data class CreateMetricUiState(
      *  here is contained by that room. */
     val parentRoomName: String? = null,
     val editGraceMinutes: String = "5",
-    val timerMode: String = "none",        // NUMERIC: "none" | "stopwatch" | "countdown"
-    val countdownMinutes: String = "5",
-    val timerPresets: List<TimerEditItem> = emptyList(), // TIMER type: preset list
-    val timerSound: String = "none",                   // TIMER type: completion sound
     val alarmItems: List<com.eumeter.ui.util.AlarmEditItem> = emptyList(), // alarm entry method
     val alarmsOn: Boolean = true,                      // alarm armed switch (home-panel tap toggles it)
     val alarmMessage: String = "",                     // optional message shown on ring
     val alarmSound: String = "",                       // ring sound: "" = random each ring, "system" = phone default, else a URI
     val alarmSnooze: String = "10",                    // snooze choices, comma-separated minutes ("" = none)
+    val timerMode: String = com.eumeter.ui.time.TIMER_MODE_COUNTDOWN, // TIMER: "countdown" | "stopwatch"
+    val timerLength: String = com.eumeter.ui.time.formatTimerClock(com.eumeter.ui.time.TIMER_DEFAULT_SECS), // TIMER: the countdown's length as typed
     val reminderItems: List<com.eumeter.ui.util.ReminderEditItem> = emptyList(), // REMINDER: the managed list
     val reminderMode: String = "single",               // REMINDER: "single" (the panel IS one reminder) | "manager" (a set behind a door)
     val reminderClearWhenPassed: Boolean = false,      // REMINDER (single): the panel goes once it has fired and nothing is coming up
@@ -144,7 +140,7 @@ internal fun CreateMetricUiState.hasUserContent(): Boolean =
     name.isNotBlank() || displayName.isNotBlank() || description.isNotBlank() ||
     tags.isNotBlank() || unit.isNotBlank() || goalValue.isNotBlank() ||
     roomPrompts.isNotBlank() || roomImportCode.isNotBlank() ||
-    multipleChoiceOptions.any { it.isNotBlank() } || timerPresets.isNotEmpty() ||
+    multipleChoiceOptions.any { it.isNotBlank() } ||
     alarmMessage.isNotBlank() || alarmItems.any { it.type != "none" || it.date.isNotBlank() } ||
     reminderItems.any {
         it.text.isNotBlank() || it.schedule.type != "none" || it.schedule.date.isNotBlank() || it.also.isNotEmpty()
@@ -182,8 +178,6 @@ internal fun CreateMetricUiState.withTypeDefaults(): CreateMetricUiState = when 
         copy(editLockMode = Metric.EditLockMode.ALWAYS_EDITABLE, resetMode = "none",
              noteColourMode = "checkProgress")
     // Durations add up per period by default (time spent is naturally an event stream).
-    // Durations start with NO clocks — typed entry only; stopwatch and
-    // countdown are opt-in toggles.
     Metric.InputType.DURATION ->
         copy(accumulate = true, resetMode = if (resetMode == "none") "fixed" else resetMode)
     // An alarm opens as ONE quiet time field, empty — nothing is filled in
@@ -301,7 +295,10 @@ class CreateMetricViewModel @Inject constructor(
         // Alarms don't need names — "just an alarm at that time" (Jim):
         // left blank, one is made from the time below, deduped in scope.
         val unnamedAlarm = state.inputType == Metric.InputType.ALARM && state.name.isBlank()
-        if (state.inputType != Metric.InputType.SPACER && !importedRoomCode && !unnamedAlarm &&
+        // Nor does a timer: left blank it is "Timer".
+        val unnamedTimer = state.inputType == Metric.InputType.TIMER &&
+            (state.name.isBlank() || com.eumeter.ui.time.isAutoTimerName(state.name))
+        if (state.inputType != Metric.InputType.SPACER && !importedRoomCode && !unnamedAlarm && !unnamedTimer &&
             !state.isSingleReminder && state.name.isBlank()
         ) {
             _uiState.value = state.copy(error = "Name is required")
@@ -309,6 +306,12 @@ class CreateMetricViewModel @Inject constructor(
         }
         if (state.inputType == Metric.InputType.ALARM) {
             com.eumeter.ui.util.alarmItemsProblem(state.alarmItems)?.let { why ->
+                _uiState.value = state.copy(error = why)
+                return
+            }
+        }
+        if (state.inputType == Metric.InputType.TIMER) {
+            com.eumeter.ui.time.timerFormProblem(state.timerMode, state.timerLength)?.let { why ->
                 _uiState.value = state.copy(error = why)
                 return
             }
@@ -448,6 +451,10 @@ class CreateMetricViewModel @Inject constructor(
                         com.eumeter.ui.time.alarmAutoName(
                             com.eumeter.ui.util.firstAlarmTime(state.alarmItems),
                         ),
+                        roomId = activeRoomStore.activeRoomId.value,
+                    )
+                    unnamedTimer -> nameScope.freeName(
+                        com.eumeter.ui.time.timerAutoName(state.timerMode),
                         roomId = activeRoomStore.activeRoomId.value,
                     )
                     state.isSingleReminder -> nameScope.freeName(state.name, roomId = activeRoomStore.activeRoomId.value)

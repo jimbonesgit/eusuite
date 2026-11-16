@@ -53,11 +53,6 @@ import com.eumeter.ui.util.label
 @Composable
 fun MetricsScreen(
     store: DesktopStore,
-    timerStates: Map<Long, com.eumeter.ui.model.TimerState> = emptyMap(),
-    onTimerStart: (metricId: Long, targetMs: Long?) -> Unit = { _, _ -> },
-    onTimerStop: (metricId: Long) -> Unit = {},
-    onTimerCancel: (metricId: Long) -> Unit = {},
-    onTimerTap: (metricId: Long) -> Unit = {},
     /** The recent-actions strip, so captures here are undoable too. */
     recent: com.eumeter.desktop.store.RecentActions? = null,
     /**
@@ -415,11 +410,6 @@ fun MetricsScreen(
                         HomePanel(
                             store = store, pwm = plainPwm, doorInfo = doorInfo,
                             recent = recent,
-                            timerStates = timerStates,
-                            onTimerStart = onTimerStart,
-                            onTimerStop = onTimerStop,
-                            onTimerCancel = onTimerCancel,
-                            onTimerTap = onTimerTap,
                             // EVERYTHING a panel does, it does here too. This
                             // list exists so you can reach a metric through
                             // the control you chose for it; a panel that only

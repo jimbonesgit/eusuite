@@ -37,21 +37,29 @@ object FileWalk {
         return "${name.substring(0, dot)} ($n)${name.substring(dot)}"
     }
 
-    /** Copies a file or folder tree; returns the files copied. Short copies fail loudly. */
-    fun copyTree(src: File, dst: File): Int {
+    /** Copies a file or folder tree; returns the files copied. Short copies fail loudly. [onFile] reports each file as it starts. */
+    fun copyTree(src: File, dst: File, onFile: (String) -> Unit = {}): Int {
         if (src.isDirectory) {
             if (!dst.mkdirs() && !dst.isDirectory) error("Couldn't make ${dst.name}")
-            return src.listFiles().orEmpty().filter { !IgnoredNames.ignored(it.name) }.sumOf { copyTree(it, File(dst, it.name)) }
+            return src.listFiles().orEmpty().filter { !IgnoredNames.ignored(it.name) }.sumOf { copyTree(it, File(dst, it.name), onFile) }
         }
+        onFile(src.name)
         Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.COPY_ATTRIBUTES)
         if (dst.length() != src.length()) { dst.delete(); error("${src.name} copied short") }
         return 1
     }
 
+    /** How many files (and bytes) a copy of [items] involves — for "Copying 12 of 340". */
+    fun count(items: List<File>): Pair<Int, Long> {
+        var n = 0; var b = 0L
+        items.forEach { f -> f.walkTopDown().filter { it.isFile && !IgnoredNames.ignored(it.name) }.forEach { n++; b += it.length() } }
+        return n to b
+    }
+
     /** Moves (instantly when on one disk), else copies, checks, then deletes the original. */
-    fun move(src: File, dst: File) {
+    fun move(src: File, dst: File, onFile: (String) -> Unit = {}) {
         runCatching { Files.move(src.toPath(), dst.toPath(), StandardCopyOption.ATOMIC_MOVE) }.getOrElse {
-            copyTree(src, dst)
+            copyTree(src, dst, onFile)
             if (!src.deleteRecursively()) error("Copied ${src.name}, but couldn't remove the original")
         }
     }

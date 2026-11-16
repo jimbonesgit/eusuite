@@ -14,19 +14,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import com.eumeter.euweather.core.Condition
-import com.eumeter.euweather.core.FieldMark
-import com.eumeter.euweather.core.FieldView
-import com.eumeter.euweather.core.Layer
 import com.eumeter.euweather.core.MonthBars
-import com.eumeter.euweather.core.Place
 import com.eumeter.euweather.core.SLOTS
-import com.eumeter.euweather.core.Span
+import com.eumeter.euweather.core.BoxStrip
+import com.eumeter.euweather.core.MonthBoxes
 import com.eumeter.euweather.core.YearChart
+import com.eumeter.euweather.core.YearStat
+import com.eumeter.euweather.core.YearsChart
+import com.eumeter.euweather.core.aroundDate
+import com.eumeter.euweather.core.dist
+import com.eumeter.euweather.core.monthDist
+import com.eumeter.euweather.core.onThisDay
+import com.eumeter.euweather.core.trendPerDecade
+import com.eumeter.euweather.core.yearStats
 import com.eumeter.euweather.core.YearLine
 import com.eumeter.euweather.core.monthly
 import com.eumeter.euweather.core.normals
 import com.eumeter.euweather.core.parseDaily
-import com.eumeter.euweather.core.parseField
 import com.eumeter.euweather.core.slot
 import com.eumeter.euweather.core.yearOf
 import com.eumeter.euweather.core.GraphColors
@@ -85,7 +89,7 @@ class GraphPreviewTest {
         val scene = ImageComposeScene(width = 2 * 412, height = 2 * 1060, density = Density(2f)) {
             Column(Modifier.fillMaxSize().background(Color(0xFF0D0A08)).padding(12.dp)) {
                 // The plain case, from "now" at 10:30 with the finger on 17:00.
-                Meteogram(f, 9, 48, 10.5f, 17, {}, emptySet(), Units(), { String.format("%02d", it) }, { it.dayOfWeek.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }, colors, conditions = listOf(run, warm), models = other)
+                Meteogram(f, 9, 48, 10.5f, 17, {}, emptySet(), Units(), { String.format("%02d", it) }, { it.dayOfWeek.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }, colors, conditions = listOf(run, warm), models = other, usual = { 3f to 9f })
                 // Everything on.
                 Meteogram(f, 24, 48, Float.NaN, 40, {}, Line.entries.toSet(), Units(), { String.format("%02d", it) }, { it.dayOfWeek.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }, colors, Modifier.padding(top = 16.dp))
                 Row(Modifier.padding(top = 16.dp)) {
@@ -96,22 +100,10 @@ class GraphPreviewTest {
         File(dir, "graph.png").writeBytes(scene.render().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
         scene.close()
 
-        // ── Around here, and Past years: made-up data again. ──
-        val place = Place("Leipzig", "", 51.34, 12.37)
-        // A rain band lying south-west → north-east, drifting east; warm in the south; wind backing.
-        val fieldJson = (0 until 49).joinToString(",", "[", "]") { i ->
-            val r = i / 7; val c = i % 7
-            fun hrs(v: (Int) -> Any) = (0 until 24).joinToString(",", "[", "]") { v(it).toString() }
-            fun band(t: Int) = (3.5 - kotlin.math.abs(c + r * 0.6 - 1.5 - t * 0.25) * 1.6).coerceAtLeast(0.0)
-            """{"hourly":{"time":${hrs { "\"" + LocalDateTime.of(2026, 11, 13, 0, 0).plusHours(it.toLong()) + "\"" }},
-               "precipitation":${hrs(::band)},"temperature_2m":${hrs { 3 + r * 1.4 + c * 0.3 }},
-               "wind_speed_10m":${hrs { 8 + c * 5 }},"wind_direction_10m":${hrs { 200 + r * 12 + c * 8 }},"cloud_cover":${hrs { (band(it) * 30 + 15).coerceAtMost(100.0) }}}}"""
-        }
-        val field = parseField(fieldJson, place, Span.NEAR, 0L)
-        val marks = listOf(FieldMark("Leipzig", 0.5f, 0.5f, true), FieldMark("Halle", 0.36f, 0.42f, false), FieldMark("Dresden", 0.93f, 0.6f, false))
-        val days = generateSequence(java.time.LocalDate.of(2016, 1, 1)) { it.plusDays(1) }.takeWhile { it.year <= 2025 }.toList()
+        // ── Climate: made-up data again. ──
+        val days = generateSequence(java.time.LocalDate.of(1996, 1, 1)) { it.plusDays(1) }.takeWhile { it.year <= 2025 }.toList()
         fun season(d: java.time.LocalDate) = 10 - 10 * kotlin.math.cos((d.dayOfYear - 15) / 365.0 * 2 * PI)
-        fun wobble(d: java.time.LocalDate) = 4 * sin(d.toEpochDay() / 5.3) + 2 * sin(d.toEpochDay() / 1.7)
+        fun wobble(d: java.time.LocalDate) = 4 * sin(d.toEpochDay() / 5.3) + 2.5 * sin(d.toEpochDay() / 1.7) + 1.5 * sin(d.toEpochDay() / 0.37)
         fun daily(ds: List<java.time.LocalDate>, warm: Double) = """{"daily":{"time":${ds.joinToString(",", "[", "]") { "\"$it\"" }},
             "temperature_2m_max":${ds.joinToString(",", "[", "]") { (season(it) + 4 + wobble(it) + warm).toString() }},
             "temperature_2m_min":${ds.joinToString(",", "[", "]") { (season(it) - 4 + wobble(it) + warm).toString() }},
@@ -121,16 +113,21 @@ class GraphPreviewTest {
         val thisYear = parseDaily(daily(generateSequence(java.time.LocalDate.of(2026, 1, 1)) { it.plusDays(1) }.takeWhile { it < java.time.LocalDate.of(2026, 11, 8) }.toList(), 1.5))
         val (mx, mn) = yearOf(thisYear, 2026)
         val fallen = FloatArray(SLOTS) { Float.NaN }.also { for (i in 0 until thisYear.size) it[slot(thisYear.dates[i])] = thisYear.rain[i] * 0.7f }
-        val scene2 = ImageComposeScene(width = 2 * 412, height = 2 * 1330, density = Density(2f)) {
+        val scene2 = ImageComposeScene(width = 2 * 412, height = 2 * 980, density = Density(2f)) {
             Column(Modifier.fillMaxSize().background(Color(0xFF0D0A08)).padding(12.dp)) {
-                for ((layer, hour) in listOf(Layer.RAIN to 6, Layer.WIND to 6, Layer.TEMP to 6)) FieldView(
-                    field, layer, hour, Units(), colors, marks, 0.7f to 0.3f, { _, _ -> },
-                    Modifier.padding(bottom = 10.dp).size(300.dp).background(Color(0xFF14110E)),
-                )
+                val k = slot(java.time.LocalDate.of(2026, 11, 13))
+                val near = aroundDate(past, k, usual.halfWindow)
+                val rows = onThisDay(past, 11, 13)
+                BoxStrip(dist(near.first)!!, rows.map { it.max }, 17.5f, "forecast 18°", colors.warmA, Units(), colors, Modifier.fillMaxWidth().height(92.dp))
+                BoxStrip(dist(near.second)!!, rows.map { it.min }, 6f, "forecast 6°", colors.rain, Units(), colors, Modifier.fillMaxWidth().height(92.dp))
                 YearChart(
-                    usual, listOf(YearLine(Color(0xFFB48CFF), yearOf(past, 2022).first, width = 1f), YearLine(colors.warmA, mx), YearLine(colors.warmA.copy(alpha = 0.55f), mn)),
-                    slot(java.time.LocalDate.of(2026, 11, 13)), Units(), colors, { "JFMAMJJASOND"[it - 1].toString() }, Modifier.fillMaxWidth().height(220.dp),
+                    usual.highQ, listOf(YearLine(Color(0xFFB48CFF), yearOf(past, 2022).first, width = 1f), YearLine(colors.warmA, mx)),
+                    k, Units(), colors, { "JFMAMJJASOND"[it - 1].toString() }, Modifier.padding(top = 10.dp).fillMaxWidth().height(230.dp),
                 )
+                val boxes = (1..12).map { monthDist(past, it) }
+                MonthBoxes(boxes.map { it.first }, boxes.map { it.second }, Units(), colors, { "JFMAMJJASOND"[it - 1].toString() }, Modifier.padding(top = 12.dp).fillMaxWidth().height(200.dp))
+                val stats = yearStats(past).mapIndexed { i, y -> YearStat(y.year, y.meanTemp + i * 0.06f + (if (i % 3 == 0) 0.4f else -0.2f), y.rain) }
+                YearsChart(stats, trendPerDecade(stats), Units(), colors, Modifier.padding(top = 12.dp).fillMaxWidth().height(170.dp))
                 MonthBars(monthly(usual.rain), monthly(fallen), colors, { "JFMAMJJASOND"[it - 1].toString() }, Modifier.padding(top = 12.dp).fillMaxWidth().height(130.dp))
             }
         }

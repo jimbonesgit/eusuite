@@ -101,7 +101,11 @@ a block past the edge.
 ### Tests
 
     python3 tests/validate_data.py        # knowledge files: shapes, ranges, every reference resolves
-    tests/run_browser_tests.sh            # 186 engine tests in headless Chrome (needs google-chrome or chromium)
+    tests/run_browser_tests.sh            # 228 engine tests in headless Chrome (needs google-chrome or chromium)
+    tests/harness.sh start 'web/index.html#v=51.34,12.375,15'   # the real app on the baked layer, headless
+    CDP_PORT=9340 tests/cdp.py 'window.__eumaps.app.results.length'   # ask it anything; --shot out.png for a picture
+    tests/harness.sh stop
+    tests/battery.sh 43.6532,-79.3832,14 jerk momo 'banh mi' 'butter tart'   # a list of searches in one city: answers, first rows, chips
     tests/run_app_test.sh                 # UI smoke test (33 checks) driving the real app on the Leipzig fixture
     # tests/live.html?q=pizza&v=51.34,12.375,15.5 — loads the real app against live Overpass and waits for places
 
@@ -110,8 +114,9 @@ a block past the edge.
 Overpass's public servers rate-limit and hang; the app can instead load places
 from a folder you bake once from OpenStreetMap extracts:
 
-    python3 -m venv bake/.venv && bake/.venv/bin/pip install osmium
+    python3 -m venv bake/.venv && bake/.venv/bin/pip install osmium timezonefinder
     curl -LO https://download.geofabrik.de/europe/germany/sachsen-latest.osm.pbf   # or a country
+    curl -LO https://download.geofabrik.de/europe/germany/sachsen.poly                # its boundary: exact coverage at the edges
     bake/.venv/bin/python bake/bake.py sachsen-latest.osm.pbf -o bake/out
     # → bake/out/food/index.json + 12/<x>/<y>.json  (Saxony: 18,765 places, 9 MB, about a minute)
 
@@ -162,6 +167,12 @@ Plain JSON, validated by `tests/validate_data.py`. Grow it freely.
 | `vibes.json` | vibes as checkable rules with weight, confidence and the note shown as the reason | 26 |
 
 `index.json` lists the files; add a dish file there and it loads.
+
+An alias means the cuisine: "döner" is Kebab, "jerk" is Jamaican, and their
+places answer the search. Mark a cuisine `"umbrella": true` only when it is a
+style gathering unrelated dishes (Dumplings: momo, gyoza, pierogi); a dish
+typed under an umbrella asks for that dish, and the style's other places are
+listed as "could be".
 
 How to place a cuisine (the 2026-10-30 pass followed this): under its most
 specific geographic group only (ancestors are implied); `local_to` = its own

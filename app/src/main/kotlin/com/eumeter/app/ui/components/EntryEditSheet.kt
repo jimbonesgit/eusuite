@@ -79,7 +79,7 @@ fun EntryEditSheet(
 
     val isNumeric = metric.inputType == Metric.InputType.NUMERIC
     val isInt     = metric.inputType == Metric.InputType.INTEGER ||
-        metric.inputType == Metric.InputType.DURATION
+        metric.inputType == Metric.InputType.DURATION || metric.inputType == Metric.InputType.TIMER
     val isBool    = metric.inputType == Metric.InputType.BOOLEAN
     val hasValueField = !isBool && metric.inputType != Metric.InputType.SURVEY &&
         metric.inputType != Metric.InputType.ROOM && metric.inputType != Metric.InputType.SPACER && metric.inputType != Metric.InputType.WIDGET
@@ -119,7 +119,7 @@ fun EntryEditSheet(
                     OutlinedTextField(
                         value         = valueText,
                         onValueChange = { valueText = it },
-                        label         = { Text(if (isInt && metric.inputType == Metric.InputType.DURATION) "Value (seconds)" else "Value") },
+                        label         = { Text(if (isInt && (metric.inputType == Metric.InputType.DURATION || metric.inputType == Metric.InputType.TIMER)) "Value (seconds)" else "Value") },
                         singleLine    = metric.inputType != Metric.InputType.STRING &&
                             !metric.inputType.isNoteLike,
                         modifier      = Modifier.fillMaxWidth(),

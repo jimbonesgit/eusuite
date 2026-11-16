@@ -118,9 +118,10 @@ class AlarmRingActivity : ComponentActivity() {
                 LaunchedEffect(fire?.metricId) {
                     val id = fire?.metricId ?: return@LaunchedEffect
                     metricRepository.getMetricById(id)?.let { m ->
-                        name = m.name.ifBlank { "Alarm" }
-                        message = com.eumeter.ui.time.alarmMessage(m.config)
-                        snoozes = com.eumeter.ui.time.alarmSnoozeMinutes(m.config)
+                        name = m.name.ifBlank { if (fire.timer) "Timer" else "Alarm" }
+                        // A timer's ring has no message or snooze of its own.
+                        message = if (fire.timer) null else com.eumeter.ui.time.alarmMessage(m.config)
+                        snoozes = if (fire.timer) emptyList() else com.eumeter.ui.time.alarmSnoozeMinutes(m.config)
                     }
                 }
 
@@ -168,6 +169,7 @@ class AlarmRingActivity : ComponentActivity() {
                                 if (snoozedTill != null) "snoozed until " +
                                     java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
                                         .format(java.util.Date(snoozedTill))
+                                else if (fire.timer) "${fire.timeLabel} timer finished" + (fire.soundTitle?.let { " · $it" } ?: "")
                                 else "rang ${fire.timeLabel}" + (fire.soundTitle?.let { " · $it" } ?: ""),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -210,7 +212,8 @@ class AlarmRingActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
                             ) { Text("OFF", style = MaterialTheme.typography.headlineSmall) }
                             Spacer(Modifier.height(8.dp))
-                            TextButton(
+                            // A timer has no "no response" to log: Off ends it.
+                            if (!fire.timer) TextButton(
                                 onClick = {
                                     lifecycleScope.launch(Dispatchers.IO) { alarmEngine.dismissAsMissed(fire.metricId) }
                                 },

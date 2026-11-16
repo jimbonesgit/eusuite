@@ -72,7 +72,7 @@ import kotlinx.coroutines.withContext
  * selectable.
  */
 @Composable
-fun FileViewer(source: FileSource, modifier: Modifier = Modifier) {
+fun FileViewer(source: FileSource, modifier: Modifier = Modifier, edit: Boolean = false) {
     val kind = remember(source) { FileKinds.of(source.name, source.mime) }
     val platform = LocalFilePlatform.current
     Column(modifier.fillMaxSize()) {
@@ -80,8 +80,8 @@ fun FileViewer(source: FileSource, modifier: Modifier = Modifier) {
         HorizontalDivider()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (kind) {
-                FileKind.TEXT, FileKind.CODE, FileKind.JSON -> TextBody(source, kind)
-                FileKind.MARKDOWN -> MarkdownBody(source)
+                FileKind.TEXT, FileKind.CODE, FileKind.JSON -> TextBody(source, kind, edit)
+                FileKind.MARKDOWN -> MarkdownBody(source, edit)
                 FileKind.TABLE -> TableBody(source)
                 FileKind.IMAGE -> ImageBody(source, kind)
                 FileKind.PDF -> PdfBody(source)
@@ -112,14 +112,21 @@ private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatfor
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        platform.openWith?.let { open -> TextButton(onClick = { open(source) }) { Text("Open with…") } }
+        val tint = MaterialTheme.colorScheme.onSurfaceVariant
+        platform.openWith?.let { open ->
+            androidx.compose.material3.IconButton(onClick = { open(source) }) {
+                androidx.compose.material3.Icon(EuGlyphs.OpenWith, contentDescription = "Open with…", tint = tint)
+            }
+        }
         val share = platform.share
         val settings = platform.onSettings
         if (share != null || settings != null) {
             // The rest behind one quiet overflow: share, the host's settings.
             var menu by remember { mutableStateOf(false) }
             Box {
-                TextButton(onClick = { menu = true }) { Text("⋮", style = MaterialTheme.typography.titleMedium) }
+                androidx.compose.material3.IconButton(onClick = { menu = true }) {
+                    androidx.compose.material3.Icon(EuGlyphs.More, contentDescription = "More", tint = tint)
+                }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (share != null) DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; share(source) })
                     if (settings != null) DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; settings() })
@@ -129,17 +136,18 @@ private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatfor
     }
 }
 
-/** What a viewer read: the text (or null for binary), and whether it stopped short. */
-private class Loaded(val text: String?, val truncated: Boolean, val bytes: ByteArray)
+/** What a viewer read: the text (or null for binary), whether it stopped short, and whether reading failed. */
+internal class Loaded(val text: String?, val truncated: Boolean, val bytes: ByteArray, val failed: Boolean = false)
 
 @Composable
 private fun rememberLoaded(source: FileSource, limit: Int): Loaded? {
     val state by produceState<Loaded?>(null, source) {
         value = withContext(Dispatchers.IO) {
-            val bytes = runCatching { source.read(limit + 1) }.getOrDefault(ByteArray(0))
+            val read = runCatching { source.read(limit + 1) }
+            val bytes = read.getOrDefault(ByteArray(0))
             val truncated = bytes.size > limit
             val body = if (truncated) bytes.copyOf(limit) else bytes
-            Loaded(decodeText(body), truncated, body)
+            Loaded(decodeText(body), truncated, body, failed = read.isFailure)
         }
     }
     return state
@@ -166,9 +174,11 @@ private fun TruncatedNote(limit: Int) = Text(
 // ── V2: text, code, data ────────────────────────────────────────────────────
 
 @Composable
-private fun TextBody(source: FileSource, kind: FileKind) {
+private fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean) {
     val loaded = rememberLoaded(source, FileLimits.TEXT_BYTES) ?: return Loading()
-    val raw = loaded.text ?: return InfoBody(source, kind)
+    val edit = rememberEditState(source, loaded, startEditing)
+    val raw = edit.text ?: return InfoBody(source, kind)
+    if (edit.editing) return TextEditor(edit, mono = kind != FileKind.TEXT, closeAfterSave = false)
     val prefs = LocalFileViewerPrefs.current
     var wrap by remember { mutableStateOf(kind == FileKind.TEXT || prefs.wrapCode) }
     val canPretty = kind == FileKind.JSON && prettyJson(raw) != null
@@ -207,6 +217,7 @@ private fun TextBody(source: FileSource, kind: FileKind) {
             FilterChip(selected = wrap, onClick = { wrap = !wrap }, label = { Text("Wrap") })
             if (canPretty) FilterChip(selected = pretty, onClick = { pretty = !pretty }, label = { Text("Tidy") })
             FilterChip(selected = find.open, onClick = { if (find.open) find.close() else find.open = true }, label = { Text("Find") })
+            EditChip(edit)
         }
         if (find.open) FindBar(find, matches.size)
         if (loaded.truncated) TruncatedNote(FileLimits.TEXT_BYTES)
@@ -272,9 +283,12 @@ internal fun prettyJson(text: String): String? = runCatching {
 // ── V3: markdown ────────────────────────────────────────────────────────────
 
 @Composable
-private fun MarkdownBody(source: FileSource) {
+private fun MarkdownBody(source: FileSource, startEditing: Boolean) {
     val loaded = rememberLoaded(source, FileLimits.TEXT_BYTES) ?: return Loading()
-    val raw = loaded.text ?: return InfoBody(source, FileKind.MARKDOWN)
+    val edit = rememberEditState(source, loaded, startEditing)
+    val raw = edit.text ?: return InfoBody(source, FileKind.MARKDOWN)
+    // Markdown edits its source, and goes back to the page once saved.
+    if (edit.editing) return TextEditor(edit, mono = false, closeAfterSave = true)
     val render = LocalFilePlatform.current.renderMarkdown
     val prefs = LocalFileViewerPrefs.current
     val accent = MaterialTheme.colorScheme.primary
@@ -307,6 +321,7 @@ private fun MarkdownBody(source: FileSource) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = find.open, onClick = { if (find.open) find.close() else find.open = true }, label = { Text("Find") })
+            EditChip(edit)
         }
         if (find.open) FindBar(find, matches.size)
         Column(

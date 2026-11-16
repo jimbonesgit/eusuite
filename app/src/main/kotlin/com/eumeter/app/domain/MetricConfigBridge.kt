@@ -115,7 +115,7 @@ fun effectiveEntrySemantics(cfg: JSONObject, inputType: Metric.InputType): Strin
         Metric.InputType.NUMERIC, Metric.InputType.INTEGER, Metric.InputType.DURATION ->
             if (cfg.optBoolean("accumulate", true)) "event" else "state"
         // Every alarm ring is an event by nature.
-        Metric.InputType.ALARM -> "event"
+        Metric.InputType.ALARM, Metric.InputType.TIMER -> "event"
         // Text/choice follow their entry behaviour: timestamped entries are
         // point EVENTS (no share-of-time, no staleness — a point never goes
         // stale); until-changed entries are standing STATES. The old

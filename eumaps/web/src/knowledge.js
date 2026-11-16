@@ -20,6 +20,9 @@ export function words(s) {
   return normalize(s).split(' ').filter(Boolean);
 }
 
+/** Dish names that are also everyday small words in names (Italian dal/del, Spanish los moros, English sub). */
+const NAME_SMALL_WORDS = new Set(['dal', 'del', 'moros', 'sub', 'con', 'pan']);
+
 /** Word endings tried when a name word is not in the lexicon as written (longest first). */
 const INFLECTIONS = ['isches', 'ischen', 'ischer', 'ische', 'iques', 'ique', 'ianas', 'ianos', 'iana', 'iano', 'es', 'en', 'er', 'em', 'e', 's', 'a', 'o', 'i'];
 
@@ -319,7 +322,12 @@ export class Knowledge {
         const phrase = ws.slice(i, i + n).join(' ');
         const ids = this.nameToDish.get(phrase);
         if (!ids) continue;
-        for (const id of ids) if (!seen.has(id)) { seen.add(id); hits.push({ dish: this.dishes.get(id), text: phrase }); }
+        // A dish word that is also a small word of another language is weak alone in a name:
+        // "Dal Moro's Fresh Pasta" is Italian for "from", not lentils. It keeps the place
+        // possible (never a miss), it does not make it an answer. In a longer dish name
+        // ("dal makhani") it counts in full.
+        const small = n === 1 && NAME_SMALL_WORDS.has(phrase);
+        for (const id of ids) if (!seen.has(id)) { seen.add(id); hits.push({ dish: this.dishes.get(id), text: phrase, small }); }
       }
     }
     // scripts without spaces: substring over raw name for names that are not latin

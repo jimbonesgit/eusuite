@@ -4,10 +4,13 @@ import { Knowledge } from './knowledge.js';
 import { OverpassClient, tilesForBounds, MAX_TILES_PER_VIEW } from './overpass.js';
 import { placeFromOsm, placeFromTile, KINDS, KIND_GROUPS, fmtDistance, distanceM, googleMapsUrl } from './places.js';
 import { parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, TIER } from './search.js';
-import { readState, writeState } from './state.js';
+import { readState, writeState, forgetWritten } from './state.js';
+import { nowAt, nowIn } from './hours.js';
+import { lonToX, latToY, TILE_ZOOM } from './overpass.js';
 import { Proxy, linkGoogleResults, restoreLinks, RatingsLoader, CapReached } from './google.js';
 import { db, settings } from './db.js';
 import { FoodLayer } from './foodlayer.js';
+import { SHOP_KINDS } from './kinds.js';
 import { renderChips, renderRow, renderSheet, renderSettings, el } from './ui.js';
 
 const STYLE_URLS = {
@@ -63,6 +66,14 @@ const app = {
   watchId: null,
   blankStyle: false,
   openKey: null,
+  openPlaceRef: null,     // the Place object the sheet was drawn from (redrawn when details replace it)
+  pendingPlace: null,     // a place named in the URL, opened once it has loaded
+  searchArea: null,       // the bounds the list answers for; follows the map, except when the app itself moves it to show a place
+  quietMove: false,
+  listLimit: 300,
+  listSig: '',
+  listQuery: null,
+  restoreScroll: 0,
   loadToken: 0,
   searchTimer: null,
   googleTimer: null,
@@ -98,7 +109,10 @@ async function boot() {
   app.ratings = new RatingsLoader(app.proxy, { enabled: app.prefs.lazyRatings !== false, onUpdate: onRatings });
   setStatus('Loading knowledge…');
   app.knowledge = await Knowledge.load('./data/');
+  fetch('./data/timezones.json').then((r) => r.json()).then((j) => { app.countryZones = j.country || {}; scheduleSearch(); }).catch(() => {});
   if (app.proxy.enabled) app.proxy.learnedLexicon().then((r) => { if (r?.entries?.length) { app.knowledge.addLearned(r.entries); scheduleSearch(); } }).catch(() => {});
+  app.pendingPlace = app.state.place;       // reopen the place that was open, once it has loaded
+  app.restoreScroll = app.state.scroll || 0; // and the list where it was scrolled to
   initMap();
   initControls();
   applyStateToControls();
@@ -112,7 +126,18 @@ async function boot() {
   };
   // A hook for the UI smoke test (tests/app.test.html): inject an Overpass fixture and read results.
   window.__eumaps = { app, absorbElements, runSearch, setStatus };
-  window.addEventListener('hashchange', () => { app.state = readState(); applyStateToControls(); scheduleSearch(); if (app.state.view) app.map.jumpTo({ center: [app.state.view.lon, app.state.view.lat], zoom: app.state.view.zoom }); });
+  window.addEventListener('hashchange', () => {
+    forgetWritten();
+    app.state = readState();
+    app.pendingPlace = app.state.place;
+    app.restoreScroll = app.state.scroll || 0;
+    if (!app.state.place && app.openKey) closeOverlays();
+    applyStateToControls();
+    scheduleSearch();
+    if (app.state.view) app.map.jumpTo({ center: [app.state.view.lon, app.state.view.lat], zoom: app.state.view.zoom });
+  });
+  // A turned phone or a resized window: the map never keeps more height than the screen now has.
+  window.addEventListener('resize', () => { const w = $('#map-wrap'); const max = Math.max(120, $('.main').clientHeight - $('#divider').offsetHeight - 88); if (w.style.height && parseFloat(w.style.height) > max) { w.style.height = `${max}px`; app.map.resize(); } });
 }
 
 function initMap() {
@@ -168,12 +193,13 @@ function ensureLayers() {
       id: 'eumaps-places-dot', type: 'circle', source: PLACES_SRC,
       layout: { 'circle-sort-key': ['get', 'sort'] },
       paint: {
-        'circle-radius': ['match', ['get', 'rank'], 'active', 8, 'top', 7, 5],
+        'circle-radius': ['match', ['get', 'rank'], 'active', 8, 'top', 7, 'shop', 4, 5],
         'circle-color': ['case',
           ['==', ['get', 'rank'], 'active'], '#E8B84B',
           ['==', ['get', 'src'], 'google'], '#C39BE0',
           ['==', ['get', 'rank'], 'top'], '#FD5F3A',
           ['==', ['get', 'rank'], 'dim'], '#8A5500',
+          ['==', ['get', 'rank'], 'shop'], '#8A5500', // shops sit back; places to eat and drink lead
           '#D4860A'],
         'circle-opacity': ['match', ['get', 'rank'], 'dim', 0.6, 1],
         'circle-stroke-color': '#14110E',
@@ -271,7 +297,8 @@ const MAP_OPEN_KEY = 'eumaps.mapHeightOpen';
 function initDivider() {
   const d = $('#divider'), w = $('#map-wrap'), main = $('.main');
   let startY = 0, startH = 0, moved = false, raf = 0, pointer = null;
-  const maxH = () => Math.max(120, main.clientHeight - d.offsetHeight - 88); // a row of the list always stays
+  // The whole height is the map's to take: all list, all map, or anywhere between.
+  const maxH = () => Math.max(0, main.clientHeight - d.offsetHeight);
   const read = (k) => { try { const v = localStorage.getItem(k); return v == null ? null : +v; } catch { return null; } };
   const keep = (k, v) => { try { localStorage.setItem(k, String(Math.round(v))); } catch { /* storage may be blocked */ } };
   const setH = (h) => {
@@ -279,18 +306,25 @@ function initDivider() {
     w.classList.toggle('is-collapsed', h < 8);
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; app.map.resize(); });
   };
-  const settle = (h) => { const snapped = h < 48 ? 0 : h > maxH() - 24 ? maxH() : h; setH(snapped); keep(MAP_HEIGHT_KEY, snapped); if (snapped > 0) keep(MAP_OPEN_KEY, snapped); };
-  d.addEventListener('pointerdown', (e) => { pointer = e.pointerId; d.setPointerCapture(pointer); startY = e.clientY; startH = w.getBoundingClientRect().height; moved = false; w.classList.add('is-dragging'); });
+  // Released near an end, it goes to the end; anywhere else it stays exactly where it was let go.
+  const settle = (h) => {
+    const snapped = h < 40 ? 0 : h > maxH() - 40 ? maxH() : h;
+    w.classList.remove('is-dragging');
+    setH(snapped);
+    keep(MAP_HEIGHT_KEY, snapped);
+    if (snapped > 0 && snapped < maxH()) keep(MAP_OPEN_KEY, snapped);
+    setTimeout(() => app.map.resize(), 230); // after the ease to the end
+  };
+  d.addEventListener('pointerdown', (e) => { pointer = e.pointerId; try { d.setPointerCapture(pointer); } catch { /* a pointer the browser does not track */ } startY = e.clientY; startH = w.getBoundingClientRect().height; moved = false; w.classList.add('is-dragging'); e.preventDefault(); });
   d.addEventListener('pointermove', (e) => {
     if (e.pointerId !== pointer) return;
     const dy = e.clientY - startY;
-    if (!moved && Math.abs(dy) > 4) moved = true;
+    if (!moved && Math.abs(dy) > 3) moved = true;
     if (moved) setH(Math.max(0, Math.min(maxH(), startH + dy)));
   });
   const end = (e) => {
     if (e.pointerId !== pointer) return;
     pointer = null;
-    w.classList.remove('is-dragging');
     const h = w.getBoundingClientRect().height;
     if (moved) settle(h);
     else settle(h < 8 ? (read(MAP_OPEN_KEY) || Math.round(main.clientHeight * 0.38)) : 0); // a tap: hide ⇄ show
@@ -301,13 +335,30 @@ function initDivider() {
   if (saved != null && matchMedia('(max-width: 899px)').matches) setH(Math.min(saved, maxH()));
 }
 
-/** Swipe a bottom sheet down to close it (the grabber and head always; the body once it is at its top). */
+/**
+ * Swipe a bottom sheet down to close it. It follows the finger from anywhere on it: the
+ * grabber and head always, the body whenever it is scrolled to its top (a body scrolled
+ * further scrolls, as a list should). Let go past a quarter of its height, or with a flick,
+ * and it leaves; otherwise it springs back. Pulling up stretches it a little and lets go.
+ */
 function initSheetSwipe(panel) {
-  let startY = 0, dy = 0, pointer = null, captured = false, scroller = null, t0 = 0;
+  let startY = 0, dy = 0, pointer = null, captured = false, scroller = null;
+  let samples = []; // [time, y] of the last moments, for the speed at release
+  const scrim = $('#scrim');
+  // At its top, a downward pull on the body is ours (the sheet moves); the browser keeps
+  // only the upward scroll. Further down, the body scrolls both ways. Set ahead of the touch:
+  // the browser reads touch-action when the finger lands.
+  const arm = () => { for (const b of panel.querySelectorAll('.sheet-body')) b.style.touchAction = b.scrollTop <= 0 ? 'pan-down' : 'pan-y'; };
+  panel.addEventListener('scroll', arm, { capture: true, passive: true });
+  new MutationObserver(arm).observe(panel, { childList: true, attributes: true, attributeFilter: ['hidden'] });
+  const place = (y) => {
+    panel.style.transform = y ? `translateY(${y}px)` : '';
+    scrim.style.opacity = y > 0 ? String(Math.max(0.15, 1 - y / Math.max(1, panel.getBoundingClientRect().height))) : '';
+  };
   panel.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.target.closest('.sheet-body')) return; // a mouse selects text in the body
-    if (e.target.closest('button, a, input, select, textarea, summary')) return;
-    pointer = e.pointerId; startY = e.clientY; dy = 0; captured = false; t0 = performance.now();
+    if (e.target.closest('input, select, textarea')) return;
+    pointer = e.pointerId; startY = e.clientY; dy = 0; captured = false; samples = [[performance.now(), e.clientY]];
     scroller = e.target.closest('.sheet-body');
     panel.classList.remove('is-settling');
   });
@@ -315,28 +366,39 @@ function initSheetSwipe(panel) {
     if (e.pointerId !== pointer) return;
     const d = e.clientY - startY;
     if (!captured) {
-      if (Math.abs(d) < 6) return;
-      if (d < 0 || (scroller && scroller.scrollTop > 0)) { pointer = null; return; } // that is a scroll
+      if (Math.abs(d) < 5) return;
+      if (scroller && (d < 0 || scroller.scrollTop > 0)) { pointer = null; return; } // that is the body scrolling
       captured = true;
-      panel.setPointerCapture(pointer);
+      try { panel.setPointerCapture(pointer); } catch { /* a pointer the browser does not track */ }
+      panel.classList.add('is-held');
     }
-    dy = Math.max(0, d);
-    panel.style.transform = `translateY(${dy}px)`;
+    samples.push([performance.now(), e.clientY]);
+    if (samples.length > 6) samples.shift();
+    dy = d;
+    place(d >= 0 ? d : -Math.sqrt(-d) * 2); // up: a short stretch that gives less the further it goes
   });
   const end = (e) => {
     if (e.pointerId !== pointer) return;
     pointer = null;
     if (!captured) return;
-    panel.releasePointerCapture(e.pointerId);
-    const speed = dy / Math.max(1, performance.now() - t0); // px per ms
+    captured = false;
+    try { panel.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+    panel.classList.remove('is-held');
+    // A tap on a button that became a drag must not also press the button.
+    const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+    panel.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => panel.removeEventListener('click', swallow, { capture: true }), 60);
+    const [t0, y0] = samples[0], [t1, y1] = samples[samples.length - 1];
+    const speed = (y1 - y0) / Math.max(1, t1 - t0); // px per ms, downward positive, over the last moments
     const h = panel.getBoundingClientRect().height;
     panel.classList.add('is-settling');
-    if (dy > h * 0.3 || speed > 0.5) {
-      panel.style.transform = `translateY(${h}px)`;
-      setTimeout(() => { closeOverlays(); panel.style.transform = ''; panel.classList.remove('is-settling'); }, 180);
+    scrim.classList.add('is-settling');
+    if (e.type !== 'pointercancel' && dy > 0 && (dy > h * 0.25 || speed > 0.45)) {
+      place(h);
+      setTimeout(() => { closeOverlays(); place(0); panel.classList.remove('is-settling'); scrim.classList.remove('is-settling'); }, 180);
     } else {
-      panel.style.transform = '';
-      setTimeout(() => panel.classList.remove('is-settling'), 200);
+      place(0);
+      setTimeout(() => { panel.classList.remove('is-settling'); scrim.classList.remove('is-settling'); }, 200);
     }
   };
   panel.addEventListener('pointerup', end);
@@ -357,7 +419,8 @@ function currentBounds() {
  */
 // 2.5 km each way: a city's worth, now that a baked food layer makes tiles free (docs/DECISIONS.md).
 const MIN_HALF_SPAN_M = 2500;
-function searchBounds() {
+function searchBounds() { return app.searchArea || viewSearchBounds(); }
+function viewSearchBounds() {
   const b = currentBounds();
   const cLat = (b.north + b.south) / 2, cLon = (b.east + b.west) / 2;
   const dLat = MIN_HALF_SPAN_M / 111320;
@@ -376,10 +439,21 @@ function onMoveEnd() {
   const c = app.map.getCenter();
   app.state.view = { lat: c.lat, lon: c.lng, zoom: app.map.getZoom() };
   persist();
+  // The app moved the map itself, to show the place that was tapped in the list: the list
+  // stays the list it was (re-centring it under the finger would shuffle every row).
+  if (app.quietMove) { app.quietMove = false; return; }
+  app.searchArea = viewSearchBounds();
   runSearch(); // the list speaks for the new view at once, not the old one
   absorbMapPlaces();
   clearTimeout(app.loadTimer);
   app.loadTimer = setTimeout(loadView, LOAD_QUIET_MS);
+}
+
+/** Baked places say their age only once it matters (the date is always in Settings). */
+function bakedNote(baked) {
+  if (!baked) return '';
+  const days = Math.round((Date.now() - new Date(baked).getTime()) / 86400000);
+  return days > 60 ? `Places as of ${baked} — newer openings may be missing` : '';
 }
 
 async function loadView() {
@@ -406,8 +480,10 @@ async function loadView() {
     if (token !== app.loadToken) return;
     absorbElements(res.elements);
     const age = res.oldest ? Math.round((Date.now() - res.oldest) / 3600000) : null;
-    setStatus(res.truncated ? `Showing the nearest ${MAX_TILES_PER_VIEW} tiles — zoom in to see everything.` : res.baked ? `OpenStreetMap places baked ${res.baked}` : age != null && age > 24 ? `From cache (${Math.round(age / 24)} d old)` : '');
+    setStatus(res.truncated ? `Showing the nearest ${MAX_TILES_PER_VIEW} tiles — zoom in to see everything.` : bakedNote(res.baked) || (age != null && age > 24 ? `From cache (${Math.round(age / 24)} d old)` : ''));
+    app.baked = res.baked || null;
     runSearch();
+    app.pendingPlace = null; // everything for this view is here: a place from the URL that is not among it is gone
     scheduleGoogle();
   } catch (e) {
     if (token !== app.loadToken) return;
@@ -470,6 +546,18 @@ function setQuery(text, { push }) {
   scheduleGoogle();
 }
 
+/**
+ * The time where the places are. The zone's name comes from the baked food layer (real
+ * boundaries, per bundle), else from the country when it has a single zone; only with
+ * neither is it estimated from the longitude.
+ */
+function placesNow(center) {
+  if (!center) return new Date();
+  const tile = { x: lonToX(center.lon, TILE_ZOOM), y: latToY(center.lat, TILE_ZOOM), z: TILE_ZOOM };
+  app.tz = app.overpass.layer?.tzFor(tile) || app.countryZones?.[app.area.country] || null;
+  return nowIn(app.tz) || nowAt(center.lon);
+}
+
 function scheduleSearch() { clearTimeout(app.searchTimer); app.searchTimer = setTimeout(runSearch, 30); }
 
 /** Where the map is, broadest first: the country, then every subdivision level OSM knows. */
@@ -491,13 +579,14 @@ function runSearch() {
   if (!app.knowledge) return;
   app.parsed = parseTerms(app.state.query, app.knowledge);
   const chips = applyChipOverrides(app.parsed.chips, app.state.chipOverrides);
+  const chipScroll = $('#chips').scrollLeft;
   const b = app.map ? searchBounds() : null;
   // Distances are from you when you are on the map being looked at, else from its centre.
   const meHere = app.me && b && app.me.lat >= b.south - (b.north - b.south) && app.me.lat <= b.north + (b.north - b.south) && app.me.lon >= b.west - (b.east - b.west) && app.me.lon <= b.east + (b.east - b.west);
-  const center = meHere ? { lat: app.me.lat, lon: app.me.lon } : app.state.view ? { lat: app.state.view.lat, lon: app.state.view.lon } : null;
+  const center = meHere ? { lat: app.me.lat, lon: app.me.lon } : b && app.state.view ? { lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2 } : null;
   const ctx = {
     knowledge: app.knowledge,
-    now: new Date(),
+    now: placesNow(center), // the places' clock, not the phone's
     center,
     localCuisines: app.knowledge.localCuisines(areaCodeList()),
     areaName: app.area.subdivisionName || app.area.countryName || null,
@@ -507,7 +596,7 @@ function runSearch() {
     terms: app.parsed.terms,
     match: app.state.match,
   };
-  const inView = [...app.places.values()].filter((p) => !b || (p.lat >= b.south && p.lat <= b.north && p.lon >= b.west && p.lon <= b.east));
+  const inView = oneOfEach([...app.places.values()].filter((p) => !b || (p.lat >= b.south && p.lat <= b.north && p.lon >= b.west && p.lon <= b.east)));
   const filters = { ...DEFAULT_FILTERS, ...app.state.filters };
   app.results = searchPlaces(inView, chips, filters, app.state.sort, ctx);
   renderChips($('#chips'), app.parsed.chips, app.state.chipOverrides, (key, weight) => {
@@ -515,8 +604,37 @@ function runSearch() {
     else for (const k of [].concat(key)) app.state.chipOverrides[k] = weight;
     persist(); runSearch();
   }, { terms: app.parsed.terms, match: app.state.match, counts: chipCounts(inView, filters, ctx), onMatch: (m) => { app.state.match = m; app.state.scroll = 0; persist(); runSearch(); scheduleGoogle(); } });
+  if (app.listQuery === app.state.query) $('#chips').scrollLeft = chipScroll; // a reload of the same search leaves the row where it was scrolled
   renderList();
   renderMarkers();
+  // The place named in the URL (or open before a restart): open it once it is here.
+  if (app.pendingPlace) {
+    const r = app.results.find((x) => x.place.key === app.pendingPlace);
+    if (r) { app.pendingPlace = null; openPlace(r, { reveal: false }); }
+  } else if (app.openKey && !$('#sheet').hidden) {
+    // Details arrived for the open place (map-only → full OSM, or Google fields): redraw its sheet.
+    const r = app.results.find((x) => x.place.key === app.openKey);
+    if (r && r.place !== app.openPlaceRef) showSheet(r);
+  }
+}
+
+/**
+ * One row per place: OSM often holds a shop twice (a point and its building, or two
+ * mappers' points) under the same name a few steps apart. The fuller record stays.
+ */
+function oneOfEach(places) {
+  const byName = new Map();
+  const out = [];
+  for (const p of places) {
+    if (!p.name) { out.push(p); continue; }
+    const k = p.name.toLowerCase().trim();
+    const twins = byName.get(k);
+    const i = twins ? twins.find((j) => Math.abs(out[j].lat - p.lat) < 0.00036 && Math.abs(out[j].lon - p.lon) < 0.00055) : undefined;
+    if (i === undefined) { out.push(p); if (twins) twins.push(out.length - 1); else byName.set(k, [out.length - 1]); continue; }
+    const size = (x) => Object.keys(x.tags || {}).length + (x.google ? 100 : 0);
+    if (size(p) > size(out[i])) out[i] = p;
+  }
+  return out;
 }
 
 /**
@@ -527,7 +645,8 @@ function runSearch() {
 function chipCounts(places, filters, ctx) {
   const counts = new Map();
   if (!app.parsed.chips.length) return counts;
-  const results = searchPlaces(places, app.parsed.chips, filters, app.state.sort, ctx);
+  // No chip turned down or off: the list just computed is already that search.
+  const results = Object.keys(app.state.chipOverrides).length ? searchPlaces(places, app.parsed.chips, filters, app.state.sort, ctx) : app.results;
   for (const r of results) {
     const seen = new Set();
     for (const e of r.evidence) if (e.chip && !seen.has(e.chip)) { seen.add(e.chip); counts.set(e.chip, (counts.get(e.chip) || 0) + 1); }
@@ -578,11 +697,21 @@ function possibleHeading(answers) {
 function renderList() {
   const list = $('#list');
   const empty = $('#empty');
-  list.replaceChildren();
+  const wrap = $('#list-wrap');
   const u = units();
-  const frag = document.createDocumentFragment();
-  const shown = app.results.slice(0, 300);
+  if (app.listQuery !== app.state.query) app.listLimit = 300;
+  const shown = app.results.slice(0, app.listLimit);
   const answers = app.results.filter((r) => r.direct).length;
+  // The list is rebuilt only when what it shows has changed: tiles and location fixes arrive
+  // many times a minute, and a rebuild under a scrolling finger (or a text selection) is a jolt.
+  const sig = JSON.stringify([app.state.query, u, app.results.length, answers, shown.map((r) => [r.place.key, r.tier, r.score, Math.round((r.distance || 0) / 10), r.hours.state, r.hours.until, r.hours.opens, r.evidence.length, r.place.thin ? 1 : 0, r.place.google?.rating, r.termsMatched?.length])]);
+  const same = sig === app.listSig && app.listQuery === app.state.query;
+  const keepTop = app.listQuery === app.state.query ? wrap.scrollTop : 0;
+  app.listSig = sig;
+  app.listQuery = app.state.query;
+  if (same) return;
+  list.replaceChildren();
+  const frag = document.createDocumentFragment();
   for (const [i, r] of shown.entries()) {
     const prev = i ? shown[i - 1].tier : TIER.ANSWER;
     if (app.state.query && r.tier !== TIER.ANSWER && (i === 0 || prev === TIER.ANSWER) && r.tier < TIER.RELATED) frag.append(possibleHeading(answers));
@@ -591,10 +720,14 @@ function renderList() {
     if (r.place.google?.id && app.ratings.needs(r.place)) app.ratings.observe(row, r.place);
     frag.append(row);
   }
+  if (app.results.length > shown.length) {
+    const more = Math.min(300, app.results.length - shown.length);
+    frag.append(el('li', { class: 'more-rows' }, el('button', { type: 'button', class: 'btn', onClick: () => { app.listLimit += 300; app.listSig = ''; renderList(); renderMarkers(); } }, `Show ${more} more`)));
+  }
   list.append(frag);
   document.querySelector('[data-sort="google"]').hidden = !(app.googleRanks.size && app.googleKey === googleKey());
   const total = app.results.length;
-  $('#count').textContent = total ? `${app.state.query ? `${answers} answer${answers === 1 ? '' : 's'}` : `${total} place${total === 1 ? '' : 's'}`}${app.results.length > 300 ? ' (300 shown)' : ''}` : '';
+  $('#count').textContent = total ? `${app.state.query ? `${answers} answer${answers === 1 ? '' : 's'}` : `${total} place${total === 1 ? '' : 's'}`}` : '';
   if (!total) {
     empty.hidden = false;
     empty.replaceChildren();
@@ -611,18 +744,21 @@ function renderList() {
       if (app.parsed.unknown.length && app.proxy?.enabled) empty.append(el('button', { type: 'button', class: 'btn small', onClick: openSettings }, 'Teach eumaps this word'));
     }
   } else empty.hidden = true;
-  if (app.state.scroll) requestAnimationFrame(() => { $('#list-wrap').scrollTop = app.state.scroll; });
+  // Where the list was: the place saved in the URL on the first full draw, else where the finger left it.
+  if (app.restoreScroll && shown.length) { wrap.scrollTop = app.restoreScroll; app.restoreScroll = 0; } else wrap.scrollTop = keepTop;
 }
 
 function renderMarkers() {
   const top = new Set(app.results.slice(0, 10).map((r) => r.place.key));
-  app.placeFeatures = app.results.slice(0, 300).map((r, i) => {
+  // Every result gets its dot (they cost the GPU nothing), not just the rows listed so far:
+  // a map with dots only around its centre reads as places missing.
+  app.placeFeatures = app.results.slice(0, 3000).map((r, i) => {
     const p = r.place;
     const rank = p.key === app.openKey ? 'active' : !app.state.query ? 'plain' : top.has(p.key) ? 'top' : 'dim';
     return {
       type: 'Feature', id: i,
       geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, dim: 0 }[rank] },
+      properties: { key: p.key, name: p.name || '', rank: rank === 'plain' && SHOP_KINDS.has(p.kind) ? 'shop' : rank, src: p.source, sort: { active: 3, top: 2, plain: 1, dim: 0 }[rank] },
     };
   });
   app.map?.getSource(PLACES_SRC)?.setData({ type: 'FeatureCollection', features: app.placeFeatures });
@@ -683,17 +819,42 @@ function onRatings(places, err) {
 }
 
 // ── overlays ──────────────────────────────────────────────────────────────
-function openPlace(result) {
+function openPlace(result, { reveal = true } = {}) {
   app.openKey = result.place.key;
   app.state.place = result.place.key;
   persist();
   showSheet(result);
+  if (reveal) revealOnMap(result.place);
   for (const li of document.querySelectorAll('.row')) li.classList.toggle('is-active', li.dataset.key === app.openKey);
   renderMarkers();
   if (result.place.google?.id) app.ratings.want(result.place);
 }
 
+function canShare() { return !!(window.EumapsAndroid?.share || navigator.share); }
+
+/** A place as a few plain lines: its name, what it is, its address when OSM has one, and a map link. */
+function sharePlace(place) {
+  const t = place.tags || {};
+  const street = [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' ');
+  const address = [street, [t['addr:postcode'], t['addr:city']].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const what = [KINDS[place.kind] || place.kind, ...place.cuisines.slice(0, 3).map((c) => c.replace(/_/g, ' '))].join(' · ');
+  const text = [place.name || what, place.name ? what : null, address || null, googleMapsUrl(place)].filter(Boolean).join('\n');
+  if (window.EumapsAndroid?.share) { window.EumapsAndroid.share(text); return; }
+  navigator.share({ title: place.name || 'eumaps', text }).catch(() => {});
+}
+
+/** Bring a place into the map's view when it is outside it (a row tapped for somewhere streets away). */
+function revealOnMap(place) {
+  if (!app.map || $('#map-wrap').getBoundingClientRect().height < 40) return;
+  const b = currentBounds();
+  const mLat = (b.north - b.south) * 0.12, mLon = (b.east - b.west) * 0.12;
+  if (place.lat > b.south + mLat && place.lat < b.north - mLat && place.lon > b.west + mLon && place.lon < b.east - mLon) return;
+  app.quietMove = true;
+  app.map.easeTo({ center: [place.lon, place.lat], duration: 350 });
+}
+
 function showSheet(result) {
+  app.openPlaceRef = result.place;
   const sheet = $('#sheet');
   renderSheet(sheet, result, {
     // The words to look for in reviews: the terms this place matched, or all of them.
@@ -702,6 +863,7 @@ function showSheet(result) {
     areaName: app.area.subdivisionName || app.area.countryName,
     knowledge: app.knowledge,
     onClose: closeOverlays,
+    onShare: canShare() ? sharePlace : null,
     onCopyAndOpen: async (place, q) => {
       try { await copyText(q); setStatus(`Copied “${q}” — paste it into the review search in Google Maps.`); } catch { /* clipboard may be blocked */ }
       openExternal(googleMapsUrl(place));
@@ -718,7 +880,7 @@ async function openSettings() {
     const [tiles, google] = await Promise.all([db.count('tiles'), db.count('google')]);
     renderSettings(panel, {
       prefs: app.prefs, usage, usageError, proxyConfigured: !!app.prefs.proxyUrl,
-      cacheInfo: `${tiles} map tiles and ${google} Google records cached here.`,
+      cacheInfo: `${app.baked ? `Places here come from the food layer baked ${app.baked}. ` : ''}${tiles} map tiles and ${google} Google records cached here.`,
       unknownTerms: app.parsed.unknown,
       onClose: closeOverlays,
       onChange: async (k, v) => {
@@ -760,8 +922,10 @@ function closeOverlays() {
   $('#filters').hidden = true;
   $('#filters-btn').setAttribute('aria-expanded', 'false');
   $('#scrim').hidden = true;
+  app.pendingPlace = null;
   if (app.openKey) {
     app.openKey = null;
+    app.openPlaceRef = null;
     app.state.place = null;
     persist();
     for (const li of document.querySelectorAll('.row.is-active')) li.classList.remove('is-active');

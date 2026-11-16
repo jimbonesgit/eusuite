@@ -21,14 +21,15 @@ import kotlin.math.sin
  * rain is the dots falling. Drawn, not a font, so it is the same everywhere.
  */
 @Composable
-fun SkyGlyph(sky: Sky, warmA: Color, warmB: Color, cool: Color, modifier: Modifier = Modifier) {
+fun SkyGlyph(sky: Sky, warmA: Color, warmB: Color, cool: Color, modifier: Modifier = Modifier, night: Boolean = false) {
     Canvas(modifier) {
         val u = size.minDimension
         val warm = Brush.horizontalGradient(listOf(warmA, warmB), 0f, size.width)
         when (sky) {
-            Sky.CLEAR -> sun(u * 0.5f, u * 0.5f, u * 0.2f, u * 0.38f, 8, warm, warmB)
+            // At night a clear sky is a moon, not a sun: the same disc with a bite out of it, and no rays.
+            Sky.CLEAR -> if (night) moon(u * 0.5f, u * 0.5f, u * 0.27f, warm) else sun(u * 0.5f, u * 0.5f, u * 0.2f, u * 0.38f, 8, warm, warmB)
             Sky.PARTLY -> {
-                sun(u * 0.62f, u * 0.36f, u * 0.15f, u * 0.28f, 8, warm, warmB)
+                if (night) moon(u * 0.62f, u * 0.36f, u * 0.19f, warm) else sun(u * 0.62f, u * 0.36f, u * 0.15f, u * 0.28f, 8, warm, warmB)
                 cloud(u * 0.42f, u * 0.62f, u * 0.62f, warm)
             }
             Sky.CLOUD, Sky.UNKNOWN -> cloud(u * 0.5f, u * 0.52f, u * 0.8f, warm)
@@ -52,6 +53,13 @@ fun SkyGlyph(sky: Sky, warmA: Color, warmB: Color, cool: Color, modifier: Modifi
             }
         }
     }
+}
+
+/** A crescent: a disc less a second disc set off to its upper right. */
+private fun DrawScope.moon(cx: Float, cy: Float, r: Float, body: Brush) {
+    val disc = Path().apply { addOval(androidx.compose.ui.geometry.Rect(cx - r, cy - r, cx + r, cy + r)) }
+    val bite = Path().apply { addOval(androidx.compose.ui.geometry.Rect(cx - r * 0.45f, cy - r * 1.25f, cx + r * 1.45f, cy + r * 0.65f)) }
+    drawPath(Path().apply { op(disc, bite, androidx.compose.ui.graphics.PathOperation.Difference) }, body)
 }
 
 private fun DrawScope.sun(cx: Float, cy: Float, r: Float, ring: Float, dots: Int, body: Brush, dot: Color) {

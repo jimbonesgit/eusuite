@@ -78,7 +78,6 @@ class HomeViewModel @Inject constructor(
     val importer: com.eumeter.app.domain.usecase.VaultImporter,
     private val activeRoomStore: ActiveRoomStore,
     private val surveyRepository: SurveyRepository,
-    private val timeKeeper: com.eumeter.app.data.time.TimeKeeper,
     private val alarmEngine: com.eumeter.app.data.time.AlarmEngine,
     private val reminderEngine: com.eumeter.app.data.time.ReminderEngine,
     private val timeSignals: com.eumeter.app.data.time.TimeSignalScheduler,
@@ -1080,6 +1079,23 @@ class HomeViewModel @Inject constructor(
      * note projections, dot-files or conflict copies. One listing per call;
      * the caller keys it on the drawer and the last sync.
      */
+    /**
+     * A CABINET THAT SHOWS A FOLDER (DrawerEntity.folderLink): every device's
+     * folder lists, read from the eumeter folder where eufiles writes them.
+     */
+    suspend fun fileCatalog(): com.eumeter.ui.files.core.Catalog = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val root = settingsDataStore.storageFolderUri.first() ?: return@withContext com.eumeter.ui.files.core.Catalog(emptyList())
+        val access = com.eumeter.app.data.files.SafRecordAccess(appContext, android.net.Uri.parse(root))
+        com.eumeter.ui.files.core.Catalog(runCatching { com.eumeter.ui.files.core.RecordView.inventories(access) }.getOrDefault(emptyList()))
+    }
+
+    /** Show [link] in the cabinet (null = no folder). One synced field on the cabinet's row. */
+    fun setCabinetFolderLink(drawerUid: String, link: com.eumeter.ui.files.core.FolderLink?) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            drawerDao.getByUid(drawerUid)?.let { drawerDao.update(it.copy(folderLink = link?.toJson())) }
+        }
+    }
+
     /** The last listing of a cabinet's files, so a return shows them with the grid instead of a beat later. */
     private val drawerFilesCache = java.util.concurrent.ConcurrentHashMap<String, List<CabinetFile>>()
     fun cachedDrawerFiles(drawerUid: String): List<CabinetFile> = drawerFilesCache[drawerUid].orEmpty()
@@ -3194,88 +3210,6 @@ class HomeViewModel @Inject constructor(
      *  has already logged via onSliderRelease, so the overlay doesn't stay on screen. */
     fun dismissSlider() {
         _sliderState.value = null
-    }
-
-    // ── Timers / stopwatches — delegated to TimeKeeper ─────────────────────
-    // TimeKeeper owns the truth (wall-clock anchored, persisted, survives
-    // process death); this ViewModel only projects it for panels and adds the
-    // 1-second cosmetic ticker. The same TimerState shape is kept so every
-    // panel keeps working unchanged.
-
-    data class TimerState(
-        val isRunning  : Boolean = false,
-        val elapsedMs  : Long    = 0L,
-        val targetMs   : Long?   = null,   // non-null = countdown mode
-    )
-
-    private val uiTicker = kotlinx.coroutines.flow.flow {
-        while (true) {
-            emit(System.currentTimeMillis())
-            delay(1000L)
-        }
-    }
-
-    val timerStates: StateFlow<Map<Long, TimerState>> =
-        combine(timeKeeper.runs, uiTicker) { runs, now ->
-            runs.mapValues { (_, run) ->
-                TimerState(
-                    isRunning = run.isRunning,
-                    elapsedMs = run.elapsedMs(now),
-                    targetMs  = run.targetMs,
-                )
-            }
-        }.stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
-
-    /** Emits the metricId each time a countdown reaches zero and auto-logs. */
-    val countdownFinished: SharedFlow<Long> get() = _countdownFinishedIds
-    private val _countdownFinishedIds = MutableSharedFlow<Long>(extraBufferCapacity = 4)
-
-    init {
-        viewModelScope.launch {
-            timeKeeper.countdownFinished.collect { (metricId, entryId) ->
-                markRecentlyLogged(metricId, entryId)
-                _countdownFinishedIds.tryEmit(metricId)
-            }
-        }
-        // Belt and braces alongside the exact alarm: while the UI is alive the
-        // ticker also settles due countdowns (covers revoked alarm permission).
-        viewModelScope.launch {
-            timerStates.collect {
-                if (it.values.any { s -> s.targetMs != null && s.isRunning && s.elapsedMs >= s.targetMs!! }) {
-                    timeKeeper.completeDueCountdowns()
-                }
-            }
-        }
-    }
-
-    fun startTimer(metricId: Long, targetMs: Long? = null) {
-        if (!sessionGateOk(metricId)) return
-        viewModelScope.launch {
-            val existing = timeKeeper.runs.value[metricId]
-            if (existing != null && !existing.isRunning) timeKeeper.resume(metricId)
-            else if (existing == null) {
-                timeKeeper.start(metricId, targetMs)
-                // A countdown wants to fire ON TIME; ask for the access
-                // the moment it first matters, never before.
-                if (targetMs != null) exactAlarmAskFlag.requestIfMissing()
-            }
-        }
-    }
-
-    fun pauseTimer(metricId: Long) {
-        viewModelScope.launch { timeKeeper.pause(metricId) }
-    }
-
-    fun stopAndLogTimer(metricId: Long) {
-        if (!sessionGateOk(metricId)) return
-        viewModelScope.launch {
-            val entryId = timeKeeper.stopAndLog(metricId)
-            if (entryId != null) markRecentlyLogged(metricId, entryId)
-        }
-    }
-
-    fun resetTimer(metricId: Long) {
-        viewModelScope.launch { timeKeeper.discard(metricId) }
     }
 
     // ── Metric alarms ───────────────────────────────────────────────────────

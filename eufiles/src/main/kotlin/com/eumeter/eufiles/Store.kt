@@ -76,6 +76,9 @@ class Store(context: Context) {
         folders = folders.map { if (it.uid == uid) change(it) else it }
     }
 
+    fun pref(k: String): String? = prefs.getString("pref.$k", null)
+    fun setPref(k: String, v: String?) { prefs.edit().apply { if (v == null) remove("pref.$k") else putString("pref.$k", v) }.apply() }
+
     private fun defaultDeviceName(): String {
         val m = android.os.Build.MODEL.orEmpty()
         val brand = android.os.Build.MANUFACTURER.orEmpty().replaceFirstChar { it.uppercase() }

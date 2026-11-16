@@ -57,6 +57,15 @@ class Forecast(
     val days: List<Day>,
     /** When this was fetched, epoch millis. */
     val fetchedAt: Long,
+    /**
+     * The MODEL GRID POINT the answer is for — not the place asked about, but
+     * the nearest cell of the model, and that cell's height. Shown as it is:
+     * a forecast for a valley town read off a cell 300 m higher is a fact
+     * worth knowing.
+     */
+    val gridLat: Double = Double.NaN,
+    val gridLon: Double = Double.NaN,
+    val elevation: Float = Float.NaN,
 ) {
     /**
      * Where [atMillis] falls on the hourly columns, as a fractional index
@@ -147,5 +156,8 @@ fun parseForecast(json: String, fetchedAt: Long, source: Model? = null): Forecas
             sunrise = stamp("sunrise", i), sunset = stamp("sunset", i), windMax = wind[i],
         )
     }
-    return Forecast(zone, hourly, days, fetchedAt)
+    return Forecast(
+        zone, hourly, days, fetchedAt,
+        root.optDouble("latitude", Double.NaN), root.optDouble("longitude", Double.NaN), root.optDouble("elevation", Double.NaN).toFloat(),
+    )
 }

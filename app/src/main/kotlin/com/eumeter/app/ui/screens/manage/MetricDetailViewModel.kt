@@ -12,9 +12,6 @@ import com.eumeter.ui.survey.Survey
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.repository.TagRepository
-import com.eumeter.ui.util.TimerEditItem
-import com.eumeter.ui.util.parseTimerEditItems
-import com.eumeter.ui.util.timerOptionsToJson
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -133,12 +130,21 @@ class MetricDetailViewModel @Inject constructor(
         val state = _uiState.value
         // An alarm may be unnamed: cleared, it goes back to "Alarm 07:30".
         val unnamedAlarm = state.inputType == Metric.InputType.ALARM && state.name.isBlank()
-        if (state.name.isBlank() && !unnamedAlarm && !state.isSingleReminder) {
+        // Its automatic name follows its mode: "Timer" / "Stopwatch".
+        val unnamedTimer = state.inputType == Metric.InputType.TIMER &&
+            (state.name.isBlank() || com.eumeter.ui.time.isAutoTimerName(state.name))
+        if (state.name.isBlank() && !unnamedAlarm && !unnamedTimer && !state.isSingleReminder) {
             _uiState.value = state.copy(error = "Name is required")
             return
         }
         if (state.inputType == Metric.InputType.ALARM) {
             com.eumeter.ui.util.alarmItemsProblem(state.alarmItems)?.let { why ->
+                _uiState.value = state.copy(error = why)
+                return
+            }
+        }
+        if (state.inputType == Metric.InputType.TIMER) {
+            com.eumeter.ui.time.timerFormProblem(state.timerMode, state.timerLength)?.let { why ->
                 _uiState.value = state.copy(error = why)
                 return
             }
@@ -153,6 +159,10 @@ class MetricDetailViewModel @Inject constructor(
                         com.eumeter.ui.time.alarmAutoName(
                             com.eumeter.ui.util.firstAlarmTime(state.alarmItems),
                         ),
+                        roomId = nameScope.scopeRoomIdOf(metricId), exceptId = metricId,
+                    )
+                    unnamedTimer -> nameScope.freeName(
+                        com.eumeter.ui.time.timerAutoName(state.timerMode),
                         roomId = nameScope.scopeRoomIdOf(metricId), exceptId = metricId,
                     )
                     state.isSingleReminder -> nameScope.freeName(
@@ -256,11 +266,6 @@ class MetricDetailViewModel @Inject constructor(
             else               -> Pair(storedHours.let {
                 if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString()
             }, "hours")
-        }
-        val timerMode = when {
-            cfg.optBoolean("enableStopwatch", false) -> "stopwatch"
-            cfg.optBoolean("enableCountdown", false) -> "countdown"
-            else                                      -> "none"
         }
         // Derive UI fields from the bridge so that both old (stateMode/periodMode)
         // and new (resetMode/entryBehavior) config formats round-trip correctly.
@@ -407,8 +412,6 @@ class MetricDetailViewModel @Inject constructor(
             fixedPeriodDaysOfMonth = fpDaysOfMonth,
             editLockMode          = editLockMode,
             editGraceMinutes      = editGraceMinutes?.toString() ?: "5",
-            timerMode             = timerMode,
-            countdownMinutes      = cfg.optInt("countdownMinutes", 5).toString(),
             tapMode               = cfg.optString("tapMode", "toggle"),
             tapMeans              = cfg.optString("tapMeans", "true"),
             boolGoalValue             = if (cfg.has("goalValue") && effectiveInputType == Metric.InputType.BOOLEAN) cfg.optBoolean("goalValue", true).toString() else "",
@@ -421,8 +424,6 @@ class MetricDetailViewModel @Inject constructor(
             displayName           = cfg.optString("displayName", ""),
             multipleChoiceOptions = options,
             allowFreeEntry        = cfg.optBoolean("allowFreeEntry", false),
-            timerPresets          = if (effectiveInputType == Metric.InputType.DURATION) parseTimerEditItems(config) else emptyList(),
-            timerSound            = if (effectiveInputType == Metric.InputType.DURATION) cfg.optString("timerSound", "none") else "none",
             alarmItems            = if (effectiveInputType == Metric.InputType.ALARM) com.eumeter.ui.util.parseAlarmEditItems(config) else emptyList(),
             reminderItems         = if (effectiveInputType == Metric.InputType.REMINDER) com.eumeter.ui.util.parseReminderEditItems(config) else emptyList(),
             reminderMode          = com.eumeter.ui.time.reminderMode(config),
@@ -430,6 +431,8 @@ class MetricDetailViewModel @Inject constructor(
             alarmsOn              = cfg.optBoolean("alarmsOn", true),
             alarmMessage          = cfg.optString("alarmMessage", ""),
             alarmSound            = cfg.optString("alarmSound", ""),
+            timerMode             = com.eumeter.ui.time.timerMode(config),
+            timerLength           = com.eumeter.ui.time.formatTimerClock(com.eumeter.ui.time.timerSecs(config)),
             noteColourMode        = cfg.optString("noteColourMode", "auto"),
             noteLengthFull        = cfg.optInt("noteLengthFull", 500).toString(),
             todoCleanup           = cfg.optString("todoCleanup", "reset"),

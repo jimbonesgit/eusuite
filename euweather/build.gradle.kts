@@ -56,6 +56,9 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    // THE MAP shares eumaps' base to the byte: the page (assets/map) names the
+    // same pinned MapLibre, and it is served from eumaps' own vendored copy.
+    sourceSets["main"].assets.srcDirs("src/main/assets", "../eumaps/android/vendor-assets")
 }
 
 dependencies {

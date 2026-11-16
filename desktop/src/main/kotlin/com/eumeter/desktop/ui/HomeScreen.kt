@@ -45,6 +45,8 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Folder
+import com.eumeter.ui.cabinet.fileSearchItems
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
@@ -147,12 +149,6 @@ fun LayoutGridScreen(
     onViewRoomData: (roomUid: String) -> Unit = {},
     /** Take the survey behind a survey panel. */
     onTakeSurvey: (surveyId: Long) -> Unit = {},
-    /** Running timers, and the controls that drive them. */
-    timerStates: Map<Long, com.eumeter.ui.model.TimerState> = emptyMap(),
-    onTimerStart: (metricId: Long, targetMs: Long?) -> Unit = { _, _ -> },
-    onTimerStop: (metricId: Long) -> Unit = {},
-    onTimerCancel: (metricId: Long) -> Unit = {},
-    onTimerTap: (metricId: Long) -> Unit = {},
     /** Open one metric's history. */
     onViewMetric: (metricUid: String) -> Unit = {},
     /** Open Settings — the rail has a tab for it, but the phone puts a gear
@@ -675,6 +671,7 @@ fun LayoutGridScreen(
     /** "New drawer": the name prompt for an empty compound panel (DrawerPanel). */
     var newCompound by remember { mutableStateOf(false) }
     var newWidget by remember { mutableStateOf(false) }
+    var filePickOpen by remember { mutableStateOf(false) }
     // "Import a folder of notes here" — the in-cabinet import; its result
     // shows as one line under the breadcrumb until clicked away.
     var importNote by remember { mutableStateOf<String?>(null) }
@@ -708,6 +705,17 @@ fun LayoutGridScreen(
     }
     // HOME AS A LIST (§17.6): a device preference behind the gear.
     var homeListView by remember { mutableStateOf(com.eumeter.desktop.store.Prefs.homeListView()) }
+    // FILES BY NAME (eufiles' folder lists): every device's from home; inside a cabinet, only the folder it shows
+    val searchCatalog by androidx.compose.runtime.produceState(com.eumeter.ui.files.core.Catalog(emptyList()), cabinetSearch) {
+        if (cabinetSearch) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { desktopFileCatalog() }
+    }
+    val fileHits = remember(cabinetQuery, searchCatalog, drawerUid) {
+        val q = cabinetQuery.trim()
+        if (q.isEmpty()) emptyList() else if (drawerUid == null) searchCatalog.fileSearchItems(q)
+        else com.eumeter.desktop.store.CabinetOps.chain(drawerUid, drawerRows).lastOrNull()
+            ?.let { com.eumeter.ui.files.core.FolderLink.parse(if (it.isNull("folderLink")) null else it.optString("folderLink")) }
+            ?.let { searchCatalog.fileSearchItems(q, it) } ?: emptyList()
+    }
     val searchResult = remember(cabinetQuery, searchEntries) {
         com.eumeter.ui.cabinet.CabinetSearch.run(cabinetQuery, searchEntries)
     }
@@ -754,7 +762,9 @@ fun LayoutGridScreen(
                 // A housed metric (search) or a metric panel (list): its data view.
                 else -> rowMetricUid(item)?.let(onViewMetric)
             }
-            DrawerListItem.Kind.FILE -> fileOf(item)?.let {
+            DrawerListItem.Kind.FILE -> com.eumeter.ui.filesmanager.EFileKey.parse(item.key)?.let { (dev, uid, path) ->
+                openInEufilesDesktop(dev, uid, path)
+            } ?: fileOf(item)?.let {
                 markOpened("file:${it.file.absolutePath}")
                 com.eumeter.desktop.store.CabinetFiles.openExternally(it.file)
             }
@@ -1026,6 +1036,13 @@ fun LayoutGridScreen(
         // Inside a drawer: where you are, and the way out.
         if (drawerUid != null) {
             val chain = com.eumeter.desktop.store.CabinetOps.chain(drawerUid, drawerRows)
+            val cabLink = com.eumeter.ui.files.core.FolderLink.parse(chain.lastOrNull()?.let { if (it.isNull("folderLink")) null else it.optString("folderLink") })
+            var folderPickerOpen by remember(drawerUid) { mutableStateOf(false) }
+            var folderPanelOpen by remember(drawerUid) { mutableStateOf(false) }
+            // every device's folder lists (eufiles writes them into the eumeter folder)
+            val fileCatalog by androidx.compose.runtime.produceState(com.eumeter.ui.files.core.Catalog(emptyList()), drawerUid, folderPickerOpen) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { desktopFileCatalog() }
+            }
             androidx.compose.material3.Surface(
                 shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
@@ -1085,8 +1102,22 @@ fun LayoutGridScreen(
                             )
                         }
                     }
+                    // A FOLDER SHOWN IN THIS CABINET (folderLink): choose or change it.
+                    com.eumeter.ui.note.LabelTooltip(if (cabLink != null) "Change the folder shown here" else "Show a folder's files here") {
+                        androidx.compose.material3.IconButton(onClick = { folderPickerOpen = true }, modifier = Modifier.handCursor()) {
+                            androidx.compose.material3.Icon(Icons.Outlined.Folder, contentDescription = "Show a folder's files here")
+                        }
+                    }
                 }
             }
+            cabLink?.let { l ->
+                com.eumeter.ui.filesmanager.LinkedFolderStrip(fileCatalog, l, onClick = { folderPanelOpen = true }, modifier = Modifier.padding(bottom = 6.dp))
+                if (folderPanelOpen) com.eumeter.ui.filesmanager.LinkedFolderPanel(fileCatalog, l,
+                    onOpenFile = { inv, e -> openInEufilesDesktop(inv.source.deviceId, inv.source.uid, e.path) }, onDismiss = { folderPanelOpen = false })
+            }
+            if (folderPickerOpen) com.eumeter.ui.filesmanager.FolderLinkPicker(fileCatalog, cabLink,
+                onPick = { l -> folderPickerOpen = false; com.eumeter.desktop.store.CabinetOps.setFolderLink(contentStore, drawerUid, l?.toJson()) },
+                onDismiss = { folderPickerOpen = false })
             if (cabinetSearch) {
                 com.eumeter.ui.cabinet.CabinetSearchField(
                     query = cabinetQuery,
@@ -1484,6 +1515,10 @@ fun LayoutGridScreen(
                                 "Rings on your schedule and records what happened",
                             ) { openCreate(com.eumeter.ui.model.PanelInputType.ALARM) }
                             addOption(
+                                "New timer",
+                                "A countdown or a stopwatch — click to start, a notification when it finishes, every run recorded",
+                            ) { openCreate(com.eumeter.ui.model.PanelInputType.TIMER) }
+                            addOption(
                                 "New drawer",
                                 "An empty compound panel that slides open — drop panels on it to fill it",
                             ) { newCompound = true }
@@ -1515,6 +1550,10 @@ fun LayoutGridScreen(
                                 "New widget",
                                 "Flashlight, a program, a website, an app drawer — or a phone app, faded here until linked",
                             ) { newWidget = true }
+                            addOption(
+                                "A file",
+                                "Any file on any of your devices — clicking it opens it through eufiles",
+                            ) { filePickOpen = true }
                             addOption(
                                 "New spacer",
                                 "A blank panel for visual spacing — holds no data",
@@ -1806,6 +1845,21 @@ fun LayoutGridScreen(
                     onDuplicate = { com.eumeter.desktop.store.PanelOps.duplicatePanel(contentStore, targetPwm.panel.id) },
                 )
             }
+        }
+        if (filePickOpen) {
+            val cat by androidx.compose.runtime.produceState(com.eumeter.ui.files.core.Catalog(emptyList())) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { desktopFileCatalog() }
+            }
+            com.eumeter.ui.filesmanager.FilePickerFlow(cat, onPick = { inv, e ->
+                filePickOpen = false
+                val spec = com.eumeter.ui.widget.fileWidgetSpec(inv, e)
+                val m = com.eumeter.desktop.store.Ops.createMetric(contentStore, e.name, "WIDGET")
+                contentStore.editRow(com.eumeter.desktop.model.T.METRICS, m.optString("uid")) { put("config", spec.toConfig()) }
+                val row = contentStore.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == m.optString("uid") }
+                com.eumeter.desktop.store.PanelOps.addPanelForMetric(
+                    contentStore, m.optString("uid"), row?.optLong("id"), colSpan = 1, rowSpan = 1, drawerUid = drawerUid,
+                )
+            }, onDismiss = { filePickOpen = false })
         }
         if (newWidget) DesktopNewWidgetDialog(
             onCreate = { name, spec ->
@@ -2124,6 +2178,7 @@ fun LayoutGridScreen(
                         actionsFor = ::cabinetActions,
                         onAltOpen = ::altOpenItem,
                         modifier = Modifier.fillMaxWidth(),
+                        fileHits = fileHits,
                     )
                     }
                 } else if ((listView && drawerUid != null) || (homeListView && drawerUid == null && !inRoom)) {
@@ -2268,11 +2323,6 @@ fun LayoutGridScreen(
                                         stringEntry = StringEntry(metricId, label)
                                     },
                                     onTakeSurvey = onTakeSurvey,
-                                    timerStates = timerStates,
-                                    onTimerStart = onTimerStart,
-                                    onTimerStop = onTimerStop,
-                                    onTimerCancel = onTimerCancel,
-                                    onTimerTap = onTimerTap,
                                     onViewMetric = onViewMetric,
                                     recent = recent,
                                     recentlyLoggedMetricIds = recentlyLoggedIds,
@@ -2417,11 +2467,6 @@ fun LayoutGridScreen(
                                                 stringEntry = StringEntry(metricId, label)
                                             },
                                             onTakeSurvey = onTakeSurvey,
-                                            timerStates = timerStates,
-                                            onTimerStart = onTimerStart,
-                                            onTimerStop = onTimerStop,
-                                            onTimerCancel = onTimerCancel,
-                                            onTimerTap = onTimerTap,
                                             onViewMetric = onViewMetric,
                                             recent = recent,
                                             recentlyLoggedMetricIds = recentlyLoggedIds,
@@ -2462,11 +2507,6 @@ fun LayoutGridScreen(
                                                 stringEntry = StringEntry(metricId, label)
                                             },
                                             onTakeSurvey = onTakeSurvey,
-                                            timerStates = timerStates,
-                                            onTimerStart = onTimerStart,
-                                            onTimerStop = onTimerStop,
-                                            onTimerCancel = onTimerCancel,
-                                            onTimerTap = onTimerTap,
                                             onViewMetric = onViewMetric,
                                             recent = recent,
                                             recentlyLoggedMetricIds = recentlyLoggedIds,
@@ -2980,11 +3020,6 @@ internal fun HomePanel(
      *  place of the shared panel's own window-modal dialog. */
     onStringEntry: ((metricId: Long, label: String) -> Unit)? = null,
     onTakeSurvey: (surveyId: Long) -> Unit = {},
-    timerStates: Map<Long, com.eumeter.ui.model.TimerState> = emptyMap(),
-    onTimerStart: (metricId: Long, targetMs: Long?) -> Unit = { _, _ -> },
-    onTimerStop: (metricId: Long) -> Unit = {},
-    onTimerCancel: (metricId: Long) -> Unit = {},
-    onTimerTap: (metricId: Long) -> Unit = {},
     /** Double-tap a panel to see that metric's history. */
     onViewMetric: (metricUid: String) -> Unit = {},
     /** Hold (or right-click): the pick-up gesture for add-to-room. */
@@ -3016,13 +3051,6 @@ internal fun HomePanel(
     PanelCard(
         panelWithMetrics = visible,
         allMetrics = visible.metrics,
-        // Timers and stopwatches — the same panel controls the phone draws,
-        // now actually attached to something that runs.
-        timerStates = timerStates,
-        onTimerStart = onTimerStart,
-        onTimerStop = onTimerStop,
-        onTimerCancel = onTimerCancel,
-        onTimerTap = onTimerTap,
         onCompoundTap = onCompoundTap,
         recentlyLoggedMetricIds = recentlyLoggedMetricIds,
         // Double-tapping a panel opens what it has recorded — the phone's own
@@ -3541,3 +3569,23 @@ internal fun registerCapture(
 
 internal fun trimNum(v: Double): String =
     if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+
+
+/** Every device's folder lists, from the eumeter folder (where eufiles writes them). */
+private fun desktopFileCatalog(): com.eumeter.ui.files.core.Catalog {
+    val root = com.eumeter.desktop.store.Prefs.folderPath?.let { java.io.File(it) }?.takeIf { it.isDirectory }
+        ?: return com.eumeter.ui.files.core.Catalog(emptyList())
+    val access = object : com.eumeter.ui.files.core.RecordAccess {
+        override fun open(rel: String) = java.io.File(root, rel).takeIf { it.isFile }?.inputStream()
+        override fun list(rel: String) = java.io.File(root, rel).listFiles()?.map {
+            com.eumeter.ui.files.core.RecordAccess.Child(it.name, it.isDirectory, it.length(), it.lastModified()) }
+    }
+    return com.eumeter.ui.files.core.Catalog(runCatching { com.eumeter.ui.files.core.RecordView.inventories(access) }.getOrDefault(emptyList()))
+}
+
+/** A linked folder's file goes to eufiles (it opens it here, offers the backup copy, or says which device has it). */
+private fun openInEufilesDesktop(deviceId: String, folderUid: String, path: String) {
+    val bin = java.io.File("/opt/eufiles/bin/eufiles")
+    if (!bin.canExecute()) { java.awt.Toolkit.getDefaultToolkit().beep(); return }
+    runCatching { ProcessBuilder(bin.absolutePath, "--place=$deviceId:$folderUid:$path").start() }
+}

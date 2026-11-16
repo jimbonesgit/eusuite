@@ -1,0 +1,262 @@
+package com.eumeter.eumessages.desktop
+
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.unit.Density
+import org.jetbrains.skia.EncodedImageFormat
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class BusTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun note(app: String, title: String, body: String, exe: String, cookie: Long = 1) = Note(app, title, body, ":1.5", cookie, exe = exe)
+    private val signal = "/opt/Signal/signal-desktop"
+    private val eubrowser = "/home/x/.local/share/eubrowser/firefox/firefox"
+
+    @Test fun signalDirectAndGroup() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        bus.take(note("Signal", "Ada", "see you at 7", signal))
+        bus.take(note("Signal", "Ada", "bring the &lt;key&gt; &amp; the map", signal, 2))
+        bus.take(note("Signal", "Bo in Family", "who is cooking?", signal, 3))
+        bus.take(note("Signal", "Cy in Family", "me", signal, 4))
+        val hits = store.conversations(null, "", false, false)
+        assertEquals(listOf("Family", "Ada"), hits.map { it.conv.title })
+        val family = hits[0].conv; val ada = hits[1].conv
+        assertTrue(family.group); assertFalse(ada.group)
+        assertEquals(Sources.SIGNAL, ada.pkg)
+        assertEquals(listOf("Bo", "Cy"), store.messages(family.id).map { it.sender })
+        assertEquals("bring the <key> & the map", store.messages(ada.id).last().text)
+        assertEquals(2, ada.unread)
+        assertEquals(signal, store.exeOf(Sources.SIGNAL))
+    }
+
+    @Test fun signalWithholdingContentIsNotedNotKept() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        bus.take(note("Signal", "Signal", "New message", signal))
+        assertTrue(store.conversations(null, "", false, false).isEmpty())
+        assertTrue(store.sources().single().hiddenAt > 0)
+    }
+
+    @Test fun chromeNamesItsSite() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        bus.take(note("Google Chrome", "Dee", "web.whatsapp.com\n\nrunning late", "/opt/google/chrome/chrome"))
+        bus.take(note("Google Chrome", "Dee", "<a href=\"https://web.whatsapp.com/\">web.whatsapp.com</a>\n\nfive minutes", "/opt/google/chrome/chrome", 2))
+        val c = store.conversations(null, "", false, false).single().conv
+        assertEquals(Sources.WHATSAPP, c.pkg)
+        assertEquals(listOf("running late", "five minutes"), store.messages(c.id).map { it.text })
+    }
+
+    @Test fun aBrowserThatNamesNoSiteWaitsToBeTold() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        bus.take(note("Firefox", "Eve", "hello", eubrowser))
+        assertTrue(store.conversations(null, "", false, false).isEmpty())
+        assertEquals("b:eubrowser", store.pref("heard"))
+        store.setPref("browser.eubrowser", Sources.WHATSAPP)
+        bus.take(note("Firefox", "Eve", "hello again", eubrowser, 2))
+        val c = store.conversations(null, "", false, false).single().conv
+        assertEquals(Sources.WHATSAPP, c.pkg); assertEquals("hello again", c.lastText)
+        // the person says it is a group: "Name: words" is then a sender and their words
+        store.setGroup(c.id, true)
+        bus.take(note("Firefox", "Eve", "Finn: on my way", eubrowser, 3))
+        assertEquals("Finn", store.messages(c.id).last().sender); assertEquals("on my way", store.messages(c.id).last().text)
+    }
+
+    @Test fun otherProgramsAreOnlyNamedUntilSwitchedOn() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        bus.take(note("Software Updater", "Updates", "12 updates", "/usr/bin/update-notifier"))
+        assertTrue(store.conversations(null, "", false, false).isEmpty())
+        assertEquals("p:Software Updater", store.pref("heard"))
+        assertTrue(store.sources().isEmpty())
+    }
+
+    @Test fun aLineFromTheMonitor() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        store.setPref("on.desktop:eumessages-probe", "1")
+        bus.line("""{"type":"method_call","endian":"l","flags":0,"version":1,"cookie":3,"sender":":1.8039","destination":"org.freedesktop.Notifications","path":"/org/freedesktop/Notifications","interface":"org.freedesktop.Notifications","member":"Notify","payload":{"type":"susssasa{sv}i","data":["eumessages-probe",0,"","Probe Person","hello from the probe\nsecond \"line\"",["default","Activate"],{"desktop-entry":{"type":"s","data":"probe"},"urgency":{"type":"y","data":1}},1500]}}""")
+        // the desktop's own copy of the same notification is not a second message
+        bus.line("""{"type":"method_call","cookie":6297,"sender":":1.45","destination":":1.40","interface":"org.freedesktop.Notifications","member":"Notify","payload":{"type":"susssasa{sv}i","data":["eumessages-probe",0,"","Probe Person","hello from the probe\nsecond \"line\"",["default","Activate"],{"x-shell-sender-pid":{"type":"u","data":1552333},"x-shell-sender":{"type":"s","data":":1.8039"}},1500]}}""")
+        val c = store.conversations(null, "", false, false).single().conv
+        assertEquals("Probe Person", c.title)
+        assertEquals(1, store.messages(c.id).size)
+        assertEquals("hello from the probe\nsecond \"line\"", store.messages(c.id).single().text)
+    }
+
+    @Test fun storeKeepsDraftsReadStateAndSearch() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        bus.take(note("Signal", "Ada", "the blue door", signal))
+        val id = store.conversations(null, "", false, false).single().conv.id
+        store.setDraft(id, "half a thought"); store.markRead(id); store.setAddr(id, "+44 7700 900123")
+        val c = store.conv(id)!!
+        assertEquals("half a thought", c.draft); assertEquals(0, c.unread); assertEquals("+44 7700 900123", c.addr)
+        assertEquals("the blue door", store.conversations(null, "blue", false, false).single().snippet)
+        store.addOutgoing(id, "on my way", System.currentTimeMillis())
+        assertEquals("", store.conv(id)!!.draft); assertTrue(store.conv(id)!!.lastOut)
+        store.setNotify(id, 1)
+        bus.take(note("Signal", "Ada", "quietly", signal, 9))
+        assertEquals(0, store.conv(id)!!.unread)
+        store.deleteConv(id)
+        assertNull(store.conv(id))
+    }
+
+    private class FakeWire : Wire {
+        val written = ArrayList<String>(); lateinit var hear: (String) -> Unit
+        override fun start(onLine: (String) -> Unit) { hear = onLine }
+        override fun write(line: String) { written += line }
+        override fun stop() {}
+    }
+
+    /** One request, one answer, as eubrowser's layer asks. */
+    private fun askWeb(path: java.nio.file.Path, line: String): org.json.JSONObject =
+        java.nio.channels.SocketChannel.open(java.net.UnixDomainSocketAddress.of(path)).use { c ->
+            c.write(java.nio.ByteBuffer.wrap((line + "\n").toByteArray()))
+            val out = java.io.ByteArrayOutputStream(); val b = java.nio.ByteBuffer.allocate(4096)
+            while (true) { b.clear(); val n = c.read(b); if (n < 0) break; out.write(b.array(), 0, n) }
+            org.json.JSONObject(out.toString(Charsets.UTF_8))
+        }
+
+    @Test fun eubrowserSendsWithNoPhone() {
+        val store = Store(tmp.newFolder())
+        val sock = tmp.newFolder().toPath().resolve("run/web.sock")
+        val web = Web(store, sock).also { it.start() }
+        val id = store.ingest(Sources.WHATSAPP, Parsed("t:Ada", "Ada", false, false, listOf(Incoming("Ada", "hello", 1000, false)))).conv
+        val conv = store.conv(id)!!
+        // no browser asking: nothing can be sent this way
+        assertFalse(web.canSend(conv))
+        val asking = java.util.concurrent.CompletableFuture.supplyAsync { askWeb(sock, """{"op":"next","ready":["com.whatsapp"]}""") }
+        val end = System.currentTimeMillis() + 5000
+        while (!web.canSend(conv) && System.currentTimeMillis() < end) Thread.sleep(20)
+        assertTrue(web.canSend(conv))
+        web.send(conv, "on my way")
+        val job = asking.get(5, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals("Ada", job.getString("title")); assertEquals("on my way", job.getString("text")); assertEquals("com.whatsapp", job.getString("pkg"))
+        assertEquals("on my way", store.conv(id)!!.lastText)
+        // the page says it went: it stays
+        askWeb(sock, """{"op":"done","n":${job.getLong("send")},"ok":true}""")
+        assertEquals("on my way", store.conv(id)!!.lastText); assertNull(web.failed)
+        // the page refuses the next: it comes back into the box, with why
+        val again = java.util.concurrent.CompletableFuture.supplyAsync { askWeb(sock, """{"op":"next","ready":["com.whatsapp"]}""") }
+        Thread.sleep(200)
+        web.send(conv, "second")
+        val job2 = again.get(5, java.util.concurrent.TimeUnit.SECONDS)
+        askWeb(sock, """{"op":"done","n":${job2.getLong("send")},"ok":false,"why":"two-chats"}""")
+        assertEquals("second", store.conv(id)!!.draft)
+        assertEquals(id, web.failed!!.first); assertTrue(web.failed!!.second.contains("more than one"))
+        web.stop()
+    }
+
+    @Test fun thePhoneLinkBringsMessagesAndSendsAnswers() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store); val wire = FakeWire()
+        store.setPref("link.addr", "AA:BB"); store.setPref("link.name", "Phone")
+        val link = Link(store, bus) { wire }.also { it.start() }
+        // heard from the desktop first, by name only, while the phone was away
+        bus.take(note("Signal", "Ada", "see you at 7", signal))
+        val t = System.currentTimeMillis() - 60_000
+        wire.hear("#ready"); wire.hear("#up")
+        wire.hear("""{"t":"hello","v":1,"epoch":"e1","name":"Pixel"}""")
+        assertTrue(link.up)
+        assertEquals("since", org.json.JSONObject(wire.written.last()).getString("t"))
+        wire.hear("""{"t":"msg","id":7,"pkg":"${Sources.SIGNAL}","key":"sig-ada","title":"Ada","group":false,"addr":"+447700900123","sender":"Ada","text":"see you at 7","time":$t,"out":false}""")
+        wire.hear("""{"t":"msg","id":8,"pkg":"${Sources.SIGNAL}","key":"sig-ada","title":"Ada","group":false,"addr":"","sender":"Ada","text":"bring the map","time":${t + 30_000},"out":false}""")
+        wire.hear("""{"t":"state","convs":[{"pkg":"${Sources.SIGNAL}","key":"sig-ada","unread":1,"reply":true}],"label":{"${Sources.SIGNAL}":"Signal"}}""")
+        val c = store.conversations(null, "", false, false).single().conv
+        assertEquals("sig-ada", c.key)                                   // the name-only conversation became the real one
+        assertEquals(setOf("see you at 7", "bring the map"), store.messages(c.id).map { it.text }.toSet()); assertEquals(2, store.messages(c.id).size)   // told twice, kept once
+        assertEquals(1, c.unread); assertEquals("+447700900123", c.addr)
+        assertEquals("8", store.pref("link.id"))
+        // while linked, the desktop's own copy of a phone-carried source is not taken in again
+        bus.take(note("Signal", "Ada", "a third", signal, 9))
+        assertEquals(2, store.messages(c.id).size)
+        // Enter here = sent there
+        assertTrue(link.canSend(c))
+        link.send(c, "on my way")
+        val sent = org.json.JSONObject(wire.written.last())
+        assertEquals("send", sent.getString("t")); assertEquals("on my way", sent.getString("text")); assertEquals("sig-ada", sent.getString("key"))
+        assertEquals("on my way", store.conv(c.id)!!.lastText)
+        wire.hear("""{"t":"sent","n":${sent.getLong("n")},"ok":true}""")
+        // the phone tells the sent message back: still one
+        wire.hear("""{"t":"msg","id":9,"pkg":"${Sources.SIGNAL}","key":"sig-ada","title":"Ada","group":false,"addr":"","sender":"","text":"on my way","time":${System.currentTimeMillis()},"out":true}""")
+        assertEquals(3, store.messages(c.id).size)
+        // a message the phone could not send comes back to the box
+        link.send(c, "are you there?")
+        val second = org.json.JSONObject(wire.written.last())
+        wire.hear("""{"t":"sent","n":${second.getLong("n")},"ok":false}""")
+        assertEquals(3, store.messages(c.id).size)
+        assertEquals("are you there?", store.conv(c.id)!!.draft); assertEquals("on my way", store.conv(c.id)!!.lastText)
+        assertEquals(c.id, link.failed!!.first)
+        // out of reach: nothing can be sent through it, and the desktop listens for itself again
+        wire.hear("#down")
+        assertFalse(link.canSend(c))
+        bus.take(note("Signal", "Ada", "back on the desktop", signal, 10))
+        assertEquals(4, store.messages(c.id).size)
+    }
+
+    @Test fun commandsJoinTheRunningProgram() {
+        assertEquals(listOf("firefox"), Hand.command("/snap/firefox/9057/usr/lib/firefox/firefox"))
+        assertEquals(listOf(signal), Hand.command(signal))
+    }
+
+    /**
+     * With -Peumessages.live=1: the real session bus, listening ONLY for a
+     * program named "eumessages-probe" (nothing else that passes is read).
+     */
+    @Test fun liveBus() {
+        if (System.getProperty("eumessages.live") != "1") return
+        val store = Store(tmp.newFolder()); val bus = Bus(store, only = "eumessages-probe")
+        store.setPref("on.desktop:eumessages-probe", "1"); store.deliver = true; store.takeOver = true
+        bus.start()
+        val until = System.currentTimeMillis() + 8000
+        while (!bus.listening && System.currentTimeMillis() < until) Thread.sleep(100)
+        assertTrue("listening: " + bus.trouble, bus.listening)
+        Thread.sleep(700)
+        val p = ProcessBuilder("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
+            "--method", "org.freedesktop.Notifications.Notify", "eumessages-probe", "0", "", "Probe Person", "it's a 'live' one\nwith two lines", "[]", "{}", "4000").redirectErrorStream(true).start()
+        val theirId = Regex("""\d+""").find(p.inputStream.bufferedReader().readText().substringAfter("uint32"))!!.value.toLong()
+        val end = System.currentTimeMillis() + 8000
+        while ((store.conversations(null, "", false, false).isEmpty() || bus.ours.isEmpty() || theirId !in bus.closed) && System.currentTimeMillis() < end) Thread.sleep(100)
+        val c = store.conversations(null, "", false, false).single().conv
+        assertEquals("Probe Person", c.title)
+        assertEquals("it's a 'live' one\nwith two lines", c.lastText)
+        assertTrue("the program's own notification was taken down", theirId in bus.closed)
+        assertEquals("eumessages raised its own", 1, bus.ours.size)
+        println("LIVE ok: theirs=$theirId ours=${bus.ours.values} exe=${store.exeOf(c.pkg)}")
+        store.markRead(c.id)                      // read here: eumessages' own notification goes too
+        Thread.sleep(600)
+        assertTrue(bus.ours.isEmpty())
+    }
+
+    /** With -Peumessages.shots=<dir>: the window as it looks, filled the way the listener fills it. */
+    @Test fun screens() {
+        val dir = System.getProperty("eumessages.shots")?.let(::File) ?: return
+        dir.mkdirs()
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        store.setPref("browser.eubrowser", Sources.WHATSAPP)
+        bus.take(note("Signal", "Ada Lovelace", "Are we still on for Thursday?", signal, 1))
+        bus.take(note("Firefox", "Dee", "running late, start without me", eubrowser, 2))
+        bus.take(note("Signal", "Bo in Family", "who is cooking tonight?", signal, 3))
+        bus.take(note("Signal", "Cy in Family", "me — pasta. https://example.org/recipe", signal, 4))
+        bus.take(note("Signal", "Bo in Family", "perfect", signal, 5))
+        bus.take(note("Thunderbird", "Grace Hopper", "Minutes from Tuesday attached", "/snap/thunderbird/1312/thunderbird", 6))
+        bus.take(note("Software Updater", "Updates", "12 updates", "/usr/bin/update-notifier", 7))
+        val family = store.conversations(null, "", false, false).first { it.conv.title == "Family" }.conv.id
+        store.addOutgoing(family, "I'll bring bread", System.currentTimeMillis() + 1000)
+        fun shot(name: String, open: Long?, settings: Boolean = false) {
+            val scene = ImageComposeScene(1080, 740, Density(1f)) { App(store, null, startOpen = open, startSettings = settings, send = { _, _ -> "" }) }
+            try {
+                scene.render(0); scene.render(100_000_000)
+                File(dir, "$name.png").writeBytes(scene.render(200_000_000).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            } finally { scene.close() }
+        }
+        shot("1-inbox", null)
+        shot("2-thread", family)
+        shot("3-settings", null, settings = true)
+        Look.set(store) { it.copy(mode = 2, accent = "#4D9DE0") }
+        shot("4-light-blue", family)
+        Look.set(store) { Look() }
+    }
+}

@@ -6,13 +6,20 @@
      POST_NOTIFICATIONS       More › Tell me — asked the moment something is
                               first asked to be told.
      RECEIVE_BOOT_COMPLETED   so the hourly refresh that does the telling
-                              (and feeds the widget) survives a restart. -->
+                              (and feeds the widget) survives a restart.
+     ACCESS_NETWORK_STATE     so that refresh can be told to wait for a
+                              connection. Android REQUIRES it of any job with
+                              a network condition: without it, arming the job
+                              threw and took the app down (found on the
+                              emulator, 2026-11-14). It reads whether there is
+                              a network, nothing about it. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:allowBackup="false"

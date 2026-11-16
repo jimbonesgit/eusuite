@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Each conversation eumessages publishes as a shortcut is also a place
+     text can be shared straight to (it becomes that conversation's draft). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="com.eumeter.eumessages.MainActivity">
+        <data android:mimeType="text/plain" />
+        <category android:name="com.eumeter.eumessages.CONVERSATION" />
+    </share-target>
+</shortcuts>

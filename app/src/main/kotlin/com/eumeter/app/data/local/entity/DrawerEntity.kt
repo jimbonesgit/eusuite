@@ -36,6 +36,16 @@ data class DrawerEntity(
     val updatedAt: Long = com.eumeter.app.domain.sync.SyncStamp.now(),
     /** Sync: install id that produced the current version. */
     val writerId: String = com.eumeter.app.domain.sync.SyncStamp.writerId,
+    /**
+     * A FOLDER SHOWN IN THIS CABINET (James, 2026-11-13: "both cabinets and
+     * rooms should be navigable within the eufiles system … adding a field to
+     * cabinets in the synced record is fine"): JSON `{deviceId, folderUid,
+     * name}` naming one of eufiles' tracked folders (any device). The cabinet
+     * then lists that folder's files from eufiles' folder lists; eumeter
+     * never touches the files themselves. Null = no folder. Travels with the
+     * row, so a room's cabinet keeps its link in the room's own record.
+     */
+    val folderLink: String? = null,
 ) {
     val isCabinet: Boolean get() = parentUid == null
 }

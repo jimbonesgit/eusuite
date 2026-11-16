@@ -26,7 +26,7 @@ data class Metric(
     val lifecycleLog: String? = null,
 ) {
     enum class InputType {
-        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY, SPACER, NOTE, ROOM, DURATION, ALARM, TODO, REMINDER, WIDGET;
+        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY, SPACER, NOTE, ROOM, DURATION, ALARM, TODO, REMINDER, WIDGET, TIMER;
 
         val displayName: String get() = when (this) {
             BOOLEAN         -> "Yes / No"
@@ -42,6 +42,7 @@ data class Metric(
             ROOM            -> "Room"
             DURATION        -> "Duration"
             ALARM           -> "Alarm"
+            TIMER           -> "Timer"
             REMINDER        -> "Reminder"
         }
 
@@ -64,7 +65,8 @@ data class Metric(
             NOTE            -> "A living document you keep editing — pages, markdown, full history kept. An optional reset period logs and clears it each cycle (e.g. a daily diary)."
             TODO            -> "A task list with markdown checkboxes. Panel colour follows completion; an optional reset period clears finished tasks each cycle — unchecked ones carry over, completed ones stay in history."
             ROOM            -> "A separate homescreen you enter through this panel, with its own panels and its own record. Sessions are optional per room \u2014 off unless you switch them on \u2014 and when on, starting one times the visit and makes it one data point (study or experiment data). Otherwise a room is simply somewhere to keep and record things."
-            DURATION        -> "How long something took. Capture it however suits the moment — run a stopwatch, set a countdown, or just type the time in. Every entry is a duration."
+            DURATION        -> "How long something took, typed in. Every entry is a duration."
+            TIMER           -> "A countdown or a stopwatch. Tap to start the last length; tap the time to change it. A countdown rings like an alarm when it finishes. Every run is recorded, and can also be logged into a duration metric."
             ALARM           -> "An alarm that rings on your schedule and records what happened: when it rang, when you turned it off, snoozes, and misses. Great for wake times and prompted check-ins."
             REMINDER        -> "Gentle nudges as ordinary notifications — no ringing, your device's sound rules decide. One panel manages any number: one-offs (tap to arm), daily or weekly times, every-N-hours. Each firing is recorded, and whether you responded."
         }

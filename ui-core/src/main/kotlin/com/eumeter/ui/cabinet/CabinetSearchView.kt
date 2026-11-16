@@ -127,8 +127,11 @@ fun CabinetSearchResults(
     onAltOpen: ((DrawerListItem) -> Unit)? = null,
     /** Places to go when nothing is typed yet — the record's cabinets, say. */
     places: List<DrawerListItem> = emptyList(),
+    /** FILES by name (eufiles' folder lists): the query → file rows. Null = no file search here. */
+    files: ((String) -> List<DrawerListItem>)? = null,
 ) {
     val result = rememberCabinetSearch(query.value, entries)
+    val fileHits = remember(query.value, files) { if (files == null || query.value.isBlank()) emptyList() else files(query.value.trim()) }
     // A query typed but not yet run shows the recents until the first result
     // lands; CabinetSearchResults keys the empty state on the RESULT's query.
     CabinetSearchResults(
@@ -140,6 +143,7 @@ fun CabinetSearchResults(
         onAltOpen = onAltOpen,
         places = places,
         pending = query.value.isNotBlank() && result.query != query.value.trim(),
+        fileHits = fileHits,
     )
 }
 
@@ -175,6 +179,8 @@ fun CabinetSearchResults(
     places: List<DrawerListItem> = emptyList(),
     /** True while a typed query's result is still being computed. */
     pending: Boolean = false,
+    /** Files whose names matched (on any device), shown after the record's own things. */
+    fileHits: List<DrawerListItem> = emptyList(),
 ) {
     var menuFor by remember { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxWidth()) {
@@ -195,7 +201,7 @@ fun CabinetSearchResults(
             }
             return@Column
         }
-        if (result.isEmpty) {
+        if (result.isEmpty && fileHits.isEmpty()) {
             SectionHead(if (pending) "Searching…" else "Nothing matches “${result.query}”")
             return@Column
         }
@@ -212,6 +218,10 @@ fun CabinetSearchResults(
                 val item = hit.entry.asItem()
                 ResultRow(item, hit.entry.place, hit.snippet, menuFor == item.key, { menuFor = it }, onOpen, actionsFor, onAltOpen)
             }
+        }
+        if (fileHits.isNotEmpty()) {
+            SectionHead("Files · ${fileHits.size}")
+            fileHits.forEach { item -> ResultRow(item, item.detail, null, menuFor == item.key, { menuFor = it }, onOpen, actionsFor, onAltOpen) }
         }
     }
 }

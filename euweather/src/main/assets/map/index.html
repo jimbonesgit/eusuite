@@ -1,0 +1,166 @@
+<!doctype html>
+<!-- euweather's map: the SAME base as eumaps — MapLibre GL JS 5.6.0 (the
+     very bytes eumaps vendors; the app serves them for the unpkg address
+     below, so the integrity hashes are eumaps' own) on OpenFreeMap's
+     styles, in the family's ground colours. This page only DRAWS: the app
+     tells it what to show through window.euw, and hears back through
+     EuweatherAndroid.event(kind, text). -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>euweather map</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
+        integrity="sha384-Nq6PQ+9vJPvw7U/VfDELyrWoGQMsy0gi6QShhaSrGzkpF5KkM40csg2leky+YMTd" crossorigin="anonymous">
+  <style>
+    html, body { margin: 0; height: 100%; background: #14110E; }
+    /* Pinned to the window's edges rather than "100% of its parent": a host that lays the
+       page out as wrap-content gives percentages nothing to be a percentage of. */
+    #map { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #14110E; }
+    .place { font: 12px/1.2 system-ui, sans-serif; color: #E4DACD; background: rgba(20, 17, 14, .82);
+             border: 1px solid #332C26; border-radius: 10px; padding: 3px 8px; white-space: nowrap; }
+    .place.here { border-color: #FD5F3A; color: #FBB82E; }
+    .probe { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #FBB82E; background: rgba(253, 95, 58, .35); }
+    .maplibregl-ctrl-attrib { background: rgba(20, 17, 14, .7) !important; color: #9A8878; }
+    .maplibregl-ctrl-attrib a { color: #9A8878; }
+  </style>
+</head>
+<body>
+<div id="map"></div>
+<script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
+        integrity="sha384-GfxBM9x46BaAFxtCq39Fxir8fNZ4VDnwgfi6Kzi5/F1tAFsm0amuuV8kd+Pxzuf/" crossorigin="anonymous"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  const STYLES = { dark: 'https://tiles.openfreemap.org/styles/dark', light: 'https://tiles.openfreemap.org/styles/positron' };
+  // With no connection the style can't load: a plain ground, so the page is never a white hole (as eumaps does).
+  const EMPTY = { version: 8, sources: {}, layers: [{ id: 'ground', type: 'background', paint: { 'background-color': '#1C1815' } }] };
+  function report(kind, text) { try { if (window.EuweatherAndroid) EuweatherAndroid.event(kind, String(text || '')); } catch (e) {} }
+
+  const euw = window.euw = { frames: [], shown: -1, opacity: 0.8, radarOn: true, ready: false, markers: [], errors: [], labels: {} };
+  const map = euw.map = new maplibregl.Map({
+    container: 'map',
+    style: q.get('style') === 'empty' ? EMPTY : (STYLES[q.get('theme')] || STYLES.dark),
+    center: [parseFloat(q.get('lon')) || 0, parseFloat(q.get('lat')) || 0],
+    zoom: parseFloat(q.get('zoom')) || 6,
+    attributionControl: { compact: true },
+    dragRotate: false, pitchWithRotate: false,
+  });
+  map.touchZoomRotate.disableRotation();
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+
+  // Radar sits UNDER the map's names, so towns stay readable through the rain.
+  // The layer our pictures go under: the first of the style's closing run of name layers — so radar and
+  // satellite lie over every line and fill of the base map, and under all of its names.
+  function firstLabel() {
+    const layers = (map.getStyle().layers || []).filter(l => l.id !== 'sat' && l.id.indexOf('radar') !== 0);
+    let i = layers.length;
+    while (i > 0 && layers[i - 1].type === 'symbol') i--;
+    return i < layers.length ? layers[i].id : undefined;
+  }
+  // Over a bright satellite picture the dark style's names vanish: while it is shown they are drawn light
+  // with a dark edge, and put back as they were when it goes.
+  const LABEL_PROPS = ['text-color', 'text-halo-color', 'text-halo-width'];
+  function relabel(over) {
+    (map.getStyle().layers || []).forEach(l => {
+      if (l.type !== 'symbol') return;
+      if (over) {
+        if (!euw.labels[l.id]) euw.labels[l.id] = LABEL_PROPS.map(p => map.getPaintProperty(l.id, p));
+        map.setPaintProperty(l.id, 'text-color', '#FFFFFF');
+        map.setPaintProperty(l.id, 'text-halo-color', 'rgba(13, 10, 8, 0.9)');
+        map.setPaintProperty(l.id, 'text-halo-width', 1.6);
+      } else if (euw.labels[l.id]) {
+        LABEL_PROPS.forEach((p, k) => map.setPaintProperty(l.id, p, euw.labels[l.id][k]));
+        delete euw.labels[l.id];
+      }
+    });
+  }
+  function ensure(i) {
+    const id = 'radar' + i;
+    if (!map.getSource(id)) {
+      map.addSource(id, { type: 'raster', tiles: [euw.frames[i]], tileSize: 256, maxzoom: euw.maxZoom || 7,
+        attribution: 'Radar: <a href="https://www.rainviewer.com/">RainViewer</a>' });
+      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0, 'raster-fade-duration': 0 } }, firstLabel());
+    }
+    return id;
+  }
+  /** The frames to choose among: tile addresses, oldest first. */
+  euw.setFrames = function (urls, maxZoom) {
+    for (let i = 0; i < euw.frames.length; i++) {
+      const id = 'radar' + i;
+      if (map.getLayer(id)) map.removeLayer(id);
+      if (map.getSource(id)) map.removeSource(id);
+    }
+    euw.frames = urls || []; euw.shown = -1; euw.maxZoom = maxZoom || 7;
+  };
+  /** Shows frame i (and loads the one after it unseen, so stepping on is instant). */
+  euw.show = function (i) {
+    if (!euw.ready || i < 0 || i >= euw.frames.length) return;
+    const id = ensure(i);
+    if (euw.shown >= 0 && euw.shown !== i && map.getLayer('radar' + euw.shown)) map.setPaintProperty('radar' + euw.shown, 'raster-opacity', 0);
+    map.setPaintProperty(id, 'raster-opacity', euw.radarOn ? euw.opacity : 0);
+    euw.shown = i;
+    if (i + 1 < euw.frames.length) ensure(i + 1);
+  };
+  /** Radar on or off, without losing the frame. */
+  euw.setRadar = function (on) { euw.radarOn = !!on; if (euw.shown >= 0 && map.getLayer('radar' + euw.shown)) map.setPaintProperty('radar' + euw.shown, 'raster-opacity', on ? euw.opacity : 0); };
+  /** A satellite picture under the radar and the names (null takes it away): a {z}/{y}/{x} tile address. */
+  euw.setSatellite = function (url, maxZoom, attribution) {
+    if (map.getLayer('sat')) map.removeLayer('sat');
+    if (map.getSource('sat')) map.removeSource('sat');
+    relabel(!!url);
+    if (!url) return;
+    map.addSource('sat', { type: 'raster', tiles: [url], tileSize: 256, maxzoom: maxZoom || 9, attribution: attribution || '' });
+    const radar = (map.getStyle().layers || []).find(l => l.id.indexOf('radar') === 0);
+    map.addLayer({ id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-opacity': 0.92 } }, radar ? radar.id : firstLabel());
+  };
+  /** The spot being asked about (null takes the mark away). */
+  euw.setProbe = function (lat, lon) {
+    if (euw.probe) { euw.probe.remove(); euw.probe = null; }
+    if (lat == null) return;
+    const el = document.createElement('div'); el.className = 'probe';
+    euw.probe = new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(map);
+  };
+  euw.setOpacity = function (o) { euw.opacity = o; if (euw.shown >= 0) map.setPaintProperty('radar' + euw.shown, 'raster-opacity', o); };
+  /** The person's places: [{name, lat, lon, label, here}] — label is what to write (name and its temperature). */
+  euw.setPlaces = function (list) {
+    euw.markers.forEach(m => m.remove()); euw.markers = [];
+    (list || []).forEach(p => {
+      const el = document.createElement('div');
+      el.className = 'place' + (p.here ? ' here' : '');
+      el.textContent = p.label || p.name;
+      euw.markers.push(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lon, p.lat]).addTo(map));
+    });
+  };
+  euw.goTo = function (lat, lon, zoom) { map.jumpTo({ center: [lon, lat], zoom: zoom || map.getZoom() }); };
+
+  // HOLD a finger on a spot to ask about it (a right-click does the same with a mouse).
+  let holdTimer = null, holdFrom = null;
+  function endHold() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } }
+  function asked(lngLat) { report('hold', lngLat.lat.toFixed(4) + ',' + lngLat.lng.toFixed(4)); }
+  map.on('touchstart', (e) => {
+    endHold();
+    if (!e.points || e.points.length !== 1) return;
+    holdFrom = e.point; const where = e.lngLat;
+    holdTimer = setTimeout(() => { holdTimer = null; asked(where); }, 650);
+  });
+  map.on('touchmove', (e) => { if (holdTimer && holdFrom && (Math.abs(e.point.x - holdFrom.x) > 10 || Math.abs(e.point.y - holdFrom.y) > 10)) endHold(); });
+  map.on('touchend', endHold); map.on('touchcancel', endHold); map.on('zoomstart', endHold);
+  map.on('contextmenu', (e) => asked(e.lngLat));
+
+  // Ready = a style is in (the real one, or the plain ground after a failure): layers can be added from then on.
+  function ready() { if (!euw.ready) { euw.ready = true; report('ready', euw.fellBack ? 'plain' : ''); } }
+  map.on('load', ready);
+  map.on('style.load', ready);
+  function fallBack() { if (!euw.ready && !euw.fellBack) { euw.fellBack = true; try { map.setStyle(EMPTY); } catch (x) {} } }
+  map.on('error', (e) => {
+    const text = (e && e.error && e.error.message) || 'map error';
+    euw.errors.push(text);
+    // The base style itself failing (no connection): the plain ground, once — the radar and places still show.
+    fallBack();
+    report('error', text);
+  });
+  // A style request that neither loads nor fails (a stalled connection) is a failure too.
+  setTimeout(fallBack, 12000);
+</script>
+</body>
+</html>

@@ -12,7 +12,6 @@ import com.eumeter.app.domain.usecase.RepairDuplicateSessionsUseCase
 import com.eumeter.app.domain.usecase.RepairOrphanRoomCapturesUseCase
 import com.eumeter.app.domain.usecase.RepairRoomSurveyResidueUseCase
 import com.eumeter.app.data.time.AlarmEngine
-import com.eumeter.app.data.time.TimeKeeper
 import com.eumeter.app.data.time.ensureTimeChannel
 import androidx.glance.appwidget.updateAll
 import com.eumeter.app.widget.PanelWidget
@@ -45,8 +44,8 @@ class EumeterApplication : Application() {
     @Inject lateinit var phoneUseImport: com.eumeter.app.domain.usecase.PhoneUseImportUseCase
     @Inject lateinit var metricRepository: MetricRepository
     @Inject lateinit var panelRepository: PanelRepository
-    @Inject lateinit var timeKeeper: TimeKeeper
     @Inject lateinit var alarmEngine: AlarmEngine
+    @Inject lateinit var timerEngine: com.eumeter.app.data.time.TimerEngine
     @Inject lateinit var reminderEngine: com.eumeter.app.data.time.ReminderEngine
     @Inject lateinit var syncDao: com.eumeter.app.data.local.dao.SyncDao
 
@@ -193,12 +192,13 @@ class EumeterApplication : Application() {
             }
         }
 
-        // Time machinery: restore wall-clock timer runs (settling any countdown
-        // that finished while the process was dead) and re-arm metric alarms.
+        // Time machinery: re-arm metric alarms and reminders.
         ensureTimeChannel(this)
         appScope.launch {
-            timeKeeper.restore()
+            // The removed stopwatch/countdown left runs in the settings store.
+            runCatching { settings.clearRetiredTimeRuns() }
             alarmEngine.restore()
+            runCatching { timerEngine.restore() }
             runCatching { reminderEngine.rescheduleAll() }
         }
         // Any metric change (create/edit/archive/delete) can change what should
@@ -235,9 +235,8 @@ class EumeterApplication : Application() {
                 panelRepository.observePanelsWithMetrics().map { },
                 // The newer machinery moves without an entry: an alarm armed
                 // or disarmed, a reminder edited (both live in the metric's
-                // config), a stopwatch started or stopped.
+                // config).
                 metricRepository.observeActive().map { },
-                timeKeeper.runs.map { },
             ).collectLatest {
                 delay(500L)
                 runCatching { PanelWidget().updateAll(this@EumeterApplication) }

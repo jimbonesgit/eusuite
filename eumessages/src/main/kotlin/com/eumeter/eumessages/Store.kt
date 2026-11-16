@@ -16,13 +16,35 @@ data class Conv(
     val unread: Int, val pinned: Boolean, val archived: Boolean,
     /** What the person had typed and not sent. Typed text is never dropped. */
     val draft: String,
-)
+    /** The other side's number ("+4912…") or mail address, when a notification gave one away; "" otherwise. */
+    val addr: String,
+    /** What the app wrote under the conversation in its notification (an account, a parent group), if anything. */
+    val context: String,
+    /** The group the person filed it under (a community, "family", "work"…); "" = none. */
+    val space: String,
+    /** The conversation's own colour (#RRGGBB), as a room has one in eumeter; "" = the theme's. */
+    val color: String,
+    /** How its messages reach the person: 0 = as everything does, 1 = quiet (they arrive, nothing is raised), 2 = always straight through, even between rounds. */
+    val notify: Int,
+    /** "Answer this later": when to bring it back (0 = not set), and the line the person left themselves about it. */
+    val remindAt: Long,
+    val remindNote: String,
+) { val quiet get() = notify == 1 }
+
+/** A message found by what it carries (a picture, a link, a file, a star), with where it came from. */
+data class Found(val msg: Msg, val conv: Long, val title: String, val pkg: String)
+
+/** A tile on the grid the person arranges: a conversation, or one of their groups. [size] 1 = one cell, 2 = two wide, 4 = two by two. */
+data class Tile(val id: Long, val kind: String, val ref: String, val size: Int)
+
+/** A message written and waiting: for its time, or for the few seconds in which it can still be taken back. [waiting] = its time came and it could not go by itself. */
+data class Pending(val id: Long, val conv: Long, val text: String, val due: Long, val waiting: Boolean)
 
 /** A conversation as the inbox lists it; [snippet] = the message a search matched, when it was not the name. */
 data class Hit(val conv: Conv, val snippet: String?)
 
 /** [media] = a picture kept beside the database (file name under [Store.mediaDir]). */
-data class Msg(val id: Long, val sender: String, val text: String, val time: Long, val out: Boolean, val media: String?)
+data class Msg(val id: Long, val sender: String, val text: String, val time: Long, val out: Boolean, val media: String?, val star: Boolean = false)
 
 /** An app messages have come from; [included] off = eumessages ignores it from now on. */
 /** [hiddenAt] = when the app last posted a message notification with its content withheld (a locked chat, a privacy setting). */
@@ -32,7 +54,10 @@ data class Source(val pkg: String, val included: Boolean, val lastTime: Long, va
 data class Incoming(val sender: String, val text: String, val time: Long, val out: Boolean, val media: String? = null)
 
 /** What one notification says: which conversation, and the messages it carries. */
-data class Parsed(val key: String, val title: String, val group: Boolean, val styled: Boolean, val messages: List<Incoming>)
+data class Parsed(val key: String, val title: String, val group: Boolean, val styled: Boolean, val messages: List<Incoming>, val addr: String = "", val context: String = "", val raw: String = "")
+
+/** What landing a notification did: the conversation, and how many of its messages were new and not the person's own. */
+data class Landed(val conv: Long, val fresh: Int)
 
 /**
  * EVERYTHING eumessages KEEPS: a private SQLite file, never backed up, never
@@ -43,7 +68,7 @@ data class Parsed(val key: String, val title: String, val group: Boolean, val st
  * text agree: apps re-post a conversation's whole unread run with every new
  * message, so the same rows arrive again and again and must land once.
  */
-class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 3) {
+class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 6) {
 
     /** Pictures that arrived with messages. */
     val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }
@@ -56,6 +81,48 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     var markReadThere: Boolean
         get() = prefs.getBoolean("markReadThere", false)
         set(v) { prefs.edit().putBoolean("markReadThere", v).apply(); bump() }
+
+    /** eumessages posts its own notification for each new message (one place, one look, one tap into the thread). */
+    var deliver: Boolean
+        get() = prefs.getBoolean("deliver", false)
+        set(v) { prefs.edit().putBoolean("deliver", v).apply(); bump() }
+
+    /** …and takes the app's own notification down once it has been read in, so a message shows once, not twice. */
+    var takeOver: Boolean
+        get() = prefs.getBoolean("takeOver", false)
+        set(v) { prefs.edit().putBoolean("takeOver", v).apply(); bump() }
+
+    // ── the computer (Link.kt) ──────────────────────────────────────────────
+    /** Linked with eumessages on a computer, over Bluetooth. Off unless asked. */
+    var link: Boolean
+        get() = prefs.getBoolean("link", false)
+        set(v) { prefs.edit().putBoolean("link", v).apply(); bump() }
+    /** The one computer the person chose (its Bluetooth address and name); nothing else is ever answered. */
+    var linkPeer: String
+        get() = prefs.getString("linkPeer", "") ?: ""
+        set(v) { prefs.edit().putString("linkPeer", v).apply(); bump() }
+    var linkPeerName: String
+        get() = prefs.getString("linkPeerName", "") ?: ""
+        set(v) { prefs.edit().putString("linkPeerName", v).apply() }
+    /** Names this store: message numbers start again after "delete all" or a reinstall, and the computer must know. */
+    val linkEpoch: String
+        get() = prefs.getString("linkEpoch", null) ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("linkEpoch", it).apply() }
+
+    /** A message as the computer is told it: the row, and the conversation it belongs to. */
+    class Row(val id: Long, val pkg: String, val key: String, val title: String, val group: Boolean, val addr: String, val sender: String, val text: String, val time: Long, val out: Boolean)
+
+    /** Messages written down after row [id], in the order they were written. */
+    fun msgsAfter(id: Long, max: Int = 200): List<Row> = readableDatabase.rawQuery(
+        "SELECT m.id, c.pkg, c.key, c.title, c.grp, c.addr, m.sender, m.text, m.time, m.out FROM msg m JOIN conv c ON c.id=m.conv WHERE m.id>? ORDER BY m.id LIMIT $max", arrayOf(id.toString()),
+    ).use { c -> buildList { while (c.moveToNext()) add(Row(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getInt(4) != 0, c.getString(5), c.getString(6), c.getString(7), c.getLong(8), c.getInt(9) != 0)) } }
+
+    /** Every conversation's (app, key, unread count). */
+    fun convStates(): List<Triple<String, String, Int>> = readableDatabase.rawQuery("SELECT pkg, key, unread FROM conv", null).use { c ->
+        buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getInt(2))) }
+    }
+
+    /** Told whenever a conversation becomes read, by whatever route (its own notification then goes). */
+    @Volatile var onRead: ((Long) -> Unit)? = null
 
 
     private val _version = MutableStateFlow(0)
@@ -71,14 +138,21 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             "CREATE TABLE conv(id INTEGER PRIMARY KEY, pkg TEXT NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, " +
                 "grp INTEGER NOT NULL DEFAULT 0, last_time INTEGER NOT NULL DEFAULT 0, last_text TEXT NOT NULL DEFAULT '', " +
                 "last_sender TEXT NOT NULL DEFAULT '', last_out INTEGER NOT NULL DEFAULT 0, unread INTEGER NOT NULL DEFAULT 0, " +
-                "pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, draft TEXT NOT NULL DEFAULT '', UNIQUE(pkg, key))"
+                "pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, draft TEXT NOT NULL DEFAULT '', addr TEXT NOT NULL DEFAULT '', context TEXT NOT NULL DEFAULT '', space TEXT NOT NULL DEFAULT '', raw TEXT NOT NULL DEFAULT '', " +
+                "color TEXT NOT NULL DEFAULT '', notify INTEGER NOT NULL DEFAULT 0, remind_at INTEGER NOT NULL DEFAULT 0, remind_note TEXT NOT NULL DEFAULT '', UNIQUE(pkg, key))"
         )
         db.execSQL(
             "CREATE TABLE msg(id INTEGER PRIMARY KEY, conv INTEGER NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, " +
-                "time INTEGER NOT NULL, out INTEGER NOT NULL DEFAULT 0, media TEXT)"
+                "time INTEGER NOT NULL, out INTEGER NOT NULL DEFAULT 0, media TEXT, star INTEGER NOT NULL DEFAULT 0)"
         )
         db.execSQL("CREATE INDEX msg_conv_time ON msg(conv, time)")
+        v6(db)
         db.execSQL("CREATE TABLE source(pkg TEXT PRIMARY KEY, included INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0)")
+    }
+
+    private fun v6(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE grid(id INTEGER PRIMARY KEY, pos INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 1, UNIQUE(kind, ref))")
+        db.execSQL("CREATE TABLE outbox(id INTEGER PRIMARY KEY, conv INTEGER NOT NULL, text TEXT NOT NULL, due INTEGER NOT NULL, waiting INTEGER NOT NULL DEFAULT 0)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -87,16 +161,33 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             db.execSQL("ALTER TABLE conv ADD COLUMN draft TEXT NOT NULL DEFAULT ''")
         }
         if (oldVersion < 3) db.execSQL("ALTER TABLE source ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE conv ADD COLUMN addr TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE conv ADD COLUMN context TEXT NOT NULL DEFAULT ''")
+        }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE conv ADD COLUMN space TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE conv ADD COLUMN raw TEXT NOT NULL DEFAULT ''")
+        }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE conv ADD COLUMN color TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE conv ADD COLUMN notify INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE conv ADD COLUMN remind_at INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE conv ADD COLUMN remind_note TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE msg ADD COLUMN star INTEGER NOT NULL DEFAULT 0")
+            v6(db)
+        }
     }
 
     // ── writing ─────────────────────────────────────────────────────────────
 
     /** Lands what a notification carried. Returns the conversation's id. */
     @Synchronized
-    fun ingest(pkg: String, p: Parsed): Long {
+    fun ingest(pkg: String, p: Parsed): Landed {
         val db = writableDatabase
         var changed = false
         var id: Long
+        var fresh = 0
         db.beginTransaction()
         try {
             db.execSQL("INSERT OR IGNORE INTO source(pkg, included) VALUES(?, 1)", arrayOf(pkg))
@@ -113,7 +204,6 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                 })
                 changed = true
             }
-            var fresh = 0
             var newest: Incoming? = null
             for (m in p.messages.sortedBy { it.time }) {
                 if (has(db, id, m)) {
@@ -135,6 +225,9 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             }
             val cv = ContentValues()
             if (p.title.isNotBlank()) { cv.put("title", p.title); cv.put("grp", if (p.group) 1 else 0) }
+            if (p.addr.isNotBlank()) cv.put("addr", p.addr)
+            if (p.context.isNotBlank()) cv.put("context", p.context)
+            if (p.raw.isNotBlank()) cv.put("raw", p.raw)
             val lastTime = db.rawQuery("SELECT last_time FROM conv WHERE id=?", arrayOf(id.toString())).use { if (it.moveToFirst()) it.getLong(0) else 0L }
             if (newest != null && newest.time >= lastTime) {
                 cv.put("last_time", newest.time); cv.put("last_text", newest.text)
@@ -143,13 +236,17 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             if (cv.size() > 0) db.update("conv", cv, "id=?", arrayOf(id.toString()))
             if (fresh > 0) {
                 // news brings a conversation back out of the archive
-                if (id == openConv) db.execSQL("UPDATE conv SET archived=0 WHERE id=?", arrayOf(id))
+                // a quiet conversation takes its messages in without raising anything: no count, no notification, and it stays archived if it was
+                val quiet = db.rawQuery("SELECT notify FROM conv WHERE id=?", arrayOf(id.toString())).use { it.moveToFirst() && it.getInt(0) == 1 }
+                if (quiet) fresh = 0
+                if (quiet) Unit
+                else if (id == openConv) db.execSQL("UPDATE conv SET archived=0 WHERE id=?", arrayOf(id))
                 else db.execSQL("UPDATE conv SET unread=unread+?, archived=0 WHERE id=?", arrayOf(fresh, id))
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         if (changed) bump()
-        return id
+        return Landed(id, if (id == openConv) 0 else fresh)
     }
 
     private fun has(db: SQLiteDatabase, conv: Long, m: Incoming): Boolean =
@@ -174,7 +271,27 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         db.insert("msg", null, ContentValues().apply { put("conv", conv); put("sender", ""); put("text", text); put("time", time); put("out", 1) })
         db.update("conv", ContentValues().apply {
             put("last_time", time); put("last_text", text); put("last_sender", ""); put("last_out", 1); put("unread", 0); put("draft", "")
+            put("remind_at", 0); put("remind_note", "")       // answered from here: the "answer later" is done
         }, "id=?", arrayOf(conv.toString()))
+        onRead?.invoke(conv)
+        bump()
+    }
+
+    /** The thread for a chat known from the home app's list of an app's chats: the one already here, or a new, empty one. */
+    @Synchronized
+    fun convForShortcut(pkg: String, key: String, title: String): Long {
+        val db = writableDatabase
+        db.rawQuery("SELECT id FROM conv WHERE pkg=? AND key=?", arrayOf(pkg, key)).use { if (it.moveToFirst()) return it.getLong(0) }
+        val byName = db.rawQuery("SELECT id FROM conv WHERE pkg=? AND key=?", arrayOf(pkg, "t:$title")).use { if (it.moveToFirst()) it.getLong(0) else -1L }
+        if (byName >= 0) { db.update("conv", ContentValues().apply { put("key", key) }, "id=?", arrayOf(byName.toString())); return byName }
+        db.execSQL("INSERT OR IGNORE INTO source(pkg, included) VALUES(?, 1)", arrayOf(pkg))
+        val id = db.insert("conv", null, ContentValues().apply { put("pkg", pkg); put("key", key); put("title", title) })
+        bump()
+        return id
+    }
+
+    fun setAddr(conv: Long, addr: String) {
+        writableDatabase.update("conv", ContentValues().apply { put("addr", addr) }, "id=?", arrayOf(conv.toString()))
         bump()
     }
 
@@ -188,11 +305,11 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
 
     /** The conversation an import should land in: an existing one, or a new one known by its name until its app names it. */
     @Synchronized
-    fun convForImport(pkg: String, title: String, group: Boolean): Long {
+    fun convForImport(pkg: String, title: String, group: Boolean, addr: String = ""): Long {
         val db = writableDatabase
         db.execSQL("INSERT OR IGNORE INTO source(pkg, included) VALUES(?, 1)", arrayOf(pkg))
         db.rawQuery("SELECT id FROM conv WHERE pkg=? AND (key=? OR title=?) ORDER BY last_time DESC LIMIT 1", arrayOf(pkg, "t:$title", title)).use { if (it.moveToFirst()) return it.getLong(0) }
-        return db.insert("conv", null, ContentValues().apply { put("pkg", pkg); put("key", "t:$title"); put("title", title); put("grp", if (group) 1 else 0) })
+        return db.insert("conv", null, ContentValues().apply { put("pkg", pkg); put("key", "t:$title"); put("title", title); put("grp", if (group) 1 else 0); put("addr", addr) })
     }
 
     /**
@@ -237,14 +354,138 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         writableDatabase.update("conv", ContentValues().apply { put(column, value) }, "id=?", arrayOf(conv.toString()))
         bump()
     }
-    fun markRead(conv: Long) = set(conv, "unread", 0)
+    fun markRead(conv: Long) { set(conv, "unread", 0); onRead?.invoke(conv) }
     fun markUnread(conv: Long) = set(conv, "unread", 1)
+    fun setSpace(conv: Long, space: String) {
+        writableDatabase.update("conv", ContentValues().apply { put("space", space.trim()) }, "id=?", arrayOf(conv.toString()))
+        bump()
+    }
+
+    /** The groups the person has made, the one most recently heard from first. */
+    fun spaces(): List<String> = readableDatabase.rawQuery("SELECT space FROM conv WHERE space!='' GROUP BY space ORDER BY MAX(last_time) DESC", null).use { c ->
+        buildList { while (c.moveToNext()) add(c.getString(0)) }
+    }
+
+    /** What the conversation's latest notification carried, field by field — for seeing how an app describes itself. */
+    fun raw(conv: Long): String = readableDatabase.rawQuery("SELECT raw FROM conv WHERE id=?", arrayOf(conv.toString())).use { if (it.moveToFirst()) it.getString(0) else "" }
+
+    fun setColor(conv: Long, hex: String) {
+        writableDatabase.update("conv", ContentValues().apply { put("color", hex) }, "id=?", arrayOf(conv.toString())); bump()
+    }
+    fun setNotify(conv: Long, state: Int) = set(conv, "notify", state)
+    fun setRemind(conv: Long, at: Long, note: String = "") {
+        writableDatabase.update("conv", ContentValues().apply { put("remind_at", at); put("remind_note", if (at == 0L) "" else note) }, "id=?", arrayOf(conv.toString())); bump()
+    }
+    fun laterCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM conv WHERE remind_at>0", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    /** The times of day held messages are brought round ("08:30,13:00,18:30"); "" = no rounds, everything comes straight through. */
+    var rounds: String
+        get() = prefs.getString("rounds", "") ?: ""
+        set(v) { prefs.edit().putString("rounds", v).apply(); bump() }
+    /** Messages that arrived since the last round and were held for the next. */
+    var held: Int
+        get() = prefs.getInt("held", 0)
+        set(v) { prefs.edit().putInt("held", v).apply() }
+    var heldPeople: Set<String>
+        get() = prefs.getStringSet("heldPeople", emptySet()) ?: emptySet()
+        set(v) { prefs.edit().putStringSet("heldPeople", v).apply() }
+    fun setStar(msg: Long, on: Boolean) {
+        writableDatabase.update("msg", ContentValues().apply { put("star", if (on) 1 else 0) }, "id=?", arrayOf(msg.toString())); bump()
+    }
+
+    // ── what messages carry ─────────────────────────────────────────────────
+
+    private fun carries(kind: String) = when (kind) {
+        "pictures" -> "m.media IS NOT NULL"
+        "links" -> "(m.text LIKE '%http://%' OR m.text LIKE '%https://%' OR m.text LIKE '%www.%')"
+        "files" -> "(m.media IS NULL AND (m.text LIKE '[attachment%' OR m.text IN ('[audio]','[video]','[media]','[picture]')))"
+        else -> "m.star=1"
+    }
+
+    /** How many messages carry each kind of thing — the content chips show only the kinds that exist. */
+    fun contentCounts(): Map<String, Int> = listOf("pictures", "links", "files", "starred").associateWith { k ->
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM msg m WHERE ${carries(k)}", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    }
+
+    /** Messages carrying [kind], newest first, across every conversation (or within [conv]). */
+    fun found(kind: String, conv: Long? = null, max: Int = 400): List<Found> =
+        readableDatabase.rawQuery(
+            "SELECT m.id, m.sender, m.text, m.time, m.out, m.media, m.star, m.conv, c.title, c.pkg FROM msg m JOIN conv c ON c.id=m.conv " +
+                "WHERE ${carries(kind)}" + (if (conv != null) " AND m.conv=$conv" else "") + " ORDER BY m.time DESC LIMIT $max", null,
+        ).use { c ->
+            buildList { while (c.moveToNext()) add(Found(Msg(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5), c.getInt(6) != 0), c.getLong(7), c.getString(8), c.getString(9))) }
+        }
+
+    /** When each message from the other side arrived since [since], and through which app — the mirror's raw material. */
+    fun arrivals(since: Long): List<Pair<Long, String>> = readableDatabase.rawQuery(
+        "SELECT m.time, c.pkg FROM msg m JOIN conv c ON c.id=m.conv WHERE m.out=0 AND m.time>=?", arrayOf(since.toString()),
+    ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) } }
+    fun arrivalConversations(since: Long): Int = readableDatabase.rawQuery("SELECT COUNT(DISTINCT conv) FROM msg WHERE out=0 AND time>=?", arrayOf(since.toString())).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    // ── the grid ────────────────────────────────────────────────────────────
+
+    fun tiles(): List<Tile> = readableDatabase.rawQuery("SELECT id, kind, ref, size FROM grid ORDER BY pos, id", null).use { c ->
+        buildList { while (c.moveToNext()) add(Tile(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3))) }
+    }
+
+    @Synchronized
+    fun addTile(kind: String, ref: String) {
+        val db = writableDatabase
+        val next = db.rawQuery("SELECT COALESCE(MAX(pos), -1) + 1 FROM grid", null).use { it.moveToFirst(); it.getInt(0) }
+        db.insertWithOnConflict("grid", null, ContentValues().apply { put("pos", next); put("kind", kind); put("ref", ref) }, SQLiteDatabase.CONFLICT_IGNORE)
+        bump()
+    }
+
+    fun removeTile(id: Long) { writableDatabase.delete("grid", "id=?", arrayOf(id.toString())); bump() }
+    fun setTileSize(id: Long, size: Int) {
+        writableDatabase.update("grid", ContentValues().apply { put("size", size) }, "id=?", arrayOf(id.toString())); bump()
+    }
+
+    /** Puts the tile at [index] among the others; the rest close up and make room. */
+    @Synchronized
+    fun moveTile(id: Long, index: Int) {
+        val order = tiles().map { it.id }.toMutableList()
+        if (!order.remove(id)) return
+        order.add(index.coerceIn(0, order.size), id)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            order.forEachIndexed { i, t -> db.update("grid", ContentValues().apply { put("pos", i) }, "id=?", arrayOf(t.toString())) }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        bump()
+    }
+
+    fun convsIn(space: String): List<Conv> = readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE space=? ORDER BY last_time DESC", arrayOf(space)).use { c ->
+        buildList { while (c.moveToNext()) add(conv(c)) }
+    }
+
+    // ── written, waiting to go ──────────────────────────────────────────────
+
+    fun pending(conv: Long? = null): List<Pending> = readableDatabase.rawQuery(
+        "SELECT id, conv, text, due, waiting FROM outbox" + (if (conv != null) " WHERE conv=$conv" else "") + " ORDER BY due, id", null,
+    ).use { c -> buildList { while (c.moveToNext()) add(Pending(c.getLong(0), c.getLong(1), c.getString(2), c.getLong(3), c.getInt(4) != 0)) } }
+
+    fun addPending(conv: Long, text: String, due: Long): Long {
+        val id = writableDatabase.insert("outbox", null, ContentValues().apply { put("conv", conv); put("text", text); put("due", due) })
+        writableDatabase.update("conv", ContentValues().apply { put("draft", "") }, "id=?", arrayOf(conv.toString()))
+        bump(); return id
+    }
+    fun removePending(id: Long) { writableDatabase.delete("outbox", "id=?", arrayOf(id.toString())); bump() }
+    fun setWaiting(id: Long) { writableDatabase.update("outbox", ContentValues().apply { put("waiting", 1) }, "id=?", arrayOf(id.toString())); bump() }
+
+    /** Conversations whose "answer this later" time has come. */
+    fun dueReminders(now: Long): List<Conv> = readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE remind_at>0 AND remind_at<=?", arrayOf(now.toString())).use { c ->
+        buildList { while (c.moveToNext()) add(conv(c)) }
+    }
+    fun nextReminder(): Long = readableDatabase.rawQuery("SELECT MIN(remind_at) FROM conv WHERE remind_at>0", null).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0 }
+
     fun setPinned(conv: Long, on: Boolean) = set(conv, "pinned", if (on) 1 else 0)
     fun setArchived(conv: Long, on: Boolean) = set(conv, "archived", if (on) 1 else 0)
 
     fun markRead(pkg: String, key: String) {
-        val n = writableDatabase.update("conv", ContentValues().apply { put("unread", 0) }, "pkg=? AND key=? AND unread>0", arrayOf(pkg, key))
-        if (n > 0) bump()
+        val id = readableDatabase.rawQuery("SELECT id FROM conv WHERE pkg=? AND key=? AND unread>0", arrayOf(pkg, key)).use { if (it.moveToFirst()) it.getLong(0) else return }
+        markRead(id)
     }
 
     /** Kept as it is typed; quiet (no screen is told) so typing never re-reads the thread. */
@@ -259,6 +500,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             while (c.moveToNext()) java.io.File(mediaDir, c.getString(0)).delete()
         }
         avatarFile(conv).delete()
+        db.delete("grid", "kind='conv' AND ref=?", arrayOf(conv.toString())); db.delete("outbox", "conv=?", arrayOf(conv.toString()))
         db.delete("msg", "conv=?", arrayOf(conv.toString())); db.delete("conv", "id=?", arrayOf(conv.toString()))
         bump()
     }
@@ -266,7 +508,8 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     @Synchronized
     fun deleteAll() {
         val db = writableDatabase
-        db.delete("msg", null, null); db.delete("conv", null, null)
+        db.delete("msg", null, null); db.delete("conv", null, null); db.delete("grid", null, null); db.delete("outbox", null, null)
+        prefs.edit().remove("linkEpoch").apply()
         mediaDir.listFiles()?.forEach { it.delete() }; avatarDir.listFiles()?.forEach { it.delete() }
         bump()
     }
@@ -288,15 +531,18 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     private fun conv(c: Cursor) = Conv(
         id = c.getLong(0), pkg = c.getString(1), key = c.getString(2), title = c.getString(3), group = c.getInt(4) != 0,
         lastTime = c.getLong(5), lastText = c.getString(6), lastSender = c.getString(7), lastOut = c.getInt(8) != 0,
-        unread = c.getInt(9), pinned = c.getInt(10) != 0, archived = c.getInt(11) != 0, draft = c.getString(12),
+        unread = c.getInt(9), pinned = c.getInt(10) != 0, archived = c.getInt(11) != 0, draft = c.getString(12), addr = c.getString(13), context = c.getString(14), space = c.getString(15),
+        color = c.getString(16), notify = c.getInt(17), remindAt = c.getLong(18), remindNote = c.getString(19),
     )
-    private val convCols = "id, pkg, key, title, grp, last_time, last_text, last_sender, last_out, unread, pinned, archived, draft"
+    private val convCols = "id, pkg, key, title, grp, last_time, last_text, last_sender, last_out, unread, pinned, archived, draft, addr, context, space, color, notify, remind_at, remind_note"
 
     /** Pinned first, then newest first. [query] matches names and message text. */
-    fun conversations(pkg: String?, query: String, archived: Boolean, unreadOnly: Boolean): List<Hit> {
+    fun conversations(pkg: String?, query: String, archived: Boolean, unreadOnly: Boolean, space: String? = null, later: Boolean = false): List<Hit> {
         val where = StringBuilder("archived=?"); val args = mutableListOf(if (archived) "1" else "0")
         if (pkg != null) { where.append(" AND pkg=?"); args += pkg }
         if (unreadOnly) where.append(" AND unread>0")
+        if (space != null) { where.append(" AND space=?"); args += space }
+        if (later) where.append(" AND remind_at>0")
         val q = query.trim()
         if (q.isNotEmpty()) {
             where.append(" AND (title LIKE ? OR id IN (SELECT conv FROM msg WHERE text LIKE ?))"); args += "%$q%"; args += "%$q%"
@@ -321,12 +567,37 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     fun conv(id: Long): Conv? =
         readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE id=?", arrayOf(id.toString())).use { if (it.moveToFirst()) conv(it) else null }
 
+    fun convByKey(pkg: String, key: String): Conv? =
+        readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE pkg=? AND key=?", arrayOf(pkg, key)).use { if (it.moveToFirst()) conv(it) else null }
+
     fun archivedCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM conv WHERE archived=1", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    /** The newest messages from the other side that are still unread — what a notification for this conversation shows. Oldest first. */
+    fun unreadMessages(conv: Long, max: Int = 8): List<Msg> {
+        val n = (conv(conv)?.unread ?: 0).coerceIn(1, max)
+        return readableDatabase.rawQuery("SELECT id, sender, text, time, out, media FROM msg WHERE conv=? AND out=0 ORDER BY time DESC, id DESC LIMIT $n", arrayOf(conv.toString())).use { c ->
+            buildList { while (c.moveToNext()) add(Msg(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), false, c.getString(5))) }
+        }.asReversed()
+    }
+
+    /**
+     * The same person in other apps: conversations whose number ends in the
+     * same nine digits (one app writes +44 7700…, another 07700…), or whose
+     * mail address is the same. Groups never match.
+     */
+    fun samePerson(c: Conv): List<Conv> {
+        if (c.addr.isEmpty() || c.group) return emptyList()
+        fun tail(a: String) = if ('@' in a) a.lowercase() else a.filter { it.isDigit() }.takeLast(9).takeIf { it.length == 9 }
+        val mine = tail(c.addr) ?: return emptyList()
+        return readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE addr!='' AND grp=0 AND id!=? ORDER BY last_time DESC", arrayOf(c.id.toString())).use { cur ->
+            buildList { while (cur.moveToNext()) conv(cur).let { if (tail(it.addr) == mine) add(it) } }
+        }
+    }
 
     /** Oldest first. */
     fun messages(conv: Long): List<Msg> =
-        readableDatabase.rawQuery("SELECT id, sender, text, time, out, media FROM msg WHERE conv=? ORDER BY time, id", arrayOf(conv.toString())).use { c ->
-            buildList { while (c.moveToNext()) add(Msg(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5))) }
+        readableDatabase.rawQuery("SELECT id, sender, text, time, out, media, star FROM msg WHERE conv=? ORDER BY time, id", arrayOf(conv.toString())).use { c ->
+            buildList { while (c.moveToNext()) add(Msg(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5), c.getInt(6) != 0)) }
         }
 
     /** Every app seen, most recently heard from first (never A–Z). */

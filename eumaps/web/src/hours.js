@@ -1,12 +1,19 @@
 // A small evaluator for OSM `opening_hours`. It understands the shapes that
 // cover nearly every food place — weekday ranges, several time spans, spans
 // past midnight, "24/7", "off", open-ended "10:00+", PH/SH — and says
-// "unknown" for anything else rather than guessing. Months, week numbers and
-// sunrise/sunset make the whole value unknown; a comment in quotes is ignored.
+// "unknown" for anything else rather than guessing. Whole-month seasons
+// ("Apr-Oct: Mo-Su 10:00-18:00") are understood; dates inside a month, week
+// numbers and sunrise/sunset make the whole value unknown; a comment in quotes
+// is ignored.
 
 const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MON = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)';
 const DAY_RE = /^(Mo|Tu|We|Th|Fr|Sa|Su|PH|SH)/;
-const MONTH_RE = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|week|sunrise|sunset|dawn|dusk|easter)\b/i;
+const RULE_START_RE = new RegExp(`^(Mo|Tu|We|Th|Fr|Sa|Su|PH|SH|${MON}\\b)`);
+// Things we cannot evaluate: week numbers, the sun, Easter, a date inside a month ("Apr 30"), nth weekdays ("Su[2]").
+const UNKNOWN_RE = new RegExp(`\\b(week|sunrise|sunset|dawn|dusk|easter)\\b|\\b${MON}\\s+\\d|\\[`, 'i');
+const MONTH_PREFIX_RE = new RegExp(`^((?:${MON}(?:-${MON})?,?\\s*)+):?\\s*`);
 
 /**
  * Parse into rules: [{ days: Set<0-6> | null (= every day), spans: [{start, end, openEnded}], off: bool }]
@@ -15,10 +22,12 @@ const MONTH_RE = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|week|sunris
  */
 export function parseOpeningHours(value) {
   if (!value || typeof value !== 'string') return null;
-  let v = value.replace(/"[^"]*"/g, '').trim();
+  // Comments go; dashes of every kind and the spaces around them become one plain hyphen
+  // ("Mo – Fr 10:00 - 22:00"); a colon after the days ("Mo-Fr: 10:00-22:00") goes too.
+  let v = value.replace(/"[^"]*"/g, '').replace(/[\u2012-\u2015]/g, '-').replace(/\s*-\s*/g, '-').replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH|SH):(?=\s)/g, '$1').trim();
   if (!v) return null;
-  if (/^24\s*\/\s*7$/.test(v)) return [{ days: null, spans: [{ start: 0, end: 1440, openEnded: false }], off: false }];
-  if (MONTH_RE.test(v)) return null;
+  if (/^24\s*\/\s*7$/.test(v)) return [{ days: null, months: null, spans: [{ start: 0, end: 1440, openEnded: false }], off: false }];
+  if (UNKNOWN_RE.test(v)) return null;
 
   // Rules are separated by ';' and also by ',' when the piece so far already has its
   // times and the next piece starts with a day ("Mo-Th 08:00-01:00, Fr 08:00-03:00").
@@ -29,7 +38,7 @@ export function parseOpeningHours(value) {
     for (const part of semi.split(',')) {
       const p = part.trim();
       if (!p) continue;
-      if (buf && DAY_RE.test(p) && /\d{1,2}:\d{2}|\boff\b|\bclosed\b/.test(buf)) { pieces.push(buf); buf = p; } else buf = buf ? buf + ',' + p : p;
+      if (buf && RULE_START_RE.test(p) && /\d{1,2}:\d{2}|\boff\b|\bclosed\b/.test(buf)) { pieces.push(buf); buf = p; } else buf = buf ? buf + ',' + p : p;
     }
     if (buf) pieces.push(buf);
   }
@@ -44,9 +53,27 @@ export function parseOpeningHours(value) {
 }
 
 function parseRule(piece) {
+  const mo = piece.match(MONTH_PREFIX_RE);
+  if (!mo) { const r = parseDayRule(piece); return r ? { ...r, months: null } : r; }
+  const months = new Set();
+  for (const part of mo[1].replace(/\s+/g, '').split(',').filter(Boolean)) {
+    const [a, b] = part.split('-');
+    const ia = MONTHS.indexOf(a), ib = b ? MONTHS.indexOf(b) : ia;
+    if (ia < 0 || ib < 0) return undefined;
+    for (let i = ia; ; i = (i + 1) % 12) { months.add(i); if (i === ib) break; }
+  }
+  const rest = piece.slice(mo[0].length).trim();
+  // "Jun-Sep" alone, or "24/7" after a season: open throughout it.
+  const r = !rest || /^24\s*\/\s*7$/.test(rest) ? { days: null, spans: [{ start: 0, end: 1440, openEnded: false }], off: false } : parseDayRule(rest);
+  return r ? { ...r, months } : r;
+}
+
+function parseDayRule(piece) {
   if (!piece) return null;
   let rest = piece;
   let days = null;
+  // "24/7 off" / "24/7 closed": shut, whatever the day.
+  if (/^24\s*\/\s*7\s+(off|closed)$/i.test(rest)) return { days: null, spans: [], off: true };
   const m = rest.match(/^((?:(?:Mo|Tu|We|Th|Fr|Sa|Su|PH|SH)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?,?\s*)+)/);
   if (m) {
     const spec = m[1].replace(/\s+/g, '');
@@ -98,14 +125,9 @@ export function evaluate(rules, now = new Date()) {
   if (!rules) return { state: 'unknown' };
   const day = now.getDay();
   const mins = minutesOf(now);
-  // The latest rule for a day wins (OSM semantics), so walk rules in order and keep the last applicable.
-  const spansFor = (d) => {
-    let result = null;
-    for (const r of rules) if (r.days === null || r.days.has(d)) result = r;
-    return result;
-  };
-  const today = spansFor(day);
-  const yesterday = spansFor((day + 6) % 7);
+  const today = ruleFor(rules, day, now.getMonth());
+  const yDate = new Date(now.getTime() - 86400000);
+  const yesterday = ruleFor(rules, (day + 6) % 7, yDate.getMonth());
   // Still inside yesterday's span that ran past midnight?
   if (yesterday && !yesterday.off) {
     for (const s of yesterday.spans) {
@@ -117,15 +139,62 @@ export function evaluate(rules, now = new Date()) {
   for (const s of today.spans) {
     if (mins >= s.start && mins < s.end) return { state: 'open', until: s.end, uncertain: s.openEnded };
   }
-  return { state: 'closed' };
+  // Shut for now, with another span still to come today: say when.
+  const next = today.spans.filter((s) => s.start > mins).sort((x, y) => x.start - y.start)[0];
+  return next ? { state: 'closed', opens: next.start } : { state: 'closed' };
+}
+
+/**
+ * The rule that speaks for a weekday in a month: the last one that applies (OSM semantics).
+ * Seasons: a rule with months applies only in them.
+ */
+export function ruleFor(rules, day, month) {
+  let result = null;
+  for (const r of rules) if ((r.days === null || r.days.has(day)) && (!r.months || r.months.has(month))) result = r;
+  return result;
+}
+
+/**
+ * "Now" where the places are. Opening hours are local to the place; the phone's clock is
+ * local to the phone. Looking at Bangkok from Leipzig, the phone's noon is Bangkok's
+ * evening. No timezone data travels with the app, so far-away maps use the sun: the
+ * longitude's hour offset, when it is clearly not the phone's own zone.
+ * Returns a Date whose local getters (getDay, getHours…) read as the place's clock.
+ */
+/**
+ * "Now" in a named timezone (IANA, e.g. "America/Toronto"): a Date whose local getters read
+ * as that zone's clock — weekday, hour, minute, month — daylight saving included. The
+ * browser carries the whole timezone database; only the zone's name has to be known.
+ * Returns null when the zone is not one the browser knows.
+ */
+export function nowIn(tz, now = new Date()) {
+  if (!tz) return null;
+  try {
+    const parts = {};
+    for (const p of new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(now)) parts[p.type] = +p.value;
+    return new Date(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  } catch { return null; }
+}
+
+/** The fallback where no zone is known (see nowIn). */
+export function nowAt(lon, now = new Date()) {
+  if (lon == null || !isFinite(lon)) return now;
+  const deviceH = -now.getTimezoneOffset() / 60;
+  const solarH = Math.round(lon / 15);
+  // Zones are drawn generously around the sun's hour (Spain, western China): within
+  // 2.5 h the phone's own clock is the better guess.
+  if (Math.abs(solarH - deviceH) <= 2.5) return now;
+  return new Date(now.getTime() + (solarH - deviceH) * 3600000);
 }
 
 /** True when some day's hours run past the given HH:MM (e.g. "23:00" for late night). */
 export function opensAfter(rules, hhmm) {
   if (!rules) return false;
   const [h, m] = hhmm.split(':').map(Number);
-  const cutoff = h * 60 + m;
-  return rules.some((r) => !r.off && r.spans.some((s) => s.end > cutoff || s.openEnded));
+  // "Past 01:00" means one in the morning AFTER the evening: hours before 06:00 belong to the
+  // night that began the day before (as plain minutes, every place that opens at all is "open past 01:00").
+  const cutoff = h * 60 + m + (h < 6 ? 1440 : 0);
+  return rules.some((r) => !r.off && r.spans.some((s) => s.end > cutoff || (s.openEnded && s.end >= 22 * 60)));
 }
 
 /** True when some day's hours start before the given HH:MM (e.g. "08:30" for breakfast). */

@@ -116,6 +116,62 @@ interface FilesHost {
     val fullAccess: Boolean? get() = null
     fun requestFullAccess() {}
 
+    // ── archives, duplicates, drag and drop ──
+    /** Can [item] be looked into / extracted here (a zip the host can read)? */
+    fun canOpenArchive(item: Item): Boolean = false
+    /** The archive's entries. Called off the main thread. */
+    suspend fun archiveEntries(item: Item): List<com.eumeter.ui.files.core.Archives.Entry> = emptyList()
+    /** Extract (all, or [only] these entry paths) into a new folder inside [into]. */
+    fun extract(item: Item, into: Loc, only: Set<String>? = null) {}
+    /** Can these be packed into a zip here? */
+    fun canCompress(items: List<Item>): Boolean = false
+    fun compress(items: List<Item>, into: Loc, zipName: String) {}
+    /** Identical files across this device's tracked folders, biggest saving first. Called off the main thread. */
+    suspend fun duplicates(onProgress: (String) -> Unit): List<com.eumeter.ui.files.core.Duplicates.Group> = emptyList()
+    /** The browsable item for a file in a tracked folder (to open or delete a duplicate). */
+    fun itemOf(place: com.eumeter.ui.files.core.Catalog.Place): Item? = null
+    /** Files dragged in from other apps land in [into] (desktop); a plain Modifier where there's no such thing. */
+    @Composable fun dropTarget(into: Loc): androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
+    /** Dragging these out to other apps (desktop); a plain Modifier where there's no such thing. */
+    @Composable fun dragSource(items: () -> List<Item>): androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
+
+    // ── eumeter's cabinets and rooms, read-only ──
+    /** The eumeter folder, readable (cabinets, rooms, notes' readable copies); null when not connected. */
+    val recordAccess: com.eumeter.ui.files.core.RecordAccess? get() = null
+    /** Open a file in the eumeter folder READ-ONLY (a note's readable copy: edits belong in eumeter). */
+    fun openRecordFile(rel: String, name: String, mime: String?) {}
+
+    // ── what every file manager has (2026-11-15 pass against Nautilus/Dolphin
+    // and Files by Google/Material Files). Defaults keep a host that lacks one working.
+
+    /** Small remembered choices (sort, view, bookmarks), device-local. */
+    fun pref(key: String): String? = null
+    fun setPref(key: String, value: String?) {}
+    /** The standard folders (Downloads, Documents, Pictures…), when browsable. */
+    val quickPlaces: List<BrowseRoot> get() = emptyList()
+    /** Files touched lately, newest first. Called off the main thread. */
+    suspend fun recent(limit: Int): List<Item> = emptyList()
+    /** A small picture of [item] (images, videos, PDFs), about [px] square; null when there's none. Called off the main thread. */
+    suspend fun thumbnail(item: Item, px: Int): androidx.compose.ui.graphics.ImageBitmap? = null
+    /** Make an empty file. */
+    fun newFile(dir: Loc, name: String) {}
+    val canNewFile: Boolean get() = false
+    /** The place as a path a person could type or paste, or null where there's none. */
+    fun pathOf(loc: Loc): String? = null
+    /** A typed path as a place (a file's path gives its folder), or null when it isn't one. */
+    fun locOfPath(text: String): Loc? = null
+    /** Something that changes when [loc]'s contents do (a folder's modified time), so open listings follow changes made elsewhere. */
+    fun changeStamp(loc: Loc): Long? = null
+    /** Open a terminal in [dir] (desktop). */
+    fun openTerminal(dir: Loc) {}
+    val canTerminal: Boolean get() = false
+    /** Every file of a kind across the device (Android: Images, Videos, Audio, Documents, Apps), browsed as "cat:<kind>" places. */
+    val categories: List<BrowseRoot> get() = emptyList()
+    /** Mount a drive that isn't ([BrowseRoot.mounted] false), then [then] with where it landed. */
+    fun mount(root: BrowseRoot, then: (Loc) -> Unit) {}
+    /** Unmount / eject a drive or network place ([BrowseRoot.ejectable]). */
+    fun unmount(root: BrowseRoot) {}
+
     /** Another app asked to pick a file ("Attach", "Upload"): taps choose instead of open. */
     val picking: Boolean get() = false
     fun pick(item: Item) {}
@@ -137,10 +193,12 @@ data class Item(
     val children: Int? = null,
 )
 
-enum class RootKind { STORAGE, CARD, HOME, COMPUTER, DRIVE, LINKED }
+enum class RootKind { STORAGE, CARD, HOME, COMPUTER, DRIVE, LINKED, DESKTOP, DOCUMENTS, DOWNLOADS, PICTURES, CAMERA, MUSIC, VIDEOS, NETWORK, APPS }
 
 data class BrowseRoot(val loc: Loc, val label: String, val kind: RootKind, val note: String = "",
-                      val freeBytes: Long? = null, val totalBytes: Long? = null)
+                      val freeBytes: Long? = null, val totalBytes: Long? = null,
+                      /** A drive: its device ("/dev/sdb1"); false [mounted] = shown, mounted on a click. */
+                      val device: String? = null, val mounted: Boolean = true, val ejectable: Boolean = false)
 
 /** A folder this device linked, as the screens see it. */
 data class FolderInfo(
@@ -155,7 +213,7 @@ data class FolderInfo(
 )
 
 /** A file's last copy in a backup, and whether its original has since gone. */
-data class KeptCopy(val path: String, val size: Long, val modified: Long, val removedAt: Long = 0L)
+data class KeptCopy(val path: String, val size: Long, val modified: Long, val removedAt: Long = 0L, val hash: String? = null)
 
 /** A backup paused because too much changed at once; the person decides. */
 data class MassChange(val uid: String, val name: String, val count: Int)

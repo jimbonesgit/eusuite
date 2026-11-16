@@ -9,7 +9,7 @@ import javax.inject.Singleton
 /**
  * Android 12+ exact-alarm access, asked THE MOMENT it first matters and
  * never before: saving an armed alarm in the editor, arming one from its
- * panel, moving its time, starting a countdown. The ask itself is one
+ * panel, moving its time. The ask itself is one
  * dialog on the home screen (the surface every one of those returns to);
  * this is the single flag every requester raises so the editor's save
  * asks as immediately as a panel tap does (James, 2026-09-23: "permission

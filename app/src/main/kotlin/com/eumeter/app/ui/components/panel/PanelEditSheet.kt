@@ -202,7 +202,6 @@ fun PanelEditSheet(
     var fixedPeriodTime2     by remember { mutableStateOf(initFixedTime) }
     var fixedPeriodWeekdays2    by remember { mutableStateOf(initFixedWeekdays) }
     var fixedPeriodDaysOfMonth2 by remember { mutableStateOf(initFixedDaysOfMonth) }
-    var timerSound    by remember { mutableStateOf(cfg.optString("timerSound", "none")) }
 
     val isCompound by remember { derivedStateOf { selectedMetricIds.size > 1 } }
     var panelName        by remember { mutableStateOf(cfg.optString("panelName", "")) }
@@ -311,7 +310,7 @@ fun PanelEditSheet(
         val out = runCatching { JSONObject(cfg.toString()) }.getOrDefault(JSONObject())
         listOf(
             "colorHex", "valueMode", "resetMode", "periodHours", "periodResetAnchor", "periodMode",
-            "timerSound", "satisfactionMode", "satisfactionRule", "panelName", "showFrontPage",
+            "satisfactionMode", "satisfactionRule", "panelName", "showFrontPage",
             "frontNumericMode", com.eumeter.ui.panel.FRONT_STYLE_KEY, "partialIllumination", "textStyle", "icon",
         ).forEach { out.remove(it) }
         colorHex?.let { out.put("colorHex", it) }
@@ -339,7 +338,6 @@ fun PanelEditSheet(
             }
             // "none" → no window; cumulative total at read.
         }
-        if (timerSound != "none") out.put("timerSound", timerSound)
         if (satisfactionMode != "all") out.put("satisfactionMode", satisfactionMode)
         if (isCompound) {
             if (panelName.isNotBlank()) out.put("panelName", panelName.trim())

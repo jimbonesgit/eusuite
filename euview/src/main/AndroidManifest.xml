@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- euview: the eu family's viewer. NO permissions — not even INTERNET.
-     It reads only what another app hands it (a content:// grant). -->
+     It reads only what another app hands it (a content:// grant), and
+     writes an edit back only through that same grant. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application
@@ -40,6 +41,19 @@
                 <data android:mimeType="application/ogg" />
                 <data android:mimeType="audio/*" />
                 <data android:mimeType="video/*" />
+            </intent-filter>
+            <!-- "Edit": the text kinds the editor writes back (only with the
+                 sender's write grant; a read-only grant says so on Save). -->
+            <intent-filter>
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="application/x-ndjson" />
+                <data android:mimeType="application/yaml" />
             </intent-filter>
             <!-- Share sheet: the same kinds, sent rather than opened. -->
             <intent-filter>

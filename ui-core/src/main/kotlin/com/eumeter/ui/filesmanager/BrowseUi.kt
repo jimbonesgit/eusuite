@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Eject
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.Folder
@@ -78,215 +79,6 @@ import com.eumeter.ui.files.humanSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** What Copy / Cut picked up, waiting to be pasted. */
-data class Clip(val items: List<Item>, val move: Boolean)
-
-private enum class SortBy(val label: String) { NAME("Name"), DATE("Date modified"), SIZE("Size"), KIND("Kind") }
-
-/**
- * BROWSE — any folder, live: the file manager's main screen. Sort, hidden
- * files, multi-select (long-press, then tap), copy / cut / paste across
- * folders, new folder, rename, delete-to-trash, share, details — and, inside
- * a tracked folder, the marks saying where each file is kept.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun BrowseScreen(lib: FilesHost, loc: Loc, clip: Clip?, onClip: (Clip?) -> Unit, onBack: () -> Unit,
-                          onOpen: (Loc) -> Unit, onJump: (Loc) -> Unit) {
-    var showHidden by remember { mutableStateOf(false) }
-    var sort by remember { mutableStateOf(SortBy.NAME) }
-    var descending by remember { mutableStateOf(false) }
-    var selected by remember(loc) { mutableStateOf(setOf<String>()) }
-    var sortMenu by remember { mutableStateOf(false) }
-    var moreMenu by remember { mutableStateOf(false) }
-    var asking by remember { mutableStateOf<String?>(null) }      // "new", "rename", "delete", "details"
-    val listing by produceState<Result<List<Item>>?>(null, loc, showHidden, lib.browseVersion) {
-        value = withContext(Dispatchers.IO) { runCatching { lib.list(loc, showHidden) } }
-    }
-    val items = remember(listing, sort, descending) {
-        val l = listing?.getOrNull().orEmpty()
-        val by: Comparator<Item> = when (sort) {
-            SortBy.NAME -> compareBy { it.name.lowercase() }
-            SortBy.DATE -> compareBy { it.modified }
-            SortBy.SIZE -> compareBy { it.size }
-            SortBy.KIND -> compareBy({ FileKinds.of(it.name, it.mime).ordinal }, { it.name.lowercase() })
-        }
-        // folders always first; the chosen order within each
-        l.sortedWith(compareBy<Item> { !it.isDir }.then(if (descending) by.reversed() else by))
-    }
-    val chosen = items.filter { it.name in selected }
-    // the marks, inside a tracked folder
-    val spot = lib.trackedSpot(loc)
-    val inv = spot?.let { lib.localInventory(it.first) }
-    val byPath = remember(inv) { inv?.entries?.associateBy { it.path }.orEmpty() }
-    fun entryOf(i: Item) = spot?.let { (_, rel) -> byPath[if (rel.isEmpty()) i.name else "$rel/${i.name}"] }
-
-    Column(Modifier.fillMaxSize()) {
-        if (selected.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Outlined.Close, "Done selecting") }
-                Text("${selected.size} selected", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                IconButton(onClick = { selected = items.map { it.name }.toSet() }) { Icon(Icons.Outlined.SelectAll, "Select all") }
-                IconButton(onClick = { onClip(Clip(chosen, move = false)); selected = emptySet() }) { Icon(Icons.Outlined.ContentCopy, "Copy") }
-                IconButton(onClick = { onClip(Clip(chosen, move = true)); selected = emptySet() }) { Icon(Icons.Outlined.ContentCut, "Cut") }
-                if (lib.canShare && chosen.none { it.isDir }) IconButton(onClick = { lib.shareItems(chosen) }) { Icon(Icons.Outlined.Share, "Share") }
-                IconButton(onClick = { asking = "delete" }) { Icon(Icons.Outlined.Delete, "Delete") }
-                IconButton(onClick = { moreMenu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
-                DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
-                    if (chosen.size == 1) DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) },
-                        onClick = { moreMenu = false; asking = "rename" })
-                    if (chosen.size == 1 && !chosen[0].isDir) DropdownMenuItem(text = { Text("Open with…") }, onClick = { moreMenu = false; lib.openItemWith(chosen[0]); selected = emptySet() })
-                    if (chosen.size == 1) DropdownMenuItem(text = { Text("Details") }, leadingIcon = { Icon(Icons.Outlined.Info, null) },
-                        onClick = { moreMenu = false; asking = "details" })
-                    if (chosen.size == 1 && chosen[0].isDir && lib.canTrack && lib.trackedSpot(chosen[0].loc) == null)
-                        DropdownMenuItem(text = { Text("Keep track of this folder") }, onClick = { moreMenu = false; lib.track(chosen[0].loc); selected = emptySet() })
-                }
-            }
-        } else {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-                Column(Modifier.weight(1f)) {
-                    Text(lib.label(loc), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    listing?.getOrNull()?.let { l ->
-                        Text("%,d items".format(l.size) + (spot?.let { " · tracked" } ?: ""), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                IconButton(onClick = { asking = "new" }) { Icon(Icons.Outlined.CreateNewFolder, "New folder") }
-                Box {
-                    IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Outlined.Sort, "Sort") }
-                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                        SortBy.entries.forEach { s ->
-                            DropdownMenuItem(text = { Text(s.label + if (s == sort) (if (descending) "  ↓" else "  ↑") else "") },
-                                onClick = { if (sort == s) descending = !descending else { sort = s; descending = s == SortBy.DATE || s == SortBy.SIZE }; sortMenu = false })
-                        }
-                    }
-                }
-                Box {
-                    IconButton(onClick = { moreMenu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
-                    DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
-                        DropdownMenuItem(text = { Text("Show hidden files") }, trailingIcon = { Checkbox(checked = showHidden, onCheckedChange = null) },
-                            onClick = { showHidden = !showHidden; moreMenu = false })
-                        if (lib.canTrack && spot == null) DropdownMenuItem(text = { Text("Keep track of this folder") },
-                            onClick = { moreMenu = false; lib.track(loc) })
-                    }
-                }
-            }
-        }
-        val crumbs = lib.crumbs(loc)
-        if (crumbs.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            crumbs.forEachIndexed { i, (name, l) ->
-                if (i > 0) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { if (l != loc) onJump(l) }) { Text(name, maxLines = 1) }
-            }
-        }
-        clip?.let { c ->
-            val intoItself = c.items.any { it.isDir && (loc == it.loc || loc.root == it.loc.root && loc.path.startsWith(it.loc.path + "/")) }
-            val sameFolder = c.move && c.items.all { parentOf(it.loc) == loc }
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text((if (c.move) "Moving " else "Copying ") + if (c.items.size == 1) "“${c.items[0].name}”" else "%,d items".format(c.items.size),
-                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = { onClip(null) }) { Text("Cancel") }
-                FilledTonalButton(enabled = !intoItself && !sameFolder, onClick = {
-                    lib.paste(c.items, loc, c.move); if (c.move) onClip(null)
-                }) { Text(when { intoItself -> "Not into itself"; sameFolder -> "Already here"; else -> "Paste here" }) }
-            }
-        }
-        HorizontalDivider()
-        when {
-            listing == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
-            listing!!.isFailure -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(listing!!.exceptionOrNull()?.message ?: "This folder can't be read.", color = MaterialTheme.colorScheme.error)
-                if (lib.fullAccess == false) TextButton(onClick = { lib.requestFullAccess() }) { Text("Allow access to all files") }
-            }
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                if (items.isEmpty()) item { Quiet(if (showHidden) "Empty." else "Empty (hidden files aren't shown).") }
-                items(items, key = { it.name }) { i ->
-                    val sel = i.name in selected
-                    val e = entryOf(i)
-                    Row(Modifier.fillMaxWidth()
-                        .background(if (sel) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background)
-                        .combinedClickable(
-                            onClick = {
-                                when {
-                                    selected.isNotEmpty() -> selected = if (sel) selected - i.name else selected + i.name
-                                    i.isDir -> onOpen(i.loc)
-                                    lib.picking -> lib.pick(i)
-                                    else -> lib.openItem(i)
-                                }
-                            },
-                            onLongClick = { selected = if (sel) selected - i.name else selected + i.name },
-                        ).padding(horizontal = 20.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(itemIcon(i), null, tint = if (i.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(i.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(listOfNotNull(
-                                if (i.isDir) i.children?.let { "%,d items".format(it) } else humanSize(i.size),
-                                i.modified.takeIf { it > 0 }?.let { date(it) },
-                            ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (e != null && inv != null && !e.isDir) FileMarks(lib.catalog.locations(inv, e))
-                    }
-                }
-                item { Spacer(Modifier.height(48.dp)) }
-            }
-        }
-    }
-
-    when (asking) {
-        "new" -> {
-            var name by remember { mutableStateOf("") }
-            AlertDialog(onDismissRequest = { asking = null }, title = { Text("New folder") },
-                text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, placeholder = { Text("Name") }) },
-                confirmButton = { TextButton(enabled = name.isNotBlank() && '/' !in name, onClick = { asking = null; lib.newFolder(loc, name.trim()) }) { Text("Make") } },
-                dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } })
-        }
-        "rename" -> chosen.singleOrNull()?.let { it0 ->
-            var name by remember(it0) { mutableStateOf(it0.name) }
-            AlertDialog(onDismissRequest = { asking = null }, title = { Text("Rename") },
-                text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
-                confirmButton = { TextButton(enabled = name.isNotBlank() && name != it0.name && '/' !in name,
-                    onClick = { asking = null; selected = emptySet(); lib.renameItem(it0, name.trim()) }) { Text("Rename") } },
-                dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } })
-        } ?: run { asking = null }
-        "delete" -> {
-            val what = if (chosen.size == 1) "“${chosen[0].name}”" else "%,d items".format(chosen.size)
-            AlertDialog(onDismissRequest = { asking = null }, title = { Text("Delete $what?") },
-                text = { Text(lib.deleteWords(chosen)) },
-                confirmButton = { TextButton(onClick = { asking = null; val c = chosen; selected = emptySet(); lib.trashItems(c) }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error) } },
-                dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } })
-        }
-        "details" -> chosen.singleOrNull()?.let { i ->
-            val e = entryOf(i)
-            AlertDialog(onDismissRequest = { asking = null }, title = { Text(i.name) }, text = {
-                SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(lib.crumbs(i.loc).joinToString(" › ") { it.first }.ifEmpty { lib.label(i.loc) })
-                        Text(listOfNotNull(if (i.isDir) "Folder" else FileKinds.of(i.name, i.mime).label,
-                            if (i.isDir) null else humanSize(i.size), i.modified.takeIf { it > 0 }?.let { date(it) }).joinToString(" · "),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (e != null && inv != null && !e.isDir) {
-                            val locs = lib.catalog.locations(inv, e)
-                            if (locs.isEmpty()) Text("Only here — not kept anywhere else.", color = MaterialTheme.colorScheme.error)
-                            locs.forEach { l -> Text(when (l) {
-                                is com.eumeter.ui.files.core.Catalog.Location.Cloud -> "Kept in ${l.provider}"
-                                is com.eumeter.ui.files.core.Catalog.Location.Backup -> "In your eumeter backup"
-                                is com.eumeter.ui.files.core.Catalog.Location.Device -> "Also on ${l.name}"
-                            }) }
-                        } else if (spot == null && !i.isDir) Text("Not in a tracked folder, so eufiles doesn't know of other copies.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }, confirmButton = { TextButton(onClick = { asking = null }) { Text("Done") } })
-        } ?: run { asking = null }
-    }
-}
-
 /** The folder a location sits in (same root), or null at the top. */
 internal fun parentOf(l: Loc): Loc? = if (l.path.isEmpty() || l.path == "/") null
     else Loc(l.root, l.path.substringBeforeLast('/', "").let { if (it.isEmpty() && l.path.startsWith("/")) "/" else it })
@@ -304,12 +96,9 @@ internal fun itemIcon(i: Item): ImageVector = if (i.isDir) Icons.Outlined.Folder
 }
 
 @Composable
-internal fun RootRow(r: BrowseRoot, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(when (r.kind) {
-            RootKind.STORAGE -> Icons.Outlined.Storage; RootKind.CARD -> Icons.Outlined.SdStorage; RootKind.HOME -> Icons.Outlined.Home
-            RootKind.COMPUTER -> Icons.Outlined.Computer; RootKind.DRIVE -> Icons.Outlined.Usb; RootKind.LINKED -> Icons.Outlined.Folder
-        }, null, tint = MaterialTheme.colorScheme.primary)
+internal fun RootRow(r: BrowseRoot, onEject: (() -> Unit)? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(rootIcon(r.kind), null, tint = if (r.mounted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(r.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -317,6 +106,9 @@ internal fun RootRow(r: BrowseRoot, onClick: () -> Unit) {
             listOfNotNull(r.note.ifEmpty { null }, space).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        if (r.ejectable && onEject != null) IconButton(onClick = onEject) {
+            Icon(androidx.compose.material.icons.Icons.Outlined.Eject, "Eject", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -334,7 +126,6 @@ internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit) {
         item { TopBar("Trash", if (lib.deviceNoun == "phone") "Emptied after 30 days" else "Your system's Trash", onBack = onBack) {
             if (items.isNotEmpty()) TextButton(onClick = { emptying = true }) { Text("Empty", color = MaterialTheme.colorScheme.error) }
         } }
-        if (items.isEmpty()) item { Quiet("Nothing in the trash.") }
         items(items, key = { it.id }) { t ->
             Row(Modifier.fillMaxWidth().clickable { chosen = t }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(itemIcon(Item(Loc("", ""), t.name, t.isDir)), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -357,4 +148,111 @@ internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit) {
         text = { Text("%,d items are deleted for good. They can't be put back after this.".format(items.size)) },
         confirmButton = { TextButton(onClick = { emptying = false; lib.emptyTrash() }) { Text("Empty", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { emptying = false }) { Text("Cancel") } })
+}
+
+
+// ── inside an archive ───────────────────────────────────────────────────────
+
+/** A zip, browsed like a folder: look, then extract all of it or just a part, next to the archive. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
+    var dir by remember { mutableStateOf("") }
+    var askFor by remember { mutableStateOf<com.eumeter.ui.files.core.Archives.Entry?>(null) }
+    val entries by produceState<Result<List<com.eumeter.ui.files.core.Archives.Entry>>?>(null, archive) {
+        value = withContext(Dispatchers.IO) { runCatching { lib.archiveEntries(archive) } }
+    }
+    val here = parentOf(archive.loc) ?: archive.loc
+    lib.BackHandler(enabled = dir.isNotEmpty()) { dir = dir.substringBeforeLast('/', "") }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { if (dir.isEmpty()) onBack() else dir = dir.substringBeforeLast('/', "") }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+            Column(Modifier.weight(1f)) {
+                Text(archive.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                entries?.getOrNull()?.let { e ->
+                    Text("%,d files · %s unpacked".format(e.count { !it.isDir }, humanSize(e.sumOf { it.size })),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            TextButton(onClick = { lib.extract(archive, here); onBack() }) { Text("Extract all") }
+        }
+        if (dir.isNotEmpty()) Text(dir.replace("/", " › "), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
+        HorizontalDivider()
+        val r = entries
+        when {
+            r == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+            r.isFailure -> Text(r.exceptionOrNull()?.message ?: "This archive can't be read.", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
+            else -> LazyColumn(Modifier.fillMaxSize()) {
+                val kids = com.eumeter.ui.files.core.Archives.children(r.getOrThrow(), dir)
+                items(kids, key = { it.path }) { e ->
+                    Row(Modifier.fillMaxWidth().combinedClickable(onClick = { if (e.isDir) dir = e.path else askFor = e }, onLongClick = { askFor = e })
+                        .padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(itemIcon(Item(Loc("", ""), e.name, e.isDir)), null,
+                            tint = if (e.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (!e.isDir) Text(humanSize(e.size) + (e.modified.takeIf { it > 0 }?.let { " · " + date(it) } ?: ""),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    askFor?.let { e ->
+        AlertDialog(onDismissRequest = { askFor = null }, title = { Text(e.name) },
+            text = { Text("Extract ${if (e.isDir) "this folder" else "this file"} next to the archive, into a new folder named after it.") },
+            confirmButton = { TextButton(onClick = { askFor = null; lib.extract(archive, here, setOf(e.path)) }) { Text("Extract") } },
+            dismissButton = { TextButton(onClick = { askFor = null }) { Text("Cancel") } })
+    }
+}
+
+// ── duplicates ──────────────────────────────────────────────────────────────
+
+/** Identical files in this device's tracked folders: see where each copy is, open one, delete the spares. */
+@Composable
+internal fun DuplicatesScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc) -> Unit) {
+    var progress by remember { mutableStateOf("Looking for files of the same size…") }
+    val groups by produceState<List<com.eumeter.ui.files.core.Duplicates.Group>?>(null, lib.browseVersion) {
+        value = withContext(Dispatchers.IO) { runCatching { lib.duplicates { progress = it } }.getOrDefault(emptyList()) }
+    }
+    var deleting by remember { mutableStateOf<Item?>(null) }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item { TopBar("Duplicates", groups?.let { g -> if (g.isEmpty()) "in your tracked folders" else "%s could be freed".format(humanSize(g.sumOf { it.spare })) }, onBack = onBack) }
+        val g = groups
+        if (g == null) { item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }; item { Quiet(progress) } }
+        else if (g.isEmpty()) item { Quiet("No identical files in your tracked folders on this ${lib.deviceNoun}. (Only tracked folders are compared — use “Keep track of this folder” to include one.)") }
+        else for (grp in g) {
+            item {
+                Text("%,d copies · %s each".format(grp.places.size, humanSize(grp.size)), style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 2.dp))
+            }
+            items(grp.places, key = { grp.hash + it.source.uid + it.entry.path }) { p ->
+                val item = lib.itemOf(p)
+                Row(Modifier.fillMaxWidth().clickable(enabled = item != null) { item?.let { lib.openItem(it) } }.padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(itemIcon(Item(Loc("", ""), p.entry.name, false, mime = p.entry.mime)), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.entry.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${p.source.name}${if (p.entry.parent.isNotEmpty()) " › " + p.entry.parent.replace("/", " › ") else ""}",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (item != null) {
+                        IconButton(onClick = { parentOf(item.loc)?.let(onFolder) }) { Icon(Icons.Outlined.Folder, "Show in its folder") }
+                        IconButton(onClick = { deleting = item }) { Icon(Icons.Outlined.Delete, "Delete this copy") }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(32.dp)) }
+    }
+    deleting?.let { i ->
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete this copy of “${i.name}”?") },
+            text = { Text("The other copies stay. " + lib.deleteWords(listOf(i))) },
+            confirmButton = { TextButton(onClick = { deleting = null; lib.trashItems(listOf(i)) }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
+    }
 }

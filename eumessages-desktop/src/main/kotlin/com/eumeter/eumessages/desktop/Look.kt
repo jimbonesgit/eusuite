@@ -1,0 +1,42 @@
+package com.eumeter.eumessages.desktop
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * HOW EUMESSAGES LOOKS — the person's choices, kept on this computer (the
+ * phone's Look, the parts a desktop window has). Everything has a plain
+ * default; nothing here is needed to use the program.
+ */
+data class Look(
+    /** 0 = follow the desktop, 1 = dark, 2 = light. */
+    val mode: Int = 0,
+    /** The theme colour as #RRGGBB; null = the family's orange → amber. */
+    val accent: String? = null,
+    /** Text size against the standard: 0.9, 1, 1.15, 1.3. */
+    val textScale: Float = 1f,
+    /** Tighter rows and smaller faces. */
+    val compact: Boolean = false,
+    /** 0 = round bubbles, 1 = squarer, 2 = plain lines (no bubbles). */
+    val bubbles: Int = 0,
+) {
+    companion object {
+        private val flow = MutableStateFlow(Look())
+        val state: StateFlow<Look> = flow
+
+        fun load(store: Store) {
+            flow.value = Look(
+                mode = store.pref("look.mode", "0").toIntOrNull() ?: 0, accent = store.pref("look.accent").ifBlank { null },
+                textScale = store.pref("look.textScale", "1").toFloatOrNull() ?: 1f, compact = store.pref("look.compact") == "1",
+                bubbles = store.pref("look.bubbles", "0").toIntOrNull() ?: 0,
+            )
+        }
+
+        fun set(store: Store, change: (Look) -> Look) {
+            val l = change(flow.value)
+            flow.value = l
+            store.setPref("look.mode", l.mode.toString()); store.setPref("look.accent", l.accent.orEmpty()); store.setPref("look.textScale", l.textScale.toString())
+            store.setPref("look.compact", if (l.compact) "1" else "0"); store.setPref("look.bubbles", l.bubbles.toString())
+        }
+    }
+}
