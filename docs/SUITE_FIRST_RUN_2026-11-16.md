@@ -20,7 +20,7 @@ beside, so it is listed apart.
 | 1 | **euweather** | Does the whole job: forecast as one graph, climate, model scores, map, own conditions. Real data, no crash in two passes. | Not on the home screen yet (no widget placed, no eumeter panel). |
 | 2 | **eumaps** | Finds food well where a baked layer exists (Saxony, Ontario); search, hours, sheets and hand-off all work. | Useful only inside baked regions; elsewhere it depends on Overpass, which refuses Jim's connection. |
 | 3 | **euview** | Opens and shows every kind tried (text, markdown, JSON, CSV, image, PDF, audio); edits and saves text. | Not yet anyone's default opener; depth per kind (PDF text, big files, image zoom) unproven. |
-| 4 | **eubrowser** | It is Firefox, so browsing is complete. Desktop layer not re-tested this round. | On Android it still presented itself as Firefox (name, logo, welcome cards, default-browser prompt). Fix written; see §3. |
+| 4 | **eubrowser** | It is Firefox, so browsing is complete; on Android it now presents as eubrowser from the first start. Desktop layer not re-tested this round. | The family parts (carry-over, eulock filling, data for eumeter) have never been used for real on either device. |
 | 5 | **eufiles** | A sound file manager inside a linked folder: browse, open, copy, move, rename, delete, zip, search, tabs. | Its real aims — the whole phone, backup through eusync, one tree across devices — were not exercised at all. |
 | 6 | **eulock** | The core is right and proven: vault, logins, notes, one-time codes, lock, recovery from 24 words + folder with the standalone tool. | Cannot stand in for a password manager yet: filling in apps, import, fingerprint unlock and two-device use are all unverified. |
 | 7 | **eumessages** | Every screen opens and reads well. | Nothing real has passed through it: no notification access was granted, so parsing, replying and delivery are unverified on real traffic; the desktop link has never run. |
@@ -72,14 +72,13 @@ In order of practical value within each app.
    read-only) and a changed-underneath warning.
 
 ### eubrowser
-1. **Android presents as eubrowser** — name, mark, no welcome marketing, no
-   first-run default-browser prompt, nothing sent by default. Verify the
-   rebuilt APK on the phone.
-2. **Carry-over on Android**: sign in to the Mozilla account and confirm
+1. **Carry-over on Android**: sign in to the Mozilla account and confirm
    bookmarks/logins arrive, since that is the stated transition.
-3. **Desktop: look at it.** The options window, the carry-over ask and the
+2. **Desktop: look at it.** The options window, the carry-over ask and the
    eulock filling have only ever run headless.
-4. **eulock filling on Android** through the system autofill service.
+3. **eulock filling on Android** through the system autofill service.
+4. A pass over what still says or looks like Firefox deeper in (settings
+   pages, About, the home page's blue ground).
 5. The signed extension (time on site, send-to-eumeter) needs Jim's
    add-on developer account.
 
@@ -123,27 +122,30 @@ In order of practical value within each app.
 ### eumeter
 1. **Alarms and timers with the screen locked** — the one check this round
    could not do, and the one that matters most.
-2. **Desktop update**, with the store/Compose deadlock fix (§3) in it,
-   before a cabinet is ever linked to a folder: the installed desktop
-   predates the `folderLink` field.
+2. **Desktop update**, with the store-lock change (§3) in it, before a
+   cabinet is ever linked to a folder: the installed desktop predates the
+   `folderLink` field. The lock change is in the save path — worth a
+   deliberate first hour of use (edit a standing note, leave it, sync).
 3. **Timer follow-ups Jim named**: the clock/timer manager panel; a
    duration metric hosting a timer.
-4. A new panel should come into view when created (§3).
+4. See a new panel come into view when created (§3), and extend that to
+   the paths it does not cover yet (New drawer, New cabinet, Put on home).
 
 ## 3. Found and fixed in this round
 
 | App | Seen on the phone | State |
 |---|---|---|
 | euweather | Every day drew the same rain glyph (it used the day's worst hour); map attribution unreadable and zoom control stock white; search left the keyboard up; map label could differ from the main figure | Fixed, verified on the phone |
-| euweather | A condition window crossing midnight is named wrongly under Today; a day row names one window of two | Fix in progress |
+| euweather | A window already over was named under Today while the open one was not; a day row named one window of several | Fixed, verified |
 | euview | Fenced code blocks not rendered; header size stale after save; Edit gave no caret | Fixed, verified |
 | eufiles | Status bar pushed the screen down under the finger; clipboard bar stayed after paste; "1 selec ted" title; red alert mark on every row; "1 items"; no sign a folder was linked; bluish stock menus and dialogs | Fixed, verified |
 | eumaps | A place closed all day today read "hours?"; literal "null" in the no-match message | Fixed, verified (closed-day) |
 | eulock | "1 entries, 1 versions" | Fixed |
-| eulock | Back on the vault list exits and the vault is locked at once, against the stated 30 s | Fix in progress |
-| eubrowser (Android) | "Welcome to Firefox", fox, Firefox wordmark on home, default-browser prompt on first Continue, text saying data is sent | Edits written; rebuild pending (first attempt ran out of memory) |
-| eumeter (phone) | Timer length field raises the letter keyboard; a new panel lands out of sight; dialogs and tonal buttons are stock bluish | Fix in progress |
-| eumeter (desktop) | `:desktop:test` hung 26 min on a real deadlock: the store's lock held while bumping observed state, against editor code that touches the store under Compose's dispatcher lock | Fix in progress |
+| eulock | Back on the vault list exited and the vault was locked at once, against the stated 30 s; Back inside a page left the app | Fixed, verified (open within 30 s, locked after) |
+| eubrowser (Android) | "Welcome to Firefox", fox, Firefox wordmark on home, default-browser prompt on first Continue, text saying data is sent | Fixed, verified: a fresh start opens on its own home with the eubrowser name and mark, no cards, no prompt |
+| eumeter (phone) | Timer length field raised the letter keyboard; dialogs, menus and tonal buttons were stock bluish | Fixed, verified |
+| eumeter (phone) | A new panel lands out of sight (the test timer went below the fold) | Fixed in code (home scrolls to it on return); NOT seen on the phone, and only for panels made from the add chooser's New … forms |
+| eumeter (desktop) | `:desktop:test` hung 26 min on a deadlock: the store bumped its observed revision while holding its lock, against editor code that touches the store under Compose's dispatcher lock. Analysis says the installed app cannot complete that cycle as wired today (its window dispatcher only queues), so the hang was the test scene's — but the store was safe only by that accident | Fixed: the bump is emitted after the locks are released; regression test added; full suite 267 tests green. Not run in the real app |
 | install scripts | All-or-nothing; no eulock; desktop script relaunched eumeter from the installing shell | Fixed: take app names, eulock added, nothing relaunched |
 
 ## 4. Across the suite
@@ -175,11 +177,27 @@ In order of practical value within each app.
 
 ## 5. Left for Jim
 
-- **Desktop installs** (need sudo; packages are built):
-  `./install-desktop.sh eufiles`, then `eumessages`, `eulock`, and
-  `eumeter` once the deadlock fix is in and rebuilt.
+- **Desktop installs** (need sudo; all four packages are built, eumeter's
+  with the store-lock change): `./install-desktop.sh eufiles`, then
+  `eumessages`, `eulock`, `eumeter`, one at a time. Rollback copies of the
+  earlier eumeter and eusync packages and phone builds are in
+  `~/eu-rollback-2026-11-16/`.
 - **Lock-screen ring test** for an alarm and a timer.
 - **Grants only he should give**: eumessages' notification access;
   eufiles' all-files access; eulock's fingerprint and autofill.
 - **Decisions**: the family accent; whether the recovery phrase hides as
   typed; eulock's mark (still the placeholder).
+
+## 6. What the round left on the phone
+
+Installed and kept: euweather (with Leipzig as its place and that place's
+climate record), euview, eufiles, eumaps, eumessages, eulock, eubrowser, and
+the updated eumeter. Firefox is still the default browser; no default,
+autofill service or special access was changed or granted.
+
+Removed again: the scratch folder `Download/eutest`; the throwaway eulock
+vault (its phrase was typed in a test session — never reuse it); eufiles'
+link to the scratch folder; eubrowser's test tab; euweather's test condition
+and compared models; the "eutest timer" metric and its one run in eumeter
+(its removed-panel snapshot may still sit under gear › Removed panels). The
+screen-stays-on-while-plugged-in setting is back to off.
