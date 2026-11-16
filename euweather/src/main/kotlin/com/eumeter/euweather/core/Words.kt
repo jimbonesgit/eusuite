@@ -60,6 +60,72 @@ internal fun Hourly.falling(i: Int): String = when (skyOf(code[i])) {
     }
 }
 
+/** From this many wet hours a day reads as a wet one, however little fell in each. */
+const val DAY_WET_HOURS = 3
+
+/**
+ * A DAY as one mark: what it is mostly like ([sky]), and — when only a
+ * little falls — that it does ([trace]: RAIN or SNOW, drawn as one drop or
+ * flake under the day's own sky).
+ */
+data class DaySky(val sky: Sky, val trace: Sky? = null) {
+    val word: String
+        get() {
+            val base = when (sky) {
+                Sky.CLEAR -> "Clear"; Sky.PARTLY -> "Partly cloudy"; Sky.CLOUD -> "Cloudy"; Sky.FOG -> "Fog"
+                Sky.DRIZZLE -> "Light rain"; Sky.RAIN -> "Rain"; Sky.SNOW -> "Snow"; Sky.THUNDER -> "Thunderstorms"
+                Sky.UNKNOWN -> ""
+            }
+            return when (trace) { null -> base; Sky.SNOW -> "$base, a little snow"; else -> "$base, a little rain" }
+        }
+}
+
+private fun falls(s: Sky): Boolean = s == Sky.DRIZZLE || s == Sky.RAIN || s == Sky.SNOW || s == Sky.THUNDER
+
+/**
+ * The mark for day [d], read off its HOURS — not the service's daily
+ * weather code, which is the day's WORST hour: one tenth of a millimetre at
+ * four in the morning made a clear day a rain day, and a week of days all
+ * looked alike.
+ *
+ * - The sky is the daylight hours' cloud on average (fog when most of them are fog).
+ * - Rain is the mark when it is a rain day ([RAIN_DAY_MM] in all — three
+ *   drops) or wet for [DAY_WET_HOURS] hours or more with less than that (two
+ *   drops); snow when most of the wet hours are snow; a thunderstorm in any hour.
+ * - Less than that but not nothing ([WET_MM]) is a trace: the day's own sky
+ *   with one drop, and a cloud for it to fall from.
+ *
+ * Without hourly codes for the day, the daily code stands, held to the same amounts.
+ */
+fun daySky(f: Forecast, d: Day): DaySky {
+    val h = f.hourly
+    val first = f.indexOfDay(d.date)
+    val hours = if (first < 0) emptyList() else (first until h.size).takeWhile { h.time[it].toLocalDate() == d.date }
+    val known = hours.filter { skyOf(h.code[it]) != Sky.UNKNOWN }
+    val wet = hours.filter { h.wet(it) }
+    val total = if (!d.rain.isNaN()) d.rain else wet.sumOf { h.rain[it].toDouble() }.toFloat()
+    val daily = skyOf(d.code)
+
+    if (known.any { skyOf(h.code[it]) == Sky.THUNDER } || (known.isEmpty() && daily == Sky.THUNDER)) return DaySky(Sky.THUNDER)
+    val snow = if (wet.isEmpty()) daily == Sky.SNOW else wet.count { skyOf(h.code[it]) == Sky.SNOW } * 2 > wet.size
+    if (total >= RAIN_DAY_MM) return DaySky(if (snow) Sky.SNOW else if (wet.isNotEmpty() && wet.all { skyOf(h.code[it]) == Sky.DRIZZLE }) Sky.DRIZZLE else Sky.RAIN)
+    if (wet.size >= DAY_WET_HOURS) return DaySky(if (snow) Sky.SNOW else Sky.DRIZZLE)
+
+    // What the day looks like: its daylight hours (all of them where there is no daylight).
+    val light = known.filter { h.isDay[it] }.ifEmpty { known }
+    val sky = when {
+        light.isEmpty() -> if (falls(daily)) Sky.CLOUD else daily
+        light.count { skyOf(h.code[it]) == Sky.FOG } * 2 > light.size -> Sky.FOG
+        else -> {
+            val cover = light.map { when (skyOf(h.code[it])) { Sky.CLEAR -> 0f; Sky.PARTLY -> 1f; else -> 2f } }.average()
+            if (cover < 0.5) Sky.CLEAR else if (cover < 1.5) Sky.PARTLY else Sky.CLOUD
+        }
+    }
+    if (total < WET_MM && wet.isEmpty()) return DaySky(sky)
+    // A drop needs a cloud to fall from: a clear day with a trace is drawn partly cloudy.
+    return DaySky(if (sky == Sky.CLEAR || sky == Sky.PARTLY) Sky.PARTLY else Sky.CLOUD, if (snow) Sky.SNOW else Sky.RAIN)
+}
+
 /**
  * THE ONE PLAIN SENTENCE under the temperature: what matters in the next
  * day, said the way a person would — "Light rain until 16:00", "Overcast,

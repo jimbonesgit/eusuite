@@ -7,6 +7,7 @@ import { parseOpeningHours, evaluate, opensAfter, opensBefore, hoursStaleness, n
 import { placeFromOsm, distanceM, kindsCompatible } from '../web/src/places.js';
 import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES, TIER } from '../web/src/search.js';
 import { encodeState } from '../web/src/state.js';
+import { hoursLabel } from '../web/src/ui.js';
 import { nameSimilarity } from '../web/src/google.js';
 import { tilesForBounds, buildFoodQuery, tileBounds } from '../web/src/overpass.js';
 
@@ -87,6 +88,26 @@ async function main() {
   eq(evaluate(h4, SUN_NOON).state, 'closed', '"Su,PH off": Sunday is closed, not all-day open');
   eq(evaluate(h4, WED_NOON), { state: 'open', until: 1200, uncertain: false }, '"Su,PH off" leaves weekdays intact');
   eq(evaluate(parseOpeningHours('Mo-Fr 09:00-18:00; Sa,Su 10:00-14:00'), SUN_NOON).state, 'open', 'day list with times after the comma');
+  // A weekday the hours leave out is a closed day, not unknown hours (seen on a phone: "hours?" on a Monday).
+  const chuloRaw = 'Tu-Fr 17:30-22:30; Sa 11:30-14:30,17:30-22:30; Su 11:30-14:30,17:30-22:00';
+  const chulo = parseOpeningHours(chuloRaw);
+  const MON_EVENING = new Date(2026, 10, 16, 21, 5);
+  eq(evaluate(chulo, MON_EVENING), { state: 'closed', opens: 17 * 60 + 30, opensDay: 2 }, 'a weekday without a rule is closed and names the next opening (Tue 17:30)');
+  eq(evaluate(chulo, new Date(2026, 10, 16, 9, 0)), { state: 'closed', opens: 17 * 60 + 30, opensDay: 2 }, 'the same on that morning');
+  eq(evaluate(chulo, new Date(2026, 10, 17, 12, 0)), { state: 'closed', opens: 17 * 60 + 30 }, 'opening later today: no day named');
+  eq(evaluate(chulo, new Date(2026, 10, 17, 23, 0)), { state: 'closed', opens: 17 * 60 + 30, opensDay: 3 }, 'after the last span: opens tomorrow');
+  eq(evaluate(chulo, new Date(2026, 10, 15, 22, 30)), { state: 'closed', opens: 17 * 60 + 30, opensDay: 2 }, 'Sunday night skips the Monday off');
+  eq(evaluate(chulo, new Date(2026, 10, 21, 15, 0)), { state: 'closed', opens: 17 * 60 + 30 }, 'between Saturday spans');
+  eq(evaluate(h4, SUN_NOON), { state: 'closed', opens: 10 * 60 + 30, opensDay: 1 }, 'an explicit day off names the next opening too');
+  eq(evaluate(parseOpeningHours('Mo-Th 18:00-01:00'), new Date(2026, 9, 30, 0, 30)).state, 'open', 'a day without a rule is still open in the small hours of the night before');
+  eq(evaluate(parseOpeningHours('Mo-Th 18:00-01:00'), new Date(2026, 9, 30, 12, 0)), { state: 'closed', opens: 18 * 60, opensDay: 1 }, 'Friday without a rule: closed, opens Monday');
+  eq(evaluate(parseOpeningHours('24/7 closed'), WED_NOON), { state: 'closed' }, 'never open: closed with no opening promised');
+  eq(evaluate(parseOpeningHours('Apr-Oct Tu-Su 11:00-18:00'), new Date(2026, 6, 13, 12, 0)), { state: 'closed', opens: 11 * 60, opensDay: 2 }, 'in season, the Monday left out is closed');
+  eq(evaluate(parseOpeningHours('Apr-Oct Tu-Su 11:00-18:00'), new Date(2026, 0, 13, 12, 0)).state, 'unknown', 'out of season stays unknown');
+  const label = (hours, now) => hoursLabel({ hours: evaluate(hours, now), place: { hoursRaw: chuloRaw } })?.textContent;
+  eq(label(chulo, MON_EVENING), 'closed · opens Tue 17:30', 'row label on the closed day');
+  eq(label(chulo, new Date(2026, 10, 17, 12, 0)), 'closed · opens 17:30', 'row label when it opens later today is unchanged');
+  eq(label(null, MON_EVENING), 'hours?', 'hours that cannot be read still say "hours?"');
   const st = hoursStaleness({ 'check_date:opening_hours': '2026-09-01' }, '2020-01-01T00:00:00Z', WED_NOON);
   ok(!st.stale && st.ageMonths < 3, 'recent check_date beats old timestamp');
   ok(hoursStaleness({}, '2022-01-01T00:00:00Z', WED_NOON).stale, 'four-year-old element is stale');

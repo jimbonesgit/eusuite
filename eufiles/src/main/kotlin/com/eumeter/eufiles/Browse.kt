@@ -325,7 +325,7 @@ class PhoneStorage(private val ctx: Context, private val lib: Library) {
         val dir = File(into.path)
         val zip = File(dir, FileWalk.freeName(dir, zipName))
         val n = runCatching { com.eumeter.ui.files.core.Archives.compress(items.map { File(it.loc.path) }, zip, onFile) }.getOrElse { zip.delete(); throw it }
-        return "Packed %,d files into %s".format(n, zip.name)
+        return "Packed ${com.eumeter.ui.files.counted(n, "file")} into ${zip.name}"
     }
 
     /** SHA-256 of a tracked folder's file (plain path or picker-linked). */

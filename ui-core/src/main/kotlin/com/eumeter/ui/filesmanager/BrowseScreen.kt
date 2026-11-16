@@ -8,6 +8,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -102,6 +103,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.eumeter.ui.files.FileKinds
+import com.eumeter.ui.files.counted
 import com.eumeter.ui.files.humanSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -257,12 +259,13 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     }
     fun pasteHere() {
         val c = clip ?: return; if (fixed || pasteBlock(c) != null) return
-        lib.paste(c.items, loc, c.move); if (c.move) onClip(null)
+        // pasted = done with: the bar goes for a copy as for a move (the Undo bar is the answer; a stale "Copying…" bar read as unfinished)
+        lib.paste(c.items, loc, c.move); onClip(null)
         // undoable when nothing here had the same name (else the copies were renamed and can't be told apart)
         val here = items.map { it.name }.toSet()
         if (c.items.none { it.name in here }) {
             val landed = c.items.map { it.copy(loc = childLoc(loc, it.name)) }
-            val what = if (c.items.size == 1) "“${c.items[0].name}”" else "%,d items".format(c.items.size)
+            val what = if (c.items.size == 1) "“${c.items[0].name}”" else counted(c.items.size, "item")
             if (c.move) prefs.did("Moved $what") { c.items.zip(landed).groupBy({ parentOf(it.first.loc) }, { it.second }).forEach { (from, l) -> if (from != null) lib.paste(l, from, true) } }
             else prefs.did("Copied $what") { lib.trashItems(landed) }
         }
@@ -270,14 +273,14 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     fun trashWithUndo(t: List<Item>) {
         lib.trashItems(t)
         val bin = lib.trash
-        if (bin != null && t.all { lib.pathOf(it.loc) != null }) prefs.did("Deleted " + if (t.size == 1) "“${t[0].name}”" else "%,d items".format(t.size)) {
+        if (bin != null && t.all { lib.pathOf(it.loc) != null }) prefs.did("Deleted " + if (t.size == 1) "“${t[0].name}”" else counted(t.size, "item")) {
             kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
                 val l = runCatching { bin.list() }.getOrDefault(emptyList())
                 t.forEach { i -> l.filter { it.originalPath == i.loc.path }.maxByOrNull { it.deletedAt }?.let { lib.restoreFromTrash(it.id) } }
             }
         }
     }
-    fun copyPaths(t: List<Item>) { t.mapNotNull { lib.pathOf(it.loc) }.takeIf { it.isNotEmpty() }?.let { clipboard.setText(AnnotatedString(it.joinToString("\n"))); lib.lastNote = if (it.size == 1) "Path copied" else "%,d paths copied".format(it.size) } }
+    fun copyPaths(t: List<Item>) { t.mapNotNull { lib.pathOf(it.loc) }.takeIf { it.isNotEmpty() }?.let { clipboard.setText(AnnotatedString(it.joinToString("\n"))); lib.lastNote = if (it.size == 1) "Path copied" else counted(it.size, "path") + " copied" } }
     fun toggle(i: Item) { val k = keyOf(i); selected = if (k in selected) selected - k else selected + k; anchor = k }
     fun click(i: Item) {
         cursor = shown.indexOf(i)
@@ -353,20 +356,24 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     }) {
         // ── the bar ──
         if (selected.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
+            // On a phone six icons squeezed the title into three lines ("1 / selec / ted"): a narrow bar keeps
+            // Copy, Cut, Delete and ⋮, and Select all and Share move into the ⋮; the title never wraps.
+            BoxWithConstraints(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)) {
+            val roomy = maxWidth >= 520.dp
+            val selectAll = { selected = shown.map(::keyOf).toSet() }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Outlined.Close, "Done selecting") }
                 Column(Modifier.weight(1f)) {
-                    Text("${selected.size} selected", style = MaterialTheme.typography.titleMedium)
+                    Text("${selected.size} selected", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     chosen.filter { !it.isDir }.sumOf { it.size }.takeIf { it > 0 }?.let {
-                        Text(humanSize(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(humanSize(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                     }
                 }
-                IconButton(onClick = { selected = shown.map(::keyOf).toSet() }) { Icon(Icons.Outlined.SelectAll, "Select all") }
+                if (roomy) IconButton(onClick = selectAll) { Icon(Icons.Outlined.SelectAll, "Select all") }
                 if (!readOnly) {
                     IconButton(onClick = { onClip(Clip(chosen, move = false)); selected = emptySet() }) { Icon(Icons.Outlined.ContentCopy, "Copy") }
                     IconButton(onClick = { onClip(Clip(chosen, move = true)); selected = emptySet() }) { Icon(Icons.Outlined.ContentCut, "Cut") }
-                    if (lib.canShare && chosen.none { it.isDir }) IconButton(onClick = { lib.shareItems(chosen) }) { Icon(Icons.Outlined.Share, "Share") }
+                    if (roomy && lib.canShare && chosen.none { it.isDir }) IconButton(onClick = { lib.shareItems(chosen) }) { Icon(Icons.Outlined.Share, "Share") }
                     IconButton(onClick = { ask("delete", chosen) }) { Icon(Icons.Outlined.Delete, "Delete") }
                 }
                 Box {
@@ -375,9 +382,10 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                         ItemMenu(lib, prefs, loc, chosen, readOnly, basics = false, spot = spot, close = { moreMenu = false },
                             open = ::openIt, onOpen = onOpen, onArchive = { selected = emptySet(); onArchive(it) },
                             ask = { w, t -> ask(w, t) }, clip = { c -> onClip(c); selected = emptySet() }, copyPaths = ::copyPaths,
-                            done = { selected = emptySet() })
+                            done = { selected = emptySet() }, selectAll = selectAll.takeIf { !roomy }, share = !roomy)
                     }
                 }
+            }
             }
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -385,7 +393,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 Column(Modifier.weight(1f)) {
                     Text(if (readOnly) Virtual.label(lib, loc) else lib.label(loc), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     listing?.getOrNull()?.let { l ->
-                        Text("%,d items".format(l.size) + (spot?.let { " · tracked" } ?: ""), style = MaterialTheme.typography.bodySmall,
+                        Text(counted(l.size, "item") + (spot?.let { " · tracked" } ?: ""), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -475,7 +483,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             val block = pasteBlock(c)
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text((if (c.move) "Moving " else "Copying ") + if (c.items.size == 1) "“${c.items[0].name}”" else "%,d items".format(c.items.size),
+                Text((if (c.move) "Moving " else "Copying ") + if (c.items.size == 1) "“${c.items[0].name}”" else counted(c.items.size, "item"),
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 TextButton(onClick = { onClip(null) }) { Text("Cancel") }
                 FilledTonalButton(enabled = block == null, onClick = ::pasteHere) { Text(block ?: "Paste here") }
@@ -572,13 +580,13 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                                 Text(i.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(listOfNotNull(
                                     where(i),
-                                    if (i.isDir) i.children?.let { "%,d items".format(it) } else humanSize(i.size),
+                                    if (i.isDir) i.children?.let { counted(it, "item") } else humanSize(i.size),
                                     i.modified.takeIf { it > 0 }?.let { date(it) },
                                 ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (prefs.isStarred(i.loc)) Icon(Icons.Outlined.Star, "Starred", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp).size(16.dp))
-                            if (e != null && inv != null && !e.isDir) FileMarks(lib.catalog.locations(inv, e))
+                            if (e != null && inv != null && !e.isDir) FileMarks(lib.catalog.locations(inv, e), inv.source)
                         }
                     }
                     item { Spacer(Modifier.height(48.dp)) }
@@ -625,7 +633,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             }
         } ?: run { asking = null }
         "delete" -> {
-            val what = if (targets.size == 1) "“${targets[0].name}”" else "%,d items".format(targets.size)
+            val what = if (targets.size == 1) "“${targets[0].name}”" else counted(targets.size, "item")
             AlertDialog(onDismissRequest = { asking = null }, title = { Text("Delete $what?") },
                 text = { Text(lib.deleteWords(targets)) },
                 confirmButton = { TextButton(onClick = { asking = null; val c = targets; selected = emptySet(); trashWithUndo(c) }) {
@@ -635,7 +643,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         "zip" -> {
             val t = targets
             var name by remember { mutableStateOf(TextFieldValue((if (t.size == 1) t[0].name.substringBeforeLast('.').ifEmpty { t[0].name } else lib.label(loc)) + ".zip")) }
-            NameDialog("Compress " + if (t.size == 1) "“${t[0].name}”" else "%,d items".format(t.size), name, { name = it }, "Compress",
+            NameDialog("Compress " + if (t.size == 1) "“${t[0].name}”" else counted(t.size, "item"), name, { name = it }, "Compress",
                 ok = name.text.isNotBlank() && '/' !in name.text, onDismiss = { asking = null }) {
                 asking = null; selected = emptySet(); val n = name.text.trim(); lib.compress(t, loc, if (n.endsWith(".zip", true)) n else "$n.zip")
             }
@@ -660,13 +668,13 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(path ?: lib.crumbs(i.loc).joinToString(" › ") { it.first }.ifEmpty { lib.label(i.loc) })
                         Text(listOfNotNull(if (i.isDir) "Folder" else FileKinds.of(i.name, i.mime).label,
-                            if (i.isDir) inside?.let { (n, b) -> "%,d files · %s".format(n, humanSize(b)) } ?: "counting…" else humanSize(i.size),
+                            if (i.isDir) inside?.let { (n, b) -> counted(n, "file") + " · " + humanSize(b) } ?: "counting…" else humanSize(i.size),
                             i.modified.takeIf { it > 0 }?.let { "changed " + date(it) }).joinToString(" · "),
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         i.mime?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         if (e != null && inv != null && !e.isDir) {
                             val locs = lib.catalog.locations(inv, e)
-                            if (locs.isEmpty()) Text("Only here — not kept anywhere else.", color = MaterialTheme.colorScheme.error)
+                            if (locs.isEmpty()) Text("Only here — not kept anywhere else.")
                             locs.forEach { l -> Text(when (l) {
                                 is com.eumeter.ui.files.core.Catalog.Location.Cloud -> "Kept in ${l.provider}"
                                 is com.eumeter.ui.files.core.Catalog.Location.Backup -> "In your eumeter backup"
@@ -698,10 +706,15 @@ private fun NameDialog(title: String, value: TextFieldValue, onValue: (TextField
 @Composable
 private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, readOnly: Boolean, basics: Boolean, spot: Pair<String, String>?,
                      close: () -> Unit, open: (Item) -> Unit, onOpen: (Loc) -> Unit, onArchive: (Item) -> Unit, ask: (String, List<Item>) -> Unit,
-                     clip: (Clip) -> Unit, copyPaths: (List<Item>) -> Unit, done: () -> Unit, onNewTab: ((Loc) -> Unit)? = null) {
+                     clip: (Clip) -> Unit, copyPaths: (List<Item>) -> Unit, done: () -> Unit, onNewTab: ((Loc) -> Unit)? = null,
+                     /** The selection bar on a narrow screen: what its icons had no room for. */
+                     selectAll: (() -> Unit)? = null, share: Boolean = false) {
     @Composable fun entry(label: String, danger: Boolean = false, run: () -> Unit) = DropdownMenuItem(
         text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) }, onClick = { close(); run() })
     val one = t.singleOrNull()
+    if (selectAll != null) entry("Select all", run = selectAll)
+    if (share && !readOnly && lib.canShare && t.none { it.isDir }) entry("Share") { lib.shareItems(t) }
+    if (selectAll != null || share) HorizontalDivider()
     if (one != null) entry("Open") { open(one) }
     if (one != null && one.isDir && onNewTab != null) entry("Open in new tab") { onNewTab(one.loc) }
     if (one != null && !one.isDir && !readOnly) entry("Open with…") { lib.openItemWith(one) }

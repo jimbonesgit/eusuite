@@ -95,6 +95,11 @@ class GraphPreviewTest {
                 Row(Modifier.padding(top = 16.dp)) {
                     for (s in Sky.entries) SkyGlyph(s, colors.warmA, colors.warmB, colors.rain, Modifier.size(42.dp))
                 }
+                // A day's trace marks (one drop, one flake) beside the rain proper they must not be taken for — at the day row's size.
+                Row(Modifier.padding(top = 8.dp)) {
+                    for ((s, t) in listOf(Sky.PARTLY to Sky.RAIN, Sky.CLOUD to Sky.RAIN, Sky.CLOUD to Sky.SNOW, Sky.DRIZZLE to null, Sky.RAIN to null, Sky.PARTLY to null, Sky.CLOUD to null))
+                        SkyGlyph(s, colors.warmA, colors.warmB, colors.rain, Modifier.padding(end = 10.dp).size(28.dp), trace = t)
+                }
             }
         }
         File(dir, "graph.png").writeBytes(scene.render().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)

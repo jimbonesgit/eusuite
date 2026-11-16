@@ -281,7 +281,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         val gone = m.values.filter { it.removedAt > 0 }
         gone.forEach { File(dir, it.path).delete(); m.remove(it.path) }
         writeManifest(dir, m)
-        "Cleared %,d deleted files from the backup".format(gone.size)
+        "Cleared ${com.eumeter.ui.files.counted(gone.size, "deleted file")} from the backup"
     }
 
     override fun allowMassChange(uid: String) { massAllowed = uid; massChange = null; refresh() }
@@ -301,6 +301,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             val g = Providers.fromPath(path)
             cfg.folders = cfg.folders + DeskFolder(UUID.randomUUID().toString().take(10), File(path).name, path, g.name, g.cloud)
             deskFolders = cfg.folders
+            lastNote = "Linked “${File(path).name}”"
             refresh()
         }
     }
@@ -356,7 +357,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             } else {
                 val n = copyTree(src, dst); verifyTree(src, dst)
                 val v = if (fromDevice != null) "Restored" else "Copied"
-                if (src.isDirectory) "$v %,d files".format(n) else "$v ${entry.name}"
+                if (src.isDirectory) "$v " + com.eumeter.ui.files.counted(n, "file") else "$v ${entry.name}"
             }
         }
     }
@@ -684,7 +685,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             val dst = File(dir, FileWalk.freeName(dir, src.name))
             if (move) FileWalk.move(src, dst, tick) else n += FileWalk.copyTree(src, dst, tick)
         }
-        if (move) "Moved %,d items".format(items.size) else "Copied %,d files".format(n)
+        if (move) "Moved " + com.eumeter.ui.files.counted(items.size, "item") else "Copied " + com.eumeter.ui.files.counted(n, "file")
     }
 
     override fun renameItem(item: Item, newName: String) = operate("Renaming…") {
@@ -702,14 +703,16 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
                 if (p.waitFor() != 0) error("Couldn't move ${f.name} to the Trash: " + p.inputStream.bufferedReader().readText().trim())
             } else if (!f.deleteRecursively()) error("Couldn't delete ${f.name}.")
         }
-        if (deletesToTrash) "Moved %,d items to the Trash".format(items.size) else "Deleted %,d items".format(items.size)
+        if (deletesToTrash) "Moved ${com.eumeter.ui.files.counted(items.size, "item")} to the Trash" else "Deleted " + com.eumeter.ui.files.counted(items.size, "item")
     }
 
     override fun deleteWords(items: List<Item>): String {
         val inTracked = items.any { trackedSpot(it.loc)?.let { (uid, _) -> deskFolders.firstOrNull { f -> f.uid == uid }?.backup } == true }
-        return (if (deletesToTrash) "They go to the Trash — you can put them back from eufiles' Trash (or the system's)."
-            else "They're deleted for good — this computer has no Trash eufiles can use.") +
-            if (inTracked) " Copies also stay in your eumeter backup." else ""
+        // one thing is "it", several are "them"
+        val one = items.size == 1
+        return (if (deletesToTrash) (if (one) "It goes to the Trash — you can put it back from eufiles' Trash (or the system's)." else "They go to the Trash — you can put them back from eufiles' Trash (or the system's).")
+            else (if (one) "It's" else "They're") + " deleted for good — this computer has no Trash eufiles can use.") +
+            if (inTracked) (if (one) " A copy also stays in your eumeter backup." else " Copies also stay in your eumeter backup.") else ""
     }
 
     override val canTrack = true
@@ -736,7 +739,7 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         val zip = File(dir, FileWalk.freeName(dir, zipName))
         val n = runCatching { com.eumeter.ui.files.core.Archives.compress(items.map { File(it.loc.path) }, zip) { k, name -> busy = "Compressing %,d · %s".format(k, name) } }
             .getOrElse { zip.delete(); throw it }
-        "Packed %,d files into %s".format(n, zip.name)
+        "Packed ${com.eumeter.ui.files.counted(n, "file")} into ${zip.name}"
     }
     override suspend fun duplicates(onProgress: (String) -> Unit): List<com.eumeter.ui.files.core.Duplicates.Group> {
         val cands = com.eumeter.ui.files.core.Duplicates.candidates(locals.values.toList())

@@ -24,7 +24,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +55,8 @@ internal class EditState(
 ) {
     /** What the last save wrote, shown in place of what was first read. */
     var saved by mutableStateOf<String?>(null)
+    /** How many bytes the last save wrote — the header's size follows it. */
+    var savedSize by mutableStateOf<Long?>(null)
     val text: String? get() = saved ?: loadedText
     var editing by mutableStateOf(false)
         private set
@@ -63,12 +70,17 @@ internal class EditState(
     var noteIsError by mutableStateOf(false)
     var asking by mutableStateOf(false)
     val dirty: Boolean get() = editing && TextEdit.changed(base, draft)
+    /** Where the caret starts in the editor (an offset in [base]); null = at the end. */
+    var caret: Int? = null
+        private set
 
-    fun begin() {
+    /** [at]: where the reader was looking (an offset in the editable text), so the caret lands there. */
+    fun begin(at: Int? = null) {
         val t = text ?: return
         form = TextEdit.formOf(t)
         base = TextEdit.editable(t)
         draft = base
+        caret = at?.coerceIn(0, base.length)
         note = null
         editing = true
     }
@@ -83,7 +95,7 @@ internal class EditState(
 }
 
 @Composable
-internal fun rememberEditState(source: FileSource, loaded: Loaded, startEditing: Boolean): EditState {
+internal fun rememberEditState(source: FileSource, loaded: Loaded, startEditing: Boolean, onSaved: (Long) -> Unit = {}): EditState {
     val platform = LocalFilePlatform.current
     val offered = platform.save != null && platform.canSave(source)
     val state = remember(source, loaded, offered) {
@@ -93,12 +105,17 @@ internal fun rememberEditState(source: FileSource, loaded: Loaded, startEditing:
         )
     }
     LaunchedEffect(state) { if (startEditing && state.offered && state.refusal == null && state.text != null) state.begin() }
+    val told = rememberUpdatedState(onSaved)
+    LaunchedEffect(state, state.savedSize) { state.savedSize?.let { told.value(it) } }
     return state
 }
 
-/** The viewer's Edit chip, or why it can't edit (quietly), or nothing when the host can't write. */
+/**
+ * The viewer's Edit chip, or why it can't edit (quietly), or nothing when the
+ * host can't write. [caretAt]: where the reader is looking, asked at the tap.
+ */
 @Composable
-internal fun EditChip(state: EditState) {
+internal fun EditChip(state: EditState, caretAt: () -> Int? = { null }) {
     if (!state.offered) return
     val refusal = state.refusal
     if (refusal != null) {
@@ -110,7 +127,7 @@ internal fun EditChip(state: EditState) {
         )
         return
     }
-    FilterChip(selected = false, onClick = { state.begin() }, label = { Text("Edit") })
+    FilterChip(selected = false, onClick = { state.begin(caretAt()) }, label = { Text("Edit") })
     state.note?.takeIf { !state.noteIsError }?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp))
     }
@@ -150,6 +167,16 @@ internal fun TextEditor(state: EditState, mono: Boolean, closeAfterSave: Boolean
     DisposableEffect(Unit) { onDispose { tell.value?.invoke(false) } }
     FadeSaved(state)
 
+    // ENTERING THE EDITOR IS READY TO TYPE: the caret where the reader was
+    // (or at the end), the field focused, the keyboard up — no second tap.
+    var field by remember(state) {
+        val at = (state.caret ?: state.draft.length).coerceIn(0, state.draft.length)
+        mutableStateOf(TextFieldValue(state.draft, TextRange(at)))
+    }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(state) { runCatching { focus.requestFocus() }; keyboard?.show() }
+
     val prefs = LocalFileViewerPrefs.current
     val style = (if (mono) MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
                  else MaterialTheme.typography.bodyLarge).scaled(prefs.textScale)
@@ -178,6 +205,7 @@ internal fun TextEditor(state: EditState, mono: Boolean, closeAfterSave: Boolean
                         state.saving = false
                         r.onSuccess {
                             state.saved = String(bytes, Charsets.UTF_8)
+                            state.savedSize = bytes.size.toLong()
                             state.base = text.replace("\r\n", "\n")
                             state.note = SAVED
                             if (closeAfterSave && !state.dirty) state.end()
@@ -192,13 +220,13 @@ internal fun TextEditor(state: EditState, mono: Boolean, closeAfterSave: Boolean
         }
         HorizontalDivider()
         BasicTextField(
-            value = state.draft,
-            onValueChange = { state.draft = it },
+            value = field,
+            onValueChange = { field = it; state.draft = it.text },
             textStyle = style,
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = if (mono) KeyboardOptions(autoCorrectEnabled = false) else KeyboardOptions.Default,
             // Bounded height: the field scrolls itself.
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(focus),
         )
     }
     if (state.asking) AlertDialog(

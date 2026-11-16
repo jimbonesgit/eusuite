@@ -60,6 +60,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.eumeter.euweather.core.Line
@@ -102,9 +104,13 @@ fun PlacesScreen(store: Store, onDone: () -> Unit) {
     var searching by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
 
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
     fun search() {
         val q = query.trim()
         if (q.length < 2 || searching) return
+        // Asked: the keyboard goes, so the answers have the screen.
+        focus.clearFocus(); keyboard?.hide()
         searching = true; note = null
         scope.launch {
             try {

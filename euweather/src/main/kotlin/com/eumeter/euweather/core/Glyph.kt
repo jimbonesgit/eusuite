@@ -19,12 +19,30 @@ import kotlin.math.sin
  * The sky as a small mark in the family's own parts — the same cloud, sun
  * and dial dots as the app's icon: a sun is the dial ringed by its dots,
  * rain is the dots falling. Drawn, not a font, so it is the same everywhere.
+ *
+ * [trace] (a day's — see [daySky]): a little falls from this sky. One drop
+ * (a flake for SNOW) under a partly or a cloudy sky, where rain proper has
+ * three under a cloud alone.
  */
 @Composable
-fun SkyGlyph(sky: Sky, warmA: Color, warmB: Color, cool: Color, modifier: Modifier = Modifier, night: Boolean = false) {
+fun SkyGlyph(sky: Sky, warmA: Color, warmB: Color, cool: Color, modifier: Modifier = Modifier, night: Boolean = false, trace: Sky? = null) {
     Canvas(modifier) {
         val u = size.minDimension
         val warm = Brush.horizontalGradient(listOf(warmA, warmB), 0f, size.width)
+        if (trace != null) {
+            // Drawn a little higher than the dry marks, to leave the drop its room.
+            val x = if (sky == Sky.PARTLY) {
+                if (night) moon(u * 0.64f, u * 0.28f, u * 0.17f, warm) else sun(u * 0.64f, u * 0.29f, u * 0.13f, u * 0.25f, 8, warm, warmB)
+                cloud(u * 0.42f, u * 0.5f, u * 0.6f, warm)
+                u * 0.42f
+            } else {
+                cloud(u * 0.5f, u * 0.4f, u * 0.76f, warm)
+                u * 0.5f
+            }
+            if (trace == Sky.SNOW) drawCircle(cool, u * 0.05f, Offset(x, u * 0.84f), style = Stroke(u * 0.035f))
+            else drawCircle(cool, u * 0.06f, Offset(x, u * 0.84f))
+            return@Canvas
+        }
         when (sky) {
             // At night a clear sky is a moon, not a sun: the same disc with a bite out of it, and no rays.
             Sky.CLEAR -> if (night) moon(u * 0.5f, u * 0.5f, u * 0.27f, warm) else sun(u * 0.5f, u * 0.5f, u * 0.2f, u * 0.38f, 8, warm, warmB)

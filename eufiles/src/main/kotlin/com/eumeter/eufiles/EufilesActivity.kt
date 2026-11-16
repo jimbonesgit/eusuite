@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import com.eumeter.ui.files.counted
 import com.eumeter.ui.files.core.InvEntry
 import com.eumeter.ui.files.core.Inventory
 import com.eumeter.ui.filesmanager.EufilesDark
@@ -195,7 +196,7 @@ class EufilesActivity : ComponentActivity() {
                 if (fromDevice != null) {
                     val (bTree, bId) = lib.backupDoc(fromDevice, fromUid, entry.path) ?: error("The backup copy isn't in your eumeter folder on this phone yet.")
                     val n = saf.copyInto(bTree, bId, entry.isDir, entry.name, entry.mime.orEmpty(), dstTree, dstId)
-                    return@operate if (entry.isDir) "Restored %,d files".format(n) else "Restored ${entry.name}"
+                    return@operate if (entry.isDir) "Restored " + counted(n, "file") else "Restored ${entry.name}"
                 }
                 val from = lib.locals[fromUid] ?: error("The source folder isn't ready yet.")
                 val srcId = from.docIds[entry.path] ?: error("Still reading — try again in a moment.")
@@ -206,7 +207,7 @@ class EufilesActivity : ComponentActivity() {
                     "Moved ${entry.name}" + if (how != "moved") " (copied, then removed the original)" else ""
                 } else {
                     val n = saf.copyInto(srcTree, srcId, entry.isDir, entry.name, entry.mime.orEmpty(), dstTree, dstId)
-                    if (entry.isDir) "Copied %,d files".format(n) else "Copied ${entry.name}"
+                    if (entry.isDir) "Copied " + counted(n, "file") else "Copied ${entry.name}"
                 }
             }
         }
@@ -286,18 +287,20 @@ class EufilesActivity : ComponentActivity() {
                     lib.progress(if (total > 0 && done <= total) "$verb %,d of %,d (%s) · %s".format(done, total, com.eumeter.ui.files.humanSize(bytes), name)
                         else "$verb %,d · %s".format(done, name)) }
                 val n = items.sumOf { storage.paste(it, into, move, tick) }
-                if (move) "Moved %,d items".format(items.size) else "Copied %,d files".format(n)
+                if (move) "Moved " + counted(items.size, "item") else "Copied " + counted(n, "file")
             }.let {}
         override fun renameItem(item: com.eumeter.ui.filesmanager.Item, newName: String) = lib.operate("Renaming…") { storage.rename(item, newName); "Renamed to $newName" }.let {}
         override fun trashItems(items: List<com.eumeter.ui.filesmanager.Item>) = lib.operate("Deleting…") {
             items.forEach { storage.delete(it) }
-            if (items.all { it.loc.root == "fs" }) "Moved %,d items to the trash".format(items.size) else "Deleted %,d items".format(items.size)
+            if (items.all { it.loc.root == "fs" }) "Moved ${counted(items.size, "item")} to the trash" else "Deleted " + counted(items.size, "item")
         }.let {}
         override fun deleteWords(items: List<com.eumeter.ui.filesmanager.Item>): String {
             val backed = items.any { storage.trackedSpot(it.loc)?.let { (uid, _) -> lib.store.folders.firstOrNull { f -> f.uid == uid }?.backup } == true }
-            val base = if (items.all { it.loc.root == "fs" }) "They go to eufiles' trash — you can put them back for 30 days."
-                else "This folder is reached through Android's folder picker, so deleting removes them for good."
-            return base + if (backed) " Copies also stay in your eumeter backup." else ""
+            // one thing is "it", several are "them"
+            val one = items.size == 1
+            val base = if (items.all { it.loc.root == "fs" }) (if (one) "It goes to eufiles' trash — you can put it back for 30 days." else "They go to eufiles' trash — you can put them back for 30 days.")
+                else "This folder is reached through Android's folder picker, so deleting removes ${if (one) "it" else "them"} for good."
+            return base + if (backed) (if (one) " A copy also stays in your eumeter backup." else " Copies also stay in your eumeter backup.") else ""
         }
         override val canTrack: Boolean get() = full
         override fun track(loc: com.eumeter.ui.filesmanager.Loc) { if (loc.root == "fs") lib.linkPath(loc.path) }

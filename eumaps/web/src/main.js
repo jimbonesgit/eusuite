@@ -704,7 +704,7 @@ function renderList() {
   const answers = app.results.filter((r) => r.direct).length;
   // The list is rebuilt only when what it shows has changed: tiles and location fixes arrive
   // many times a minute, and a rebuild under a scrolling finger (or a text selection) is a jolt.
-  const sig = JSON.stringify([app.state.query, u, app.results.length, answers, shown.map((r) => [r.place.key, r.tier, r.score, Math.round((r.distance || 0) / 10), r.hours.state, r.hours.until, r.hours.opens, r.evidence.length, r.place.thin ? 1 : 0, r.place.google?.rating, r.termsMatched?.length])]);
+  const sig = JSON.stringify([app.state.query, u, app.results.length, answers, shown.map((r) => [r.place.key, r.tier, r.score, Math.round((r.distance || 0) / 10), r.hours.state, r.hours.until, r.hours.opens, r.hours.opensDay, r.evidence.length, r.place.thin ? 1 : 0, r.place.google?.rating, r.termsMatched?.length])]);
   const same = sig === app.listSig && app.listQuery === app.state.query;
   const keepTop = app.listQuery === app.state.query ? wrap.scrollTop : 0;
   app.listSig = sig;
@@ -731,17 +731,19 @@ function renderList() {
   if (!total) {
     empty.hidden = false;
     empty.replaceChildren();
+    // The DOM's own append() writes null as the word "null": absent lines (thinNote) are dropped here.
+    const say = (...nodes) => empty.append(...nodes.filter((n) => n != null && n !== false));
     if (!app.places.size) {
-      if (!app.state.view || (app.map && app.map.getZoom() < MIN_ZOOM_FOR_PLACES)) empty.append(el('div', { class: 'big' }, 'Where are you eating?'), el('div', {}, 'Zoom the map into a city, or use your location.'), el('button', { type: 'button', class: 'btn primary', onClick: locate }, 'Use my location'));
-      else empty.append(el('div', { class: 'big' }, 'No food places here yet'), el('div', {}, 'Waiting for the map and OpenStreetMap…'));
+      if (!app.state.view || (app.map && app.map.getZoom() < MIN_ZOOM_FOR_PLACES)) say(el('div', { class: 'big' }, 'Where are you eating?'), el('div', {}, 'Zoom the map into a city, or use your location.'), el('button', { type: 'button', class: 'btn primary', onClick: locate }, 'Use my location'));
+      else say(el('div', { class: 'big' }, 'No food places here yet'), el('div', {}, 'Waiting for the map and OpenStreetMap…'));
     } else if (!app.state.query) {
-      empty.append(el('div', { class: 'big' }, 'No food places around here'), el('div', {}, 'Drag the map somewhere busier, or zoom out.'));
+      say(el('div', { class: 'big' }, 'No food places around here'), el('div', {}, 'Drag the map somewhere busier, or zoom out.'));
     } else if (app.parsed.terms.length > 1 && app.state.match === 'all') {
-      empty.append(el('div', { class: 'big' }, 'Nothing here matches all of them'), el('div', {}, `“${app.parsed.terms.map((t) => t.raw).join('”, “')}”`), thinNote(),
+      say(el('div', { class: 'big' }, 'Nothing here matches all of them'), el('div', {}, `“${app.parsed.terms.map((t) => t.raw).join('”, “')}”`), thinNote(),
         el('button', { type: 'button', class: 'btn small', onClick: () => { app.state.match = 'any'; persist(); runSearch(); scheduleGoogle(); } }, 'Show places matching any'));
     } else {
-      empty.append(el('div', { class: 'big' }, `No matches for “${app.state.query}” here`), thinNote(), el('div', {}, app.parsed.unknown.length ? `“${app.parsed.unknown.join('”, “')}” isn’t a word eumaps knows yet. ` : '', 'Try a cuisine, a dish, or a vibe like “late night”, or zoom out.'));
-      if (app.parsed.unknown.length && app.proxy?.enabled) empty.append(el('button', { type: 'button', class: 'btn small', onClick: openSettings }, 'Teach eumaps this word'));
+      say(el('div', { class: 'big' }, `No matches for “${app.state.query}” here`), thinNote(), el('div', {}, app.parsed.unknown.length ? `“${app.parsed.unknown.join('”, “')}” isn’t a word eumaps knows yet. ` : '', 'Try a cuisine, a dish, or a vibe like “late night”, or zoom out.'));
+      if (app.parsed.unknown.length && app.proxy?.enabled) say(el('button', { type: 'button', class: 'btn small', onClick: openSettings }, 'Teach eumaps this word'));
     }
   } else empty.hidden = true;
   // Where the list was: the place saved in the URL on the first full draw, else where the finger left it.

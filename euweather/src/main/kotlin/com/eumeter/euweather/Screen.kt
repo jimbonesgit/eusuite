@@ -82,6 +82,7 @@ import com.eumeter.euweather.core.Meteogram
 import com.eumeter.euweather.core.OpenMeteo
 import com.eumeter.euweather.core.Place
 import com.eumeter.euweather.core.SkyGlyph
+import com.eumeter.euweather.core.daySky
 import com.eumeter.euweather.core.WET_MM
 import com.eumeter.euweather.core.at
 import com.eumeter.euweather.core.codeWord
@@ -334,7 +335,7 @@ fun App(store: Store, resumed: Int) {
                 Overlay.PLACES -> PlacesScreen(store, onDone = { overlay = Overlay.NONE })
                 Overlay.PAST -> if (place != null) ClimateScreen(store, place, forecast, climateDate, done)
                 Overlay.SOURCE -> forecast?.let { f -> if (place != null) SourceScreen(store, place, f, runs, done) }
-                Overlay.MAP -> if (place != null) MapScreen(store, place, forecast?.zone, done)
+                Overlay.MAP -> if (place != null) MapScreen(store, place, forecast, done)
                 Overlay.ACCURACY -> if (place != null) AccuracyScreen(store, place, done)
                 else -> MoreScreen(store, onDone = { overlay = Overlay.NONE })
             }
@@ -501,6 +502,8 @@ private fun ForecastScreen(
         val weekLo = (known.map { it.min } + usualLows).minOrNull() ?: 0f
         val weekHi = (known.map { it.max } + usualHighs).maxOrNull() ?: 1f
         val windows = remember(f, conditions) { conditions.map { c -> c to c.windows(h) } }
+        // Each day's mark, from its hours: what it is mostly like, not its worst hour.
+        val skies = remember(f) { f.days.associate { it.date to daySky(f, it) } }
         for (d in f.days) {
             if (f.indexOfDay(d.date) < 0) continue
             val isToday = d.date == today
@@ -513,7 +516,8 @@ private fun ForecastScreen(
             ) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (isToday) "Today" else weekday(d.date), Modifier.width(56.dp), style = MaterialTheme.typography.bodyLarge)
-                SkyGlyph(skyOf(d.code), scheme.primary, scheme.secondary, cool, Modifier.size(28.dp).semantics { contentDescription = codeWord(d.code) })
+                val sky = skies.getValue(d.date)
+                SkyGlyph(sky.sky, scheme.primary, scheme.secondary, cool, Modifier.size(28.dp).semantics { contentDescription = sky.word }, trace = sky.trace)
                 Text(
                     if (!d.rain.isNaN() && d.rain >= WET_MM) units.rain(d.rain) else "",
                     Modifier.width(72.dp), style = MaterialTheme.typography.bodySmall, color = cool, textAlign = TextAlign.End, maxLines = 1,

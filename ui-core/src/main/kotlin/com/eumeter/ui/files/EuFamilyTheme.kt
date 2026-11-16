@@ -27,6 +27,7 @@ object EuFamilyTheme {
     private val BackgroundDeep = Color(0xFF14110E)
     private val SurfaceDark = Color(0xFF1C1815)
     private val SurfaceElevated = Color(0xFF262119)
+    private val SurfaceOverlay = Color(0xFF2E2820)
     private val AmberGlow = Color(0xFFD4860A)
     private val AmberGlowDim = Color(0xFF8A5500)
     private val GoldBright = Color(0xFFE8B84B)
@@ -45,9 +46,21 @@ object EuFamilyTheme {
         background = BackgroundDeep, onBackground = OnSurfaceWarm,
         surface = SurfaceDark, onSurface = OnSurfaceWarm,
         surfaceVariant = SurfaceElevated, onSurfaceVariant = OnSurfaceMuted,
+        // EVERY surface role, warm. Material draws menus on surfaceContainer,
+        // dialogs on surfaceContainerHigh and sheets on surfaceContainerLow;
+        // left unset they are its stock bluish greys (a #22232B rename dialog
+        // on the warm ground). The steps are eumeter's own (its desktop theme:
+        // surfaceContainer = SurfaceElevated, surfaceContainerHigh = SurfaceOverlay).
+        surfaceDim = BackgroundDeep, surfaceBright = SurfaceOverlay,
+        surfaceContainerLowest = BackgroundDeep, surfaceContainerLow = SurfaceDark,
+        surfaceContainer = SurfaceElevated, surfaceContainerHigh = SurfaceOverlay,
+        surfaceContainerHighest = SurfaceOverlay,
+        surfaceTint = AmberGlow,
+        inverseSurface = OnSurfaceWarm, inverseOnSurface = BackgroundDeep, inversePrimary = AmberGlowDim,
         outline = OutlineSubtle, outlineVariant = OutlineSubtle,
         error = WarmError, onError = OnSurfaceWarm,
         errorContainer = Color(0xFF3A1A14), onErrorContainer = Color(0xFFF2B8AA),
+        scrim = Color.Black,
     )
 
     val light: ColorScheme = lightColorScheme(
@@ -56,6 +69,14 @@ object EuFamilyTheme {
         background = Color(0xFFF5EFE6), onBackground = Color(0xFF1A130A),
         surface = Color(0xFFEDE5D8), onSurface = Color(0xFF1A130A),
         surfaceVariant = Color(0xFFE6DCCB), onSurfaceVariant = Color(0xFF5E544A),
+        // the same roles in the light look: warm paper, a step darker each (never Material's lilac greys)
+        surfaceDim = Color(0xFFE0D6C6), surfaceBright = Color(0xFFF5EFE6),
+        surfaceContainerLowest = Color(0xFFFBF7F1), surfaceContainerLow = Color(0xFFF5EFE6),
+        surfaceContainer = Color(0xFFF1EADF), surfaceContainerHigh = Color(0xFFEBE3D5),
+        surfaceContainerHighest = Color(0xFFE6DCCB),
+        surfaceTint = AmberGlowDim,
+        inverseSurface = Color(0xFF2E2820), inverseOnSurface = OnSurfaceWarm, inversePrimary = AmberGlow,
+        outline = Color(0xFF8A7D6E), outlineVariant = Color(0xFFD3C8B6),
         error = WarmError,
     )
 
@@ -78,7 +99,7 @@ object EuFamilyTheme {
         if (accent == null) return base
         fun mix(a: Color, b: Color, t: Float) = Color(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t, 1f)
         val on = if (accent.red * 0.299f + accent.green * 0.587f + accent.blue * 0.114f > 0.6f) Color(0xFF14110E) else Color(0xFFE4DACD)
-        return base.copy(primary = accent, onPrimary = on, primaryContainer = mix(accent, Color.Black, 0.45f),
+        return base.copy(primary = accent, onPrimary = on, surfaceTint = accent, primaryContainer = mix(accent, Color.Black, 0.45f),
             onPrimaryContainer = mix(accent, Color.White, 0.55f), tertiary = mix(accent, Color.White, 0.35f))
     }
 }

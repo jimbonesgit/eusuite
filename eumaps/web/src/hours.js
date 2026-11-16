@@ -134,14 +134,30 @@ export function evaluate(rules, now = new Date()) {
       if (s.end > 1440 && mins < s.end - 1440) return { state: 'open', until: s.end - 1440, uncertain: s.openEnded };
     }
   }
-  if (!today) return { state: 'unknown' };
-  if (today.off) return { state: 'closed' };
-  for (const s of today.spans) {
-    if (mins >= s.start && mins < s.end) return { state: 'open', until: s.end, uncertain: s.openEnded };
+  // No rule for today and none for any day this month: outside every season we know of.
+  if (!today && !inSeason(rules, now.getMonth())) return { state: 'unknown' };
+  if (today && !today.off) {
+    for (const s of today.spans) {
+      if (mins >= s.start && mins < s.end) return { state: 'open', until: s.end, uncertain: s.openEnded };
+    }
+    // Shut for now, with another span still to come today: say when.
+    const next = today.spans.filter((s) => s.start > mins).sort((x, y) => x.start - y.start)[0];
+    if (next) return { state: 'closed', opens: next.start };
   }
-  // Shut for now, with another span still to come today: say when.
-  const next = today.spans.filter((s) => s.start > mins).sort((x, y) => x.start - y.start)[0];
-  return next ? { state: 'closed', opens: next.start } : { state: 'closed' };
+  // Shut for the rest of today — a day off, a weekday the hours leave out ("Tu-Su 17:30-22:30"
+  // on a Monday: known hours, closed today), or after the last span. Say which day it opens next.
+  for (let i = 1; i <= 7; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+    const r = ruleFor(rules, d.getDay(), d.getMonth());
+    if (!r || r.off || !r.spans.length) continue;
+    return { state: 'closed', opens: Math.min(...r.spans.map((s) => s.start)), opensDay: d.getDay() };
+  }
+  return { state: 'closed' };
+}
+
+/** True when some rule speaks in this month: a weekday it leaves out is then a closed day, not an unknown one. */
+export function inSeason(rules, month) {
+  return !!rules && rules.some((r) => !r.months || r.months.has(month));
 }
 
 /**

@@ -4,7 +4,12 @@ import com.eumeter.euweather.core.ALERT_CONDITION
 import com.eumeter.euweather.core.ALERT_FROST
 import com.eumeter.euweather.core.ALERT_RAIN
 import com.eumeter.euweather.core.Condition
+import com.eumeter.euweather.core.Day
+import com.eumeter.euweather.core.DaySky
 import com.eumeter.euweather.core.Forecast
+import com.eumeter.euweather.core.Hourly
+import com.eumeter.euweather.core.Sky
+import com.eumeter.euweather.core.daySky
 import com.eumeter.euweather.core.archiveUrl
 import com.eumeter.euweather.core.AROUND_NAMES
 import com.eumeter.euweather.core.aroundGrid
@@ -381,5 +386,56 @@ class ForecastTest {
         assertEquals("0.10 in", us.rain(2.54f))
         assertEquals("–", Units().rain(Float.NaN))
         assertEquals("NW", compass(315f)); assertEquals("N", compass(350f)); assertEquals("", compass(Float.NaN))
+    }
+
+    // ── A day's mark is what the day is mostly like, not its worst hour. ──
+
+    /** One day (2026-11-13, light 08:00–16:00) of hourly [code]s and [rain], under the service's daily [worst] code and [total]. */
+    private fun oneDay(worst: Int, total: Float, rain: (Int) -> Float = { 0f }, code: (Int) -> Int): Pair<Forecast, Day> {
+        val nan = FloatArray(24) { Float.NaN }
+        val hourly = Hourly(
+            time = List(24) { LocalDateTime.of(2026, 11, 13, it, 0) }, temp = nan, feels = nan, rain = FloatArray(24) { rain(it) }, rainChance = nan,
+            code = IntArray(24) { code(it) }, wind = nan, gusts = nan, windDir = nan, cloud = nan, pressure = nan, humidity = nan, dew = nan, uv = nan,
+            isDay = BooleanArray(24) { it in 8..16 },
+        )
+        val day = Day(LocalDate.of(2026, 11, 13), worst, 10f, 4f, total, Float.NaN, null, null, Float.NaN)
+        return Forecast(ZoneId.of("Europe/Berlin"), hourly, listOf(day), 0L) to day
+    }
+    private fun mark(worst: Int, total: Float, rain: (Int) -> Float = { 0f }, code: (Int) -> Int): DaySky = oneDay(worst, total, rain, code).let { (f, d) -> daySky(f, d) }
+
+    @Test fun dayMarkIsTheDaylightSky() {
+        assertEquals(DaySky(Sky.CLEAR), mark(3, 0f) { if (it in 8..16) 1 else 3 })          // overcast only at night
+        assertEquals(DaySky(Sky.CLOUD), mark(3, 0f) { if (it in 8..16) 3 else 0 })
+        assertEquals(DaySky(Sky.PARTLY), mark(3, 0f) { if (it in 8..12) 0 else 3 })         // clear morning, grey afternoon
+        assertEquals(DaySky(Sky.FOG), mark(45, 0f) { if (it in 6..13) 45 else 2 })
+    }
+
+    @Test fun dayMarkTraceOfRainIsNotARainDay() {
+        // The first run's week: 0.1 mm at four in the morning made the daily code 61 on a clear day.
+        val trace = mark(61, 0.1f, rain = { if (it == 4) 0.1f else 0f }) { if (it == 4) 61 else 1 }
+        assertEquals(DaySky(Sky.PARTLY, trace = Sky.RAIN), trace)
+        assertEquals("Partly cloudy, a little rain", trace.word)
+        // 0.2 mm in two hours of a grey day: its cloud, with a drop.
+        assertEquals(DaySky(Sky.CLOUD, trace = Sky.RAIN), mark(61, 0.2f, rain = { if (it in 13..14) 0.1f else 0f }) { if (it in 13..14) 61 else 3 })
+        // A flake where the little that falls is snow.
+        assertEquals(DaySky(Sky.CLOUD, trace = Sky.SNOW), mark(71, 0.2f, rain = { if (it == 10) 0.2f else 0f }) { if (it == 10) 71 else 3 })
+    }
+
+    @Test fun dayMarkRainWhenItIsARainDay() {
+        // 7.2 mm: rain, though most of the daylight is only overcast.
+        assertEquals(DaySky(Sky.RAIN), mark(63, 7.2f, rain = { if (it in 17..19) 2.4f else 0f }) { if (it in 17..19) 63 else 3 })
+        // Under a millimetre, but wet for hours: the lighter mark.
+        assertEquals(DaySky(Sky.DRIZZLE), mark(61, 0.6f, rain = { if (it in 9..14) 0.1f else 0f }) { if (it in 9..14) 61 else 3 })
+        assertEquals(DaySky(Sky.DRIZZLE), mark(53, 1.2f, rain = { if (it in 9..14) 0.2f else 0f }) { if (it in 9..14) 53 else 3 })
+        assertEquals(DaySky(Sky.SNOW), mark(73, 3f, rain = { if (it in 9..14) 0.5f else 0f }) { if (it in 9..14) 73 else 3 })
+        // A thunderstorm in any hour is the day's mark, whatever fell.
+        assertEquals(DaySky(Sky.THUNDER), mark(95, 0.4f, rain = { if (it == 18) 0.4f else 0f }) { if (it == 18) 95 else 1 })
+    }
+
+    @Test fun dayMarkWithoutHourlyCodesKeepsTheDailyOneByAmount() {
+        assertEquals(DaySky(Sky.RAIN), mark(61, 4f) { -1 })
+        assertEquals(DaySky(Sky.CLOUD, trace = Sky.RAIN), mark(61, 0.2f) { -1 })
+        assertEquals(DaySky(Sky.PARTLY), mark(2, 0f) { -1 })
+        assertEquals(DaySky(Sky.UNKNOWN), mark(-1, Float.NaN) { -1 })
     }
 }

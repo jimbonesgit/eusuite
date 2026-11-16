@@ -255,7 +255,7 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
         for (k in gone) s.find(tree, dir, k.path)?.let { s.delete(s.docUri(tree, it)) }
         gone.forEach { m.remove(it.path) }
         writeManifest(tree, dir, m)
-        "Cleared %,d deleted files from the backup".format(gone.size)
+        "Cleared ${com.eumeter.ui.files.counted(gone.size, "deleted file")} from the backup"
     }
 
     fun toggleExcluded(uid: String, path: String) = editFolder(uid) { f ->
@@ -305,6 +305,7 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
             guess.name, guess.cloud, System.currentTimeMillis())
         store.folders = store.folders + f
         folders = store.folders
+        lastNote = "Linked “${f.name}”"
         refresh()
     }
 

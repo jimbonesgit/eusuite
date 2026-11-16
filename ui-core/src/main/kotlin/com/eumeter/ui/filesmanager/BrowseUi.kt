@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.ui.files.FileKind
 import com.eumeter.ui.files.FileKinds
+import com.eumeter.ui.files.counted
 import com.eumeter.ui.files.humanSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -145,7 +146,7 @@ internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { chosen = null; lib.deleteFromTrash(t.id) }) { Text("Delete forever", color = MaterialTheme.colorScheme.error) } })
     }
     if (emptying) AlertDialog(onDismissRequest = { emptying = false }, title = { Text("Empty the trash?") },
-        text = { Text("%,d items are deleted for good. They can't be put back after this.".format(items.size)) },
+        text = { Text(counted(items.size, "item") + (if (items.size == 1) " is deleted for good. It" else " are deleted for good. They") + " can't be put back after this.") },
         confirmButton = { TextButton(onClick = { emptying = false; lib.emptyTrash() }) { Text("Empty", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { emptying = false }) { Text("Cancel") } })
 }
@@ -170,7 +171,7 @@ internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(archive.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 entries?.getOrNull()?.let { e ->
-                    Text("%,d files · %s unpacked".format(e.count { !it.isDir }, humanSize(e.sumOf { it.size })),
+                    Text(counted(e.count { !it.isDir }, "file") + " · ${humanSize(e.sumOf { it.size })} unpacked",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -226,7 +227,7 @@ internal fun DuplicatesScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc
         else if (g.isEmpty()) item { Quiet("No identical files in your tracked folders on this ${lib.deviceNoun}. (Only tracked folders are compared — use “Keep track of this folder” to include one.)") }
         else for (grp in g) {
             item {
-                Text("%,d copies · %s each".format(grp.places.size, humanSize(grp.size)), style = MaterialTheme.typography.titleSmall,
+                Text(counted(grp.places.size, "copy", "copies") + " · ${humanSize(grp.size)} each", style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 2.dp))
             }
             items(grp.places, key = { grp.hash + it.source.uid + it.entry.path }) { p ->

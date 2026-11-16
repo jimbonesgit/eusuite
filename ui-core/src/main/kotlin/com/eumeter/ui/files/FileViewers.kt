@@ -60,6 +60,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.unit.em
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -75,13 +80,15 @@ import kotlinx.coroutines.withContext
 fun FileViewer(source: FileSource, modifier: Modifier = Modifier, edit: Boolean = false) {
     val kind = remember(source) { FileKinds.of(source.name, source.mime) }
     val platform = LocalFilePlatform.current
+    // a save changes the file's size: the header says the new one, not what was first read
+    var savedSize by remember(source) { mutableStateOf<Long?>(null) }
     Column(modifier.fillMaxSize()) {
-        FileHeader(source, kind, platform)
+        FileHeader(source, kind, platform, savedSize ?: source.size)
         HorizontalDivider()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (kind) {
-                FileKind.TEXT, FileKind.CODE, FileKind.JSON -> TextBody(source, kind, edit)
-                FileKind.MARKDOWN -> MarkdownBody(source, edit)
+                FileKind.TEXT, FileKind.CODE, FileKind.JSON -> TextBody(source, kind, edit) { savedSize = it }
+                FileKind.MARKDOWN -> MarkdownBody(source, edit) { savedSize = it }
                 FileKind.TABLE -> TableBody(source)
                 FileKind.IMAGE -> ImageBody(source, kind)
                 FileKind.PDF -> PdfBody(source)
@@ -97,7 +104,7 @@ fun FileViewer(source: FileSource, modifier: Modifier = Modifier, edit: Boolean 
 }
 
 @Composable
-private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatform) {
+private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatform, size: Long?) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -107,7 +114,7 @@ private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatfor
                 Text(source.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Text(
-                listOfNotNull(kind.label, source.size?.let { humanSize(it) }).joinToString(" · "),
+                listOfNotNull(kind.label, size?.let { humanSize(it) }).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -174,9 +181,9 @@ private fun TruncatedNote(limit: Int) = Text(
 // ── V2: text, code, data ────────────────────────────────────────────────────
 
 @Composable
-private fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean) {
+private fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean, onSaved: (Long) -> Unit) {
     val loaded = rememberLoaded(source, FileLimits.TEXT_BYTES) ?: return Loading()
-    val edit = rememberEditState(source, loaded, startEditing)
+    val edit = rememberEditState(source, loaded, startEditing, onSaved)
     val raw = edit.text ?: return InfoBody(source, kind)
     if (edit.editing) return TextEditor(edit, mono = kind != FileKind.TEXT, closeAfterSave = false)
     val prefs = LocalFileViewerPrefs.current
@@ -217,7 +224,15 @@ private fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean) 
             FilterChip(selected = wrap, onClick = { wrap = !wrap }, label = { Text("Wrap") })
             if (canPretty) FilterChip(selected = pretty, onClick = { pretty = !pretty }, label = { Text("Tidy") })
             FilterChip(selected = find.open, onClick = { if (find.open) find.close() else find.open = true }, label = { Text("Find") })
-            EditChip(edit)
+            // Edit puts the caret on the line in the middle of what is being read; a file all in view (or tidied): at its end.
+            EditChip(edit) {
+                if (pretty || (!list.canScrollBackward && !list.canScrollForward)) null else runCatching {
+                    val i = list.firstVisibleItemIndex.coerceIn(0, chunks.lastIndex)
+                    val before = chunks.take(i).sumOf { it.length + 1 }
+                    val y = list.firstVisibleItemScrollOffset + list.layoutInfo.viewportSize.height / 2f
+                    before + (layouts[i]?.let { it.getLineStart(it.getLineForVerticalPosition(y)) } ?: 0)
+                }.getOrNull()
+            }
         }
         if (find.open) FindBar(find, matches.size)
         if (loaded.truncated) TruncatedNote(FileLimits.TEXT_BYTES)
@@ -283,9 +298,9 @@ internal fun prettyJson(text: String): String? = runCatching {
 // ── V3: markdown ────────────────────────────────────────────────────────────
 
 @Composable
-private fun MarkdownBody(source: FileSource, startEditing: Boolean) {
+private fun MarkdownBody(source: FileSource, startEditing: Boolean, onSaved: (Long) -> Unit) {
     val loaded = rememberLoaded(source, FileLimits.TEXT_BYTES) ?: return Loading()
-    val edit = rememberEditState(source, loaded, startEditing)
+    val edit = rememberEditState(source, loaded, startEditing, onSaved)
     val raw = edit.text ?: return InfoBody(source, FileKind.MARKDOWN)
     // Markdown edits its source, and goes back to the page once saved.
     if (edit.editing) return TextEditor(edit, mono = false, closeAfterSave = true)
@@ -294,9 +309,15 @@ private fun MarkdownBody(source: FileSource, startEditing: Boolean) {
     val accent = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
     val codeBg = MaterialTheme.colorScheme.surfaceVariant
-    val shown = remember(raw, render, accent, onSurface) {
-        render?.let { runCatching { it(raw, accent, onSurface, codeBg) }.getOrNull() } ?: AnnotatedString(raw)
+    // Fenced code is taken out first (MarkdownFences): the note renderer knows no fences, and shows their lines as text.
+    val page = remember(raw, render, accent, onSurface) {
+        render?.let { r ->
+            runCatching {
+                MarkdownFences.render(raw, SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.9.em)) { r(it, accent, onSurface, codeBg) }
+            }.getOrNull()
+        } ?: MarkdownFences.Rendered(AnnotatedString(raw), emptyList())
     }
+    val shown = page.text
     val find = remember { FindState() }
     val plain = remember(shown) { listOf(shown.text) }
     val matches = rememberMatches(plain, find.query)
@@ -321,7 +342,14 @@ private fun MarkdownBody(source: FileSource, startEditing: Boolean) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = find.open, onClick = { if (find.open) find.close() else find.open = true }, label = { Text("Find") })
-            EditChip(edit)
+            // Edit puts the caret about where the page is being read (the source has no exact match for a rendered line); a page all in view: at its end.
+            EditChip(edit) {
+                if (scroll.maxValue <= 0) null else {
+                    val part = ((scroll.value + viewport / 2f) / (scroll.maxValue + viewport).coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val at = (raw.length * part).toInt().coerceIn(0, raw.length)
+                    raw.lastIndexOf('\n', (at - 1).coerceAtLeast(0)) + 1
+                }
+            }
         }
         if (find.open) FindBar(find, matches.size)
         Column(
@@ -335,7 +363,19 @@ private fun MarkdownBody(source: FileSource, startEditing: Boolean) {
                     text,
                     style = MaterialTheme.typography.bodyLarge.scaled(prefs.textScale),
                     onTextLayout = { layout = it },
-                    modifier = Modifier.widthIn(max = prefs.readingWidth).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                    modifier = Modifier.widthIn(max = prefs.readingWidth).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
+                        // each code block's surface, behind its lines and a little past them
+                        .drawBehind {
+                            val lay = layout ?: return@drawBehind
+                            val len = lay.layoutInput.text.length
+                            val pad = 8.dp.toPx()
+                            for (b in page.blocks) {
+                                if (b.isEmpty() || b.last >= len) continue
+                                val top = lay.getLineTop(lay.getLineForOffset(b.first)) - pad / 2
+                                val bottom = lay.getLineBottom(lay.getLineForOffset(b.last)) + pad / 2
+                                drawRoundRect(codeBg, Offset(-pad, top), Size(size.width + 2 * pad, bottom - top), CornerRadius(pad))
+                            }
+                        },
                 )
             }
         }
@@ -373,7 +413,7 @@ private fun TableBody(source: FileSource) {
         ) {
             FilterChip(selected = headerRow, onClick = { headerRow = !headerRow; sortCol = null }, label = { Text("Header row") })
             Text(
-                "${body.size} rows · ${header.size} columns",
+                counted(body.size, "row") + " · " + counted(header.size, "column"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

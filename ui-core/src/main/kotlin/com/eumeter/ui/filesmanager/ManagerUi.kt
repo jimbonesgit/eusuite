@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -111,6 +112,7 @@ import com.eumeter.ui.files.core.Catalog
 import com.eumeter.ui.files.core.InvEntry
 import com.eumeter.ui.files.core.Inventory
 import com.eumeter.ui.files.core.Tree
+import com.eumeter.ui.files.counted
 import com.eumeter.ui.files.humanSize
 import kotlinx.coroutines.launch
 
@@ -232,32 +234,6 @@ fun FilesManager(lib: FilesHost, start: Loc? = null) {
             Text("Choose a file to send back", color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
             TextButton(onClick = { lib.cancelPick() }) { Text("Cancel") }
         }
-        lib.busy?.let { msg ->
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(msg, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        }
-        lib.problem?.let { msg ->
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(msg, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                IconButton(onClick = { lib.problem = null }) { Icon(Icons.Outlined.Close, "Dismiss", tint = MaterialTheme.colorScheme.onErrorContainer) }
-            }
-        }
-        // UNDO: the last change, offered for ten seconds (Ctrl+Z works for the last thirty)
-        var shownUndo by remember { mutableStateOf<Undo?>(null) }
-        val newest = prefs.undos.lastOrNull()
-        LaunchedEffect(newest) { shownUndo = newest; if (newest != null) { kotlinx.coroutines.delay(10_000); if (shownUndo === newest) shownUndo = null } }
-        val u = shownUndo
-        if (u != null && u === newest) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(u.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            TextButton(onClick = { shownUndo = null; prefs.undoLast() }) { Text("Undo") }
-        } else lib.lastNote?.let { note ->
-            LaunchedEffect(note) { kotlinx.coroutines.delay(3000); if (lib.lastNote == note) lib.lastNote = null }
-            Text(note, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-        }
         lib.massChange?.let { m ->
             AlertDialog(onDismissRequest = { lib.skipMassChange() },
                 title = { Text("Lots changed in “${m.name}”") },
@@ -267,7 +243,8 @@ fun FilesManager(lib: FilesHost, start: Loc? = null) {
         }
         // TABS — the strip shows only once there are two
         if (tabs.size > 1) TabStrip(tabs.map { t -> screenTitle(lib, t.pane.top) }, current, onPick = { current = it }, onClose = ::closeTab, onNew = { newTab() })
-        Row(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Row(Modifier.fillMaxSize()) {
             tab.panes.forEachIndexed { i, p ->
                 if (i > 0) androidx.compose.material3.VerticalDivider()
                 Box(Modifier.weight(1f).fillMaxHeight().pointerInput(tab, i) {
@@ -290,8 +267,61 @@ fun FilesManager(lib: FilesHost, start: Loc? = null) {
                 }
             }
         }
+        StatusBars(lib, prefs, Modifier.align(Alignment.BottomCenter))
+        }
     }
     }
+    }
+}
+
+/**
+ * WHAT JUST HAPPENED — progress, a problem, the last change with its Undo, a
+ * one-line note. They lie OVER the bottom of the screen and take no room of
+ * their own: as rows at the top they pushed everything down while they showed
+ * and let it spring back after, so a tap landed on whatever had moved under
+ * the finger (first phone run, 2026-11-16).
+ */
+@Composable
+private fun StatusBars(lib: FilesHost, prefs: UiPrefs, modifier: Modifier = Modifier) {
+    @Composable fun bar(color: Color, content: @Composable () -> Unit) =
+        Surface(color = color, shape = MaterialTheme.shapes.medium, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth(), content = content)
+    Column(modifier.widthIn(max = 640.dp).fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        lib.busy?.let { msg ->
+            bar(MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(msg, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                }
+            }
+        }
+        lib.problem?.let { msg ->
+            bar(MaterialTheme.colorScheme.errorContainer) {
+                Row(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SelectionContainer(Modifier.weight(1f)) {
+                        Text(msg, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    IconButton(onClick = { lib.problem = null }) { Icon(Icons.Outlined.Close, "Dismiss", tint = MaterialTheme.colorScheme.onErrorContainer) }
+                }
+            }
+        }
+        // UNDO: the last change, offered for ten seconds (Ctrl+Z works for the last thirty)
+        var shownUndo by remember { mutableStateOf<Undo?>(null) }
+        val newest = prefs.undos.lastOrNull()
+        LaunchedEffect(newest) { shownUndo = newest; if (newest != null) { kotlinx.coroutines.delay(10_000); if (shownUndo === newest) shownUndo = null } }
+        val u = shownUndo
+        if (u != null && u === newest) bar(MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(u.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(onClick = { shownUndo = null; prefs.undoLast() }) { Text("Undo") }
+            }
+        } else lib.lastNote?.let { note ->
+            LaunchedEffect(note) { kotlinx.coroutines.delay(3000); if (lib.lastNote == note) lib.lastNote = null }
+            bar(MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Text(note, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            }
+        }
     }
 }
 
@@ -492,7 +522,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean, onRecent: 
                         val n = sc.children(null).size
                         NavRow(if (sc.key.isEmpty()) Icons.Outlined.Inventory2 else Icons.Outlined.MeetingRoom,
                             if (sc.key.isEmpty()) "Cabinets" else sc.name,
-                            (if (sc.key.isEmpty()) "" else "room · ") + "%,d cabinet%s".format(n, if (n == 1) "" else "s")) {
+                            (if (sc.key.isEmpty()) "" else "room · ") + counted(n, "cabinet")) {
                             onBrowse(Loc("eumeter:${sc.key}", ""))
                         }
                     }
@@ -559,14 +589,14 @@ private fun SourceRow(inv: Inventory, onClick: () -> Unit) {
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(s.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOf(s.provider, "%,d files".format(inv.fileCount), humanSize(inv.totalBytes)).joinToString(" · "),
+            Text(listOf(s.provider, counted(inv.fileCount, "file"), humanSize(inv.totalBytes)).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         FolderMarks(s)
     }
 }
 
-/** A folder's keeping, at a glance: its provider's cloud, the eumeter backup, or the warning. */
+/** A folder's keeping, at a glance: its provider's cloud, the eumeter backup, or (quietly) that it's only here. */
 @Composable
 internal fun FolderMarks(s: com.eumeter.ui.files.core.InvSource) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -583,12 +613,14 @@ internal enum class MarkKind { CLOUD, BACKUP, BACKUP_PENDING, DEVICE, ONLY_HERE 
 internal fun Mark(kind: MarkKind, label: String?) {
     val (icon, tint, desc) = when (kind) {
         // distinct by SHAPE first, and by tone in eumeter's warm palette: cloud warm white, backup amber,
-        // another device muted, only-here red — never several yellows side by side
+        // another device muted — never several yellows side by side. ONLY HERE IS MUTED TOO, NOT RED:
+        // it is the ordinary state of most files on a phone, and an error-red "!" down every row
+        // read as a list of faults. Red stays for the "If lost" report, where the loss is the subject.
         MarkKind.CLOUD -> Triple(Icons.Outlined.Cloud, MaterialTheme.colorScheme.onSurface, "Kept in ${label ?: "the cloud"}")
         MarkKind.BACKUP -> Triple(Icons.Outlined.Backup, MaterialTheme.colorScheme.primary, "In your eumeter backup")
         MarkKind.BACKUP_PENDING -> Triple(Icons.Outlined.Backup, MaterialTheme.colorScheme.onSurfaceVariant, "Backup not finished yet")
         MarkKind.DEVICE -> Triple(Icons.Outlined.Devices, MaterialTheme.colorScheme.onSurfaceVariant, "Also on ${label ?: "another device"}")
-        MarkKind.ONLY_HERE -> Triple(Icons.Outlined.ErrorOutline, MaterialTheme.colorScheme.error, "Only here — not kept anywhere else")
+        MarkKind.ONLY_HERE -> Triple(Icons.Outlined.ErrorOutline, MaterialTheme.colorScheme.onSurfaceVariant, "Only here — not kept anywhere else")
     }
     Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(16.dp))
 }
@@ -617,7 +649,7 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
     Column(Modifier.fillMaxSize()) {
         TopBar(inv.source.name, "${inv.source.deviceName} · ${inv.source.provider}" + if (local == null) " · as of ${ago(inv.source.indexedAt)}" else "", onBack = onBack)
         KeptStrip(inv.source, isLocal = local != null) { if (local != null) backupSheet = true }
-        if (removed.isNotEmpty()) Text("%,d deleted files are still in the backup — recover…".format(removed.size),
+        if (removed.isNotEmpty()) Text(counted(removed.size, "deleted file") + (if (removed.size == 1) " is" else " are") + " still in the backup — recover…",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth().clickable(onClick = onRecover).padding(horizontal = 20.dp, vertical = 8.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -632,10 +664,10 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
                 val locs = if (e.isDir) emptyList() else lib.catalog.locations(inv, e)
                 val conflictOf = conflicts[e.path]
                 val excluded = inv.source.backup && inv.source.excluded(e.path)
-                val sub = if (e.isDir) "%,d files · %s".format(n.fileCount, humanSize(n.bytes)) + if (excluded && inv.source.backupExcluded.contains(e.path)) " · not backed up" else ""
+                val sub = if (e.isDir) counted(n.fileCount, "file") + " · " + humanSize(n.bytes) + if (excluded && inv.source.backupExcluded.contains(e.path)) " · not backed up" else ""
                     else listOfNotNull(humanSize(e.size), e.modified.takeIf { it > 0 }?.let { date(it) },
                         conflictOf?.let { "conflict copy of ${it.substringAfterLast('/')}" }).joinToString(" · ")
-                EntryRow(e, sub, marks = { if (!e.isDir) FileMarks(locs) }, onClick = {
+                EntryRow(e, sub, marks = { if (!e.isDir) FileMarks(locs, inv.source) }, onClick = {
                     when {
                         e.isDir -> onDir(e.path)
                         local != null -> if (lib.isReady(s.uid)) lib.open(s.uid, e) else lib.problem = "Still reading this folder — try again in a moment."
@@ -711,7 +743,7 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
         }
         AlertDialog(onDismissRequest = { deleting = null },
             title = { Text("Delete “${e.name}”?") },
-            text = { Text((if (e.isDir) "The folder and the %,d files in it. ".format(count) else "") + where) },
+            text = { Text((if (e.isDir) "The folder and the ${counted(count, "file")} in it. " else "") + where) },
             confirmButton = { TextButton(onClick = {
                 deleting = null
                 lib.delete(s.uid, e)
@@ -735,11 +767,16 @@ private fun EntryRow(e: InvEntry, sub: String, onClick: () -> Unit, onLongClick:
     }
 }
 
-/** A file's marks: one per place it's kept; the warning when that's nowhere but here. */
+/**
+ * A file's marks: one per place it's kept. "Only here" shows only where it
+ * says something — a file left out of a folder that IS kept (backed up, or in
+ * a cloud). In a folder kept nowhere every file is only here: that is the
+ * folder's fact, said once on the folder, and its rows stay plain.
+ */
 @Composable
-internal fun FileMarks(locs: List<Catalog.Location>) {
+internal fun FileMarks(locs: List<Catalog.Location>, folder: com.eumeter.ui.files.core.InvSource) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (locs.isEmpty()) Mark(MarkKind.ONLY_HERE, null)
+        if (locs.isEmpty() && (folder.backup || folder.cloudBacked)) Mark(MarkKind.ONLY_HERE, null)
         locs.forEach { l -> when (l) {
             is Catalog.Location.Cloud -> Mark(MarkKind.CLOUD, l.provider)
             is Catalog.Location.Backup -> Mark(MarkKind.BACKUP, null)
@@ -761,8 +798,7 @@ private fun KeptStrip(s: com.eumeter.ui.files.core.InvSource, isLocal: Boolean, 
         FolderMarks(s)
         Spacer(Modifier.width(8.dp))
         Text(words.joinToString(" · ").replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall,
-            color = if (!s.cloudBacked && !s.backup) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f))
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         if (isLocal) Text("Backup…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }
@@ -788,7 +824,7 @@ private fun BackupSheet(lib: FilesHost, l: Inventory, onConnectRecord: () -> Uni
                 "These files are only on this ${lib.deviceNoun}. If it's lost or broken, they're gone. Backing up keeps a copy in your eumeter folder, " +
                     "and eusync carries it to your other devices.",
                 style = MaterialTheme.typography.bodyMedium)
-            Text("%,d files · %s".format(l.fileCount, humanSize(l.totalBytes)) +
+            Text(counted(l.fileCount, "file") + " · " + humanSize(l.totalBytes) +
                 if (f.backup) " · ${if (f.backedUpAt > 0) "last backed up ${ago(f.backedUpAt)}" else "first backup not finished"}" else "",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!lib.recordConnected) {
@@ -808,7 +844,7 @@ private fun BackupSheet(lib: FilesHost, l: Inventory, onConnectRecord: () -> Uni
     }
     if (confirming) AlertDialog(onDismissRequest = { confirming = false },
         title = { Text("Back up %s?".format(humanSize(l.totalBytes))) },
-        text = { Text("eufiles copies %,d files into your eumeter folder. They take that much space there, in your eusync storage, and on each device eusync carries the eumeter folder to. Turning it off later keeps what was already copied.".format(l.fileCount)) },
+        text = { Text("eufiles copies ${counted(l.fileCount, "file")} into your eumeter folder. ${if (l.fileCount == 1) "It takes" else "They take"} that much space there, in your eusync storage, and on each device eusync carries the eumeter folder to. Turning it off later keeps what was already copied.") },
         confirmButton = { TextButton(onClick = { confirming = false; lib.setBackup(f.uid, true) }) { Text("Back up") } },
         dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } })
 }
@@ -839,7 +875,7 @@ private fun InfoDialog(lib: FilesHost, inv: Inventory, e: InvEntry, onDismiss: (
                         color = MaterialTheme.colorScheme.tertiary)
                 }
                 val locs = lib.catalog.locations(inv, e)
-                if (locs.isEmpty()) Text("Only here — not kept anywhere else.", color = MaterialTheme.colorScheme.error)
+                if (locs.isEmpty()) Text("Only here — not kept anywhere else.")
                 locs.forEach { l -> Row(verticalAlignment = Alignment.CenterVertically) {
                     when (l) {
                         is Catalog.Location.Cloud -> { Mark(MarkKind.CLOUD, l.provider); Text("  Kept in ${l.provider}") }
@@ -869,12 +905,12 @@ private fun ReportScreen(lib: FilesHost, deviceId: String, onBack: () -> Unit, o
         item { TopBar("If ${r.device.name} were lost", "listed ${ago(r.device.lastSeen)}", onBack = onBack) }
         item {
             Card {
-                Text("%,d files · %s would be safe".format(r.safeFiles, humanSize(r.safeBytes)), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Text(counted(r.safeFiles, "file") + " · ${humanSize(r.safeBytes)} would be safe", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Text("kept by a cloud service, in your eumeter backup, or found on another device", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
-                Text("%,d files · %s only there".format(r.onlyHereFiles, humanSize(r.onlyHereBytes)), style = MaterialTheme.typography.titleMedium,
+                Text(counted(r.onlyHereFiles, "file") + " · ${humanSize(r.onlyHereBytes)} only there", style = MaterialTheme.typography.titleMedium,
                     color = if (r.onlyHereFiles > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                Text(if (r.onlyHereFiles > 0) "these exist nowhere else that eufiles can see" else "nothing would be lost",
+                Text(if (r.onlyHereFiles == 1) "this exists nowhere else that eufiles can see" else if (r.onlyHereFiles > 0) "these exist nowhere else that eufiles can see" else "nothing would be lost",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -921,7 +957,7 @@ private fun PickScreen(lib: FilesHost, s: Screen.Pick, onBack: () -> Unit, onNav
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
         LazyColumn(Modifier.weight(1f)) {
             if (dirs.isEmpty()) item { Quiet("No folders inside — this is the place, or go back.") }
-            items(dirs, key = { it.entry.path }) { n -> EntryRow(n.entry, "%,d files".format(n.fileCount), onClick = { onNavigate(s.copy(dir = n.entry.path)) }) }
+            items(dirs, key = { it.entry.path }) { n -> EntryRow(n.entry, counted(n.fileCount, "file"), onClick = { onNavigate(s.copy(dir = n.entry.path)) }) }
         }
         val src = s.op
         val intoItself = !src.fromBackup && src.entry.isDir && s.uid == src.fromUid && (s.dir == src.entry.path || s.dir.startsWith(src.entry.path + "/"))
@@ -1050,6 +1086,17 @@ val EufilesLight get() = com.eumeter.ui.files.EuFamilyTheme.light
  */
 @Composable
 private fun PhoneScreen(lib: FilesHost, onBack: () -> Unit) {
+    // A LINK MUST SHOW. One of the listed places turns to "Linked" in its row.
+    // Any other folder (Something else…, or the picker walked elsewhere) has
+    // no row here to show it — so go back home, where the new folder is.
+    val count = lib.folders.size
+    val listed = lib.usualPlaces.count { lib.isPlaceLinked(it) }
+    val before = remember { intArrayOf(count, listed) }
+    LaunchedEffect(count, listed) {
+        val elsewhere = count > before[0] && listed == before[1]
+        before[0] = count; before[1] = listed
+        if (elsewhere) onBack()
+    }
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("Your ${lib.deviceNoun}'s folders", "Link the ones you want eufiles to know about", onBack = onBack) }
         item { Quiet("Each opens the folder picker right on that folder — choose it and allow access. Only what you link is listed; hidden technical files are left out.") }
@@ -1104,8 +1151,9 @@ private fun RecoverScreen(lib: FilesHost, s: Screen.Recover, onBack: () -> Unit,
             var asking by remember { mutableStateOf(false) }
             TextButton(onClick = { asking = true }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Clear these from the backup…", color = MaterialTheme.colorScheme.error) }
             if (asking) AlertDialog(onDismissRequest = { asking = false },
-                title = { Text("Clear %,d deleted files?".format(list.size)) },
-                text = { Text("Their last copies are removed from the eumeter backup on every device. They can't be recovered after this.") },
+                title = { Text("Clear ${counted(list.size, "deleted file")}?") },
+                text = { Text(if (list.size == 1) "Its last copy is removed from the eumeter backup on every device. It can't be recovered after this."
+                    else "Their last copies are removed from the eumeter backup on every device. They can't be recovered after this.") },
                 confirmButton = { TextButton(onClick = { asking = false; lib.clearRemoved(s.deviceId, s.uid); onBack() }) { Text("Clear", color = MaterialTheme.colorScheme.error) } },
                 dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep them") } })
         }
@@ -1128,7 +1176,7 @@ private fun MarksScreen(onBack: () -> Unit) {
         item { line(MarkKind.BACKUP, "In your eumeter backup", "eufiles copied it into your eumeter folder and eusync carries it to your other devices. Deleted or changed files keep their earlier copies, so accidents can be undone.") }
         item { line(MarkKind.BACKUP_PENDING, "Backup not finished", "Backup is on, but the first copy hasn't completed yet.") }
         item { line(MarkKind.DEVICE, "Also on another device", "The same file (same name and size) is listed on another of your devices.") }
-        item { line(MarkKind.ONLY_HERE, "Only here", "Not kept anywhere else eufiles can see. If this device is lost, so is this. Turn on “Back up with eusync” for its folder to keep a copy.") }
+        item { line(MarkKind.ONLY_HERE, "Only here", "Not kept anywhere else eufiles can see. If this device is lost, so is this. Turn on “Back up with eusync” for its folder to keep a copy. Shown on a folder kept nowhere else, and on a file left out of a folder that is kept — not on every file of a folder that is only here.") }
         item { Spacer(Modifier.height(32.dp)) }
     }
 }

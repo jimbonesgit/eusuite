@@ -126,6 +126,13 @@ fun formatPlayTime(ms: Long): String {
     else String.format(java.util.Locale.ROOT, "%d:%02d", m, s)
 }
 
+/**
+ * "1 item", "2 items", "1,204 files" — every count shown with its noun goes
+ * through here, so one never reads "1 items".
+ */
+fun counted(n: Number, one: String, many: String = one + "s"): String =
+    "%,d %s".format(n.toLong(), if (n.toLong() == 1L) one else many)
+
 /** "1.4 MB" — for the info line under a file's name. */
 fun humanSize(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"

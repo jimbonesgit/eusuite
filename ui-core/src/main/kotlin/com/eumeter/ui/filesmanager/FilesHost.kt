@@ -99,7 +99,7 @@ interface FilesHost {
     /** Delete — recoverably wherever the host can (Trash). */
     fun trashItems(items: List<Item>) {}
     /** What deleting [items] here does, in plain words, for the confirmation. */
-    fun deleteWords(items: List<Item>): String = "They're removed."
+    fun deleteWords(items: List<Item>): String = if (items.size == 1) "It's removed." else "They're removed."
     /** Start keeping track of a folder (listed on your other devices, backup possible). */
     fun track(loc: Loc) {}
     /** Where to browse a tracked folder of this device live, or null (then its listing is shown). */

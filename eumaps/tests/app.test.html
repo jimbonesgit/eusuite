@@ -145,6 +145,14 @@
       q.value = 'pizza'; q.dispatchEvent(new w.Event('input', { bubbles: true }));
       await sleep(450);
       ok(!d.querySelector('#chips .match') && !d.querySelector('#chips .term'), 'one term: no switch, chips as before');
+      // A word eumaps does not know: the no-match message, with nothing printed for its absent lines.
+      const emptyText = async (text) => { q.value = text; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(450); return d.querySelector('#empty').hidden ? null : d.querySelector('#empty').innerText; };
+      const none = await emptyText('nepaliramenxq');
+      ok(none && /No matches for “nepaliramenxq” here/i.test(none) && /isn’t a word eumaps knows yet/.test(none), `no-match message shown: ${none}`);
+      ok(none && !/\b(null|undefined|false)\b/.test(none), 'no-match message prints nothing for an absent line');
+      const noneAll = await emptyText('nepaliramenxq, zzqqxv');
+      ok(noneAll && /zzqqxv/.test(noneAll) && !/\b(null|undefined|false)\b/.test(noneAll), `nor with several terms: ${noneAll}`);
+      q.value = 'pizza'; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(450);
     } catch (e) {
       fail++; out.push(`CRASH ${e.stack || e}`);
     }

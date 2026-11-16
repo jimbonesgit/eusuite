@@ -4,7 +4,7 @@
 // things sit behind one "More".
 
 import { KINDS, DIETS, displayNames, fmtDistance, googleMapsUrl, osmUrl } from './places.js';
-import { fmtMinutes, ruleFor } from './hours.js';
+import { fmtMinutes, ruleFor, inSeason } from './hours.js';
 import { weightDots, weightToDots, dotsToWeight } from './search.js';
 
 export function el(tag, attrs = {}, ...children) {
@@ -96,7 +96,7 @@ export function hoursLabel(result, now = new Date()) {
   // Hours OSM last checked years ago: say so in words, not with a stray dot.
   const stale = result.stale?.stale ? el('span', { class: 'stale', title: `Hours in OpenStreetMap last checked ${result.stale.ageMonths != null ? `${Math.round(result.stale.ageMonths / 12)}+ years ago` : 'long ago'}` }, 'hours may be old') : null;
   if (h.state === 'open') return el('span', {}, el('span', { class: 'open', title: result.place.hoursRaw || '' }, `open${h.until ? ` until ${fmtMinutes(h.until)}` : ''}${h.uncertain ? '+' : ''}`), stale ? ' ' : null, stale);
-  return el('span', {}, el('span', { class: 'closed', title: result.place.hoursRaw || '' }, h.opens != null ? `closed · opens ${fmtMinutes(h.opens)}` : 'closed'), stale ? ' ' : null, stale);
+  return el('span', {}, el('span', { class: 'closed', title: result.place.hoursRaw || '' }, h.opens != null ? `closed · opens ${h.opensDay != null ? `${DAY_NAMES[h.opensDay]} ` : ''}${fmtMinutes(h.opens)}` : 'closed'), stale ? ' ' : null, stale);
 }
 
 export function evidenceBadge(e) {
@@ -146,8 +146,10 @@ function hoursTable(place, now = new Date()) {
   const rows = [];
   for (let i = 0; i < 7; i++) {
     const d = (today + i) % 7;
-    const rule = ruleFor(place.hours, d, new Date(now.getTime() + i * 86400000).getMonth());
-    const text = !rule ? '—' : rule.off ? 'closed' : rule.spans.map((s) => `${fmtMinutes(s.start)}–${s.openEnded && s.end >= 26 * 60 ? '…' : fmtMinutes(s.end)}${s.openEnded && s.end < 26 * 60 ? '+' : ''}`).join(', ');
+    const month = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i).getMonth();
+    const rule = ruleFor(place.hours, d, month);
+    // A weekday the hours leave out is a closed day (as the status line says); "—" only outside every season.
+    const text = !rule ? (inSeason(place.hours, month) ? 'closed' : '—') : rule.off ? 'closed' : rule.spans.map((s) => `${fmtMinutes(s.start)}–${s.openEnded && s.end >= 26 * 60 ? '…' : fmtMinutes(s.end)}${s.openEnded && s.end < 26 * 60 ? '+' : ''}`).join(', ');
     rows.push(el('div', { class: d === today ? 'today' : '' }, `${DAY_NAMES[d]}  ${text}`));
   }
   return el('div', { class: 'hours-table' }, ...rows);

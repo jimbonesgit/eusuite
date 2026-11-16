@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,7 +77,8 @@ private const val MAP_HOST = "appassets.androidplatform.net"
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun MapScreen(store: Store, place: Place, zone: ZoneId?, onDone: () -> Unit) {
+fun MapScreen(store: Store, place: Place, shown: Forecast?, onDone: () -> Unit) {
+    val zone = shown?.zone
     val ctx = LocalContext.current
     val h24 = remember { DateFormat.is24HourFormat(ctx) }
     val dark = LocalDark.current
@@ -177,21 +179,25 @@ fun MapScreen(store: Store, place: Place, zone: ZoneId?, onDone: () -> Unit) {
     LaunchedEffect(ready, frames, index) {
         if (ready && !gone && index in frames.indices) web.evaluateJavascript("euw.show($index);", null)
     }
-    // The person's places, each with its temperature now where a forecast is kept.
-    LaunchedEffect(ready, store.places) {
-        if (!ready || gone) return@LaunchedEffect
-        val list = withContext(Dispatchers.IO) {
-            JSONArray().apply {
-                for (p in store.places) {
-                    val f = store.cached(p)
-                    val now = f?.indexAt(System.currentTimeMillis()) ?: Float.NaN
-                    val label = if (f != null && !now.isNaN()) "${p.name} ${store.units.temp(f.hourly.temp.at(now))}" else p.name
-                    put(JSONObject().put("name", p.name).put("lat", p.lat).put("lon", p.lon).put("label", label).put("here", p.key == place.key))
-                }
-            }
-        }
-        web.evaluateJavascript("euw.setPlaces($list);", null)
+    // The person's places, each with its temperature now where a forecast is kept. The place being
+    // shown is read off the SAME forecast as the main screen, and "now" moves on as it does there:
+    // read once from the kept file at opening, a mark could say 7° under a main screen saying 8°.
+    var kept by remember { mutableStateOf<Map<String, Forecast>>(emptyMap()) }
+    LaunchedEffect(store.places, store.source) {
+        kept = withContext(Dispatchers.IO) { store.places.mapNotNull { p -> store.cached(p)?.let { p.key to it } }.toMap() }
     }
+    val nowMs by produceState(System.currentTimeMillis()) {
+        while (true) { delay(30_000); value = System.currentTimeMillis() }
+    }
+    val marks = JSONArray().apply {
+        for (p in store.places) {
+            val f = (if (p.key == place.key) shown else null) ?: kept[p.key]
+            val now = f?.indexAt(nowMs) ?: Float.NaN
+            val label = if (f != null && !now.isNaN()) "${p.name} ${store.units.temp(f.hourly.temp.at(now))}" else p.name
+            put(JSONObject().put("name", p.name).put("lat", p.lat).put("lon", p.lon).put("label", label).put("here", p.key == place.key))
+        }
+    }.toString()
+    LaunchedEffect(ready, marks) { if (ready && !gone) web.evaluateJavascript("euw.setPlaces($marks);", null) }
     LaunchedEffect(ready, radarOn) { if (ready && !gone) web.evaluateJavascript("euw.setRadar($radarOn);", null) }
     LaunchedEffect(ready, satelliteOn) {
         if (!ready || gone) return@LaunchedEffect
