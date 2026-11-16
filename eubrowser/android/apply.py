@@ -18,8 +18,11 @@ The layer, to start with, is identity only (Jim, 2026-11-13: "basically
 a Firefox clone that I can customise as I find changes desired"):
   - its own app id (com.eumeter.eubrowser), so it installs beside Firefox
   - no shared user id with Mozilla's Firefox
-  - the name "eubrowser"
-  - the family mark as the launcher icon (eubrowser/art/mark.xml)
+  - the name "eubrowser" — in the system AND in every text the app shows
+  - the family mark (eubrowser/art/mark.xml) wherever Firefox's logo stood:
+    launcher, home wordmark, About, menu, notifications, splash, widget
+  - a quiet first run: no Firefox onboarding, no default-browser asks,
+    nothing sent and nothing switched remotely unless the person turns it on
 """
 import os, re, subprocess, sys
 
@@ -29,6 +32,55 @@ FENIX = "mobile/android/fenix"
 # Firefox's shared Android component that builds the long-press menu of a link.
 CONTEXT_MENU = "mobile/android/android-components/components/feature/contextmenu"
 GROUND = "#0D0A08"
+
+# Texts that keep the word "Firefox" because there it is true: they speak of
+# Firefox on the person's other devices (sync is Mozilla's, and the other end
+# is usually Firefox itself), or name Mozilla's own help page.
+KEEP_FIREFOX = {
+    "sign_in_instructions",                     # "On your computer open Firefox and go to https://firefox.com/pair"
+    "sync_connect_device_dialog",               # "…sign in to Firefox on at least one other device."
+    "sync_send_tab_empty_state_description",    # the same, on the send-tab screen
+    "fxa_received_tab_channel_description",     # "…tabs received from other Firefox devices."
+    "synced_tabs_no_tabs",                      # "You don't have any tabs open in Firefox on your other devices."
+    "preference_search_learn_about_fx_suggest", # opens Mozilla's page about Firefox Suggest
+}
+_STRING = re.compile(r'<!--.*?-->|(<string\s+name="([^"]+)"[^>]*>)(.*?)(</string>)', re.S)
+
+def rename_firefox(res):
+    """Every text the app shows says eubrowser, in every language (see KEEP_FIREFOX for what stays)."""
+    def sweep(path):
+        text = open(path, encoding="utf-8").read(); out = []; pos = 0; changed = 0; kept = set(); loose = 0
+        for m in _STRING.finditer(text):
+            loose += text[pos:m.start()].count("Firefox"); out.append(text[pos:m.start()])
+            piece = m.group(0)
+            if m.group(2):   # a text, not a comment
+                body = m.group(3)
+                if "Firefox" in body:
+                    if m.group(2) in KEEP_FIREFOX: kept.add(m.group(2))
+                    else: body = body.replace("Firefox", "eubrowser"); changed += 1
+                piece = m.group(1) + body + m.group(4)
+            out.append(piece); pos = m.end()
+        loose += text[pos:].count("Firefox"); out.append(text[pos:])
+        if changed: open(path, "w", encoding="utf-8").write("".join(out))
+        return changed, kept, loose
+    base = os.path.join(res, "values")
+    changed, kept, loose = sweep(os.path.join(base, "strings.xml"))
+    # Loud if Firefox reshaped its texts: the sweep must have found its usual lot, every text we
+    # deliberately keep must still exist, and no "Firefox" may sit where the sweep cannot see it.
+    if changed < 40: sys.exit(f"eubrowser layer: the name sweep changed only {changed} texts in values/strings.xml. Firefox changed here.")
+    if kept != KEEP_FIREFOX: sys.exit(f"eubrowser layer: kept-as-Firefox texts moved: {sorted(KEEP_FIREFOX ^ kept)}. Firefox changed here.")
+    if loose: sys.exit(f"eubrowser layer: {loose} 'Firefox' outside <string> texts in values/strings.xml. Firefox changed here.")
+    static, _, _ = sweep(os.path.join(base, "static_strings.xml"))   # the name placeholders (`firefox`, `app_name_firefox`) + untranslated texts
+    names = open(os.path.join(base, "static_strings.xml"), encoding="utf-8").read()
+    for want in ('<string name="firefox" translatable="false">eubrowser</string>',
+                 '<string name="app_name_firefox" tools:ignore="BrandUsage">eubrowser</string>'):
+        if want not in names: sys.exit(f"eubrowser layer: a name placeholder moved in values/static_strings.xml ({want}). Firefox changed here.")
+    total = changed + static; files = 2
+    for d in sorted(os.listdir(res)):
+        f = os.path.join(res, d, "strings.xml")
+        if d.startswith("values-") and os.path.isfile(f):
+            n, _, _ = sweep(f); total += n; files += bool(n)
+    print(f"  · the name in every text ({total} texts in {files} files; {len(KEEP_FIREFOX)} kept as Firefox on purpose)")
 
 def main(src):
     app = os.path.join(src, FENIX, "app")
@@ -70,16 +122,123 @@ def main(src):
     edit(settings, "usage data off by default",
          'appContext.getPreferenceKey(R.string.pref_key_telemetry),\n            default = true,',
          'appContext.getPreferenceKey(R.string.pref_key_telemetry),\n            default = false,')
-    # Stock ties "experiments" (Mozilla's studies AND its staged remote
-    # feature switches) to the usage-data switch, so they are now off by
-    # default too — Jim, 2026-11-13: remote switching off on both devices,
-    # so eubrowser's defaults cannot be re-flipped from outside.
+    # Stock ties its "Studies" switch (and the daily-usage ping) to the
+    # usage-data switch, so those now show off by default too — Jim,
+    # 2026-11-13: remote switching off on both devices, so eubrowser's
+    # defaults cannot be re-flipped from outside. The switch alone does not
+    # do it: see "remote switches off by default" below.
     edit(settings, "no sponsored shortcuts",
          'key = appContext.getPreferenceKey(R.string.pref_key_enable_contile),\n            default = true,',
          'key = appContext.getPreferenceKey(R.string.pref_key_enable_contile),\n            default = false,')
     edit(settings, "no sponsored stories",
          'defaultValue = { homescreenSections[HomeScreenSection.POCKET_SPONSORED_STORIES] == true },',
          'defaultValue = { false },')
+
+    # A QUIET FIRST RUN (2026-11-16, first run on a real phone showed "Welcome
+    # to Firefox", Firefox's terms card and an unasked "Set as default
+    # browser?"). The person just starts using eubrowser, as on desktop.
+    #
+    # Firefox's onboarding is not shown: a fresh install starts in the state
+    # Firefox itself calls "onboarded" (the same flag its own flow sets at the
+    # end), so nothing downstream waits for it (search widget, shortcuts).
+    # Mozilla's Terms of Use are NOT accepted on the person's behalf — the
+    # "accepted" setting stays false; Firefox's later terms prompt is off by
+    # default in its own feature manifest (terms-of-use-prompt.enabled false).
+    java = "src/main/java/org/mozilla/fenix/"
+    edit(java + "onboarding/FenixOnboarding.kt", "first run: no Firefox onboarding",
+         "private var onboardedVersion by intPreference(LAST_VERSION_ONBOARDING_KEY, default = 0)",
+         "private var onboardedVersion by intPreference(LAST_VERSION_ONBOARDING_KEY, default = CURRENT_ONBOARDING_VERSION)")
+    # The days-2/3/5/7 follow-ups (default-browser role request twice, a sync
+    # card, a VPN prompt) never start — also for an install that did go
+    # through Firefox's onboarding in an earlier build. While they count as
+    # "not finished", Firefox also holds back its own repeating default-browser
+    # ask, its rate-the-app prompt and its wallpaper pop-up.
+    edit(java + "onboarding/continuous/ContinuousOnboardingStageProvider.kt", "first run: no follow-up days",
+         """            if (onboardingCompletedTimestamp == -1L) {
+                logger.info("Initial onboarding has not been completed.")""",
+         """            if (EUBROWSER_NO_FOLLOW_UPS || onboardingCompletedTimestamp == -1L) {
+                logger.info("Initial onboarding has not been completed.")""")
+    edit(java + "onboarding/continuous/ContinuousOnboardingStageProvider.kt", "first run: no follow-up days (switch)",
+         "private const val ONE_DAY = 1L\n",
+         "/** eubrowser: the follow-up onboarding days are never shown. */\n"
+         "private const val EUBROWSER_NO_FOLLOW_UPS = true\n\nprivate const val ONE_DAY = 1L\n")
+    # Never asks to be the default browser by itself (Settings has the switch).
+    edit("nimbus.fml.yaml", "never asks to be the default browser",
+         "        description: Whether or not to enable the default browser prompt.\n        type: Boolean\n        default: true\n",
+         "        description: Whether or not to enable the default browser prompt.\n        type: Boolean\n        default: false\n",
+         ("  default-browser-prompt:\n", "  email-masks:\n"))
+    edit(settings, "no default-browser banner in the menu",
+         "key = appContext.getPreferenceKey(R.string.pref_key_show_menu_banner),\n            default = true,",
+         "key = appContext.getPreferenceKey(R.string.pref_key_show_menu_banner),\n            default = false,")
+    edit("messaging-evergreen-messages.fml.yaml", "no default-browser notification on day 3",
+         """        # This message displays as a 'push' notification, asking the user to set Firefox as the default.
+        # It is triggered three days after install.
+        - value:
+            messages:
+              default-browser-notification:
+                title: nimbus_notification_default_browser_title
+                text: nimbus_notification_default_browser_text
+                surface: notification
+                style: NOTIFICATION
+                trigger-if-all:
+                  - DAY_3_AFTER_INSTALL
+                exclude-if-any:
+                  - I_AM_DEFAULT_BROWSER
+                action: MAKE_DEFAULT_BROWSER
+
+""", "")
+    # Remote switching really off. The usage-data default above only turns
+    # Firefox's own "Studies" switch off in Settings; the experiments library
+    # underneath keeps its own two answers (studies, and "remote improvements"
+    # = staged rollouts), both ON until told otherwise — stock Firefox tells it
+    # from the onboarding card we no longer show. So tell it once, on the
+    # first start: both off. After that the two Settings switches own them.
+    edit(java + "experiments/NimbusSetup.kt", "remote switches off by default",
+         """        .also { nimbusApi ->
+            nimbusApi.recordIsReady(FxNimbus.features.nimbusIsReady.value().eventCount)
+""",
+         """        .also { nimbusApi ->
+            nimbusApi.recordIsReady(FxNimbus.features.nimbusIsReady.value().eventCount)
+            // eubrowser: studies and remote improvements start OFF (once; afterwards Settings decides).
+            if (!settings.preferences.getBoolean(EUBROWSER_REMOTE_DEFAULT_APPLIED, false)) {
+                nimbusApi.experimentParticipation = false
+                nimbusApi.rolloutParticipation = false
+                settings.preferences.edit().putBoolean(EUBROWSER_REMOTE_DEFAULT_APPLIED, true).apply()
+            }
+""")
+    edit(java + "experiments/NimbusSetup.kt", "remote switches off by default (key)",
+         'private val logger = Logger("service/Nimbus")\n',
+         'private val logger = Logger("service/Nimbus")\n\n'
+         '/** eubrowser: set once the off-by-default answer for studies and remote improvements has been given. */\n'
+         'private const val EUBROWSER_REMOTE_DEFAULT_APPLIED = "eubrowser.remote_switches_default_applied"\n')
+
+    # …and so that turning rollouts off takes nothing away: the Firefox 160
+    # release itself carries three finished rollouts (res/raw/initial_experiments.json,
+    # 100 % of people) that switch shipped features on. With rollouts off they
+    # would be missing here, so their values become the plain defaults.
+    # (The fourth, tab groups, and shake-to-summarize are already on in the manifest.)
+    edit("nimbus.fml.yaml", "as in Firefox: drag tabs into groups",
+         "      - channel: release\n        value:\n          enabled: false\n", "      - channel: release\n        value:\n          enabled: true\n",
+         ("  tab-groups-drag-and-drop:\n", "  tab-groups-onboarding:\n"))
+    edit("nimbus.fml.yaml", "as in Firefox: import bookmarks",
+         "        description: If true, the import bookmarks feature will be enabled.\n        default: false\n",
+         "        description: If true, the import bookmarks feature will be enabled.\n        default: true\n",
+         ("  import-bookmarks:\n", "  setup-checklist:\n"))
+    edit("nimbus.fml.yaml", "as in Firefox: voice search in the address bar",
+         "        type: Boolean\n        default: false\n", "        type: Boolean\n        default: true\n",
+         ("  voice-search-in-display-mode:\n", "  homepage-weather-widget:\n"))
+
+    # THE NAME, EVERYWHERE THE APP SPEAKS. Firefox's texts name the app two
+    # ways: through a placeholder (fixed by the two name strings in
+    # static_strings.xml) and literally, "Firefox", in ~65 texts × 130
+    # languages. Both are swept here: every text, every language. What stays
+    # "Firefox" is listed in KEEP_FIREFOX — texts about Firefox on the
+    # person's OTHER devices and Mozilla's own help page, where it is true.
+    rename_firefox(os.path.join(app, "src", "main", "res"))
+    # About: "<app> is produced by Mozilla" would now be false.
+    edit(java + "settings/about/AboutFragment.kt", "about: who makes what",
+         "val content = getString(R.string.about_content, appName)",
+         'val content = "eubrowser is built on Firefox. " + getString(R.string.about_content, "Firefox")')
 
     # THE LONG-PRESS MENU OF A LINK (Jim, 2026-11-14): "Open link in new tab"
     # GOES THERE at once; a new "Open link in background tab" opens it and
@@ -167,14 +326,26 @@ def main(src):
     imp = "import mozilla.components.feature.contextmenu.ContextMenuCandidate.Companion.createOpenImageInNewTabCandidate\n"
     edit(share, "link menu: import", imp, imp + "import mozilla.components.feature.contextmenu.ContextMenuCandidate.Companion.createOpenInBackgroundTabCandidate\n")
 
-    # The mark: adaptive foreground, themed (monochrome) icon, and the plain bitmaps old launchers use.
+    # THE MARK, wherever Firefox's logo stood. One drawing (eubrowser/art/mark.xml,
+    # 108-unit adaptive-icon space): the launcher takes it whole; everything
+    # else takes its ink box (INK) so the mark fills the picture.
     mark = os.path.join(art, "mark.xml"); xml = open(mark, encoding="utf-8").read()
     res = os.path.join(app, "src", "release", "res")
+    def overlay(folder, name, content):
+        """A resource of ours in the release variant; it must be replacing one Firefox ships under that name."""
+        stem = name.rsplit(".", 1)[0]
+        shipped = [os.path.join(r, f) for root in (os.path.join(app, "src"), os.path.join(src, "mobile/android/android-components/components/ui/icons/src/main/res"))
+                   for r, _, fs in os.walk(root) for f in fs if f.rsplit(".", 1)[0] == stem and os.sep + "res" + os.sep in os.path.join(r, f)]
+        if not shipped: sys.exit(f"eubrowser layer: Firefox no longer has a picture called '{stem}' — nothing to replace. Firefox changed here.")
+        os.makedirs(os.path.join(res, folder), exist_ok=True)
+        path = os.path.join(res, folder, name)
+        if isinstance(content, str): open(path, "w", encoding="utf-8").write(content)
+        else: content.save(path, "WEBP", lossless=True)
     for f in ("ic_launcher_foreground.xml", "ic_launcher_monochrome.xml"):
-        open(os.path.join(res, "drawable", f), "w", encoding="utf-8").write(xml)
+        overlay("drawable", f, xml)
     sys.path.insert(0, art); sys.path.insert(0, os.path.join(art, "..", "..", "eumaps", "art"))
     import cairo, io, build_icon as B
-    from PIL import Image
+    from PIL import Image, ImageDraw, ImageFont
     for d, px in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
         for f, radius in (("ic_launcher.webp", 0.22), ("ic_launcher_round.webp", 0.5)):
             path = os.path.join(res, f"mipmap-{d}", f)
@@ -187,6 +358,68 @@ def main(src):
             buf = io.BytesIO(); s.write_to_png(buf); buf.seek(0)
             Image.open(buf).save(path, "WEBP", lossless=True)
     print("  · launcher icon")
+
+    # Vectors: the mark cropped to its ink (in colour), and the same in plain
+    # white for places the system tints or that sit on a coloured ground.
+    INK = (24.7, 28.9, 62.0)   # left, top, side of the square the drawing fills (dots included)
+    head, body = xml.split(">", 1); body = body.rsplit("</vector>", 1)[0]
+    assert head.startswith("<vector ") and 'android:viewportWidth="108"' in head and "<path" in body, "mark.xml is not the 108-unit vector this expects"
+    white, n = re.subn(r'><aapt:attr name="android:fillColor">.*?</aapt:attr></path>', ' android:fillColor="#FFFFFF" />', body, flags=re.S)
+    white, m = re.subn(r'android:fillColor="#[0-9A-Fa-f]{6}"', 'android:fillColor="#FFFFFF"', white)
+    assert n >= 1 and m > n and "gradient" not in white, "mark.xml: could not make the one-colour mark"
+    def cropped(dp, paths):
+        return ('<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" '
+                f'android:width="{dp}dp" android:height="{dp}dp" android:viewportWidth="{INK[2]}" android:viewportHeight="{INK[2]}">\n'
+                f'<group android:translateX="{-INK[0]}" android:translateY="{-INK[1]}">{paths}</group>\n</vector>\n')
+    overlay("drawable", "ic_firefox.xml", cropped(48, body))                 # menu, tab strip, tab thumbnails, search widget, custom-tab menu
+    overlay("drawable", "expressive_firefox.xml", cropped(35, body))         # trackers-blocked card, the middle of a shared QR code
+    overlay("drawable", "mozac_ic_logo_firefox_24.xml", cropped(24, body))   # Firefox's shared menu/promo/summary icon (overrides the library's)
+    overlay("drawable", "ic_status_logo.xml", cropped(24, white))            # the small icon of every notification
+    overlay("drawable", "ic_splash_logo.xml", xml)                           # the opening screen (the system masks it like a launcher icon)
+    overlay("drawable", "ic_launcher_private_foreground.xml", head + ">" + white + "</vector>\n")   # the "private browsing" home-screen shortcut
+    print("  · the mark for Firefox's logo (menu, notifications, splash, private shortcut)")
+
+    # Bitmaps: the home wordmark (mark + the word, separately), the About
+    # header (mark and word in one picture) and the search widget's preview.
+    font_file = "/usr/share/fonts/truetype/noto/NotoSans-Medium.ttf"
+    if not os.path.isfile(font_file): sys.exit(f"eubrowser layer: the wordmark's font is missing: {font_file}")
+    def draw_mark(c, x, y, side):
+        c.save(); c.translate(x, y); c.scale(side / INK[2], side / INK[2]); c.translate(-INK[0], -INK[1])
+        B.draw_android_vector(c, mark); c.restore()
+    def picture(w, h, paint):
+        s = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h); paint(cairo.Context(s))
+        buf = io.BytesIO(); s.write_to_png(buf); buf.seek(0)
+        return Image.open(buf).convert("RGBA")
+    def word(text, height, rgb):
+        """`text` in the wordmark's face, its tallest letter exactly `height` px, in one colour on nothing."""
+        size = height * 2
+        for _ in range(2):   # measure, then correct the size so the ink is `height` tall
+            font = ImageFont.truetype(font_file, max(4, round(size)))
+            l, t_, r, b_ = font.getbbox(text); size *= height / (b_ - t_)
+        font = ImageFont.truetype(font_file, max(4, round(size))); l, t_, r, b_ = font.getbbox(text)
+        mask = Image.new("L", (r - l + 2, b_ - t_ + 2), 0)
+        ImageDraw.Draw(mask).text((1 - l, 1 - t_), text, fill=255, font=font)
+        out = Image.new("RGBA", mask.size, rgb + (0,)); out.putalpha(mask)
+        return out
+    INKC, PAPER = (0x15, 0x14, 0x1A), (0xFB, 0xFB, 0xFE)   # Firefox's own dark and light text colours
+    overlay("drawable-nodpi", "ic_wordmark_logo.webp", picture(160, 160, lambda c: draw_mark(c, 0, 0, 160)))
+    overlay("drawable-nodpi", "ic_wordmark_text_normal.webp", word("eubrowser", 93, INKC))
+    overlay("drawable-nodpi", "ic_wordmark_text_private.webp", word("eubrowser", 93, PAPER))
+    for d, k in (("mdpi", 1), ("hdpi", 1.5), ("xhdpi", 2), ("xxhdpi", 3), ("xxxhdpi", 4)):
+        for name, rgb in (("ic_logo_wordmark_normal.webp", INKC), ("ic_logo_wordmark_private.webp", PAPER)):
+            h = round(80 * k); w_ = word("eubrowser", round(h * 0.42), rgb)
+            pic = picture(h + round(h * 0.16) + w_.size[0], h, lambda c: draw_mark(c, 0, 0, h))
+            pic.alpha_composite(w_, (h + round(h * 0.16), (h - w_.size[1]) // 2 + round(h * 0.02)))
+            overlay(f"drawable-{d}", name, pic)
+        if d == "xxxhdpi": continue   # Firefox ships the widget preview in four densities
+        W, H = round(338 * k), round(60 * k)
+        def bar(c, k=k, W=W, H=H):
+            B.rounded_rect(c, 8 * k, 4 * k, W - 16 * k, H - 12 * k, 12 * k); c.set_source_rgb(0xF9 / 255, 0xF9 / 255, 0xFB / 255); c.fill()
+            draw_mark(c, 20 * k, 13 * k, 30 * k)
+        pic = picture(W, H, bar); hint = word("Search the web", round(14.5 * k), INKC)
+        pic.alpha_composite(hint, (round(66 * k), (H - round(8 * k) - hint.size[1]) // 2 + round(2 * k)))
+        overlay(f"drawable-{d}", "fenix_search_widget.webp", pic)
+    print("  · wordmark (home, About), search-widget preview")
     print("eubrowser layer laid over", os.path.relpath(app))
 
 if __name__ == "__main__":

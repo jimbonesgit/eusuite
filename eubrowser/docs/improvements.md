@@ -183,10 +183,85 @@ built-in ad blocker, workspaces, web apps on Linux.
 Only defaults in Firefox's Android app layer can change (edits in
 `android/apply.py`).
 
-APPLIED in `android/apply.py` — invisible, same spirit as desktop (experiments/rollouts deliberately left as in Firefox, pending the same decision as desktop):
-- Usage data off by default (`pref_key_telemetry`; daily-usage ping and experiments follow it).
+APPLIED in `android/apply.py` — invisible, same spirit as desktop:
+- Usage data off by default (`pref_key_telemetry`; the daily-usage ping and
+  the "Studies" switch take their default from it).
 - Sponsored shortcuts off (`pref_key_enable_contile`).
 - Sponsored stories off (`pref_key_pocket_sponsored_stories`).
+
+APPLIED 2026-11-16, after the first run on a real phone (it opened with
+"Welcome to Firefox", Firefox's terms card, an unasked "Set as default
+browser?" and the Firefox logo on the home page). Each line is a named edit:
+
+A quiet first run — the person just starts using it:
+- **No Firefox onboarding** (`first run: no Firefox onboarding`): a fresh
+  install starts in the state Firefox calls "onboarded"
+  (`FenixOnboarding.onboardedVersion` defaults to the current version).
+  Chosen over Firefox's own off-switch (`FeatureFlags.onboardingFeatureEnabled`)
+  because that one leaves the app "not onboarded" for ever, which makes the
+  search widget and the app shortcuts refuse to open a search.
+- **Mozilla's Terms of Use are not accepted for the person.** Only the
+  onboarding card ever set `pref_key_terms_accepted`; it stays false. Nothing
+  in the app layer requires acceptance before use: the later reminder sheet is
+  a remote feature that is off in Firefox's own manifest
+  (`terms-of-use-prompt.enabled: false`), and the setting otherwise only feeds
+  telemetry and a privacy-notice banner shown to people who HAD accepted.
+- **No follow-up days** (`first run: no follow-up days`): Firefox's days
+  2/3/5/7 (default-browser request twice, sync card, VPN prompt) never start.
+  While they count as unfinished Firefox also withholds its repeating
+  default-browser ask, its "rate the app" prompt and its wallpaper pop-up.
+- **Never asks to be the default browser**: `default-browser-prompt.enabled`
+  false in `nimbus.fml.yaml`; the "make default" banner in the menu off
+  (`pref_key_show_menu_banner`); the day-3 "Make … your default browser"
+  notification removed from `messaging-evergreen-messages.fml.yaml`.
+  Settings › "Set as default browser" is untouched.
+- **Remote switching really off** (`remote switches off by default`): the
+  experiments library keeps its own two answers — studies and "remote
+  improvements" (staged rollouts) — both ON until told otherwise, whatever
+  the Settings switch shows; stock Firefox tells it from the onboarding card.
+  eubrowser tells it once, at the first start: both off. Settings › Data
+  collection (Studies) and › Remote improvements still turn them on.
+  The list of experiments is still downloaded (it comes with Firefox's
+  Remote Settings, which also carries search engines and block lists);
+  none is joined.
+- **Nothing lost by that** (`as in Firefox: …`): the Firefox 160 release
+  ships three finished 100 % rollouts inside the app
+  (`res/raw/initial_experiments.json`) that switch on dragging tabs into
+  groups, importing bookmarks and the voice-search button in the address
+  bar. With rollouts off they would be missing, so they are plain defaults
+  in `nimbus.fml.yaml`. Check that file's list again at every Firefox
+  release. Not carried over: the one bundled *experiment*
+  (`homescreen-default-content-android-new-users-v2`, new installs only: no
+  collections on the home page, half without "jump back in").
+
+What is sent by default, checked in the 160 source: usage data, daily-usage
+ping, studies, rollouts — off (above). Marketing data (Adjust) — off, and
+this build has no Adjust token, so it cannot start at all. Crash reports —
+never sent by themselves: the default is "Ask" (`CrashReportOption.Ask`),
+no Sentry token in this build. If the person turns usage data ON, the pings
+go to Mozilla under an app id Mozilla does not know (`com.eumeter.eubrowser`).
+
+The name and the mark:
+- **Every text says eubrowser** (`the name in every text`): the two name
+  placeholders (`firefox`, `app_name_firefox`) and every literal "Firefox" in
+  the app's texts, all languages (~4,900 texts). Kept as "Firefox" on purpose
+  (`KEEP_FIREFOX` in `apply.py`): texts about Firefox on the person's other
+  devices (pairing, send tab, synced tabs) and "Learn more about Firefox
+  Suggest" (Mozilla's page). In other languages the word is swapped as it
+  stands, so declined forms read "eubrowserin" and the like.
+- **About** (`about: who makes what`): "eubrowser is built on Firefox.
+  Firefox is produced by Mozilla." — the stock line would have said eubrowser
+  is produced by Mozilla. Wording is Jim's to change.
+- **The mark for Firefox's logo**: home wordmark (mark + the word
+  "eubrowser", Noto Sans Medium — font not yet chosen by Jim), About
+  header, menu / tab-strip / tab-thumbnail icon, notification icon, opening
+  screen, private-browsing shortcut, search widget and its preview, the
+  trackers-blocked card and shared QR codes.
+
+Still Firefox's, left alone: the fox/"Kit" mascot drawings on empty states
+and error screens; the alternative launcher icons (a remote feature, off);
+the onboarding pictures (never shown); "Mozilla" wherever it names Mozilla
+(account, sync, VPN, privacy notice, crash reporter's "Send to Mozilla").
 
 Top complaints we cannot fix from the layer: since 157 tapping the address
 bar clears the URL instead of selecting it, and a new tab no longer opens

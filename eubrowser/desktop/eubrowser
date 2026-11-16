@@ -33,6 +33,16 @@ lay "$LAYER/eubrowser.cfg"  "$FX/eubrowser.cfg"
 for f in "$LAYER"/eulock/*.sys.mjs; do lay "$f" "$FX/eubrowser-eulock/$(basename "$f")"; done
 # eumessages sending: the same way (inert until its switch is on).
 for f in "$LAYER"/eumessages/*.sys.mjs; do lay "$f" "$FX/eubrowser-eumessages/$(basename "$f")"; done
+# eumessages' own unseen instance (eumessages-desktop, Own.kt): the engine
+# with the layer laid as above, on a profile that is eumessages' own, with
+# none of eubrowser's first-open questions, options or hand-offs. The
+# person's eubrowser, its profile and its windows are not involved.
+#   eubrowser --for-eumessages <profile dir> [--headless] <address>
+if [ "${1:-}" = "--for-eumessages" ]; then
+  profile="$2"; shift 2
+  exec "$FX/firefox" --no-remote --name eumessages-web --class eumessages-web --profile "$profile" "$@"
+fi
+
 # "eubrowser options…" (app menu): the window of switches, nothing else.
 if [ "${1:-}" = "--options" ]; then
   python3 "$APP/eubrowser_options.py" || true
