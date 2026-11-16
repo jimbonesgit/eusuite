@@ -17,7 +17,9 @@ Jim names an app, find it here first. Names are always lowercase.
 | **eulock** | The keys app and security home of the family: 24-word recovery phrase, vault of logins / one-time codes / notes. v1 built, standalone (no other app talks to it yet). Android id `com.eumeter.keys`. Plan + status: `docs/EULOCK.md`. | `eulock-core/` (+ `recovery/Recover.java`), `eulock/` (phone), `eulock-desktop/`, shared screens `eulock-ui/` | Gradle modules |
 
 Installing: `install-phone.sh` and `install-desktop.sh` at the repo root
-install the family in one go.
+install the whole family, or only the apps named (`./install-phone.sh
+euweather`, `./install-desktop.sh eufiles eulock`). Neither relaunches
+anything: apps are started from the menu or tray.
 
 A folder with its own `CLAUDE.md` (eumaps, eubrowser) is governed by that
 file. Marks for every app are built from the same parts (the dial's dots,

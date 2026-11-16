@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
-# Builds and installs the desktop apps (eumeter + eusync + eufiles + eumessages) — the desktop
-# twin of install-phone.sh. Prompts once for sudo.
+# Builds and installs the desktop apps — the desktop twin of
+# install-phone.sh. Prompts once for sudo.
+#
+#   ./install-desktop.sh                  every desktop app of the family
+#   ./install-desktop.sh eufiles          just that one
+#   ./install-desktop.sh eumeter eulock   just those
+#
+# Apps: eumeter eusync eufiles eumessages eulock eubrowser. Naming apps is
+# how a new or risky one goes on by itself (2026-11-16): only the named apps
+# are built, stopped and replaced; everything else keeps running untouched.
 #
 # dpkg -i, NOT apt install: apt SKIPS a package whose version equals the
 # installed one, and a dev rebuild usually carries the same version — every
@@ -11,48 +19,87 @@ set -e
 cd "$(dirname "$0")"
 JBR=/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
 
-java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
-  -Dorg.gradle.java.home="$JBR" :desktop:packageDeb :eusync-desktop:packageDeb :eufiles-desktop:packageDeb :eumessages-desktop:packageDeb
-
-EUMETER_DEB=$(ls desktop/build/compose/binaries/main/deb/*.deb)
-EUSYNC_DEB=$(ls eusync-desktop/build/compose/binaries/main/deb/*.deb)
-EUFILES_DEB=$(ls eufiles-desktop/build/compose/binaries/main/deb/*.deb)
-EUMESSAGES_DEB=$(ls eumessages-desktop/build/compose/binaries/main/deb/*.deb)
-
-# STOP THE RUNNING COPIES FIRST. Installing over a running JVM swaps the
-# jars underneath it; its next class load throws, and the tray sits there
-# "carrying" nothing for hours (2026-09-13 and again 2026-09-14). Leaving
-# "quit and relaunch" to the person was the bug. Both apps are stopped
-# here; eumeter is relaunched only if it was running, and eusync is left
-# for the person to start (see below).
-EUMETER_WAS_RUNNING=0
-pgrep -f '^/opt/eumeter/bin/eumeter' >/dev/null && EUMETER_WAS_RUNNING=1
-pkill -f '^/opt/eumeter/bin/eumeter' 2>/dev/null || true
-pkill -f '^/opt/eusync/bin/eusync' 2>/dev/null || true
-pkill -f '^/opt/eufiles/bin/eufiles' 2>/dev/null || true
-pkill -f '^/opt/eumessages/bin/eumessages' 2>/dev/null || true
-for _ in $(seq 1 20); do
-  pgrep -f '^/opt/(eumeter|eusync|eufiles|eumessages)/bin/' >/dev/null || break
-  sleep 0.5
+ALL_APPS=(eumeter eusync eufiles eumessages eulock eubrowser)
+APPS=()
+for arg in "$@"; do
+  case "$arg" in
+    eumeter|eusync|eufiles|eumessages|eulock|eubrowser) APPS+=("$arg") ;;
+    *) echo "Unknown: $arg (apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
+  esac
 done
-pkill -9 -f '^/opt/(eumeter|eusync|eufiles|eumessages)/bin/' 2>/dev/null || true
+[ "${#APPS[@]}" -eq 0 ] && APPS=("${ALL_APPS[@]}")
+echo "Apps: ${APPS[*]}"
 
-sudo dpkg -i "$EUMETER_DEB" "$EUSYNC_DEB" "$EUFILES_DEB" "$EUMESSAGES_DEB"
+# The Gradle module each packaged app is built from. eubrowser is not a
+# Gradle module (see eubrowser/CLAUDE.md) and is handled at the end.
+module_of() {
+  case "$1" in
+    eumeter) echo desktop ;;
+    *)       echo "$1-desktop" ;;
+  esac
+}
 
-echo "installed: $(basename "$EUMETER_DEB") + $(basename "$EUSYNC_DEB") + $(basename "$EUFILES_DEB") + $(basename "$EUMESSAGES_DEB")"
+DEB_APPS=()
+WANT_EUBROWSER=0
+for app in "${APPS[@]}"; do
+  if [ "$app" = eubrowser ]; then WANT_EUBROWSER=1; else DEB_APPS+=("$app"); fi
+done
 
-# eubrowser is not a Gradle module (see eubrowser/CLAUDE.md): its own
-# installer lays the layer, launcher and icon under ~/.local, no sudo. It
-# downloads the engine only if there is none; a running eubrowser is left
-# running and picks the layer up at its next start. Its failure must not
-# undo the installs above.
-eubrowser/desktop/install.sh || echo "eubrowser NOT installed — see the message above" >&2
-# eusync is NOT relaunched by the installer (Jim, 2026-09-15): a carrier
-# that starts itself on install is one surprise too many. Start it from
-# the menu when you are ready; it was stopped above only so the jars
-# could be swapped safely.
-echo "eusync was stopped for the install — start it from the menu when ready"
-if [ "$EUMETER_WAS_RUNNING" = 1 ]; then
-  nohup /opt/eumeter/bin/eumeter >/dev/null 2>&1 &
-  echo "eumeter relaunched"
+if [ "${#DEB_APPS[@]}" -gt 0 ]; then
+  TASKS=()
+  for app in "${DEB_APPS[@]}"; do TASKS+=(":$(module_of "$app"):packageDeb"); done
+  java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
+    -Dorg.gradle.java.home="$JBR" "${TASKS[@]}"
+
+  DEBS=()
+  for app in "${DEB_APPS[@]}"; do
+    DEBS+=("$(ls "$(module_of "$app")"/build/compose/binaries/main/deb/*.deb)")
+  done
+
+  # STOP THE RUNNING COPIES FIRST. Installing over a running JVM swaps the
+  # jars underneath it; its next class load throws, and the tray sits there
+  # "carrying" nothing for hours (2026-09-13 and again 2026-09-14). Leaving
+  # "quit and relaunch" to the person was the bug. Only the apps being
+  # installed are stopped.
+  STOPPED=()
+  for app in "${DEB_APPS[@]}"; do
+    if pgrep -f "^/opt/$app/bin/$app" >/dev/null; then
+      STOPPED+=("$app")
+      pkill -f "^/opt/$app/bin/$app" 2>/dev/null || true
+    fi
+  done
+  for _ in $(seq 1 20); do
+    still=0
+    for app in "${STOPPED[@]}"; do
+      pgrep -f "^/opt/$app/bin/$app" >/dev/null && still=1
+    done
+    [ "$still" = 0 ] && break
+    sleep 0.5
+  done
+  for app in "${STOPPED[@]}"; do
+    pkill -9 -f "^/opt/$app/bin/$app" 2>/dev/null || true
+  done
+
+  sudo dpkg -i "${DEBS[@]}"
+
+  echo "installed:"
+  for deb in "${DEBS[@]}"; do echo "  $(basename "$deb")"; done
+
+  # NOTHING IS RELAUNCHED. eusync never was (Jim, 2026-09-15: a carrier
+  # that starts itself on install is one surprise too many). eumeter used to
+  # be, and that was wrong too: started from here it inherits this shell —
+  # from an editor's sandboxed terminal that skews things like which app a
+  # notification is attributed to ("Unknown app"). Start them from the menu
+  # or the tray, the way they are always started.
+  if [ "${#STOPPED[@]}" -gt 0 ]; then
+    echo "stopped for the install — start from the menu when ready: ${STOPPED[*]}"
+  fi
+fi
+
+# eubrowser: its own installer lays the layer, launcher and icon under
+# ~/.local, no sudo. It downloads the engine only if there is none; a
+# running eubrowser is left running and picks the layer up at its next
+# start. Its failure must not undo the installs above.
+if [ "$WANT_EUBROWSER" = 1 ]; then
+  eubrowser/desktop/install.sh || echo "eubrowser NOT installed — see the message above" >&2
 fi

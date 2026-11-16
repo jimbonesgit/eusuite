@@ -1,24 +1,64 @@
 #!/usr/bin/env bash
-# Installs ALL the phone apps (eumeter, eusync, euhome, eumaps, euweather, euview, eufiles) in one go — never depends on which run
-# configuration Android Studio happens to have selected. Builds first, then
-# installs over ADB (USB or wireless debugging).
+# Installs the phone apps — never depends on which run configuration Android
+# Studio happens to have selected. Builds first, then installs over ADB (USB
+# or wireless debugging).
+#
+#   ./install-phone.sh                    every app of the family
+#   ./install-phone.sh euweather          just that one
+#   ./install-phone.sh eumeter eulock     just those, in the order named
+#
+# Apps: eumeter eusync euhome eumaps euweather euview eufiles eumessages
+# eulock eubrowser. Naming apps is how a new or risky one goes on by itself
+# (2026-11-16): only the named apps are built and touched; the rest of the
+# phone stays exactly as it was.
 #
 # eumeter goes on as the FAST build by default (2026-10-30): release code,
 # not debuggable, so Android compiles it — a cold home in ~0.3–0.6 s with no
 # stall, against 1.4–2.3 s + a 4 s stall for debug. Same app, same data,
 # same debug key. Pass --debug when actually debugging (debugger, layout
 # inspector, `adb run-as` to pull freeze.log); the fast build takes a few
-# minutes longer to build. eusync, euhome and eumaps are debug either way.
+# minutes longer to build. Every other app is a debug build either way.
 set -e
 cd "$(dirname "$0")"
 APP_VARIANT=fast
+ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eulock eubrowser)
+APPS=()
 for arg in "$@"; do
   case "$arg" in
     --debug) APP_VARIANT=debug ;;
-    *) echo "Unknown option: $arg (only --debug)" >&2; exit 2 ;;
+    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eulock|eubrowser) APPS+=("$arg") ;;
+    *) echo "Unknown: $arg (--debug, or apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
-APP_TASK=":app:assemble${APP_VARIANT^}"
+[ "${#APPS[@]}" -eq 0 ] && APPS=("${ALL_APPS[@]}")
+
+# One row per app: the Gradle task that builds it, the APK that makes, and
+# the id Android knows it by. euhome's id is still com.eumeter.eulock (its
+# grants hang on it), which is why eulock — the keys app — is com.eumeter.keys.
+task_of() {
+  case "$1" in
+    eumeter)    echo ":app:assemble${APP_VARIANT^}" ;;
+    eumaps)     echo ":eumaps:assembleDebug" ;;
+    eubrowser)  ;;   # not a Gradle module — see the end of this script
+    *)          echo ":$1:assembleDebug" ;;
+  esac
+}
+apk_of() {
+  case "$1" in
+    eumeter)    echo "app/build/outputs/apk/$APP_VARIANT/app-$APP_VARIANT.apk" ;;
+    eumaps)     echo "eumaps/android/build/outputs/apk/debug/eumaps-debug.apk" ;;
+    eubrowser)  echo "eubrowser/android/out/eubrowser.apk" ;;
+    *)          echo "$1/build/outputs/apk/debug/$1-debug.apk" ;;
+  esac
+}
+pkg_of() {
+  case "$1" in
+    eumeter)    echo com.eumeter.app ;;
+    euhome)     echo com.eumeter.eulock ;;
+    eulock)     echo com.eumeter.keys ;;
+    *)          echo "com.eumeter.$1" ;;
+  esac
+}
 JBR=/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
 ADB=/home/jim/Android/Sdk/platform-tools/adb
 
@@ -54,10 +94,17 @@ fi
 # wall of Gradle output ending in BUILD SUCCESSFUL reads as success — that is
 # exactly how a 2026-10-11 run "installed" nothing. Fail first, fail loudly.
 echo "Device: $TARGET"
-echo "eumeter build: $APP_VARIANT"
+echo "Apps: ${APPS[*]}"
+case " ${APPS[*]} " in *" eumeter "*) echo "eumeter build: $APP_VARIANT" ;; esac
 
-java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
-  -Dorg.gradle.java.home="$JBR" $APP_TASK :eusync:assembleDebug :euhome:assembleDebug :eumaps:assembleDebug :euweather:assembleDebug :euview:assembleDebug :eufiles:assembleDebug :eumessages:assembleDebug
+TASKS=()
+for app in "${APPS[@]}"; do
+  t=$(task_of "$app"); [ -n "$t" ] && TASKS+=("$t")
+done
+if [ "${#TASKS[@]}" -gt 0 ]; then
+  java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
+    -Dorg.gradle.java.home="$JBR" "${TASKS[@]}"
+fi
 
 
 install_to() {
@@ -77,42 +124,38 @@ install_to() {
   echo "$out" | tail -1
 }
 
-install_to "app/build/outputs/apk/$APP_VARIANT/app-$APP_VARIANT.apk" com.eumeter.app
-# Compile it NOW from its profile: left alone, Android does that only when
-# the phone is idle and charging, and until then the fast build runs JIT.
-if [ "$APP_VARIANT" = fast ]; then
-  "$ADB" -s "$TARGET" shell cmd package compile -m speed-profile com.eumeter.app >/dev/null 2>&1 \
-    && echo "eumeter compiled (speed-profile)" || echo "eumeter compile skipped — it will happen when the phone is idle"
-fi
-install_to eusync/build/outputs/apk/debug/eusync-debug.apk com.eumeter.eusync
-install_to euhome/build/outputs/apk/debug/euhome-debug.apk com.eumeter.eulock
-install_to eumaps/android/build/outputs/apk/debug/eumaps-debug.apk com.eumeter.eumaps
-install_to euweather/build/outputs/apk/debug/euweather-debug.apk com.eumeter.euweather
-install_to euview/build/outputs/apk/debug/euview-debug.apk com.eumeter.euview
-install_to eufiles/build/outputs/apk/debug/eufiles-debug.apk com.eumeter.eufiles
-install_to eumessages/build/outputs/apk/debug/eumessages-debug.apk com.eumeter.eumessages
+# eubrowser is NOT a Gradle module of this repo (see eubrowser/CLAUDE.md):
+# it is built by eubrowser/android/build.sh, which takes ~20 minutes, so it
+# is never rebuilt here — this installs the app that script last built, and
+# says how old that build is. With no build yet it is skipped, loudly, and
+# the others still go on.
+DONE=()
+for app in "${APPS[@]}"; do
+  apk=$(apk_of "$app")
+  if [ "$app" = eubrowser ]; then
+    if [ ! -f "$apk" ]; then
+      echo "eubrowser: NOT installed — no build yet. Run eubrowser/android/build.sh, then this again."
+      continue
+    fi
+    echo "eubrowser: installing the build of $(date -r "$apk" '+%Y-%m-%d %H:%M') (rebuild: eubrowser/android/build.sh)"
+  fi
+  install_to "$apk" "$(pkg_of "$app")"
+  DONE+=("$app")
+  # Compile eumeter NOW from its profile: left alone, Android does that only
+  # when the phone is idle and charging, and until then the fast build runs JIT.
+  if [ "$app" = eumeter ] && [ "$APP_VARIANT" = fast ]; then
+    "$ADB" -s "$TARGET" shell cmd package compile -m speed-profile com.eumeter.app >/dev/null 2>&1 \
+      && echo "eumeter compiled (speed-profile)" || echo "eumeter compile skipped — it will happen when the phone is idle"
+  fi
+done
 
 # PROOF, not hope: print what the phone now actually carries. A silent
 # success that left the old build on the device is the failure this whole
 # script exists to prevent.
-echo "installed: eumeter ($APP_VARIANT) + eusync + euhome + eumaps + euweather + euview + eufiles + eumessages"
-for pkg in com.eumeter.app com.eumeter.eusync com.eumeter.eulock com.eumeter.eumaps com.eumeter.euweather com.eumeter.euview com.eumeter.eufiles com.eumeter.eumessages; do
+echo "installed: ${DONE[*]}"
+for app in "${DONE[@]}"; do
+  pkg=$(pkg_of "$app")
   stamp=$("$ADB" -s "$TARGET" shell dumpsys package "$pkg" 2>/dev/null \
     | awk -F= '/lastUpdateTime/ { print $2; exit }')
   echo "  $pkg  updated ${stamp:-unknown}"
 done
-
-# eubrowser is NOT a Gradle module of this repo (see eubrowser/CLAUDE.md):
-# it is built by eubrowser/android/build.sh, which takes ~20 minutes, so it
-# is never rebuilt here — this installs the app that script last built, and
-# says how old that build is. Last, so its failure cannot stop the others.
-EUBROWSER_APK=eubrowser/android/out/eubrowser.apk
-if [ -f "$EUBROWSER_APK" ]; then
-  echo "eubrowser: installing the build of $(date -r "$EUBROWSER_APK" '+%Y-%m-%d %H:%M') (rebuild: eubrowser/android/build.sh)"
-  install_to "$EUBROWSER_APK" com.eumeter.eubrowser
-  stamp=$("$ADB" -s "$TARGET" shell dumpsys package com.eumeter.eubrowser 2>/dev/null \
-    | awk -F= '/lastUpdateTime/ { print $2; exit }')
-  echo "  com.eumeter.eubrowser  updated ${stamp:-unknown}"
-else
-  echo "eubrowser: NOT installed — no build yet. Run eubrowser/android/build.sh, then this again."
-fi
