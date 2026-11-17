@@ -289,7 +289,9 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         i.isDir -> onOpen(i.loc)
         readOnly -> Virtual.open(lib, i)
         lib.picking -> lib.pick(i)
-        lib.canOpenArchive(i) -> onArchive(i)
+        // A BOOK OPENS AS A BOOK: an .epub is a zip underneath, and a tap used to list its insides
+        // (META-INF, OEBPS, mimetype) although the viewer reads it. Its menu still has "Look inside".
+        lib.canOpenArchive(i) && !i.name.endsWith(".epub", ignoreCase = true) -> onArchive(i)
         else -> lib.openItem(i)
     }
     fun ask(what: String, t: List<Item>) { if (t.isNotEmpty() || what == "new" || what == "newfile") { targets = t; asking = what } }

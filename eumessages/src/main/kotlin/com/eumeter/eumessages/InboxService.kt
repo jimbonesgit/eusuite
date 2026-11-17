@@ -107,6 +107,13 @@ class InboxService : NotificationListenerService() {
             runCatching { passedOver(sbn, label) }.getOrNull()?.let { why -> val what = describe(sbn); io.execute { runCatching { store.noteSkipped(sbn.packageName, why, what) } } }
             return
         }
+        // A category that is switched off is not recorded at all: nothing of this notification reaches the store,
+        // its app's own notification is left alone, and only how it described itself (no message text) is noted.
+        if (!Rules.taken(parsed.kind, store.showMessages, store.showEmails)) {
+            val what = runCatching { describe(sbn) }.getOrDefault("")
+            io.execute { runCatching { store.noteSkipped(sbn.packageName, Rules.offReason(parsed.kind), what) } }
+            return
+        }
         pendingRead.remove(sbn.key)?.let { main.removeCallbacks(it) }
         val n = sbn.notification
         bySbn[sbn.key] = sbn.packageName to parsed.key
@@ -141,8 +148,7 @@ class InboxService : NotificationListenerService() {
                     // Taken down only after it has stood a few seconds (Android notes a listener that clears
                     // notifications the instant they change), and after its pictures were read in — they can
                     // be read only while it is up. Its reply and open doors stay in hand.
-                    // (Not for a category that is out of the inbox: its app's own notification is then the only one there is.)
-                    if (store.takeOver && store.shows(parsed.kind)) {
+                    if (store.takeOver) {
                         val r = Runnable { pendingTake.remove(sbn.key); runCatching { cancelNotification(sbn.key) } }
                         pendingTake.put(sbn.key, r)?.let { main.removeCallbacks(it) }
                         main.postDelayed(r, TAKE_AFTER)

@@ -144,6 +144,21 @@ class NavStackTest {
         assertEquals(BackStep.LEAVE_APP, backStep())
     }
 
+    @Test fun `a second tab closes only once its own history is used up`() {
+        // Jim, 2026-11-17: Back at the first screen of a second tab closes that tab.
+        val tab = nav("home")
+        tab.go("a")
+        assertEquals(BackStep.PREVIOUS_SCREEN, backStep(canPop = tab.canBack, extraTab = true))
+        assertTrue(tab.back())
+        assertEquals(BackStep.CLOSE_TAB, backStep(canPop = tab.canBack, extraTab = true))
+        // whatever lies over the screen, a selection and a search are put away before the tab goes
+        assertEquals(BackStep.CLOSE_OVERLAY, backStep(overlay = true, extraTab = true))
+        assertEquals(BackStep.LEAVE_SELECTION, backStep(selecting = true, extraTab = true))
+        assertEquals(BackStep.LEAVE_SEARCH, backStep(searching = true, extraTab = true))
+        // the tab that is left is the only one: Back there leaves the app
+        assertEquals(BackStep.LEAVE_APP, backStep(canPop = tab.canBack, extraTab = false))
+    }
+
     @Test fun `a screen settles only its own steps`() {
         assertTrue(BackStep.CLOSE_OVERLAY.isLocal && BackStep.LEAVE_SELECTION.isLocal && BackStep.LEAVE_SEARCH.isLocal)
         assertFalse(BackStep.PREVIOUS_SCREEN.isLocal || BackStep.CLOSE_TAB.isLocal || BackStep.LEAVE_APP.isLocal)

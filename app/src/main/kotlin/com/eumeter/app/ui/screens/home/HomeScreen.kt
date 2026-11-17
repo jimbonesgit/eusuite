@@ -2206,7 +2206,13 @@ fun HomeScreen(
                         onDelete      = { viewModel.deleteRoom(room.id) },
                     )
                 }
-            } else if (targetPwm.metrics.size == 1 && !com.eumeter.ui.model.DrawerPanel.isDrawer(targetPwm.panel.displayConfig)) {
+            } else if (targetPwm.metrics.size == 1 && !com.eumeter.ui.model.DrawerPanel.isDrawer(targetPwm.panel.displayConfig) &&
+                // A WIDGET's settings (what it opens, how it shows, a live
+                // widget's own set-up) live in the panel sheet below, which
+                // this route used to bypass: they could not be reached at all
+                // from a widget's gear (2026-11-17, emulator).
+                targetPwm.metrics[0].inputType != com.eumeter.app.domain.model.Metric.InputType.WIDGET
+            ) {
                 // Single-metric panel — editing IS metric editing. Route to the
                 // full metric editor; size is adjustable via drag, no extra sheet needed.
                 val onlyMetricId = targetPwm.metrics[0].id
@@ -2216,7 +2222,10 @@ fun HomeScreen(
                 }
             } else {
                 PanelEditSheet(
-                    onDuplicate = { viewModel.duplicatePanel(targetPwm.panel.id) },
+                    // The copy lands under everything else. This sheet is reached from edit mode, whose grid
+                    // does not move for a new panel — so the copy was made out of sight and nothing showed it
+                    // (2026-11-17, emulator). Leaving edit mode first lets home bring it into view.
+                    onDuplicate = { viewModel.exitEditMode(); viewModel.duplicatePanel(targetPwm.panel.id) },
                     panelWithMetrics      = targetPwm,
                     allMetrics            = allMetrics,
                     onDismiss             = { settingsPanelId = null },

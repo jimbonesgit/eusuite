@@ -426,7 +426,7 @@ fun NoteEditorScreen(
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
-                        SelectionContainer(Modifier.weight(1f)) {
+                        androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
                             Text(
                                 text = "Merged with another device's edits — both versions " +
                                     "are kept in history.",
@@ -434,7 +434,7 @@ fun NoteEditorScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(12.dp),
                             )
-                        }
+                        } }
                         androidx.compose.material3.IconButton(onClick = { mergeNoticeVisible = false }, modifier = Modifier.size(28.dp)) {
                             androidx.compose.material3.Icon(
                                 Icons.Outlined.Close, contentDescription = "Dismiss",

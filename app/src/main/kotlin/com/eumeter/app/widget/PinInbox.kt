@@ -34,14 +34,16 @@ object PinInbox {
 
 /**
  * A widget's size in LAUNCHER cells (a four-column home, as its provider
- * states it) as a span in eumeter's grid: eumeter's columns are half a
- * launcher's, its rows two thirds — so the launcher's 4×2 is the full width
- * and three rows, the size live widgets have always been given here. Null
- * when the size is unknown (the home then uses that same default).
+ * states it) as a span in eumeter's grid. One launcher cell is one standard
+ * eumeter panel: two columns, two rows (88 × 80 dp). The rows used to be one
+ * and a half per cell, which gave a 4×2 widget 120 dp where a launcher gives
+ * it some 200: euweather's graph widget, which asks for 110 dp, came in with
+ * no room for its graph (2026-11-17, emulator). Null when the size is
+ * unknown (the home then uses its old default, the full width and three rows).
  */
 fun hostedSpan(cellsW: Int, cellsH: Int): Pair<Int, Int>? {
     if (cellsW <= 0 || cellsH <= 0) return null
     val cols = (cellsW * 2).coerceIn(2, GRID_COLUMNS)
-    val rows = ((cellsH * 3 + 1) / 2).coerceIn(2, 8)
+    val rows = (cellsH * 2).coerceIn(2, 8)
     return cols to rows
 }

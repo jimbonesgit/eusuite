@@ -61,9 +61,13 @@ class WidgetProvider : ContentProvider() {
                     extras!!.getInt(KEY_WIDTH), extras.getInt(KEY_HEIGHT),
                     extras.getInt(KEY_DISPLAY), extras.getBinder(KEY_TOKEN),
                     extras.getFloat(KEY_DENSITY, ctx.resources.displayMetrics.density),
+                    extras.getInt(KEY_GROUND, 0),
                 )
                 METHOD_RESIZE -> { Hosted.resize(id, extras!!.getInt(KEY_WIDTH), extras.getInt(KEY_HEIGHT)); Bundle() }
                 METHOD_DETACH -> { Hosted.detach(id); Bundle() }
+                // Is this widget's surface still alive HERE? Android may end this process while eumeter is away;
+                // the surfaces it had handed out die with it, and eumeter asks on its return so it can attach anew.
+                METHOD_SHOWN -> Bundle().apply { putBoolean(KEY_SHOWN, Hosted.isShown(id)) }
                 METHOD_DELETE -> { Hosted.detach(id); Hosted.host(ctx).deleteAppWidgetId(id); Bundle() }
                 else -> null
             }
@@ -93,6 +97,8 @@ class WidgetProvider : ContentProvider() {
         const val METHOD_ATTACH = "attach"
         const val METHOD_RESIZE = "resize"
         const val METHOD_DETACH = "detach"
+        const val METHOD_SHOWN = "shown"
+        const val KEY_SHOWN = "shown"
         const val METHOD_DELETE = "delete"
         const val METHOD_TOUCH = "touch"
         const val KEY_ACTION = "action"
@@ -106,6 +112,8 @@ class WidgetProvider : ContentProvider() {
         const val KEY_DISPLAY = "display"
         const val KEY_TOKEN = "token"
         const val KEY_DENSITY = "density"
+        /** The panel's colour (ARGB), painted where the widget is clear; 0 = none. */
+        const val KEY_GROUND = "ground"
         const val KEY_SURFACE = "surface"
         const val KEY_ERROR = "error"
     }
@@ -124,7 +132,7 @@ internal object Hosted {
             runCatching { it.startListening() }
         }
 
-    fun attach(ctx: Context, id: Int, w: Int, h: Int, displayId: Int, token: android.os.IBinder?, density: Float): Bundle {
+    fun attach(ctx: Context, id: Int, w: Int, h: Int, displayId: Int, token: android.os.IBinder?, density: Float, ground: Int = 0): Bundle {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return Bundle()
         val info = AppWidgetManager.getInstance(ctx).getAppWidgetInfo(id)
             ?: return Bundle().apply { putString(WidgetProvider.KEY_ERROR, "This widget is no longer here") }
@@ -133,6 +141,11 @@ internal object Hosted {
         val display = app.getSystemService(DisplayManager::class.java).getDisplay(displayId)
             ?: return Bundle().apply { putString(WidgetProvider.KEY_ERROR, "No display") }
         val view = host(app).createView(app, id, info)
+        // The panel is the widget's frame: no launcher margin inside it, and
+        // the panel's colour (not the bare surface's black) wherever the
+        // widget itself is clear — round its corners, mostly.
+        view.setPadding(0, 0, 0, 0)
+        if (ground != 0) view.setBackgroundColor(ground)
         sizeOptions(view, id, w, h, density)
         val scvh = SurfaceControlViewHost(app, display, token)
         scvh.setView(view, w.coerceAtLeast(1), h.coerceAtLeast(1))
@@ -160,6 +173,8 @@ internal object Hosted {
         ev.recycle()
     }
 
+    fun isShown(id: Int): Boolean = shown.containsKey(id)
+
     fun detach(id: Int) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         shown.remove(id)?.release()
@@ -173,7 +188,14 @@ internal object Hosted {
      * them gets hella distorted").
      */
     private fun sizeOptions(view: android.appwidget.AppWidgetHostView, id: Int, w: Int, h: Int, density: Float) {
-        val wd = (w / density).toInt().coerceAtLeast(1); val hd = (h / density).toInt().coerceAtLeast(1)
+        // THE TRUE SIZE. updateAppWidgetSize takes the launcher's default widget margin (8 dp a side) off whatever
+        // it is given before it tells the provider — but here the widget fills its panel with no such margin
+        // (attach sets the padding to 0), so the margin is added back first. Without this a widget was told it
+        // was 16 dp smaller each way than it is, and euweather's graph widget, 108 dp tall in a three-row panel,
+        // believed it had 92 and left its graph out (2026-11-17, emulator).
+        val pad = runCatching { android.appwidget.AppWidgetHostView.getDefaultPaddingForWidget(view.context, view.appWidgetInfo?.provider, null) }.getOrNull()
+        val wd = ((w + (pad?.let { it.left + it.right } ?: 0)) / density).toInt().coerceAtLeast(1)
+        val hd = ((h + (pad?.let { it.top + it.bottom } ?: 0)) / density).toInt().coerceAtLeast(1)
         val opts = Bundle().apply {
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, wd)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, hd)

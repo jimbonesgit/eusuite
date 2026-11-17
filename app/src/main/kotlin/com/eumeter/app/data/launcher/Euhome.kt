@@ -195,15 +195,49 @@ object Euhome {
     /** Asks euhome for widget [id]'s live surface at [w]×[h] px, embedded
      *  under [hostToken] on [displayId]. Off the main thread. Null + reason
      *  when it cannot be had. */
-    fun attachWidget(context: Context, id: Int, w: Int, h: Int, displayId: Int, hostToken: android.os.IBinder?, density: Float): Pair<android.os.Parcelable?, String?> =
+    fun attachWidget(context: Context, id: Int, w: Int, h: Int, displayId: Int, hostToken: android.os.IBinder?, density: Float, ground: Int = 0): Pair<android.os.Parcelable?, String?> =
         runCatching {
             val out = context.contentResolver.call(WIDGETS_URI, "attach", null, android.os.Bundle().apply {
                 putInt("id", id); putInt("width", w); putInt("height", h)
                 putInt("display", displayId); putBinder("token", hostToken); putFloat("density", density)
+                putInt("ground", ground)
             })
             @Suppress("DEPRECATION")
             (out?.getParcelable<android.os.Parcelable>("surface")) to out?.getString("error")
         }.getOrElse { null to (it.message ?: "euhome could not be reached") }
+
+    // WHILE A LIVE WIDGET IS ON SHOW, EUHOME STAYS AWAKE. A call to it lasts
+    // a moment; after it euhome is a cached process again, and Android
+    // freezes those within seconds — with its widgets still drawn on this
+    // home. Frozen, it hears no widget update, and the system's own events
+    // for the embedded surface go unanswered until Android declares euhome
+    // "not responding" (seen on the emulator, 2026-11-17: "ANR in
+    // Embedded{…HomeLauncher}"). Only someone who gave euhome no other
+    // access met this: a notification or accessibility grant keeps it bound
+    // by the system. An open connection to its widget provider ties its
+    // standing to eumeter's instead: awake while eumeter is in front, at
+    // rest when eumeter is. Unstable, so euhome dying never takes eumeter
+    // with it.
+    private var widgetHold: android.content.ContentProviderClient? = null
+    private var widgetHolds = 0
+
+    @Synchronized
+    fun holdWidgets(context: Context) {
+        if (widgetHolds++ == 0) widgetHold = runCatching {
+            context.applicationContext.contentResolver.acquireUnstableContentProviderClient(WIDGETS_URI)
+        }.getOrNull()
+    }
+
+    @Synchronized
+    fun releaseWidgets() {
+        if (widgetHolds > 0 && --widgetHolds == 0) { runCatching { widgetHold?.close() }; widgetHold = null }
+    }
+
+    /** Does euhome still hold the live surface of widget [id]? Null when it cannot say (an older euhome, or unreachable). */
+    fun widgetShown(context: Context, id: Int): Boolean? = runCatching {
+        context.contentResolver.call(WIDGETS_URI, "shown", null, android.os.Bundle().apply { putInt("id", id) })
+            ?.takeIf { it.containsKey("shown") }?.getBoolean("shown")
+    }.getOrNull()
 
     fun resizeWidget(context: Context, id: Int, w: Int, h: Int) {
         runCatching { context.contentResolver.call(WIDGETS_URI, "resize", null, android.os.Bundle().apply { putInt("id", id); putInt("width", w); putInt("height", h) }) }

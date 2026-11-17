@@ -214,7 +214,16 @@ class AlarmRingActivity : ComponentActivity() {
                             ) { Text("OFF", style = MaterialTheme.typography.headlineSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                             Spacer(Modifier.height(8.dp))
                             // A timer has no "no response" to log: Off ends it.
-                            if (!fire.timer) TextButton(
+                            // NEVER WHILE IT SOUNDS (2026-11-17): this small
+                            // button sat right under OFF, and one stray
+                            // half-asleep tap 4 s into a snooze's ring ended
+                            // the alarm for good ("written off by hand" in
+                            // the alarm log) — Jim woke an hour late sure
+                            // the snooze had never rung. A sounding alarm
+                            // ends by OFF or a snooze, nothing else; writing
+                            // a ring off is offered only once it is snoozed
+                            // and silent.
+                            if (!fire.timer && snoozedTill != null) TextButton(
                                 onClick = {
                                     lifecycleScope.launch(Dispatchers.IO) { alarmEngine.dismissAsMissed(fire.metricId) }
                                 },

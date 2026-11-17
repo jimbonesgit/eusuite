@@ -193,7 +193,7 @@ private fun DayDetailView(
     Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 10.dp)) {
         // The hour under the finger, said here too: the page's head may be far above.
         Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            SelectionContainer(Modifier.weight(1f)) {
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
                 Text(
                     if (look == null) "Touch the graph for an hour"
                     else listOfNotNull(
@@ -204,7 +204,7 @@ private fun DayDetailView(
                     style = MaterialTheme.typography.bodyMedium, color = if (look == null) scheme.onSurfaceVariant else scheme.onSurface,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-            }
+            } }
             if (st.cursor != null) Pill("Now", onClick = { st.cursor = null }, glyph = Glyph.NOW, modifier = Modifier.padding(start = 8.dp))
         }
         if (d.count >= 2) Meteogram(

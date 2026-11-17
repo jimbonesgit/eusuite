@@ -341,7 +341,7 @@ widget kit):
 | Pick what to keep | note conflict | tonal | opens the picker; the default answer |
 | Keep session / Keep recording / Keep it | hold-to-discard | tonal | the safe act; the discard is the hold |
 | Keep + Delete | "Delete “survey”?" | text + text in `error` | an ordinary destructive ask |
-| Discard this observation / Delete … | sheets, menus, settings | destructive | data is lost |
+| Discard this observation / Delete … | sheets, menus, settings | destructive | data is lost; "Discard this observation" (`EntryEditSheet`) and the desktop row editor's "Delete" ask first (§7: Keep + Discard / Delete in `error`) |
 | Cancel / Back / Later / Skip / Close | everywhere | text | the way out |
 | Move to… + Add to… | organise sheet | tonal + text | main and lesser of a pair |
 | Change folder + Refresh now | desktop settings | text + tonal | lesser and main of a pair |
@@ -419,9 +419,6 @@ What is still open, each with its reason:
   and `›` between the parts of a path ("Work › Invoices"). They are part
   of what is read, not controls; a widget's face is drawn as text by the
   launcher.
-- **"Discard this observation"** (`EntryEditSheet`) is one tap, styled as
-  destructive (trash + `error`), with no ask. Adding an ask changes what
-  the press does, so it waits for Jim.
 - **eulock first run**: "Choose a folder" is tonal and the main act, "Not
   now, keep it on this phone" is the text button beside it, and "Keep it
   here for now" in the "Only on this phone?" warning is filled (confirm of

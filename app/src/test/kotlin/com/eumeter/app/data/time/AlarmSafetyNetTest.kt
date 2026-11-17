@@ -147,6 +147,64 @@ class AlarmSafetyNetTest {
         assertTrue(overdueArmed(armed, t0 - minute).isEmpty())                  // not due yet
     }
 
+    // ── Phone off at the alarm's time: a notice on boot, never a late ring ──
+
+    @Test
+    fun `a phone that was off at the alarm's time never rings late on boot`() {
+        // Off overnight, due 07:00, switched on 07:10; the boot receiver runs 40 s after boot.
+        val now = t0 + 10 * minute + 40_000L
+        assertEquals(LateFire.PHONE_WAS_OFF, lateFireVerdict(t0, now, upForMs = 40_000L))
+        // …and however soon after the alarm the phone comes on: seconds, not minutes.
+        assertEquals(LateFire.PHONE_WAS_OFF, lateFireVerdict(t0, t0 + 20_000L, upForMs = 15_000L))
+        // …and found later still (the check on open, an hour after boot): the same answer.
+        assertEquals(LateFire.PHONE_WAS_OFF, lateFireVerdict(t0, now + 60 * minute, upForMs = 40_000L + 60 * minute))
+        // …and when it boots hours later.
+        assertEquals(LateFire.PHONE_WAS_OFF, lateFireVerdict(t0, t0 + 5 * 60 * minute, upForMs = 2 * minute))
+    }
+
+    @Test
+    fun `a phone that was running and lost the signal still rings late, within half an hour`() {
+        val upSinceYesterday = 20 * 60 * minute
+        // the guard's looks, the process killed, the check on open
+        GUARD_LADDER_MS.forEach { assertEquals(LateFire.RING_LATE, lateFireVerdict(t0, t0 + FIRE_GRACE_MS + it, upSinceYesterday)) }
+        assertEquals(LateFire.RING_LATE, lateFireVerdict(t0, t0 + LATE_FIRE_RING_MS, upSinceYesterday))
+        assertEquals(LateFire.TOO_LATE, lateFireVerdict(t0, t0 + LATE_FIRE_RING_MS + 1, upSinceYesterday))
+        // Restarted BEFORE the alarm's time and running at it: the phone was on.
+        assertEquals(LateFire.RING_LATE, lateFireVerdict(t0, t0 + 5 * minute, upForMs = 6 * minute))
+        // An app update or a killed process is not a boot: the phone's own clock decides, not the process's.
+        assertFalse(phoneWasOffAt(t0, t0 + 2 * minute, upForMs = upSinceYesterday))
+    }
+
+    @Test
+    fun `an alarm armed for before the boot is found at once, without the grace`() {
+        val bootedAt = t0 + 10 * minute
+        val now = bootedAt + 30_000L
+        val armed = mapOf(7L to t0, 8L to bootedAt + 20_000L, 9L to now + 60 * minute, 10L to bootedAt - 1)
+        // 7 and 10 were due while the phone was off: their signals died with the restart.
+        // 8 was due since the boot, ten seconds ago: its signal may still be landing.
+        assertEquals(setOf(7L, 10L), overdueArmed(armed, now, bootedAt).keys)
+        // Booted long ago: only the grace decides, as before.
+        assertTrue(overdueArmed(mapOf(7L to t0), t0 + FIRE_GRACE_MS, bootedAt = t0 - 60 * minute).isEmpty())
+    }
+
+    @Test
+    fun `the history says did not ring, and that the phone was off`() {
+        assertEquals("⏰ due 07:00 · did not ring · phone was off", neverFiredNote("07:00", phoneWasOff = true))
+        assertEquals("⏰ due 07:00 · did not ring", neverFiredNote("07:00", phoneWasOff = false))
+    }
+
+    @Test
+    fun `a snooze that ended while the phone was off is not rung late either`() {
+        // Snoozed until T+11, phone off at T+5, on again at T+20: inside the hour a late snooze rings in.
+        val now = snoozeEnds + 9 * minute + 30_000L
+        assertEquals(SnoozeStanding.DUE, snoozeStanding(snoozeEnds, now))
+        assertTrue(phoneWasOffAt(snoozeEnds, now, upForMs = 30_000L))
+        // The phone running all along: it rings, as before.
+        assertFalse(phoneWasOffAt(snoozeEnds, now, upForMs = 3 * 60 * minute))
+        val outcome = unansweredOutcome(snoozed, now)
+        assertEquals("⏰ rang 07:00 · snoozed T+1 · did not ring again at T+11" + PHONE_WAS_OFF_NOTE, unansweredNote(snoozed, outcome, hhmm) + PHONE_WAS_OFF_NOTE)
+    }
+
     @Test
     fun `armed alarms round-trip, and anything unreadable is none`() {
         val armed = mapOf(7L to t0, 123456789012L to t0 + 5)

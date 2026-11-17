@@ -359,6 +359,13 @@ interface WidgetHost {
     fun HostedWidget(spec: WidgetSpec, modifier: androidx.compose.ui.Modifier) {}
 }
 
+/** The opaque colour of the panel a live widget sits in. A hosted widget is
+ *  an embedded surface UNDER the app's window: wherever the widget itself is
+ *  clear (round its corners, its margins) there is nothing behind it, and
+ *  that showed as a black box inside the panel (2026-11-17, emulator). The
+ *  host paints this colour there instead. */
+val LocalHostedGround = androidx.compose.runtime.compositionLocalOf { androidx.compose.ui.graphics.Color.Unspecified }
+
 /** True where a panel is drawn only to be LOOKED at (the edit grid's faces,
  *  a drawer being rearranged): nothing live that would take touches. */
 val LocalPanelInert = androidx.compose.runtime.compositionLocalOf { false }

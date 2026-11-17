@@ -42,9 +42,7 @@ fun OfflinePage(content: String, mime: String, modifier: Modifier = Modifier) {
                     setGeolocationEnabled(false)
                     javaScriptCanOpenWindowsAutomatically = false
                     setSupportMultipleWindows(false)
-                    // a page wider than the phone starts fitted; pinch to look closer
-                    useWideViewPort = true
-                    loadWithOverviewMode = true
+                    // the viewport is set per page, where it is loaded (see update)
                     setSupportZoom(true)
                     builtInZoomControls = true
                     displayZoomControls = false
@@ -65,6 +63,12 @@ fun OfflinePage(content: String, mime: String, modifier: Modifier = Modifier) {
             val key = mime + "\u0000" + content.hashCode() + ":" + content.length
             if (view.tag != key) {
                 view.tag = key
+                // A page that states its own viewport is laid out as it asks and starts fitted. One that
+                // does not (a plain saved page, an SVG) was laid out 980 px wide and shrunk to fit — text
+                // a millimetre high (2026-11-17, emulator): it is laid out at the phone's width instead.
+                val states = mime.startsWith("text/html") && Regex("<meta[^>]+name\\s*=\\s*[\"']?viewport", RegexOption.IGNORE_CASE).containsMatchIn(content)
+                view.settings.useWideViewPort = states
+                view.settings.loadWithOverviewMode = states
                 view.loadDataWithBaseURL(null, content, mime, "utf-8", null)
             }
         },

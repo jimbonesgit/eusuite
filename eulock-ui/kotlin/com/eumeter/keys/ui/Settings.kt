@@ -303,7 +303,7 @@ fun EulockApp(model: LockModel) {
                         .background(MaterialTheme.colorScheme.inverseSurface, RoundedCornerShape(10.dp)).padding(start = 14.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SelectionContainer(Modifier.weight(1f)) { Text(n, color = MaterialTheme.colorScheme.inverseOnSurface) }
+                    androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer { Text(n, color = MaterialTheme.colorScheme.inverseOnSurface) } }
                     IconAction(Icons.Outlined.Close, "Dismiss", onClick = { model.notice = null }, tint = MaterialTheme.colorScheme.inverseOnSurface)
                 }
             }

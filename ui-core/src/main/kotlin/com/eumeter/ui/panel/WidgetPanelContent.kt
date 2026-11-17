@@ -1,5 +1,6 @@
 package com.eumeter.ui.panel
 
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -145,10 +146,14 @@ fun WidgetPanelContent(
         // panel's — a hold there is edit mode, as on every panel. Inert
         // (edit grid, a drawer being arranged): the app's plain face below.
         if (spec?.kind == WidgetKind.HOSTED && spec.hostedId != 0 && host?.hostsWidgets == true && !com.eumeter.ui.widget.LocalPanelInert.current) {
-            host.HostedWidget(
-                spec,
-                Modifier.fillMaxSize().padding(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
-            )
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.eumeter.ui.widget.LocalHostedGround provides surface.compositeOver(MaterialTheme.colorScheme.background),
+            ) {
+                host.HostedWidget(
+                    spec,
+                    Modifier.fillMaxSize().padding(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
+                )
+            }
             return@BoxWithConstraints
         }
         val room = minOf(maxWidth, maxHeight)

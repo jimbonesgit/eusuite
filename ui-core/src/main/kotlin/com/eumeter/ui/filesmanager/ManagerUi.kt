@@ -312,9 +312,9 @@ private fun StatusBars(lib: FilesHost, prefs: UiPrefs, modifier: Modifier = Modi
         lib.problem?.let { msg ->
             bar(MaterialTheme.colorScheme.errorContainer) {
                 Row(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SelectionContainer(Modifier.weight(1f)) {
+                    androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
                         Text(msg, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
-                    }
+                    } }
                     IconButton(onClick = { lib.problem = null }) { Icon(Icons.Outlined.Close, "Dismiss", tint = MaterialTheme.colorScheme.onErrorContainer) }
                 }
             }

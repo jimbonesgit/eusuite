@@ -759,13 +759,13 @@ fun ReminderManagerContent(
                             verticalAlignment = Alignment.Top,
                             modifier = Modifier.fillMaxWidth().padding(start = 136.dp, end = 4.dp, bottom = 4.dp),
                         ) {
-                            SelectionContainer(Modifier.weight(1f)) {
+                            androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
                                 Text(
                                     f.note,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                            }
+                            } }
                             if (canNote) Icon(
                                 Icons.Outlined.Edit,
                                 contentDescription = "Edit note",

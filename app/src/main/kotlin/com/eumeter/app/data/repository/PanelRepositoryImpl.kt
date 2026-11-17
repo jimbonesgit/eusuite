@@ -92,14 +92,17 @@ class PanelRepositoryImpl @Inject constructor(
                 val childPanels = buildChildPanelsRecursive(panelEntity.id, allPwmById, panels)
 
                 // A panel with no metrics, no children, and not a spacer or a
-                // room door is hidden.
+                // room door, a cabinet door or a drawer is hidden.
                 val cfg = runCatching {
                     org.json.JSONObject(panelEntity.displayConfig)
                 }.getOrDefault(org.json.JSONObject())
                 val isSpacerPanel = cfg.optBoolean("spacer", false)
                 val isRoomDoor    = cfg.optLong("roomDoorFor", -1L) > 0
                 val isDrawerDoor  = cfg.optString("drawerDoorFor", "").isNotBlank()
-                if (pwm.metrics.isEmpty() && childPanels.isEmpty() && !isSpacerPanel && !isRoomDoor && !isDrawerDoor) return@mapNotNull null
+                // An empty DRAWER ("New drawer") is deliberately empty: hidden
+                // here, it was made and never seen (2026-11-17, emulator).
+                val isDrawer      = cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false)
+                if (pwm.metrics.isEmpty() && childPanels.isEmpty() && !isSpacerPanel && !isRoomDoor && !isDrawerDoor && !isDrawer) return@mapNotNull null
 
                 pwm.copy(childPanels = childPanels)
             }

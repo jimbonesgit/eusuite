@@ -288,7 +288,7 @@ internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean,
         }
         if (find.open) FindBar(find, matches.size)
         if (loaded.truncated) TruncatedNote(FileLimits.TEXT_BYTES)
-        SelectionContainer(Modifier.weight(1f)) {
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
             LazyColumn(
                 Modifier.fillMaxSize().then(if (wrap) Modifier else Modifier.horizontalScroll(h)),
                 state = list,
@@ -315,7 +315,7 @@ internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean,
                 }
                 item { Spacer(Modifier.height(24.dp)) }
             }
-        }
+        } }
     }
 }
 

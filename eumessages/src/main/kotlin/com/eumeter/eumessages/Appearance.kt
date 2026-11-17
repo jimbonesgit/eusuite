@@ -209,6 +209,15 @@ fun pickTime(context: Context, chosen: (Long) -> Unit) {
 }
 
 /** "Tomorrow 08:00", "Sat 10:00", "19:00" — a later moment, said shortly. */
+/** [momentLabel] for a narrow place (a menu row beside its own name, "Tomorrow morning · 8:00"): the time alone
+ *  today and tomorrow, else the weekday and the time. The long form cut the hour off the menu's rows. */
+fun momentShort(context: Context, t: Long): String {
+    val time = DateFormat.getTimeFormat(context).format(Date(t))
+    val day = android.text.format.DateUtils.DAY_IN_MILLIS
+    return if (android.text.format.DateUtils.isToday(t) || android.text.format.DateUtils.isToday(t - day)) time
+    else DateFormat.format("EEE", t).toString() + " " + time
+}
+
 fun momentLabel(context: Context, t: Long): String {
     val time = DateFormat.getTimeFormat(context).format(Date(t))
     return when {

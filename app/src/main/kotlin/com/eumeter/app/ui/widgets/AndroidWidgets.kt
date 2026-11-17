@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.widgets
 
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material.icons.outlined.Category
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -207,10 +208,13 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return
         var problem by remember(spec.hostedId) { mutableStateOf<String?>(null) }
         val ctx = androidx.compose.ui.platform.LocalContext.current
+        // What shows where the widget is clear: the panel's own colour.
+        val ground = com.eumeter.ui.widget.LocalHostedGround.current
+            .let { if (it == androidx.compose.ui.graphics.Color.Unspecified) 0 else it.toArgb() }
         Box(modifier) {
-            key(spec.hostedId) {
+            key(spec.hostedId, ground) {
                 androidx.compose.ui.viewinterop.AndroidView(
-                    factory  = { c -> HostedWidgetView(c, spec.hostedId) { problem = it } },
+                    factory  = { c -> HostedWidgetView(c, spec.hostedId, ground) { problem = it } },
                     modifier = Modifier.fillMaxSize()
                         // TOUCHES REACH THE WIDGET (2026-10-31: "taps don't
                         // seem to access them"): watched after everyone else
@@ -1836,6 +1840,7 @@ private fun YoureHere() {
 private class HostedWidgetView(
     context: Context,
     private val widgetId: Int,
+    private val ground: Int,
     private val onProblem: (String?) -> Unit,
 ) : android.view.SurfaceView(context) {
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
@@ -1846,9 +1851,30 @@ private class HostedWidgetView(
 
     init { holder.setFormat(android.graphics.PixelFormat.TRANSLUCENT) }
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); fetch() }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        com.eumeter.app.data.launcher.Euhome.holdWidgets(context)   // euhome awake while its widget shows
+        fetch()
+    }
 
     private var resizeJob: kotlinx.coroutines.Job? = null
+
+    // BACK IN VIEW: is the surface still alive? Android ends euhome's process
+    // when it likes while eumeter is away, and every surface it had handed
+    // out dies with it — the widgets then stayed black boxes until the home
+    // was rebuilt (2026-11-17, emulator). Asked on each return; attached
+    // anew when euhome no longer knows the widget.
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE || surface == null) return
+        scope.launch {
+            val alive = withContext(Dispatchers.IO) { com.eumeter.app.data.launcher.Euhome.widgetShown(context, widgetId) }
+            if (alive == false && isAttachedToWindow && surface != null) {
+                surface?.release(); surface = null
+                fetch()
+            }
+        }
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -1874,7 +1900,7 @@ private class HostedWidgetView(
         val density = resources.displayMetrics.density
         scope.launch {
             val (pkg, err) = withContext(Dispatchers.IO) {
-                com.eumeter.app.data.launcher.Euhome.attachWidget(context, widgetId, w, h, displayId, token, density)
+                com.eumeter.app.data.launcher.Euhome.attachWidget(context, widgetId, w, h, displayId, token, density, ground)
             }
             asking = false
             val p = pkg as? android.view.SurfaceControlViewHost.SurfacePackage
@@ -1887,6 +1913,7 @@ private class HostedWidgetView(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        com.eumeter.app.data.launcher.Euhome.releaseWidgets()
         val had = surface != null
         surface?.release(); surface = null
         if (had) kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {

@@ -820,7 +820,10 @@ fun PanelEditSheet(
             } // end if (isSpacerPanel || showFrontPage) — Display / Colour section
 
             // ── Delete ────────────────────────────────────────────────────────
-            if (onDuplicate != null) {
+            // Another app's LIVE widget is one binding in euhome, drawn on one surface: a second
+            // panel of it left one of the two black. A second one is added from "New widget".
+            val liveWidget = widgetMetric?.let { com.eumeter.ui.widget.WidgetSpec.parse(it.config)?.kind } == com.eumeter.ui.widget.WidgetKind.HOSTED
+            if (onDuplicate != null && !liveWidget) {
                 TextButton(onClick = { onDuplicate(); onDismiss() }) {
                     EuLabel("Duplicate panel")
                 }
@@ -848,6 +851,9 @@ fun PanelEditSheet(
                 onClick  = onDismiss,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             ) { EuLabel("Done") }
+            // The orb floats over this sheet's foot: room to bring Done up clear of it
+            // (it sat exactly under the orb, its word covered: 2026-11-17, emulator).
+            Spacer(Modifier.height(88.dp))
         }
 
         // ── Hue arc overlay — same HueFieldCanvas as PulseOverlay ─────────────────

@@ -58,6 +58,8 @@ class EuFace(val context: Context, val id: Int, val size: WidgetSize, val tones:
     private var valueText: CharSequence? = null
     private var sideText: CharSequence? = null
     private var hasDetail = false
+    /** A graph, rows or an action under the value: the height below it is spoken for. */
+    private var hasBelow = false
 
     /** How wide [s] is at [sp], in dp — measured, so the face can tell what fits before a host lays it out. */
     private fun widthDp(s: CharSequence, sp: Float): Float {
@@ -90,7 +92,10 @@ class EuFace(val context: Context, val id: Int, val size: WidgetSize, val tones:
             val value = valueText
             val room = sideRoom(size.w, hasGlyph, if (value.isNullOrEmpty()) 0f else widthDp(value, if (size.short) 20f else 28f))
             val word = side.split(' ', '\n').maxOf { widthDp(it, 13f) }
-            views.setInt(R.id.eu_side, "setMaxLines", sideLines(size.short, room, word))
+            val lines = sideLines(size.short, room, word)
+            // A tall face with nothing under the value (an empty state: "Bookmark a folder to keep it here")
+            // has the height: the sentence is told in full, not cut at two lines above an empty half.
+            views.setInt(R.id.eu_side, "setMaxLines", if (lines == 2 && size.tall && !hasBelow) 4 else lines)
         }
         if (hasDetail) {
             if (!size.detailFits) views.setViewVisibility(R.id.eu_detail, View.GONE)
@@ -139,13 +144,16 @@ class EuFace(val context: Context, val id: Int, val size: WidgetSize, val tones:
     fun graph(bmp: Bitmap?) {
         if (tile) return
         if (bmp == null) { views.setViewVisibility(R.id.eu_graph, View.GONE); return }
+        hasBelow = true
         views.setImageViewBitmap(R.id.eu_graph, bmp)
         views.setViewVisibility(R.id.eu_graph, View.VISIBLE)
     }
 
     /** The pixels a graph gets when [usedDp] of the height is taken by the lines above it; null when it has no room. */
     fun graphSize(usedDp: Int): Pair<Int, Int>? {
-        if (tile || size.h - usedDp < 36 || size.w < 100) return null
+        // 24 dp is the least a line and bars still read at; at 36 a face a few dp short of it (a three-row panel
+        // in eumeter: some 103 dp inside, 27 left under the value) kept an empty band where its graph belongs.
+        if (tile || size.h - usedDp < 24 || size.w < 100) return null
         return ((size.w - 24) * density).toInt().coerceIn(120, 1000) to ((size.h - usedDp) * density).toInt().coerceIn(40, 600)
     }
 
@@ -155,6 +163,7 @@ class EuFace(val context: Context, val id: Int, val size: WidgetSize, val tones:
         val ids = intArrayOf(R.id.eu_row1, R.id.eu_row2, R.id.eu_row3, R.id.eu_row4)
         ids.forEachIndexed { i, v ->
             val item = items.getOrNull(i)
+            if (item != null) hasBelow = true
             text(v, item?.first, tones.text)
             item?.second?.let { views.setOnClickPendingIntent(v, it) }
         }
@@ -163,6 +172,7 @@ class EuFace(val context: Context, val id: Int, val size: WidgetSize, val tones:
     /** One thing to do, in the accent ("Sync now"). */
     fun action(s: CharSequence?, intent: PendingIntent?) {
         if (tile) return
+        if (!s.isNullOrEmpty()) hasBelow = true
         text(R.id.eu_action, s, tones.accent)
         if (!s.isNullOrEmpty() && intent != null) views.setOnClickPendingIntent(R.id.eu_action, intent)
     }

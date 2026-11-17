@@ -368,7 +368,7 @@ fun App(store: Store, resumed: Int) {
             ) {
                 Text("euweather", style = MaterialTheme.typography.headlineSmall)
                 Text("Where is the weather wanted?", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                Pill("Here, where the phone is", onClick = { note = null; find() }, glyph = Glyph.HERE, filled = true)
+                Pill("Here, where the phone is", onClick = { note = "Finding where you are…"; find() }, glyph = Glyph.HERE, filled = true)
                 Pill("Choose a place", onClick = { overlay = Overlay.PLACES })
                 note?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
             }

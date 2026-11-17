@@ -349,7 +349,7 @@ private fun RichDocView(doc: RichDoc, source: FileSource, docx: ByteArray?, onDo
         }
         if (doc.paged && doc.sections.size > 1) PartChooser(doc.sections.map { it.title }, part) { part = it }
         if (find.open) FindBar(find, matches.size)
-        SelectionContainer(Modifier.weight(1f)) {
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
             LazyColumn(Modifier.fillMaxSize(), state = list, horizontalAlignment = Alignment.CenterHorizontally) {
                 doc.title?.takeIf { part == 0 || !doc.paged }?.let { t ->
                     item(key = "title") { Text(t, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -373,7 +373,7 @@ private fun RichDocView(doc: RichDoc, source: FileSource, docx: ByteArray?, onDo
                 }
                 item { Spacer(Modifier.height(24.dp)) }
             }
-        }
+        } }
     }
 }
 
@@ -527,10 +527,10 @@ private fun ArchiveView(source: FileSource, bytes: ByteArray, entries: List<Arch
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (dir.isNotEmpty()) IconButton(onClick = { dir = dir.substringBeforeLast('/', "") }) { Icon(EuIcons.Back, contentDescription = "Up a folder") }
-            SelectionContainer(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp), propagateMinConstraints = true) { SelectionContainer {
                 Text(if (dir.isEmpty()) counted(files, "file") + entries.filter { !it.isDir && it.size > 0 }.sumOf { it.size }.takeIf { it > 0 }?.let { " · ${humanSize(it)} unpacked" }.orEmpty()
                      else dir.replace("/", " › "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
+            } }
         }
         problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
         HorizontalDivider()
@@ -752,7 +752,7 @@ internal fun HexView(source: FileSource, bytes: ByteArray, reason: String?) {
             if (open != null) TextButton(onClick = { open(source) }) { EuLabel("Open with…") }
         }
         HorizontalDivider()
-        SelectionContainer(Modifier.weight(1f)) {
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
             if (!strings) Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
                 LazyColumn(Modifier.padding(horizontal = 12.dp)) {
                     // rows in blocks of 32, so a selection can run over many lines
@@ -769,6 +769,6 @@ internal fun HexView(source: FileSource, bytes: ByteArray, reason: String?) {
                     item { Spacer(Modifier.height(24.dp)) }
                 }
             }
-        }
+        } }
     }
 }

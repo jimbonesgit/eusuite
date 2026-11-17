@@ -86,7 +86,7 @@ fun GridHome(store: Store, open: (Long) -> Unit, openSpace: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val placed = loaded(store, initial = null as List<Placed>?) {
         store.tiles().mapNotNull { t ->
-            if (t.kind == "conv") store.conv(t.ref.toLongOrNull() ?: -1)?.let { Placed(t, it, emptyList()) }
+            if (t.kind == "conv") store.conv(t.ref.toLongOrNull() ?: -1)?.takeIf { store.shows(it.kind) }?.let { Placed(t, it, emptyList()) }
             else store.convsIn(t.ref).takeIf { it.isNotEmpty() }?.let { Placed(t, null, it) }
         }
     } ?: return

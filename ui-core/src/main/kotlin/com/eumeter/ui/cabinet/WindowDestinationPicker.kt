@@ -235,7 +235,7 @@ fun WindowDestinationDialog(
                         }
                         // COPYABLE — a tap still chooses; a long-press (touch)
                         // or drag (mouse) selects the name instead.
-                        SelectionContainer(Modifier.weight(1f)) {
+                        androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
                             Column(Modifier.fillMaxWidth()) {
                                 Text(
                                     if (making) "${d.label}  ›  ${newName.trim()}" else d.label,
@@ -253,7 +253,7 @@ fun WindowDestinationDialog(
                                     )
                                 }
                             }
-                        }
+                        } }
                     }
                 }
 

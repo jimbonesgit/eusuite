@@ -46,7 +46,8 @@ fun EntryEditSheet(
      *  - rendered when a handler is provided. Edit houses annotate. */
     initialAnnotation: String? = null,
     onSaveAnnotation : ((String) -> Unit)? = null,
-    /** Discard-this-observation - chip contexts wire this to Undo. */
+    /** Discard-this-observation - chip contexts wire this to Undo. Asked
+     *  first, here: an ordinary destructive ask (docs/FAMILY_UI.md §7). */
     onDiscard        : (() -> Unit)? = null,
 ) {
     var lockConfirmed by remember(entry.id) { mutableStateOf(entry.editLockedAt == null) }
@@ -81,6 +82,7 @@ fun EntryEditSheet(
     var tags     by remember(entry.id) { mutableStateOf(entry.tags) }
     var pendingTimestamp by remember(entry.id) { mutableStateOf(entry.timestamp) }
     var annotationText by remember(entry.id) { mutableStateOf(initialAnnotation ?: "") }
+    var askDiscard by remember(entry.id) { mutableStateOf(false) }
 
     val isNumeric = metric.inputType == Metric.InputType.NUMERIC
     val isInt     = metric.inputType == Metric.InputType.INTEGER ||
@@ -182,7 +184,7 @@ fun EntryEditSheet(
                     )
                 }
                 if (onDiscard != null) {
-                    TextButton(onClick = { onDiscard(); onDismiss() }) {
+                    TextButton(onClick = { askDiscard = true }) {
                         androidx.compose.material3.Icon(
                             androidx.compose.material.icons.Icons.Outlined.Delete, contentDescription = null,
                             tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp),
@@ -204,4 +206,18 @@ fun EntryEditSheet(
         },
         dismissButton    = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
+
+    // Discarding asks first, and says what goes. "Keep" returns to the editor
+    // with everything typed still there.
+    if (askDiscard && onDiscard != null) {
+        com.eumeter.ui.files.EuConfirm(
+            title       = "Discard this observation?",
+            text        = "What was recorded for ${metric.name.ifBlank { "this metric" }} — the value with its note, tags and annotation — is removed from the record. Changes typed here are not saved.",
+            confirm     = "Discard",
+            dismiss     = "Keep",
+            destructive = true,
+            onConfirm   = { askDiscard = false; onDiscard(); onDismiss() },
+            onDismiss   = { askDiscard = false },
+        )
+    }
 }

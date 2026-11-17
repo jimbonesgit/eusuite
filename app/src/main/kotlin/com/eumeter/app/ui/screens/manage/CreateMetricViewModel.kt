@@ -471,8 +471,13 @@ class CreateMetricViewModel @Inject constructor(
                 if (state.inputType == Metric.InputType.REMINDER) {
                     // A single reminder is validated as the one item it shows;
                     // rows hidden by the kind switch must not block the save.
+                    // A NEW manager shows no rows in this form (its set is made
+                    // in the manager), so the form's untouched blank row must not
+                    // block it either: "The reminder needs its text." made a
+                    // manager impossible to create (2026-11-17, emulator).
                     com.eumeter.ui.util.reminderItemsProblem(
-                        if (state.reminderMode == "manager") state.reminderItems else state.reminderItems.take(1),
+                        if (state.reminderMode == "manager") state.reminderItems.filter { it.text.isNotBlank() }
+                        else state.reminderItems.take(1),
                     )?.let { why ->
                         _uiState.value = _uiState.value.copy(isSaving = false, error = why)
                         return@launch

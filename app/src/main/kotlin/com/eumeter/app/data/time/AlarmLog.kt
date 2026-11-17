@@ -37,6 +37,18 @@ object AlarmLog {
         runCatching { File(context.filesDir, NAME).takeIf { it.exists() }?.readText()?.takeLast(chars) }
             .getOrNull() ?: ""
 
+    /**
+     * The log as it is SHARED: newest line first, the last [lines] lines.
+     * Oldest-first put this morning at the far end of 60 000 characters, and
+     * the receiving app cut the message long before it (James, 2026-11-17:
+     * the share stopped two weeks short of the day he needed). Whatever a
+     * target truncates now, it truncates the oldest part.
+     */
+    fun forSharing(context: Context, lines: Int = 400): String = newestFirst(tail(context, 200_000), lines)
+
+    internal fun newestFirst(text: String, lines: Int): String =
+        text.lineSequence().filter { it.isNotBlank() }.toList().takeLast(lines).asReversed().joinToString("\n")
+
     /** The sound state that decides whether a ring can be heard at all. */
     fun audioState(context: Context): String = runCatching {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager

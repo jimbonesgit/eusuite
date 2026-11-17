@@ -147,6 +147,31 @@ class RulesTest {
         assertEquals(Rules.MESSAGES, Rules.kind("com.google.android.gm", "msg"))
     }
 
+    @Test fun aCategorySwitchedOffIsNotTakenAtAll() {
+        assertTrue(Rules.taken(Rules.MESSAGES, messagesOn = true, emailsOn = true))
+        assertTrue(Rules.taken(Rules.EMAILS, messagesOn = true, emailsOn = true))
+        // each switch decides its own category and nothing of the other
+        assertFalse(Rules.taken(Rules.EMAILS, messagesOn = true, emailsOn = false))
+        assertTrue(Rules.taken(Rules.MESSAGES, messagesOn = true, emailsOn = false))
+        assertFalse(Rules.taken(Rules.MESSAGES, messagesOn = false, emailsOn = true))
+        assertTrue(Rules.taken(Rules.EMAILS, messagesOn = false, emailsOn = true))
+        assertFalse(Rules.taken(Rules.MESSAGES, messagesOn = false, emailsOn = false))
+        assertFalse(Rules.taken(Rules.EMAILS, messagesOn = false, emailsOn = false))
+    }
+
+    @Test fun mailFromAMailAppIsNotTakenWhileEmailsAreOffButItsChatsAre() {
+        fun taken(pkg: String, category: String?) = Rules.taken(Rules.kind(pkg, category), messagesOn = true, emailsOn = false)
+        assertFalse(taken("com.google.android.gm", null))
+        assertFalse(taken("com.example.anything", "email"))
+        assertTrue(taken("com.google.android.gm", "msg"))
+        assertTrue(taken("com.whatsapp", null))
+    }
+
+    @Test fun aPassedOverNotificationSaysWhichCategoryIsOff() {
+        assertEquals("Emails are switched off.", Rules.offReason(Rules.EMAILS))
+        assertEquals("Messages are switched off.", Rules.offReason(Rules.MESSAGES))
+    }
+
     // ── communities ─────────────────────────────────────────────────────────
 
     @Test fun communityTitleForms() {

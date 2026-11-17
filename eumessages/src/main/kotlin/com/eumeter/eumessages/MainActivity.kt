@@ -908,7 +908,7 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
                 }
                 DropdownMenu(expanded = sendMenu, onDismissRequest = { sendMenu = false }) {
                     Text("Send later", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
-                    for ((label, t) in laterMoments()) DropdownMenuItem({ EuLabel("$label · ${momentLabel(context, t)}", style = MaterialTheme.typography.bodyLarge) }, { sendMenu = false; goAt(draft.trim(), t) })
+                    for ((label, t) in laterMoments()) DropdownMenuItem({ EuLabel("$label · ${momentShort(context, t)}", style = MaterialTheme.typography.bodyLarge) }, { sendMenu = false; goAt(draft.trim(), t) })
                     DropdownMenuItem({ EuLabel("Pick a time…", style = MaterialTheme.typography.bodyLarge) }, { sendMenu = false; val text = draft.trim(); pickTime(context) { t -> goAt(text, t) } })
                     if (!canReply) Text(
                         "At its time it is brought back to you to send in $app: it cannot go by itself until this chat has a message to answer.",
@@ -1124,9 +1124,9 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 Spacer(Modifier.height(20.dp))
             }
             item {
-                EuSection("Messages and emails", "Two categories. One that is off stays out of the inbox and raises nothing; it is still written down, and is all there when switched back on.")
-                EuSwitchRow("Messages", showMessages, { store.showMessages = it }, about = "Chats and texts.")
-                EuSwitchRow("Emails", showEmails, { store.showEmails = it }, about = "Mail, as mail apps announce it.")
+                EuSection("Messages and emails", "Two categories. One that is off is not recorded at all, and nothing is filled in when it is switched back on.")
+                EuSwitchRow("Messages", showMessages, { store.showMessages = it }, about = "Chats and texts. Off: none are recorded; earlier ones are kept, hidden.")
+                EuSwitchRow("Emails", showEmails, { store.showEmails = it }, about = "Mail, as mail apps announce it. Off: none is recorded; earlier mail is kept, hidden.")
                 Spacer(Modifier.height(20.dp))
             }
             if (sources.isNotEmpty()) item {

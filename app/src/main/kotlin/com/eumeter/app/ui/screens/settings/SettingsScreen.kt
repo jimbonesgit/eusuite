@@ -1271,11 +1271,12 @@ fun SettingsScreen(
         // THE ALARM LOG, sendable: every ring's steps (AlarmLog) — the
         // answer to "it never made a sound" is in this file.
         TextButton(onClick = {
-            val text = com.eumeter.app.data.time.AlarmLog.tail(freezeCtx)
+            // Newest first: a target that cuts a long message cuts the old end.
+            val text = com.eumeter.app.data.time.AlarmLog.forSharing(freezeCtx)
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, "eumeter alarm log")
-                putExtra(Intent.EXTRA_TEXT, text.ifBlank { "(no rings recorded yet)" })
+                putExtra(Intent.EXTRA_TEXT, if (text.isBlank()) "(no rings recorded yet)" else "eumeter alarm log, newest first\n$text")
             }
             freezeCtx.startActivity(Intent.createChooser(send, "Share alarm log"))
         }) {

@@ -278,6 +278,11 @@ class AlarmEngine @Inject constructor(
      * clears those too); just passed — it rings now; long passed — the ring
      * is written off as missed, which is what it was.
      *
+     * NOT WHEN THE PHONE WAS OFF at the moment the snooze ended (James,
+     * 2026-11-17): a phone switched on afterwards does not ring late — the
+     * ring is written down as did not ring, phone was off, with the notice.
+     * Ringing late is for a phone that was running and lost the signal.
+     *
      * "Rings now" is the SAME SIGNAL, set for a time already gone, which
      * AlarmManager delivers at once. Not a ring started from here: this
      * runs at boot and at any process start, where Android may refuse the
@@ -285,8 +290,10 @@ class AlarmEngine @Inject constructor(
      */
     private suspend fun settleSnoozes(repost: Boolean) {
         val now = System.currentTimeMillis()
+        val upFor = android.os.SystemClock.elapsedRealtime()
         val waiting = ArrayList<PendingFire>()
         val lapsed = ArrayList<PendingFire>()
+        val offThen = HashSet<Long>()
         val fmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
         mutex.withLock {
             // Every (re)arm and cancel below is done under the lock: an Off
@@ -294,7 +301,15 @@ class AlarmEngine @Inject constructor(
             // already ended the alarm and it is not here to be armed.
             _pendingFires.value.values.forEach { f ->
                 val until = f.snoozedUntil ?: return@forEach
-                when (snoozeStanding(until, now)) {
+                val standing = snoozeStanding(until, now)
+                if (standing != SnoozeStanding.WAITING && phoneWasOffAt(until, now, upFor)) {
+                    AlarmLog.append(context, "snooze: metric ${f.metricId} was due ${fmt.format(java.util.Date(until))} while the PHONE WAS OFF — not rung late, written down as did not ring")
+                    scheduler.cancelSnoozeRing(f.metricId)
+                    scheduler.cancelRingGuard(f.metricId)
+                    cancelAlarmNotification(context, f.metricId)
+                    lapsed += f
+                    offThen += f.metricId
+                } else when (standing) {
                     SnoozeStanding.WAITING -> {
                         armSnooze(f.metricId, until)
                         waiting += f
@@ -324,7 +339,7 @@ class AlarmEngine @Inject constructor(
         lapsed.forEach { f ->
             runCatching {
                 if (f.timer) timerEngine.get().onRingEnded(f.metricId, offAt = null)
-                else logMissed(f, now)
+                else logMissed(f, now, phoneWasOff = f.metricId in offThen)
             }
         }
     }
@@ -367,7 +382,7 @@ class AlarmEngine @Inject constructor(
         ensureLoaded()
         val overdue = _pendingFires.value.values.any { f -> f.snoozedUntil?.let { now - it > OVERDUE_SNOOZE_MS } == true }
         if (overdue) runCatching { settleSnoozes(repost = false) }
-        val armedOverdue = mutex.withLock { overdueArmed(armedAlarms(), now).isNotEmpty() }
+        val armedOverdue = mutex.withLock { overdueArmed(armedAlarms(), now, now - android.os.SystemClock.elapsedRealtime()).isNotEmpty() }
         if (armedOverdue) runCatching { rescheduleAll() }
     }
 
@@ -397,6 +412,9 @@ class AlarmEngine @Inject constructor(
     suspend fun rescheduleAll() {
         val alarms = metricRepository.observeActive().first().filter { it.inputType == Metric.InputType.ALARM }
         val now = System.currentTimeMillis()
+        // When this run of the phone began, by the wall clock: an alarm armed
+        // for a time before it was due while the phone was off.
+        val bootedAt = now - android.os.SystemClock.elapsedRealtime()
         val neverFired = ArrayList<Pair<Metric, Long>>()
         mutex.withLock {
             // WHAT WAS ARMED IS WRITTEN DOWN (metric → the time its signal
@@ -407,7 +425,7 @@ class AlarmEngine @Inject constructor(
             // start, every re-arm and every return to the app.
             val before = armedAlarms()
             val armed = before.toMutableMap()
-            overdueArmed(armed, now).forEach { (id, at) ->
+            overdueArmed(armed, now, bootedAt).forEach { (id, at) ->
                 armed.remove(id)
                 alarms.firstOrNull { it.id == id && alarmsOn(it.config) }?.let { neverFired += it to at }
             }
@@ -431,7 +449,10 @@ class AlarmEngine @Inject constructor(
             armed.keys.retainAll(alarms.map { it.id }.toSet())
             if (armed != before) settings.setArmedAlarms(armedAlarmsToJson(armed))
         }
-        neverFired.forEach { (metric, at) -> runCatching { onNeverFired(metric, at, now) } }
+        // A one-shot alarm written off there is switched off: armed once more
+        // without it (nothing is overdue the second time round).
+        val disarmed = neverFired.count { (metric, at) -> runCatching { onNeverFired(metric, at, now) }.getOrDefault(false) }
+        if (disarmed > 0) rescheduleAll()
     }
 
     /** Caller must hold [mutex]. */
@@ -447,32 +468,55 @@ class AlarmEngine @Inject constructor(
     }
 
     /**
-     * AN ARMED ALARM'S TIME PASSED AND ITS SIGNAL NEVER CAME. Not long ago:
-     * the same signal is sent again, for the time already gone, and it
-     * rings now — late, and said to be late in the log. Longer ago than
-     * that, ringing would only confuse: it is written into the alarm's
-     * history as "did not ring", and a notice says so out loud.
+     * AN ARMED ALARM'S TIME PASSED AND ITS SIGNAL NEVER CAME ([lateFireVerdict]).
+     *
+     * The phone was running and it was not long ago: the same signal is
+     * sent again, for the time already gone, and it rings now — late, and
+     * said to be late in the log. Longer ago than that, ringing would only
+     * confuse: it is written into the alarm's history as "did not ring",
+     * and a notice says so out loud.
+     *
+     * THE PHONE WAS OFF at the alarm's time (James, 2026-11-17): it NEVER
+     * rings late, however soon it is switched on again. It is written down
+     * as did not ring, phone was off, and the notice says the same.
+     *
+     * True when the alarm was one-shot and has been switched off here: that
+     * one occurrence is over, and it must not come round again tomorrow.
      */
-    private suspend fun onNeverFired(metric: Metric, at: Long, now: Long) {
+    private suspend fun onNeverFired(metric: Metric, at: Long, now: Long): Boolean {
         val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
         val due = fmt.format(java.util.Date(at))
-        if (now - at <= LATE_FIRE_RING_MS) {
+        val verdict = lateFireVerdict(at, now, android.os.SystemClock.elapsedRealtime())
+        if (verdict == LateFire.RING_LATE) {
             AlarmLog.append(context, "missed signal: '${metric.name}' was armed for $due and its signal NEVER ARRIVED — sent again, rings now (late)")
             scheduler.scheduleAlarm(metric.id, at)
-            return
+            return false
         }
-        AlarmLog.append(context, "missed signal: '${metric.name}' was armed for $due and its signal NEVER ARRIVED — written down as did not ring")
+        val phoneOff = verdict == LateFire.PHONE_WAS_OFF
+        AlarmLog.append(
+            context,
+            if (phoneOff) "missed alarm: '${metric.name}' was armed for $due and the PHONE WAS OFF then — not rung late, written down as did not ring"
+            else "missed signal: '${metric.name}' was armed for $due and its signal NEVER ARRIVED — written down as did not ring",
+        )
         logMetricEntry(
             metricId  = metric.id,
             valueText = DID_NOT_RING,
-            note      = "⏰ due $due · did not ring",
+            note      = neverFiredNote(due, phoneOff),
             timestamp = at,
         )
         postAlarmFailedNotification(
             context, metric.id,
             title = "${metric.name.ifBlank { "Alarm" }} did not ring",
-            text  = "It was set for ${dayAndTime(at, now)} and never rang.",
+            text  = if (phoneOff) "It was set for ${dayAndTime(at, now)}. The phone was off then."
+                    else "It was set for ${dayAndTime(at, now)} and never rang.",
         )
+        val specs = parseAlarmSpecs(metric.config)
+        if (specs.isEmpty() || !specs.all { it is AlarmSpec.Once }) return false
+        val fresh = metricRepository.getMetricById(metric.id) ?: metric
+        val cfg = runCatching { JSONObject(fresh.config ?: "{}") }.getOrElse { JSONObject() }
+        cfg.put("alarmsOn", false)
+        metricRepository.updateMetric(fresh.copy(config = cfg.toString()))
+        return true
     }
 
     /** Receiver entry point: an alarm signal arrived for [metricId]. */
@@ -952,7 +996,7 @@ class AlarmEngine @Inject constructor(
      * learned of a silent snooze from the silence, and the history called
      * it "no response" (2026-11-17).
      */
-    private suspend fun logMissed(fire: PendingFire, now: Long) {
+    private suspend fun logMissed(fire: PendingFire, now: Long, phoneWasOff: Boolean = false) {
         // What the ring service reported may not have reached the stored ring yet.
         val heard = AlarmRingService.lastSounded?.takeIf { it.first == fire.metricId }?.second
         val f = if (heard != null && heard > (fire.heardAt ?: 0L)) fire.copy(heardAt = heard) else fire
@@ -961,7 +1005,8 @@ class AlarmEngine @Inject constructor(
         logMetricEntry(
             metricId  = f.metricId,
             valueText = if (outcome is Unanswered.DidNotRing) DID_NOT_RING else "missed",
-            note      = unansweredNote(f, outcome) { fmt.format(java.util.Date(it)) } + soundNote(f),
+            note      = unansweredNote(f, outcome) { fmt.format(java.util.Date(it)) } +
+                (if (phoneWasOff && outcome is Unanswered.DidNotRing) PHONE_WAS_OFF_NOTE else "") + soundNote(f),
             timestamp = f.firedAt,
         )
         if (outcome is Unanswered.DidNotRing) {
@@ -970,7 +1015,8 @@ class AlarmEngine @Inject constructor(
             postAlarmFailedNotification(
                 context, f.metricId,
                 title = "$name did not ring",
-                text  = if (outcome.afterSnooze) "Snoozed until ${dayAndTime(outcome.dueAt, now)} — it never rang again."
+                text  = if (phoneWasOff && outcome.afterSnooze) "Snoozed until ${dayAndTime(outcome.dueAt, now)}. The phone was off then."
+                        else if (outcome.afterSnooze) "Snoozed until ${dayAndTime(outcome.dueAt, now)} — it never rang again."
                         else "It was due ${dayAndTime(outcome.dueAt, now)} and never made a sound.",
             )
         }
@@ -1007,16 +1053,51 @@ internal const val OPEN_AUDIT_EVERY_MS = 30_000L
 /** An armed alarm's signal is given this long to land before it counts as lost. */
 internal const val FIRE_GRACE_MS = 90_000L
 
-/** A lost alarm signal found this soon after its time still rings (late);
- *  found later it is only recorded and announced. */
+/** A lost alarm signal found this soon after its time still rings (late) —
+ *  on a phone that was running then; found later, or on a phone that was
+ *  off at the time, it is only recorded and announced ([lateFireVerdict]). */
 internal const val LATE_FIRE_RING_MS = 30 * 60_000L
 
 /** The entry value of a ring that was due and never sounded. */
 internal const val DID_NOT_RING = "did not ring"
 
-/** The armed alarms whose time has passed without their signal. */
-internal fun overdueArmed(armed: Map<Long, Long>, now: Long): Map<Long, Long> =
-    armed.filterValues { now - it > FIRE_GRACE_MS }
+/** Added to a "did not ring" note when the phone was off at the time. */
+internal const val PHONE_WAS_OFF_NOTE = " · phone was off"
+
+/**
+ * The armed alarms whose time has passed without their signal. One armed
+ * for before [bootedAt] (the wall-clock moment this run of the phone began)
+ * gets no grace: its signal died with the restart and is not on its way.
+ */
+internal fun overdueArmed(armed: Map<Long, Long>, now: Long, bootedAt: Long = Long.MIN_VALUE): Map<Long, Long> =
+    armed.filterValues { now - it > FIRE_GRACE_MS || it < bootedAt }
+
+/**
+ * WAS THE PHONE OFF AT [at]? It was when the phone has been up ([upForMs],
+ * time since boot, sleep included) for less long than [at] is ago: this run
+ * of the phone began after that moment. However the miss is found — the
+ * boot receiver, the app starting, the check on open — the answer is the same.
+ */
+internal fun phoneWasOffAt(at: Long, now: Long, upForMs: Long): Boolean = upForMs >= 0 && now - at > upForMs
+
+/** What becomes of an armed alarm whose time passed without its signal. */
+internal enum class LateFire { RING_LATE, PHONE_WAS_OFF, TOO_LATE }
+
+/**
+ * A phone that was OFF at the alarm's time never rings late — found at boot,
+ * it is recorded and announced, nothing more (James, 2026-11-17). A phone
+ * that was running and lost the signal rings late within [LATE_FIRE_RING_MS];
+ * later than that it too is only recorded and announced.
+ */
+internal fun lateFireVerdict(dueAt: Long, now: Long, upForMs: Long): LateFire = when {
+    phoneWasOffAt(dueAt, now, upForMs) -> LateFire.PHONE_WAS_OFF
+    now - dueAt <= LATE_FIRE_RING_MS   -> LateFire.RING_LATE
+    else                               -> LateFire.TOO_LATE
+}
+
+/** The history note of an armed alarm that was never signalled; [due] is its "HH:mm". */
+internal fun neverFiredNote(due: String, phoneWasOff: Boolean): String =
+    "⏰ due $due · did not ring" + if (phoneWasOff) PHONE_WAS_OFF_NOTE else ""
 
 internal fun armedAlarmsToJson(armed: Map<Long, Long>): String =
     JSONObject().apply { armed.forEach { (id, at) -> put(id.toString(), at) } }.toString()

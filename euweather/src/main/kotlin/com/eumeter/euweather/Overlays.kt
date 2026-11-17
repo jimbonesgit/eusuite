@@ -506,15 +506,21 @@ internal fun locate(ctx: Context, onFound: (Double, Double) -> Unit, onFail: (St
     val last: Location? = providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
     // Weather doesn't move with a street: a fix from the last two hours will do.
     if (last != null && System.currentTimeMillis() - last.time < 2 * 3_600_000L) return onFound(last.latitude, last.longitude)
-    val provider = listOf(LocationManager.NETWORK_PROVIDER, "fused", LocationManager.GPS_PROVIDER).firstOrNull { it in providers }
-    if (provider == null) return if (last != null) onFound(last.latitude, last.longitude) else onFail("Location is switched off.")
+    // Each source in turn: one that is on but silent (the network one indoors with no Wi-Fi nearby, or on an emulator)
+    // must not be the end of it while another could still answer.
+    val order = listOf(LocationManager.NETWORK_PROVIDER, "fused", LocationManager.GPS_PROVIDER).filter { it in providers }
+    if (order.isEmpty()) return if (last != null) onFound(last.latitude, last.longitude) else onFail("Location is switched off.")
     val gaveUp = { if (last != null) onFound(last.latitude, last.longitude) else onFail("Couldn't find where you are.") }
-    runCatching {
-        if (Build.VERSION.SDK_INT >= 30) {
-            lm.getCurrentLocation(provider, null, ctx.mainExecutor) { loc -> if (loc != null) onFound(loc.latitude, loc.longitude) else gaveUp() }
-        } else {
-            @Suppress("DEPRECATION")
-            lm.requestSingleUpdate(provider, { loc -> onFound(loc.latitude, loc.longitude) }, Looper.getMainLooper())
-        }
-    }.onFailure { gaveUp() }
+    fun tryFrom(i: Int) {
+        if (i >= order.size) return gaveUp()
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 30) {
+                lm.getCurrentLocation(order[i], null, ctx.mainExecutor) { loc -> if (loc != null) onFound(loc.latitude, loc.longitude) else tryFrom(i + 1) }
+            } else {
+                @Suppress("DEPRECATION")
+                lm.requestSingleUpdate(order[i], { loc -> onFound(loc.latitude, loc.longitude) }, Looper.getMainLooper())
+            }
+        }.onFailure { tryFrom(i + 1) }
+    }
+    tryFrom(0)
 }

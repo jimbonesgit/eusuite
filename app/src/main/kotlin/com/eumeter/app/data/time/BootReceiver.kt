@@ -14,6 +14,11 @@ import javax.inject.Inject
  * AlarmManager schedules die with a reboot; alarm and reminder specs do not.
  * Re-arm everything so the next metric alarm still rings.
  *
+ * AN ALARM WHOSE TIME PASSED WHILE THE PHONE WAS OFF DOES NOT RING NOW
+ * (James, 2026-11-17): [AlarmEngine.restore] writes it into the history as
+ * did not ring, phone was off, and posts the "did not ring" notice; the
+ * alarm is armed for its next time. See lateFireVerdict in AlarmEngine.kt.
+ *
  * AND WAKE EUSYNC. This is the one receiver on either app that the system is
  * guaranteed to run after every boot — eusync declares no BOOT_COMPLETED of
  * its own, and its WorkManager schedule, while normally persistent, is wiped

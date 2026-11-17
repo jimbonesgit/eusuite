@@ -416,13 +416,13 @@ fun AudioSheet(
                                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        TextButton(
+                        // The sheet's main act: tonal (FAMILY_UI §10).
+                        androidx.compose.material3.FilledTonalButton(
                             onClick = { finalizeAndClose(save = true) },
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
                                 text  = "Done",
-                                color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             )
                         }

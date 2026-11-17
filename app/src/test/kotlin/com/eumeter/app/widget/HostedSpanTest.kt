@@ -6,11 +6,11 @@ import org.junit.Test
 
 class HostedSpanTest {
     @Test fun launcherCellsBecomeGridSpans() {
-        assertEquals(8 to 3, hostedSpan(4, 2))      // the size live widgets always had
+        assertEquals(8 to 4, hostedSpan(4, 2))      // a cell is a standard panel: 2 columns, 2 rows
         assertEquals(4 to 2, hostedSpan(2, 1))
-        assertEquals(4 to 3, hostedSpan(2, 2))
+        assertEquals(4 to 4, hostedSpan(2, 2))
         assertEquals(2 to 2, hostedSpan(1, 1))
-        assertEquals(8 to 6, hostedSpan(5, 4))      // never wider than the page
+        assertEquals(8 to 8, hostedSpan(5, 4))      // never wider than the page
     }
 
     @Test fun unknownSizeLeavesTheDefault() {

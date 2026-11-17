@@ -246,6 +246,8 @@ fun EditCaptureDialog(
     var tags by remember { mutableStateOf(initialTags) }
     var value by remember { mutableStateOf(initialValue) }
     var pendingTimestamp by remember { mutableStateOf(initialTimestamp) }
+    // Delete asks first (the phone's "Discard this observation?"): an ordinary destructive ask, §7.
+    var askDelete by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -317,10 +319,19 @@ fun EditCaptureDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { EuLabel("Cancel") }
-            TextButton(onClick = onDelete) {
+            TextButton(onClick = { askDelete = true }) {
                 Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         },
+    )
+    if (askDelete) ConfirmDialog(
+        title = "Delete this entry?",
+        body = "What was recorded — its value, text and tags — is removed from the record. Changes typed here are not saved.",
+        confirmLabel = "Delete",
+        dismissLabel = "Keep",
+        destructive = true,
+        onDismiss = { askDelete = false },
+        onConfirm = { askDelete = false; onDelete() },
     )
 }
 
@@ -339,6 +350,8 @@ fun ConfirmDialog(
      * false and gets a plain confirm. Wins over [weighty].
      */
     destructive: Boolean = false,
+    /** The safe way out: "Cancel", or "Keep" where the ask is about losing something. */
+    dismissLabel: String = "Cancel",
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -350,7 +363,7 @@ fun ConfirmDialog(
                 EuLabel(confirmLabel, color = if (destructive) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel(dismissLabel) } },
     )
 }
 

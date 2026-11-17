@@ -142,7 +142,9 @@ object QrPicture {
     fun read(ctx: Context, uri: Uri): String? {
         fun open() = if (uri.scheme == "file") File(uri.path!!).inputStream() else ctx.contentResolver.openInputStream(uri)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        open()?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        // Asked for the bounds only, decodeStream ALWAYS returns null: only a picture that cannot be opened ends it
+        // here. (With the null taken as failure, no picture was ever read: 2026-11-17, emulator.)
+        (open() ?: return null).use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= LONGEST) sample *= 2

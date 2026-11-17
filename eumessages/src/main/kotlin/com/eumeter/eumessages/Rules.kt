@@ -152,6 +152,17 @@ object Rules {
         else -> MESSAGES
     }
 
+    /**
+     * Is a notification of [kind] taken at all? Only while its category is
+     * switched on. Off means not recorded: nothing of it is written to the
+     * store, and nothing is filled in afterwards — switching the category
+     * back on records from then. What was recorded before stays, hidden.
+     */
+    fun taken(kind: Int, messagesOn: Boolean, emailsOn: Boolean): Boolean = if (kind == EMAILS) emailsOn else messagesOn
+
+    /** Why a notification of a switched-off category was passed over (the "Notifications passed over" page; it holds no message text). */
+    fun offReason(kind: Int): String = if (kind == EMAILS) "Emails are switched off." else "Messages are switched off."
+
     // ── communities ─────────────────────────────────────────────────────────
 
     /** A group's title read as "community, then group". */

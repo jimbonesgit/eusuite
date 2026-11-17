@@ -104,8 +104,12 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         get() = prefs.getBoolean("takeOver", false)
         set(v) { prefs.edit().putBoolean("takeOver", v).apply(); bump() }
 
-    // ── messages and emails: two categories, each in or out of the inbox ────
-    /** Off = that category stays out of the inbox and raises nothing. It is still written down, and is there when switched back on. */
+    // ── messages and emails: two categories, each on or off ─────────────────
+    /**
+     * Off = that category is NOT RECORDED (InboxService.take, Rules.taken): nothing of it is written while it is
+     * off and nothing is filled in afterwards. What was recorded earlier stays in the store, hidden — out of the
+     * inbox, the grid, the pictures/links/files lists, the counts and the reminders — until it is switched back on.
+     */
     var showMessages: Boolean
         get() = prefs.getBoolean("showMessages", true)
         set(v) { prefs.edit().putBoolean("showMessages", v).apply(); bump() }
@@ -334,7 +338,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         } finally { db.endTransaction() }
         if (changed) bump()
         if (readNow) onRead?.invoke(id)
-        // a category that is out of the inbox is written down and raises nothing
+        // (a switched-off category does not get here from a notification; an import into one raises nothing)
         return Landed(id, if (id == openConv || !shows(p.kind)) 0 else fresh)
     }
 
@@ -534,7 +538,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     }
 
     /** The groups the person has made, the one most recently heard from first. */
-    fun spaces(): List<String> = readableDatabase.rawQuery("SELECT space FROM conv WHERE space!='' GROUP BY space ORDER BY MAX(last_time) DESC", null).use { c ->
+    fun spaces(): List<String> = readableDatabase.rawQuery("SELECT space FROM conv WHERE space!=''" + kindClause() + " GROUP BY space ORDER BY MAX(last_time) DESC", null).use { c ->
         buildList { while (c.moveToNext()) add(c.getString(0)) }
     }
 
@@ -584,23 +588,23 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
 
     /** How many messages carry each kind of thing — the content chips show only the kinds that exist. */
     fun contentCounts(): Map<String, Int> = listOf("pictures", "links", "files", "starred").associateWith { k ->
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM msg m WHERE ${carries(k)}", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM msg m JOIN conv c ON c.id=m.conv WHERE ${carries(k)}" + kindClause("c.kind"), null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
     }
 
     /** Messages carrying [kind], newest first, across every conversation (or within [conv]). */
     fun found(kind: String, conv: Long? = null, max: Int = 400): List<Found> =
         readableDatabase.rawQuery(
             "SELECT m.id, m.sender, m.text, m.time, m.out, m.media, m.star, m.conv, c.title, c.pkg FROM msg m JOIN conv c ON c.id=m.conv " +
-                "WHERE ${carries(kind)}" + (if (conv != null) " AND m.conv=$conv" else "") + " ORDER BY m.time DESC LIMIT $max", null,
+                "WHERE ${carries(kind)}" + kindClause("c.kind") + (if (conv != null) " AND m.conv=$conv" else "") + " ORDER BY m.time DESC LIMIT $max", null,
         ).use { c ->
             buildList { while (c.moveToNext()) add(Found(Msg(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5), c.getInt(6) != 0), c.getLong(7), c.getString(8), c.getString(9))) }
         }
 
     /** When each message from the other side arrived since [since], and through which app — the mirror's raw material. */
     fun arrivals(since: Long): List<Pair<Long, String>> = readableDatabase.rawQuery(
-        "SELECT m.time, c.pkg FROM msg m JOIN conv c ON c.id=m.conv WHERE m.out=0 AND m.time>=?", arrayOf(since.toString()),
+        "SELECT m.time, c.pkg FROM msg m JOIN conv c ON c.id=m.conv WHERE m.out=0 AND m.time>=?" + kindClause("c.kind"), arrayOf(since.toString()),
     ).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) } }
-    fun arrivalConversations(since: Long): Int = readableDatabase.rawQuery("SELECT COUNT(DISTINCT conv) FROM msg WHERE out=0 AND time>=?", arrayOf(since.toString())).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    fun arrivalConversations(since: Long): Int = readableDatabase.rawQuery("SELECT COUNT(DISTINCT m.conv) FROM msg m JOIN conv c ON c.id=m.conv WHERE m.out=0 AND m.time>=?" + kindClause("c.kind"), arrayOf(since.toString())).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
     // ── the grid ────────────────────────────────────────────────────────────
 
@@ -636,7 +640,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         bump()
     }
 
-    fun convsIn(space: String): List<Conv> = readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE space=? ORDER BY last_time DESC", arrayOf(space)).use { c ->
+    fun convsIn(space: String): List<Conv> = readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE space=?" + kindClause() + " ORDER BY last_time DESC", arrayOf(space)).use { c ->
         buildList { while (c.moveToNext()) add(conv(c)) }
     }
 
@@ -655,10 +659,10 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     fun setWaiting(id: Long) { writableDatabase.update("outbox", ContentValues().apply { put("waiting", 1) }, "id=?", arrayOf(id.toString())); bump() }
 
     /** Conversations whose "answer this later" time has come. */
-    fun dueReminders(now: Long): List<Conv> = readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE remind_at>0 AND remind_at<=?", arrayOf(now.toString())).use { c ->
+    fun dueReminders(now: Long): List<Conv> = readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE remind_at>0 AND remind_at<=?" + kindClause(), arrayOf(now.toString())).use { c ->
         buildList { while (c.moveToNext()) add(conv(c)) }
     }
-    fun nextReminder(): Long = readableDatabase.rawQuery("SELECT MIN(remind_at) FROM conv WHERE remind_at>0", null).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0 }
+    fun nextReminder(): Long = readableDatabase.rawQuery("SELECT MIN(remind_at) FROM conv WHERE remind_at>0" + kindClause(), null).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0 }
 
     fun setPinned(conv: Long, on: Boolean) = set(conv, "pinned", if (on) 1 else 0)
     fun setArchived(conv: Long, on: Boolean) = set(conv, "archived", if (on) 1 else 0)

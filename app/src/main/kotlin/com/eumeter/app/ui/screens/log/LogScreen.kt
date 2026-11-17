@@ -611,7 +611,7 @@ private fun PulseRow(
             )
             // COPYABLE — the record's own text (Jim: why should anything
             // not be copyable). Selection is a long press; a tap still acts.
-            androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f)) { Column {
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { androidx.compose.foundation.text.selection.SelectionContainer { Column {
                 Text(
                     text  = "Pulse — ${pulse.value?.let { v -> if (v == v.toLong().toDouble()) v.toLong().toString() else v.toString() } ?: "—"}",
                     style = MaterialTheme.typography.bodyMedium,
@@ -628,7 +628,7 @@ private fun PulseRow(
                 val annotation = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.PULSE.name to pulse.id]
                 AnnotationLine(annotation)
                 TagsLine(pulse.tags)
-            } }
+            } } }
             var showAnnotate by remember(pulse.id) { mutableStateOf(false) }
             AnnotateIconButton { showAnnotate = true }
             if (showAnnotate) {
@@ -832,7 +832,7 @@ private fun MetricEntryRow(
             )
             // COPYABLE — the record's own text (Jim: why should anything
             // not be copyable). Selection is a long press; a tap still acts.
-            androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f)) { Column {
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { androidx.compose.foundation.text.selection.SelectionContainer { Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text  = logEntry.metricName,
@@ -871,7 +871,7 @@ private fun MetricEntryRow(
                 val annotation = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.METRIC_ENTRY.name to entry.id]
                 AnnotationLine(annotation)
                 TagsLine(entry.tags)
-            } }
+            } } }
             var showAnnotate by remember(entry.id) { mutableStateOf(false) }
             AnnotateIconButton { showAnnotate = true }
             if (showAnnotate) {
@@ -1137,7 +1137,7 @@ private fun NoteRow(
             )
             // COPYABLE — the record's own text (Jim: why should anything
             // not be copyable). Selection is a long press; a tap still acts.
-            androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f)) { Column {
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { androidx.compose.foundation.text.selection.SelectionContainer { Column {
                 Text(
                     text  = label,
                     style = MaterialTheme.typography.bodyMedium,
@@ -1153,7 +1153,7 @@ private fun NoteRow(
                         else                        -> 3
                     },
                 )
-            } }
+            } } }
             var showAnnotate by remember(note.id) { mutableStateOf(false) }
             AnnotateIconButton { showAnnotate = true }
             if (showAnnotate) {
@@ -1235,7 +1235,7 @@ private fun AudioRow(
             )
             // COPYABLE — the record's own text (Jim: why should anything
             // not be copyable). Selection is a long press; a tap still acts.
-            androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f)) { Column {
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { androidx.compose.foundation.text.selection.SelectionContainer { Column {
                 Text(
                     text  = "Audio  ·  $durationLabel",
                     style = MaterialTheme.typography.bodyMedium,
@@ -1254,7 +1254,7 @@ private fun AudioRow(
                                else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                 )
-            } }
+            } } }
         }
         // ── Audio tag picker — always visible, same pattern as free notes ────
         var showTagPicker by remember(audio.id) {

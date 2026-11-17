@@ -13,6 +13,10 @@ import androidx.compose.runtime.setValue
  *   search, then goes to the PREVIOUS SCREEN IN THE VISIT HISTORY — and only
  *   at the first screen does it leave the app.
  *
+ *   With more than one tab open, Back at a tab's first screen CLOSES THAT
+ *   TAB and returns to the one before it; only the last tab left leaves the
+ *   app (Jim, 2026-11-17: this is wanted). Pinned in NavStackTest.
+ *
  *   The arrow in a folder's bar goes UP, to the parent folder (from a top
  *   folder, to Home). Everywhere else the bar's arrow is Back.
  *

@@ -360,7 +360,7 @@ private fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Pl
             val name = remember(p, probeNear) { nearName(p.lat, p.lon, known) }
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SelectionContainer(Modifier.weight(1f).padding(start = 8.dp)) {
+                    androidx.compose.foundation.layout.Box(Modifier.weight(1f).padding(start = 8.dp), propagateMinConstraints = true) { SelectionContainer {
                         Column {
                             Text(
                                 (name ?: coords(p.lat, p.lon)) + when {
@@ -385,7 +385,7 @@ private fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Pl
                                 pf?.takeIf { !nowAt.isNaN() }?.hourly?.windDir?.get(nowAt.toInt())?.takeIf { !it.isNaN() }?.let { WindArrow(it, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.padding(start = 4.dp).size(13.dp)) }
                             }
                         }
-                    }
+                    } }
                     if (pf != null && naming == null) TextButton(onClick = { naming = probeNear?.first?.takeIf { name == it }.orEmpty() }) { Text("Save", maxLines = 1, softWrap = false) }
                     TextButton(onClick = { probe = null; naming = null }) { Text("Close", maxLines = 1, softWrap = false) }
                 }
