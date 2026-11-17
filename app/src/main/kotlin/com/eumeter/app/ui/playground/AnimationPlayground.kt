@@ -123,11 +123,11 @@ private enum class Anim(val title: String) {
     CURRENT("Current"),
     INSTANT("Instant"),
     FADE("Fade"),
-    GROW("Grow from panel"),
+    GROW("Grow from tile"),
     REVEAL("Clip reveal"),
     SLIDE("Slide up"),
     SWING("Door swing"),
-    ZOOM("Zoom into panel"),
+    ZOOM("Zoom into tile"),
     // A FILING CABINET opening (Jim, 2026-10-30: "like door swing but
     // conveys a filing cabinet opening"): the panel is a drawer front that
     // pulls out toward you; its dark inside, folder tabs showing, opens
@@ -182,7 +182,7 @@ private fun Playground() {
         ) {
             Text("Animation playground", style = MaterialTheme.typography.headlineSmall, color = AmberGlow, modifier = Modifier.padding(top = 16.dp))
             Text(
-                "Pretend panels — nothing here touches your record. Each row is a kind of place; each panel there opens it with one animation. Hold a panel to change its size.",
+                "Pretend tiles — nothing here touches your record. Each row is a kind of place; each tile there opens it with one animation. Hold a tile to change its size.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),

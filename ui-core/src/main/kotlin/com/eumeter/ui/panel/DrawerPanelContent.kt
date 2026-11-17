@@ -50,6 +50,7 @@ fun DrawerPanelContent(
     val ink = if (full) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     val panelOrigin = androidx.compose.runtime.remember { com.eumeter.ui.PanelOrigin() }
     val altOpen = com.eumeter.ui.cabinet.LocalAltOpen.current
+    val drawerToFront = LocalDrawerToFront.current
     androidx.compose.material3.Surface(
         // Squarer than every other panel: the cabinet is furniture.
         shape    = RoundedCornerShape(6.dp),
@@ -60,6 +61,8 @@ fun DrawerPanelContent(
             .panelGestures(key = drawerUid to "drawer") { event ->
                 when (event) {
                     is PanelGestureEvent.Tap      -> { panelOrigin.capture(); onOpenDrawer(drawerUid) }
+                    // A door filed in a closed drawer: back to that drawer's front (DrawerFront).
+                    is PanelGestureEvent.DoubleTap -> drawerToFront?.invoke()
                     is PanelGestureEvent.EditMode -> onLongPress()
                     is PanelGestureEvent.AltOpen  -> altOpen?.invoke(com.eumeter.ui.cabinet.AltOpenTarget.Drawer(drawerUid))
                     else                          -> Unit

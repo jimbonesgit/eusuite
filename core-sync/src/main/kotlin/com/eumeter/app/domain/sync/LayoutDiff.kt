@@ -146,9 +146,17 @@ object LayoutDiff {
         if (k != "door") k else if (row.optString("sig").startsWith("drawer:")) "cabinet door" else "room door"
     }
 
-    /** A row's name for the list; an old row's bare "Door" says its kind. */
+    /**
+     * A row's name for the list; an old row's bare "Door" says its kind. A
+     * nameless tile's row is written "Panel" (the stored value stays as it
+     * always was) and reads "Tile", the word the app uses for it.
+     */
     fun shownName(row: JSONObject): String = row.optString("name").let { n ->
-        if (n == "Door" && row.optString("kind") == "door") shownKind(row).replaceFirstChar { it.uppercase() } else n.ifBlank { "Panel" }
+        when {
+            n == "Door" && row.optString("kind") == "door" -> shownKind(row).replaceFirstChar { it.uppercase() }
+            n.isBlank() || (n == "Panel" && row.optString("kind") == "panel") -> "Tile"
+            else -> n
+        }
     }
 
     /** Rows not tombstoned, not restored, newer than [KEEP_MS]; newest first. */

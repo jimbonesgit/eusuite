@@ -1440,7 +1440,7 @@ private fun StandingEditor(
                     destinations = com.eumeter.desktop.store.CabinetOps.fileDestinations(
                         store, com.eumeter.desktop.store.CabinetOps.drawerUidOf(metric),
                     ),
-                    blurb = "Now in ${filing.text}. Its panel moves with it; any windows stay where they are.",
+                    blurb = "Now in ${filing.text}. Its tile moves with it; any windows stay where they are.",
                     newDrawerHint = "name a cabinet to make",
                     onPick = { d -> onFiled(com.eumeter.desktop.store.CabinetOps.fileAt(store, metric.rowUid, d.key)) },
                     onPickNewDrawer = { parent, name ->

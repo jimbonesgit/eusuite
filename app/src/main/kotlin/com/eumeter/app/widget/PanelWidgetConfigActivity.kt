@@ -53,8 +53,8 @@ class PanelWidgetConfigActivity : ComponentActivity() {
             val accentHex by settings.themeColorHex.collectAsState(initial = null)
             EumeterTheme(darkTheme = isDark, accentHex = accentHex) {
                 WidgetChooserScreen(
-                    title = "Choose a panel",
-                    blurb = "The widget shows this panel and stays in sync with the app.",
+                    title = "Choose a tile",
+                    blurb = "The widget shows this tile and stays in sync with the app.",
                     mode  = ChooserMode.PANEL,
                     load  = {
                         loadChooserData(panelRepository, roomDao, drawerDao, metricRepository, entryDao, ChooserMode.PANEL)

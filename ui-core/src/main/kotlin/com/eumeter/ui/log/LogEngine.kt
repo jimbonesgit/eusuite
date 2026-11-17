@@ -310,7 +310,7 @@ fun buildLogState(
     val browse = listOf(
         cat(
             LogEntryKind.METRIC, "Metric entries",
-            "Everything logged on your panels — numbers, yes/nos, text, choices, " +
+            "Everything logged on your tiles — numbers, yes/nos, text, choices, " +
                 "standing-note updates. Tap a metric for just its history.",
             perMetricRows,
         ),

@@ -199,5 +199,5 @@ Removed again: the scratch folder `Download/eutest`; the throwaway eulock
 vault (its phrase was typed in a test session — never reuse it); eufiles'
 link to the scratch folder; eubrowser's test tab; euweather's test condition
 and compared models; the "eutest timer" metric and its one run in eumeter
-(its removed-panel snapshot may still sit under gear › Removed panels). The
+(its removed-panel snapshot may still sit under gear › Removed tiles). The
 screen-stays-on-while-plugged-in setting is back to off.

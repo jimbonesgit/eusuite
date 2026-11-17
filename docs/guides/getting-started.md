@@ -19,7 +19,7 @@ else you both do.
 
 ## What a shared room is
 
-A room is a separate homescreen you walk into. It has its own panels, and
+A room is a separate homescreen you walk into. It has its own tiles, and
 what you record inside it belongs to the room rather than to your personal
 record.
 

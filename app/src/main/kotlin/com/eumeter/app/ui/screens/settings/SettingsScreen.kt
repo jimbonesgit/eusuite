@@ -410,7 +410,7 @@ fun SettingsScreen(
             "Classic motion",
             motion == "classic",
             onChange = { viewModel.setClassicMotion(it) },
-            about = "Instant drawers and plain fades, instead of apps zooming out of their panel, drawers growing, room doors and cabinet drawers opening.",
+            about = "Instant drawers and plain fades, instead of apps zooming out of their tile, drawers growing, room doors and cabinet drawers opening.",
         )
         // ── Theme colour (Jim, 2026-09-15): the app's accent, from the
         // standard amber to any colour — then home is treated exactly as a
@@ -531,7 +531,7 @@ fun SettingsScreen(
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("Notification dots on app panels", style = MaterialTheme.typography.bodyMedium)
+                    Text("Notification dots on app tiles", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         if (notifsOn) "On — a quiet dot while an app has a notification. euhome keeps only which apps do, never what they say." +
                             (notifState?.let { st ->
@@ -572,7 +572,7 @@ fun SettingsScreen(
         EuNavRow("How data is recorded", onClick = onHowRecorded, about = "Field-by-field, per metric type — your rows, transparently")
 
         // ── Tutorial (replayable any time) ────────────────────────────────
-        EuNavRow("Tutorial", onClick = onTutorial, about = "The two-minute tour — panels, gestures, metric types")
+        EuNavRow("Tutorial", onClick = onTutorial, about = "The two-minute tour — tiles, gestures, metric types")
 
         Spacer(Modifier.height(24.dp))
         HorizontalDivider()

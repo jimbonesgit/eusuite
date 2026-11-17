@@ -366,7 +366,7 @@ fun CreateMetricScreen(
                 enabled  = !state.isSaving,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                EuLabel(if (state.isSaving) "Saving…" else if (state.targetPanelId > 0L) "Add to compound panel" else "Create metric & panel")
+                EuLabel(if (state.isSaving) "Saving…" else if (state.targetPanelId > 0L) "Add to compound tile" else "Create metric & tile")
             }
             Spacer(Modifier.height(32.dp))
         }

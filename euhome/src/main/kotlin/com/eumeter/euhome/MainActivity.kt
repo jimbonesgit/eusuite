@@ -141,7 +141,7 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(24.dp))
                 EuSection(
                     "Notification dots",
-                    "Lets eumeter show a quiet dot on an app's panel while that app has a notification. " +
+                    "Lets eumeter show a quiet dot on an app's tile while that app has a notification. " +
                         "euhome keeps only which apps have one — never what they say.",
                 )
                 Spacer(Modifier.height(12.dp))
@@ -177,7 +177,7 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(24.dp))
                 EuSection(
                     "Quick-settings switches",
-                    "Lets a tap on eumeter's quick-settings panels switch the few things Android lets an app switch. " +
+                    "Lets a tap on eumeter's quick-settings tiles switch the few things Android lets an app switch. " +
                         "Wi-Fi, mobile data, airplane mode, location, hotspot, battery saver and NFC have no such switch for any app; " +
                         "eumeter opens the phone's own sheet for those.",
                 )

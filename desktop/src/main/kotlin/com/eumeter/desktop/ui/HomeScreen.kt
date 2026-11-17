@@ -1181,7 +1181,7 @@ fun LayoutGridScreen(
             com.eumeter.ui.cabinet.WindowDestinationDialog(
                 title = "Move \u201C${item.name}\u201D to\u2026",
                 destinations = moveDests,
-                blurb = if (isNote) "Its panel moves with it; any windows stay where they are."
+                blurb = if (isNote) "Its tile moves with it; any windows stay where they are."
                         else "The cabinet and everything in it move; its cabinet door follows onto the new parent's surface.",
                 onPick = { d ->
                     if (isNote) {
@@ -1426,13 +1426,13 @@ fun LayoutGridScreen(
                     // WHAT IS HERE WITH NO PANEL (Jim, 2026-11-07), the
                     // phone's entry: only while there is something to list.
                     if (noPanelHere.isNotEmpty()) DropdownMenuItem(
-                        text = { EuLabel("No panel here") },
+                        text = { EuLabel("No tile here") },
                         onClick = { layoutMenu = false; noPanelOpen = true },
                     )
                     // WHAT LEFT A GRID WITH CONTENT — on any device — comes
                     // back from here, whole (Jim, 2026-11-09). Only while there is something.
                     if (!inRoom && removedPanels.isNotEmpty()) DropdownMenuItem(
-                        text = { EuLabel("Removed panels") },
+                        text = { EuLabel("Removed tiles") },
                         onClick = { layoutMenu = false; removedOpen = true },
                     )
                     if (!inRoom) DropdownMenuItem(
@@ -1450,7 +1450,7 @@ fun LayoutGridScreen(
                     // gear is where a person looks for "how do I change
                     // this", so edit mode is named here too.
                     DropdownMenuItem(
-                        text = { EuLabel("Arrange panels") },
+                        text = { EuLabel("Arrange tiles") },
                         onClick = {
                             layoutMenu = false
                             slider = null
@@ -1545,7 +1545,7 @@ fun LayoutGridScreen(
                             ) { openCreate(com.eumeter.ui.model.PanelInputType.TIMER) }
                             addOption(
                                 "New drawer",
-                                "An empty compound panel that slides open — drop panels on it to fill it",
+                                "An empty compound tile that slides open — drop tiles on it to fill it",
                             ) { newCompound = true }
                             addOption(
                                 "New cabinet",
@@ -1558,7 +1558,7 @@ fun LayoutGridScreen(
                                 // there: entering never starts a session, and
                                 // sessions are a per-room default you can
                                 // switch off.
-                                "A separate homescreen you enter — with its own panels, " +
+                                "A separate homescreen you enter — with its own tiles, " +
                                     "and optional sessions you start yourself",
                             ) { creatingRoom = true }
                             // A window onto a CABINET is its door — the same
@@ -1567,7 +1567,7 @@ fun LayoutGridScreen(
                             addOption(
                                 "Something you have",
                                 "A cabinet door, room door or window to a metric or note you already have" +
-                                    (if (noPanelHere.isNotEmpty()) " — ${noPanelHere.size} here with no panel yet come first" else "") +
+                                    (if (noPanelHere.isNotEmpty()) " — ${noPanelHere.size} here with no tile yet come first" else "") +
                                     ". It stays housed where it is.",
                                 keepOpen = true,
                             ) { addHouseHere = false; addPickMetric = true }
@@ -1581,7 +1581,7 @@ fun LayoutGridScreen(
                             ) { filePickOpen = true }
                             addOption(
                                 "New spacer",
-                                "A blank panel for visual spacing — holds no data",
+                                "A blank tile for visual spacing — holds no data",
                             ) { openCreate(com.eumeter.ui.model.PanelInputType.SPACER) }
                             // ON EVERY SURFACE (Jim): a cabinet, a room's
                             // home, home. The housing row moves (§17.5) —
@@ -1595,7 +1595,7 @@ fun LayoutGridScreen(
                                 }
                                 addOption(
                                     "Refile items here",
-                                    "Move something you already have $here: it becomes where it lives. Its panel comes along; any windows stay.",
+                                    "Move something you already have $here: it becomes where it lives. Its tile comes along; any windows stay.",
                                     keepOpen = true,
                                 ) { addHouseHere = true; addPickMetric = true }
                                 addOption(
@@ -1654,7 +1654,7 @@ fun LayoutGridScreen(
                                 Text(
                                     text  = if (addSuperRoom)
                                         "PERSONAL RECORD — not room data. The metric stays in your personal record; " +
-                                            "this panel is only a window to it from inside the room. Everything " +
+                                            "this tile is only a window to it from inside the room. Everything " +
                                             "recorded through it goes to your general log and backup, never into " +
                                             "this room's record. Sessions ignore it: no gate, no clean-slate " +
                                             "reset, no session link. It looks visibly different so it never " +
@@ -2103,7 +2103,7 @@ fun LayoutGridScreen(
                             drawerDrop = DrawerDropAsk(
                                 panelId = pid, drawerUid = uid, doorPanelId = doorId,
                                 cabinetName = cabinet?.optString("name") ?: "the cabinet",
-                                thingName = pwm?.liveMetrics()?.singleOrNull()?.takeIf { pwm.childPanels.isEmpty() }?.label() ?: "this panel",
+                                thingName = pwm?.liveMetrics()?.singleOrNull()?.takeIf { pwm.childPanels.isEmpty() }?.label() ?: "this tile",
                                 doorInsideDrawer = target != null && !(target.metrics.isEmpty() && target.childPanels.isEmpty()),
                             )
                         },
@@ -2116,7 +2116,7 @@ fun LayoutGridScreen(
                             if (uids.isEmpty() && pwm.childPanels.isEmpty()) return@carriedFor null
                             CarriedPanel(
                                 panelId = pid,
-                                label = pwm.liveMetrics().firstOrNull()?.label() ?: "panel",
+                                label = pwm.liveMetrics().firstOrNull()?.label() ?: "tile",
                                 metricUids = uids,
                                 singleMetricUid = uids.singleOrNull(),
                             )
@@ -2257,7 +2257,7 @@ fun LayoutGridScreen(
                                         name = cfg.optString("panelName", "").takeIf {
                                             it.isNotBlank() && (cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false) || pwm.childPanels.isNotEmpty() || pwm.liveMetrics().size > 1)
                                         }
-                                            ?: pwm.liveMetrics().firstOrNull()?.label() ?: cfg.optString("panelName", "Panel"),
+                                            ?: pwm.liveMetrics().firstOrNull()?.label() ?: cfg.optString("panelName", "Tile"),
                                         detail = when {
                                             cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false) ->
                                                 "drawer" + (if (pwm.liveMetrics().isNotEmpty()) " · ${pwm.liveMetrics().size} metrics" else "")
@@ -2586,7 +2586,7 @@ fun LayoutGridScreen(
             title = { Text(if (many) "Archive these?" else "Archive this?") },
             text = {
                 Text(
-                    "$what ${if (many) "live" else "lives"} nowhere else on this grid: this panel is the only place. " +
+                    "$what ${if (many) "live" else "lives"} nowhere else on this grid: this tile is the only place. " +
                         "Removing it moves ${if (many) "them" else "it"} to the archive \u2014 every word and every entry is kept, " +
                         "and ${if (many) "they come" else "it comes"} back from Metrics \u203A Archived.",
                 )
@@ -2614,7 +2614,7 @@ fun LayoutGridScreen(
         if (noPanelHere.isEmpty()) noPanelOpen = false
         AlertDialog(
             onDismissRequest = { noPanelOpen = false },
-            title = { Text("No panel here") },
+            title = { Text("No tile here") },
             text = {
                 val byKey = remember(noPanelHere) { noPanelHere.associateBy { it.key } }
                 com.eumeter.ui.cabinet.NoPanelList(
@@ -2706,7 +2706,7 @@ fun LayoutGridScreen(
         if (removedPanels.isEmpty()) removedOpen = false
         AlertDialog(
             onDismissRequest = { removedOpen = false },
-            title = { Text("Removed panels") },
+            title = { Text("Removed tiles") },
             text = { com.eumeter.ui.cabinet.RemovedPanelsList(items = removedPanels, onRestore = { com.eumeter.desktop.store.RemovedPanels.restore(store, it.id) }) },
             confirmButton = { TextButton(onClick = { removedOpen = false }, modifier = Modifier.handCursor()) { EuLabel("Done") } },
         )

@@ -108,15 +108,15 @@ internal fun typeDescription(type: PanelInputType): String = when (type) {
     PanelInputType.STRING          -> "Short free-text entries logged over time — one line per entry."
     PanelInputType.MULTIPLE_CHOICE -> "Pick one of your own predefined options each time you log."
     PanelInputType.SURVEY          -> "A multi-question form — each completion is one dated response."
-    PanelInputType.SPACER          -> "A blank panel for visual spacing on the home grid — holds no data."
-    PanelInputType.WIDGET          -> "A panel that does something on a device — flashlight, camera, an app, a website. Holds no data."
+    PanelInputType.SPACER          -> "A blank tile for visual spacing on the home grid — holds no data."
+    PanelInputType.WIDGET          -> "A tile that does something on a device — flashlight, camera, an app, a website. Holds no data."
     PanelInputType.NOTE            -> "A living document you keep editing — pages, markdown, full history kept. An optional reset period logs and clears it each cycle (e.g. a daily diary)."
-    PanelInputType.TODO            -> "A task list with markdown checkboxes. Panel colour follows completion; an optional reset period clears finished tasks each cycle — unchecked ones carry over, completed ones stay in history."
-    PanelInputType.ROOM            -> "A separate homescreen you enter through this panel, with its own panels and its own record. Sessions are optional per room \u2014 off unless you switch them on \u2014 and when on, starting one times the visit and makes it one data point (study or experiment data). Otherwise a room is simply somewhere to keep and record things."
+    PanelInputType.TODO            -> "A task list with markdown checkboxes. Tile colour follows completion; an optional reset period clears finished tasks each cycle — unchecked ones carry over, completed ones stay in history."
+    PanelInputType.ROOM            -> "A separate homescreen you enter through this tile, with its own tiles and its own record. Sessions are optional per room \u2014 off unless you switch them on \u2014 and when on, starting one times the visit and makes it one data point (study or experiment data). Otherwise a room is simply somewhere to keep and record things."
     PanelInputType.DURATION        -> "How long something took, typed in. Every entry is a duration."
     PanelInputType.TIMER           -> "A countdown or a stopwatch. Tap to start the last length; tap the time to change it. A countdown rings like an alarm when it finishes. Every run is recorded, and can also be logged into a duration metric."
     PanelInputType.ALARM           -> "An alarm that rings on your schedule and records what happened: when it rang, when you turned it off, snoozes, and misses. Great for wake times and prompted check-ins."
-    PanelInputType.REMINDER        -> "Gentle nudges as ordinary notifications — no ringing, your device's sound rules decide. One panel manages any number: one-offs (tap to arm), daily or weekly times, every-N-hours. Each firing is recorded, and whether you responded."
+    PanelInputType.REMINDER        -> "Gentle nudges as ordinary notifications — no ringing, your device's sound rules decide. One tile manages any number: one-offs (tap to arm), daily or weekly times, every-N-hours. Each firing is recorded, and whether you responded."
 }
 
 /** The phone's InputType.displayName. */
@@ -450,8 +450,8 @@ fun MetricEditorScreen(
             ) {
                 Text(
                     if (!isNew) "Save changes"
-                    else if (intoCompound) "Add to compound panel"
-                    else "Create metric & panel",
+                    else if (intoCompound) "Add to compound tile"
+                    else "Create metric & tile",
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -996,7 +996,7 @@ private fun MetricTypeFields(
             // Spacer colour is handled in the shared colour section below.
         }
         PanelInputType.NOTE, PanelInputType.TODO -> {
-            Text("Panel colour", style = MaterialTheme.typography.labelMedium,
+            Text("Tile colour", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1031,7 +1031,7 @@ private fun MetricTypeFields(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
                 "checkDone" -> Text(
-                    text  = "Task lists (\"- [ ]\") drive the colour: the panel goes bright the moment every box is ticked. No tasks in the note — behaves like Auto.",
+                    text  = "Task lists (\"- [ ]\") drive the colour: the tile goes bright the moment every box is ticked. No tasks in the note — behaves like Auto.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
@@ -1126,7 +1126,7 @@ private fun MetricTypeFields(
     // it opens and how it shows live in its panel's settings.
     if (form.inputType == PanelInputType.WIDGET) {
         Spacer(Modifier.height(12.dp))
-        Text("Panel colour", style = MaterialTheme.typography.labelMedium,
+        Text("Tile colour", style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         ColourPickerRow(
             selectedHex = form.completeColorHex.ifBlank { null },
@@ -1401,8 +1401,8 @@ private fun ReminderTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
         onSelect = { up { copy(reminderMode = it, reminderItems = if (it == "single") reminderItems.ifEmpty { listOf(com.eumeter.ui.util.ReminderEditItem()) } else reminderItems) } },
     )
     Text(
-        text  = if (single) "The panel is this one reminder — tap it to arm or disarm; long-press to edit."
-                else "The panel is the door to a set — tap it to open the manager and add, edit or arm each reminder.",
+        text  = if (single) "The tile is this one reminder — tap it to arm or disarm; long-press to edit."
+                else "The tile is the door to a set — tap it to open the manager and add, edit or arm each reminder.",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
     )
@@ -1443,7 +1443,7 @@ private fun ReminderTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(
-                "Remove the panel once it has passed",
+                "Remove the tile once it has passed",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )

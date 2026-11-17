@@ -686,7 +686,7 @@ object CabinetOps {
         val all = mutableListOf<com.eumeter.ui.cabinet.WindowDestination>()
         all += com.eumeter.ui.cabinet.WindowDestination(
             com.eumeter.ui.cabinet.FilingKeys.HOME, if (store.roomMode) "This room's home" else "Home",
-            "the top level — its panel sits on the home screen",
+            "the top level — its tile sits on the home screen",
             current = current == null,
         )
         all += com.eumeter.ui.cabinet.WindowDestination(

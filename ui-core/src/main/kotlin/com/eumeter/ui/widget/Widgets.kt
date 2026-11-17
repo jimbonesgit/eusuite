@@ -154,7 +154,7 @@ fun isEuFamily(id: String): Boolean {
 }
 
 enum class WidgetIconMode(val key: String, val title: String) {
-    OWN("own", "Its own colours"), MONO("mono", "Black and white"), PANEL("panel", "Panel's colour"),
+    OWN("own", "Its own colours"), MONO("mono", "Black and white"), PANEL("panel", "Tile's colour"),
     /** Shaded into eumeter's core amber from a fixed warm dark — the same
      *  on every face (Jim, 2026-10-29). See iconModeFilter. */
     TONE("tone", "eumeter tone");
@@ -383,7 +383,7 @@ val LocalWidgetHost = staticCompositionLocalOf<WidgetHost?> { null }
 enum class WidgetLook(val key: String, val title: String, val lit: Boolean, val iconMode: WidgetIconMode, val hint: String) {
     PLAIN("plain", "Plain", false, WidgetIconMode.OWN, "The quiet face, apps as they are."),
     ICONS("icons", "Icon style", false, WidgetIconMode.MONO, "The quiet face, apps as grey-and-white glyphs like eumeter's own."),
-    LIT("lit", "Lit panels", true, WidgetIconMode.PANEL, "The lit amber a met goal wears, apps in the panel's colour."),
+    LIT("lit", "Lit tiles", true, WidgetIconMode.PANEL, "The lit amber a met goal wears, apps in the tile's colour."),
     TONE("tone", "eumeter tone", false, WidgetIconMode.TONE, "The quiet face, apps in eumeter's amber.");
     companion object {
         fun of(key: String?): WidgetLook? = entries.firstOrNull { it.key == key }

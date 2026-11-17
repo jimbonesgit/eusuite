@@ -619,7 +619,7 @@ internal fun EditGridPane(
                                     .optString("panelName", "")
                             }.getOrDefault("").ifBlank {
                                 c.metrics.firstOrNull()?.label()
-                                    ?: if (isDoor) "Room door" else "Panel"
+                                    ?: if (isDoor) "Room door" else "Tile"
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

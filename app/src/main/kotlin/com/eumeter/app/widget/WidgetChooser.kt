@@ -138,7 +138,7 @@ internal fun WidgetChooserScreen(
                 all == null -> Unit
                 all.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        if (mode == ChooserMode.PANEL) "No panels yet — create one in eumeter first."
+                        if (mode == ChooserMode.PANEL) "No tiles yet — create one in eumeter first."
                         else "No metrics yet — create one in eumeter first.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

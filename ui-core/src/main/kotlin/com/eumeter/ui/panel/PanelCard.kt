@@ -2,6 +2,7 @@ package com.eumeter.ui.panel
 
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.outlined.FirstPage
 import com.eumeter.ui.widget.isUnlinkedApp
 import androidx.compose.animation.animateColorAsState
 import com.eumeter.ui.model.PanelInputType
@@ -456,6 +457,24 @@ private fun CompoundSlidingPanel(
         val stackTop = drawerStackTop(maxHeight); val stackSide = drawerStackSide(maxWidth)
         DrawerStack(stackTop, stackSide)
         val folderSlide = LocalDrawerFolderSlide.current
+        // BACK TO THE FRONT (DrawerFront): the summary page, else the first
+        // entry. A small face takes it as its double tap; a larger one keeps
+        // each page's own double tap and wears an icon while away.
+        val faceW = (maxWidth - stackSide).value
+        val faceH = (maxHeight - stackTop).value
+        val inert = com.eumeter.ui.widget.LocalPanelInert.current
+        val atFront by remember(totalItems) {
+            androidx.compose.runtime.derivedStateOf { totalItems <= 0 || pagerState.currentPage % totalItems == 0 }
+        }
+        val toFront: () -> Unit = {
+            pagerScope.launch {
+                val front = DrawerFront.frontPage(pagerState.currentPage, totalItems)
+                // The pager's own slide for a finger; the arrows' quick one for a mouse.
+                if (mouseDialect) pagerState.animateScrollToPage(front, animationSpec = tween(200))
+                else pagerState.animateScrollToPage(front)
+            }
+        }
+        val nothing: () -> Unit = remember { {} }
         Surface(
             shape    = MaterialTheme.shapes.medium,
             color    = bgColor,
@@ -482,7 +501,31 @@ private fun CompoundSlidingPanel(
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
                 Box(Modifier.drawerStackSlide(page, pagerState, stackTop, stackSide, bgColor, folderSlide)) {
-                when (val item = pageItems[page % totalItems]) {
+                val item = pageItems[page % totalItems]
+                // What a double tap on THIS page does (DrawerFront.doubleTap):
+                // null leaves the page its own double tap.
+                val pageKind = when (item) {
+                    is PanelPage.FrontFace  -> DrawerFront.Page.FRONT
+                    is PanelPage.MetricPage ->
+                        if (item.metric.inputType == PanelInputType.WIDGET) DrawerFront.Page.APP else DrawerFront.Page.METRIC
+                    is PanelPage.ChildPage  -> {
+                        val cfg = if (item.child.metrics.isEmpty()) com.eumeter.ui.model.ConfigCache.parse(item.child.panel.displayConfig) else null
+                        when {
+                            cfg?.optString("drawerDoorFor", "").orEmpty().isNotBlank() -> DrawerFront.Page.DRAWER_DOOR
+                            (cfg?.optLong("roomDoorFor", -1L) ?: -1L) > 0             -> DrawerFront.Page.ROOM_DOOR
+                            else                                                      -> DrawerFront.Page.CHILD_DRAWER
+                        }
+                    }
+                }
+                val doubleTapInstead: (() -> Unit)? = when (
+                    DrawerFront.doubleTap(faceW, faceH, pageKind, atFront = page % totalItems == 0)
+                ) {
+                    DrawerFront.DoubleTap.TO_FRONT -> toFront
+                    DrawerFront.DoubleTap.NOTHING  -> nothing
+                    DrawerFront.DoubleTap.PAGE_OWN -> null
+                }
+                androidx.compose.runtime.CompositionLocalProvider(LocalDrawerToFront provides doubleTapInstead) {
+                when (item) {
                     is PanelPage.FrontFace -> {
                         CompoundFrontFace(
                             panelWithMetrics = panelWithMetrics,
@@ -520,7 +563,7 @@ private fun CompoundSlidingPanel(
                             onAlarmSnooze  = { mins -> onAlarmSnooze(item.metric.id, mins) },
                             onAlarmSetTime = onAlarmSetTime?.let { f -> { t: String -> f(item.metric.id, t) } },
                             onLogDuration  = onLogDuration,
-                            onViewData     = { onViewMetric(item.metric.id) },
+                            onViewData     = { doubleTapInstead?.invoke() ?: onViewMetric(item.metric.id) },
                             onOpenNote    = onOpenNote,
                             onOpenReminders = onOpenReminders,
                             onToggleTodo  = onToggleTodo,
@@ -560,7 +603,7 @@ private fun CompoundSlidingPanel(
                                     sessionActive  = info?.sessionActive == true,
                                     sessionPaused  = info?.sessionPaused == true,
                                     onOpenRoom     = onOpenRoom,
-                                    onViewRoomData = onViewRoomData,
+                                    onViewRoomData = { rid -> doubleTapInstead?.invoke() ?: onViewRoomData(rid) },
                                     onLongPress    = onLongPress,
                                 )
                             } else CompoundFrontFace(
@@ -580,6 +623,43 @@ private fun CompoundSlidingPanel(
                         }
                     }
                 }
+                }
+                }
+            }
+        }
+        // THE WAY BACK on a larger face, only while away from the front and
+        // never in edit mode. Drawn small and muted in the bottom corner (the
+        // one corner no face keeps a control in); a finger gets a full 48 dp
+        // target, a mouse the mark itself. Under the hover arrows, so those
+        // keep their clicks.
+        if (DrawerFront.showsIcon(faceW, faceH, atFront, inert, totalItems)) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = stackSide)
+                    .size(if (mouseDialect) 26.dp else DrawerFront.ICON_TARGET_DP.dp)
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication        = null,
+                        role              = androidx.compose.ui.semantics.Role.Button,
+                        onClick           = toFront,
+                    ),
+                contentAlignment = Alignment.BottomEnd,
+            ) {
+                Box(
+                    Modifier
+                        .padding(4.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.Outlined.FirstPage,
+                        contentDescription = "Back to the front",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
                 }
             }
         }
@@ -1078,6 +1158,7 @@ internal fun CompoundFrontFace(
     val frontPressCue = LocalPointerDialect.current == PointerDialect.Mouse
     var frontPressed by remember { mutableStateOf(false) }
     val frontHost = com.eumeter.ui.widget.LocalWidgetHost.current
+    val drawerToFront = LocalDrawerToFront.current
 
     Surface(
         shape    = MaterialTheme.shapes.medium,
@@ -1087,6 +1168,8 @@ internal fun CompoundFrontFace(
                 if (frontPressCue) frontPressed = event is PanelGestureEvent.Down
                 when (event) {
                     is PanelGestureEvent.Tap      -> onTap()
+                    // Inside a closed drawer: back to its front (DrawerFront).
+                    is PanelGestureEvent.DoubleTap -> drawerToFront?.invoke()
                     is PanelGestureEvent.EditMode -> onLongPress()
                     else                          -> Unit
                 }

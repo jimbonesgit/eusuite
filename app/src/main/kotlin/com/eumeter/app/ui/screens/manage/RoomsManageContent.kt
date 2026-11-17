@@ -373,7 +373,7 @@ fun RoomsManageContent(
         if (rooms.isEmpty()) {
             Spacer(Modifier.height(24.dp))
             Text(
-                text  = "No rooms yet.\nCreate one from the home screen (add a panel → Room), or paste a shared room code there.",
+                text  = "No rooms yet.\nCreate one from the home screen (add a tile → Room), or paste a shared room code there.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

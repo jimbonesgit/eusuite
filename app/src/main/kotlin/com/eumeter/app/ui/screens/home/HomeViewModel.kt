@@ -982,7 +982,7 @@ class HomeViewModel @Inject constructor(
             val targetIsDoor = runCatching { JSONObject(target.panel.displayConfig).optString("drawerDoorFor", "") }.getOrDefault("") == drawerUid
             val cabinet = drawerDao.getLive().firstOrNull { it.uid == drawerUid } ?: return@launch
             val thing = pwm.metrics.singleOrNull()?.takeIf { pwm.childPanels.isEmpty() }?.name
-                ?: if (isDrawerLike(pwm)) drawerNameOf(pwm) else "this panel"
+                ?: if (isDrawerLike(pwm)) drawerNameOf(pwm) else "this tile"
             _drawerDropAsk.value = DrawerDropAsk(panelId, drawerUid, targetPanelId, cabinet.name, thing, doorInsideDrawer = !targetIsDoor)
         }
     }
@@ -2459,9 +2459,9 @@ class HomeViewModel @Inject constructor(
                 _removalReview.value = RemovalReview(
                     ask, RemovalAction.Panel(panelId),
                     keepMeans = when {
-                        !isDrawerLike(pwm) && pwm.metrics.size <= 1 -> "the panel stays"
+                        !isDrawerLike(pwm) && pwm.metrics.size <= 1 -> "the tile stays"
                         parentName != null -> "it goes into $parentName"
-                        else -> "it stays where the panel was"
+                        else -> "it stays where the tile was"
                     },
                 )
                 return@launch
@@ -3511,7 +3511,7 @@ class HomeViewModel @Inject constructor(
                 panelId = panelId,
                 roomId = roomId,
                 roomName = room.name,
-                panelLabel = pwm.metrics.firstOrNull()?.label() ?: "panel",
+                panelLabel = pwm.metrics.firstOrNull()?.label() ?: "tile",
                 metricIds = pwm.metrics.map { it.id },
                 singleMetricId = pwm.metrics.singleOrNull()?.id,
                 shared = cfgShared || room.uid in sharedMarks,

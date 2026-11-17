@@ -486,7 +486,7 @@ fun MetricDetailScreen(
                 com.eumeter.ui.cabinet.WindowDestinationDialog(
                     title = "File in\u2026",
                     destinations = dests,
-                    blurb = "Now in ${filedIn ?: "Home"}. Its panel moves with it; any windows stay where they are.",
+                    blurb = "Now in ${filedIn ?: "Home"}. Its tile moves with it; any windows stay where they are.",
                     newDrawerHint = "name a cabinet to make",
                     onPick = { d -> viewModel.fileAt(d.key) },
                     onPickNewDrawer = { parent, name -> viewModel.fileAt(parent.key, name) },
@@ -781,8 +781,8 @@ internal fun ReminderTypeFields(
         onSelect = { onUpdate { copy(reminderMode = it, reminderItems = if (it == "single") reminderItems.ifEmpty { listOf(com.eumeter.ui.util.ReminderEditItem()) } else reminderItems) } },
     )
     Text(
-        text  = if (single) "The panel is this one reminder — tap it to arm or disarm; long-press to edit."
-                else "The panel is the door to a set — tap it to open the manager and add, edit or arm each reminder.",
+        text  = if (single) "The tile is this one reminder — tap it to arm or disarm; long-press to edit."
+                else "The tile is the door to a set — tap it to open the manager and add, edit or arm each reminder.",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
     )
@@ -827,7 +827,7 @@ internal fun ReminderTypeFields(
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(
-                "Remove the panel once it has passed",
+                "Remove the tile once it has passed",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
@@ -2113,7 +2113,7 @@ internal fun MetricTypeFields(
             // editable until the boundary; its final content is already in the
             // entry history, and the editor starts blank for the new period —
             // e.g. a daily diary that saves and clears each morning.
-            Text("Panel colour", style = MaterialTheme.typography.labelMedium,
+            Text("Tile colour", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
             // Chips that WRAP — five options never fit one segmented row
@@ -2152,7 +2152,7 @@ internal fun MetricTypeFields(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
                 "checkDone" -> Text(
-                    text  = "Task lists (\"- [ ]\") drive the colour: the panel goes bright the moment every box is ticked. No tasks in the note — behaves like Auto.",
+                    text  = "Task lists (\"- [ ]\") drive the colour: the tile goes bright the moment every box is ticked. No tasks in the note — behaves like Auto.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
@@ -2476,7 +2476,7 @@ internal fun MetricTypeFields(
     // it opens and how it shows live in its panel's settings.
     if (state.inputType == Metric.InputType.WIDGET) {
         Spacer(Modifier.height(12.dp))
-        Text("Panel colour", style = MaterialTheme.typography.labelMedium,
+        Text("Tile colour", style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         ColourPickerRow(
             selectedHex = state.completeColorHex.ifBlank { null },

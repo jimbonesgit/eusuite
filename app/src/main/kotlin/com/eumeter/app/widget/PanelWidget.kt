@@ -166,7 +166,7 @@ private fun WidgetContent(pwm: PanelWithMetrics?) {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text  = "Panel not found\nTap to open eumeter",
+                    text  = "Tile not found\nTap to open eumeter",
                     style = TextStyle(color = ColorProvider(OnSurfaceWarm.copy(alpha = 0.7f)), fontSize = 12.sp),
                 )
             }

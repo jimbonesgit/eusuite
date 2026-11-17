@@ -499,7 +499,7 @@ fun TodoEditorScreen(
                     com.eumeter.ui.cabinet.WindowDestinationDialog(
                         title = "File in\u2026",
                         destinations = dests,
-                        blurb = "Now in ${filing?.text ?: "Home"}. Its panel moves with it; any windows stay where they are.",
+                        blurb = "Now in ${filing?.text ?: "Home"}. Its tile moves with it; any windows stay where they are.",
                         newDrawerHint = "name a cabinet to make",
                         onPick = { d -> viewModel.fileAt(d.key) { toast(it) } },
                         onPickNewDrawer = { parent, name -> viewModel.fileAt(parent.key, name) { toast(it) } },

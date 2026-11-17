@@ -37,7 +37,7 @@ private val SECTIONS = listOf(
     DocSection(
         "How eumeter organizes data",
         "Three layers. METRICS are the things you chose to measure — each has a type, a configuration, " +
-        "and a home panel; metrics are the organizing principle of every data surface. " +
+        "and a home tile; metrics are the organizing principle of every data surface. " +
         "ENTRIES are the observations: every recording, of any kind, is one row under its metric. " +
         "Around them sits CONTEXT: tags (on anything), annotations (attachable to any observation), " +
         "notes on individual entries, rooms grouping activity into sessions, and reset periods giving entries their rhythm. " +
@@ -109,7 +109,7 @@ private val SECTIONS = listOf(
     DocSection(
         "To-do list",
         "Stored exactly like a standing note: every save is a full version row (text value field), " +
-        "so completed work is never lost. Markdown boxes (\"- [ ]\") are the tasks; the panel's " +
+        "so completed work is never lost. Markdown boxes (\"- [ ]\") are the tasks; the tile's " +
         "colour follows completion (progress lerp by default \u2014 3 of 4 ticked is 75% lit; " +
         "switchable in the metric's settings). With a reset period, the boundary clears COMPLETED " +
         "tasks only: a reset row marks the boundary, unchecked tasks (and any non-task lines) carry " +
@@ -120,16 +120,16 @@ private val SECTIONS = listOf(
         "Survey",
         "Completing a survey writes one response row (survey id + completion time) plus one answer row per question " +
         "(number or text, linked to response and question). " +
-        "A hidden yes/no companion entry powers goals and panel colours; it never appears in the log timeline. " +
+        "A hidden yes/no companion entry powers goals and tile colours; it never appears in the log timeline. " +
         "Question edits are reconciled — past answers keep pointing at the question they answered, " +
         "and survey versions are snapshotted so old responses stay interpretable. " +
-        "A survey is NOT automatically a metric or panel: the metric + panel pairing is created only " +
+        "A survey is NOT automatically a metric or tile: the metric + tile pairing is created only " +
         "when you pick Survey as a new metric's type. A survey built from room settings or the " +
         "surveys hub is just a survey.",
     ),
     DocSection(
         "Rooms & sessions",
-        "A room is a separate space with its own panels and its own record; entering it records nothing. " +
+        "A room is a separate space with its own tiles and its own record; entering it records nothing. " +
         "SESSIONS ARE OPTIONAL, per room, and OFF for a new room: without them a room has no Start button, " +
         "no session row, nothing to end — you simply record in it. With them on, an explicit session start creates a session row: " +
         "start time, end time, accumulated pause, and your start-survey answers linked by id. " +
@@ -150,8 +150,8 @@ private val SECTIONS = listOf(
         "with every loose note). At least one place, always; every kind decides independently. " +
         "Discarding a session marks it deleted (the trace is kept). " +
         "ROOMS ARE SECTIONED OFF: any metric placed in a room belongs to that room — " +
-        "except PERSONAL-RECORD panels, the one deliberate exception: created via the room's add " +
-        "chooser, a personal-record panel is a window OUT of the room — its metric stays in your personal record, " +
+        "except PERSONAL-RECORD tiles, the one deliberate exception: created via the room's add " +
+        "chooser, a personal-record tile is a window OUT of the room — its metric stays in your personal record, " +
         "everything recorded through it goes to the general log and backup, sessions ignore it " +
         "(no gate, no clean-slate reset, no session link), and it renders with hard-cut corners " +
         "so it never passes for room data. Otherwise: " +

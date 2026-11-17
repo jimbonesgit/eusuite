@@ -151,7 +151,7 @@ internal fun pickGroups(choices: List<PickItem>, q: String): List<FoldGroup<Pick
     // HERE, NO PANEL YET: cabinets, rooms, each kind, notes.
     val here = shown.filter { it.noPanelHere }
     if (here.isNotEmpty()) {
-        val section = "Here, no panel yet"
+        val section = "Here, no tile yet"
         here.groupBy {
             when { it.isCabinet -> "Cabinets"; it.isRoom -> "Rooms"; it.isNote -> "Notes and to-dos"; else -> it.kind }
         }.toSortedMap(compareBy<String> { when (it) { "Cabinets" -> 0; "Rooms" -> 1; "Notes and to-dos" -> 3; else -> 2 } }.thenBy { it.lowercase() })
@@ -287,7 +287,7 @@ fun RemovedPanelsList(
             val what = when (item.kind) {
                 "drawer" -> "drawer \u00b7 ${item.count} thing${if (item.count == 1) "" else "s"}"
                 "cabinet door", "room door" -> item.kind
-                else -> "panel"
+                else -> "tile"
             }
             FoldRow(
                 name = item.name,

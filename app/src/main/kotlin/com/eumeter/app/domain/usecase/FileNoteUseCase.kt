@@ -95,7 +95,7 @@ class FileNoteUseCase @Inject constructor(
         val all = mutableListOf<WindowDestination>()
         all += WindowDestination(
             FilingKeys.HOME, if (roomUid == null) "Home" else "This room's home",
-            "the top level — its panel sits on the home screen",
+            "the top level — its tile sits on the home screen",
             current = current == null,
         )
         all += WindowDestination(

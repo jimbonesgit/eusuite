@@ -51,7 +51,7 @@ Type scale (Material names): titleLarge 22/28 W500 · titleMedium 16/24 W500 ·
 bodyLarge 16/24 · bodyMedium 14/20 · labelLarge 14/20 W500 · labelSmall
 11/16 W500. The platform's font; no custom family.
 
-Corners: 4 dp chips and badges · 8 dp small · 12 dp panels and cards ·
+Corners: 4 dp chips and badges · 8 dp small · 12 dp tiles and cards ·
 20 dp sheets · 28 dp full sheets. Pills (chips, search fields) are fully
 round.
 
@@ -69,6 +69,9 @@ are one line with an ellipsis too.
 - Labels are sentence case ("Manage tags", "Save changes", "New metric"),
   never Title Case. (Metric type names such as "Text Entry" are written into
   the record's history and stay as they are.)
+- The thing on the home grid is a **tile** — a metric's, an app's, a
+  drawer's, a door's alike. "Panel" is not used in UI text (it remains in
+  code names and stored fields).
 - A hint does not live inside a label: "More: label, colours, tags…" is the
   longest a label gets; what a button will do goes in a muted line under it.
 - A two-tap confirm keeps a one-line label ("Tap again to leave"); what the
@@ -121,7 +124,8 @@ One icon per meaning:
 | Resize | `OpenInFull` | |
 | Drag | `DragHandle` | |
 | Expand / collapse, previous / next | `KeyboardArrowDown` / `KeyboardArrowUp` | a fold shows Down while closed, Up while open — in lists and trees alike |
-| Previous / next page, sideways | `AutoMirrored.KeyboardArrowLeft` / `KeyboardArrowRight` | month, home page, panel pager |
+| Previous / next page, sideways | `AutoMirrored.KeyboardArrowLeft` / `KeyboardArrowRight` | month, home page, a drawer tile's pager |
+| Back to the front | `FirstPage` | a drawer tile showing an entry: back to its summary page, or its first entry. Drawn 14 dp in an 18 dp disc, muted, bottom corner; only on a tile big enough for its 48 dp target (`DrawerFront`), where a small one takes a double tap instead |
 | A row that leads somewhere | `AutoMirrored.ArrowForwardIos` | at the row's end, `onSurfaceVariant` |
 | Send | `AutoMirrored.Send` | |
 | Play / pause | `Filled.PlayArrow` / `Filled.Pause` | the one filled pair |
@@ -176,7 +180,7 @@ eumeter's home (phone and desktop) draws its own gear button — 34 dp in a
 tight row on the phone; in the window's strip on the desktop — so it calls
 `EuGearMenuItems` inside its own `DropdownMenu`: the same scope, divider and
 "Open settings". Its quick settings lead (phone: "Dark theme", "Sync
-button" Quick sync / Full check, "Arrange panels" — the one act among
+button" Quick sync / Full check, "Arrange tiles" — the one act among
 them, because edit mode has no other named door; desktop: "Sync button");
 the ways in that Jim put behind that gear (manage pages, the log, recent
 notes, the shelves, layout import, "Open eusync") follow under a divider.
@@ -405,7 +409,7 @@ What is still open, each with its reason:
 - **eumeter's gear holds more than three to six items.** The quick
   settings and "Open settings" are as §6 says, but the ways in that Jim
   placed behind that gear one by one (manage pages, the log, recent notes,
-  "No panel here", "Removed panels", "Import a layout…", "Open eusync")
+  "No tile here", "Removed tiles", "Import a layout…", "Open eusync")
   are still in the same menu, under a divider. Moving them is his call.
   "View home as a list" is there as an action, not as a `Choice`: it is
   not on the settings page, and a quick item must be.
@@ -414,7 +418,7 @@ What is still open, each with its reason:
   The family's shared menus are bodyLarge. Changing eumeter's is one
   decision for all of its menus (the desktop's would grow), not made here.
 - **Marks inside content stay text**: sort direction in a list header
-  (`▲` / `▼` after the column's name), a panel's or home-screen widget's
+  (`▲` / `▼` after the column's name), a tile's or home-screen widget's
   face ("room ▸", "drawer ▸", "note ▸"), an annotation's `✎` in a row,
   and `›` between the parts of a path ("Work › Invoices"). They are part
   of what is read, not controls; a widget's face is drawn as text by the

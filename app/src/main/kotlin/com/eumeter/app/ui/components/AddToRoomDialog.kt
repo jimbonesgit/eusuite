@@ -60,15 +60,15 @@ fun AddToRoomDialog(
                     Spacer(Modifier.height(10.dp))
                     ChoiceCard(
                         title = "Make a drawer of them",
-                        body = "The panels simply join on your home screen — " +
-                            "\u201c$panelLabel\u201d and the room door share one panel. " +
+                        body = "The tiles simply join on your home screen — " +
+                            "\u201c$panelLabel\u201d and the room door share one tile. " +
                             "Nothing enters the room and nothing changes hands.",
                         onClick = onCompound,
                     )
                     Spacer(Modifier.height(8.dp))
                     if (metricCount > 0) ChoiceCard(
                         title = "A window into the room",
-                        body = "A panel with hard-cut corners appears inside the " +
+                        body = "A tile with hard-cut corners appears inside the " +
                             "room, and the metric STAYS YOURS: it remains on " +
                             "your home screen, in your personal record, and " +
                             "everything logged through the window records to " +
@@ -99,7 +99,7 @@ fun AddToRoomDialog(
                         Text(
                             "Moving isn't offered for a drawer — a " +
                                 "drawer holds several metrics ($metricCount here); " +
-                                "move them one panel at a time so each move is " +
+                                "move them one tile at a time so each move is " +
                                 "its own deliberate act.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -123,7 +123,7 @@ fun AddToRoomDialog(
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(Modifier.height(8.dp))
-                    Bullet("Its panel leaves your home screen; the metric lives behind this room's door from now on.")
+                    Bullet("Its tile leaves your home screen; the metric lives behind this room's door from now on.")
                     Bullet(
                         "On the next backup, the metric AND ALL ITS PAST ENTRIES move out of your " +
                             "personal record and into the room's folder — the room becomes their only home.",

@@ -169,7 +169,7 @@ fun WidgetDefaultsSettings(
             }
         }
         Text(
-            defaults.look.hint + " Any widget you have coloured or set an icon for keeps that; the rest can choose in their panel settings (long-press).",
+            defaults.look.hint + " Any widget you have coloured or set an icon for keeps that; the rest can choose in their tile settings (long-press).",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp),

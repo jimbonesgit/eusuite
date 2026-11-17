@@ -206,7 +206,7 @@ internal fun BackfillDialog(
                 }
                 if (becomesCurrent && m != null) {
                     Text(
-                        "No entry exists after this time — this will become the metric's most recent entry, and panels will show it as the current value.",
+                        "No entry exists after this time — this will become the metric's most recent entry, and tiles will show it as the current value.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.tertiary,
                     )

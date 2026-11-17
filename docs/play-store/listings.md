@@ -23,11 +23,11 @@ eusync is the optional courier. Neither phrases the other as required.
 > lives in a database on your phone, and nowhere else, ever — unless you
 > decide otherwise.
 >
-> - Arrange your own grid of one-tap panels: counters, toggles, sliders,
+> - Arrange your own grid of one-tap tiles: counters, toggles, sliders,
 >   timers, stopwatches, choice buttons, text
 > - Standing notes you rewrite over time, quick notes, voice notes
 > - Alarms and reminders that log how you responded
-> - Goals with streaks and glow — panels light up as you get there
+> - Goals with streaks and glow — tiles light up as you get there
 > - Charts and history for every metric's shape over time
 > - Rooms: separate spaces for separate parts of life, entered like sessions
 >

@@ -81,7 +81,7 @@ of the note's text; `[[links]]` are kept as text and don't jump yet.
 
 - **Writing.** Open, type, leave. Every save is a version; edits from two
   devices merge, and an unmergeable pair is shown in the editor.
-- **A note on home.** + › **New panel for an existing metric** › pick the
+- **A note on home.** + › **Something you have** › pick the
   note. That is a window: it shows and edits the note, which stays filed
   in its drawer. Removing a window changes nothing.
 - **Arranging.** Long-press to enter edit mode; drag, resize, carry to the
@@ -95,14 +95,14 @@ of the note's text; `[[links]]` are kept as text and don't jump yet.
 Removing a note's tile *inside its own drawer* archives the note (bring it
 back from Manage). Removing a window elsewhere does nothing to the note.
 
-### Filing panels, windows and the record (power users)
+### Filing tiles, windows and the record (power users)
 
 A note lives in exactly one drawer; the tile on that drawer's surface is
-its filing panel, every other tile is a window (derived: any surface other
+its filing tile, every other tile is a window (derived: any surface other
 than the note's own drawer). The drawer decides the record: a cabinet in
 home keeps notes in the general record, a cabinet in a room keeps them in
 the room's record, which is what the room shares. Moving between records
-moves the filing panel and removes windows left in the old record. Notes
+moves the filing tile and removes windows left in the old record. Notes
 keep their identity across moves; references are by identity, never path.
 
 ## What changes from Obsidian

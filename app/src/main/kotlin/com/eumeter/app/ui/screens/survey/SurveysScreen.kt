@@ -261,7 +261,7 @@ fun SurveysManageContent(
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title            = { Text("Delete \"${survey.title}\"?") },
-            text             = { Text("The survey, its metric and panel, and all recorded responses will be permanently deleted.") },
+            text             = { Text("The survey, its metric and tile, and all recorded responses will be permanently deleted.") },
             confirmButton    = {
                 TextButton(onClick = {
                     viewModel.deleteSurvey(survey.id)

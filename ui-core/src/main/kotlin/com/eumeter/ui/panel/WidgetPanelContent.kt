@@ -115,6 +115,7 @@ fun WidgetPanelContent(
     // tap must not ALSO open its app on top of whatever the widget did.
     val liveHosted = spec?.kind == WidgetKind.HOSTED && spec.hostedId != 0 && host?.hostsWidgets == true &&
         !com.eumeter.ui.widget.LocalPanelInert.current
+    val drawerToFront = com.eumeter.ui.panel.LocalDrawerToFront.current
     Box(modifier.fillMaxSize()) {
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -131,7 +132,12 @@ fun WidgetPanelContent(
                     }
                     // Two taps: a switch's settings page; anything else runs
                     // once (a fast double tap used to be swallowed whole).
-                    is PanelGestureEvent.DoubleTap -> if (spec != null && !liveHosted) {
+                    // In a closed drawer whose double tap goes back to its
+                    // front (DrawerFront), that is all it does. A live
+                    // widget keeps both taps for itself, as ever.
+                    is PanelGestureEvent.DoubleTap -> if (drawerToFront != null) {
+                        if (!liveHosted) drawerToFront()
+                    } else if (spec != null && !liveHosted) {
                         if (available) host?.open(metric.id, metric.name, spec)
                         else host?.configure(metric.id, metric.name, spec)
                     }

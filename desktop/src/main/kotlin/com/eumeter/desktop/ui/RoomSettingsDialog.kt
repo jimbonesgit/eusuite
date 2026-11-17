@@ -360,8 +360,8 @@ internal fun RoomSettingsDialog(
                             }, modifier = Modifier.handCursor()) {
                                 Text(
                                     if (confirm) "Tap again — replaces your arrangement of this room"
-                                    else if (isOwnDevice) (if (named) "Match your ${store.displayNameFor(wid)}" else "Match the newest arrangement") + " ($panelCount panels)"
-                                    else "Use ${if (named) store.displayNameFor(wid) else "another participant"}'s arrangement ($panelCount panels)",
+                                    else if (isOwnDevice) (if (named) "Match your ${store.displayNameFor(wid)}" else "Match the newest arrangement") + " ($panelCount tiles)"
+                                    else "Use ${if (named) store.displayNameFor(wid) else "another participant"}'s arrangement ($panelCount tiles)",
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 )

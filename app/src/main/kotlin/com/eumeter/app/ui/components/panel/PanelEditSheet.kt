@@ -478,7 +478,7 @@ fun PanelEditSheet(
                 .padding(top = 28.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Panel settings", style = MaterialTheme.typography.titleMedium)
+            Text("Tile settings", style = MaterialTheme.typography.titleMedium)
             HorizontalDivider()
 
             // Compound panels are intentionally minimal: size is set by drag
@@ -571,7 +571,7 @@ fun PanelEditSheet(
                         onCheckedChange = { partialIllumination = it; pushDisplayConfig() },
                     )
                     Text(
-                        text  = "When off, the panel only glows if active this period (ignores goal history)",
+                        text  = "When off, the tile only glows if active this period (ignores goal history)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -656,7 +656,7 @@ fun PanelEditSheet(
             if (isSpacerPanel || showFrontPage || isWidgetPanel) {
             SheetSection(title = if (isSpacerPanel || isWidgetPanel) "Colour" else "Display") {
                 if (!isSpacerPanel) {
-                Text("Panel colour", style = MaterialTheme.typography.labelMedium,
+                Text("Tile colour", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp))
                 if (!isWidgetPanel) Text("Tints the shared front summary page",
@@ -825,7 +825,7 @@ fun PanelEditSheet(
             val liveWidget = widgetMetric?.let { com.eumeter.ui.widget.WidgetSpec.parse(it.config)?.kind } == com.eumeter.ui.widget.WidgetKind.HOSTED
             if (onDuplicate != null && !liveWidget) {
                 TextButton(onClick = { onDuplicate(); onDismiss() }) {
-                    EuLabel("Duplicate panel")
+                    EuLabel("Duplicate tile")
                 }
             }
             TextButton(
@@ -840,7 +840,7 @@ fun PanelEditSheet(
                 // "Remove panel" reads as "delete the note".
                 Text(
                     if (panel.drawerUid != null) "Take off this shelf — the note stays filed"
-                    else "Remove panel",
+                    else "Remove tile",
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )

@@ -161,7 +161,7 @@ internal fun PanelSettingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Panel settings", style = MaterialTheme.typography.titleMedium) },
+        title = { Text("Tile settings", style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(
                 modifier = Modifier
@@ -254,7 +254,7 @@ internal fun PanelSettingsDialog(
                             onCheckedChange = { partialIllumination = it; pushDisplayConfig() },
                         )
                         Text(
-                            text  = "When off, the panel only glows if active this period (ignores goal history)",
+                            text  = "When off, the tile only glows if active this period (ignores goal history)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -316,7 +316,7 @@ internal fun PanelSettingsDialog(
                 if (isSpacerPanel || showFrontPage || isWidgetPanel) {
                 SheetSection(title = if (isSpacerPanel || isWidgetPanel) "Colour" else "Display") {
                     if (!isSpacerPanel) {
-                    Text("Panel colour", style = MaterialTheme.typography.labelMedium,
+                    Text("Tile colour", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp))
                     if (!isWidgetPanel) Text("Tints the shared front summary page",
@@ -533,7 +533,7 @@ internal fun PanelSettingsDialog(
 
                 if (onDuplicate != null) {
                     TextButton(onClick = { onDuplicate(); onDismiss() }) {
-                        EuLabel("Duplicate panel")
+                        EuLabel("Duplicate tile")
                     }
                 }
                 // SAY WHICH THING IS GOING. In a drawer a panel looks like
@@ -553,7 +553,7 @@ internal fun PanelSettingsDialog(
                     Spacer(Modifier.width(4.dp))
                     Text(
                         if (inDrawer) "Take off this shelf — the note stays filed"
-                        else "Remove panel",
+                        else "Remove tile",
                         color = MaterialTheme.colorScheme.error,
                         maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                     )

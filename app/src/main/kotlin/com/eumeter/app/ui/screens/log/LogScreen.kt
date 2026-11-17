@@ -2060,7 +2060,7 @@ private fun BrowseView(
         }
         if (allMetricRows.isEmpty()) {
             Text(
-                text  = "No metrics yet — create panels on the home screen and everything you log lands here.",
+                text  = "No metrics yet — create tiles on the home screen and everything you log lands here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2680,7 +2680,7 @@ private fun BackfillEntrySheet(
                 (latestTs == null || timestampMs > latestTs!!)
             if (becomesCurrent) {
                 Text(
-                    text  = "No entry exists after this time — this will become the metric's most recent entry, and panels will show it as the current value.",
+                    text  = "No entry exists after this time — this will become the metric's most recent entry, and tiles will show it as the current value.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.tertiary,
                 )

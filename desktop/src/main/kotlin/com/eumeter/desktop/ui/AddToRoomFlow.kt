@@ -131,15 +131,15 @@ internal fun AddToRoomDialog(
                     Spacer(Modifier.height(10.dp))
                     ChoiceCardLocal(
                         title = "Make a drawer of them",
-                        body = "The panels simply join on your home screen — " +
-                            "\u201c${carried.label}\u201d and the room door share one panel. " +
+                        body = "The tiles simply join on your home screen — " +
+                            "\u201c${carried.label}\u201d and the room door share one tile. " +
                             "Nothing enters the room and nothing changes hands.",
                         onClick = onCompound,
                     )
                     Spacer(Modifier.height(8.dp))
                     if (carried.metricUids.isNotEmpty()) ChoiceCardLocal(
                         title = "A window into the room",
-                        body = "A panel with hard-cut corners appears in your " +
+                        body = "A tile with hard-cut corners appears in your " +
                             "arrangement of the room, and the metric STAYS " +
                             "YOURS: it remains on your home screen, in your " +
                             "personal record, and everything logged through " +
@@ -166,7 +166,7 @@ internal fun AddToRoomDialog(
                         Text(
                             "Moving isn't offered for a drawer — a " +
                                 "drawer holds several metrics; move them one " +
-                                "panel at a time so each move is its own " +
+                                "tile at a time so each move is its own " +
                                 "deliberate act.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -190,7 +190,7 @@ internal fun AddToRoomDialog(
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(Modifier.height(8.dp))
-                    Bullet("Its panel leaves your home screen; the metric lives behind this room's door from now on.")
+                    Bullet("Its tile leaves your home screen; the metric lives behind this room's door from now on.")
                     Bullet(
                         "On your phone's next backup, the metric AND ALL ITS PAST ENTRIES move out of " +
                             "your personal record and into the room's folder — the room becomes their only home.",

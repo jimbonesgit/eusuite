@@ -159,7 +159,7 @@ fun OrganiseSheet(
             }
             Text(
                 if (focusName != null) "Tick what belongs in it, then ✓. Loose ones on $surfaceName move in."
-                else "Everything on $surfaceName and in its drawers. Pick things, then move them. Anything left on no panel is asked about first.",
+                else "Everything on $surfaceName and in its drawers. Pick things, then move them. Anything left on no tile is asked about first.",
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
             )
@@ -234,7 +234,7 @@ fun OrganiseSheet(
                                 here.isNotEmpty() && away.isNotEmpty() -> "$here  ·  also $away"
                                 here.isNotEmpty() -> here
                                 away.isNotEmpty() -> away
-                                item.kind == OrgKind.APP -> "Not on any panel"
+                                item.kind == OrgKind.APP -> "Not on any tile"
                                 else -> null
                             }
                             if (where != null) Text(

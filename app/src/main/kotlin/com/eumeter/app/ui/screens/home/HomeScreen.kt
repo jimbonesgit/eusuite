@@ -1001,7 +1001,7 @@ fun HomeScreen(
             com.eumeter.ui.cabinet.WindowDestinationDialog(
                 title = "Move \u201C${item.name}\u201D to\u2026",
                 destinations = moveDests,
-                blurb = if (isNote) "Its panel moves with it; any windows stay where they are."
+                blurb = if (isNote) "Its tile moves with it; any windows stay where they are."
                         else "The cabinet and everything in it move; its cabinet door follows onto the new parent's surface.",
                 onPick = { d ->
                     if (isNote) {
@@ -1027,7 +1027,7 @@ fun HomeScreen(
                 text = {
                     Text(
                         "It holds ${ask.count} thing${if (ask.count == 1) "" else "s"}. Keep them and they go where the drawer was; " +
-                            "remove them too and you decide, one by one, about anything that is on no other panel.",
+                            "remove them too and you decide, one by one, about anything that is on no other tile.",
                     )
                 },
                 confirmButton = {
@@ -1051,7 +1051,7 @@ fun HomeScreen(
             LaunchedEffect(noPanelHere.isEmpty()) { if (noPanelHere.isEmpty()) noPanelOpen = false }
             AlertDialog(
                 onDismissRequest = { noPanelOpen = false },
-                title = { Text("No panel here") },
+                title = { Text("No tile here") },
                 text = {
                     val byKey = remember(noPanelHere) { noPanelHere.associateBy { it.key } }
                     com.eumeter.ui.cabinet.NoPanelList(
@@ -1084,7 +1084,7 @@ fun HomeScreen(
             LaunchedEffect(removedPanels.isEmpty()) { if (removedPanels.isEmpty()) removedOpen = false }
             AlertDialog(
                 onDismissRequest = { removedOpen = false },
-                title = { Text("Removed panels") },
+                title = { Text("Removed tiles") },
                 text = {
                     com.eumeter.ui.cabinet.RemovedPanelsList(
                         items = removedPanels,
@@ -1137,7 +1137,7 @@ fun HomeScreen(
                 val i = review.items[0]
                 AlertDialog(
                     onDismissRequest = { viewModel.dismissRemovalReview() },
-                    title = { Text("\u201C${i.name}\u201D is on no other panel") },
+                    title = { Text("\u201C${i.name}\u201D is on no other tile") },
                     text = {
                         Text(
                             if (i.isNote) "Move it to Unsorted, or archive it \u2014 every word is kept, and Manage \u203A Archived brings it back."
@@ -1160,7 +1160,7 @@ fun HomeScreen(
                 var archive by remember(review) { mutableStateOf(review.items.associate { it.metricId to false }) }
                 AlertDialog(
                     onDismissRequest = { viewModel.dismissRemovalReview() },
-                    title = { Text("${review.items.size} things are on no other panel") },
+                    title = { Text("${review.items.size} things are on no other tile") },
                     text = {
                         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                             Text(
@@ -1729,7 +1729,7 @@ fun HomeScreen(
                         ) { onCreatePanel("TIMER") }
                         addOption(
                             "New drawer",
-                            "An empty compound panel that slides open — drop panels on it to fill it",
+                            "An empty compound tile that slides open — drop tiles on it to fill it",
                         ) { newCompoundDialog = true }
                         addOption(
                             "New cabinet",
@@ -1745,7 +1745,7 @@ fun HomeScreen(
                             // record" is on, which is a default you can turn
                             // off per room. A subtitle that promises automatic
                             // timing describes an app this is not.
-                            "A separate homescreen you enter — with its own panels, " +
+                            "A separate homescreen you enter — with its own tiles, " +
                                 "and optional sessions you start yourself",
                         ) { onCreatePanel("ROOM") }
                         // A window onto a CABINET is its door — the same act
@@ -1760,13 +1760,13 @@ fun HomeScreen(
                         addOption(
                             "Something you have",
                             "A cabinet door, room door or window to a metric or note you already have" +
-                                (if (noPanelItems.isNotEmpty()) " — ${noPanelItems.size} here with no panel yet come first" else "") +
+                                (if (noPanelItems.isNotEmpty()) " — ${noPanelItems.size} here with no tile yet come first" else "") +
                                 ". It stays housed where it is.",
                             keepOpen = true,
                         ) { addHouseHere = false; addPickMetric = true }
                         addOption(
                             "New widget",
-                            "Flashlight, camera, another app, a website or an app drawer — a panel that does something",
+                            "Flashlight, camera, another app, a website or an app drawer — a tile that does something",
                         ) { newWidgetDialog = true }
                         addOption(
                             "A file",
@@ -1774,7 +1774,7 @@ fun HomeScreen(
                         ) { filePickOpen = true }
                         addOption(
                             "New spacer",
-                            "A blank panel for visual spacing — holds no data",
+                            "A blank tile for visual spacing — holds no data",
                         ) { onCreatePanel("SPACER") }
                         // ON EVERY SURFACE (Jim): a cabinet, a room's
                         // home, home. The housing row moves (§17.5) — plain,
@@ -1786,7 +1786,7 @@ fun HomeScreen(
                         }
                         addOption(
                             "Refile items here",
-                            "Move something you already have $here: it becomes where it lives. Its panel comes along; any windows stay.",
+                            "Move something you already have $here: it becomes where it lives. Its tile comes along; any windows stay.",
                             keepOpen = true,
                         ) { addHouseHere = true; addPickMetric = true }
                         addOption(
@@ -1812,7 +1812,7 @@ fun HomeScreen(
                             Text(
                                 text  = if (addSuperRoom)
                                     "PERSONAL RECORD — not room data. The metric stays in your personal record; " +
-                                        "this panel is only a window to it from inside the room. Everything " +
+                                        "this tile is only a window to it from inside the room. Everything " +
                                         "recorded through it goes to your general log and backup, never into " +
                                         "this room's record. Sessions ignore it: no gate, no clean-slate " +
                                         "reset, no session link. It looks visibly different so it never " +
@@ -2488,7 +2488,7 @@ private fun HomeHeader(
         IconButton(onClick = onCreateClick, modifier = Modifier.size(34.dp)) {
             Icon(
                 imageVector        = Icons.Outlined.Add,
-                contentDescription = "Add panel",
+                contentDescription = "Add tile",
                 tint               = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -2634,7 +2634,7 @@ private fun HomeHeader(
                 ) { settingsVm.setSyncMode(if (it == 1) "full" else "quick") }
                 // EDIT MODE BY NAME, as the desktop's gear has it: a hold
                 // nobody told you about is not a door.
-                if (!homeListView) Action("Arrange panels") { onArrange() }
+                if (!homeListView) Action("Arrange tiles") { onArrange() }
                 Divider()
                 DropdownMenuItem(
                     text    = { EuLabel("Manage metrics") },
@@ -2673,13 +2673,13 @@ private fun HomeHeader(
                 // found again — put back, archived, or opened. Only while
                 // there is something to list.
                 if (onNoPanel != null) DropdownMenuItem(
-                    text    = { EuLabel("No panel here") },
+                    text    = { EuLabel("No tile here") },
                     onClick = { menuExpanded = false; onNoPanel() },
                 )
                 // WHAT LEFT A GRID WITH CONTENT, on any device, comes back from
                 // here, whole (Jim, 2026-11-09). Only while there is something.
                 if (onRemovedPanels != null) DropdownMenuItem(
-                    text    = { EuLabel("Removed panels") },
+                    text    = { EuLabel("Removed tiles") },
                     onClick = { menuExpanded = false; onRemovedPanels() },
                 )
                 DropdownMenuItem(
@@ -2771,7 +2771,7 @@ private fun HomeHeader(
                             }) {
                                 Text(
                                     "${offer.by ?: "Another device"} \u00b7 " +
-                                        "${offer.panelCount} panel" +
+                                        "${offer.panelCount} tile" +
                                         (if (offer.panelCount == 1) "" else "s"),
                                         maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 )
@@ -2840,14 +2840,14 @@ private fun HomeEmptyState(onCreatePanel: () -> Unit) {
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                text      = "Create your first panel to start tracking.\nOr use the Pulse button below to log how you feel.",
+                text      = "Create your first tile to start tracking.\nOr use the Pulse button below to log how you feel.",
                 style     = MaterialTheme.typography.bodyLarge,
                 color     = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(24.dp))
             androidx.compose.material3.FilledTonalButton(onClick = onCreatePanel) {
-                EuLabel("Add a panel")
+                EuLabel("Add a tile")
             }
         }
     }
@@ -3626,7 +3626,7 @@ private fun HomePanelGrid(
             if (!editModeActive && panels.size < 4) {
                 Text(
                     modifier = Modifier.padding(top = 72.dp),
-                    text  = "+ add a panel",
+                    text  = "+ add a tile",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                 )
@@ -5273,7 +5273,7 @@ private fun EditPanelTile(
                     viewedChild + (if (panelName.isNotBlank()) "\u000A· " + panelName + " ·" else "")
                 panelName.isNotBlank() -> panelName
                 else -> pwm.metrics.joinToString(separator = " · ") { it.label() }
-                            .ifBlank { "Panel" }
+                            .ifBlank { "Tile" }
             }
             // A tiny tile cannot fit its name: once PICKED (a tap) it scrolls
             // by; every tiny name scrolling at once was "too visually noisy"
@@ -5306,14 +5306,14 @@ private fun EditPanelTile(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             iconTint       = MaterialTheme.colorScheme.onSecondaryContainer,
             icon           = Icons.Outlined.Settings,
-            contentDesc    = "Panel settings",
+            contentDesc    = "Tile settings",
         )
         EditPillVisual(
             modifier       = Modifier.align(if (pills == EditPills.ROW) Alignment.CenterEnd else Alignment.BottomCenter).padding(4.dp),
             containerColor = MaterialTheme.colorScheme.primary,
             iconTint       = MaterialTheme.colorScheme.onPrimary,
             icon           = Icons.Outlined.OpenInFull,
-            contentDesc    = "Resize panel",
+            contentDesc    = "Resize tile",
         )
         }
 
@@ -5323,21 +5323,21 @@ private fun EditPanelTile(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             iconTint       = MaterialTheme.colorScheme.onSecondaryContainer,
             icon           = Icons.Outlined.Settings,
-            contentDesc    = "Panel settings",
+            contentDesc    = "Tile settings",
         )
         EditPillVisual(
             modifier       = Modifier.align(Alignment.TopEnd).padding(4.dp),
             containerColor = MaterialTheme.colorScheme.errorContainer,
             iconTint       = MaterialTheme.colorScheme.onErrorContainer,
             icon           = Icons.Outlined.Close,
-            contentDesc    = "Remove panel",
+            contentDesc    = "Remove tile",
         )
         EditPillVisual(
             modifier       = Modifier.align(Alignment.BottomEnd).padding(4.dp),
             containerColor = MaterialTheme.colorScheme.primary,
             iconTint       = MaterialTheme.colorScheme.onPrimary,
             icon           = Icons.Outlined.OpenInFull,
-            contentDesc    = "Resize panel",
+            contentDesc    = "Resize tile",
         )
         }
 
@@ -5649,7 +5649,7 @@ private fun drawerListItems(
                     it.isNotBlank() && (cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false) || pwm.childPanels.isNotEmpty() || pwm.metrics.size > 1)
                 }
                     ?: (if (pwm.metrics.size > 1) com.eumeter.ui.util.groupLabel(pwm.metrics.map { it.toPanelMetric() }) else null)
-                    ?: pwm.metrics.firstOrNull()?.label() ?: cfg.optString("panelName", "Panel"),
+                    ?: pwm.metrics.firstOrNull()?.label() ?: cfg.optString("panelName", "Tile"),
                 detail = when {
                     cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false) ->
                         "drawer" + (if (pwm.metrics.isNotEmpty()) " · ${pwm.metrics.size} metrics" else "")
@@ -6050,7 +6050,7 @@ private fun EditFolderPopup(
                         org.json.JSONObject(c.panel.displayConfig)
                             .optLong("roomDoorFor", -1L) > 0
                     }.getOrDefault(false)
-                ) "Room" else "Panel"
+                ) "Room" else "Tile"
             }
             FolderEntry(c.panel.id, true, childName, c.panel.positionInParent)
         }
@@ -6098,7 +6098,7 @@ private fun EditFolderPopup(
                         org.json.JSONObject(pwm.panel.displayConfig).optString("panelName", "")
                     }.getOrDefault("")
                     Text(
-                        text  = panelName.ifBlank { "Nested panel" },
+                        text  = panelName.ifBlank { "Nested tile" },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -6107,7 +6107,7 @@ private fun EditFolderPopup(
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text     = "Panel contents",
+                    text     = "Tile contents",
                     style    = MaterialTheme.typography.labelMedium,
                     color    = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f).padding(bottom = 2.dp),
@@ -6208,7 +6208,7 @@ private fun EditFolderPopup(
                     ) {
                         Icon(
                             imageVector        = Icons.Outlined.Settings,
-                            contentDescription = if (entry.isChild) "Panel settings" else "Edit metric",
+                            contentDescription = if (entry.isChild) "Tile settings" else "Edit metric",
                             tint               = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier           = Modifier.size(16.dp),
                         )
@@ -6221,7 +6221,7 @@ private fun EditFolderPopup(
                         ) {
                             Icon(
                                 imageVector        = Icons.AutoMirrored.Outlined.OpenInNew,
-                                contentDescription = "Detach to own panel",
+                                contentDescription = "Detach to own tile",
                                 tint               = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier           = Modifier.size(16.dp),
                             )
@@ -6441,8 +6441,8 @@ private fun RoomModeHeader(
                     }
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                         if (onUnsorted != null) DropdownMenuItem(text = { EuLabel("Unsorted notes") }, onClick = { more = false; onUnsorted() })
-                        if (onNoPanel != null) DropdownMenuItem(text = { EuLabel("No panel here") }, onClick = { more = false; onNoPanel() })
-                        if (onRemovedPanels != null) DropdownMenuItem(text = { EuLabel("Removed panels") }, onClick = { more = false; onRemovedPanels() })
+                        if (onNoPanel != null) DropdownMenuItem(text = { EuLabel("No tile here") }, onClick = { more = false; onNoPanel() })
+                        if (onRemovedPanels != null) DropdownMenuItem(text = { EuLabel("Removed tiles") }, onClick = { more = false; onRemovedPanels() })
                     }
                 }
             }
@@ -6891,10 +6891,10 @@ private fun RoomSettingsDialog(
                                         "Tap again — replaces your arrangement of this room"
                                     } else if (offer.isOwnDevice) {
                                         (offer.by?.let { "Match your $it" } ?: "Match the newest arrangement") +
-                                            " (${offer.panelCount} panels)"
+                                            " (${offer.panelCount} tiles)"
                                     } else {
                                         "Use ${offer.by ?: "another participant"}'s arrangement " +
-                                            "(${offer.panelCount} panels)"
+                                            "(${offer.panelCount} tiles)"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
@@ -7426,14 +7426,14 @@ private fun EditPickBar(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         iconTint       = MaterialTheme.colorScheme.onSecondaryContainer,
                         icon           = Icons.Outlined.Settings,
-                        contentDesc    = "Panel settings",
+                        contentDesc    = "Tile settings",
                     )
                     EditPillVisual(
                         modifier       = Modifier.padding(horizontal = 6.dp).clickable { onRemove(one.panel.id) },
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         iconTint       = MaterialTheme.colorScheme.onErrorContainer,
                         icon           = Icons.Outlined.Close,
-                        contentDesc    = "Remove panel",
+                        contentDesc    = "Remove tile",
                     )
                 }
                 if (undoLabel != null) IconButton(onClick = onUndo) {
@@ -7464,7 +7464,7 @@ private fun EditPickBar(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Tap a drawer to put them in. Hold a panel to pick it too.",
+                    "Tap a drawer to put them in. Hold a tile to pick it too.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
