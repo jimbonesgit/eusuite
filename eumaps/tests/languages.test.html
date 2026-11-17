@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RUNNING eumaps across languages</title>
+  <style>body{background:#14110E;color:#E4DACD;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:16px}pre{white-space:pre-wrap}iframe{width:420px;height:760px;border:1px solid #333}</style>
+</head>
+<body>
+  <pre id="out">running…</pre>
+  <iframe id="f"></iframe>
+  <!-- Across languages, in the REAL app: an English phone in Tokyo. Words typed in Japanese,
+       German and Spanish find the same pharmacies with the same request; the row tells the word
+       on the sign; names lead in the reader's language with the local one beside; a word that
+       means different things in two languages shows the reading taken, the other one tap away;
+       language files are read only when needed. Every server answer is scripted here; nothing
+       is sent anywhere.   Run: tests/run_offline_app_test.sh tests/languages.test.html -->
+  <script type="module">
+    const out = [];
+    let pass = 0, fail = 0;
+    const ok = (c, m) => { if (c) { pass++; out.push(`  ok  ${m}`); } else { fail++; out.push(`FAIL  ${m}`); } document.getElementById('out').textContent = out.join('\n') + '\n…'; document.title = `RUNNING ${pass + fail}: ${m}`; };
+    const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m} — got ${JSON.stringify(a)}`);
+    const finish = () => { out.push(`\n${pass} passed, ${fail} failed`); document.getElementById('out').textContent = out.join('\n'); document.title = `${fail ? 'FAIL' : 'PASS'} ${pass} passed, ${fail} failed${fail ? ' :: ' + out.filter((l) => /^(FAIL|CRASH)/.test(l)).join(' || ') : ''}`; };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const until = async (cond, ms = 6000) => { for (let i = 0; i < ms / 50 && !cond(); i++) await sleep(50); return cond(); };
+    const BASE = new URLSearchParams(location.search).get('base') || '/web/';
+
+    async function main() {
+      const f = document.getElementById('f');
+      f.src = `${BASE}index.html?lang=en-GB`;   // the phone's language, said outright (the test machine's own must not matter)
+      for (let i = 0; i < 300 && !f.contentWindow?.__eumaps; i++) await sleep(100);
+      const w = f.contentWindow, d = w.document, E = w.__eumaps, A = E.app, ov = A.overpass;
+      const $ = (s) => d.querySelector(s), $$ = (s) => [...d.querySelectorAll(s)];
+      const mem = { tiles: new Map(), areas: new Map(), kv: new Map() };
+      ov.db = {
+        get: async (s, k) => mem[s].get(k), set: async (s, k, v) => { mem[s].set(k, v); }, delete: async (s, k) => { mem[s].delete(k); },
+        getMany: async (s, keys) => new Map(keys.filter((k) => mem[s].has(k)).map((k) => [k, mem[s].get(k)])),
+        setMany: async (s, entries) => { for (const [k, v] of entries) mem[s].set(k, v); }, keys: async (s) => [...mem[s].keys()],
+      };
+      ov.cfg.minGapMs = 0; ov.online = () => true; ov.forgive();
+      const sent = [];
+      let country = { country_code: 'jp', country: 'Japan', state: 'Tokyo', 'ISO3166-2-lvl4': 'JP-13' };
+      const at = (i) => ({ lat: 35.68 + 0.0012 * (i % 5) - 0.002, lon: 139.76 + 0.0012 * Math.floor(i / 5) - 0.002 });
+      const world = [
+        { tags: { amenity: 'restaurant', name: '一蘭', 'name:en': 'Ichiran', cuisine: 'ramen' } }, { tags: { shop: 'convenience', name: 'ファミリーマート' } },
+        { tags: { amenity: 'pharmacy', name: 'マツモトキヨシ', 'name:en': 'Matsumoto Kiyoshi' } }, { tags: { amenity: 'pharmacy', name: 'さくら薬局' } },
+        { tags: { tourism: 'attraction', name: '東京タワー', 'name:en': 'Tokyo Tower', 'name:de': 'Tokyo Tower' } }, { tags: { amenity: 'parking', name: 'タイムズ' } }, { tags: { shop: 'car_repair', name: 'オートバックス' } },
+      ].map((e, i) => ({ type: 'node', id: 8000 + i, ...at(i), timestamp: '2026-05-01T00:00:00Z', ...e }));
+      const answer = (status, body) => ({ status, ok: status >= 200 && status < 300, headers: { get: () => null }, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)), json: async () => body });
+      ov.fetch = async (url, init) => {
+        url = String(url);
+        if (url.includes('nominatim')) return answer(200, { address: country });
+        const q = decodeURIComponent(init.body.slice(5)); sent.push(q);
+        const hit = (e) => {
+          const t = e.tags;
+          if (/"amenity"~"\^\(restaurant/.test(q) && (t.amenity === 'restaurant' || t.shop === 'convenience')) return true;
+          for (const m of q.matchAll(/nwr\["(\w+)"(?:="([^"]+)"|~"\^\(([^)]+)\)\$")?\]\(/g)) { const [, k, v, alt] = m; if (k === 'name') continue; if (t[k] && (!v && !alt || t[k] === v || (alt && alt.split('|').includes(t[k])))) { if (k === 'amenity' && /restaurant\|cafe/.test(alt || '')) continue; return true; } }
+          const nm = /nwr\["name"~"([^"]+)",i\]/.exec(q);
+          return !!nm && (t.name || '').includes(nm[1]);
+        };
+        return answer(200, { elements: world.filter(hit) });
+      };
+      A.map.querySourceFeatures = () => [];
+      const rows = () => $$('#list .row:not(.goto-row)');
+      const type = async (text) => { const q = $('#q'); q.value = text; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(900); };
+      const submit = async () => { $('#search-form').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await sleep(500); };
+      const kinds = () => A.parsed.chips.filter((c) => c.type === 'kind').map((c) => c.ref).sort();
+      const K = A.knowledge;
+
+      // ── only the needed language files ─────────────────────────────────────
+      eq(K.languages, ['en'], 'an English phone: only English is read at the start');
+      A.map.jumpTo({ center: [139.76, 35.68], zoom: 15 });
+      ok(await until(() => A.areaSettled && rows().length > 0), `Tokyo loads: ${rows().length} food places`);
+      ok(await until(() => K.languages.includes('ja')), `where the map is became known: Japanese is read too (${K.languages.join(', ')})`);
+      eq([K.locale.country, K.locale.countryLangs], ['JP', ['ja']], 'the map is in Japan; Japanese is on its signs');
+      const convRow = rows().find((r) => /ファミリーマート/.test(r.textContent));
+      eq(convRow?.querySelector('.meta .sign')?.textContent, 'コンビニ', 'a food place too: Convenience store · コンビニ');
+
+      // ── typed in Japanese ──────────────────────────────────────────────────
+      await type('薬局'); await submit();
+      ok(await until(() => rows().some((r) => /Matsumoto Kiyoshi/.test(r.textContent))), '“薬局” finds the pharmacies');
+      const q1 = sent[sent.length - 1];
+      ok(/"amenity"="pharmacy"/.test(q1) && !/[^\x00-\x7f]/.test(q1), 'the request asks for amenity=pharmacy — the typed word is not in it');
+      const row = rows().find((r) => /Matsumoto/.test(r.textContent));
+      eq([row.querySelector('.name bdi').textContent, row.querySelector('.name .alt').textContent, row.querySelector('.meta .sign bdi').textContent], ['Matsumoto Kiyoshi', 'マツモトキヨシ', '薬局'], 'the row: the name in English, the name on the door beside it, and the sign word 薬局');
+      const sign = row.querySelector('.meta .sign'), cs = w.getComputedStyle(sign);
+      eq([cs.whiteSpace, cs.textOverflow, cs.overflow, w.getComputedStyle(sign.querySelector('bdi')).unicodeBidi], ['nowrap', 'ellipsis', 'hidden', 'isolate'], 'the sign word is one line, cut short if long, and keeps its own direction');
+      ok(sign.getBoundingClientRect().height < 24 && row.querySelector('.name').scrollWidth <= row.clientWidth, 'nothing wraps or spills');
+      eq($$('#chips .chip .label').map((x) => x.textContent).filter((t) => t === 'Pharmacy').length, 1, 'the chip says Pharmacy — the reader’s language');
+      const other = rows().find((r) => /さくら薬局/.test(r.textContent));
+      eq([other.querySelector('.name bdi').textContent, other.querySelector('.name .alt')], ['さくら薬局', null], 'a place with only its local name shows that');
+      row.click(); await sleep(300);
+      ok(/On signs here: 薬局 \(Japanese\)/.test($('#place .sign-line')?.textContent || $('.place-card .sign-line')?.textContent || ''), 'the card: “On signs here: 薬局 (Japanese)”');
+      d.querySelector('.place-card [aria-label="Close"]')?.click(); await sleep(200);
+
+      // ── typed in languages not read yet: read on demand, the same request ──
+      const n1 = sent.length;
+      await type('Apotheke');
+      ok(await until(() => K.languages.includes('de') && kinds().includes('pharmacy')), `“Apotheke” on an English phone in Tokyo: the Latin-script languages are read (${K.languages.length} now) and it is a pharmacy`);
+      ok(!K.languages.includes('ru') && !K.languages.includes('ar') && !K.languages.includes('th'), '… and no others');
+      await submit();
+      eq(sent.length, n1, 'the pharmacies are on the device already: nothing is asked again');
+      await type('farmacia'); eq(kinds(), ['pharmacy'], '“farmacia”: the same');
+      await type('аптека');
+      ok(await until(() => kinds().includes('pharmacy')) && K.languages.includes('ru'), '“аптека”: the Cyrillic files are read, the same pharmacy');
+      eq($('#readings').hidden, true, 'nothing to choose: no reading line');
+
+      // ── a word that means different things in two languages ────────────────
+      await type('garage');
+      eq([kinds(), $('#readings').hidden], [['car_repair'], true], '“garage” in Tokyo on an English phone: the English meaning, nothing to choose');
+      E.onArea({ country: 'IT', countryName: 'Italy', subdivision: null, subdivisionName: null, subdivisions: [] }); await sleep(600);
+      E.runSearch(); await sleep(100);
+      const btn = $('#readings .reading-other');
+      ok(!$('#readings').hidden && /garage/.test($('#readings').textContent) && /read as English/.test($('#readings').textContent) && /in Italian: Parking/.test(btn?.textContent || ''), `with the map in Italy the other reading is offered: “${$('#readings').textContent}”`);
+      eq([btn.tagName, w.getComputedStyle(btn).color, w.getComputedStyle($('#readings .reading-how')).color === w.getComputedStyle(btn).color], ['BUTTON', 'rgb(212, 134, 10)', false], 'amber marks what can be tapped — the other reading — and only that');
+      btn.click(); await sleep(700);
+      ok(kinds().includes('parking') && !kinds().includes('car_repair') && /r=garage=it/.test(decodeURIComponent(w.location.hash)), 'one tap: read as Italian — a car park; the choice is in the link');
+      ok(/in English/.test($('#readings').textContent), '… and the way back is offered');
+      await type('garage ');
+      await type('garage');
+      eq(kinds(), ['car_repair'], 'typing anew forgets the choice');
+      E.onArea({ country: 'JP', countryName: 'Japan', subdivision: null, subdivisionName: null, subdivisions: [] }); await sleep(200);
+
+      // ── a name is sent as typed ────────────────────────────────────────────
+      const n2 = sent.length;
+      await type('東京タワー'); await submit();
+      ok(await until(() => sent.length > n2 && rows().some((r) => /Tokyo Tower/.test(r.textContent))), 'a name in Japanese finds the place');
+      ok(sent[sent.length - 1].includes('nwr["name"~"東京タワー",i]'), 'the name is asked for as it was typed');
+      finish();
+    }
+    main().catch((e) => { out.push(`CRASH ${e.stack || e}`); fail++; finish(); });
+  </script>
+</body>
+</html>

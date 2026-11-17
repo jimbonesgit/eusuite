@@ -734,11 +734,70 @@ ignored where that cuisine is local (every name in Seoul is Hangul);
 aliases (`cuisine=koreanisch`). Badges prefer the wording of what was
 asked over a suggestion's guess.
 
+## 2026-11-17 (evening) — across languages
+
+Jim: "Please don't only fixate on German/English. Most users speak English
+and there is a large user base in Germany, but the end goal is of course going
+to new countries and it working across languages, or being useful to users in
+different languages, and the knowledge layer to TRANSCEND LANGUAGE BARRIERS is
+part of this appeal point if done carefully and intelligently." (Earlier:
+Saxony and Ontario are only test regions; the app must work anywhere.)
+
+Decided and built (`docs/KNOWLEDGE.md` › Across languages):
+
+- **Tags are the language-neutral core; words are per-language data.** One
+  file per language (`web/data/words/<lang>.json`), 26 now in 11 scripts;
+  adding a language is adding a file. The code knows writing (folding marks,
+  cutting unspaced scripts), never a language: German ä→ae, the Arabic
+  article, plural endings, "Str." are data in the language's file. Left as it
+  was, on purpose: the food layer's own tables (`KIND_ALIASES`, the name
+  lexicon's `INFLECTIONS`) — the food regression pin compares food searches
+  with and without all of this, and it is green.
+- **A query is read by matching, never by asking**, in every loaded language
+  at once, whatever the phone's language and wherever the map is.
+- **A word that means different things in two languages**: the phone's
+  languages first, then the languages of where the map is, then English; a
+  word none of them holds is read in every language that has it. The reading
+  taken is shown, the other is one tap away. The search's own food words
+  ("bar", "market") give way only to the phone's own language. Each such
+  word is acknowledged in `words/collisions.json`; a new one fails validation.
+- **The traveller sees** the kind in their language and the word on the local
+  sign ("Pharmacy · 薬局"), for the languages of the country the map is in —
+  and nothing where that country's language has no file. Names: the reader's
+  language leads when OpenStreetMap has it, the local name always beside it.
+  The sign word sits in the row's line of small words and in a line of the
+  card's details: the card's head keeps its one shape.
+- **What differs by country is likely, with its reason** (`where` … `_why`):
+  stamps at a tabac in France, a konbini in Japan; painkillers pharmacy-only
+  in much of Europe. Never fact.
+- **Quality bar for words written without a native speaker**: fewer, certain
+  words; every file says its `confidence` and carries `"reviewed": null`;
+  doubtful words wait in `unsure`, which is not loaded. None of the 24 new
+  files has been read by a native speaker — KNOWLEDGE.md says how one does.
+- **Loading**: English and the phone's languages at the start; the map
+  country's when known; the files of a script when a typed word finds nothing
+  (the app's own files, read once). Chosen over reading only on an explicit
+  search because a word typed in a language not yet read would otherwise show
+  no chip until Enter; nothing leaves the device either way. The service
+  worker precaches English only (all 26 would be 1.2 MB on first visit).
+- **The server never learns the language**: a kind search sends tags. A name
+  search still asks `name` only, as typed — a key-regex over every `name:*`
+  would cost the public servers more per request; names in other languages
+  are matched on the device over what is loaded.
+- **Baked layers carry `name:<lang>`** from the next bake: measured on the
+  extracts on disk, +76 KB (Saxony) and +126 KB (Ontario) over 61 MB of
+  places, +28 KB on the 12 MB gazetteer — about 0.3%. Not re-baked today.
+- **The interface itself stays English** for now; the plumbing for its
+  strings is in (`Knowledge.t`, `ui` in each language file).
+
 ## Open for the owner
 
 - Create the Google Cloud project, enable Places API (New), restrict the key,
   set console quotas, deploy the Worker, share the group key.
 - Choose the public host for `web/` (Cloudflare Pages is the obvious pair).
 - Whether to turn on phase 4.
+- A native speaker's read of each language file (`"reviewed": null` in all
+  24 added 2026-11-17), starting with the languages of the next countries.
+- Re-bake Saxony and Ontario so the layers carry names in other languages.
 - More fixtures: capture Overpass samples for Naples, Bangkok, Mexico City,
   Lima and extend `tests/engine.test.js` with travel cases.

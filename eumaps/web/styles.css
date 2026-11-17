@@ -368,3 +368,16 @@ details.more[open] > summary::before { content: '▾ '; }
 .goto-head { padding: 10px 16px 4px; font-size: 13px; color: var(--muted); user-select: text; }
 .goto-more { padding: 4px 8px 8px; list-style: none; }
 .goto-credit { padding: 0 16px 8px; font-size: 12px; color: var(--muted); user-select: text; list-style: none; }
+
+/* ── languages: the word on the sign, names in two scripts, readings ────────────── */
+/* A piece of text in its own direction inside a line that runs the other way. */
+bdi { unicode-bidi: isolate; }
+/* The local word for a kind of place: one line — cut short, never wrapped inside a word. */
+.row .meta .sign { color: var(--text); max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border: 1px solid var(--outline); border-radius: 6px; font-size: 12px; line-height: 18px; }
+.sign-line .sign-word { color: var(--text); font-weight: 500; }
+.row .name, .card-name { overflow-wrap: anywhere; }
+.readings { padding: 2px 12px 6px; font-size: 13px; color: var(--muted); }
+.reading { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; min-height: 24px; }
+.reading-word { color: var(--text); }
+/* Amber: it can be tapped — the other meaning. */
+.reading-other { background: none; border: 0; padding: 4px 0; font: inherit; color: var(--amber); cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

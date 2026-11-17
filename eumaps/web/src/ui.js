@@ -48,6 +48,44 @@ export function icon(name) {
   return svg;
 }
 
+// What the list and the card say in the reader's language, and the word on the sign where the
+// map is — handed in by main.js from the knowledge layer (ui.js holds no knowledge itself).
+const EN = { usually: 'usually', sometimes: 'sometimes', what_for: 'what it is for', likely: 'likely', on_signs: 'on signs here', read_as: 'read as {language}', in_language: 'in {language}' };
+let say = (id, vars = {}) => (EN[id] || id).replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+let signWords = () => [];
+let languageName = (l) => l;
+/** strings(id, vars) → the sentence; signs(place) → [{ lang, text }]; language(code) → its name for this reader. */
+export function setLanguage({ strings, signs, language } = {}) {
+  if (strings) say = strings;
+  if (signs) signWords = signs;
+  if (language) languageName = language;
+}
+
+/** A piece of text in whatever direction its own letters run, inside a line that runs the other way (a Hebrew name in an English row). */
+function bdi(text, cls = null) { return el('bdi', cls ? { class: cls } : {}, text); }
+
+/** The word on the sign for this kind of place where the map is ("Apotheke", "薬局") — one line, cut short rather than wrapped. */
+function signSpans(p) {
+  return signWords(p).map((s) => el('span', { class: 'sign', lang: s.lang, title: `${say('on_signs')} (${languageName(s.lang)})` }, bdi(s.text)));
+}
+
+/**
+ * Words that mean different things in two languages: which reading the search took, and the
+ * other one tap away. readings: [{ phrase, lang, others: [{ lang, labels }] }]; onPick(phrase, lang).
+ */
+export function renderReadings(container, readings = [], { onPick } = {}) {
+  container.replaceChildren();
+  container.hidden = !readings.length;
+  for (const r of readings) {
+    container.append(el('div', { class: 'reading', dataset: { phrase: r.phrase, lang: r.lang || '' } },
+      el('span', { class: 'reading-word' }, '“', bdi(r.phrase), '” '),
+      el('span', { class: 'reading-how' }, r.lang ? say('read_as', { language: languageName(r.lang) }) : ''),
+      ...r.others.map((o) => el('button', { type: 'button', class: 'reading-other', dataset: { lang: o.lang }, title: `${say('read_as', { language: languageName(o.lang) })}`, onClick: () => onPick?.(r.phrase, o.lang) },
+        `${say('in_language', { language: languageName(o.lang) })}: `, bdi(o.labels.join(', ')))),
+    ));
+  }
+}
+
 /** What a place is, in words: its kind, then what a catch-all kind actually is ("Shop · tailor"), then its cuisines. */
 export function kindWords(p, cuisines = 3) {
   const kind = p.kind === 'named_place' ? p.label || KINDS[p.kind] : KINDS[p.kind] || p.label || p.kind;
@@ -188,7 +226,7 @@ export function evidenceBadge(e) {
   const strength = e.weight * e.confidence;
   // A LIKELY reason (what this kind of place usually offers; no tag says so) is drawn weaker than a tagged one, and says so.
   return el('span', { class: `badge src-${e.source}${strength < 0.3 ? ' is-weak' : ''}${e.weight < 0 ? ' is-neg' : ''}${e.likely ? ' is-likely' : ''}`, dataset: e.likely ? { likely: e.likely } : {}, title: e.likely ? `Likely, not tagged: from what this kind of place ${e.likely === 'definition' ? 'is for' : `${e.likely} offers`} · weight ${e.weight} × confidence ${e.confidence}` : `${e.source} · weight ${e.weight} × confidence ${e.confidence}` },
-    el('span', { class: 'src' }, e.source), e.likely ? el('span', { class: 'likely-tag' }, 'likely') : null, e.text, e.learned ? el('span', { class: 'learned' }, ' · learned') : null);
+    el('span', { class: 'src' }, e.source), e.likely ? el('span', { class: 'likely-tag' }, say('likely')) : null, bdi(e.text), e.learned ? el('span', { class: 'learned' }, ' · learned') : null);
 }
 
 export function renderRow(result, { units, active, onOpen, maxBadges = 3, termCount = 0 }) {
@@ -197,11 +235,12 @@ export function renderRow(result, { units, active, onOpen, maxBadges = 3, termCo
   const g = p.google || {};
   const li = el('li', { class: `row${active ? ' is-active' : ''}`, dataset: { key: p.key }, tabindex: '0', role: 'button' });
   li.append(
-    el('div', { class: 'name' }, primary || p.label || el('i', {}, 'unnamed'), secondary ? el('span', { class: 'alt' }, secondary) : null),
+    el('div', { class: 'name' }, primary || p.label ? bdi(primary || p.label) : el('i', {}, 'unnamed'), secondary ? el('span', { class: 'alt' }, bdi(secondary)) : null),
     // How long it takes · how far. "about" marks an estimate; a bare number was measured (route.js).
     el('div', { class: 'dist' }, [fmtTravel(result.travel), fmtDistance(result.distance, units)].filter(Boolean).join(' · ')),
     el('div', { class: 'meta' },
       el('span', {}, kindWords(p)),
+      ...signSpans(p),
       hoursLabel(result),
       // Open this minute, shut by the time you get there.
       result.hours?.state === 'open' && result.arrive && result.arrive.state !== 'open' ? el('span', { class: 'closed late' }, 'shut by arrival') : null,
@@ -290,7 +329,7 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
     el('div', { class: 'grab', 'aria-hidden': 'true' }),
     el('div', { class: 'card-head' },
       el('div', { class: 'card-text' },
-        el('h2', { class: 'card-name' }, primary || p.label || 'unnamed', secondary ? el('span', { class: 'alt' }, secondary) : null),
+        el('h2', { class: 'card-name' }, bdi(primary || p.label || 'unnamed'), secondary ? el('span', { class: 'alt' }, bdi(secondary)) : null),
         el('div', { class: 'card-line' },
           el('span', { class: 'card-kind' }, kind),
           el('span', { class: 'card-dist' }, dist),
@@ -308,8 +347,10 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
       // What is here (a marked spot): the street the map shows, the nearest known place, the town — all from this device.
       ...here.map((line) => el('div', { class: 'line here-line' }, line)),
       ...(go ? goSection(p, go, units) : []),
+      // The traveller's help: what stands on the sign of a place of this kind, in the language of where the map is.
+      ...signWords(p).map((s) => el('div', { class: 'line sign-line', lang: s.lang }, `${say('on_signs')[0].toUpperCase()}${say('on_signs').slice(1)}: `, bdi(s.text, 'sign-word'), ` (${languageName(s.lang)})`)),
       stated.length ? el('div', { class: 'line tagged-here' }, `OpenStreetMap says it has: ${stated.map((x) => `${x.label.toLowerCase()} (${x.tag})`).join(', ')}.`) : null,
-      guessed.length ? el('div', { class: 'line likely-here' }, el('span', { class: 'likely-tag' }, 'likely'), ` ${guessed.map((x) => `${x.label.toLowerCase()}${x.how === 'sometimes' ? ' (sometimes)' : ''}`).join(', ')} — what a ${(KINDS[p.kind] || 'place like this').toLowerCase()} usually has; no tag says so.`) : null,
+      guessed.length ? el('div', { class: 'line likely-here' }, el('span', { class: 'likely-tag' }, say('likely')), ` ${guessed.map((x) => `${x.label.toLowerCase()}${x.how === 'sometimes' ? ' (sometimes)' : ''}`).join(', ')} — what a ${(KINDS[p.kind] || 'place like this').toLowerCase()} usually has; no tag says so.`) : null,
       hoursNote && !p.hoursRaw ? el('div', { class: 'line likely-here' }, el('span', { class: 'likely-tag' }, 'likely'), ` ${hoursNote}`) : null,
       p.cuisines.length > 2 ? el('div', { class: 'line' }, p.cuisines.map((c) => c.replace(/_/g, ' ')).join(' · ')) : null,
       addr.line ? el('div', { class: 'line' }, addr.line) : null,

@@ -10,29 +10,58 @@
 // No DOM in here.
 
 import { distanceM } from './places.js';
+import { normalize } from './knowledge.js';
 
-/** A name folded for matching — the same folding bake/bake.py `fold` applies: accents off, ß → ss, lowercase, words. */
+/**
+ * A name folded for matching, in any script: optional marks off (é = e, ł = l, ß = ss, Arabic
+ * and Hebrew points), lowercase, words — the knowledge layer's own folding (knowledge.js
+ * `normalize`), with an apostrophe parting words as the baker parts them.
+ */
 export function fold(s) {
-  return String(s || '').replace(/ß/g, 'ss').replace(/ẞ/g, 'ss').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return normalize(String(s || '').replace(/[’'`´]/g, ' '));
 }
+
+/** How bakes made before 2026-11-17 folded a name (bake.py): only the first letter matters — street shards are filed under it. */
+function legacyInitial(word) {
+  return String(word || '').replace(/ß/g, 'ss').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')[0] || '';
+}
+
+const NO_ABBR = { abbr: new Map(), abbrAll: new Map(), abbrSuffix: [] };
+/** Abbreviations as the language files give them (Knowledge: abbr, abbrAll, abbrSuffix) — or a plain Map short → long. */
+function abbrOf(a) { return !a ? NO_ABBR : a instanceof Map ? { abbr: a, abbrAll: new Map(), abbrSuffix: [] } : { abbr: a.abbr || new Map(), abbrAll: a.abbrAll || new Map(), abbrSuffix: a.abbrSuffix || [] }; }
 
 /**
  * The words of a name, for matching: folded, filler dropped, abbreviations written out
- * (words/*.json `abbreviations`: "Hbf" is "Hauptbahnhof", "Str." is "Straße"; "Hauptstr."
- * is read as "Hauptstrasse") — the same for what was typed and for what is listed.
+ * (words/<lang>.json `abbreviations`: "Hbf" is "Hauptbahnhof"; `suffix_abbreviations`:
+ * "Hauptstr." is "Hauptstrasse") — the same for what was typed and for what is listed. An
+ * abbreviation that languages read differently ("St": Street, Sankt, Saint) stays as written
+ * and matches any of its readings (sameWord).
  */
-export function nameTokens(query, filler = new Set(), abbr = new Map()) {
-  return fold(query).split(' ').filter((w) => w && !filler.has(w)).map((w) => abbr.get(w) || (w === 'str' ? 'strasse' : /[a-z]str$/.test(w) ? `${w}asse` : w));
+export function nameTokens(query, filler = new Set(), abbr = null) {
+  const ab = abbrOf(abbr);
+  const all = fold(query).split(' ').filter(Boolean), kept = all.filter((w) => !filler.has(w));
+  // (A name made only of words that are filler in some language — "Var", "Die" — is still a name.)
+  return (kept.length ? kept : all).map((w) => {
+    if ((ab.abbrAll.get(w)?.size || 0) > 1) return w;
+    if (ab.abbr.has(w)) return ab.abbr.get(w);
+    for (const [short, long] of ab.abbrSuffix) if (w.length > short.length && w.endsWith(short) && /\p{L}/u.test(w[w.length - short.length - 1])) return w.slice(0, -short.length) + long;
+    return w;
+  });
+}
+
+/** Two name words are one when they are the same, or one is an abbreviation that may stand for the other. */
+function sameWord(a, b, all) {
+  return a === b || !!all.get(a)?.has(b) || !!all.get(b)?.has(a);
 }
 
 const PLACE_TYPES = { c: ['City', 12.5, 0.5], t: ['Town', 13.5, 0.4], v: ['Village', 14.5, 0.2], s: ['Suburb', 14.5, 0.25], h: ['Hamlet', 15, 0.1], q: ['Neighbourhood', 15, 0.15] };
 
 /** Does every query word start a word of the entry? → the share of the entry's words that were typed in full (0 = no match). */
-function matchScore(q, entryTokens) {
+function matchScore(q, entryTokens, all = NO_ABBR.abbrAll) {
   let exact = 0;
   for (const w of q) {
     let hit = 0;
-    for (const t of entryTokens) { if (t === w) { hit = 2; break; } if (w.length >= 3 && t.startsWith(w)) hit = 1; }
+    for (const t of entryTokens) { if (sameWord(t, w, all)) { hit = 2; break; } if (w.length >= 3 && t.startsWith(w)) hit = 1; }
     if (!hit) return 0;
     if (hit === 2) exact++;
   }
@@ -41,8 +70,8 @@ function matchScore(q, entryTokens) {
 
 export class Gazetteer {
   /** layer: a FoodLayer (names(), streetShard(letter)). kindLabel: kind id → its label. */
-  constructor({ layer = null, kindLabel = (k) => k, abbr = new Map() } = {}) {
-    this.layer = layer; this.kindLabel = kindLabel; this.abbr = abbr;
+  constructor({ layer = null, kindLabel = (k) => k, abbr = null } = {}) {
+    this.layer = layer; this.kindLabel = kindLabel; this.abbr = abbrOf(abbr);
     this.data = null; this.loading = null;
     this.places = []; this.features = [];
   }
@@ -78,7 +107,7 @@ export class Gazetteer {
     const whole = q.join(' ');
     const out = [];
     const consider = (e, what, zoom, bonus, extra = {}) => {
-      let s = matchScore(q, e.tokens);
+      let s = matchScore(q, e.tokens, this.abbr.abbrAll);
       if (!s) return;
       if (!named && e.tokens.join(' ') !== whole) return;
       s += bonus;
@@ -99,14 +128,16 @@ export class Gazetteer {
     if (!(await this.load()) || !this.data.streets?.length) return [];
     const q = nameTokens(query, filler, this.abbr).filter((w) => !/^\d+$/.test(w));
     if (!q.length) return [];
-    const letters = [...new Set(q.map((w) => w[0]))].filter((l) => this.data.streets.includes(l)).slice(0, 4);
+    // Filed under the first letter as the baker folded it: today's folding, and the one older bakes used (Ł under ł, not l).
+    const typed = String(query).split(/[^\p{L}\p{N}]+/u).map(legacyInitial);
+    const letters = [...new Set([...q.map((w) => w[0]), ...typed])].filter((l) => l && this.data.streets.includes(l)).slice(0, 5);
     const out = [];
     for (const letter of letters) {
       for (const [name, lat, lon, loc, town] of await this.layer.streetShard(letter)) {
         const own = nameTokens(name, undefined, this.abbr);
-        if (!q.some((w) => own.some((t) => t === w || (w.length >= 3 && t.startsWith(w))))) continue; // the street's own name must be typed, not only its town
+        if (!q.some((w) => own.some((t) => sameWord(t, w, this.abbr.abbrAll) || (w.length >= 3 && t.startsWith(w))))) continue; // the street's own name must be typed, not only its town
         const l = this.places[loc], t = this.places[town];
-        const s = matchScore(q, [...own, ...(l ? l.tokens : []), ...(t ? t.tokens : [])]);
+        const s = matchScore(q, [...own, ...(l ? l.tokens : []), ...(t ? t.tokens : [])], this.abbr.abbrAll);
         if (!s) continue;
         const where = [l?.name, t && t !== l ? t.name : null].filter(Boolean);
         out.push({ name: `${name}${where.length ? `, ${where[0]}${where[1] ? ` (${where[1]})` : ''}` : ''}`, what: 'Street', lat, lon, zoom: 16.5, score: s, m: center ? distanceM(center.lat, center.lon, lat, lon) : null, source: 'baked' });

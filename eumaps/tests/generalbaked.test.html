@@ -51,7 +51,7 @@
       await type('Bahnhof'); await until(() => A.results.some((r) => r.place.kind === 'station'));
       ok(/^Leipzig Hauptbahnhof/.test(A.results[0]?.place.name), `Bahnhof: the main station leads — ${names(3).join(' · ')}`);
       await type('Thomaskirche'); await until(() => A.results.some((r) => r.place.kind === 'church'));
-      ok(names(1)[0].startsWith('Thomaskirche') && A.results[0].place.general, `a name: ${names(3).join(' · ')}`);
+      ok(/Thomaskirche/.test(names(1)[0]) && A.results[0].place.name === 'Thomaskirche' && A.results[0].place.general, `a name: ${names(3).join(' · ')}`);
       await type('Dresden Hauptbahnhof');
       ok($('.goto-row') && /Dresden (Hauptbahnhof|Hbf)/.test($('.goto-row .name').textContent), `“Dresden Hauptbahnhof” from Leipzig: ${$('.goto-row')?.textContent}`);
       $('.goto-row').click(); await sleep(700);

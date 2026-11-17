@@ -307,6 +307,7 @@ Nothing above changes; this is what was added to the live path.
 | A kind search ("pharmacy") | `nwr["amenity"="pharmacy"](rect);nwr["healthcare"="pharmacy"](rect);` — the kind's own tags (`web/data/kinds.json`), nothing else. Several kinds: values of one key together, `nwr["amenity"~"^(atm|bank)$"]` |
 | A thing search ("sunscreen") | the kinds that likely have it (drugstore, pharmacy …). Food kinds among them (a supermarket) are already on the device from the food base |
 | A name search (a word nobody knows) | `nwr["name"~"Larco",i](box);` — ONE name match, for the longest unknown word, within the searched area (at most 36 tiles) |
+| In any language | the SAME request: "pharmacy", "Apotheke", "farmacia", "薬局" all become `amenity=pharmacy` on the device — the language typed never reaches the server (`tests/languages.test.js`, all 26 languages). Only a name search sends words, as typed |
 | Never | "everything": no query asks for all tags of an area |
 | When | only on an explicit search: Enter, a kind chip, "Search this area", the location button, the status line's **Search**. **Typing sends nothing** — the status says "Not on this device yet — a search asks OpenStreetMap once." |
 | How many | still **one** request per explicit search: new ground and a kind together are one query holding both parts |

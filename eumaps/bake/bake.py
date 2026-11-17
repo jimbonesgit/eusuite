@@ -29,6 +29,7 @@ ontario-latest.osm.pbf): it is the extract's exact boundary, so the app knows
 that Detroit is not part of an Ontario bake although a bundle reaches across
 the river.
 """
+import re
 import argparse, collections, datetime, json, math, os, sys, time
 import osmium
 try:
@@ -87,15 +88,35 @@ class Kinds:
 
     def compact(self, tags, lean=False):
         if lean: return {k: v for k, v in tags.items() if k in self.keys or k in LEAN_KEEP}
-        return {k: v for k, v in tags.items() if k in self.keep or k.startswith(GENERAL_KEEP_PREFIX)}
+        # Names in other languages ride along (measured 2026-11-17: +0.1% on Saxony's places): a
+        # traveller finds the place by the name they know, and reads it in their language.
+        name = tags.get('name')
+        return {k: v for k, v in tags.items() if k in self.keep or k.startswith(GENERAL_KEEP_PREFIX) or (NAME_LANG.match(k) and v != name)}
 
 
 def fold(s):
     """A name folded for matching, the way web/src/names.js folds it (accents off, ß → ss, lowercase, words)."""
     import unicodedata
-    s = unicodedata.normalize('NFKD', s.replace('ß', 'ss').replace('ẞ', 'ss'))
-    s = ''.join(c for c in s if not unicodedata.combining(c)).lower()
+    s = unicodedata.normalize('NFKD', s)
+    s = ''.join(FOLD_LETTERS.get(c, c) for c in ''.join(c for c in s if not unicodedata.combining(c)).lower())
     return ' '.join(''.join(c if c.isalnum() else ' ' for c in s).split())
+
+
+# Letters that do not come apart into base + accent (web/src/knowledge.js FOLD_TABLE): a street
+# is filed under the first letter of its folded name, so Łódzka is found under "l".
+FOLD_LETTERS = {'ß': 'ss', 'ł': 'l', 'ø': 'o', 'đ': 'd', 'ð': 'd', 'þ': 'th', 'æ': 'ae', 'œ': 'oe', 'ı': 'i'}
+# A name in another language: name:<language code>, optionally with a script (name:ja-Latn, name:zh-Hant).
+# Not name:prefix, name:signed, name:etymology:… — those are not names.
+NAME_LANG = re.compile(r'^name:[a-z]{2,3}(-[A-Za-z]{2,8})?$')
+
+
+def other_names(tags):
+    """The place's names in other languages, each once, as one string (the gazetteer matches any word of it)."""
+    seen, out = {tags.get('name')}, []
+    for k, v in tags.items():
+        if (NAME_LANG.match(k) or k == 'int_name') and v and v not in seen:
+            seen.add(v); out.append(v)
+    return ' '.join(out)
 
 
 def is_food(tags):
@@ -197,8 +218,7 @@ class Baker(osmium.SimpleHandler):
                 if pt and n.tags.get('name'):
                     try: pop = int(''.join(c for c in n.tags.get('population', '') if c.isdigit()) or 0)
                     except ValueError: pop = 0
-                    alt = n.tags.get('name:en') or ''
-                    self.places[n.id] = [n.tags['name'], pt, round(n.location.lat, 5), round(n.location.lon, 5), pop, alt if alt != n.tags['name'] else '']
+                    self.places[n.id] = [n.tags['name'], pt, round(n.location.lat, 5), round(n.location.lon, 5), pop, other_names(dict(n.tags))]
                 self._general(f'n{n.id}', n.tags, n.location.lat, n.location.lon)
             return
         if not n.location.valid(): return

@@ -24,7 +24,8 @@ export async function generalTests({ ok, eq, section, K, foodPlaces, WED_NOON })
   ok(K.gkinds.size >= 140, `${K.gkinds.size} kinds of place beyond food`);
   ok(K.offers.size >= 90, `${K.offers.size} things and facilities`);
   ok(K.generalWords.size >= 3000, `${K.generalWords.size} words and phrases`);
-  eq(K.languages, ['en', 'de'], 'English and German to start');
+  eq(K.languages.slice(0, 2), ['en', 'de'], 'English and German first');
+  ok(K.languages.length >= 26 && K.languages.every((l) => K.files.get(l).lang === l), `${K.languages.length} languages, each one file`);
   eq(K.groups.map((g) => g.id), ['everyday', 'transport', 'shops', 'sights', 'leisure', 'health', 'stay', 'services', 'worship'], 'groups in the order people need them, not the alphabet');
   ok(K.quickFood[0] === 'restaurant' && K.quickFood.every((k) => !K.gkinds.has(k)), 'the kinds offered before a search are food kinds');
   ok(!K.gkinds.has('bakery') && !K.gkinds.has('supermarket') && !K.gkinds.has('cafe'), 'food kinds stay food kinds');
@@ -293,7 +294,7 @@ export async function generalTests({ ok, eq, section, K, foodPlaces, WED_NOON })
 
   section('beyond food: the baked gazetteer — towns, features, streets, on the device');
   {
-    eq([fold('Karl-Liebknecht-Straße'), fold('Görlitz'), nameTokens('Hauptstr. 12, Leipzig')], ['karl liebknecht strasse', 'gorlitz', ['hauptstrasse', '12', 'leipzig']], 'names fold the way the baker folds them');
+    eq([fold('Karl-Liebknecht-Straße'), fold('Görlitz'), nameTokens('Hauptstr. 12, Leipzig', undefined, K)], ['karl liebknecht strasse', 'gorlitz', ['hauptstrasse', '12', 'leipzig']], 'names fold the way the baker folds them');
     const data = {
       format: 1, streets: ['k', 'h'],
       places: [['Leipzig', 'c', 51.3406, 12.3747, 628718, ''], ['Dresden', 'c', 51.0493, 13.7381, 572240, ''], ['Meißen', 't', 51.1631, 13.4705, 29051, 'Meissen'], ['Südvorstadt', 's', 51.32, 12.375, 0, ''], ['Markkleeberg', 't', 51.277, 12.37, 24000, '']],

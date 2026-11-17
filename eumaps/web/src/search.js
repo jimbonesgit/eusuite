@@ -143,26 +143,30 @@ function addChip(map, chip) {
  * Turn free text into weighted chips. Returns { chips, unknown, raw }.
  * Chips: { key, type: cuisine|vibe|dish|attr|kind|text, ref, label, weight 0..1, origin: typed|dish|graph|lexicon|text }
  */
-export function parseQuery(text, knowledge) {
+export function parseQuery(text, knowledge, opts = {}) {
   const raw = (text || '').trim();
   const chips = new Map();
   const unknown = [];
-  if (!raw) return { chips: [], unknown, raw };
-  const ws = words(raw);
+  // Words that mean different things in two languages: the reading taken and the other, one tap away.
+  const readings = [];
+  if (!raw) return { chips: [], unknown, raw, readings };
+  const kindIndex = foodKindIndex();
+  // Any script: spaced words as they stand; Chinese, Japanese, Thai cut into the words the knowledge holds.
+  const ws = knowledge.tokens ? knowledge.tokens(raw, (w) => kindIndex.has(w)) : words(raw);
   const used = new Array(ws.length).fill(false);
   const maxN = Math.max(1, Math.min(knowledge.maxPhraseWords, ws.length));
-
-  const kindIndex = new Map();
-  for (const [kind, aliases] of Object.entries(KIND_ALIASES)) for (const a of aliases) kindIndex.set(normalize(a), kind);
+  const labelOf = (e) => (e.type === 'kind' ? KINDS[e.ref] : knowledge.offers.get(e.ref)?.label) || e.ref;
+  const noteReading = (phrase, lang, others) => { if (!readings.some((r) => r.phrase === phrase)) readings.push({ phrase, lang, others }); };
 
   for (let n = maxN; n >= 1; n--) {
     for (let i = 0; i + n <= ws.length; i++) {
       if (used.slice(i, i + n).some(Boolean)) continue;
       const phrase = ws.slice(i, i + n).join(' ');
       let hit = false;
-      const vibes = knowledge.aliasToVibe.get(phrase);
+      const food = n <= (knowledge.foodPhraseWords ?? knowledge.maxPhraseWords); // food's own phrases are five words at most, as ever
+      const vibes = food && knowledge.aliasToVibe.get(phrase);
       if (vibes) { hit = true; for (const v of vibes) addChip(chips, { type: 'vibe', ref: v, label: knowledge.vibe(v).label, weight: 1, origin: 'typed' }); }
-      const dishes = knowledge.nameToDish.get(phrase);
+      const dishes = food && knowledge.nameToDish.get(phrase);
       if (dishes) {
         hit = true;
         for (const id of dishes) {
@@ -173,7 +177,7 @@ export function parseQuery(text, knowledge) {
           for (const a of d.attrs) if (DESCRIPTIVE_ATTRS.has(a)) addChip(chips, { type: 'attr', ref: a, label: ATTR_LABELS[a] || a.replace(/_/g, ' '), weight: 0.35, origin: 'dish' });
         }
       }
-      const cuisines = knowledge.aliasToCuisine.get(phrase);
+      const cuisines = food && knowledge.aliasToCuisine.get(phrase);
       if (cuisines) {
         hit = true;
         for (const c of cuisines) {
@@ -187,9 +191,26 @@ export function parseQuery(text, knowledge) {
           addChip(chips, own ? { type: 'cuisine', ref: c, label, weight: 1, origin: 'typed' } : { type: 'cuisine', ref: c, label, weight: 0.8, origin: 'dish' });
         }
       }
-      const kind = kindIndex.get(phrase);
+      // The search's own words for food kinds carry no language ("bar", "market"). A reading from
+      // the PHONE's language outranks them (an Italian's "bar" is a café); a reading from the map
+      // country's language is offered beside them; either can be picked by hand (opts.readings).
+      let kind = food ? kindIndex.get(phrase) : undefined;
+      const force = opts.readings?.[phrase] || null;
+      const rd = knowledge.reading?.(phrase, force === 'builtin' ? null : force) || null;
+      const foodHit = hit; // a vibe, a dish or a cuisine: the word is food's, whole
+      const foodRefs = rd ? rd.entries.filter((e) => e.type === 'kind' && KINDS[e.ref] && !knowledge.gkinds.has(e.ref)) : [];
+      // Is the reading from the phone's own language (or picked by hand)? Then its food kinds count beside or instead of the built-in word.
+      const mine = !!rd?.lang && (force === rd.lang || (force !== 'builtin' && knowledge.locale.langs.includes(rd.lang)));
+      if (kind && rd?.lang) {
+        const extra = foodRefs.filter((e) => e.ref !== kind);
+        if (extra.length) {
+          if (mine) { if (extra.length === foodRefs.length) { noteReading(phrase, rd.lang, [{ lang: 'builtin', labels: [KINDS[kind]] }]); kind = null; } }
+          else if (knowledge.isRelevant(rd.lang) || force === 'builtin') noteReading(phrase, 'builtin', [{ lang: rd.lang, labels: extra.map(labelOf) }]);
+        }
+      }
+      const aliasHit = !!kind;
       if (kind) { hit = true; addChip(chips, { type: 'kind', ref: kind, label: KINDS[kind], weight: 1, origin: 'typed' }); }
-      const lex = knowledge.wordTokens.get(phrase);
+      const lex = food && knowledge.wordTokens.get(phrase);
       if (lex && !hit) {
         hit = true;
         for (const e of lex) for (const [k, w] of Object.entries(e.implies)) {
@@ -206,12 +227,22 @@ export function parseQuery(text, knowledge) {
       // ("wifi" the vibe, "playground" for eating out with children) keeps that meaning in
       // full: the general one is added beside it, `mixed` — it speaks for places that are not
       // food and leaves every food place exactly as the food meaning judged it.
-      const gen = knowledge.generalWords?.get(phrase);
-      if (gen) {
+      // Which language's meaning it takes when languages differ: knowledge.reading (the phone's, then
+      // the map country's, then English) — and the other meaning is kept to be offered.
+      if (rd) {
         const mixed = hit;
         hit = true;
-        for (const g of gen) { if (g.type === 'kind') addGeneralKind(chips, knowledge, g.ref, g.weight, mixed); else addThing(chips, knowledge, g.ref, g.weight, mixed); }
+        for (const g of rd.entries) {
+          // A language's word for a FOOD kind ("Bageri", an Italian's "bar" for a café) is a food search like any other.
+          // In the phone's own language it always counts; a word merely recognised from another language steps back
+          // when food already reads it (as a cuisine, a dish, a vibe — パン屋 is the Bakery cuisine) or the built-in word claimed it.
+          if (foodRefs.includes(g)) { if (mine || (!foodHit && !aliasHit)) addChip(chips, { type: 'kind', ref: g.ref, label: KINDS[g.ref], weight: g.weight, origin: 'typed' }); continue; }
+          if (g.type === 'kind') addGeneralKind(chips, knowledge, g.ref, g.weight, mixed); else addThing(chips, knowledge, g.ref, g.weight, mixed);
+        }
+        if (rd.others.length) noteReading(phrase, rd.lang, rd.others.map((o) => ({ lang: o.lang, labels: [...new Set(o.entries.map(labelOf))] })));
       }
+      // A question's words that only mean something together ("ở đâu", "near me").
+      if (!hit && n > 1 && knowledge.filler?.has(phrase)) hit = true;
       if (hit) for (let j = i; j < i + n; j++) used[j] = true;
     }
   }
@@ -228,6 +259,18 @@ export function parseQuery(text, knowledge) {
       for (const [c, w] of Object.entries(d.cuisines)) if (knowledge.cuisine(c)) addChip(chips, { type: 'cuisine', ref: c, label: knowledge.cuisine(c).label, weight: w, origin: 'dish' });
     }
   }
+  // A word that is not known as written, bent the way its language bends words (a plural, a
+  // case ending, an article written onto it — words/<lang>.json `endings`, `prefixes`): read as
+  // the listed word, a little weaker, and still looked for as a name.
+  const bent = new Set();
+  for (let i = 0; i < ws.length; i++) {
+    if (used[i] || knowledge.filler?.has(ws[i])) continue;
+    const st = knowledge.stem?.(ws[i]);
+    const rd = st && knowledge.reading(st.key, st.lang);
+    if (!rd) continue;
+    bent.add(i);
+    for (const g of rd.entries) { if (g.type === 'kind') addGeneralKind(chips, knowledge, g.ref, round(g.weight * 0.9)); else addThing(chips, knowledge, g.ref, round(g.weight * 0.9)); }
+  }
   // CJK / Thai / other unspaced scripts: try substrings of the whole query against dish names and aliases.
   if (ws.length && !used.every(Boolean)) {
     const lower = raw.toLowerCase();
@@ -243,6 +286,8 @@ export function parseQuery(text, knowledge) {
   }
   // Words of a question ("where can I buy …") are not names to look for.
   for (let i = 0; i < ws.length; i++) if (!used[i] && !knowledge.filler?.has(ws[i])) unknown.push(ws[i]);
+  // Only words of a question, in some language ("Var", "Die") — and nothing they mean: then they are a name after all.
+  if (!unknown.length && !chips.size) for (let i = 0; i < ws.length; i++) if (!used[i]) unknown.push(ws[i]);
   // Food first: "bubble tea shop" asks for bubble tea, not for every shop. A catch-all kind
   // (kinds.json: its rule is key=*) steps back when the same words named food.
   if ([...chips.values()].some((c) => c.origin === 'typed' && !c.general && c.type !== 'text')) {
@@ -269,7 +314,14 @@ export function parseQuery(text, knowledge) {
   const list = [...chips.values()]
     .filter((c) => c.weight >= 0.15 && !(c.type === 'dish' && cuisineLabels.has(normalize(c.label))))
     .sort((a, b) => b.weight - a.weight || a.label.localeCompare(b.label));
-  return { chips: list.slice(0, 18), unknown, raw };
+  return { chips: list.slice(0, 18), unknown, raw, readings };
+}
+
+/** The search's own words for the food kinds (KIND_ALIASES), folded: word → kind. Built once. */
+let foodKinds = null;
+function foodKindIndex() {
+  if (!foodKinds) { foodKinds = new Map(); for (const [kind, aliases] of Object.entries(KIND_ALIASES)) for (const a of aliases) foodKinds.set(normalize(a), kind); }
+  return foodKinds;
 }
 
 function round(x) { return Math.round(x * 100) / 100; }
@@ -315,24 +367,26 @@ const CHIPS_PER_TERM = 10;
  * every chip carries `terms` (the indexes of the terms it serves), and
  * terms = [{ raw }]. A chip two terms share is one chip serving both.
  */
-export function parseTerms(text, knowledge) {
+export function parseTerms(text, knowledge, opts = {}) {
   const terms = splitTerms(text);
   if (terms.length <= 1) {
-    const p = parseQuery(terms[0] || '', knowledge);
+    const p = parseQuery(terms[0] || '', knowledge, opts);
     return { ...p, chips: p.chips.map((c) => ({ ...c, terms: [0] })), terms: terms.length ? [{ raw: terms[0] }] : [] };
   }
   const merged = new Map();
   const unknown = [];
+  const readings = [];
   terms.forEach((t, i) => {
-    const p = parseQuery(t, knowledge);
+    const p = parseQuery(t, knowledge, opts);
     unknown.push(...p.unknown);
+    for (const r of p.readings) if (!readings.some((x) => x.phrase === r.phrase)) readings.push(r);
     for (const c of p.chips.slice(0, CHIPS_PER_TERM)) {
       const prev = merged.get(c.key);
       if (!prev) merged.set(c.key, { ...c, terms: [i] });
       else { if (!prev.terms.includes(i)) prev.terms.push(i); if (c.weight > prev.weight) prev.weight = c.weight; }
     }
   });
-  return { chips: [...merged.values()], unknown, raw: text.trim(), terms: terms.map((raw) => ({ raw })) };
+  return { chips: [...merged.values()], unknown, raw: text.trim(), terms: terms.map((raw) => ({ raw })), readings };
 }
 
 /** A term counts as matched when its own evidence adds up to at least this. */
@@ -569,7 +623,12 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
       const how = knowledge.strengthAt(offer, place.kind, ctx.country);
       if (!how) break;
       const st = STRENGTHS[how];
-      const text = `${KINDS[place.kind] || place.kind}: ${how === 'definition' ? `${offer.phrase} — what it is for` : `${st.word}${offer.phrase}`}${offer.note ? ` (${offer.note})` : ''}`;
+      // The caveat: what is particular to the country the map is in (things.json `where` … `_why`), else the thing's own.
+      const why = knowledge.whyAt(offer, ctx.country);
+      // In English a sentence; in another language of the phone the same said in its words: "Drogerie: meist · Sonnencreme".
+      const text = !knowledge.uiLang || knowledge.uiLang === 'en'
+        ? `${KINDS[place.kind] || place.kind}: ${how === 'definition' ? `${offer.phrase} — what it is for` : `${st.word}${offer.phrase}`}${why ? ` (${why})` : ''}`
+        : `${KINDS[place.kind] || place.kind}: ${knowledge.t(how === 'definition' ? 'what_for' : how)} · ${offer.label}${why ? ` (${why})` : ''}`;
       push(SOURCES.OURS, text, chip.weight * st.weight, st.confidence, { tier: 'possible', likely: how, hops: st.steps, group: `Ours|likely:${offer.id}` });
       break;
     }

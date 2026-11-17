@@ -1,6 +1,6 @@
 // Wiring: knowledge + map + Overpass + search + Google, all driven by the URL.
 
-import { Knowledge, normalize } from './knowledge.js';
+import { Knowledge, normalize, scriptOf, isUnspaced } from './knowledge.js';
 import { OverpassClient, tilesForBounds, MAX_TILES_PER_VIEW, LiveError, liveMessage } from './overpass.js';
 import { keptAreas, keepArea, removeKept, clearUnkept } from './keep.js';
 import { placeFromOsm, placeFromTile, placeFromLabel, setGeneralKinds, KINDS, KIND_GROUPS, distanceM, fmtDistance, googleMapsUrl, streetAddress } from './places.js';
@@ -14,7 +14,7 @@ import { db, settings } from './db.js';
 import { FoodLayer } from './foodlayer.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
 import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines } from './markers.js';
-import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderGotoRow, el } from './ui.js';
+import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderGotoRow, renderReadings, setLanguage, el } from './ui.js';
 import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend } from './route.js';
 import { Travel } from './travel.js';
 
@@ -148,11 +148,15 @@ async function boot() {
   setFoodLayer();
   app.ratings = new RatingsLoader(app.proxy, { enabled: app.prefs.lazyRatings !== false, onUpdate: onRatings });
   setStatus('Loading knowledge…');
-  app.knowledge = await Knowledge.load('./data/');
+  // Words: the phone's languages and English now; the languages of where the map is once that
+  // is known (onArea); every other language only when a searched word finds nothing (moreLanguages).
+  app.knowledge = await Knowledge.load('./data/', { langs: phoneLanguages() });
+  app.knowledge.setLocale({ langs: phoneLanguages() });
+  setLanguage({ strings: (id, vars) => app.knowledge.t(id, vars), signs: (p) => app.knowledge.signsFor(p.kind, app.area.country), language: (l) => app.knowledge.languageName(l) });
   // Beyond food: the same knowledge tells every part what kind a place is (kinds.json).
   setGeneralKinds(app.knowledge);
   app.overpass.knowledge = app.knowledge;
-  app.names = new Gazetteer({ layer: app.overpass.layer, kindLabel: (k) => KINDS[k] || 'Place', abbr: app.knowledge.abbr });
+  app.names = new Gazetteer({ layer: app.overpass.layer, kindLabel: (k) => KINDS[k] || 'Place', abbr: app.knowledge });
   app.names.load().then((d) => { if (d) scheduleSearch(); });
   app.saved = await settings.get('saved', []);
   app.taught = await settings.get('taught', []);
@@ -177,7 +181,7 @@ async function boot() {
     return false;
   };
   // A hook for the UI smoke test (tests/app.test.html): inject an Overpass fixture and read results.
-  window.__eumaps = { app, absorbElements, runSearch, setStatus, searchHere, loadView, keepHere, openSpot, showRoute, showTransit, realTimes, setFrom, explicitSearch, goTo, searchNamesOnline, openLoose, openKinds, teachWord };
+  window.__eumaps = { app, absorbElements, runSearch, setStatus, searchHere, loadView, keepHere, openSpot, showRoute, showTransit, realTimes, setFrom, explicitSearch, goTo, searchNamesOnline, openLoose, openKinds, teachWord, onArea, moreLanguages };
   window.addEventListener('hashchange', () => {
     forgetWritten();
     app.state = readState();
@@ -772,7 +776,7 @@ async function loadView() {
   const ctrl = new AbortController();
   app.loadCtrl = ctrl;
   setStatus(tiles.length > MAX_TILES_PER_VIEW ? `Large area — the ${MAX_TILES_PER_VIEW} nearest tiles load; zoom in for everything` : thinCount() ? 'Loading details from OpenStreetMap…' : 'Loading places from OpenStreetMap…');
-  app.overpass.areaCodes(c.lat, c.lng).then((codes) => { if (token === app.loadToken) { app.area = codes || app.area; runSearch(); } });
+  app.overpass.areaCodes(c.lat, c.lng).then((codes) => { if (token === app.loadToken) { onArea(codes); runSearch(); } });
   try {
     const res = await app.overpass.loadBounds(bounds, {
       signal: ctrl.signal,
@@ -852,6 +856,7 @@ function setQuery(text, { push }) {
   if (text === app.state.query) return;
   app.state.query = text;
   app.state.chipOverrides = {};
+  app.state.readings = {};
   app.state.scroll = 0;
   persist({ push });
   applyStateToControls(); // Best match is offered only with a query
@@ -860,6 +865,50 @@ function setQuery(text, { push }) {
   if (!(app.session.offer || !app.session.area) || !searchHere('around')) { runSearch(); quietGeneral(); }
   $('#list-wrap').scrollTop = 0;
   scheduleGoogle();
+}
+
+// ── languages ─────────────────────────────────────────────────────────────
+/** The phone's languages, most wanted first (a test or a link may say ?lang=ja,en). */
+function phoneLanguages() {
+  const forced = new URLSearchParams(location.search).get('lang');
+  return forced ? forced.split(',') : [...(navigator.languages?.length ? navigator.languages : [navigator.language || 'en'])];
+}
+
+/** Where the map is has become known: its languages are the ones on the signs — read their words, and settle readings by them. */
+function onArea(codes) {
+  app.area = codes || app.area;
+  const kn = app.knowledge;
+  if (!kn) return;
+  kn.setLocale({ country: app.area.country, subdivisions: (app.area.subdivisions || []).map((x) => x.code) });
+  kn.loadLanguages(kn.wantedLanguages()).then((added) => { if (added) { app.listSig = ''; runSearch(); } });
+}
+
+/** The language files not read yet that could hold a word nobody knows: those written in its script. */
+function languagesToTry() {
+  const kn = app.knowledge;
+  if (!kn || !app.parsed?.unknown.length) return [];
+  return [...new Set(app.parsed.unknown.map(scriptOf).filter(Boolean))].flatMap((s) => kn.unloaded(s));
+}
+
+/**
+ * A word nobody knows may be a word of a language not read yet ("farmacia" on an English
+ * phone in Leipzig): read the languages written in its script — files of the app itself, read
+ * once; nothing leaves the device. → true when the words now mean something more.
+ */
+async function moreLanguages() {
+  const langs = languagesToTry();
+  return langs.length ? app.knowledge.loadLanguages(langs) : false;
+}
+
+/** …while typing: a moment after the last key, so half-typed words do not start it. */
+function wantLanguages() {
+  clearTimeout(app.langTimer);
+  if (!languagesToTry().length) return;
+  const q = app.state.query;
+  app.langTimer = setTimeout(async () => {
+    if (q !== app.state.query || !(await moreLanguages()) || q !== app.state.query) return;
+    app.listSig = ''; runSearch(); quietGeneral();
+  }, 350);
 }
 
 // ── beyond food: what a search needs loaded, and when it may be asked for ──
@@ -874,7 +923,10 @@ function generalNeed(live) {
   const kinds = app.knowledge.kindsNeeded(chips, app.area.country);
   // A name search: the longest word nobody knows, as it was typed (accents and all).
   const unknown = new Set(app.parsed.unknown);
-  const name = app.state.query.split(/[\s,;]+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((w) => w.length >= 3 && unknown.has(normalize(w))).sort((a, b) => b.length - a.length)[0] || null;
+  const typed = app.state.query.split(/[\s,;，、]+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''));
+  const name = typed.filter((w) => w.length >= 3 && unknown.has(normalize(w))).sort((a, b) => b.length - a.length)[0]
+    // …or, in a script without spaces, the whole of what was typed around a piece no known word claimed (東京駅: 駅 is a station, 東京 a name).
+    || typed.filter((w) => isUnspaced(w) && w.length >= 2 && app.parsed.unknown.some((u) => u.length >= 2 && normalize(w).includes(u))).sort((a, b) => b.length - a.length)[0] || null;
   return kinds.size || name ? { kinds, name, live } : null;
 }
 
@@ -898,6 +950,17 @@ async function quietGeneral() {
 /** Enter, a kind chip, the status line's "Search": an explicit search of the area for what the words need. */
 function explicitSearch() {
   if (!app.map) return;
+  // A word nobody knows, and languages not read yet: read them first, then search with what the words now mean.
+  if (languagesToTry().length) {
+    clearTimeout(app.langTimer);
+    // (Whatever comes of it, the search goes on: a file that cannot be read must not hold it up.)
+    moreLanguages().catch(() => false).then((added) => { if (added) { app.listSig = ''; runSearch(); } explicitSearchNow(); });
+    return;
+  }
+  explicitSearchNow();
+}
+
+function explicitSearchNow() {
   if (!app.session.area) { searchHere('around'); return; }
   if (generalNeed(true)) { clearTimeout(app.loadTimer); app.loadTimer = setTimeout(loadView, LOAD_QUIET_MS); }
   lookupStreets();
@@ -1046,7 +1109,8 @@ function areaNames() {
 
 function runSearch() {
   if (!app.knowledge) return;
-  app.parsed = parseTerms(app.state.query, app.knowledge);
+  app.parsed = parseTerms(app.state.query, app.knowledge, { readings: app.state.readings });
+  wantLanguages(); // a word nobody knows: maybe a language not read yet
   const chips = applyChipOverrides(app.parsed.chips, app.state.chipOverrides);
   const chipScroll = $('#chips').scrollLeft;
   const b = app.map ? searchBounds() : null;
@@ -1101,6 +1165,8 @@ function runSearch() {
     else for (const k of [].concat(key)) app.state.chipOverrides[k] = weight;
     persist(); runSearch();
   }, { terms: app.parsed.terms, match: app.state.match, counts: chipCounts(inView, filters, ctx), onMatch: (m) => { app.state.match = m; app.state.scroll = 0; persist(); runSearch(); scheduleGoogle(); } });
+  // A word that means different things in two languages: the reading taken, the other one tap away.
+  renderReadings($('#readings'), app.parsed.readings, { onPick: (phrase, lang) => { app.state.readings = { ...(app.state.readings || {}), [phrase]: lang }; app.state.chipOverrides = {}; app.state.scroll = 0; persist(); runSearch(); explicitSearch(); } });
   // Nothing searched: food kinds first, then one "More kinds" for everything else.
   if (hasWords || !app.knowledge.quickFood.length) $('#quick').hidden = true;
   else if ($('#quick').hidden || !$('#quick').childElementCount) renderQuickKinds($('#quick'), { food: app.knowledge.quickFood.map((k) => ({ kind: k, label: KINDS[k] })), onPick: (f) => searchKind(f.label), onMore: () => openKinds() });

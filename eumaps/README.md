@@ -128,8 +128,8 @@ eumaps/
 ├── android/                 eumaps for Android: bundles web/ as its assets (Gradle module :eumaps)
 ├── worker/                  the Cloudflare Worker proxy (holds the Google key, caps, shared cache)
 ├── bake/                    bake.py (food layer, every other kind of place, the gazetteer) · bake_graph.py (walk/bike graph) from OpenStreetMap extracts
-├── tests/                   validate_data.py (schemas) · engine.test.js + routing.test.js + general.test.js (headless Chrome) · test_bake_graph.py
-└── docs/                    decisions and notes · KNOWLEDGE.md (how to add a word, a thing, an inference, a language)
+├── tests/                   validate_data.py (schemas) · engine.test.js + routing.test.js + general.test.js + languages.test.js (headless Chrome) · test_bake_graph.py
+└── docs/                    decisions and notes · KNOWLEDGE.md (how to add a word, a thing, an inference, a language; how a native speaker reviews one)
 ```
 
 ## Run it
@@ -158,8 +158,9 @@ beyond each edge, and at least 2.5 km each way.
 
 ### Tests
 
-    python3 tests/validate_data.py        # knowledge files: shapes, ranges, every reference resolves
-    tests/run_browser_tests.sh            # 761 engine tests in headless Chrome (needs google-chrome or chromium)
+    python3 tests/validate_data.py        # knowledge files: shapes, ranges, every reference resolves; every language file's ids and script;
+                                          #   words that mean different things in two languages (--words <file> checks one language file)
+    tests/run_browser_tests.sh            # 925 engine tests in headless Chrome (needs google-chrome or chromium)
     bake/.venv/bin/python tests/test_bake_graph.py   # the graph baker on a made-up town; rewrites tests/fixtures/route/
     tests/harness.sh start 'web/index.html#v=51.34,12.375,15'   # the real app on the baked layer, headless
     CDP_PORT=9340 tests/cdp.py 'window.__eumaps.app.results.length'   # ask it anything; --shot out.png for a picture
@@ -172,6 +173,8 @@ beyond each edge, and at least 2.5 km each way.
                                                              #   transit servers, and the made-up town measured on the device (69 checks)
     tests/run_offline_app_test.sh tests/general.test.html    # beyond food in the real app: kinds, things, names, the place-name
                                                              #   server behind its ask, teaching a word, a marked spot (45 checks)
+    tests/run_offline_app_test.sh tests/languages.test.html  # across languages in the real app: an English phone in Tokyo —
+                                                             #   薬局 / Apotheke / farmacia / аптека, the sign word, readings (27 checks)
     EUMAPS_OFFLINE_FOOD=1 tests/run_offline_app_test.sh tests/generalbaked.test.html   # the same on the baked layer (needs bake/out):
                                                              #   Leipzig, Dresden, Toronto, nobody asked (20 checks)
     tests/run_app_test.sh                 # the same page with the network on (MapLibre from unpkg, live map tiles) — not from the dev machine
@@ -240,11 +243,20 @@ Plain JSON, validated by `tests/validate_data.py`. Grow it freely.
 `index.json` lists the files; add a dish file there and it loads.
 
 Beyond food the same layer holds `kinds.json` (160 kinds of place),
-`things.json` (81 things and needs → where they are to be had, with
+`things.json` (82 things and needs → where they are to be had, with
 strengths), `inferences.json` (what a kind of place usually has inside;
-hours by kind) and `words/en.json`, `words/de.json` (4,029 words). Their
-schema, and how to add a word, a thing, an inference or a language, is
-`docs/KNOWLEDGE.md`.
+hours by kind) and `words/<lang>.json` — one file per language, 26 of them
+in 11 scripts (36,821 words; English and German written with the engine, the
+other 24 from the model's own knowledge on 2026-11-17 and **not yet read by
+a native speaker**). A person types in their language anywhere ("Apotheke" in
+Toronto, "farmacia" in Leipzig, "薬局" anywhere, mixed in one query); the
+result names the kind in the phone's language and the word on the local sign
+("Pharmacy · 薬局"); a word that means different things in two languages is
+read by the phone's languages, then the place's, and shows the other reading
+one tap away; `things.json` knows what differs by country (stamps at a tabac
+in France, a konbini in Japan). The server is sent the same tags whatever was
+typed. Their schema, how to add a word, a thing, an inference or a language,
+and how a native speaker reviews a file, is `docs/KNOWLEDGE.md`.
 
 An alias means the cuisine: "döner" is Kebab, "jerk" is Jamaican, and their
 places answer the search. Mark a cuisine `"umbrella": true` only when it is a

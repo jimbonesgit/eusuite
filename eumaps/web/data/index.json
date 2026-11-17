@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "_about": "What the knowledge layer loads. Dishes are split across files by region so each stays readable; add a file here and it is picked up. Paths are relative to this folder. kinds / things / inferences / words: the knowledge beyond food (docs/KNOWLEDGE.md); a language is one more file under words.",
+  "_about": "What the knowledge layer loads. Dishes are split across files by region so each stays readable; add a file here and it is picked up. Paths are relative to this folder. kinds / things / inferences / words: the knowledge beyond food (docs/KNOWLEDGE.md); a language is one more file under words. languages: every words file with its own name and script, so the app can load the phone's languages and the languages of where the map is first, and the rest only when a word finds nothing (also = other codes a phone reports for it). countries: which languages stand on signs where. collisions: words that mean different things in two languages, each acknowledged.",
   "cuisines": "cuisines.json",
   "vibes": "vibes.json",
   "name_lexicon": "name_lexicon.json",
@@ -17,6 +17,177 @@
   "inferences": "inferences.json",
   "words": [
     "words/en.json",
-    "words/de.json"
-  ]
+    "words/de.json",
+    "words/fr.json",
+    "words/es.json",
+    "words/it.json",
+    "words/pt.json",
+    "words/nl.json",
+    "words/pl.json",
+    "words/cs.json",
+    "words/sv.json",
+    "words/da.json",
+    "words/nb.json",
+    "words/tr.json",
+    "words/el.json",
+    "words/ru.json",
+    "words/uk.json",
+    "words/ar.json",
+    "words/he.json",
+    "words/hi.json",
+    "words/ja.json",
+    "words/ko.json",
+    "words/zh-Hans.json",
+    "words/zh-Hant.json",
+    "words/th.json",
+    "words/vi.json",
+    "words/id.json"
+  ],
+  "languages": {
+    "en": {
+      "file": "words/en.json",
+      "name": "English",
+      "script": "Latn"
+    },
+    "de": {
+      "file": "words/de.json",
+      "name": "Deutsch",
+      "script": "Latn"
+    },
+    "fr": {
+      "file": "words/fr.json",
+      "name": "Français",
+      "script": "Latn"
+    },
+    "es": {
+      "file": "words/es.json",
+      "name": "Español",
+      "script": "Latn"
+    },
+    "it": {
+      "file": "words/it.json",
+      "name": "Italiano",
+      "script": "Latn"
+    },
+    "pt": {
+      "file": "words/pt.json",
+      "name": "Português",
+      "script": "Latn"
+    },
+    "nl": {
+      "file": "words/nl.json",
+      "name": "Nederlands",
+      "script": "Latn"
+    },
+    "pl": {
+      "file": "words/pl.json",
+      "name": "Polski",
+      "script": "Latn"
+    },
+    "cs": {
+      "file": "words/cs.json",
+      "name": "Čeština",
+      "script": "Latn"
+    },
+    "sv": {
+      "file": "words/sv.json",
+      "name": "Svenska",
+      "script": "Latn"
+    },
+    "da": {
+      "file": "words/da.json",
+      "name": "Dansk",
+      "script": "Latn"
+    },
+    "nb": {
+      "file": "words/nb.json",
+      "name": "Norsk bokmål",
+      "script": "Latn",
+      "also": [
+        "no",
+        "nn"
+      ]
+    },
+    "tr": {
+      "file": "words/tr.json",
+      "name": "Türkçe",
+      "script": "Latn"
+    },
+    "el": {
+      "file": "words/el.json",
+      "name": "Ελληνικά",
+      "script": "Grek"
+    },
+    "ru": {
+      "file": "words/ru.json",
+      "name": "Русский",
+      "script": "Cyrl"
+    },
+    "uk": {
+      "file": "words/uk.json",
+      "name": "Українська",
+      "script": "Cyrl"
+    },
+    "ar": {
+      "file": "words/ar.json",
+      "name": "العربية",
+      "script": "Arab"
+    },
+    "he": {
+      "file": "words/he.json",
+      "name": "עברית",
+      "script": "Hebr",
+      "also": [
+        "iw"
+      ]
+    },
+    "hi": {
+      "file": "words/hi.json",
+      "name": "हिन्दी",
+      "script": "Deva"
+    },
+    "ja": {
+      "file": "words/ja.json",
+      "name": "日本語",
+      "script": "Jpan"
+    },
+    "ko": {
+      "file": "words/ko.json",
+      "name": "한국어",
+      "script": "Hang"
+    },
+    "zh-Hans": {
+      "file": "words/zh-Hans.json",
+      "name": "简体中文",
+      "script": "Hans",
+      "also": [
+        "zh"
+      ]
+    },
+    "zh-Hant": {
+      "file": "words/zh-Hant.json",
+      "name": "繁體中文",
+      "script": "Hant"
+    },
+    "th": {
+      "file": "words/th.json",
+      "name": "ไทย",
+      "script": "Thai"
+    },
+    "vi": {
+      "file": "words/vi.json",
+      "name": "Tiếng Việt",
+      "script": "Latn"
+    },
+    "id": {
+      "file": "words/id.json",
+      "name": "Bahasa Indonesia",
+      "script": "Latn",
+      "also": [
+        "in"
+      ]
+    }
+  },
+  "countries": "countries.json",
+  "collisions": "words/collisions.json"
 }

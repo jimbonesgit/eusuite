@@ -74,7 +74,8 @@ where the spec left them open.
 - Beyond food (`docs/KNOWLEDGE.md`, Jim 2026-11-17): eumaps also finds
   pharmacies, stations, museums, shops, and things ("batteries") — ONE
   engine, food first in every screen. The knowledge is data: `kinds.json`,
-  `things.json`, `inferences.json`, `words/<lang>.json`; a new word, thing,
+  `things.json`, `inferences.json`, `words/<lang>.json` (one file per
+  language — 26; `countries.json`; `words/collisions.json`); a new word, thing,
   inference or language needs no code, and `bake/bake.py` reads the same
   `kinds.json` (a new kind needs a re-bake to be in a baked layer). Binding:
   a food search must not change — `tests/general.test.js` "food ranking is
@@ -86,3 +87,12 @@ where the spec left them open.
   the baked gazetteer (`names.js`) on the device, else the place-name
   server (`ROUTE.services.names`) on its own tap after `ensureConsent` —
   never auto-complete (its policy forbids it).
+- Across languages (`docs/KNOWLEDGE.md` › Across languages, Jim 2026-11-17):
+  tags are the core, words are per-language data; the code knows scripts
+  (folding, cutting unspaced text), never a language — anything particular to
+  one language goes in its words file. Words are matched in every loaded
+  language; a word that means different things in two is settled by the
+  phone's languages, then the place's, then English, and must be listed in
+  `words/collisions.json`. A word you are not sure of goes in the file's
+  `unsure` (not loaded), never into matching. The language typed never reaches
+  a server. Tests: `tests/languages.test.js`, `tests/languages.test.html`.

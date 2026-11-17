@@ -47,6 +47,7 @@ export function placeFromOsm(e) {
   if (!kind) return null;
   const names = {};
   for (const [k, v] of Object.entries(t)) if (k.startsWith('name:') && v) names[k.slice(5)] = v;
+  if (t.int_name && t.int_name !== t.name) names.int = t.int_name; // the name written for the world (Latin letters): shown beside a name in a script the reader may not read, and searched like any name
   const cuisines = (t.cuisine || '').split(/[;,]/).map((s) => s.trim().toLowerCase()).filter(Boolean);
   const diet = {};
   for (const k of Object.keys(DIETS)) if (t[`diet:${k}`]) diet[k] = t[`diet:${k}`];
@@ -206,17 +207,40 @@ export function kindsCompatible(osmKind, googleTypes = [], primary = null) {
   return 0;
 }
 
+/** Is this text in the writing of one of the reader's languages (a Japanese reader needs no romanisation of 東京駅)? Told from the script each language is usually written in. */
+const SCRIPT_LETTERS = { Jpan: /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u, Hans: /\p{Script=Han}/u, Hant: /\p{Script=Han}/u, Kore: /[\p{Script=Hangul}\p{Script=Han}]/u, Cyrl: /\p{Script=Cyrillic}/u, Arab: /\p{Script=Arabic}/u,
+  Hebr: /\p{Script=Hebrew}/u, Grek: /\p{Script=Greek}/u, Deva: /\p{Script=Devanagari}/u, Thai: /\p{Script=Thai}/u };
+function readsScript(userLangs, text) {
+  for (const l of userLangs) {
+    let script = null;
+    try { script = new Intl.Locale(l).maximize().script; } catch { /* not a language code */ }
+    if (script && SCRIPT_LETTERS[script]?.test(text)) return true;
+  }
+  return false;
+}
+
 /** Local-language display: the name as signed, plus a familiar-language secondary when it differs. */
 export function displayNames(place, userLangs = navigator.languages || ['en']) {
-  const primary = place.name || Object.values(place.names)[0] || null;
-  let secondary = null;
+  const local = place.name || Object.values(place.names)[0] || null;
+  const names = place.names || {};
+  // The name in the reader's language leads when OpenStreetMap has one — with the name on the
+  // door always beside it, since that is what stands there.
+  let mine = null;
   for (const l of userLangs) {
     const short = l.split('-')[0];
-    const cand = place.names[l] || place.names[short];
-    if (cand && cand !== primary) { secondary = cand; break; }
+    const cand = names[l] || names[short] || (short === 'zh' ? names[/-(tw|hk|mo|hant)/i.test(l) ? 'zh-Hant' : 'zh-Hans'] : null);
+    if (cand) { mine = cand; break; }
   }
-  if (!secondary && place.google?.displayName?.text && place.google.displayName.text !== primary) secondary = place.google.displayName.text;
-  return { primary, secondary };
+  if (mine && mine !== local) return { primary: mine, secondary: local, local };
+  // No name in the reader's language, and the door is in another script: the name written
+  // for the world (int_name), a romanisation, or the English one, when OpenStreetMap holds it.
+  let secondary = null;
+  if (!mine && local && /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(local) && !readsScript(userLangs, local)) {
+    const roman = Object.entries(names).find(([k]) => /(-Latn|_rm|_pinyin|-Latn-.*)$/i.test(k))?.[1];
+    secondary = [names.int, roman, names.en].find((n) => n && n !== local) || null;
+  }
+  if (!secondary && place.google?.displayName?.text && place.google.displayName.text !== local) secondary = place.google.displayName.text;
+  return { primary: local, secondary, local };
 }
 
 /** Haversine distance in metres. */

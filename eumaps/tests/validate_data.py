@@ -6,6 +6,7 @@ loadable: shapes, value ranges, and every cross-reference resolving. Run it
 after editing anything under web/data:
 
     python3 tests/validate_data.py
+    python3 tests/validate_data.py --words web/data/words/fr.json   # one language file on its own
 
 Exit code 0 means every file passed. Pure standard library, no browser needed.
 """
@@ -13,6 +14,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # EUMAPS_DATA points the check at another copy (the merge tool checks fragments that way).
@@ -275,12 +277,23 @@ def check_general(index):
             for t in o.get(field, []):
                 if not TAG_SIGNAL_RE.match(t):
                     err(w, f"{field}: {t!r} is not a tag: signal")
-        for cc, local in o.get("where", {}).items():
-            if not re.match(r"^[A-Z]{2}$", cc):
-                err(w, f"where: {cc!r} is not an ISO 3166-1 code")
+        seen_cc = set()
+        for codes, local in o.get("where", {}).items():
+            for cc in codes.split(","):
+                if not re.match(r"^[A-Z]{2}$", cc):
+                    err(w, f"where: {cc!r} is not an ISO 3166-1 code (several are joined by commas, no spaces)")
+                if cc in seen_cc:
+                    err(w, f"where: {cc} stands in two entries")
+                seen_cc.add(cc)
+            if "_why" in local and not (isinstance(local["_why"], str) and local["_why"].strip()):
+                err(w, f"where {codes}: _why must say the reason in words")
+            if set(local) == {"_why"} and not o.get("at"):
+                err(w, f"where {codes}: only a reason, and nothing it applies to")
             for kind, strength in local.items():
+                if kind == "_why":
+                    continue
                 if kind not in known or (strength is not None and strength not in STRENGTHS):
-                    err(w, f"where {cc}: {kind!r} → {strength!r}")
+                    err(w, f"where {codes}: {kind!r} → {strength!r}")
         for kind in o.get("load", []):
             if kind not in kind_ids:
                 err(w, f"load: unknown kind {kind!r}")
@@ -293,41 +306,346 @@ def check_general(index):
     for h in inf.get("hours", []):
         if h.get("kind") not in known or not h.get("note"):
             err("inferences.json/hours", f"{h.get('kind')!r} needs a known kind and a note")
-    n_words = 0
-    langs = []
+    check_languages(index, kinds, known, kind_ids, offer_ids, groups, things, inf)
+
+
+# ── words in every language (web/data/words/<lang>.json, docs/KNOWLEDGE.md) ──
+LANG_RE = re.compile(r"^[a-z]{2,3}(-[A-Z][a-z]{3})?$")
+# What a file's `script` promises about its letters: the Unicode name of every letter starts with one of these.
+SCRIPTS = {
+    "Latn": ("LATIN",), "Cyrl": ("CYRILLIC",), "Grek": ("GREEK",), "Arab": ("ARABIC",), "Hebr": ("HEBREW",),
+    "Deva": ("DEVANAGARI",), "Thai": ("THAI",), "Hang": ("HANGUL",), "Jpan": ("CJK", "HIRAGANA", "KATAKANA", "IDEOGRAPHIC"),
+    "Hans": ("CJK",), "Hant": ("CJK",),
+}
+# Characters that only the one or the other Chinese writing has: a simplified file holding 藥 was mixed up.
+HANT_ONLY = "藥館車銀醫廁書園場機郵劇鐵電麵飯門樓國廣樂兒寵貨髮診圖學橋買賣紀銷術傘陽鏡鑰錢幣櫃廳餅雜誌筆紙禮寶龍點燈攝會議辦員碼號線運動網裝區領釣漁鮮雞魚麥"
+HANS_ONLY = "药馆车银医厕书园场机邮剧铁电饭门楼国广乐儿宠货诊图学桥买卖纪销术伞阳镜钥钱币柜厅饼杂笔纸礼宝龙点灯摄会议办员码号线运动网装区领钓渔鲜鸡鱼麦"
+UI_IDS = {"usually", "sometimes", "what_for", "likely", "on_signs", "read_as", "in_language"}
+WORD_SECTIONS = ("kinds", "things", "labels", "signs", "thing_labels")
+
+
+def fold(s):
+    """The same folding as web/src/knowledge.js `normalize`: what two spellings must share to be one word."""
+    table = {"ß": "ss", "ẞ": "ss", "ł": "l", "ø": "o", "đ": "d", "ð": "d", "þ": "th", "æ": "ae", "œ": "oe", "ı": "i",
+             "ى": "ي", "ة": "ه", "ی": "ي", "ک": "ك"}
+    out = []
+    for ch in unicodedata.normalize("NFKD", s):
+        o = ord(ch)
+        if 0x300 <= o <= 0x36F or 0x64B <= o <= 0x65F or o in (0x670, 0x640) or (0x591 <= o <= 0x5C7 and o not in (0x5BE, 0x5C0, 0x5C3, 0x5C6)):
+            continue
+        if ch in "’'`´":
+            continue
+        ch = ch.lower()
+        for c in table.get(ch, ch):
+            out.append(c if unicodedata.category(c)[0] in "LNM" else " ")
+    return " ".join(unicodedata.normalize("NFC", "".join(out)).split())
+
+
+def no_dupes(pairs):
+    seen = {}
+    for k, v in pairs:
+        if k in seen:
+            raise ValueError(f"duplicate key {k!r}")
+        seen[k] = v
+    return seen
+
+
+def word_of(entry):
+    return entry if isinstance(entry, str) else entry.get("w") if isinstance(entry, dict) else None
+
+
+def check_script(rel, f, where, text):
+    """Every letter of `text` is in the script the file claims (Latin only when the file lists the word under `latin`)."""
+    allowed = SCRIPTS.get(f.get("script"), ())
+    latin_ok = {fold(w) for w in f.get("latin", [])}
+    has_latin = False
+    for ch in text:
+        if unicodedata.category(ch)[0] != "L":
+            continue
+        name = unicodedata.name(ch, "")
+        if name.startswith("FULLWIDTH"):
+            err(rel, f"{where}: {text!r} holds a full-width letter — write plain letters")
+        elif name.startswith("LATIN"):
+            has_latin = True
+        elif not name.startswith(allowed):
+            err(rel, f"{where}: {text!r} holds {ch!r} ({name.split(' ')[0].lower()}), not {f.get('script')}")
+    if has_latin and f.get("script") != "Latn" and fold(text) not in latin_ok:
+        err(rel, f"{where}: {text!r} is written in Latin letters — list it under \"latin\" if that is how it is written here")
+    if f.get("script") == "Hans" and any(c in HANT_ONLY for c in text):
+        err(rel, f"{where}: {text!r} holds traditional characters in a simplified file")
+    if f.get("script") == "Hant" and any(c in HANS_ONLY for c in text):
+        err(rel, f"{where}: {text!r} holds simplified characters in a traditional file")
+
+
+def check_words_file(rel, f, known, offer_ids, group_ids, strict=True):
+    """One language file. → {section: {id: [words]}} of what is used for matching."""
+    lang = f.get("lang", "")
+    if not LANG_RE.match(lang):
+        err(rel, "lang must be a language code (fr, zh-Hans)")
+    if os.path.basename(rel) != lang + ".json":
+        err(rel, f"the file of language {lang!r} is called {lang}.json")
+    if f.get("script") not in SCRIPTS:
+        err(rel, f"script must be one of {sorted(SCRIPTS)}")
+    for field in ("name", "confidence"):
+        if strict and not (isinstance(f.get(field), str) and f[field].strip()):
+            err(rel, f"missing {field} (the language's own name; how sure the words are and what a native speaker should look at)")
+    for short, long in f.get("abbreviations", {}).items():
+        if not short or not long or " " in short:
+            err(rel, f"abbreviations: {short!r} → {long!r} must be one short word and what it stands for")
+    for short, long in f.get("suffix_abbreviations", {}).items():
+        if not short or not long or " " in short or " " in long:
+            err(rel, f"suffix_abbreviations: {short!r} → {long!r} must be one word ending and what it stands for")
+    for a, b2 in f.get("spellings", {}).items():
+        if len(a) != 1 or not isinstance(b2, str):
+            err(rel, f"spellings: {a!r} → {b2!r} must be one letter and the other way it is typed")
+    for pair in f.get("endings", []):
+        if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(x, str) for x in pair) and pair[0]):
+            err(rel, f"endings: {pair!r} must be [typed ending, dictionary ending]")
+    for pre in f.get("prefixes", []):
+        if not isinstance(pre, str) or not pre:
+            err(rel, f"prefixes: {pre!r}")
+    seen_filler = set()
+    for w in f.get("filler", []):
+        if not isinstance(w, str) or not w.strip() or w != w.strip():
+            err(rel, f"filler: bad word {w!r}")
+            continue
+        check_script(rel, f, "filler", w)
+        if strict and w in seen_filler:
+            err(rel, f"filler: {w!r} listed twice")
+        seen_filler.add(w)
+    for k, v in f.get("ui", {}).items():
+        if k not in UI_IDS:
+            err(rel, f"ui: unknown string id {k!r} (known: {sorted(UI_IDS)})")
+        if not isinstance(v, str) or not v.strip():
+            err(rel, f"ui/{k}: empty")
+        elif k in ("read_as", "in_language") and "{language}" not in v:
+            err(rel, f"ui/{k}: must hold {{language}}")
+        else:
+            check_script(rel, f, f"ui/{k}", v.replace("{language}", ""))
+    for k, v in f.get("groups", {}).items():
+        if k not in group_ids or not isinstance(v, str) or not v.strip():
+            err(rel, f"groups: {k!r} → {v!r}")
+
+    def section(holder, name, where, used):
+        out = {}
+        data = holder.get(name, {})
+        if not isinstance(data, dict):
+            err(rel, f"{where}: must be an object")
+            return out
+        ids = offer_ids if name in ("things", "thing_labels") else known
+        for ident, val in data.items():
+            base, _, cc = ident.partition("@")
+            if cc and (name != "signs" or not re.match(r"^[A-Z]{2}$", cc)):
+                err(rel, f"{where}: {ident!r} — only a sign word may differ by country (id@CC)")
+            if base not in ids:
+                err(rel, f"{where}: unknown id {ident!r}")
+                continue
+            if name in ("labels", "signs", "thing_labels"):
+                if not isinstance(val, str) or not val.strip() or val != val.strip():
+                    err(rel, f"{where}/{ident}: must be one name, got {val!r}")
+                    continue
+                if len(val) > 40:
+                    err(rel, f"{where}/{ident}: {val!r} is too long for a one-line label (40)")
+                check_script(rel, f, f"{where}/{ident}", val)
+                out[ident] = [val]
+                continue
+            if not isinstance(val, list):
+                err(rel, f"{where}/{ident}: must be a list of words")
+                continue
+            seen = set()
+            out[ident] = []
+            for entry in val:
+                word = word_of(entry)
+                if not word or word != word.strip():
+                    err(rel, f"{where}/{ident}: bad word {entry!r}")
+                    continue
+                if isinstance(entry, dict):
+                    check_weight(f"{rel}/{ident}/{word}", entry.get("weight", 1), 0.0, 1.0)
+                    for cc2 in entry.get("where", []):
+                        if not re.match(r"^[A-Z]{2}$", cc2):
+                            err(rel, f"{where}/{ident}/{word}: where {cc2!r} is not an ISO 3166-1 code")
+                    if set(entry) - {"w", "weight", "where"}:
+                        err(rel, f"{where}/{ident}/{word}: unknown fields {sorted(set(entry) - {'w', 'weight', 'where'})}")
+                if len(fold(word).split()) > 8:
+                    err(rel, f"{where}/{ident}: {word!r} is longer than eight words")
+                if not fold(word):
+                    err(rel, f"{where}/{ident}: {word!r} has no letters")
+                if word.lower() in seen:
+                    err(rel, f"{where}/{ident}: {word!r} listed twice")
+                seen.add(word.lower())
+                check_script(rel, f, f"{where}/{ident}", word)
+                if used:
+                    out[ident].append(word)
+        return out
+
+    used = {name: section(f, name, name, True) for name in WORD_SECTIONS}
+    unsure = f.get("unsure", {})
+    n_unsure = 0
+    if not isinstance(unsure, dict):
+        err(rel, "unsure: must be an object like the file itself (kinds, things, labels, signs, thing_labels, notes)")
+    else:
+        for name in unsure:
+            if name not in WORD_SECTIONS + ("notes",):
+                err(rel, f"unsure: unknown section {name!r}")
+        for name in WORD_SECTIONS:
+            got = section(unsure, name, f"unsure/{name}", True)
+            n_unsure += sum(len(v) for v in got.values())
+            # A doubtful word must not also be in use: it is one or the other.
+            for ident, ws in got.items():
+                live = {fold(w) for w in used[name].get(ident, [])}
+                for w in ws:
+                    if fold(w) in live:
+                        err(rel, f"unsure/{name}/{ident}: {w!r} is also in use — it is sure or it is not")
+    used["_unsure"] = n_unsure
+    return used
+
+
+def builtin_food_words():
+    """The food kinds' own words (KIND_ALIASES in web/src/search.js): folded word → kind."""
+    src = open(os.path.join(HERE, "..", "web", "src", "search.js"), encoding="utf-8").read()
+    m = re.search(r"const KIND_ALIASES = \{(.*?)\n\};", src, re.S)
+    out = {}
+    for kind, body in re.findall(r"^\s*([a-z_]+): \[(.*?)\],?$", m.group(1) if m else "", re.M):
+        for w in re.findall(r"'((?:[^'\\]|\\.)*)'", body):
+            out[fold(w)] = kind
+    return out
+
+
+def check_languages(index, kinds, known, kind_ids, offer_ids, groups, things, inf):
+    files = {}
     for rel in index.get("words", []):
-        f = load(rel)
-        if not re.match(r"^[a-z]{2,3}$", f.get("lang", "")):
-            err(rel, "lang must be a language code")
-        langs.append(f.get("lang"))
-        for short, long in f.get("abbreviations", {}).items():
-            if not short or not long or " " in short:
-                err(rel, f"abbreviations: {short!r} → {long!r} must be one short word and what it stands for")
-        for section, ids in (("kinds", known), ("things", offer_ids)):
-            for ident, words in f.get(section, {}).items():
-                if ident not in ids:
-                    err(rel, f"{section}: unknown id {ident!r}")
-                seen = set()
-                for entry in words:
-                    word = entry if isinstance(entry, str) else entry.get("w") if isinstance(entry, dict) else None
-                    if not word or word != word.strip():
-                        err(rel, f"{section}/{ident}: bad word {entry!r}")
-                        continue
-                    if isinstance(entry, dict):
-                        check_weight(f"{rel}/{ident}/{word}", entry.get("weight"), 0.0, 1.0)
-                    if word.lower() in seen:
-                        err(rel, f"{section}/{ident}: {word!r} listed twice")
-                    seen.add(word.lower())
-                    n_words += 1
+        try:
+            with open(os.path.join(DATA, rel), encoding="utf-8") as fh:
+                f = json.load(fh, object_pairs_hook=no_dupes)
+        except ValueError as e:
+            err(rel, str(e))
+            continue
+        files[rel] = (f, check_words_file(rel, f, known, offer_ids, set(groups)))
+    langs = [f.get("lang") for f, _ in files.values()]
+    if len(set(langs)) != len(langs):
+        err("index.json/words", "a language is listed twice")
+    meta = index.get("languages", {})
+    for lang in langs:
+        if lang not in meta:
+            err("index.json/languages", f"{lang!r} has a file but no entry (file, script, name, bytes)")
+    for lang, m in meta.items():
+        rel = m.get("file")
+        if rel not in files:
+            err("index.json/languages", f"{lang!r}: file {rel!r} is not listed under words")
+            continue
+        f = files[rel][0]
+        if f.get("lang") != lang or f.get("script") != m.get("script") or f.get("name") != m.get("name"):
+            err("index.json/languages", f"{lang!r}: lang, script and name must repeat the file's own (run tests/validate_data.py --index to rewrite them)")
+        for a in m.get("also", []):
+            if a in meta:
+                err("index.json/languages", f"{lang!r}: also {a!r} is a language of its own")
     worded = set()
-    for rel in index.get("words", []):
-        worded.update(load(rel).get("things", {}).keys())
+    for f, used in files.values():
+        worded.update(used["things"].keys())
+        worded.update(k for k in used["thing_labels"].keys())
     for t in things.get("things", []):
         if t.get("id") not in worded:
             err("things.json/" + t.get("id", "?"), "no words in any language file: nobody could search for it")
+
+    # Where the map is → the languages on its signs (countries.json).
+    if index.get("countries"):
+        countries = load(index["countries"])
+        for code, ls in countries.get("languages", {}).items():
+            if not GEO_RE.match(code):
+                err("countries.json", f"{code!r} is not an ISO 3166-1 / 3166-2 code")
+            for l in ls:
+                if l not in langs:
+                    err("countries.json", f"{code}: language {l!r} has no words file")
+
+    # One folded word, several languages: do they mean the same? A word that means DIFFERENT
+    # things in two languages (no kind or thing in common) must be acknowledged in
+    # words/collisions.json — the search then settles it by rule (the phone's languages, then
+    # the languages of where the map is, then English) and shows the reading it took.
+    # Words whose meanings overlap need no entry: the rule alone is enough.
+    readings = {}
+    fillers = {}
+    facility_ids = {x.get("id") for x in inf.get("facilities", [])}
+    for f, used in files.values():
+        lang = f.get("lang")
+        for name, typ in (("kinds", "kind"), ("labels", "kind"), ("signs", "kind"), ("things", "thing"), ("thing_labels", "thing")):
+            for ident, ws in used[name].items():
+                if name == "thing_labels" and ident in facility_ids:
+                    continue  # the name of something found inside other places is typed as the kind of that name
+                for w in ws:
+                    readings.setdefault(fold(w), {}).setdefault(lang, set()).add(f"{typ}:{ident.partition('@')[0]}")
+        for w in f.get("filler", []):
+            fillers.setdefault(fold(w), set()).add(lang)
+    allowed = {}
+    if index.get("collisions"):
+        col = load(index["collisions"])
+        for c in col.get("collisions", []):
+            if not c.get("word") or not c.get("note"):
+                err("collisions.json", f"{c!r} needs the word and a note saying what it means where")
+            allowed[fold(c.get("word", ""))] = c
+    builtin = builtin_food_words()
+    true_col, soft_col, filler_col, builtin_col = [], 0, 0, []
+    for key, by_lang in sorted(readings.items()):
+        sets = list(by_lang.items())
+        differ = any(a[1] != b2[1] for a in sets for b2 in sets)
+        disjoint = [(a[0], b2[0]) for i, a in enumerate(sets) for b2 in sets[i + 1:] if not (a[1] & b2[1])]
+        if disjoint:
+            true_col.append(key)
+            if key not in allowed:
+                err("collision", f"{key!r} means different things: " + "; ".join(f"{l}: {', '.join(sorted(r))}" for l, r in sets) + " — check both, then acknowledge it in words/collisions.json")
+        elif differ:
+            soft_col += 1
+        if key in fillers and fillers[key] - set(by_lang):
+            filler_col += 1
+        if key in builtin:
+            other = {l for l, r in sets if f"kind:{builtin[key]}" not in r}
+            if other:
+                builtin_col.append(key)
+                if key not in allowed:
+                    err("collision", f"{key!r} is the food kind {builtin[key]!r} in the search's own words, but " + "; ".join(f"{l}: {', '.join(sorted(by_lang[l]))}" for l in sorted(other)) + " — acknowledge it in words/collisions.json")
+    for key in allowed:
+        if key not in true_col and key not in builtin_col:
+            err("collisions.json", f"{key!r} is no collision (any more): remove it")
+
+    total_bytes = 0
     print(f"{len(kind_ids)} kinds beyond food in {len(groups)} groups, {len(things.get('things', []))} things, "
-          f"{len(inf.get('facilities', []))} facilities, {len(inf.get('hours', []))} hours notes, "
-          f"{n_words} words in {len(langs)} languages ({', '.join(langs)})")
+          f"{len(inf.get('facilities', []))} facilities, {len(inf.get('hours', []))} hours notes")
+    print(f"{'lang':8} {'script':5} {'words':>6} {'labels':>6} {'signs':>5} {'things':>6} {'unsure':>6} {'bytes':>7}")
+    n_total = 0
+    for rel, (f, used) in files.items():
+        n = sum(len(v) for name in WORD_SECTIONS for v in used[name].values())
+        size = os.path.getsize(os.path.join(DATA, rel))
+        total_bytes += size
+        n_total += n
+        print(f"{f.get('lang', '?'):8} {f.get('script', '?'):5} {n:6} {len(used['labels']):6} {len(used['signs']):5} {len(used['thing_labels']):6} {used['_unsure']:6} {size:7}")
+    print(f"{n_total} words in {len(langs)} languages, {total_bytes} bytes; "
+          f"{len(true_col)} words mean different things in two languages (all acknowledged: {not any(k not in allowed for k in true_col)}), "
+          f"{soft_col} overlap, {filler_col} are filler elsewhere (a known word beats filler), {len(builtin_col)} differ from a food kind's own word")
+
+
+def check_one_words_file(path):
+    """`--words <file>`: one language file on its own (ids, shapes, script) — for whoever is writing or reviewing it."""
+    index = load("index.json")
+    kinds = load(index["kinds"])
+    food = food_kinds()
+    known = {k["id"] for k in kinds["kinds"]} | food
+    offers = {t["id"] for t in load(index["things"])["things"]} | {x["id"] for x in load(index["inferences"])["facilities"]}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            f = json.load(fh, object_pairs_hook=no_dupes)
+    except ValueError as e:
+        err(path, str(e))
+        return finish()
+    used = check_words_file(path, f, known, offers, {g["id"] for g in kinds["groups"]})
+    n = sum(len(v) for name in WORD_SECTIONS for v in used[name].values())
+    missing = sorted(known - set(used["labels"]))
+    missing_t = sorted(offers - set(used["thing_labels"]))
+    print(f"{f.get('lang')}: {n} words, {len(used['labels'])} of {len(known)} kind names, {len(used['thing_labels'])} of {len(offers)} thing names, "
+          f"{len(used['signs'])} sign words, {used['_unsure']} unsure, {os.path.getsize(path)} bytes")
+    if missing:
+        print("kinds with no name here (English is shown):", ", ".join(missing))
+    if missing_t:
+        print("things with no name here (English is shown):", ", ".join(missing_t))
+    return finish()
 
 
 def finish():
@@ -341,4 +659,6 @@ def finish():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--words":
+        sys.exit(check_one_words_file(sys.argv[2]))
     sys.exit(main())

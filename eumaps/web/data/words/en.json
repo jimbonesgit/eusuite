@@ -1,9 +1,42 @@
 {
-  "version": 1,
+  "version": 2,
   "lang": "en",
-  "_about": "Everyday English words for kinds of place and for things. kinds: {kind id: [words]} — the id of a kind in kinds.json (or a food kind of web/src/kinds.js); a word is a string, or {\"w\": word, \"weight\": 0–1} when it only loosely means that kind. The same word may stand under several kinds ('chemist' is a pharmacy in Britain and a drugstore elsewhere). things: {thing or facility id: [words]} for things.json and inferences.json. filler: words of a question that carry no meaning for the search ('where can I buy …'). abbreviations: {short: long} as they stand in NAMES of places and streets ('Hbf' is 'Hauptbahnhof'), so a name is found whichever way it is written. Matching is accent- and case-insensitive, whole words and phrases. A new language is a new file like this one, listed in index.json — no code. See docs/KNOWLEDGE.md.",
-  "abbreviations": {"st": "street", "rd": "road", "ave": "avenue", "blvd": "boulevard", "dr": "drive", "sq": "square", "mt": "mount", "ft": "fort", "stn": "station"},
+  "name": "English",
+  "script": "Latn",
+  "confidence": "High: everyday British, North American and Australian words, written with the engine on 2026-11-17. Names of kinds are the labels of kinds.json (this file adds none). A reader from Ireland, India, South Africa or Singapore should add their everyday words.",
+  "reviewed": null,
+  "_about": "Everyday English words for kinds of place and for things — the shape every words/<lang>.json has (docs/KNOWLEDGE.md): labels (the name of a kind for a reader of this language; English takes them from kinds.json), signs (the word on the sign where it differs, id@CC for one country), kinds / things ({id: [further words people type]}; a word is a string, or {\"w\", \"weight\", \"where\": [countries]}), thing_labels, filler, abbreviations (in NAMES of places and streets), spellings, prefixes, endings, ui (the few sentences of a result), unsure (not used until reviewed).",
+  "notes": "Tokenising: words are separated by spaces; regular plurals are read through `endings`. Local distinctions kept: 'chemist' is a pharmacy in Britain, Ireland and Australia first and a drugstore second; 'drugstore' the other way round; 'gas station' / 'petrol station'; 'restroom' / 'washroom' / 'loo'; 'subway' is the underground railway in North America (and a pedestrian underpass in Britain).",
+  "latin": [],
   "filler": ["where", "can", "i", "buy", "get", "find", "a", "an", "the", "some", "near", "nearby", "me", "nearest", "closest", "around", "here", "to", "for", "need", "want", "looking", "is", "there", "any", "my", "somewhere", "place", "places", "in", "of", "and", "with", "please", "open", "now", "that", "sells", "sell", "has", "have"],
+  "abbreviations": {"st": "street", "rd": "road", "ave": "avenue", "blvd": "boulevard", "dr": "drive", "sq": "square", "mt": "mount", "ft": "fort", "stn": "station"},
+  "spellings": {},
+  "prefixes": [],
+  "endings": [["s", ""], ["es", ""], ["ies", "y"]],
+  "ui": {"usually": "usually", "sometimes": "sometimes", "what_for": "what it is for", "likely": "likely", "on_signs": "on signs here", "read_as": "read as {language}", "in_language": "in {language}"},
+  "labels": {},
+  "signs": {
+    "atm": "ATM",
+    "toilets": "WC",
+    "toilets@US": "Restrooms",
+    "toilets@CA": "Washrooms",
+    "fuel@US": "Gas",
+    "fuel@CA": "Gas",
+    "subway@GB": "Underground",
+    "subway@US": "Subway",
+    "subway@CA": "Subway",
+    "alcohol@GB": "Off-licence",
+    "alcohol@US": "Liquor",
+    "alcohol@AU": "Bottle shop",
+    "mall@US": "Mall",
+    "mall@CA": "Mall",
+    "tourist_info": "Information",
+    "defibrillator": "AED",
+    "luggage_locker": "Left luggage",
+    "post_office@GB": "Post Office",
+    "post_office@US": "USPS",
+    "post_office@CA": "Canada Post"
+  },
   "kinds": {
     "vending_machine": ["vending machine", "vending machines", "snack machine", "ticket machine"],
     "compressed_air": ["air pump station", "tyre inflator", "tire inflator"],
@@ -34,7 +67,6 @@
     "recycling": ["recycling", "recycling point", "recycling centre", "bottle bank", "glass container", "recycling bins", "tip", "recycling depot"],
     "car_wash": ["car wash", "carwash", "jet wash"],
     "telephone": ["public phone", "payphone", "pay phone", "phone box", "phone booth", "telephone box"],
-
     "station": ["station", "stations", "train station", "railway station", "rail station", "train", "trains", "railway", "central station", "main station", "go station", "via rail"],
     "subway": ["subway", "subway station", "underground", "underground station", "metro", "metro station", "tube", "tube station", "u-bahn", "ubahn"],
     "tram_stop": ["tram", "tram stop", "tram stops", "streetcar", "streetcar stop", "trolley", "light rail", "light rail stop", {"w": "stop", "weight": 0.8}, {"w": "stops", "weight": 0.8}],
@@ -45,7 +77,6 @@
     "taxi": ["taxi", "taxis", "taxi rank", "taxi stand", "cab", "cabs", "cab stand"],
     "car_rental": ["car rental", "car hire", "rent a car", "hire a car", "rental car", "rental cars", "van hire"],
     "car_sharing": ["car sharing", "carsharing", "car share", "car club"],
-
     "mall": ["mall", "malls", "shopping centre", "shopping center", "shopping mall", "arcade", "shopping arcade", "galleria", "outlet", "outlet mall", "retail park"],
     "department_store": ["department store", "department stores", "big store"],
     "clothes": ["clothes", "clothes shop", "clothing", "clothing store", "fashion", "boutique", "apparel", "clothes store", "menswear", "womenswear"],
@@ -90,7 +121,6 @@
     "car_repair": ["car repair", "garage", "mechanic", "auto repair", "car mechanic", "tyres", "tires", "tyre shop", "tire shop", "auto shop", "mot"],
     "car": ["car dealer", "car dealership", "car showroom", "motorcycle dealer", "motorbike shop"],
     "shop_other": ["shop", "shops", "store", "stores", "shopping", "retail"],
-
     "attraction": ["sight", "sights", "attraction", "attractions", "tourist attraction", "sightseeing", "landmark", "landmarks", "things to see", "things to do", "points of interest", "must see"],
     "museum": ["museum", "museums", "exhibition", "exhibitions", "science centre", "science center", {"w": "gallery", "weight": 0.6}],
     "gallery": ["gallery", "galleries", "art gallery", "art galleries", "art museum", "art", {"w": "museum", "weight": 0.5}, {"w": "exhibition", "weight": 0.7}],
@@ -110,7 +140,6 @@
     "fountain": ["fountain", "fountains"],
     "tourist_info": ["tourist information", "tourist info", "tourist office", "visitor centre", "visitor center", "visitor information", "information centre", "tourism office", "info point"],
     "historic": ["historic site", "historic", "historical", "historical site", "heritage site", "heritage", "old town", "history"],
-
     "park": ["park", "parks", "green space", "city park", "public park", "greenery", "commons", "the green"],
     "garden": ["garden", "gardens", "botanical garden", "botanic garden", "rose garden", "public garden", "community garden", "allotments"],
     "playground": ["playground", "playgrounds", "play area", "play park", "kids playground", "swings", "kids", "children", "for kids", "tot lot", "adventure playground", "splash pad"],
@@ -133,7 +162,6 @@
     "marina": ["marina", "harbour", "harbor", "boat rental", "boat hire", "yacht club", "boat launch"],
     "casino": ["casino", "amusement arcade", "arcade games", "gaming arcade", "slot machines"],
     "escape_game": ["escape room", "escape rooms", "escape game"],
-
     "hospital": ["hospital", "hospitals", "emergency room", "er", "a&e", "accident and emergency", "emergency department", "infirmary", "casualty"],
     "clinic": ["clinic", "clinics", "medical centre", "medical center", "health centre", "health center", "walk-in clinic", "walk in clinic", "urgent care", "polyclinic"],
     "doctors": ["doctor", "doctors", "gp", "general practitioner", "physician", "surgery", "doctor's office", "family doctor", "medical practice", "paediatrician", "pediatrician"],
@@ -141,7 +169,6 @@
     "veterinary": ["vet", "vets", "veterinary", "veterinarian", "animal hospital", "animal clinic", "veterinary clinic"],
     "physiotherapist": ["physiotherapist", "physio", "physiotherapy", "physical therapy", "physical therapist"],
     "healthcare": ["health practice", "therapist", "psychotherapist", "midwife", "podiatrist", "chiropractor", "osteopath", "speech therapist", "counsellor", "alternative medicine", "blood donation", "laboratory", "vaccination"],
-
     "hotel": ["hotel", "hotels", "place to stay", "somewhere to stay", "accommodation", "lodging", "inn", "room for the night", "resort"],
     "hostel": ["hostel", "hostels", "youth hostel", "backpackers", "dorm", "backpacker hostel"],
     "guest_house": ["guest house", "guesthouse", "bed and breakfast", "b&b", "bnb", "pension", "boarding house", "homestay"],
@@ -149,7 +176,6 @@
     "motel": ["motel", "motels", "motor inn"],
     "camp_site": ["campsite", "camp site", "campground", "camping", "caravan site", "caravan park", "rv park", "trailer park", "glamping", "motorhome stopover"],
     "alpine_hut": ["mountain hut", "alpine hut", "refuge hut", "wilderness hut", "bothy", "mountain refuge"],
-
     "library": ["library", "libraries", "public library", "city library", "reading room", "lending library"],
     "public_bookcase": ["public bookcase", "book exchange", "little free library", "book swap", "free books", "book box"],
     "townhall": ["town hall", "city hall", "council offices", "municipality", "civic centre", "civic center", "council", "citizens office", "registry office"],
@@ -164,7 +190,6 @@
     "coworking": ["coworking", "co-working", "coworking space", "shared office", "hot desk", "workspace"],
     "internet_cafe": ["internet cafe", "internet café", "cyber cafe", "cybercafe", "net cafe", "gaming cafe"],
     "government": ["public office", "government office", "tax office", "job centre", "employment office", "immigration office", "customs office", "service ontario", "serviceontario", "passport office"],
-
     "church": ["church", "churches", "cathedral", "chapel", "basilica", "abbey", "minster", "parish church", "mass", "kirk"],
     "mosque": ["mosque", "mosques", "masjid", "islamic centre", "prayer room"],
     "synagogue": ["synagogue", "synagogues", "shul", "temple israel"],
@@ -174,6 +199,7 @@
     "monastery": ["monastery", "monasteries", "convent", "priory", "friary", "cloister"],
     "cemetery": ["cemetery", "cemeteries", "graveyard", "churchyard", "burial ground", "crematorium"]
   },
+  "thing_labels": {},
   "things": {
     "batteries": ["batteries", "battery", "aa batteries", "aaa batteries", "button cell", "button battery", "coin cell"],
     "umbrella": ["umbrella", "umbrellas", "brolly"],
@@ -255,6 +281,7 @@
     "event_tickets": ["event tickets", "concert tickets", "theatre tickets", "show tickets", "advance booking", "ticket agency"],
     "vet_care": ["sick pet", "sick dog", "sick cat", "pet emergency", "animal doctor"],
     "emergency_room": ["emergency", "urgent medical", "medical emergency", "accident", "need a hospital"],
+    "late_shop": ["late night shop", "late-night shop", "shop open late", "open late shop", "24 hour shop", "24h shop", "all night shop", "night shop", "essentials late at night"],
     "pharmacy_emergency": ["emergency pharmacy", "night pharmacy", "all night pharmacy", "24 hour pharmacy", "pharmacy open now", "late pharmacy", "duty pharmacy", "out of hours pharmacy", "24h pharmacy", "pharmacy on duty"],
     "atm": ["withdraw money", "get cash", "cash out", "take out money", "need cash", "take out cash"],
     "toilets": ["need the toilet", "need a toilet", "need the loo", "pee", "use the bathroom", "spend a penny"],
@@ -270,5 +297,6 @@
     "playground": ["swing", "slide", "sandpit", "climbing frame", "somewhere to play"],
     "shelter": ["bus shelter", "covered waiting", "roofed"],
     "bench": ["sit on a bench", "bench to sit"]
-  }
+  },
+  "unsure": {"kinds": {}, "things": {}, "labels": {}, "signs": {}, "thing_labels": {}, "notes": ""}
 }

@@ -34,7 +34,10 @@ export function parseState(hash) {
     sort: p.get('s') || 'evidence',
     place: p.get('p') || null,
     scroll: p.get('sc') ? +p.get('sc') : 0,
+    // r=bar=it — a word read in a language picked by hand (it means different things in two)
+    readings: {},
   };
+  for (const part of (p.get('r') || '').split(';')) { const i = part.lastIndexOf('='); if (i > 0) state.readings[part.slice(0, i)] = part.slice(i + 1); }
   if (p.get('c')) {
     for (const part of p.get('c').split(',')) {
       const i = part.lastIndexOf('=');
@@ -70,6 +73,8 @@ export function encodeState(state) {
   for (const k of state.filters?.kinds || []) f.push(`k:${k}`);
   if (state.filters?.withinMin) f.push(`w:${state.filters.withinMin}`);
   if (f.length) p.set('f', f.join(','));
+  const r = Object.entries(state.readings || {}).map(([k, v]) => `${k}=${v}`);
+  if (r.length) p.set('r', r.join(';'));
   if (state.sort && state.sort !== 'evidence') p.set('s', state.sort);
   if (state.place) p.set('p', state.place);
   if (state.scroll) p.set('sc', String(Math.round(state.scroll)));

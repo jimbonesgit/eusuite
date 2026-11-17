@@ -16,6 +16,18 @@
 import { db } from './db.js';
 import { FOOD_AMENITIES, FOOD_SHOPS } from './kinds.js';
 import { FoodLayer } from './foodlayer.js';
+import { normalize } from './knowledge.js';
+
+/**
+ * Does any of a place's names hold the word — its name, the names OpenStreetMap gives it in other
+ * languages (name:ja, name:ar …), its international, other, official and short names — whatever
+ * the accents and the case (é = e, ł = l, ß = ss)? `word` is already folded (knowledge.js normalize).
+ */
+export function nameHolds(tags, word) {
+  if (!word || !tags) return false;
+  for (const [k, v] of Object.entries(tags)) if (v && (k === 'name' || k.startsWith('name:') || k === 'int_name' || k === 'alt_name' || k === 'official_name' || k === 'short_name') && normalize(v).includes(word)) return true;
+  return false;
+}
 
 export { FOOD_AMENITIES, FOOD_SHOPS };
 
@@ -481,8 +493,8 @@ export class OverpassClient {
     if (this.layer) await this.layer.load();
     const baked = (t) => !!this.layer && this.layer.coversGeneral(t) !== 'no';
     const byId = new Map();
-    const word = need.name ? need.name.toLowerCase() : null;
-    const named = (e) => !!word && [e.tags?.name, e.tags?.['name:en'], e.tags?.alt_name, e.tags?.official_name].some((n) => n && n.toLowerCase().includes(word));
+    const word = need.name ? normalize(need.name) : null;
+    const named = (e) => nameHolds(e.tags, word);
     const take = (e, kind = kn.kindOf(e.tags)) => {
       if (isFoodTags(e.tags)) return;
       if (kind && need.kinds?.has(kind)) byId.set(`${e.type[0]}${e.id}`, e);
@@ -613,14 +625,14 @@ export class OverpassClient {
       const fetchedAt = this.now();
       if (genAsk) {
         // The same answer holds the other kinds: each goes to its kind and tile, so the next search for it asks nothing.
-        const word = gen.askName ? need.name.toLowerCase() : null;
+        const word = gen.askName ? normalize(need.name) : null;
         const files = new Map(genPlan.tiles.flatMap((t) => askKinds.map((k) => [generalKey(k, t.key), []])));
         const hits = [];
         for (const e of json.elements || []) {
           const p = elementPoint(e);
           if (!p || isFoodTags(e.tags)) continue;
           const kind = this.knowledge.kindOf(e.tags);
-          const isNamed = !!word && [e.tags?.name, e.tags?.['name:en'], e.tags?.alt_name, e.tags?.official_name].some((n) => n && n.toLowerCase().includes(word));
+          const isNamed = nameHolds(e.tags, word);
           if (kind) files.get(generalKey(kind, tileKey(lonToX(p.lon, TILE_ZOOM), latToY(p.lat, TILE_ZOOM))))?.push(e);
           if (isNamed) hits.push(kind ? e : { ...e, named: true });
           if ((kind && need.kinds?.has(kind)) || isNamed) general.set(`${e.type[0]}${e.id}`, kind ? e : { ...e, named: true });
