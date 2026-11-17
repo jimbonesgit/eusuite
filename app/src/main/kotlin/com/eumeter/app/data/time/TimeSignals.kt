@@ -37,6 +37,14 @@ const val ALARM_CHANNEL_ID = "alarm-rings-v2"
  */
 const val ALARM_SNOOZED_CHANNEL_ID = "alarm-snoozed"
 
+/**
+ * AN ALARM THAT DID NOT RING SAYS SO, OUT LOUD (James, 2026-11-17: a snooze
+ * never came back and the only sign was the silence). Its own channel,
+ * high importance WITH sound and vibration — unlike the ring's channel,
+ * which is silent because the ring service makes the sound.
+ */
+const val ALARM_FAILED_CHANNEL_ID = "alarm-did-not-ring"
+
 /** The first alarm channel. Replaced, not edited: a channel's importance
  *  can never be raised after creation, so one that was lowered (by the
  *  person or the maker's defaults) kept alarms out of the heads-up slot. */
@@ -105,6 +113,19 @@ fun ensureTimeChannel(context: Context) {
             }
         )
     }
+    if (mgr.getNotificationChannel(ALARM_FAILED_CHANNEL_ID) == null) {
+        mgr.createNotificationChannel(
+            NotificationChannel(
+                ALARM_FAILED_CHANNEL_ID,
+                "Alarms that did not ring",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "Says so when an alarm was due and never rang"
+                enableVibration(true)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
+        )
+    }
     if (mgr.getNotificationChannel(ALARM_SNOOZED_CHANNEL_ID) == null) {
         mgr.createNotificationChannel(
             NotificationChannel(
@@ -132,11 +153,12 @@ fun ensureTimeChannel(context: Context) {
 object AlarmSoundPlayer {
     private var current: android.media.Ringtone? = null
 
-    fun play(context: Context, soundUri: String?, loop: Boolean = false) {
+    /** True when a sound was started. */
+    fun play(context: Context, soundUri: String?, loop: Boolean = false): Boolean {
         stop()
         val uri = soundUri?.takeIf { it.isNotBlank() }?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
             ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
-            ?: return
+            ?: return false
         val r = runCatching {
             android.media.RingtoneManager.getRingtone(context, uri)?.apply {
                 audioAttributes = android.media.AudioAttributes.Builder()
@@ -150,6 +172,7 @@ object AlarmSoundPlayer {
         }
         if (loop) r.onFailure { AlarmLog.append(context, "fallback player failed: $it") }
             .onSuccess { if (it == null) AlarmLog.append(context, "fallback player: no ringtone for $uri") }
+        return r.getOrNull() != null
     }
 
     fun stop() {
@@ -190,7 +213,8 @@ class TimeSignalScheduler @Inject constructor(
     fun cancelAlarm(metricId: Long) =
         cancel(TimeSignalReceiver.ACTION_ALARM_FIRE, metricId)
 
-    fun scheduleSnoozeRing(metricId: Long, atMs: Long) =
+    /** Returns how it was set, for the alarm log. */
+    fun scheduleSnoozeRing(metricId: Long, atMs: Long): String =
         schedule(TimeSignalReceiver.ACTION_ALARM_SNOOZE_FIRE, metricId, atMs)
 
     fun cancelSnoozeRing(metricId: Long) =
@@ -212,13 +236,48 @@ class TimeSignalScheduler @Inject constructor(
         }
     }
 
-    fun cancelRingGuard(metricId: Long) { runCatching { alarmManager.cancel(guardIntent(metricId)) } }
+    fun cancelRingGuard(metricId: Long) {
+        runCatching { alarmManager.cancel(guardIntent(metricId)) }
+        GUARD_LADDER_MS.indices.forEach { step ->
+            runCatching { alarmManager.cancel(guardIntent(metricId, "ring/$step")) }
+        }
+    }
 
-    private fun guardIntent(metricId: Long): PendingIntent =
+    /**
+     * THE LADDER: guard looks set UP FRONT, each its own signal, at
+     * [GUARD_LADDER_MS] after a ring is due. The guard used to be a chain —
+     * each look scheduled the next — so a process that died while handling
+     * one signal (killed for memory as it started, say) left NOTHING armed:
+     * the ring was simply gone (seen 2026-11-17). These are armed before
+     * the ring is attempted and do not depend on any process surviving.
+     * [kind] "ring" guards a ring or snooze that is due; "fire" guards an
+     * alarm's own first signal. A look that finds all well does nothing.
+     */
+    fun scheduleGuardLadder(metricId: Long, dueAt: Long, kind: String) {
+        val canExact = Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
+        GUARD_LADDER_MS.forEachIndexed { step, after ->
+            val pi = guardIntent(metricId, "$kind/$step")
+            runCatching {
+                if (canExact) alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueAt + after, pi)
+                else alarmManager.setWindow(AlarmManager.RTC_WAKEUP, dueAt + after, 30_000L, pi)
+            }
+        }
+    }
+
+    fun cancelFireLadder(metricId: Long) {
+        GUARD_LADDER_MS.indices.forEach { step ->
+            runCatching { alarmManager.cancel(guardIntent(metricId, "fire/$step")) }
+        }
+    }
+
+    /** [rung] null = the chained look; else one rung of a ladder — told
+     *  apart by the intent's data, so each is its own PendingIntent. */
+    private fun guardIntent(metricId: Long, rung: String? = null): PendingIntent =
         PendingIntent.getBroadcast(
             context, RING_GUARD_REQUEST or (metricId.toInt() and 0x0FFFFFFF),
             Intent(context, TimeSignalReceiver::class.java)
                 .setAction(TimeSignalReceiver.ACTION_ALARM_RING_GUARD)
+                .apply { if (rung != null) data = android.net.Uri.parse("eumeter-guard://$rung") }
                 .putExtra(TimeSignalReceiver.EXTRA_METRIC_ID, metricId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -226,30 +285,46 @@ class TimeSignalScheduler @Inject constructor(
     fun cancelReminder(metricId: Long) =
         cancel(TimeSignalReceiver.ACTION_REMINDER_FIRE, metricId)
 
-    private fun schedule(action: String, metricId: Long, atMs: Long) {
+    /**
+     * Sets one signal and says how ("alarm clock", "exact", "window"). A
+     * refusal by the system is never allowed to end the caller — a snooze
+     * that threw here was silenced with nothing to bring it back — so each
+     * way falls to the next, and every refusal is written to the alarm log.
+     */
+    private fun schedule(action: String, metricId: Long, atMs: Long): String {
         val pi = pendingIntent(action, metricId)
         val canExact = Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
         val isAlarm = action == TimeSignalReceiver.ACTION_ALARM_FIRE ||
             action == TimeSignalReceiver.ACTION_ALARM_SNOOZE_FIRE ||
             action == TimeSignalReceiver.ACTION_TIMER_DUE
-        if (canExact && isAlarm) {
+        val ways = buildList<Pair<String, () -> Unit>> {
+            if (canExact && isAlarm) add("alarm clock" to { setAsAlarmClock(atMs, pi) })
+            if (canExact) add("exact" to { alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pi) })
+            add("window" to { alarmManager.setWindow(AlarmManager.RTC_WAKEUP, atMs, 60_000L, pi) })
+            add("inexact" to { alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pi) })
+        }
+        for ((name, set) in ways) {
+            val r = runCatching(set)
+            if (r.isSuccess) return name
+            AlarmLog.append(context, "schedule: ${action.substringAfterLast('.')} for metric $metricId refused as $name: ${r.exceptionOrNull()}")
+        }
+        AlarmLog.append(context, "schedule: ${action.substringAfterLast('.')} for metric $metricId COULD NOT BE SET AT ALL")
+        return "NOT SET"
+    }
+
+    private fun setAsAlarmClock(atMs: Long, pi: PendingIntent) {
+        run {
             // AN ALARM IS TOLD TO THE SYSTEM AS AN ALARM CLOCK: that is what
             // puts the next ring on the lock screen and the alarm icon in
             // the status bar, as any clock app's. A ring and its snooze
             // and a timer's countdown — a reminder is not "the next alarm".
             // Same operation intent as before, so cancel still finds it.
             alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(atMs, alarmClockShowIntent()), pi)
-        } else if (canExact) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pi)
-        } else {
-            // No exact-alarm permission: a window keeps it close enough while
-            // the receiver's wall-clock math keeps the recorded data exact.
-            alarmManager.setWindow(AlarmManager.RTC_WAKEUP, atMs, 60_000L, pi)
         }
     }
 
     private fun cancel(action: String, metricId: Long) {
-        alarmManager.cancel(pendingIntent(action, metricId))
+        runCatching { alarmManager.cancel(pendingIntent(action, metricId)) }
     }
 
     /** Where a tap on the system's "next alarm" lands: the app, on home.
@@ -285,6 +360,9 @@ class TimeSignalScheduler @Inject constructor(
 /** Request code of the alarm clock's show intent — odd, where a countdown's
  *  own MainActivity intent is always even, and clear of the reminder bit. */
 private const val ALARM_CLOCK_SHOW_REQUEST = 0x30000001
+
+/** When the ladder's looks come, after the moment a ring is due. */
+internal val GUARD_LADDER_MS = longArrayOf(20_000L, 75_000L, 180_000L, 480_000L)
 
 /** Request-code space of the ring guard's broadcasts — its own high bits,
  *  so no metric's fire/snooze/reminder code can collide with it. */
@@ -408,6 +486,32 @@ fun postSnoozedNotification(
         builder.setStyle(NotificationCompat.BigTextStyle().bigText("$it\n\nSnoozed until $untilLabel"))
     }
     runCatching { NotificationManagerCompat.from(context).notify(notificationId(metricId, true), builder.build()) }
+}
+
+/**
+ * "Alarm 07:10 did not ring" — loud, on its own channel, there until it is
+ * seen (a tap opens the app; a swipe clears it). Never the ring's own
+ * notification id: answering some later ring must not take this away.
+ */
+fun postAlarmFailedNotification(context: Context, metricId: Long, title: String, text: String) {
+    ensureTimeChannel(context)
+    val id = (metricId.toInt() and 0x00FFFFFF) or 0x60000000
+    val open = PendingIntent.getActivity(
+        context, id, Intent(context, MainActivity::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+    val n = NotificationCompat.Builder(context, ALARM_FAILED_CHANNEL_ID)
+        .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
+        .setContentTitle(title)
+        .setContentText(text)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        .setContentIntent(open)
+        .setAutoCancel(true)
+        .setPriority(NotificationCompat.PRIORITY_MAX)
+        .setCategory(NotificationCompat.CATEGORY_ERROR)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .build()
+    runCatching { NotificationManagerCompat.from(context).notify(id, n) }
 }
 
 fun cancelAlarmNotification(context: Context, metricId: Long) {

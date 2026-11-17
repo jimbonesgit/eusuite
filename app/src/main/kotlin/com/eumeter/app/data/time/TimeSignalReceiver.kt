@@ -26,6 +26,12 @@ class TimeSignalReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val metricId = intent.getLongExtra(EXTRA_METRIC_ID, -1L)
         val action   = intent.action ?: return
+        // EVERY RING SIGNAL IS WRITTEN DOWN THE MOMENT IT ARRIVES, before
+        // anything can wait or fail: whether a signal reached the app at all
+        // is the first thing to know about an alarm that did not ring.
+        if (action == ACTION_ALARM_FIRE || action == ACTION_ALARM_SNOOZE_FIRE ||
+            action == ACTION_TIMER_DUE || action == ACTION_ALARM_SNOOZE_REQUEST || action == ACTION_ALARM_RESPOND
+        ) AlarmLog.append(context, "signal: ${action.substringAfterLast('.')} metric $metricId")
         // OFF / SNOOZE SILENCE THE RING RIGHT HERE, synchronously, before
         // anything that could wait or fail (see AlarmRingService).
         if (action == ACTION_ALARM_RESPOND || action == ACTION_ALARM_SNOOZE_REQUEST) {

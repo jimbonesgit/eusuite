@@ -384,6 +384,20 @@ class SettingsDataStore @Inject constructor(
         context.dataStore.edit { it[pendingAlarmFiresKey] = json }
     }
 
+    // ── Armed alarms ──────────────────────────────────────────────────────
+    // metric → the time its next ring's signal was set for (AlarmEngine).
+    // The signal's arrival takes its entry off, so an entry whose time has
+    // passed is an alarm that never fired — how a silent alarm is found.
+
+    private val armedAlarmsKey = stringPreferencesKey("armed_alarms")
+
+    val armedAlarms: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[armedAlarmsKey] }
+
+    suspend fun setArmedAlarms(json: String) {
+        context.dataStore.edit { it[armedAlarmsKey] = json }
+    }
+
     // ── Install id ────────────────────────────────────────────────────────
     // Stable per-install UUID, written into the backup folder's writer marker
     // so two installs sharing one folder (a duplicate-minting configuration)

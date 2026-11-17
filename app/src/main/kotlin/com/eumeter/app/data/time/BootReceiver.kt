@@ -34,7 +34,16 @@ class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var reminderEngine: ReminderEngine
 
     override fun onReceive(context: Context, intent: Intent) {
+        // AFTER AN UPDATE TOO: the new build's process may not start until
+        // something asks for it, and whatever the install did to the armed
+        // signals, they are set again here, at once.
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            AlarmLog.append(context, "updated: app replaced — re-arming every alarm, snooze, timer and reminder")
+            rearm()
+            return
+        }
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        AlarmLog.append(context, "boot: phone restarted — re-arming every alarm, snooze, timer and reminder")
         // Explicit intent to one package, no network, no payload beyond who
         // we are — the same seam every other message between the two apps
         // uses. FLAG_INCLUDE_STOPPED_PACKAGES because eusync's process is
@@ -49,6 +58,10 @@ class BootReceiver : BroadcastReceiver() {
                     .putExtra("writer_id", com.eumeter.app.domain.sync.SyncStamp.writerId),
             )
         }
+        rearm()
+    }
+
+    private fun rearm() {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {

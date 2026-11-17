@@ -77,6 +77,9 @@ class AlarmRingService : Service() {
             return START_NOT_STICKY
         }
         val metricId = intent.getLongExtra(EXTRA_METRIC_ID, -1L)
+        if (flags and START_FLAG_REDELIVERY != 0) {
+            AlarmLog.append(this, "service: the process was killed mid-ring — the system has started the ring for metric=$metricId again")
+        }
         val notification = buildAlarmNotification(
             this, metricId,
             intent.getStringExtra(EXTRA_NAME) ?: "Alarm",
@@ -103,9 +106,14 @@ class AlarmRingService : Service() {
         vibrate()
         playingMetricId = metricId
         playingSince = System.currentTimeMillis()
+        if (sounding) reportSounding(metricId)
         handler.removeCallbacks(timeout)
         handler.postDelayed(timeout, MAX_RING_MS)
-        return START_NOT_STICKY
+        // REDELIVER: a ring whose process is killed while it sounds (it
+        // happens — a phone short of memory takes even a foreground
+        // service) is started again by the system with this same ring.
+        // A ring that was stopped is not: stopping the service ends that.
+        return START_REDELIVER_INTENT
     }
 
     /** The sounds to try, in order; the first that plays wins. */
@@ -119,7 +127,10 @@ class AlarmRingService : Service() {
     }
 
     private fun play(soundUri: String?) {
-        stopSound()
+        // The sound only — NOT stopSound(): that also puts the alarm volume
+        // back, which undid the lift made one line earlier, every ring. An
+        // alarm turned down low stayed low (found 2026-11-17).
+        silence()
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -142,7 +153,8 @@ class AlarmRingService : Service() {
             val ok = p.getOrNull()
             if (ok != null) {
                 player = ok
-                AlarmLog.append(this, "service: playing $name")
+                AlarmLog.append(this, "service: playing $name (${AlarmLog.audioState(this)})")
+                sounding = true
                 return
             }
         }
@@ -152,7 +164,12 @@ class AlarmRingService : Service() {
         tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()
         handler.removeCallbacks(toneLoop)
         handler.post(toneLoop)
+        sounding = tone != null
+        if (tone == null) AlarmLog.append(this, "service: NOT EVEN THE GENERATED TONE could be made — this ring is silent")
     }
+
+    /** Did [play] get a sound going? Only then is the ring reported heard. */
+    private var sounding = false
 
     /** An alarm turned down to nothing is still an alarm: lift it for the ring. */
     private fun liftVolume() {
@@ -164,7 +181,8 @@ class AlarmRingService : Service() {
             if (cur < floor) {
                 val target = (max / 2).coerceAtLeast(floor)
                 am.setStreamVolume(AudioManager.STREAM_ALARM, target, 0)
-                volumeBefore = cur
+                // Kept from the FIRST lift when a ring is started twice.
+                if (volumeBefore == null) volumeBefore = cur
                 AlarmLog.append(this, "service: alarm volume $cur/$max lifted to $target for the ring")
             }
         }.onFailure { AlarmLog.append(this, "service: could not read/lift alarm volume: $it") }
@@ -192,8 +210,8 @@ class AlarmRingService : Service() {
         }
     }
 
-    private fun stopSound() {
-        handler.removeCallbacks(timeout)
+    /** Ends whatever is sounding, and nothing else. */
+    private fun silence() {
         handler.removeCallbacks(toneLoop)
         runCatching { player?.stop() }
         runCatching { player?.release() }
@@ -202,6 +220,13 @@ class AlarmRingService : Service() {
         tone = null
         runCatching { vibrator?.cancel() }
         vibrator = null
+        sounding = false
+    }
+
+    /** The ring is over: silence, the timeout, the volume put back. */
+    private fun stopSound() {
+        handler.removeCallbacks(timeout)
+        silence()
         restoreVolume()
         playingMetricId = null
     }
@@ -236,6 +261,20 @@ class AlarmRingService : Service() {
         @Volatile var playingSince: Long = 0L
             private set
         fun playing(metricId: Long): Boolean = playingMetricId == metricId
+
+        /** (metric, when) of the last ring whose SOUND actually started in
+         *  this process — the engine writes it onto the pending ring, so
+         *  the record can tell a ring nobody answered from one that never
+         *  made a sound. */
+        @Volatile var lastSounded: Pair<Long, Long>? = null
+            private set
+        @Volatile var soundingListener: ((metricId: Long, at: Long) -> Unit)? = null
+
+        fun reportSounding(metricId: Long) {
+            val at = System.currentTimeMillis()
+            lastSounded = metricId to at
+            soundingListener?.invoke(metricId, at)
+        }
 
         /** Start ringing. False when Android refused the foreground start
          *  (the caller then rings the old way, so a ring is never lost). */
