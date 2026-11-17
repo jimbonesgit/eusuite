@@ -1,5 +1,7 @@
 package com.eumeter.ui.note
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -136,26 +138,26 @@ fun MergeReviewView(
         ) {
             if (threeWay) {
                 TextButton(onClick = onAcceptAll) {
-                    Text("Accept all", style = MaterialTheme.typography.labelMedium)
+                    Text("Accept all", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
             TextButton(onClick = onKeepEverything) {
-                Text("Keep everything", style = MaterialTheme.typography.labelMedium)
+                Text("Keep everything", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             TextButton(onClick = onOnlyMine) {
-                Text("Only $mineWho's", style = MaterialTheme.typography.labelMedium)
+                Text("Only $mineWho's", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             TextButton(onClick = onOnlyTheirs) {
-                Text("Only $theirsWho's", style = MaterialTheme.typography.labelMedium)
+                Text("Only $theirsWho's", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
         Row(
             horizontalArrangement = Arrangement.End,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         ) {
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onCancel) { EuLabel("Cancel") }
             TextButton(onClick = onDone) {
-                Text(if (waiting == 0) "Done" else "Done ($waiting waiting)")
+                EuLabel(if (waiting == 0) "Done" else "Done ($waiting waiting)")
             }
         }
         // ── The document, hunk by hunk.
@@ -333,7 +335,7 @@ private fun ChangeHunk(
             }
         } else {
             TextButton(onClick = onReopen) {
-                Text("Reopen", style = MaterialTheme.typography.labelSmall, color = tint)
+                Text("Reopen", style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
     }

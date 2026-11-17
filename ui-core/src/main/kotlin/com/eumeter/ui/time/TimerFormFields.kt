@@ -1,5 +1,7 @@
 package com.eumeter.ui.time
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,7 +75,7 @@ fun TimerFormFields(
                     selected = mode == v,
                     onClick  = { onMode(v) },
                     shape    = SegmentedButtonDefaults.itemShape(index = i, count = 2),
-                    label    = { Text(lbl) },
+                    label    = { EuLabel(lbl) },
                 )
             }
     }
@@ -89,10 +91,10 @@ fun TimerFormFields(
     if (extras.isNotEmpty()) {
         var open by remember { mutableStateOf(false) }
         Box {
-            TextButton(onClick = { open = true }) { Text("More") }
+            TextButton(onClick = { open = true }) { EuLabel("More") }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 extras.forEach { (label, reveal) ->
-                    DropdownMenuItem(text = { Text(label) }, onClick = { open = false; reveal() })
+                    DropdownMenuItem(text = { EuLabel(label) }, onClick = { open = false; reveal() })
                 }
             }
         }
@@ -143,7 +145,7 @@ fun TimerLengthField(
                     },
                     // The caret stays in the field: this is a key, not a stop.
                     modifier = Modifier.focusProperties { canFocus = false },
-                ) { Text(":", style = MaterialTheme.typography.titleLarge) }
+                ) { Text(":", style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
             }
         },
         modifier        = modifier.onFocusChanged { focused = it.isFocused },

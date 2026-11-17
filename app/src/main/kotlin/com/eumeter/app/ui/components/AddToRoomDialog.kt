@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.components
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -107,7 +108,7 @@ fun AddToRoomDialog(
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
         )
     } else {
         AlertDialog(
@@ -140,10 +141,10 @@ fun AddToRoomDialog(
                 }
             },
             confirmButton = {
-                Button(onClick = onMove) { Text("Move it — I understand") }
+                Button(onClick = onMove) { EuLabel("Move it — I understand") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmingMove = false }) { Text("Back") }
+                TextButton(onClick = { confirmingMove = false }) { EuLabel("Back") }
             },
         )
     }

@@ -55,10 +55,19 @@ import androidx.compose.ui.draw.clip
  * eumeter's panel: its id here, its provider, its label.
  *
  * Only our own signed apps can start it (HOME_SEAM).
+ *
+ * Two more ways in, both without the list (2026-11-17):
+ *  - [EXTRA_DIRECT] names one provider: an app asked Android to pin its
+ *    widget ("Add to the home screen") and eumeter, the home app, passes
+ *    the ask on — bound here exactly as a pick from the list would be.
+ *  - [EXTRA_CONFIGURE] names a widget already hosted: its own set-up
+ *    screen is opened again (colours, what it shows).
  */
 class WidgetPickActivity : ComponentActivity() {
     private var pendingId = 0
     private var pendingInfo: AppWidgetProviderInfo? = null
+    /** Re-opening a hosted widget's set-up: leaving it must never release the widget. */
+    private var reconfiguring = false
 
     private val bind = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) configureOrFinish() else cancel()
@@ -66,15 +75,38 @@ class WidgetPickActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        savedInstanceState?.let { pendingId = it.getInt("id") }
+        savedInstanceState?.let { pendingId = it.getInt("id"); reconfiguring = it.getBoolean("reconfiguring") }
         val mgr = AppWidgetManager.getInstance(this)
+        val configureId = intent.getIntExtra(EXTRA_CONFIGURE, 0)
+        if (configureId != 0) {
+            if (savedInstanceState == null) {
+                reconfiguring = true; pendingId = configureId
+                val info = mgr.getAppWidgetInfo(configureId)
+                if (info?.configure == null) {
+                    android.widget.Toast.makeText(this, "This widget has no settings of its own", android.widget.Toast.LENGTH_SHORT).show()
+                    cancel()
+                }
+                else runCatching { Hosted.host(this).startAppWidgetConfigureActivityForResult(this, configureId, 0, REQ_CONFIGURE, null) }
+                    .onFailure { cancel() }
+            }
+            return
+        }
+        val direct = intent.getStringExtra(EXTRA_DIRECT)?.let { android.content.ComponentName.unflattenFromString(it) }
+        if (direct != null) {
+            if (savedInstanceState == null) {
+                val info = mgr.installedProviders.firstOrNull { it.provider == direct }
+                if (info == null) cancel() else pick(info)
+            }
+            return
+        }
         // BY APP, each app's widgets side by side (Jim, 2026-10-31: "just a
         // big thick list and not clear what it would look like"). Apps in the
         // phone's own A–Z, as any app list.
         val byApp = mgr.installedProviders
             .filter { it.provider.packageName != packageName }
             .groupBy { it.provider.packageName }
-            .entries.sortedBy { appLabel(it.value.first()).lowercase() }
+            // The family's own widgets lead: they are drawn for this home.
+            .entries.sortedWith(compareBy({ !it.key.startsWith("com.eumeter.") }, { appLabel(it.value.first()).lowercase() }))
             .map { it.value.first() to it.value }
         setContent {
             MaterialTheme(
@@ -184,6 +216,17 @@ class WidgetPickActivity : ComponentActivity() {
                         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                         modifier = Modifier.fillMaxSize().padding(6.dp),
                     )
+                    // No picture, but a preview LAYOUT (Android 12+, the family's widgets): the real face, inert.
+                    android.os.Build.VERSION.SDK_INT >= 31 && info.previewLayout != 0 -> androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { c ->
+                            android.widget.FrameLayout(c).also { frame ->
+                                runCatching {
+                                    frame.addView(android.widget.RemoteViews(info.provider.packageName, info.previewLayout).apply(c.applicationContext, frame))
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize().padding(6.dp),
+                    )
                     fallback != null -> Image(fallback.asImageBitmap(), contentDescription = null, modifier = Modifier.size(44.dp))
                 }
             }
@@ -209,6 +252,7 @@ class WidgetPickActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("id", pendingId)
+        outState.putBoolean("reconfiguring", reconfiguring)
     }
 
     private fun appLabel(info: AppWidgetProviderInfo): String = runCatching {
@@ -230,7 +274,10 @@ class WidgetPickActivity : ComponentActivity() {
 
     private fun configureOrFinish() {
         val info = pendingInfo ?: AppWidgetManager.getInstance(this).getAppWidgetInfo(pendingId)
-        if (info?.configure != null) {
+        // A widget that says its set-up can wait (Android 12's "configuration
+        // optional") lands at once, as on any launcher; it is set up later from its panel.
+        val optional = android.os.Build.VERSION.SDK_INT >= 31 && info != null && (info.widgetFeatures and 4) != 0
+        if (info?.configure != null && !optional) {
             runCatching { Hosted.host(this).startAppWidgetConfigureActivityForResult(this, pendingId, 0, REQ_CONFIGURE, null) }
                 .onFailure { finishOk() }
         } else finishOk()
@@ -251,13 +298,16 @@ class WidgetPickActivity : ComponentActivity() {
                 .putExtra(EXTRA_ID, pendingId)
                 .putExtra(EXTRA_PROVIDER, info?.provider?.flattenToString() ?: "")
                 .putExtra(EXTRA_PACKAGE, info?.provider?.packageName ?: "")
-                .putExtra(EXTRA_LABEL, info?.loadLabel(packageManager) ?: "Widget"),
+                .putExtra(EXTRA_LABEL, info?.loadLabel(packageManager) ?: "Widget")
+                .putExtra(EXTRA_CELLS_W, info?.let { cellsOf(it).first } ?: 0)
+                .putExtra(EXTRA_CELLS_H, info?.let { cellsOf(it).second } ?: 0)
+                .putExtra(EXTRA_CAN_CONFIGURE, info?.configure != null),
         )
         finish()
     }
 
     private fun cancel() {
-        if (pendingId != 0) runCatching { Hosted.host(this).deleteAppWidgetId(pendingId) }
+        if (pendingId != 0 && !reconfiguring) runCatching { Hosted.host(this).deleteAppWidgetId(pendingId) }
         pendingId = 0
         setResult(Activity.RESULT_CANCELED)
         finish()
@@ -269,6 +319,15 @@ class WidgetPickActivity : ComponentActivity() {
         const val EXTRA_PROVIDER = "com.eumeter.euhome.widget.PROVIDER"
         const val EXTRA_PACKAGE = "com.eumeter.euhome.widget.PACKAGE"
         const val EXTRA_LABEL = "com.eumeter.euhome.widget.LABEL"
+        /** Result: the widget's size in LAUNCHER cells (a 4-column home), 0 when unknown. */
+        const val EXTRA_CELLS_W = "com.eumeter.euhome.widget.CELLS_W"
+        const val EXTRA_CELLS_H = "com.eumeter.euhome.widget.CELLS_H"
+        /** Result: the widget has a set-up screen of its own. */
+        const val EXTRA_CAN_CONFIGURE = "com.eumeter.euhome.widget.CAN_CONFIGURE"
+        /** In: bind this one provider ("pkg/.Cls"), no list. */
+        const val EXTRA_DIRECT = "com.eumeter.euhome.widget.DIRECT"
+        /** In: open this hosted widget's own set-up screen again. */
+        const val EXTRA_CONFIGURE = "com.eumeter.euhome.widget.CONFIGURE"
     }
 }
 

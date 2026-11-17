@@ -52,8 +52,8 @@ object Layout {
         eulock — an encrypted vault
         ===========================
 
-        This folder holds an eulock vault: passwords, one-time codes and secure
-        notes, encrypted with a key that only the 24-word recovery phrase can
+        This folder holds an eulock vault: passwords, one-time codes and other
+        secrets, encrypted with a key that only the 24-word recovery phrase can
         rebuild. Without the phrase it cannot be read by anyone, including us.
 
         TO RECOVER, you need only two things:

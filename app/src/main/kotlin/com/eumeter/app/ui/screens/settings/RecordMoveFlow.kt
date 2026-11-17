@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.settings
 
+import com.eumeter.ui.files.EuLabel
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -166,16 +168,16 @@ fun RecordMoveFlow(viewModel: SettingsViewModel = hiltViewModel()) {
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                Button(onClick = {
                     rejectedCloudPick = false
                     destPicker.launch(documentsInitialUri())
-                }) { Text("Pick again") }
+                }) { EuLabel("Pick again") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     rejectedCloudPick = false
                     active = false
-                }) { Text("Cancel") }
+                }) { EuLabel("Cancel") }
             },
         )
     }
@@ -193,13 +195,13 @@ fun RecordMoveFlow(viewModel: SettingsViewModel = hiltViewModel()) {
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                Button(onClick = {
                     failed = false
                     destPicker.launch(documentsInitialUri())
-                }) { Text("Try again") }
+                }) { EuLabel("Try again") }
             },
             dismissButton = {
-                TextButton(onClick = { failed = false; active = false }) { Text("Later") }
+                TextButton(onClick = { failed = false; active = false }) { EuLabel("Later") }
             },
         )
     }
@@ -228,10 +230,10 @@ fun RecordMoveFlow(viewModel: SettingsViewModel = hiltViewModel()) {
                         ?.putExtra("eusync_folder_hint", landedUri)
                         ?.putExtra("eusync_drive_name", oldName)
                         ?.let { context.startActivity(it) }
-                }) { Text("Open eusync") }
+                }) { EuLabel("Open eusync") }
             },
             dismissButton = {
-                TextButton(onClick = { done = false; active = false }) { Text("Later") }
+                TextButton(onClick = { done = false; active = false }) { EuLabel("Later") }
             },
         )
     }

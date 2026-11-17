@@ -1,5 +1,6 @@
 package com.eumeter.app
 
+import androidx.compose.ui.text.style.TextOverflow
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -210,7 +211,7 @@ class AlarmRingActivity : ComponentActivity() {
                                 ),
                                 shape = MaterialTheme.shapes.large,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
-                            ) { Text("OFF", style = MaterialTheme.typography.headlineSmall) }
+                            ) { Text("OFF", style = MaterialTheme.typography.headlineSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                             Spacer(Modifier.height(8.dp))
                             // A timer has no "no response" to log: Off ends it.
                             if (!fire.timer) TextButton(
@@ -221,6 +222,7 @@ class AlarmRingActivity : ComponentActivity() {
                                 Text(
                                     "Log as no response",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }

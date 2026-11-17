@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.components.pulse.internal
 
+import androidx.compose.ui.text.style.TextOverflow
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -57,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.app.data.audio.AudioRecorderController
 import com.eumeter.app.ui.components.TagPickerSection
 import kotlinx.coroutines.delay
+import com.eumeter.ui.util.HoldToDiscard
+import com.eumeter.ui.util.HoldToDiscardDialog
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -205,6 +208,13 @@ fun AudioSheet(
 
     val hasRecordedContent = isRecording || isPaused
 
+    // Discard and Delete are never one tap once there is something to lose
+    // (Jim, 2026-11-17: "extra super sure"): each opens the hold dialog,
+    // which names the length about to go. Recording carries on underneath
+    // until the hold completes, so backing out of the dialog loses nothing.
+    var confirmDiscard by remember { mutableStateOf(false) }
+    var confirmDelete  by remember { mutableStateOf(false) }
+
     // ── Tap vs hold gesture on the main button ────────────────────────────────
     // Recording begins the MOMENT the thumb touches down, before we know whether
     // it will be a tap or a hold. That way no audio from the initial contact is lost.
@@ -256,7 +266,10 @@ fun AudioSheet(
     // always save so text edits aren't silently lost.
     val isEditMode = initialDurationMs > 0L
     ModalBottomSheet(
-        onDismissRequest = { finalizeAndClose(save = hasRecordedContent || isEditMode) },
+        // Typed words count as content too: a swipe never drops them.
+        onDismissRequest = {
+            finalizeAndClose(save = hasRecordedContent || isEditMode || noteText.text.isNotBlank())
+        },
         sheetState       = sheetState,
     ) {
         Column(
@@ -387,21 +400,10 @@ fun AudioSheet(
                     ) {
                         TextButton(
                             onClick = {
-                                if (!hasRecordedContent && !isEditMode) {
+                                if (!hasRecordedContent && !isEditMode && noteText.text.isBlank()) {
                                     finalizeAndClose(save = false)
                                 } else {
-                                    // Park the session behind the undo chip:
-                                    // pause (recorder stays LIVE in the
-                                    // controller, mic service keeps it warm)
-                                    // so tapping the chip resumes seamlessly.
-                                    audio.pause()
-                                    val st = audio.state.value
-                                    onDiscardPending?.invoke(
-                                        st.path.ifEmpty { recoveredAudioPath },
-                                        st.accumulatedMs + recoveredBaseMs,
-                                        noteText.text,
-                                    )
-                                    onDismiss()
+                                    confirmDiscard = true
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -411,6 +413,7 @@ fun AudioSheet(
                                 color = if (hasRecordedContent || isEditMode)
                                     MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             )
                         }
                         TextButton(
@@ -420,30 +423,77 @@ fun AudioSheet(
                             Text(
                                 text  = "Done",
                                 color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                     // Delete existing note
                     if (onDelete != null) {
                         TextButton(
-                            onClick = {
-                                val sessionPath = audio.state.value.path
-                                audio.discardAndDelete()
-                                if (audioPath.isNotEmpty() && audioPath != sessionPath) {
-                                    audio.deleteAudioFile(audioPath)
-                                }
-                                onDelete()
-                                onDismiss()
-                            },
+                            onClick = { confirmDelete = true },
                         ) {
                             Text(
                                 text  = "Delete note",
                                 color = MaterialTheme.colorScheme.error,
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    if (confirmDiscard) {
+        val words = noteText.text.isNotBlank()
+        HoldToDiscardDialog(
+            title     = "Throw this recording away?",
+            lost      = when {
+                hasRecordedContent || isEditMode ->
+                    "${HoldToDiscard.length(displayedMs)} recorded" +
+                        (if (words) ", and the note written with it," else "") +
+                        " will be thrown away."
+                else -> "The note written here will be thrown away."
+            },
+            keepLabel = "Keep recording",
+            onKeep    = { confirmDiscard = false },
+            onDiscard = {
+                confirmDiscard = false
+                // Even after the hold, park the session behind the undo chip:
+                // pause (recorder stays LIVE in the controller, mic service
+                // keeps it warm) so tapping the chip resumes seamlessly.
+                audio.pause()
+                val st = audio.state.value
+                if (onDiscardPending != null) {
+                    onDiscardPending(
+                        st.path.ifEmpty { recoveredAudioPath },
+                        st.accumulatedMs + recoveredBaseMs,
+                        noteText.text,
+                    )
+                    onDismiss()
+                } else {
+                    finalizeAndClose(save = false)
+                }
+            },
+        )
+    }
+    if (confirmDelete && onDelete != null) {
+        HoldToDiscardDialog(
+            title     = "Delete this recording?",
+            lost      = "${HoldToDiscard.length(displayedMs)} of audio and its note will be deleted.",
+            keepLabel = "Keep it",
+            holdLabel = "Hold to delete",
+            onKeep    = { confirmDelete = false },
+            onDiscard = {
+                confirmDelete = false
+                val sessionPath = audio.state.value.path
+                audio.discardAndDelete()
+                if (audioPath.isNotEmpty() && audioPath != sessionPath) {
+                    audio.deleteAudioFile(audioPath)
+                }
+                onDelete()
+                onDismiss()
+            },
+        )
     }
 }

@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.eumeter.app.ui.screens.home
 
+import com.eumeter.ui.files.EuLabel
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.items
@@ -22,7 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import com.eumeter.ui.util.widgetColor
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.outlined.FormatPaint
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.draw.rotate
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -154,7 +156,6 @@ import com.eumeter.ui.util.parseColorOrNull
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.OpenInFull
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberUpdatedState
@@ -342,6 +343,12 @@ fun HomeScreen(
         onCreateMany = { items -> viewModel.createWidgets(items); newWidgetDialog = false },
         onDismiss = { newWidgetDialog = false },
     )
+    // Another app's widget bound a moment ago (its own "Add to the home
+    // screen", or the picker) lands on the page being looked at.
+    val pinnedWidgets by com.eumeter.app.widget.PinInbox.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(pinnedWidgets) {
+        if (pinnedWidgets.isNotEmpty()) com.eumeter.app.widget.PinInbox.take().forEach { viewModel.createWidget(it.name, it.spec, it.span) }
+    }
     // The app drawer's long-press "Put on home" lands on the surface you
     // are looking at, through the same path as "New widget".
     val androidWidgetHost = com.eumeter.ui.widget.LocalWidgetHost.current as? com.eumeter.app.ui.widgets.AndroidWidgetHost
@@ -745,16 +752,16 @@ fun HomeScreen(
                     )
                 },
                 confirmButton = {
-                    TextButton(onClick = {
+                    Button(onClick = {
                         viewModel.dismissCloudMigrationPrompt()
                         // Straight into the action: the picker opens NOW, on
                         // this screen — no detour through Settings.
                         com.eumeter.app.ui.screens.settings.MoveNudge.request.value = true
-                    }) { Text("Set it up (recommended)") }
+                    }) { EuLabel("Set it up (recommended)") }
                 },
                 dismissButton = {
                     TextButton(onClick = { viewModel.dismissCloudMigrationPrompt() }) {
-                        Text("Later")
+                        EuLabel("Later")
                     }
                 },
             )
@@ -797,16 +804,16 @@ fun HomeScreen(
                     },
                     confirmButton = {
                         TextButton(onClick = { viewModel.removeDoorOnly(prompt) }) {
-                            Text("Remove room door only")
+                            EuLabel("Remove room door only")
                         }
                     },
                     dismissButton = {
                         Row {
                             TextButton(onClick = { viewModel.dismissDoorPrompt() }) {
-                                Text("Cancel")
+                                EuLabel("Cancel")
                             }
                             TextButton(onClick = { viewModel.leaveRoomFromPrompt(prompt) }) {
-                                Text("Leave room", color = MaterialTheme.colorScheme.error)
+                                Text("Leave room", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     },
@@ -860,13 +867,13 @@ fun HomeScreen(
                     )
                 },
                 confirmButton = {
-                    TextButton(onClick = { viewModel.drawerDropMoveIn(ask) }) { Text("Move in") }
+                    TextButton(onClick = { viewModel.drawerDropMoveIn(ask) }) { EuLabel("Move in") }
                 },
                 dismissButton = {
                     Row {
-                        TextButton(onClick = { viewModel.dismissDrawerDrop() }) { Text("Cancel") }
+                        TextButton(onClick = { viewModel.dismissDrawerDrop() }) { EuLabel("Cancel") }
                         TextButton(onClick = { viewModel.drawerDropMakeDrawer(ask) }) {
-                            Text(if (ask.doorInsideDrawer) "Into the drawer" else "Make a drawer")
+                            EuLabel(if (ask.doorInsideDrawer) "Into the drawer" else "Make a drawer")
                         }
                     }
                 },
@@ -884,6 +891,7 @@ fun HomeScreen(
             onSearch      = { cabinetSearch = true },
             homeListView  = homeListView,
             onToggleHomeList = { viewModel.setHomeListView(!homeListView) },
+            onArrange     = { viewModel.enterEditMode() },
             editMode      = editModeActive,
             onDone        = { viewModel.exitEditMode() },
             onOrganise    = { organiseFocus = null; organiseOpen = true },
@@ -1023,13 +1031,13 @@ fun HomeScreen(
                     )
                 },
                 confirmButton = {
-                    TextButton(onClick = { viewModel.answerDrawerRemoveAsk(ask, keep = true) }) { Text("Keep contents") }
+                    TextButton(onClick = { viewModel.answerDrawerRemoveAsk(ask, keep = true) }) { EuLabel("Keep contents") }
                 },
                 dismissButton = {
                     Row {
-                        TextButton(onClick = { viewModel.dismissDrawerRemoveAsk() }) { Text("Cancel") }
+                        TextButton(onClick = { viewModel.dismissDrawerRemoveAsk() }) { EuLabel("Cancel") }
                         TextButton(onClick = { viewModel.answerDrawerRemoveAsk(ask, keep = false) }) {
-                            Text("Remove all", color = MaterialTheme.colorScheme.error)
+                            Text("Remove all", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 },
@@ -1067,7 +1075,7 @@ fun HomeScreen(
                         onDelete = { p -> byKey[p.key]?.let { viewModel.deleteFromNoPanel(it) } },
                     )
                 },
-                confirmButton = { TextButton(onClick = { noPanelOpen = false }) { Text("Done") } },
+                confirmButton = { TextButton(onClick = { noPanelOpen = false }) { EuLabel("Done") } },
             )
         }
         // REMOVED PANELS (Jim, 2026-11-09): the record's synced shelf of what left
@@ -1083,7 +1091,7 @@ fun HomeScreen(
                         onRestore = { viewModel.restoreRemovedPanel(it.id) },
                     )
                 },
-                confirmButton = { TextButton(onClick = { removedOpen = false }) { Text("Done") } },
+                confirmButton = { TextButton(onClick = { removedOpen = false }) { EuLabel("Done") } },
             )
         }
         // THE ASK before the last door of an EMPTY cabinet goes (Jim,
@@ -1103,13 +1111,13 @@ fun HomeScreen(
                     )
                 },
                 confirmButton = {
-                    TextButton(onClick = { viewModel.answerCabinetDoorAsk(ask, deleteCabinet = false) }) { Text("Remove cabinet door") }
+                    TextButton(onClick = { viewModel.answerCabinetDoorAsk(ask, deleteCabinet = false) }) { EuLabel("Remove cabinet door") }
                 },
                 dismissButton = {
                     Row {
-                        TextButton(onClick = { viewModel.dismissCabinetDoorAsk() }) { Text("Cancel") }
+                        TextButton(onClick = { viewModel.dismissCabinetDoorAsk() }) { EuLabel("Cancel") }
                         TextButton(onClick = { viewModel.answerCabinetDoorAsk(ask, deleteCabinet = true) }) {
-                            Text("Delete cabinet", color = MaterialTheme.colorScheme.error)
+                            Text("Delete cabinet", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 },
@@ -1137,13 +1145,13 @@ fun HomeScreen(
                         )
                     },
                     confirmButton = {
-                        TextButton(onClick = { viewModel.answerRemovalReview(review, mapOf(i.metricId to false)) }) { Text(keepLabel(i)) }
+                        TextButton(onClick = { viewModel.answerRemovalReview(review, mapOf(i.metricId to false)) }) { EuLabel(keepLabel(i)) }
                     },
                     dismissButton = {
                         Row {
-                            TextButton(onClick = { viewModel.dismissRemovalReview() }) { Text("Cancel") }
+                            TextButton(onClick = { viewModel.dismissRemovalReview() }) { EuLabel("Cancel") }
                             TextButton(onClick = { viewModel.answerRemovalReview(review, mapOf(i.metricId to true)) }) {
-                                Text("Archive", color = MaterialTheme.colorScheme.error)
+                                Text("Archive", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     },
@@ -1178,8 +1186,8 @@ fun HomeScreen(
                             }
                         }
                     },
-                    confirmButton = { TextButton(onClick = { viewModel.answerRemovalReview(review, archive) }) { Text("Done") } },
-                    dismissButton = { TextButton(onClick = { viewModel.dismissRemovalReview() }) { Text("Cancel") } },
+                    confirmButton = { TextButton(onClick = { viewModel.answerRemovalReview(review, archive) }) { EuLabel("Done") } },
+                    dismissButton = { TextButton(onClick = { viewModel.dismissRemovalReview() }) { EuLabel("Cancel") } },
                 )
             }
         }
@@ -1210,9 +1218,9 @@ fun HomeScreen(
                             }
                         } else viewModel.deleteDrawer(item.key.removePrefix("drawer:"))
                         deleteItem = null
-                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    }) { Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 },
-                dismissButton = { TextButton(onClick = { deleteItem = null }) { Text("Cancel") } },
+                dismissButton = { TextButton(onClick = { deleteItem = null }) { EuLabel("Cancel") } },
             )
         }
         if (activeRoomId == null && activeSessions.isNotEmpty()) {
@@ -1636,7 +1644,7 @@ fun HomeScreen(
                 TextButton(onClick = {
                     viewModel.dismissSessionNudge()
                     viewModel.requestStartSession(nudgeRoomId)
-                }) { Text("Start", color = Color.White) }
+                }) { Text("Start", color = Color.White, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -1793,12 +1801,12 @@ fun HomeScreen(
                                 androidx.compose.material3.FilterChip(
                                     selected = !addSuperRoom,
                                     onClick  = { addSuperRoom = false },
-                                    label    = { Text("In this room") },
+                                    label    = { EuLabel("In this room") },
                                 )
                                 androidx.compose.material3.FilterChip(
                                     selected = addSuperRoom,
                                     onClick  = { addSuperRoom = true },
-                                    label    = { Text("Personal record") },
+                                    label    = { EuLabel("Personal record") },
                                 )
                             }
                             Text(
@@ -1890,7 +1898,7 @@ fun HomeScreen(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { addChooserOpen = false }) { Text("Cancel") }
+                TextButton(onClick = { addChooserOpen = false }) { EuLabel("Cancel") }
             },
         )
     }
@@ -2281,10 +2289,10 @@ fun HomeScreen(
                             )
                         }
                     }
-                }) { Text("Allow") }
+                }) { EuLabel("Allow") }
             },
             dismissButton = {
-                TextButton(onClick = { viewModel.dismissFullScreenAsk() }) { Text("Not now") }
+                TextButton(onClick = { viewModel.dismissFullScreenAsk() }) { EuLabel("Not now") }
             },
         )
     }
@@ -2316,11 +2324,11 @@ fun HomeScreen(
                             )
                         }
                     }
-                }) { Text("Allow exact alarms") }
+                }) { EuLabel("Allow exact alarms") }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.dismissExactAlarmAsk() }) {
-                    Text("Within a minute is fine")
+                    EuLabel("Within a minute is fine")
                 }
             },
         )
@@ -2353,6 +2361,8 @@ private fun HomeHeader(
     onNoPanel: (() -> Unit)? = null,
     /** Open the "Removed panels" shelf; null while it is empty. */
     onRemovedPanels: (() -> Unit)? = null,
+    /** "Arrange panels" behind the gear: edit mode by name, as on the desktop (a hold is not a door). */
+    onArrange: () -> Unit = {},
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     // RECENT NOTES, buried on purpose (Jim: not in your face, but
@@ -2454,7 +2464,7 @@ private fun HomeHeader(
         ) {
             Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Done")
+            EuLabel("Done")
         }
         else androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 34.dp,
@@ -2582,7 +2592,7 @@ private fun HomeHeader(
             IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(34.dp)) {
                 Icon(
                     imageVector        = Icons.Outlined.Settings,
-                    contentDescription = "Menu",
+                    contentDescription = "Quick settings",
                     tint               = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -2590,24 +2600,51 @@ private fun HomeHeader(
                 expanded         = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
             ) {
+                // THE FAMILY'S GEAR (docs/FAMILY_UI.md §6, Jim 2026-11-17:
+                // "gear in top right from home, tapping it opens drop-down of
+                // useful quick settings, bottom of which is open settings").
+                // The quick settings lead; the ways in that already lived
+                // behind this gear follow, unchanged; "Open settings" is last.
+                val menuContext = androidx.compose.ui.platform.LocalContext.current
+                // eusync is named only for someone who HAS it (never a prompt).
+                val eusyncLaunch = remember(menuExpanded) {
+                    runCatching {
+                        menuContext.packageManager.getLaunchIntentForPackage("com.eumeter.eusync")
+                    }.getOrNull()
+                }
+                com.eumeter.ui.files.EuGearMenuItems(
+                    close          = { menuExpanded = false },
+                    onOpenSettings = { onNavigate("settings") },
+                    style          = MaterialTheme.typography.labelLarge,
+                ) {
+                val darkTheme by settingsVm.isDarkTheme.collectAsStateWithLifecycle()
+                Switch("Dark theme", darkTheme) { settingsVm.setIsDarkTheme(it) }
+                // What the sync arrow beside this gear asks for (Settings › Sync).
+                if (eusyncLaunch != null) Choice(
+                    "Sync button", listOf("Quick sync", "Full check"), if (syncMode == "full") 1 else 0,
+                ) { settingsVm.setSyncMode(if (it == 1) "full" else "quick") }
+                // EDIT MODE BY NAME, as the desktop's gear has it: a hold
+                // nobody told you about is not a door.
+                if (!homeListView) Action("Arrange panels") { onArrange() }
+                Divider()
                 DropdownMenuItem(
-                    text    = { Text("Manage metrics") },
+                    text    = { EuLabel("Manage metrics") },
                     onClick = { menuExpanded = false; onNavigate("manage") },
                 )
                 DropdownMenuItem(
-                    text    = { Text("Manage surveys") },
+                    text    = { EuLabel("Manage surveys") },
                     onClick = { menuExpanded = false; onNavigate("surveys") },
                 )
                 DropdownMenuItem(
-                    text    = { Text("Manage tags") },
+                    text    = { EuLabel("Manage tags") },
                     onClick = { menuExpanded = false; onNavigate("tags") },
                 )
                 DropdownMenuItem(
-                    text    = { Text("View log") },
+                    text    = { EuLabel("View log") },
                     onClick = { menuExpanded = false; onNavigate("log") },
                 )
                 DropdownMenuItem(
-                    text    = { Text("Recent notes") },
+                    text    = { EuLabel("Recent notes") },
                     onClick = { menuExpanded = false; recentOpen = true },
                 )
                 // Unsorted has no door unasked (§17.8); as the home screen
@@ -2618,7 +2655,7 @@ private fun HomeHeader(
                 val unsortedUid by homeVm.unsortedUid.collectAsStateWithLifecycle()
                 unsortedUid?.let { u ->
                     DropdownMenuItem(
-                        text    = { Text("Unsorted notes") },
+                        text    = { EuLabel("Unsorted notes") },
                         onClick = { menuExpanded = false; homeVm.enterDrawerView(u) },
                     )
                 }
@@ -2627,51 +2664,45 @@ private fun HomeHeader(
                 // found again — put back, archived, or opened. Only while
                 // there is something to list.
                 if (onNoPanel != null) DropdownMenuItem(
-                    text    = { Text("No panel here") },
+                    text    = { EuLabel("No panel here") },
                     onClick = { menuExpanded = false; onNoPanel() },
                 )
                 // WHAT LEFT A GRID WITH CONTENT, on any device, comes back from
                 // here, whole (Jim, 2026-11-09). Only while there is something.
                 if (onRemovedPanels != null) DropdownMenuItem(
-                    text    = { Text("Removed panels") },
+                    text    = { EuLabel("Removed panels") },
                     onClick = { menuExpanded = false; onRemovedPanels() },
                 )
                 DropdownMenuItem(
-                    text    = { Text(if (homeListView) "View home as a grid" else "View home as a list") },
+                    text    = { EuLabel(if (homeListView) "View home as a grid" else "View home as a list") },
                     onClick = { menuExpanded = false; onToggleHomeList() },
                 )
                 HorizontalDivider()
                 DropdownMenuItem(
-                    text    = { Text("Import a layout\u2026") },
+                    text    = { EuLabel("Import a layout\u2026") },
                     onClick = {
                         menuExpanded = false
                         layoutSheet = true
                         homeVm.loadHomeLayoutOffers()
                     },
                 )
-                HorizontalDivider()
                 // EUSYNC, ONE TAP AWAY (Jim, 2026-09-30: "should have open
                 // eusync there right away accessible, not just through
                 // settings"). Only for someone who HAS eusync — a person
                 // keeping everything local is never shown it here; the
                 // Settings section stays the one place that mentions it.
-                val menuContext = androidx.compose.ui.platform.LocalContext.current
-                val eusyncLaunch = remember(menuExpanded) {
-                    runCatching {
-                        menuContext.packageManager.getLaunchIntentForPackage("com.eumeter.eusync")
-                    }.getOrNull()
+                if (eusyncLaunch != null) {
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text    = { EuLabel("Open eusync") },
+                        onClick = {
+                            menuExpanded = false
+                            runCatching { menuContext.startActivity(eusyncLaunch) }
+                        },
+                    )
                 }
-                if (eusyncLaunch != null) DropdownMenuItem(
-                    text    = { Text("Open eusync") },
-                    onClick = {
-                        menuExpanded = false
-                        runCatching { menuContext.startActivity(eusyncLaunch) }
-                    },
-                )
-                DropdownMenuItem(
-                    text    = { Text("Settings") },
-                    onClick = { menuExpanded = false; onNavigate("settings") },
-                )
+                // "Open settings", last and under its divider: EuGearMenuItems adds it.
+                }
             }
         }
         if (recentOpen) {
@@ -2691,7 +2722,7 @@ private fun HomeHeader(
                         )
                     }
                 },
-                confirmButton = { TextButton(onClick = { recentOpen = false }) { Text("Close") } },
+                confirmButton = { TextButton(onClick = { recentOpen = false }) { EuLabel("Close") } },
             )
         }
         // The offers, as their own step. A submenu would have hidden the
@@ -2733,13 +2764,14 @@ private fun HomeHeader(
                                     "${offer.by ?: "Another device"} \u00b7 " +
                                         "${offer.panelCount} panel" +
                                         (if (offer.panelCount == 1) "" else "s"),
+                                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = { layoutSheet = false }) { Text("Close") }
+                    TextButton(onClick = { layoutSheet = false }) { EuLabel("Close") }
                 },
             )
         }
@@ -2756,12 +2788,12 @@ private fun HomeHeader(
                     )
                 },
                 confirmButton = {
-                    TextButton(onClick = {
+                    Button(onClick = {
                         homeVm.adoptHomeLayout(offer); confirmAdopt = null
-                    }) { Text("Import") }
+                    }) { EuLabel("Import") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { confirmAdopt = null }) { Text("Cancel") }
+                    TextButton(onClick = { confirmAdopt = null }) { EuLabel("Cancel") }
                 },
             )
         }
@@ -2806,7 +2838,7 @@ private fun HomeEmptyState(onCreatePanel: () -> Unit) {
             )
             Spacer(Modifier.height(24.dp))
             androidx.compose.material3.FilledTonalButton(onClick = onCreatePanel) {
-                Text("Add a panel")
+                EuLabel("Add a panel")
             }
         }
     }
@@ -3057,6 +3089,12 @@ private fun HomePanelGrid(
             val revealHere = revealId != null && panels.any { it.panel.id == revealId }
             LaunchedEffect(revealId, revealHere) {
                 val id = revealId ?: return@LaunchedEffect
+                if (!viewModel.revealIsFresh()) {
+                    // Asked a while ago, while another grid was showing
+                    // (edit mode): too late to move the page for it.
+                    viewModel.panelRevealed(id)
+                    return@LaunchedEffect
+                }
                 if (!revealHere) {
                     // Not on this grid (another page or surface shows it, or
                     // nothing does): the ask must not linger and fire later.
@@ -3874,12 +3912,12 @@ private fun CompoundFolderOverlay(
                             modifier           = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("New metric")
+                        EuLabel("New metric")
                     }
                     Row {
-                        TextButton(onClick = onClose) { Text("Cancel") }
+                        TextButton(onClick = onClose) { EuLabel("Cancel") }
                         Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(onClick = { onReorder(order) }) { Text("Done") }
+                        FilledTonalButton(onClick = { onReorder(order) }) { EuLabel("Done") }
                     }
                 }
             }
@@ -4058,7 +4096,7 @@ private fun CompoundFolderAccessOverlay(
                             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { commit() }),
                             modifier        = Modifier.weight(1f).focusRequester(focus),
                         )
-                        TextButton(onClick = { commit() }) { Text("Save") }
+                        TextButton(onClick = { commit() }) { EuLabel("Save") }
                     } else Text(
                         text     = panelName.ifBlank {
                             com.eumeter.ui.util.groupLabel(panelWithMetrics.metrics.map { it.toPanelMetric() }) ?: "Drawer"
@@ -4145,7 +4183,7 @@ private fun CompoundFolderAccessOverlay(
                         FilterChip(
                             selected = gcols == n,
                             onClick  = { onDisplayConfig(com.eumeter.ui.model.DrawerGrid.withCols(cfg, n)) },
-                            label    = { Text("$n") },
+                            label    = { EuLabel("$n") },
                         )
                     }
                     Spacer(Modifier.weight(1f))
@@ -4388,7 +4426,7 @@ private fun CompoundFolderAccessOverlay(
                                     val now = spanOf(item)
                                     com.eumeter.ui.model.DrawerGrid.SPAN_CHOICES.filter { it.first <= gcols }.forEach { (cs, rs) ->
                                         DropdownMenuItem(
-                                            text = { Text(if (now == cs to rs) "$cs × $rs  ✓" else "$cs × $rs") },
+                                            text = { EuLabel(if (now == cs to rs) "$cs × $rs  ✓" else "$cs × $rs") },
                                             onClick = {
                                                 sizing = false
                                                 when (item) {
@@ -5463,8 +5501,8 @@ private fun ManualEntryDialog(
                     .padding(top = 4.dp),
                 horizontalArrangement = Arrangement.End,
             ) {
-                TextButton(onClick = onCancel) { Text("Cancel") }
-                TextButton(onClick = { onCommit(text) }) { Text("Save") }
+                TextButton(onClick = onCancel) { EuLabel("Cancel") }
+                TextButton(onClick = { onCommit(text) }) { EuLabel("Save") }
             }
         }
         }
@@ -5752,12 +5790,12 @@ private fun DrawerBreadcrumb(
                     }
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                         DropdownMenuItem(
-                            text = { Text("Tidy up \u2014 cabinets first, no gaps") },
+                            text = { EuLabel("Tidy up \u2014 cabinets first, no gaps") },
                             enabled = !listView,
                             onClick = { more = false; onTidy() },
                         )
                         if (onFolder != null) DropdownMenuItem(
-                            text = { Text(if (hasFolder) "Change the folder shown here\u2026" else "Show a folder\u2019s files here\u2026") },
+                            text = { EuLabel(if (hasFolder) "Change the folder shown here\u2026" else "Show a folder\u2019s files here\u2026") },
                             onClick = { more = false; onFolder() },
                         )
                     }
@@ -5787,9 +5825,9 @@ private fun DrawerNameDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) { Text("Save") }
+            TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) { EuLabel("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -5845,22 +5883,22 @@ private fun DrawerSettingsDialog(
                         )
                     }
                 }
-                TextButton(onClick = onRemoveDoor) { Text("Remove this $kind door only") }
+                TextButton(onClick = onRemoveDoor) { EuLabel("Remove this $kind door only") }
             }
         },
         confirmButton = {
-            if (drawer == null) TextButton(onClick = onRemoveDoor) { Text("Remove $kind door") }
-            else if (confirmDelete) TextButton(onClick = onDelete) { Text("Delete $kind and its contents") }
-            else TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { Text("Save") }
+            if (drawer == null) TextButton(onClick = onRemoveDoor) { EuLabel("Remove $kind door") }
+            else if (confirmDelete) TextButton(onClick = onDelete) { EuLabel("Delete $kind and its contents", color = MaterialTheme.colorScheme.error) }
+            else TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { EuLabel("Save") }
         },
         dismissButton = {
             Row {
                 if (drawer != null && !confirmDelete && !isDefault) {
                     TextButton(onClick = { confirmDelete = true }) {
-                        Text("Delete…", color = MaterialTheme.colorScheme.error)
+                        Text("Delete…", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss) { EuLabel("Cancel") }
             }
         },
     )
@@ -6173,7 +6211,7 @@ private fun EditFolderPopup(
                             modifier = Modifier.size(32.dp),
                         ) {
                             Icon(
-                                imageVector        = Icons.Outlined.OpenInNew,
+                                imageVector        = Icons.AutoMirrored.Outlined.OpenInNew,
                                 contentDescription = "Detach to own panel",
                                 tint               = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier           = Modifier.size(16.dp),
@@ -6235,8 +6273,8 @@ private fun EditFolderPopup(
                 verticalAlignment     = Alignment.CenterVertically,
                 modifier              = Modifier.fillMaxWidth(),
             ) {
-                TextButton(onClick = onAddMetric) { Text("+ Add metric") }
-                TextButton(onClick = onClose) { Text("Close") }
+                TextButton(onClick = onAddMetric) { EuLabel("+ Add metric") }
+                TextButton(onClick = onClose) { EuLabel("Close") }
             }
         }
     }
@@ -6393,9 +6431,9 @@ private fun RoomModeHeader(
                         Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurface)
                     }
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                        if (onUnsorted != null) DropdownMenuItem(text = { Text("Unsorted notes") }, onClick = { more = false; onUnsorted() })
-                        if (onNoPanel != null) DropdownMenuItem(text = { Text("No panel here") }, onClick = { more = false; onNoPanel() })
-                        if (onRemovedPanels != null) DropdownMenuItem(text = { Text("Removed panels") }, onClick = { more = false; onRemovedPanels() })
+                        if (onUnsorted != null) DropdownMenuItem(text = { EuLabel("Unsorted notes") }, onClick = { more = false; onUnsorted() })
+                        if (onNoPanel != null) DropdownMenuItem(text = { EuLabel("No panel here") }, onClick = { more = false; onNoPanel() })
+                        if (onRemovedPanels != null) DropdownMenuItem(text = { EuLabel("Removed panels") }, onClick = { more = false; onRemovedPanels() })
                     }
                 }
             }
@@ -6418,26 +6456,25 @@ private fun RoomModeHeader(
                     Text(if (paused) "Resume" else "Pause", maxLines = 1)
                 }
                 TextButton(onClick = onEnd) { Text("Save & end", maxLines = 1) }
-                TextButton(onClick = { confirmDiscard = !confirmDiscard }) {
-                    Text("Discard", color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { confirmDiscard = true }) {
+                    Text("Discard", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
+        // Throwing a sitting away is a HOLD in its own dialog, never a second
+        // tap beside the first (Jim, 2026-11-17: "extra super sure").
         if (confirmDiscard && session != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier          = Modifier.padding(start = 16.dp),
-            ) {
-                Text(
-                    text     = "Throw this session away — not a data point?",
-                    style    = MaterialTheme.typography.labelSmall,
-                    color    = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { onDiscard(); confirmDiscard = false }) {
-                    Text("Discard session", color = MaterialTheme.colorScheme.error)
-                }
-            }
+            com.eumeter.ui.util.HoldToDiscardDialog(
+                title     = "Throw this session away?",
+                lost      = "This session has run for " +
+                    com.eumeter.ui.util.HoldToDiscard.length(elapsedMs) +
+                    ". Discarding ends it and throws the whole sitting away: it is not a data " +
+                    "point and never shows in the log, the files or the counts. " +
+                    "There is no undo.",
+                keepLabel = "Keep session",
+                onKeep    = { confirmDiscard = false },
+                onDiscard = { confirmDiscard = false; onDiscard() },
+            )
         }
     }
 }
@@ -6487,7 +6524,7 @@ private fun RoomStartSurveySheet(
                                         FilterChip(
                                             selected = numeric[q.id] == v.toDouble(),
                                             onClick  = { numeric[q.id] = v.toDouble() },
-                                            label    = { Text(v.toString()) },
+                                            label    = { EuLabel(v.toString()) },
                                         )
                                     }
                                 }
@@ -6513,7 +6550,7 @@ private fun RoomStartSurveySheet(
                                                     (if (selected) cur - opt else cur + opt).joinToString("|")
                                                 } else opt
                                             },
-                                            label    = { Text(opt) },
+                                            label    = { EuLabel(opt) },
                                         )
                                     }
                                 }
@@ -6559,9 +6596,9 @@ private fun RoomStartSurveySheet(
                     }
                     onConfirm(answers)
                 },
-            ) { Text("Start session") }
+            ) { EuLabel("Start session") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -6603,7 +6640,7 @@ private fun RoomParamsDialog(
                                     FilterChip(
                                         selected = answers[prompt] == opt,
                                         onClick  = { answers[prompt] = opt },
-                                        label    = { Text(opt) },
+                                        label    = { EuLabel(opt) },
                                     )
                                 }
                             }
@@ -6625,9 +6662,9 @@ private fun RoomParamsDialog(
                 val json = org.json.JSONObject()
                 prompts.forEach { p -> answers[p]?.takeIf { it.isNotBlank() }?.let { json.put(p, it) } }
                 onConfirm(json.toString())
-            }) { Text("Start session") }
+            }) { EuLabel("Start session") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -6775,14 +6812,14 @@ private fun RoomSettingsDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (hasPicture) TextButton(onClick = { onSetBackground(null) }) { Text("Remove") }
+                        if (hasPicture) TextButton(onClick = { onSetBackground(null) }) { EuLabel("Remove") }
                         TextButton(onClick = {
                             pickPicture.launch(
                                 androidx.activity.result.PickVisualMediaRequest(
                                     androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
                                 ),
                             )
-                        }) { Text(if (hasPicture) "Change\u2026" else "Choose\u2026") }
+                        }) { EuLabel(if (hasPicture) "Change\u2026" else "Choose\u2026") }
                     }
                 }
                 // HOW THIS ROOM IS ARRANGED. With the room's follow switch
@@ -6851,6 +6888,7 @@ private fun RoomSettingsDialog(
                                             "(${offer.panelCount} panels)"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -6878,11 +6916,11 @@ private fun RoomSettingsDialog(
                         ) {
                             Icon(Icons.Outlined.FormatPaint, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Repaint now — every metric in this room", style = MaterialTheme.typography.labelMedium)
+                            Text("Repaint now — every metric in this room", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     } else {
                         TextButton(onClick = { confirmRepaint = true }) {
-                            Text("Repaint room contents to match", style = MaterialTheme.typography.labelMedium)
+                            Text("Repaint room contents to match", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -6999,13 +7037,13 @@ private fun RoomSettingsDialog(
                     androidx.compose.material3.FilterChip(
                         selected = startSurveyId == null,
                         onClick  = { startSurveyId = null },
-                        label    = { Text("None") },
+                        label    = { EuLabel("None") },
                     )
                     availableSurveys.forEach { sv ->
                         androidx.compose.material3.FilterChip(
                             selected = startSurveyId == sv.id,
                             onClick  = { startSurveyId = sv.id },
-                            label    = { Text(sv.title) },
+                            label    = { EuLabel(sv.title) },
                         )
                     }
                     if (onCreateSurvey != null) {
@@ -7014,7 +7052,7 @@ private fun RoomSettingsDialog(
                             // Save the draft FIRST — building a survey must
                             // never discard the room being configured.
                             onClick  = { onSave(builtRoom()); onCreateSurvey() },
-                            label    = { Text("+ New survey") },
+                            label    = { EuLabel("+ New survey") },
                         )
                     }
                 }
@@ -7022,7 +7060,7 @@ private fun RoomSettingsDialog(
                     val sid = startSurveyId
                     if (sid != null && onEditSurvey != null) {
                         TextButton(onClick = { onSave(builtRoom()); onEditSurvey(sid) }) {
-                            Text("Edit selected survey", style = MaterialTheme.typography.labelMedium)
+                            Text("Edit selected survey", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -7110,12 +7148,13 @@ private fun RoomSettingsDialog(
                         Text(
                             if (com.eumeter.app.ui.EusyncRooms.carryOf(shareContext, room.name) != null) "Open in eusync"
                             else "Share with eusync…",
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    if (onArchive != null) TextButton(onClick = { onArchive(); onDismiss() }) { Text("Archive") }
+                    if (onArchive != null) TextButton(onClick = { onArchive(); onDismiss() }) { EuLabel("Archive") }
                     if (onDelete != null) TextButton(onClick = { showDeleteConfirm = true }) {
-                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                        Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (showDeleteConfirm) {
@@ -7125,15 +7164,15 @@ private fun RoomSettingsDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                     TextButton(onClick = { onDelete?.invoke(); onDismiss() }) {
-                        Text("Delete room permanently", color = MaterialTheme.colorScheme.error)
+                        Text("Delete room permanently", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         },
         confirmButton = {
-            FilledTonalButton(onClick = { onSave(builtRoom()) }) { Text("Save") }
+            FilledTonalButton(onClick = { onSave(builtRoom()) }) { EuLabel("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -7314,7 +7353,7 @@ private fun UndoChip(label: String, onClick: () -> Unit, onDismiss: () -> Unit) 
             verticalAlignment = Alignment.CenterVertically,
             modifier          = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
         ) {
-            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
         }
@@ -7389,7 +7428,7 @@ private fun EditPickBar(
                     )
                 }
                 if (undoLabel != null) IconButton(onClick = onUndo) {
-                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
+                    Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo")
                 }
                 IconButton(onClick = onCancel) { Icon(Icons.Outlined.Close, contentDescription = "Put down") }
             }
@@ -7410,7 +7449,7 @@ private fun EditPickBar(
                     FilterChip(
                         selected = picked.all { it.panel.gridColSpan == cs && it.panel.gridRowSpan == rs },
                         onClick  = { onSize(cs, rs) },
-                        label    = { Text("$cs\u00d7$rs") },
+                        label    = { EuLabel("$cs\u00d7$rs") },
                     )
                 }
             }
@@ -7421,7 +7460,7 @@ private fun EditPickBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onNewDrawer) { Text("New drawer") }
+                TextButton(onClick = onNewDrawer) { EuLabel("New drawer") }
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.eumeter.ui.files
 
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -66,6 +67,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.em
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -77,69 +79,119 @@ import kotlinx.coroutines.withContext
  * selectable.
  */
 @Composable
-fun FileViewer(source: FileSource, modifier: Modifier = Modifier, edit: Boolean = false) {
+fun FileViewer(source: FileSource, modifier: Modifier = Modifier, edit: Boolean = false, onBack: (() -> Unit)? = null) {
     val kind = remember(source) { FileKinds.of(source.name, source.mime) }
     val platform = LocalFilePlatform.current
     // a save changes the file's size: the header says the new one, not what was first read
     var savedSize by remember(source) { mutableStateOf<Long?>(null) }
-    Column(modifier.fillMaxSize()) {
-        FileHeader(source, kind, platform, savedSize ?: source.size)
-        HorizontalDivider()
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (kind) {
-                FileKind.TEXT, FileKind.CODE, FileKind.JSON -> TextBody(source, kind, edit) { savedSize = it }
-                FileKind.MARKDOWN -> MarkdownBody(source, edit) { savedSize = it }
-                FileKind.TABLE -> TableBody(source)
-                FileKind.IMAGE -> ImageBody(source, kind)
-                FileKind.PDF -> PdfBody(source)
-                FileKind.AUDIO, FileKind.VIDEO -> {
-                    val media = platform.media
-                    if (media != null) media(source, kind == FileKind.VIDEO, Modifier.fillMaxSize())
-                    else InfoBody(source, kind)
+    // A FILE OPENED FROM INSIDE THIS ONE (an archive's entry, a mail's attachment) lies over it, with its own
+    // header and a Back to here; what is under it stays as it was.
+    var inner by remember(source) { mutableStateOf<FileSource?>(null) }
+    val saved: (Long) -> Unit = { savedSize = it }
+    Box(modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            FileHeader(source, kind, platform, savedSize ?: source.size, onBack)
+            HorizontalDivider()
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalOpenInner provides { inner = it }) {
+                    val ext = remember(source) { FileKinds.extensionOf(source.name) }
+                    when {
+                        // a picture that is text underneath: drawn, or its source
+                        ext == "svg" || source.mime?.startsWith("image/svg") == true -> SvgBody(source, edit, saved)
+                        kind == FileKind.TEXT || kind == FileKind.CODE || kind == FileKind.JSON -> TextBody(source, kind, edit, saved)
+                        kind == FileKind.MARKDOWN -> MarkdownBody(source, edit, saved)
+                        kind == FileKind.TABLE -> TableBody(source)
+                        kind == FileKind.IMAGE -> ImageBody(source, kind)
+                        kind == FileKind.PDF -> PdfBody(source)
+                        kind == FileKind.AUDIO || kind == FileKind.VIDEO -> {
+                            val media = platform.media
+                            if (media != null) media(source, kind == FileKind.VIDEO, Modifier.fillMaxSize())
+                            else InfoBody(source, kind)
+                        }
+                        kind == FileKind.DOCUMENT || kind == FileKind.SLIDES || kind == FileKind.SPREADSHEET || kind == FileKind.ARCHIVE -> ContainerBody(source, kind, saved)
+                        kind == FileKind.WEB -> WebBody(source, edit, saved)
+                        kind == FileKind.MAIL -> MailBody(source)
+                        kind == FileKind.CALENDAR || kind == FileKind.CONTACT -> CardsBody(source, kind, edit, saved)
+                        else -> UnknownBody(source, edit, saved)
+                    }
                 }
-                else -> InfoBody(source, kind)
+            }
+        }
+        inner?.let { i ->
+            androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                platform.backHandler?.invoke(true) { inner = null }
+                FileViewer(i, onBack = { inner = null })
             }
         }
     }
 }
 
+/** Opens a file that lives inside the one being shown (an archive's entry, a mail's attachment) over it. */
+internal val LocalOpenInner = androidx.compose.runtime.staticCompositionLocalOf<(FileSource) -> Unit> { {} }
+
 @Composable
-private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatform, size: Long?) {
+private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatform, size: Long?, onBack: (() -> Unit)?) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(start = if (onBack != null) 0.dp else 16.dp, end = if (onBack != null) 4.dp else 16.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onBack != null) androidx.compose.material3.IconButton(onClick = onBack) {
+            androidx.compose.material3.Icon(EuIcons.Back, contentDescription = "Back")
+        }
         Column(Modifier.weight(1f)) {
             SelectionContainer {
                 Text(source.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Text(
-                listOfNotNull(kind.label, size?.let { humanSize(it) }).joinToString(" · "),
+                listOfNotNull(kind.label, size?.takeIf { it >= 0 }?.let { humanSize(it) }).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         val tint = MaterialTheme.colorScheme.onSurfaceVariant
-        platform.openWith?.let { open ->
+        // a file that came out of another (onBack) has no place of its own: "Open with" has nothing to hand over
+        val inside = onBack != null && !platform.canSave(source)
+        if (!inside) platform.openWith?.let { open ->
             androidx.compose.material3.IconButton(onClick = { open(source) }) {
-                androidx.compose.material3.Icon(EuGlyphs.OpenWith, contentDescription = "Open with…", tint = tint)
+                androidx.compose.material3.Icon(EuIcons.OpenWith, contentDescription = "Open with…", tint = tint)
             }
         }
-        val share = platform.share
+        val share = platform.share.takeIf { !inside }
         val settings = platform.onSettings
-        if (share != null || settings != null) {
-            // The rest behind one quiet overflow: share, the host's settings.
+        val copy = platform.saveCopy.takeIf { inside }
+        if (share != null || settings != null || copy != null) {
+            // The rest behind one quiet overflow: share, a copy of a file from inside another, the host's settings.
             var menu by remember { mutableStateOf(false) }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
             Box {
                 androidx.compose.material3.IconButton(onClick = { menu = true }) {
-                    androidx.compose.material3.Icon(EuGlyphs.More, contentDescription = "More", tint = tint)
+                    androidx.compose.material3.Icon(EuIcons.More, contentDescription = "More", tint = tint)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    if (share != null) DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; share(source) })
-                    if (settings != null) DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; settings() })
+                    if (share != null) DropdownMenuItem(text = { EuLabel("Share") }, onClick = { menu = false; share(source) })
+                    if (copy != null) DropdownMenuItem(text = { EuLabel("Save a copy…") }, onClick = {
+                        menu = false
+                        scope.launch {
+                            val bytes = withContext(Dispatchers.IO) { runCatching { source.read(FileLimits.DOC_BYTES) }.getOrNull() }
+                            if (bytes != null) copy(source.name, source.mime ?: "application/octet-stream", bytes)
+                        }
+                    })
+                    if (settings != null) DropdownMenuItem(text = { EuLabel("Settings") }, onClick = { menu = false; settings() })
                 }
             }
         }
+    }
+}
+
+/**
+ * A tool on a viewer's strip, as an icon (Find, Edit): the family's 48 dp
+ * icon button, in the accent while it is [on].
+ */
+@Composable
+internal fun ToolIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, on: Boolean = false, onClick: () -> Unit) {
+    androidx.compose.material3.IconButton(onClick = onClick) {
+        androidx.compose.material3.Icon(icon, contentDescription = description,
+            tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -147,7 +199,7 @@ private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatfor
 internal class Loaded(val text: String?, val truncated: Boolean, val bytes: ByteArray, val failed: Boolean = false)
 
 @Composable
-private fun rememberLoaded(source: FileSource, limit: Int): Loaded? {
+internal fun rememberLoaded(source: FileSource, limit: Int): Loaded? {
     val state by produceState<Loaded?>(null, source) {
         value = withContext(Dispatchers.IO) {
             val read = runCatching { source.read(limit + 1) }
@@ -168,10 +220,10 @@ internal fun decodeText(bytes: ByteArray): String? {
 }
 
 @Composable
-private fun Loading() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+internal fun Loading() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
 
 @Composable
-private fun TruncatedNote(limit: Int) = Text(
+internal fun TruncatedNote(limit: Int) = Text(
     "Showing the first ${humanSize(limit.toLong())}.",
     style = MaterialTheme.typography.bodySmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -181,7 +233,7 @@ private fun TruncatedNote(limit: Int) = Text(
 // ── V2: text, code, data ────────────────────────────────────────────────────
 
 @Composable
-private fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean, onSaved: (Long) -> Unit) {
+internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean, onSaved: (Long) -> Unit) {
     val loaded = rememberLoaded(source, FileLimits.TEXT_BYTES) ?: return Loading()
     val edit = rememberEditState(source, loaded, startEditing, onSaved)
     val raw = edit.text ?: return InfoBody(source, kind)
@@ -220,10 +272,10 @@ private fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean, 
     val style = (if (mono) MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
                  else MaterialTheme.typography.bodyLarge).scaled(prefs.textScale)
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = wrap, onClick = { wrap = !wrap }, label = { Text("Wrap") })
-            if (canPretty) FilterChip(selected = pretty, onClick = { pretty = !pretty }, label = { Text("Tidy") })
-            FilterChip(selected = find.open, onClick = { if (find.open) find.close() else find.open = true }, label = { Text("Find") })
+        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(selected = wrap, onClick = { wrap = !wrap }, label = { EuLabel("Wrap") })
+            if (canPretty) FilterChip(selected = pretty, onClick = { pretty = !pretty }, label = { EuLabel("Tidy") })
+            ToolIcon(EuIcons.Search, "Find", on = find.open) { if (find.open) find.close() else find.open = true }
             // Edit puts the caret on the line in the middle of what is being read; a file all in view (or tidied): at its end.
             EditChip(edit) {
                 if (pretty || (!list.canScrollBackward && !list.canScrollForward)) null else runCatching {
@@ -269,7 +321,7 @@ private fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean, 
 
 /** The find's matches over [chunks], worked out off the main thread a beat after typing stops. */
 @Composable
-private fun rememberMatches(chunks: List<String>, query: String): List<FindMatch> {
+internal fun rememberMatches(chunks: List<String>, query: String): List<FindMatch> {
     val state by produceState(emptyList<FindMatch>(), chunks, query) {
         if (query.isEmpty()) { value = emptyList(); return@produceState }
         delay(120)
@@ -298,7 +350,7 @@ internal fun prettyJson(text: String): String? = runCatching {
 // ── V3: markdown ────────────────────────────────────────────────────────────
 
 @Composable
-private fun MarkdownBody(source: FileSource, startEditing: Boolean, onSaved: (Long) -> Unit) {
+internal fun MarkdownBody(source: FileSource, startEditing: Boolean, onSaved: (Long) -> Unit) {
     val loaded = rememberLoaded(source, FileLimits.TEXT_BYTES) ?: return Loading()
     val edit = rememberEditState(source, loaded, startEditing, onSaved)
     val raw = edit.text ?: return InfoBody(source, FileKind.MARKDOWN)
@@ -340,8 +392,8 @@ private fun MarkdownBody(source: FileSource, startEditing: Boolean, onSaved: (Lo
         scroll.animateScrollTo((textTop + top - viewport / 3f).toInt().coerceAtLeast(0))
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = find.open, onClick = { if (find.open) find.close() else find.open = true }, label = { Text("Find") })
+        Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ToolIcon(EuIcons.Search, "Find", on = find.open) { if (find.open) find.close() else find.open = true }
             // Edit puts the caret about where the page is being read (the source has no exact match for a rendered line); a page all in view: at its end.
             EditChip(edit) {
                 if (scroll.maxValue <= 0) null else {
@@ -390,16 +442,27 @@ private fun TableBody(source: FileSource) {
     val raw = loaded.text ?: return InfoBody(source, FileKind.TABLE)
     val rows = remember(raw) { Csv.parse(raw, Csv.sniffDelimiter(raw, source.name)) }
     if (rows.isEmpty()) return InfoBody(source, FileKind.TABLE)
-    var headerRow by remember { mutableStateOf(true) }
-    var sortCol by remember { mutableStateOf<Int?>(null) }
-    var descending by remember { mutableStateOf(false) }
+    TableGrid(rows) { if (loaded.truncated) TruncatedNote(FileLimits.TABLE_BYTES) }
+}
+
+/**
+ * Rows of cells as a table: columns that line up, a tap on a heading sorts
+ * by it, "Header row" says whether the first row names the columns. Shared
+ * by CSV files and a workbook's sheets. [tools] sits at the end of the
+ * strip; [note] under it.
+ */
+@Composable
+internal fun TableGrid(rows: List<List<String>>, tools: @Composable () -> Unit = {}, note: @Composable () -> Unit = {}) {
+    var headerRow by remember(rows) { mutableStateOf(true) }
+    var sortCol by remember(rows) { mutableStateOf<Int?>(null) }
+    var descending by remember(rows) { mutableStateOf(false) }
     val header = if (headerRow) rows.first() else rows.first().indices.map { "${it + 1}" }
     val body = if (headerRow) rows.drop(1) else rows
     val shown = remember(body, sortCol, descending) { sortCol?.let { Csv.sortRows(body, it, descending) } ?: body }
     // Column widths from the longest cell (capped), so columns line up.
     val widths = remember(rows) {
         rows.first().indices.map { c ->
-            val longest = rows.take(500).maxOf { it.getOrElse(c) { "" }.length }.coerceIn(3, 40)
+            val longest = rows.take(500).maxOf { r -> r.getOrElse(c) { "" }.lineSequence().maxOfOrNull { it.length } ?: 0 }.coerceIn(3, 40)
             (longest * 8 + 24).dp
         }
     }
@@ -411,14 +474,17 @@ private fun TableBody(source: FileSource) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(selected = headerRow, onClick = { headerRow = !headerRow; sortCol = null }, label = { Text("Header row") })
+            FilterChip(selected = headerRow, onClick = { headerRow = !headerRow; sortCol = null }, label = { EuLabel("Header row") })
             Text(
                 counted(body.size, "row") + " · " + counted(header.size, "column"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
             )
+            tools()
         }
-        if (loaded.truncated) TruncatedNote(FileLimits.TABLE_BYTES)
+        note()
         Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
             SelectionContainer {
                 LazyColumn(Modifier.width(total)) {
@@ -466,7 +532,7 @@ private fun TableBody(source: FileSource) {
 // ── V4: images ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun ImageBody(source: FileSource, kind: FileKind) {
+internal fun ImageBody(source: FileSource, kind: FileKind) {
     val decode = LocalFilePlatform.current.decodeImage
     val image by produceState<Result<ImageBitmap?>?>(null, source) {
         value = withContext(Dispatchers.IO) {
@@ -480,7 +546,7 @@ private fun ImageBody(source: FileSource, kind: FileKind) {
 
 /** An image to look at closely: pinch / drag to zoom and pan, double tap in to 2.5× or back to fit. */
 @Composable
-private fun ZoomableImage(bmp: ImageBitmap, description: String, modifier: Modifier = Modifier) {
+internal fun ZoomableImage(bmp: ImageBitmap, description: String, modifier: Modifier = Modifier) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     Box(
@@ -518,7 +584,7 @@ private fun ZoomableImage(bmp: ImageBitmap, description: String, modifier: Modif
  * without one, the info card offers Open with.
  */
 @Composable
-private fun PdfBody(source: FileSource) {
+internal fun PdfBody(source: FileSource) {
     val open = LocalFilePlatform.current.openPdf ?: return InfoBody(source, FileKind.PDF)
     val opened by produceState<Result<PdfDoc?>?>(null, source) {
         val r = withContext(Dispatchers.IO) { runCatching { open(source) } }
@@ -566,7 +632,9 @@ private fun PdfBody(source: FileSource) {
             }
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 sharp?.let { ZoomableImage(it, "Page ${i + 1}") } ?: Loading()
-                TextButton(onClick = { zoomPage = null }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) { Text("Done") }
+                androidx.compose.material3.FilledTonalIconButton(onClick = { zoomPage = null }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                    androidx.compose.material3.Icon(EuIcons.Close, contentDescription = "Done")
+                }
             }
         }
     }
@@ -575,7 +643,7 @@ private fun PdfBody(source: FileSource) {
 // ── V9: everything else ─────────────────────────────────────────────────────
 
 @Composable
-private fun InfoBody(source: FileSource, kind: FileKind, reason: String? = null) {
+internal fun InfoBody(source: FileSource, kind: FileKind, reason: String? = null) {
     val open = LocalFilePlatform.current.openWith
     Column(
         Modifier.fillMaxSize().padding(24.dp),
@@ -583,12 +651,15 @@ private fun InfoBody(source: FileSource, kind: FileKind, reason: String? = null)
         verticalArrangement = Arrangement.Center,
     ) {
         Text(kind.label, style = MaterialTheme.typography.titleMedium)
-        Text(
-            reason ?: "No viewer for this kind yet.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        if (open != null) TextButton(onClick = { open(source) }, modifier = Modifier.padding(top = 8.dp)) { Text("Open with…") }
+        SelectionContainer {
+            Text(
+                reason ?: "No viewer for this kind yet.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        if (open != null) FilledTonalButton(onClick = { open(source) }, modifier = Modifier.padding(top = 8.dp)) { EuLabel("Open with…") }
     }
 }

@@ -1,5 +1,6 @@
 package com.eumeter.ui.panel
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Column
@@ -167,7 +168,7 @@ private fun DurationInputDialog(
                             selected = unit == v,
                             onClick  = { unit = v },
                             shape    = SegmentedButtonDefaults.itemShape(index = i, count = 3),
-                            label    = { Text(lbl) },
+                            label    = { EuLabel(lbl) },
                         )
                     }
                 }
@@ -183,8 +184,8 @@ private fun DurationInputDialog(
             TextButton(
                 enabled = secs != null,
                 onClick = { secs?.let(onConfirm) },
-            ) { Text(confirmLabel) }
+            ) { EuLabel(confirmLabel) }
         },
-        dismissButton    = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton    = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }

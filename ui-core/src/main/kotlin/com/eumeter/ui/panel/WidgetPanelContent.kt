@@ -355,12 +355,20 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawNotificationOrb(
     radius = radius, center = center,
 )
 
-/** The orb's colour along its radius: near-white heart → yellow → amber → orange. */
-private val ORB_HUES = listOf(
+/**
+ * The orb's colour along its radius: cream heart → yellow → gold → amber.
+ * NO ORANGE (Jim, 2026-11-17: the "orange clouds … a bit too orange").
+ * It used to run yellow → amber → the logo's orange-red at the rim, and
+ * since the rim is where the light is thinnest and widest, the haze each
+ * orb threw over its corner was the reddest thing on the home. Now the
+ * haze is the amber every other accent is; the logo's orange stays in
+ * the marks.
+ */
+internal val ORB_HUES = listOf(
     0f to Color(0xFFFFF6C8),
     0.18f to com.eumeter.ui.theme.ArcHigh,
-    0.45f to com.eumeter.ui.theme.AmberGlow,
-    0.8f to com.eumeter.ui.theme.LogoOrange,
+    0.45f to com.eumeter.ui.theme.GoldBright,
+    0.8f to com.eumeter.ui.theme.AmberGlow,
 )
 
 /** Light falls off smoothly from a strong, solid centre to nothing at the

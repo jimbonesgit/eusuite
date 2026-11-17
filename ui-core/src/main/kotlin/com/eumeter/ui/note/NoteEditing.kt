@@ -132,6 +132,29 @@ fun caretOffsetForTap(layout: androidx.compose.ui.text.TextLayoutResult, pos: an
 }
 
 /**
+ * A TAP NO LINE CLAIMED — the margins beside the text and the emptiness
+ * under it. Below the last rendered line means one thing on both
+ * platforms: continue writing at the very END of the note. Beside a line,
+ * the caret goes to that line.
+ *
+ * The y must be in the FIELD's own coordinates, measured from the field's
+ * true top. The phone once took the field's top from its bounds in the
+ * root, which are clipped to the scrolled viewport: in a note scrolled by
+ * S the top read S too low, a tap just under the last line looked like a
+ * tap beside a line a screen or more above, and the caret jumped there
+ * (Jim, 2026-11-17: "used to go to the end, now a random point").
+ */
+object NoteDeadSpace {
+    /** The tap's y inside the field, given where the field's TRUE top sits
+     *  in the viewport (negative once the note is scrolled). */
+    fun yInField(tapYInViewport: Float, fieldTopInViewport: Float): Float =
+        tapYInViewport - fieldTopInViewport
+
+    /** True when the tap fell under the last rendered line. */
+    fun writesAtEnd(yInField: Float, textHeight: Int): Boolean = yInField >= textHeight
+}
+
+/**
  * WHERE UP/DOWN PUTS THE CARET, in transformed offsets — by the visual
  * lines the layout actually drew.
  *

@@ -18,7 +18,7 @@ plugins {
 // Android's own service, off until the person chooses eulock in Android's
 // settings. Not wired into any other eu app, and not in install-phone.sh,
 // while it is proven.
-// minSdk 30: the keystore key that needs fingerprint OR screen lock on every
+// minSdk 30: the keystore key that needs the fingerprint on every
 // use (setUserAuthenticationParameters) arrived in Android 11.
 android {
     namespace  = "com.eumeter.keys"
@@ -72,6 +72,10 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.coroutines.android)
     implementation(libs.documentfile)
+    implementation(libs.compose.material.icons.ext)
+    // Reading a QR code out of a picture, on the phone (the same reader
+    // eusync carries). A decoder only: no camera, no network, no permission.
+    implementation("com.google.zxing:core:3.5.3")
 
     testImplementation(libs.junit)
 }

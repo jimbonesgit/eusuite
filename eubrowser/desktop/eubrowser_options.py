@@ -62,7 +62,12 @@ def state():
     return prefs
 
 def is_on(opt, prefs):
-    return all(name in prefs and prefs[name] == want for name, want in opt["prefs"].items())
+    """ON when every setting has the switch's value. A switch whose values were
+    changed lists the earlier ones under "was" (each a dict of only the settings
+    that differed): someone who turned it on before still sees it on, and keeps
+    the values they have until they turn it off and on again."""
+    return any(all(name in prefs and prefs[name] == want for name, want in {**opt["prefs"], **earlier}.items())
+               for earlier in [{}] + opt.get("was", []))
 
 def running():
     try: pid = int(os.readlink(os.path.join(PROFILE, "lock")).rsplit("+", 1)[1])

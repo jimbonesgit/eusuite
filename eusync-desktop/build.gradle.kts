@@ -19,6 +19,22 @@ val packagingJdk = javaToolchains.launcherFor {
     languageVersion.set(JavaLanguageVersion.of(17))
 }
 
+kotlin {
+    sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/sharedFamilyLook"))
+}
+
+// THE FAMILY'S LOOK, shared rather than copied (docs/FAMILY_UI.md): the theme
+// (eumeter's palette, type and shapes) and the common parts (bar, settings
+// rows, one-line labels, the icon for each meaning) are ui-core's own files,
+// taken in at build time exactly as eumessages takes them. Three files of
+// plain Compose + Material: no ui-core dependency, nothing else of eumeter's
+// comes with them.
+val sharedFamilyLook = tasks.register<Sync>("sharedFamilyLook") {
+    from("../ui-core/src/main/kotlin/com/eumeter/ui/files") { include("EuFamilyTheme.kt", "EuFamilyParts.kt", "EuGlyphs.kt") }
+    into(layout.buildDirectory.dir("generated/sharedFamilyLook"))
+}
+tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.configureEach { dependsOn(sharedFamilyLook) }
+
 dependencies {
     implementation(project(":eusync-core"))
     implementation(libs.org.json)

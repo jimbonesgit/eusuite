@@ -1,5 +1,7 @@
 package com.eumeter.ui.panel
 
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import com.eumeter.ui.widget.isUnlinkedApp
 import androidx.compose.animation.animateColorAsState
 import com.eumeter.ui.model.PanelInputType
@@ -626,10 +628,11 @@ private fun CompoundSlidingPanel(
                     .clickable { flip(-1) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    "\u2039",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(14.dp),
                 )
             }
             Box(
@@ -643,10 +646,11 @@ private fun CompoundSlidingPanel(
                     .clickable { flip(1) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    "\u203a",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(14.dp),
                 )
             }
         }

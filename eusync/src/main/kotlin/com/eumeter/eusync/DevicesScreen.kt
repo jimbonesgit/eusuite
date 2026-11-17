@@ -1,6 +1,8 @@
 package com.eumeter.eusync
 
 import androidx.compose.foundation.background
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.EuTopBar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -61,19 +64,18 @@ internal fun DevicesScreen(
     /** The destructive half of this screen, shut until deliberately opened.
      *  Resets on every visit — arming it is never sticky. */
     var showDangerous by remember { mutableStateOf(false) }
+    // THE FAMILY'S PAGE (docs/FAMILY_UI.md): the bar with its back arrow
+    // stays put, the content scrolls under it in the 16 dp gutter. (The
+    // body below keeps its old indent on purpose — one less thing moved.)
+    Column(Modifier.fillMaxSize().background(EuColors.BackgroundDeep).safeDrawingPadding()) {
+    EuTopBar("Devices", onBack = onBack)
     Column(
         Modifier
             .fillMaxSize()
-            .background(EuColors.BackgroundDeep)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Spacer(Modifier.width(4.dp))
-            Text("Devices", style = MaterialTheme.typography.titleLarge)
-        }
 
         StatusLines(busy, error)
 
@@ -91,7 +93,7 @@ internal fun DevicesScreen(
                     Text(
                         "${devices.size} ${if (devices.size == 1) "device" else "devices"}",
                         style = MaterialTheme.typography.titleMedium,
-                        color = EuColors.GoldBright,
+                        color = EuColors.OnSurfaceWarm,
                     )
                     Hint(
                         "Everything that has written to your record. Read from the " +
@@ -99,7 +101,7 @@ internal fun DevicesScreen(
                     )
                 }
             }
-            TextButton(onClick = onRescan) { Text("Check again") }
+            TextButton(onClick = onRescan) { EuLabel("Check again") }
         }
 
         devices.forEach { d ->
@@ -109,7 +111,7 @@ internal fun DevicesScreen(
                         Text(
                             d.label,
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (d.isSelf) EuColors.GoldBright else EuColors.OnSurfaceWarm,
+                            color = if (d.isSelf) EuColors.AmberGlow else EuColors.OnSurfaceWarm,
                         )
                         Hint(
                             buildString {
@@ -139,7 +141,7 @@ internal fun DevicesScreen(
                     // someone else's phone, and pretending otherwise would
                     // put a control here that silently does nothing.
                     if (d.isSelf) {
-                        TextButton(onClick = onRename) { Text("Rename") }
+                        TextButton(onClick = onRename) { EuLabel("Rename") }
                     }
                 }
             }
@@ -165,7 +167,7 @@ internal fun DevicesScreen(
                             "way until you ask.",
                     )
                     TextButton(onClick = { showDangerous = true }) {
-                        Text("Show removal options")
+                        EuLabel("Show removal options")
                     }
                 }
             }
@@ -197,7 +199,7 @@ internal fun DevicesScreen(
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { confirmRevoke = d }) { Text("Remove") }
+                        TextButton(onClick = { confirmRevoke = d }) { EuLabel("Remove…", color = EuColors.WarmError) }
                     }
                 }
             }
@@ -224,7 +226,7 @@ internal fun DevicesScreen(
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = { confirmPurge = d }) {
-                            Text("Remove entries", color = EuColors.WarmError)
+                            EuLabel("Remove entries", color = EuColors.WarmError)
                         }
                     }
                 }
@@ -267,11 +269,11 @@ internal fun DevicesScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = { onRevoke(d, alsoWipe); confirmRevoke = null }) {
-                        Text("Remove", color = EuColors.WarmError)
+                        EuLabel("Remove", color = EuColors.WarmError)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { confirmRevoke = null }) { Text("Cancel") }
+                    TextButton(onClick = { confirmRevoke = null }) { EuLabel("Cancel") }
                 },
             )
         }
@@ -295,16 +297,17 @@ internal fun DevicesScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = { onPurge(d); confirmPurge = null }) {
-                        Text("Remove everything", color = EuColors.WarmError)
+                        EuLabel("Remove everything", color = EuColors.WarmError)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { confirmPurge = null }) { Text("Cancel") }
+                    TextButton(onClick = { confirmPurge = null }) { EuLabel("Cancel") }
                 },
             )
         }
 
         Spacer(Modifier.height(24.dp))
+    }
     }
 }
 

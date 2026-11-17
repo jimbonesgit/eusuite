@@ -1,5 +1,8 @@
 package com.eumeter.ui.filesmanager
 
+import androidx.compose.foundation.layout.heightIn
+import com.eumeter.ui.files.EuDeleteIcon
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -98,7 +101,7 @@ internal fun itemIcon(i: Item): ImageVector = if (i.isDir) Icons.Outlined.Folder
 
 @Composable
 internal fun RootRow(r: BrowseRoot, onEject: (() -> Unit)? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(rootIcon(r.kind), null, tint = if (r.mounted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
@@ -125,10 +128,10 @@ internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit) {
     var emptying by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("Trash", if (lib.deviceNoun == "phone") "Emptied after 30 days" else "Your system's Trash", onBack = onBack) {
-            if (items.isNotEmpty()) TextButton(onClick = { emptying = true }) { Text("Empty", color = MaterialTheme.colorScheme.error) }
+            if (items.isNotEmpty()) TextButton(onClick = { emptying = true }) { EuLabel("Empty", color = MaterialTheme.colorScheme.error) }
         } }
         items(items, key = { it.id }) { t ->
-            Row(Modifier.fillMaxWidth().clickable { chosen = t }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable { chosen = t }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(itemIcon(Item(Loc("", ""), t.name, t.isDir)), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
@@ -142,13 +145,13 @@ internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit) {
     chosen?.let { t ->
         AlertDialog(onDismissRequest = { chosen = null }, title = { Text(t.name) },
             text = { Text("Deleted ${ago(t.deletedAt)} from ${t.originalPath}.") },
-            confirmButton = { TextButton(onClick = { chosen = null; lib.restoreFromTrash(t.id) }) { Text("Put back") } },
-            dismissButton = { TextButton(onClick = { chosen = null; lib.deleteFromTrash(t.id) }) { Text("Delete forever", color = MaterialTheme.colorScheme.error) } })
+            confirmButton = { TextButton(onClick = { chosen = null; lib.restoreFromTrash(t.id) }) { EuLabel("Put back") } },
+            dismissButton = { TextButton(onClick = { chosen = null; lib.deleteFromTrash(t.id) }) { EuLabel("Delete forever", color = MaterialTheme.colorScheme.error) } })
     }
     if (emptying) AlertDialog(onDismissRequest = { emptying = false }, title = { Text("Empty the trash?") },
         text = { Text(counted(items.size, "item") + (if (items.size == 1) " is deleted for good. It" else " are deleted for good. They") + " can't be put back after this.") },
-        confirmButton = { TextButton(onClick = { emptying = false; lib.emptyTrash() }) { Text("Empty", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { emptying = false }) { Text("Cancel") } })
+        confirmButton = { TextButton(onClick = { emptying = false; lib.emptyTrash() }) { EuLabel("Empty", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { emptying = false }) { EuLabel("Cancel") } })
 }
 
 
@@ -166,29 +169,31 @@ internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
     val here = parentOf(archive.loc) ?: archive.loc
     lib.BackHandler(enabled = dir.isNotEmpty()) { dir = dir.substringBeforeLast('/', "") }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (dir.isEmpty()) onBack() else dir = dir.substringBeforeLast('/', "") }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { if (dir.isEmpty()) onBack() else dir = dir.substringBeforeLast('/', "") }) {
+                if (dir.isEmpty()) Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") else Icon(com.eumeter.ui.files.EuIcons.Up, "Up to the folder above")
+            }
             Column(Modifier.weight(1f)) {
-                Text(archive.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(archive.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 entries?.getOrNull()?.let { e ->
                     Text(counted(e.count { !it.isDir }, "file") + " · ${humanSize(e.sumOf { it.size })} unpacked",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            TextButton(onClick = { lib.extract(archive, here); onBack() }) { Text("Extract all") }
+            FilledTonalButton(onClick = { lib.extract(archive, here); onBack() }, modifier = Modifier.padding(end = 8.dp)) { EuLabel("Extract all") }
         }
         if (dir.isNotEmpty()) Text(dir.replace("/", " › "), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
         HorizontalDivider()
         val r = entries
         when {
             r == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
-            r.isFailure -> Text(r.exceptionOrNull()?.message ?: "This archive can't be read.", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
+            r.isFailure -> Text(r.exceptionOrNull()?.message ?: "This archive can't be read.", color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 val kids = com.eumeter.ui.files.core.Archives.children(r.getOrThrow(), dir)
                 items(kids, key = { it.path }) { e ->
                     Row(Modifier.fillMaxWidth().combinedClickable(onClick = { if (e.isDir) dir = e.path else askFor = e }, onLongClick = { askFor = e })
-                        .padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(itemIcon(Item(Loc("", ""), e.name, e.isDir)), null,
                             tint = if (e.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(16.dp))
@@ -205,8 +210,8 @@ internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
     askFor?.let { e ->
         AlertDialog(onDismissRequest = { askFor = null }, title = { Text(e.name) },
             text = { Text("Extract ${if (e.isDir) "this folder" else "this file"} next to the archive, into a new folder named after it.") },
-            confirmButton = { TextButton(onClick = { askFor = null; lib.extract(archive, here, setOf(e.path)) }) { Text("Extract") } },
-            dismissButton = { TextButton(onClick = { askFor = null }) { Text("Cancel") } })
+            confirmButton = { TextButton(onClick = { askFor = null; lib.extract(archive, here, setOf(e.path)) }) { EuLabel("Extract") } },
+            dismissButton = { TextButton(onClick = { askFor = null }) { EuLabel("Cancel") } })
     }
 }
 
@@ -228,11 +233,11 @@ internal fun DuplicatesScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc
         else for (grp in g) {
             item {
                 Text(counted(grp.places.size, "copy", "copies") + " · ${humanSize(grp.size)} each", style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 2.dp))
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 2.dp))
             }
             items(grp.places, key = { grp.hash + it.source.uid + it.entry.path }) { p ->
                 val item = lib.itemOf(p)
-                Row(Modifier.fillMaxWidth().clickable(enabled = item != null) { item?.let { lib.openItem(it) } }.padding(horizontal = 20.dp, vertical = 8.dp),
+                Row(Modifier.fillMaxWidth().clickable(enabled = item != null) { item?.let { lib.openItem(it) } }.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(itemIcon(Item(Loc("", ""), p.entry.name, false, mime = p.entry.mime)), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(16.dp))
@@ -243,7 +248,7 @@ internal fun DuplicatesScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc
                     }
                     if (item != null) {
                         IconButton(onClick = { parentOf(item.loc)?.let(onFolder) }) { Icon(Icons.Outlined.Folder, "Show in its folder") }
-                        IconButton(onClick = { deleting = item }) { Icon(Icons.Outlined.Delete, "Delete this copy") }
+                        IconButton(onClick = { deleting = item }) { EuDeleteIcon("Delete this copy") }
                     }
                 }
             }
@@ -253,7 +258,7 @@ internal fun DuplicatesScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc
     deleting?.let { i ->
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete this copy of “${i.name}”?") },
             text = { Text("The other copies stay. " + lib.deleteWords(listOf(i))) },
-            confirmButton = { TextButton(onClick = { deleting = null; lib.trashItems(listOf(i)) }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
+            confirmButton = { TextButton(onClick = { deleting = null; lib.trashItems(listOf(i)) }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { EuLabel("Cancel") } })
     }
 }

@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.components.pulse
 
+import com.eumeter.ui.files.EuLabel
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -1490,7 +1491,7 @@ fun PulseOverlay(
                         horizontalArrangement = Arrangement.End,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        FilledTonalButton(onClick = { commitAndClose() }) { Text("Save") }
+                        FilledTonalButton(onClick = { commitAndClose() }) { EuLabel("Save") }
                     }
                 }
             }
@@ -1574,7 +1575,7 @@ fun PulseOverlay(
                         if (trimmed.isNotBlank()) viewModel.logNote(trimmed, wordTags)
                         wordText = ""
                         showWordSheet = false
-                    }) { Text("Save") }
+                    }) { EuLabel("Save") }
                 }
             }
         }
@@ -1656,7 +1657,7 @@ fun PulseOverlay(
                         freeNoteText = TextFieldValue("")
                         freeNoteTags = null
                         showFreeNoteSheet = false
-                    }) { Text("Save") }
+                    }) { EuLabel("Save") }
                 }
             }
         }
@@ -1699,6 +1700,10 @@ fun PulseOverlay(
                     audioReplaceTimestamp = null
                 } else if (path.isNotEmpty()) {
                     viewModel.logAudio(path, ms, text, tags)
+                } else if (!text.isNullOrBlank()) {
+                    // Words typed with no audio behind them are still words:
+                    // they used to vanish here. Kept as a quick note.
+                    viewModel.logFreeNote(text, tags)
                 }
             },
             onDismiss = {
@@ -1778,7 +1783,7 @@ fun PulseOverlay(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    TextButton(onClick = { showNoteEditSheet = false }) { Text("Discard") }
+                    TextButton(onClick = { showNoteEditSheet = false }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) }
                     FilledTonalButton(onClick = {
                         val text = noteEditText.text.trim()
                         if (noteEditEntry != null) {
@@ -1792,7 +1797,7 @@ fun PulseOverlay(
                             }
                         }
                         showNoteEditSheet = false
-                    }) { Text("Save") }
+                    }) { EuLabel("Save") }
                 }
             }
         }
@@ -1836,14 +1841,14 @@ fun PulseOverlay(
                     } else {
                         hexError = true
                     }
-                }) { Text("OK") }
+                }) { EuLabel("OK") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     showHexDialog = false
                     hexInput = ""
                     hexError = false
-                }) { Text("Cancel") }
+                }) { EuLabel("Cancel") }
             },
         )
     }

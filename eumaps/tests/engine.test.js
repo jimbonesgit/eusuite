@@ -4,10 +4,12 @@
 
 import { Knowledge, normalize } from '../web/src/knowledge.js';
 import { parseOpeningHours, evaluate, opensAfter, opensBefore, hoursStaleness, nowAt, nowIn } from '../web/src/hours.js';
-import { placeFromOsm, distanceM, kindsCompatible } from '../web/src/places.js';
+import { placeFromOsm, distanceM, kindsCompatible, mapsHandoff, googleMapsUrl, geoUri, isGenericName } from '../web/src/places.js';
 import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES, TIER } from '../web/src/search.js';
-import { encodeState } from '../web/src/state.js';
-import { hoursLabel } from '../web/src/ui.js';
+import { encodeState, parseState } from '../web/src/state.js';
+import { hoursLabel, renderGearMenu, renderPlaceCard, renderLegend } from '../web/src/ui.js';
+import { SearchSession, paddedArea, rigidArea, movedAway, inArea, MIN_HALF_SPAN_M, AREA_PAD } from '../web/src/area.js';
+import { DOT, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines } from '../web/src/markers.js';
 import { nameSimilarity } from '../web/src/google.js';
 import { tilesForBounds, buildFoodQuery, tileBounds } from '../web/src/overpass.js';
 
@@ -445,6 +447,199 @@ async function main() {
   ok(tb.north > tb.south && tb.east > tb.west, 'tile bounds oriented');
   const query = buildFoodQuery(tiles.slice(0, 1));
   ok(/out center tags meta/.test(query) && /amenity/.test(query) && /shop/.test(query), 'query asks for food amenities and shops with meta');
+
+  section('the gear\'s menu');
+  {
+    const box = document.createElement('div');
+    const prefs = { mapStyle: 'dark', units: 'auto' };
+    const changes = []; let opened = 0;
+    renderGearMenu(box, { prefs, onChange: (k, v) => { prefs[k] = v; changes.push([k, v]); }, onOpenSettings: () => { opened++; } });
+    const items = () => [...box.querySelectorAll('.menu-item')];
+    eq(items().map((b) => b.textContent), ['Map styleDark', 'DistancesMy locale', 'Open settings'], 'closed: each choice with what is chosen, Open settings last');
+    ok(box.lastElementChild.dataset.open === 'settings' && box.lastElementChild.previousElementSibling.tagName === 'HR', 'Open settings sits under a divider');
+    box.querySelector('[data-pref="mapStyle"]').click();
+    eq(items().map((b) => b.textContent), ['Map styleDark', 'Dark', 'Liberty', 'Light', 'Bright', 'DistancesMy locale', 'Open settings'], 'a tap unfolds the options under the choice');
+    ok(box.querySelector('.sub.is-on').textContent === 'Dark' && box.querySelector('.sub.is-on').getAttribute('aria-checked') === 'true', 'the chosen option is marked');
+    box.querySelector('[data-value="positron"]').click();
+    eq(changes, [['mapStyle', 'positron']], 'picking an option changes that preference');
+    eq(items().map((b) => b.textContent), ['Map styleLight', 'DistancesMy locale', 'Open settings'], 'and folds the choice again, showing the new one');
+    box.querySelector('[data-pref="units"]').click(); box.querySelector('[data-value="imperial"]').click();
+    eq(changes[1], ['units', 'imperial'], 'distances likewise');
+    box.querySelector('[data-open="settings"]').click();
+    eq(opened, 1, 'Open settings opens settings');
+    // A value the menu does not know (an older or hand-set preference) reads as the first option, not as nothing.
+    renderGearMenu(box, { prefs: { mapStyle: 'gone' }, onChange() {}, onOpenSettings() {} });
+    eq(items()[0].textContent, 'Map styleDark', 'an unknown value falls back to the first option');
+    ok(items().every((b) => !/[A-Z][a-z]+ [A-Z]/.test(b.querySelector('.menu-label')?.textContent || b.textContent)), 'labels are sentence case');
+  }
+
+  // ── the 2026-11-17 round: a search is made once, over an area that stays put ──
+  section('search area: generous by default, strict on request');
+  {
+    // A phone's view of central Leipzig at street zoom: about 400 m × 340 m.
+    const view = { bounds: { south: 51.3385, north: 51.3415, west: 12.3720, east: 12.3780 }, zoom: 15.5 };
+    const pad = paddedArea(view.bounds);
+    ok(pad.south < view.bounds.south && pad.north > view.bounds.north && pad.west < view.bounds.west && pad.east > view.bounds.east, 'the ordinary search reaches beyond every edge of the view');
+    const halfM = ((pad.north - pad.south) / 2) * 111320;
+    ok(Math.abs(halfM - MIN_HALF_SPAN_M) < 5, `at street zoom it reaches ${Math.round(halfM)} m each way (the ${MIN_HALF_SPAN_M} m floor)`);
+    // A city-wide view: the margin is a share of the view itself.
+    const wide = { south: 51.25, north: 51.43, west: 12.20, east: 12.55 };
+    const wp = paddedArea(wide);
+    ok(Math.abs((wp.north - wp.south) - (wide.north - wide.south) * (1 + 2 * AREA_PAD)) < 1e-9 && Math.abs((wp.east - wp.west) - (wide.east - wide.west) * (1 + 2 * AREA_PAD)) < 1e-9, `a wide view is widened by ${AREA_PAD * 100}% beyond each edge`);
+    eq(rigidArea(view.bounds), { south: 51.3385, west: 12.3720, north: 51.3415, east: 12.3780 }, '“Search this area” is the view exactly');
+    ok(inArea(pad, 51.36, 12.375) && !inArea(view.bounds, 51.36, 12.375), 'a place two kilometres north: in the generous area, outside the strict one');
+  }
+
+  section('the map moving, zooming or changing size is not a search');
+  {
+    const A = { bounds: { south: 51.3385, north: 51.3415, west: 12.3720, east: 12.3780 }, zoom: 15.5 };
+    const shift = (v, dLat, dLon) => ({ zoom: v.zoom, bounds: { south: v.bounds.south + dLat, north: v.bounds.north + dLat, west: v.bounds.west + dLon, east: v.bounds.east + dLon } });
+    const s = new SearchSession();
+    ok(s.area === null && s.viewChanged(A) === false, 'before any search nothing is offered');
+    const area = s.searchAt(A);
+    eq([s.searches, s.mode, s.offer], [1, 'around', false], 'one explicit search: the generous area');
+    // The list raised (the map half as tall), lowered (twice as tall), the keyboard: same middle, same zoom.
+    const resized = (k) => { const c = (A.bounds.north + A.bounds.south) / 2, h = ((A.bounds.north - A.bounds.south) / 2) * k; return { zoom: A.zoom, bounds: { ...A.bounds, south: c - h, north: c + h } }; };
+    ok(!s.viewChanged(resized(0.5)) && !s.viewChanged(resized(2)) && !s.viewChanged(resized(0.01)), 'a map that only changed size has not moved: nothing offered');
+    ok(!s.viewChanged(shift(A, 0.0003, 0.0005)), 'a small accidental move: nothing offered');
+    ok(s.viewChanged(shift(A, 0.002, 0)) && s.viewChanged(shift(A, 0, -0.004)), 'a real pan offers “Search this area”');
+    ok(s.viewChanged({ ...A, zoom: 16.5 }) && s.viewChanged({ ...A, zoom: 14.5 }) && !s.viewChanged({ ...A, zoom: 15.8 }), 'so does a zoom of a level; a nudge of the zoom does not');
+    ok(!s.viewChanged(A), 'back where it was searched, the offer goes');
+    for (let i = 0; i < 50; i++) s.viewChanged(shift(A, 0.001 * i, -0.002 * i));
+    ok(s.area === area && s.searches === 1, 'fifty moves later: the same area, still one search');
+    ok(!movedAway(null, A), 'no anchor, no move');
+
+    // The results over the fixture: whatever the map does, the list is the same list.
+    const fxS = await (await fetch('/tests/fixtures/leipzig-overpass.json')).json();
+    const all = fxS.elements.map(placeFromOsm).filter(Boolean);
+    const chips = parseQuery('pizza', K).chips;
+    const run = (sess, sort = 'evidence', filters = DEFAULT_FILTERS) => {
+      const b = sess.area, c = { lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2 };
+      return searchPlaces(all.filter((p) => inArea(b, p.lat, p.lon)), chips, filters, sort, { knowledge: K, now: WED_NOON, center: c, localCuisines: K.localCuisines(['DE', 'DE-SN']), areaName: 'Sachsen', googleRanks: new Map(), googleQuery: '' });
+    };
+    const keys = (rs) => rs.map((r) => r.place.key).join(' ');
+    const first = run(s);
+    ok(first.length > 10, `${first.length} results for “pizza” around the view`);
+    const beyond = first.filter((r) => !inArea(A.bounds, r.place.lat, r.place.lon)).length;
+    ok(beyond > 0, `${beyond} of them lie outside the picture — found anyway`);
+    s.viewChanged(shift(A, 0.004, 0.006)); s.viewChanged(resized(0.3)); s.viewChanged({ ...A, zoom: 17 });
+    eq(keys(run(s)), keys(first), 'after a pan, a resize and a zoom: the same results in the same order');
+    // "Search this area" at the moved view: one new search, strictly inside it.
+    const B = shift(A, 0.002, 0.004);
+    s.viewChanged(B);
+    s.searchAt(B, 'rigid');
+    const strict = run(s);
+    eq([s.searches, s.mode, s.offer], [2, 'rigid', false], 'tapping it: a second search, strict, and the offer is gone');
+    ok(strict.length > 0 && strict.length < first.length && strict.every((r) => inArea(B.bounds, r.place.lat, r.place.lon)), `its ${strict.length} results all lie inside the view`);
+
+    // Filter and sort, as the list header applies them: the same area, narrowed or reordered.
+    s.searchAt(A);
+    const base = run(s);
+    const open = run(s, 'evidence', { ...DEFAULT_FILTERS, openNow: true });
+    ok(open.length > 0 && open.length < base.length && open.every((r) => r.hours.state === 'open'), `Open now keeps the ${open.length} of ${base.length} that are open`);
+    eq(keys(run(s, 'evidence', { ...DEFAULT_FILTERS, openNow: false })), keys(base), 'Open now off again: the list as it was');
+    const near = run(s, 'nearest');
+    ok(near.every((r, i) => !i || near[i - 1].tier < r.tier || (near[i - 1].tier === r.tier && (near[i - 1].steps !== r.steps || near[i - 1].distance <= r.distance))), 'Nearest: closest first within each group');
+    eq(keys(near).split(' ').sort(), keys(base).split(' ').sort(), 'sorting changes the order, never the set');
+    ok(keys(near) !== keys(base), 'and Nearest is a different order from Best match');
+    const noQ = searchPlaces(all.filter((p) => inArea(s.area, p.lat, p.lon)), [], DEFAULT_FILTERS, 'evidence', { knowledge: K, now: WED_NOON, center: { lat: 51.34, lon: 12.375 }, localCuisines: new Map(), googleRanks: new Map(), googleQuery: '' });
+    ok(noQ.every((r, i) => !i || noQ[i - 1].distance <= r.distance), 'without a query the list is by distance');
+  }
+
+  section('a fresh start opens with no search');
+  {
+    const remembered = '#q=nepali&m=any&c=cuisine:nepali=1&v=51.34000,12.37500,15.20&f=open,veg,k:cafe&s=nearest&p=osm:n123&sc=840';
+    const back = parseState(remembered);
+    eq([back.query, back.match, back.sort, back.place, back.scroll, back.filters.openNow], ['nepali', 'any', 'nearest', 'osm:n123', 840, true], 'a return (no marker) restores everything, as before');
+    const cold = parseState(`${remembered}&start=cold`);
+    eq([cold.query, cold.match, cold.sort, cold.place, cold.scroll], ['', 'all', 'evidence', null, 0], 'a cold start: no query, no match mode, no sort, no open place, no scroll');
+    eq([cold.filters, cold.chipOverrides], [{ openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [] }, {}], 'no filters and no chip overrides either');
+    eq(cold.view, { lat: 51.34, lon: 12.375, zoom: 15.2 }, 'only the map’s view comes back');
+    eq(encodeState(cold), 'v=51.34000,12.37500,15.20', 'and the URL it goes on with says so (no q, no marker)');
+    eq(parseState('#start=cold').view, null, 'a cold start with no view remembered: the world, and still no query');
+    eq(parseState('').query, '', 'a bare URL has no query');
+  }
+
+  section('Google Maps hand-off');
+  {
+    const P = (tags, extra = {}) => ({ ...placeFromOsm({ type: 'node', id: 1, lat: 51.3401234, lon: 12.3756789, tags: { amenity: 'restaurant', ...tags } }), ...extra });
+    const PIN = 'https://www.google.com/maps/search/?api=1&query=51.340123,12.375679';
+    // Google's own id: the documented URL that opens that very place.
+    const linked = P({ name: 'Kiosk' }, { google: { id: 'ChIJabc123' } });
+    eq(mapsHandoff(linked), { how: 'id', url: 'https://www.google.com/maps/search/?api=1&query=Kiosk&query_place_id=ChIJabc123' }, 'a known Google id → query_place_id, whatever the name');
+    // A name worth searching: looked for at the spot.
+    eq(mapsHandoff(P({ name: 'Pizzeria Da Salvo' })), { how: 'near', url: 'https://www.google.com/maps/search/Pizzeria+Da+Salvo/@51.340123,12.375679,18z' }, 'a distinctive name → the name, at the spot');
+    eq(mapsHandoff(P({ name: 'Zest', 'addr:street': 'Bornaische Straße', 'addr:housenumber': '54', 'addr:city': 'Leipzig' })).url, 'https://www.google.com/maps/search/Zest%2C+Bornaische+Stra%C3%9Fe+54%2C+Leipzig/@51.340123,12.375679,18z', 'with its street, number and town when OSM has them');
+    // A generic name: by name it is "just a search" — so the exact spot, as a pin.
+    for (const [tags, why] of [[{ name: 'Kiosk', amenity: undefined, shop: 'kiosk' }, 'Kiosk'], [{ name: 'Pizzeria' }, 'Pizzeria'], [{ name: 'Asia Imbiss' }, 'Asia Imbiss'], [{ name: 'Bäckerei' }, 'Bäckerei (accents)'], [{ name: 'Döner Kebab' }, 'Döner Kebab'], [{ name: 'Thai Restaurant', cuisine: 'thai' }, 'its own cuisine + a kind word'], [{ name: 'Café 2' }, 'a kind word and a number'], [{}, 'no name at all']]) {
+      const t = { ...tags }; if (t.amenity === undefined && 'amenity' in tags) delete t.amenity;
+      const pl = placeFromOsm({ type: 'node', id: 2, lat: 51.3401234, lon: 12.3756789, tags: 'shop' in t ? t : { amenity: 'restaurant', ...t } });
+      eq(mapsHandoff(pl), { how: 'pin', url: PIN }, `generic → a pin on the exact spot: ${why}`);
+    }
+    ok(!isGenericName(P({ name: 'Kiosk am Ring' })), 'a name with one word of its own is not generic (“Kiosk am Ring”)');
+    ok(!isGenericName(P({ name: 'Vapiano' })) && !isGenericName(P({ name: '饺子馆' })) && isGenericName(P({ name: 'The Pub' })), 'Vapiano and 饺子馆 are names; “The Pub” is not');
+    // A generic name WITH a house-number address is findable again: name + address, at the spot.
+    eq(mapsHandoff(P({ name: 'Kiosk', 'addr:street': 'Karl-Liebknecht-Straße', 'addr:housenumber': '12', 'addr:city': 'Leipzig' })), { how: 'near', url: 'https://www.google.com/maps/search/Kiosk%2C+Karl-Liebknecht-Stra%C3%9Fe+12%2C+Leipzig/@51.340123,12.375679,18z' }, 'generic name + street and number → name, address and the spot');
+    eq(mapsHandoff(P({ name: 'Kiosk', 'addr:street': 'Karl-Liebknecht-Straße' })).how, 'pin', 'a street without a number is not enough: still the pin');
+    eq(googleMapsUrl(P({ name: 'Kiosk' })), PIN, 'googleMapsUrl is the same hand-off');
+    // The generic chooser: geo:lat,lng?q=lat,lng(Label).
+    eq(geoUri(P({ name: 'Café (am Markt)' })), 'geo:51.340123,12.375679?q=51.340123,12.375679(Caf%C3%A9%20%20am%20Markt)', 'geo: link carries the spot twice and the name as its label');
+    eq(geoUri(P({})), 'geo:51.340123,12.375679?q=51.340123,12.375679(Restaurant)', 'an unnamed place is labelled by what it is');
+    ok([mapsHandoff(linked), mapsHandoff(P({ name: 'Zest' })), mapsHandoff(P({}))].every((h) => h.url.startsWith('https://www.google.com/maps/search/')), 'every form is a google.com/maps/search link (opened only when tapped)');
+  }
+
+  section('the place card: one shape');
+  {
+    const mk = (tags) => {
+      const place = placeFromOsm({ type: 'node', id: 7, lat: 51.34, lon: 12.375, timestamp: '2026-01-01T00:00:00Z', tags });
+      return searchPlaces([place], [], DEFAULT_FILTERS, 'nearest', { knowledge: K, now: WED_NOON, center: { lat: 51.341, lon: 12.375 }, localCuisines: new Map(), googleRanks: new Map(), googleQuery: '' })[0];
+    };
+    const rich = mk({ amenity: 'restaurant', name: 'Trattoria Lunga con un Nome Molto Lungo', 'name:en': 'Long Trattoria', cuisine: 'italian;pizza;pasta', opening_hours: 'Mo-Su 10:00-22:00', website: 'https://example.org', phone: '+49 341 000', 'addr:street': 'Hainstraße', 'addr:housenumber': '1', 'diet:vegan': 'yes', takeaway: 'yes', description: 'A long description.' });
+    const bare = mk({ shop: 'kiosk' });
+    const odd = mk({ amenity: 'cafe', name: 'Odd', opening_hours: 'Su[2] 10:00-13:00' });
+    const draw = (r, opts = {}) => { const box = document.createElement('aside'); renderPlaceCard(box, r, { query: '', units: 'metric', onClose() {}, onToggle() {}, onShare() {}, onCopyAndOpen() {}, ...opts }); return box; };
+    const shape = (box) => [[...box.children].map((n) => n.className), [...box.querySelector('.card-head .card-text').children].map((n) => n.className), [...box.querySelector('.card-line').children].map((n) => n.className), [...box.querySelectorAll('.card-actions > *')].map((n) => `${n.dataset.act}:${n.textContent}`)];
+    const a = draw(rich), b = draw(bare), c = draw(odd);
+    eq(shape(a), [['grab', 'card-head', 'card-actions', 'sheet-body card-details'], ['card-name', 'card-line'], ['card-kind', 'card-dist', 'card-state'], ['maps:Google Maps', 'share:Share', 'more:More']], 'the card: name; kind · distance · state; Google Maps, Share, More');
+    eq(shape(b), shape(a), 'a place with almost nothing known has exactly the same parts');
+    eq(shape(c), shape(a), 'so does one whose hours cannot be read');
+    eq([a.querySelector('.card-kind').textContent, a.querySelector('.card-dist').textContent, a.querySelector('.card-state').textContent], ['Restaurant · italian · pizza', '110 m', 'open until 22:00'], 'line 2 of a full record');
+    eq([b.querySelector('.card-name').textContent, b.querySelector('.card-kind').textContent, b.querySelector('.card-state').textContent], ['unnamed', 'Kiosk', 'hours?'], 'no name, no hours: the slots stay, quietly (“hours?”)');
+    eq(c.querySelector('.card-state').textContent, 'hours?', 'unreadable hours say “hours?” too');
+    ok(!a.classList.contains('is-full') && a.classList.contains('place-card'), 'it starts as the strip');
+    const full = draw(rich, { full: true, query: 'pizza' });
+    ok(full.classList.contains('is-full') && full.querySelector('[data-act="more"]').textContent === 'Less' && full.querySelector('[data-act="more"]').getAttribute('aria-expanded') === 'true', 'opened: More reads Less');
+    eq(shape(full).slice(0, 3), shape(a).slice(0, 3), 'opened, the strip keeps its shape');
+    ok(/Hainstraße 1/.test(full.querySelector('.card-details').textContent) && /Check reviews for “pizza”/.test(full.textContent) && /Fix in OSM/.test(full.textContent), 'the details hold the address, the review check and the OSM fix');
+    eq([a.querySelector('[data-act="maps"]').dataset.how, b.querySelector('[data-act="maps"]').dataset.how], ['near', 'pin'], 'the hand-off is as exact as each place allows');
+    ok(/pin on the exact spot/.test(b.querySelector('.handoff-note').textContent) && /right at this spot/.test(a.querySelector('.handoff-note').textContent), 'and the details say which it is');
+    ok(!draw(rich).querySelector('[data-act="geo"]') && draw(rich, { geoLinks: true }).querySelector('[data-act="geo"]').textContent === 'Other map apps', 'the any-map-app link only where a phone can answer it');
+    let shared = 0, toggled = 0; const live = draw(bare, { onShare: () => shared++, onToggle: () => toggled++ });
+    live.querySelector('[data-act="share"]').click(); live.querySelector('[data-act="more"]').click();
+    eq([shared, toggled], [1, 1], 'Share and More are live even when little is known');
+    ok([...a.querySelectorAll('.card-actions .btn-label')].every((n) => !/[A-Z][a-z]+ [a-z]+ [A-Z]/.test(n.textContent)) && a.querySelectorAll('.card-actions .btn.primary').length === 0 && a.querySelectorAll('.card-actions .btn.tonal').length === 1, 'one tonal main action, no filled button');
+  }
+
+  section('what the dots mean');
+  {
+    const eat = { key: 'a', kind: 'restaurant' }, shop = { key: 'b', kind: 'kiosk' };
+    eq([rankOf(0, eat, { hasQuery: false }), rankOf(0, shop, { hasQuery: false })], ['plain', 'shop'], 'no search: places to eat, and shops');
+    eq([rankOf(0, shop, { hasQuery: true }), rankOf(TOP_N - 1, eat, { hasQuery: true }), rankOf(TOP_N, eat, { hasQuery: true })], ['top', 'top', 'dim'], `a search: the first ${TOP_N} lead, the rest sit back`);
+    eq(rankOf(40, eat, { hasQuery: true, openKey: 'a' }), 'active', 'the open place, wherever it stands');
+    ok(DOT.top.radius > DOT.plain.radius && DOT.plain.radius > DOT.shop.radius && DOT.dim.opacity < 1 && [DOT.top, DOT.plain, DOT.shop, DOT.active].every((d) => d.opacity === 1), 'only the rest of a search is faded; the leaders are largest');
+    const withQ = Object.fromEntries(legendLines({ hasQuery: true, sort: 'evidence', mode: 'around', fromMe: false }));
+    ok(withQ.Size.includes(`${TOP_N} results`) && withQ.Size.includes(`${DOT.top.radius} px`) && withQ.Size.includes(`${DOT.dim.radius} px`), `the legend states the size rule with the code's numbers: ${withQ.Size}`);
+    ok(withQ.Opacity.includes(`first ${TOP_N}`) && withQ.Opacity.includes(`${DOT.dim.opacity * 100}%`), `and the opacity rule: ${withQ.Opacity}`);
+    ok(withQ.Names.includes(String(LABEL_TOP_N)) && withQ.Names.includes(`zoom ${LABEL_ALL_ZOOM}`), 'and when names show');
+    ok(/Best match/.test(withQ.Order) && /35%/.test(withQ.Area) && /2\.5 km/.test(withQ.Area), 'and the order and the area searched');
+    const noQ = Object.fromEntries(legendLines({ hasQuery: false, sort: 'nearest', mode: 'rigid', fromMe: true }));
+    ok(noQ.Size.includes(`${DOT.plain.radius} px`) && noQ.Size.includes(`${DOT.shop.radius} px`) && /Nothing is faded/.test(noQ.Opacity) && /from you/.test(noQ.Order) && /exactly what the map showed/.test(noQ.Area), 'without a search it says what applies then');
+    ok(/Nearest/.test(Object.fromEntries(legendLines({ hasQuery: true, sort: 'nearest' })).Order) && !('Area' in Object.fromEntries(legendLines({ hasQuery: true, sort: 'nearest' }))), 'Nearest is named when chosen; no area line before any search');
+    const box = document.createElement('div'); let closed = 0;
+    renderLegend(box, legendLines({ hasQuery: true, sort: 'evidence', mode: 'around' }), { onClose: () => closed++ });
+    ok(box.querySelector('[data-line="size"]') && box.querySelector('[data-line="opacity"]') && box.querySelectorAll('.legend-body p').length === 6, 'the legend draws a sentence each');
+    box.querySelector('.icon-btn').click(); eq(closed, 1, 'and closes');
+  }
 
   finish();
 }

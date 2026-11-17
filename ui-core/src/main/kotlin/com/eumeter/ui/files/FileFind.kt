@@ -1,7 +1,6 @@
 package com.eumeter.ui.files
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +11,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -130,8 +130,7 @@ internal fun FindBar(state: FindState, count: Int, modifier: Modifier = Modifier
     Row(
         modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
+            ) {
         Box(
             Modifier.weight(1f)
                 .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
@@ -159,8 +158,8 @@ internal fun FindBar(state: FindState, count: Int, modifier: Modifier = Modifier
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
-        TextButton(onClick = prev, enabled = count > 0) { Text("↑") }
-        TextButton(onClick = next, enabled = count > 0) { Text("↓") }
-        TextButton(onClick = { state.close() }) { Text("✕") }
+        IconButton(onClick = prev, enabled = count > 0) { Icon(EuIcons.Previous, contentDescription = "Previous match") }
+        IconButton(onClick = next, enabled = count > 0) { Icon(EuIcons.Next, contentDescription = "Next match") }
+        IconButton(onClick = { state.close() }) { Icon(EuIcons.Close, contentDescription = "Close find") }
     }
 }

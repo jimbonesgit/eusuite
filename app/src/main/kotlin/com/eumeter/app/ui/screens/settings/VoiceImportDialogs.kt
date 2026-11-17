@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.settings
 
+import com.eumeter.ui.files.EuLabel
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -100,7 +102,7 @@ internal fun VoiceImportDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = chosen.isNotEmpty(),
                 onClick = {
                     onStart(
@@ -112,9 +114,9 @@ internal fun VoiceImportDialog(
                         },
                     )
                 },
-            ) { Text("Import") }
+            ) { EuLabel("Import") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -245,7 +247,7 @@ internal fun VoiceImportProgressDialog(
         },
         confirmButton = {
             TextButton(onClick = onClear, enabled = prog.finished) {
-                Text(if (prog.finished) "Done" else "Working…")
+                EuLabel(if (prog.finished) "Done" else "Working…")
             }
         },
     )

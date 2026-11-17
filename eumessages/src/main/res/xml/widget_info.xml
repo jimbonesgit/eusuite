@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Unread conversations and who is waiting. A launcher's 2×1 by default, one cell to as large as it is dragged. The store redraws it as messages land; the period is only the fallback. Colours: the family's set-up screen (:eu-widget-kit), optional and reopenable. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="com.eumeter.widgetkit.EuWidgetConfigActivity"
+    android:description="@string/widget_description"
+    android:initialLayout="@layout/eu_widget_initial"
+    android:minWidth="110dp"
+    android:minHeight="40dp"
+    android:minResizeWidth="40dp"
+    android:minResizeHeight="40dp"
+    android:previewLayout="@layout/eu_widget_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="2"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

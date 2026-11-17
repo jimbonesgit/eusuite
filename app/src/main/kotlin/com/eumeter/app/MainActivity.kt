@@ -1,5 +1,7 @@
 package com.eumeter.app
 
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.ui.text.style.TextOverflow
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -405,12 +407,12 @@ open class MainActivity : ComponentActivity() {
                         confirmButton = {
                             androidx.compose.material3.TextButton(
                                 onClick = { answerBackupAsk(true) },
-                            ) { androidx.compose.material3.Text("Include it") }
+                            ) { androidx.compose.material3.Text("Include it", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                         },
                         dismissButton = {
                             androidx.compose.material3.TextButton(
                                 onClick = { answerBackupAsk(false) },
-                            ) { androidx.compose.material3.Text("Keep it out") }
+                            ) { androidx.compose.material3.Text("Keep it out", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                         },
                     )
                 }
@@ -424,6 +426,9 @@ open class MainActivity : ComponentActivity() {
         // return — see DisplayWake (Jim, 2026-11-09: "fully frozen on
         // returning home").
         DisplayWake.onResume(this)
+        // The alarm safety net: a ring that was due and has not rung is
+        // found the moment the app is next in front (AlarmEngine.auditOnOpen).
+        alarmEngine.auditOnOpenAsync()
     }
 
     override fun onStop() {
@@ -648,15 +653,36 @@ private fun EumeterRoot(
                             // far right end.
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (chip.phase is UndoChip.Phase.Pending) {
-                                    Text(
-                                        text     = chip.metricLabel.ifBlank { "Entry" } +
-                                            (if (chip.isSaved) "  ·  saved" else "") + "  ·  ✎ Edit",
-                                        style    = MaterialTheme.typography.labelLarge,
-                                        color    = MaterialTheme.colorScheme.primary,
+                                    // ONE LINE, always: a long metric name gives way
+                                    // (ellipsis) and never squeezes "Edit" or "Undo"
+                                    // into broken halves (docs/FAMILY_UI.md §3).
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
+                                            .weight(1f, fill = false)
                                             .clickable { undoVm.requestAnnotate(chip.id) }
                                             .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                                    )
+                                    ) {
+                                        Text(
+                                            text     = chip.metricLabel.ifBlank { "Entry" } +
+                                                (if (chip.isSaved) "  ·  saved" else ""),
+                                            style    = MaterialTheme.typography.labelLarge,
+                                            color    = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        androidx.compose.material3.Icon(
+                                            androidx.compose.material.icons.Icons.Outlined.Edit, contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(start = 10.dp, end = 4.dp).size(16.dp),
+                                        )
+                                        Text(
+                                            text     = "Edit",
+                                            style    = MaterialTheme.typography.labelLarge,
+                                            color    = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1, softWrap = false,
+                                        )
+                                    }
                                     Box(
                                         Modifier
                                             .width(1.dp)
@@ -667,6 +693,7 @@ private fun EumeterRoot(
                                         text     = if (chip.isRedo) "Redone · Undo" else "Undo",
                                         style    = MaterialTheme.typography.labelLarge,
                                         color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, softWrap = false,
                                         modifier = Modifier
                                             .clickable { undoVm.undo(chip.id) }
                                             .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
@@ -686,6 +713,7 @@ private fun EumeterRoot(
                                         text     = chipText(chip),
                                         style    = MaterialTheme.typography.labelLarge,
                                         color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .clickable { undoVm.redo(chip.id) }
                                             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),

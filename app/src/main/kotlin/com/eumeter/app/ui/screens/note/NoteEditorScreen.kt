@@ -4,6 +4,7 @@
 )
 package com.eumeter.app.ui.screens.note
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -38,7 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Redo
@@ -100,7 +101,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -244,7 +244,7 @@ fun NoteEditorScreen(
                     )
                 }
                 if (!versionMode) CompactIconButton(
-                    icon = Icons.Outlined.OpenInNew, label = "Add a window",
+                    icon = Icons.AutoMirrored.Outlined.OpenInNew, label = "Add a window",
                     onClick = { viewModel.openAddWindow() },
                 )
                 // FILE IN…: where the note lives, only when asked (Jim: a
@@ -326,10 +326,10 @@ fun NoteEditorScreen(
                         text = { Text("It goes to the archive: every word and every version is kept, and Manage \u203A Archived brings it back to where it was.") },
                         confirmButton = {
                             androidx.compose.material3.TextButton(onClick = { askDelete = false; viewModel.archiveNote(); onBack() }) {
-                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                                Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                         },
-                        dismissButton = { androidx.compose.material3.TextButton(onClick = { askDelete = false }) { Text("Cancel") } },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { askDelete = false }) { EuLabel("Cancel") } },
                     )
                 }
                 // SAVE MUST NEVER BE SQUASHED. Seven 48dp icon buttons plus
@@ -535,16 +535,18 @@ fun NoteEditorScreen(
                             // what to keep. Always.").
                             androidx.compose.material3.FilledTonalButton(onClick = { viewModel.openForkPicker(fork) }) {
                                 Text("Pick what to keep",
-                                    style = MaterialTheme.typography.labelMedium)
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                             TextButton(onClick = { viewModel.resolveForkTakeTheirs(fork) }) {
                                 Text(
                                     "Keep ${fork.theirsWho}'s",
                                     style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             TextButton(onClick = { viewModel.resolveForkKeepMine(fork) }) {
-                                Text("Keep ${fork.mineWho}'s", style = MaterialTheme.typography.labelMedium)
+                                Text("Keep ${fork.mineWho}'s", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -648,18 +650,18 @@ fun NoteEditorScreen(
             confirmButton    = {
                 if (multi) {
                     TextButton(onClick = { viewModel.submit(selectedIndex); showSubmitDialog = false }) {
-                        Text("This page")
+                        EuLabel("This page")
                     }
                     TextButton(onClick = { viewModel.submit(null); showSubmitDialog = false }) {
-                        Text("All pages")
+                        EuLabel("All pages")
                     }
                 } else {
                     FilledTonalButton(onClick = { viewModel.submit(null); showSubmitDialog = false }) {
-                        Text("Submit")
+                        EuLabel("Submit")
                     }
                 }
             },
-            dismissButton    = { TextButton(onClick = { showSubmitDialog = false }) { Text("Cancel") } },
+            dismissButton    = { TextButton(onClick = { showSubmitDialog = false }) { EuLabel("Cancel") } },
         )
     }
 
@@ -682,12 +684,12 @@ fun NoteEditorScreen(
                         FilterChip(
                             selected = showSubmits,
                             onClick  = { showSubmits = true },
-                            label    = { Text("Submits") },
+                            label    = { EuLabel("Submits") },
                         )
                         FilterChip(
                             selected = !showSubmits,
                             onClick  = { showSubmits = false },
-                            label    = { Text("All edits") },
+                            label    = { EuLabel("All edits") },
                         )
                     }
                     Spacer(Modifier.height(6.dp))
@@ -763,7 +765,7 @@ fun NoteEditorScreen(
                     }
                 }
             },
-            confirmButton    = { TextButton(onClick = { showHistory = false }) { Text("Close") } },
+            confirmButton    = { TextButton(onClick = { showHistory = false }) { EuLabel("Close") } },
         )
         openText?.let { (titleStr, content, entry) ->
             // A MERGE can be reviewed again: it lists both tips as parents,
@@ -792,15 +794,15 @@ fun NoteEditorScreen(
                         if (isMerge) {
                             TextButton(onClick = {
                                 viewModel.reopenReview(entry); openText = null; showHistory = false
-                            }) { Text("Re-review merge") }
+                            }) { EuLabel("Re-review merge") }
                         }
                         TextButton(
                             enabled = content.isNotBlank(),
                             onClick = { viewModel.restoreVersion(content); openText = null; showHistory = false },
-                        ) { Text("Restore this version") }
+                        ) { EuLabel("Restore this version") }
                     }
                 },
-                dismissButton    = { TextButton(onClick = { openText = null }) { Text("Close") } },
+                dismissButton    = { TextButton(onClick = { openText = null }) { EuLabel("Close") } },
             )
         }
     }
@@ -831,10 +833,10 @@ fun NoteEditorScreen(
                         }
                     },
                     enabled  = newPageName.isNotBlank(),
-                ) { Text("Add") }
+                ) { EuLabel("Add") }
             },
             dismissButton    = {
-                TextButton(onClick = { showAddPageDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showAddPageDialog = false }) { EuLabel("Cancel") }
             },
         )
     }
@@ -1048,7 +1050,12 @@ private fun NoteLiveEditor(
     // Where the TEXT BOX sits on screen, and the scrolling column's own
     // coordinates — so a tap outside the field can be judged against the
     // text: beside a line, or below the last one.
-    var textBoxInRoot by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    // The FIELD's own coordinates, never its bounds in the root: those are
+    // CLIPPED to the scrolled viewport, so in a note scrolled past its first
+    // screen the field's top read as the viewport's top and every tap beside
+    // or just under the text was looked up a scroll-distance too high — the
+    // caret landed at a "random" line near the top (Jim, 2026-11-17).
+    var fieldCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     var columnCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     /** The fold on [line] whose target (arrow, indent, bullet) covers [x]. */
     fun foldUnder(layout: TextLayoutResult, rendered: com.eumeter.ui.note.RenderedMarkdown, x: Float, line: Int): com.eumeter.ui.note.FoldHit? {
@@ -1210,6 +1217,11 @@ private fun NoteLiveEditor(
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         openPinActive = false
+                        // A correction noted for an earlier touch that never
+                        // placed a caret (it became a scroll) must not be
+                        // applied to this one. The field notes a fresh one
+                        // after this, on the same pass.
+                        pendingCaretFix = null
                     }
                 }
                 // A TAP OUTSIDE THE FIELD. Only taps the field does not take
@@ -1224,20 +1236,22 @@ private fun NoteLiveEditor(
                 .pointerInput(pageKey) {
                     detectTapGestures { pos ->
                         val layout = layoutResult
-                        val box = textBoxInRoot
-                        val coords = columnCoords
-                        if (layout == null || box == null || coords == null) {
+                        val field = fieldCoords?.takeIf { it.isAttached }
+                        val coords = columnCoords?.takeIf { it.isAttached }
+                        fun writeAtEnd() {
                             fieldValue = fieldValue.copy(selection = TextRange(fieldValue.text.length))
                             focusRequester.requestFocus()
                             keyboard?.show()
+                        }
+                        if (layout == null || field == null || coords == null) {
+                            writeAtEnd()
                             return@detectTapGestures
                         }
-                        val root = coords.localToRoot(pos)
-                        val local = androidx.compose.ui.geometry.Offset(root.x - box.left, root.y - box.top)
-                        if (local.y > layout.size.height) {
-                            fieldValue = fieldValue.copy(selection = TextRange(fieldValue.text.length))
-                            focusRequester.requestFocus()
-                            keyboard?.show()
+                        // Column → field, through the layout tree: unclipped,
+                        // so it is right however far the note is scrolled.
+                        val local = field.localPositionOf(coords, pos)
+                        if (com.eumeter.ui.note.NoteDeadSpace.writesAtEnd(local.y, layout.size.height)) {
+                            writeAtEnd()
                             return@detectTapGestures
                         }
                         val line = layout.getLineForVerticalPosition(local.y.coerceAtLeast(0f))
@@ -1277,7 +1291,7 @@ private fun NoteLiveEditor(
                         // Checkbox taps toggle in place instead of moving the
                         // cursor. Intercepted on the Initial pass so the text
                         // field never sees the tap (no cursor jump, no keyboard).
-                        .onGloballyPositioned { textBoxInRoot = it.boundsInRoot() }
+                        .onGloballyPositioned { fieldCoords = it }
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(pass = PointerEventPass.Initial)
@@ -1371,6 +1385,7 @@ private fun NoteLiveEditor(
                     ) {
                         fieldValue = fieldValue.copy(selection = TextRange(fieldValue.text.length))
                         focusRequester.requestFocus()
+                        keyboard?.show()
                     },
             )
         }
@@ -1555,7 +1570,7 @@ internal fun IngestStandDown(body: String, onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(20.dp))
-            TextButton(onClick = onBack) { Text("Back") }
+            TextButton(onClick = onBack) { EuLabel("Back") }
         }
     }
 }

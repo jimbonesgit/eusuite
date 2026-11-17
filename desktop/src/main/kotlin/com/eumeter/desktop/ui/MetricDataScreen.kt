@@ -1,5 +1,7 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.foundation.layout.width
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -87,7 +89,7 @@ fun MetricDataScreen(
     }
     if (metricRow == null) {
         Column(Modifier.fillMaxSize().padding(16.dp)) {
-            TextButton(onClick = onBack, modifier = Modifier.handCursor()) { Text("← Metrics") }
+            TextButton(onClick = onBack, modifier = Modifier.handCursor()) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); EuLabel("Metrics") }
             EmptyHint("That metric is no longer in this record.")
         }
         return
@@ -176,10 +178,10 @@ fun MetricDataScreen(
             },
             confirmButton = {
                 TextButton(onClick = { store.tombstone(T.ENTRIES, row.optString("uid")); confirmDelete = null }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { EuLabel("Cancel") } },
         )
     }
 
@@ -212,7 +214,7 @@ fun MetricDataScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = { onOpenTimeline(metricUid) }, modifier = Modifier.handCursor()) { Text("Timeline") }
+            TextButton(onClick = { onOpenTimeline(metricUid) }, modifier = Modifier.handCursor()) { EuLabel("Timeline") }
         }
         entries.takeIf { it.isNotEmpty() }?.let { list ->
             Text(
@@ -245,7 +247,7 @@ fun MetricDataScreen(
                         FilterChip(
                             selected = grouping == g,
                             onClick = { grouping = g },
-                            label = { Text(g.label) },
+                            label = { EuLabel(g.label) },
                             modifier = Modifier.handCursor(),
                         )
                     }
@@ -269,7 +271,7 @@ fun MetricDataScreen(
                         FilterChip(
                             selected = agg == a,
                             onClick = { agg = a },
-                            label = { Text(a.label) },
+                            label = { EuLabel(a.label) },
                             modifier = Modifier.handCursor(),
                         )
                     }
@@ -306,11 +308,11 @@ fun MetricDataScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(
                     selected = noteFinalOnly, onClick = { noteFinalOnly = true },
-                    label = { Text("Final states") }, modifier = Modifier.handCursor(),
+                    label = { EuLabel("Final states") }, modifier = Modifier.handCursor(),
                 )
                 FilterChip(
                     selected = !noteFinalOnly, onClick = { noteFinalOnly = false },
-                    label = { Text("All edits") }, modifier = Modifier.handCursor(),
+                    label = { EuLabel("All edits") }, modifier = Modifier.handCursor(),
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -510,7 +512,7 @@ private fun EntryRow(
                 Icon(
                     imageVector = Icons.Outlined.Delete,
                     contentDescription = "Delete entry",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(17.dp),
                 )
             }

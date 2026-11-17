@@ -56,6 +56,12 @@ class RepairDeviceTest {
     @Test fun deviceRecordRoundTrips() {
         val d = DeviceRecord("0011223344556677", "a85b1cc58c8c556e", "content://x", "Drive/eumeter/eulock", null, 3)
         assertEquals(d.toString(), DeviceRecord.parse(d.toJson()).toString())
+        val told = d.copy(quickOffered = true, clipTold = true)
+        assertEquals(told.toString(), DeviceRecord.parse(told.toJson()).toString())
+        // A record written before these existed: nothing offered yet, unless quick unlock is already on.
+        val old = """{"deviceId":"0011223344556677","keyId":"a85b1cc58c8c556e","quick":null,"lockMinutes":5}"""
+        assertEquals(false, DeviceRecord.parse(old)!!.quickOffered)
+        assertEquals(true, DeviceRecord.parse(old.replace("null", """{"type":"x"}"""))!!.quickOffered)
         assertNull(DeviceRecord.parse("{}"))
         assertNull(DeviceRecord.parse("not json"))
     }

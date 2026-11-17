@@ -1,5 +1,8 @@
 package com.eumeter.euweather
 
+import androidx.compose.material3.FilledTonalButton
+import com.eumeter.euweather.core.Glyph
+import com.eumeter.euweather.core.GlyphIcon
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -9,8 +12,6 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Looper
 import androidx.activity.compose.BackHandler
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Switch
 import androidx.compose.ui.text.input.KeyboardType
 import com.eumeter.euweather.core.BEST_MATCH_ABOUT
 import com.eumeter.euweather.core.Condition
@@ -30,8 +31,9 @@ import com.eumeter.euweather.core.parseForecast
 import com.eumeter.euweather.core.skyOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -71,23 +73,56 @@ import com.eumeter.euweather.core.RainUnit
 import com.eumeter.euweather.core.TempUnit
 import com.eumeter.euweather.core.WindUnit
 import com.eumeter.euweather.core.roundCoord
+import com.eumeter.ui.files.EuConfirm
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.EuSection
+import com.eumeter.ui.files.EuSwitchRow
+import com.eumeter.ui.files.EuTopBar
+import com.eumeter.ui.files.euBarBleed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
+/**
+ * The bar at the top of every page that lies over the weather — the family's
+ * own (EuTopBar): the back arrow first, the title on one line, any actions
+ * at the end, a divider under it. These pages are one column in a 12 dp
+ * gutter with the bar as its first row, so the bar bleeds to the edges.
+ */
 @Composable
-internal fun Header(title: String, onDone: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-        TextButton(onClick = onDone) { Text("Done") }
-    }
+internal fun Header(title: String, onDone: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
+    EuTopBar(title, onBack = onDone, modifier = Modifier.euBarBleed(12.dp, 12.dp), actions = actions)
 }
 
+/** A heading inside a page: what the part is, not something to tap — so not in the accent. */
 @Composable
 internal fun Section(title: String) {
-    Text(title, Modifier.padding(start = 8.dp, top = 20.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    EuSection(title, modifier = Modifier.padding(start = 8.dp, top = 20.dp, bottom = 6.dp))
+}
+
+/** Chips in one row that scrolls sideways (docs/FAMILY_UI.md §9): a chip is never squeezed and a label never wraps. */
+@Composable
+internal fun ChipRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+}
+
+/**
+ * Something has just been asked to be told: the moment to ask for the means
+ * (the notification permission, once) and to arm the hourly job. Shared by
+ * the settings page and the gear's quick switches.
+ */
+@Composable
+internal fun rememberTelling(onAnswered: () -> Unit = {}): () -> Unit {
+    val ctx = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onAnswered() }
+    return {
+        if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        Refresher.arm(ctx)
+    }
 }
 
 /**
@@ -97,7 +132,7 @@ internal fun Section(title: String) {
  * names are nobody's business and the geocoder is a shared, free service.
  */
 @Composable
-fun PlacesScreen(store: Store, onDone: () -> Unit) {
+fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>?>(null) }
@@ -127,7 +162,7 @@ fun PlacesScreen(store: Store, onDone: () -> Unit) {
     }
 
     val locate = rememberLocate(
-        onFound = { lat, lon -> store.add(Place("Here", "", roundCoord(lat), roundCoord(lon), here = true)); onDone() },
+        onFound = { lat, lon -> onPick(store.moveHere(roundCoord(lat), roundCoord(lon), asked = true)); onDone() },
         onFail = { note = it },
     )
 
@@ -135,6 +170,7 @@ fun PlacesScreen(store: Store, onDone: () -> Unit) {
     // anything older than an hour renewed, one place at a time.
     var glance by remember { mutableStateOf<Map<String, Forecast>>(emptyMap()) }
     var arranging by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Place?>(null) }
     val source = store.source
     LaunchedEffect(store.places.map { it.key }, source) {
         val kept = withContext(Dispatchers.IO) { store.places.mapNotNull { p -> store.cached(p, source)?.let { p.key to it } }.toMap() }
@@ -154,27 +190,28 @@ fun PlacesScreen(store: Store, onDone: () -> Unit) {
             }
         }
     }
-    val cool = if (LocalDark.current) Color(0xFF6FA8FF) else Color(0xFF2F5FB3)
+    val colors = graphColors()
 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Places", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            if (store.places.isNotEmpty()) TextButton(onClick = { arranging = !arranging }) { Text(if (arranging) "Finish" else "Arrange") }
-            TextButton(onClick = onDone) { Text("Done") }
+        Header("Places", onDone) {
+            if (store.places.isNotEmpty()) TextButton(onClick = { arranging = !arranging }) { EuLabel(if (arranging) "Finish" else "Arrange") }
         }
 
         for ((n, p) in store.places.withIndex()) {
-            val chosen = p.key == store.selected?.key
+            val chosen = p == store.selected
             val f = glance[p.key]
             val nowF = f?.indexAt(System.currentTimeMillis()) ?: Float.NaN
             Row(
-                Modifier.fillMaxWidth().clickable { store.select(p); onDone() }.heightIn(min = 60.dp).padding(start = 8.dp),
+                Modifier.fillMaxWidth().clickable { store.select(p); onPick(p); onDone() }.heightIn(min = 60.dp).padding(start = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (f != null && !nowF.isNaN()) SkyGlyph(skyOf(f.hourly.code[nowF.toInt()]), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary, cool, Modifier.size(32.dp))
+                if (f != null && !nowF.isNaN()) SkyGlyph(skyOf(f.hourly.code[nowF.toInt()]), colors.warmA, colors.warmB, colors.rain, Modifier.size(32.dp), night = !f.hourly.isDay[nowF.toInt()])
                 else Spacer(Modifier.size(32.dp))
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(p.name, style = MaterialTheme.typography.bodyLarge, color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (p.here) GlyphIcon(Glyph.HERE, MaterialTheme.colorScheme.primary, Modifier.padding(end = 6.dp).size(13.dp))
+                        Text(p.name, style = MaterialTheme.typography.bodyLarge, color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
                     // Today's range where known; else where the place is.
                     val today = f?.takeIf { !nowF.isNaN() }?.let { fc -> fc.days.firstOrNull { it.date == fc.hourly.time[nowF.toInt()].toLocalDate() } }
                     val under = listOfNotNull(
@@ -184,8 +221,9 @@ fun PlacesScreen(store: Store, onDone: () -> Unit) {
                     if (under.isNotBlank()) Text(under, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (arranging) {
-                    TextButton(onClick = { store.moveUp(p) }, enabled = n > 0) { Text("Up") }
-                    TextButton(onClick = { store.remove(p) }) { Text("Remove") }
+                    IconBtn(Glyph.UP, "Move ${p.name} up", onClick = { store.moveUp(p) }, enabled = n > 0 && !p.here && !store.places[n - 1].here)
+                    // A place goes with everything kept for it (its forecasts, its thirty years): asked first, and said in red.
+                    TextButton(onClick = { removing = p }) { EuLabel("Remove", color = MaterialTheme.colorScheme.error) }
                 } else if (f != null && !nowF.isNaN()) {
                     Text(store.units.temp(f.hourly.temp.at(nowF)), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.headlineSmall)
                 }
@@ -200,12 +238,12 @@ fun PlacesScreen(store: Store, onDone: () -> Unit) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { search() }),
             )
-            TextButton(onClick = { search() }, enabled = query.trim().length >= 2 && !searching) { Text(if (searching) "…" else "Search") }
+            TextButton(onClick = { search() }, enabled = query.trim().length >= 2 && !searching) { EuLabel(if (searching) "Searching…" else "Search") }
         }
         results?.let { found ->
             if (found.isEmpty()) Text("No place by that name.", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             for (p in found) Column(
-                Modifier.fillMaxWidth().clickable { store.add(p); onDone() }.heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().clickable { store.add(p); onPick(p); onDone() }.heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(p.name, style = MaterialTheme.typography.bodyLarge)
@@ -213,9 +251,23 @@ fun PlacesScreen(store: Store, onDone: () -> Unit) {
             }
         }
 
-        TextButton(onClick = { note = null; locate() }, modifier = Modifier.padding(top = 4.dp)) { Text("Use my location") }
+        Row(Modifier.padding(start = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Pill(if (store.places.any { it.here }) "Update “Here”" else "Use my location", onClick = { note = null; locate() }, glyph = Glyph.HERE)
+        }
+        if (store.places.none { it.here }) Note("Once allowed, “Here” is the first page and follows the phone: its position is read when euweather is opened, rounded to about a kilometre before anything is asked for it.")
         note?.let { Text(it, Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Spacer(Modifier.height(24.dp))
+    }
+
+    removing?.let { p ->
+        EuConfirm(
+            title = "Remove “${p.name}”?",
+            text = if (p.here) "“Here” stops following the phone until the location is asked for again. What is kept for this spot goes with it."
+            else "The forecasts and the climate kept for it go with it. It can be added again by name.",
+            confirm = "Remove", destructive = true,
+            onConfirm = { store.remove(p); removing = null; if (store.places.isEmpty()) arranging = false },
+            onDismiss = { removing = null },
+        )
     }
 }
 
@@ -225,7 +277,6 @@ fun PlacesScreen(store: Store, onDone: () -> Unit) {
  * the current state. (What the data SAYS — climate, the models' scores,
  * around, source — is in folds on the weather screen itself.)
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MoreScreen(store: Store, onDone: () -> Unit) {
     val ctx = LocalContext.current
@@ -233,51 +284,43 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
     var removing by remember { mutableStateOf<Condition?>(null) }
     // Bumped when the notification permission is answered, to re-read it.
     var asked by remember { mutableStateOf(0) }
-    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { asked++ }
-    fun telling() {
-        // The moment something is first asked to be told is the moment to ask for the means.
-        if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        Refresher.arm(ctx)
-    }
+    val tell = rememberTelling { asked++ }
 
     editing?.let { c ->
         ConditionEditor(c, store.units, isNew = store.conditions.none { it.id == c.id }, onCancel = { editing = null }) { saved ->
             store.putCondition(saved); editing = null
-            if (saved.notify) telling() else Refresher.arm(ctx)
+            if (saved.notify) tell() else Refresher.arm(ctx)
         }
         return
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Header("More", onDone)
+        Header("Settings", onDone)
 
         Fold("Lines on the graph", store.lines.sortedBy { it.ordinal }.joinToString(", ") { it.title }.ifBlank { "Temperature and rain only" }, key = "more-lines") {
-            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (l in Line.entries) FilterChip(selected = l in store.lines, onClick = { store.setLine(l, l !in store.lines) }, label = { Text(l.title) })
+            ChipRow {
+                for (l in Line.entries) FilterChip(selected = l in store.lines, onClick = { store.setLine(l, l !in store.lines) }, label = { EuLabel(l.title) })
+            }
+            // Which of the other models are drawn over the forecast — the same switches as the chips under the graph.
+            Note("The other models' lines:")
+            ChipRow {
+                for (m in Model.entries) FilterChip(selected = m !in store.hiddenModels, onClick = { store.hideModel(m, m !in store.hiddenModels) }, label = { EuLabel(m.title) })
             }
             Note(
-                "“How sure” draws where ECMWF's 51 ensemble runs lie around the forecast: the middle half, and nine in ten. " +
+                "A model's line can also be picked out or put away by its chip under the graph. " +
+                    "“How sure” draws where ECMWF's 51 ensemble runs lie around the forecast: the middle half, and nine in ten. " +
                     "“Air quality” is the European index from the Copernicus atmosphere models. Each is one more request beside the forecast, only while it is on.",
             )
         }
 
         // WHOSE forecast this is — said plainly, and the person's to choose.
         Fold("Forecast from", store.source?.title ?: "Best match of models", key = "more-source") {
-            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = store.source == null, onClick = { store.useSource(null) }, label = { Text("Best match") })
-                for (m in Model.entries) FilterChip(selected = store.source == m, onClick = { store.useSource(m) }, label = { Text(m.title) })
+            ChipRow {
+                FilterChip(selected = store.source == null, onClick = { store.useSource(null) }, label = { EuLabel("Best match") })
+                for (m in Model.entries) FilterChip(selected = store.source == m, onClick = { store.useSource(m) }, label = { EuLabel(m.title) })
             }
             Note(store.source?.about ?: BEST_MATCH_ABOUT)
             Note("Which has been closest at your place is measured under “Which model does best here” on the weather screen.")
-        }
-
-        Fold("Compare models", store.models.sortedBy { it.ordinal }.joinToString(", ") { it.title }.ifBlank { "None drawn" }, key = "more-compare") {
-            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (m in Model.entries) FilterChip(selected = m in store.models, onClick = { store.useModel(m, m !in store.models) }, label = { Text(m.title) })
-            }
-            Note("Each model's temperature is drawn over the forecast. Where they agree the forecast is firm; where they fan out it is not.")
         }
 
         Fold("Your conditions", store.conditions.joinToString(", ") { it.name }.ifBlank { "Weather you care about, in your own terms" }, key = "more-conditions") {
@@ -289,17 +332,17 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                TextButton(onClick = { removing = c }) { Text("Remove") }
+                TextButton(onClick = { removing = c }) { EuLabel("Remove", color = MaterialTheme.colorScheme.error) }
             }
-            TextButton(onClick = { editing = Condition(java.util.UUID.randomUUID().toString(), "") }) { Text("New condition") }
+            FilledTonalButton(onClick = { editing = Condition(java.util.UUID.randomUUID().toString(), "") }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("New condition") }
             if (store.conditions.isEmpty()) Note("Say, a run: 8–18°, dry, wind under 20. The graph marks the hours it holds, and the days name its windows.")
         }
 
         val telling = listOfNotNull(if (store.tellRain) "rain within two hours" else null, if (store.tellFrost) "frost tonight" else null) + store.conditions.filter { it.notify }.map { it.name }
         Fold("Tell me", telling.joinToString(", ").replaceFirstChar { it.uppercase() }.ifBlank { "Nothing" }, key = "more-tell") {
             store.selected?.let { Note("About ${it.name}, the place shown. Worked out on this phone from the forecast it already has.") }
-            SwitchRow("Rain within two hours", store.tellRain) { store.useTellRain(it); if (it) telling() else Refresher.arm(ctx) }
-            SwitchRow("Frost tonight", store.tellFrost) { store.useTellFrost(it); if (it) telling() else Refresher.arm(ctx) }
+            SwitchRow("Rain within two hours", store.tellRain) { store.useTellRain(it); if (it) tell() else Refresher.arm(ctx) }
+            SwitchRow("Frost tonight", store.tellFrost) { store.useTellFrost(it); if (it) tell() else Refresher.arm(ctx) }
             val blocked = remember(asked, store.anyTelling) {
                 store.anyTelling && !ctx.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
             }
@@ -309,27 +352,28 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
 
         val u = store.units
         Fold("Units", "${u.temp.label} · ${u.wind.label} · ${u.rain.label}", key = "more-units") {
-            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (t in TempUnit.entries) FilterChip(selected = u.temp == t, onClick = { store.useUnits(u.copy(temp = t)) }, label = { Text(t.label) })
+            ChipRow {
+                for (t in TempUnit.entries) FilterChip(selected = u.temp == t, onClick = { store.useUnits(u.copy(temp = t)) }, label = { EuLabel(t.label) })
             }
-            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (w in WindUnit.entries) FilterChip(selected = u.wind == w, onClick = { store.useUnits(u.copy(wind = w)) }, label = { Text(w.label) })
+            ChipRow {
+                for (w in WindUnit.entries) FilterChip(selected = u.wind == w, onClick = { store.useUnits(u.copy(wind = w)) }, label = { EuLabel(w.label) })
             }
-            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (r in RainUnit.entries) FilterChip(selected = u.rain == r, onClick = { store.useUnits(u.copy(rain = r)) }, label = { Text(r.label) })
+            ChipRow {
+                for (r in RainUnit.entries) FilterChip(selected = u.rain == r, onClick = { store.useUnits(u.copy(rain = r)) }, label = { EuLabel(r.label) })
             }
         }
 
         // The home-screen widget, offered from here: the launcher's own "add" sheet does the placing.
         val widgets = remember { android.appwidget.AppWidgetManager.getInstance(ctx) }
-        if (widgets != null && widgets.isRequestPinAppWidgetSupported) Fold("Widget", "The temperature and what is coming, on a home screen", key = "more-widget") {
-            Note("Place, temperature and the one sentence; made taller, it adds the next day as a graph. While one is placed, the forecast is renewed about hourly.")
-            TextButton(onClick = { runCatching { widgets.requestPinAppWidget(android.content.ComponentName(ctx, WeatherWidget::class.java), null, null) } }) { Text("Add to the home screen") }
+        if (widgets != null && widgets.isRequestPinAppWidgetSupported) Fold("Widgets", "Now, or the next day as a graph, on a home screen", key = "more-widget") {
+            Note("“Weather now”: the sky, the temperature and the one sentence — down to a single cell. “Weather graph”: the same over the next 24 hours as a graph, with the coming days under it. Either can be resized and given its own colours. While one is placed, the forecast is renewed about hourly.")
+            FilledTonalButton(onClick = { runCatching { widgets.requestPinAppWidget(android.content.ComponentName(ctx, WeatherWidget::class.java), null, null) } }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Add “Weather now”") }
+            FilledTonalButton(onClick = { runCatching { widgets.requestPinAppWidget(android.content.ComponentName(ctx, WeatherGraphWidget::class.java), null, null) } }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Add “Weather graph”") }
         }
 
         Fold("Appearance", store.theme.label, key = "more-theme") {
-            FlowRow(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (t in ThemeMode.entries) FilterChip(selected = store.theme == t, onClick = { store.useTheme(t) }, label = { Text(t.label) })
+            ChipRow {
+                for (t in ThemeMode.entries) FilterChip(selected = store.theme == t, onClick = { store.useTheme(t) }, label = { EuLabel(t.label) })
             }
         }
 
@@ -339,7 +383,8 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
                     "The forecast comes from Open-Meteo (open-meteo.com), which serves the open weather models of national " +
                         "weather services, under CC BY 4.0. There is no account and no key.\n\n" +
                         "euweather sends it one thing: the coordinates of the place shown, rounded to two decimals. " +
-                        "Your location is read only when you tap Use my location. What you ask to be told is worked out on this " +
+                        "Your location is read only once you have tapped Use my location and allowed it; from then on it is read when euweather " +
+                        "is opened, so that “Here” is where the phone is. What you ask to be told is worked out on this " +
                         "phone; with nothing to tell and no widget placed, euweather fetches only while it is open. " +
                         "The map asks its tile services for the tiles in view, as any map does. Measuring the models against a thermometer " +
                         "— only if you ask for it — sends aviationweather.gov a box about 150 km across around the place.\n\n" +
@@ -353,23 +398,13 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
 
     // A condition is something the person wrote: it never goes without an ask.
     removing?.let { c ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Remove ${c.name.ifBlank { "this condition" }}?") },
-            confirmButton = { TextButton(onClick = { store.removeCondition(c.id); removing = null; Refresher.arm(ctx) }) { Text("Remove") } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep") } },
+        EuConfirm(
+            title = if (c.name.isBlank()) "Remove this condition?" else "Remove “${c.name}”?",
+            text = "Its limits go with it; nothing else changes.",
+            confirm = "Remove", destructive = true,
+            onConfirm = { store.removeCondition(c.id); removing = null; Refresher.arm(ctx) },
+            onDismiss = { removing = null },
         )
-    }
-}
-
-@Composable
-private fun LinkRow(title: String, about: String, go: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = go).heightIn(min = 60.dp).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -378,12 +413,10 @@ internal fun Note(text: String) {
     Text(text, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** A settings switch, the family's (EuSwitchRow), in this page's 8 dp inner gutter. */
 @Composable
 private fun SwitchRow(title: String, on: Boolean, set: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { set(!on) }.heightIn(min = 52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = on, onCheckedChange = set)
-    }
+    EuSwitchRow(title, on, set, Modifier.padding(horizontal = 8.dp))
 }
 
 /**
@@ -406,11 +439,11 @@ private fun ConditionEditor(c: Condition, units: Units, isNew: Boolean, onCancel
     BackHandler(onBack = onCancel)
 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (isNew) "New condition" else "Condition", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            TextButton(onClick = onCancel) { Text("Cancel") }
-            TextButton(
+        // Back leaves without saving (as the Back key does); Save is the bar's one action.
+        Header(if (isNew) "New condition" else "Condition", onCancel) {
+            FilledTonalButton(
                 enabled = name.isNotBlank(),
+                modifier = Modifier.padding(end = 8.dp),
                 onClick = {
                     onSave(
                         c.copy(
@@ -421,10 +454,10 @@ private fun ConditionEditor(c: Condition, units: Units, isNew: Boolean, onCancel
                         ),
                     )
                 },
-            ) { Text("Save") }
+            ) { EuLabel("Save") }
         }
         val field = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
-        OutlinedTextField(name, { name = it }, field, singleLine = true, label = { Text("Name") })
+        OutlinedTextField(name, { name = it }, field, singleLine = true, label = { EuLabel("Name") })
         Row {
             // Plain text keyboards: a number pad has no minus, and frost has.
             OutlinedTextField(min, { min = it }, Modifier.weight(1f).padding(start = 8.dp, end = 4.dp, top = 4.dp), singleLine = true, label = { Text("From ${units.temp.label}") })
@@ -452,7 +485,7 @@ private fun ConditionEditor(c: Condition, units: Units, isNew: Boolean, onCancel
  * before), then takes the freshest fix the phone already has, or asks for one.
  */
 @Composable
-private fun rememberLocate(onFound: (Double, Double) -> Unit, onFail: (String) -> Unit): () -> Unit {
+internal fun rememberLocate(onFound: (Double, Double) -> Unit, onFail: (String) -> Unit): () -> Unit {
     val ctx = LocalContext.current
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) locate(ctx, onFound, onFail) else onFail("Location wasn't allowed.")
@@ -463,8 +496,11 @@ private fun rememberLocate(onFound: (Double, Double) -> Unit, onFail: (String) -
     }
 }
 
+/** Has "Use my location" been allowed? (Only then is the position ever read.) */
+internal fun locationAllowed(ctx: Context): Boolean = ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
 @SuppressLint("MissingPermission")
-private fun locate(ctx: Context, onFound: (Double, Double) -> Unit, onFail: (String) -> Unit) {
+internal fun locate(ctx: Context, onFound: (Double, Double) -> Unit, onFail: (String) -> Unit) {
     val lm = ctx.getSystemService(LocationManager::class.java) ?: return onFail("This phone has no location service.")
     val providers = runCatching { lm.getProviders(true) }.getOrDefault(emptyList())
     val last: Location? = providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }

@@ -1,6 +1,8 @@
 package com.eumeter.eusync
 
 import androidx.compose.foundation.background
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.EuTopBar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,19 +71,18 @@ internal fun ConflictsScreen(
 ) {
     var open by remember { mutableStateOf<String?>(null) }
 
+    // THE FAMILY'S PAGE (docs/FAMILY_UI.md): the bar with its back arrow
+    // stays put, the content scrolls under it in the 16 dp gutter. (The
+    // body below keeps its old indent on purpose — one less thing moved.)
+    Column(Modifier.fillMaxSize().background(EuColors.BackgroundDeep).safeDrawingPadding()) {
+    EuTopBar("Conflicts", onBack = onBack)
     Column(
         Modifier
             .fillMaxSize()
-            .background(EuColors.BackgroundDeep)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Spacer(Modifier.width(4.dp))
-            Text("Conflicts", style = MaterialTheme.typography.titleLarge)
-        }
 
         StatusLines(busy, error)
 
@@ -111,7 +113,7 @@ internal fun ConflictsScreen(
                     Text(
                         "Nothing to sort out.",
                         style = MaterialTheme.typography.titleMedium,
-                        color = EuColors.GoldBright,
+                        color = EuColors.OnSurfaceWarm,
                     )
                     Hint(
                         "Every room's folder was read, file by file. Duplicate " +
@@ -130,7 +132,7 @@ internal fun ConflictsScreen(
                             }
                         },
                         style = MaterialTheme.typography.titleMedium,
-                        color = EuColors.GoldBright,
+                        color = EuColors.OnSurfaceWarm,
                     )
                     Hint(
                         "Nothing here has been deleted, and nothing will be without " +
@@ -140,7 +142,7 @@ internal fun ConflictsScreen(
                     )
                 }
             }
-            TextButton(onClick = onRescan) { Text("Check again") }
+            TextButton(onClick = onRescan) { EuLabel("Check again") }
         }
 
         // ── Record snapshots the merge engine settles itself ────────────
@@ -255,7 +257,7 @@ internal fun ConflictsScreen(
                         Text(
                             shape,
                             style = MaterialTheme.typography.labelSmall,
-                            color = EuColors.GoldBright,
+                            color = EuColors.OnSurfaceMuted,
                             modifier = Modifier.padding(top = 2.dp),
                         )
                         // THE STAKES. If eumeter rewrites this file from the
@@ -276,7 +278,7 @@ internal fun ConflictsScreen(
                     Text(
                         if (isOpen) "Close" else "Resolve",
                         style = MaterialTheme.typography.labelMedium,
-                        color = EuColors.GoldBright,
+                        color = EuColors.AmberGlow,
                     )
                 }
                 if (isOpen) {
@@ -299,7 +301,7 @@ internal fun ConflictsScreen(
                 Text(
                     "Files that went missing",
                     style = MaterialTheme.typography.titleMedium,
-                    color = EuColors.GoldBright,
+                    color = EuColors.OnSurfaceWarm,
                 )
                 Hint(
                     "eusync had kept a second copy of each of these, and then the " +
@@ -353,13 +355,13 @@ internal fun ConflictsScreen(
                             modifier = Modifier.padding(top = 4.dp),
                         ) {
                             TextButton(onClick = { onResolve(item, item.theirs ?: "") }) {
-                                Text("Bring it back", color = EuColors.GoldBright)
+                                EuLabel("Bring it back", color = EuColors.AmberGlow)
                             }
                             // Quiet, and phrased so it cannot be picked by
                             // accident on the way past — discarding here is
                             // the only irreversible act on this screen.
                             TextButton(onClick = { onDiscardCopy(item) }) {
-                                Text(
+                                EuLabel(
                                     "I deleted it on purpose",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = EuColors.OnSurfaceMuted,
@@ -393,6 +395,7 @@ internal fun ConflictsScreen(
         }
 
         Spacer(Modifier.height(24.dp))
+    }
     }
 }
 
@@ -430,8 +433,8 @@ private fun ConflictResolver(
         // other. Saying so plainly beats pretending to offer a merge.
         Hint("This isn't a text file, so it's one version or the other.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { onKeep(mine) }) { Text("Keep the one here") }
-            TextButton(onClick = { onKeep(theirs) }) { Text("Keep $otherSide's") }
+            TextButton(onClick = { onKeep(mine) }) { EuLabel("Keep the one here") }
+            TextButton(onClick = { onKeep(theirs) }) { EuLabel("Keep $otherSide's") }
         }
         return
     }
@@ -449,14 +452,14 @@ private fun ConflictResolver(
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = { pieces = ConflictSet.keepEverything(pieces) }) {
-            Text("All of it")
+            EuLabel("All of it")
         }
         TextButton(onClick = {
             pieces = ConflictSet.keepOnly(pieces, ConflictSet.Side.MINE)
-        }) { Text("Only this device's") }
+        }) { EuLabel("Only this device's") }
         TextButton(onClick = {
             pieces = ConflictSet.keepOnly(pieces, ConflictSet.Side.THEIRS)
-        }) { Text("Only $otherSide's") }
+        }) { EuLabel("Only $otherSide's") }
     }
 
     Column(
@@ -553,10 +556,10 @@ private fun ConflictResolver(
     Hint("The file will be saved exactly as shown above.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = { onKeep(result) }) {
-            Text("Save this", color = EuColors.GoldBright)
+            EuLabel("Save this", color = EuColors.AmberGlow)
         }
         TextButton(onClick = onDiscardCopy) {
-            Text("Discard the copy", color = EuColors.OnSurfaceMuted)
+            EuLabel("Discard the copy", color = EuColors.WarmError)
         }
     }
 }

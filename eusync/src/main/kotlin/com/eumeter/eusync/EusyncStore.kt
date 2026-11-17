@@ -237,8 +237,10 @@ class EusyncStore private constructor(private val context: Context) {
     // putRoom/removeRoom also read-then-write: a room's lastSyncNote is
     // saved DURING a sync, alongside the signature and history writes, so
     // it needs the same atomicity or it clobbers them.
-    fun putRoom(room: Room) = editRooms { current ->
-        current.filter { it.key != room.key } + room
+    fun putRoom(room: Room) {
+        editRooms { current -> current.filter { it.key != room.key } + room }
+        // A run's result is written here: the home-screen widget follows it.
+        if (room.kind == "main") SyncWidget.refresh(context)
     }
 
     fun removeRoom(key: String) {

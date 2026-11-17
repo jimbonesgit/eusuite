@@ -39,3 +39,5 @@ include(":eufiles-desktop")
 include(":eulock-core")
 include(":eulock-desktop")
 include(":eulock")
+// The family's home-screen widgets: one face, one tone picker (eu-widget-kit/build.gradle.kts).
+include(":eu-widget-kit")

@@ -1,5 +1,6 @@
 package com.eumeter.ui.panel
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -381,11 +382,11 @@ fun MultipleChoicePanelContent(
                         showFreeTextDialog = false
                         freeTextInput = ""
                     }
-                }) { Text("Save") }
+                }) { EuLabel("Save") }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { showFreeTextDialog = false }) {
-                    Text("Cancel")
+                    EuLabel("Cancel")
                 }
             },
         )

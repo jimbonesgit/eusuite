@@ -1,6 +1,12 @@
 package com.eumeter.eusync
 
 import android.accounts.Account
+import com.eumeter.ui.files.EuGearMenu
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.EuNavRow
+import com.eumeter.ui.files.EuSection
+import com.eumeter.ui.files.EuSwitchRow
+import com.eumeter.ui.files.EuTopBar
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -31,9 +37,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -880,7 +886,7 @@ private fun EusyncApp(store: EusyncStore) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { connReport = null }) { Text("Close") }
+                TextButton(onClick = { connReport = null }) { EuLabel("Close") }
             },
         )
     }
@@ -1223,7 +1229,7 @@ private fun EusyncApp(store: EusyncStore) {
                             } else { pickerFor = null; error = "Google returned without showing the folder chooser." }
                         }
                         .addOnFailureListener { e -> pickerFor = null; error = "Couldn't open Google's folder chooser (${e.message})." }
-                }) { Text("Pick again") }
+                }) { EuLabel("Pick again") }
             },
             dismissButton = { TextButton(onClick = { pickAgain = null }) { Text("Cancel") } },
         )
@@ -1823,13 +1829,13 @@ private fun EusyncApp(store: EusyncStore) {
                     movePromptGone = true
                     store.movePromptDismissed = true
                     sendToEumeter("eumeter_start_move", "1")
-                }) { Text("Start the move (recommended)") }
+                }) { EuLabel("Start the move (recommended)") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     movePromptGone = true
                     store.movePromptDismissed = true
-                }) { Text("Later") }
+                }) { EuLabel("Later") }
             },
         )
     }
@@ -1861,33 +1867,33 @@ private fun EusyncApp(store: EusyncStore) {
                         },
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    Button(
+                    FilledTonalButton(
                         onClick = {
                             showRecordDest = false
                             setupDriveRecord(replaceExisting = changingCarrier)
                             changingCarrier = false
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Google Drive") }
+                    ) { EuLabel("Google Drive") }
                     Hint(
                         "Sign in and you're done \u2014 eusync finds the " +
                             "\u201Ceumeter\u201D folder your other device already made " +
                             "(or makes it) and starts carrying your record. It can " +
                             "never see or touch anything else in your Drive.",
                     )
-                    Button(
+                    FilledTonalButton(
                         onClick = {
                             showRecordDest = false
                             changingCarrier = false
                             showRecordDav = true
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("My own server (WebDAV)") }
+                    ) { EuLabel("My own server (WebDAV)") }
                 }
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { showRecordDest = false }) { Text("Cancel") }
+                TextButton(onClick = { showRecordDest = false }) { EuLabel("Cancel") }
             },
         )
     }
@@ -1895,6 +1901,7 @@ private fun EusyncApp(store: EusyncStore) {
         WebDavSetupDialog(
             title = "Where your record syncs",
             confirmLabel = "Start carrying",
+            weighty = true,
             initialName = "record",
             askName = false,
             onDismiss = { showRecordDav = false },
@@ -1952,13 +1959,13 @@ private fun EusyncApp(store: EusyncStore) {
                 TextButton(onClick = {
                     showFolderExplainer = false
                     launchFolderPicker()
-                }) { Text("Continue") }
+                }) { EuLabel("Continue") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     showFolderExplainer = false
                     pendingAfterFolder = null
-                }) { Text("Cancel") }
+                }) { EuLabel("Cancel") }
             },
         )
     }
@@ -1989,7 +1996,7 @@ private fun WelcomeScreen(
         Text(
             "welcome to eusync",
             style = MaterialTheme.typography.titleLarge,
-            color = EuColors.GoldBright,
+            color = EuColors.OnSurfaceWarm,
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
         Text(
@@ -2132,6 +2139,8 @@ private fun HomeScreen(
     }
     var showSyncLog by remember { mutableStateOf(false) }
     var confirmStopCarry by remember { mutableStateOf(false) }
+    /** The settings page (the gear's "Open settings"), lying over home. */
+    var showSettings by remember { mutableStateOf(false) }
 
     val mainEntry = rooms.firstOrNull { it.kind == "main" }
     val roomEntries = rooms.filter { it.kind != "main" }
@@ -2167,7 +2176,7 @@ private fun HomeScreen(
             // the top"). Safe-drawing padding + a generous top margin.
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Spacer(Modifier.height(8.dp))
@@ -2179,9 +2188,9 @@ private fun HomeScreen(
                 modifier = Modifier.size(30.dp),
             )
             Spacer(Modifier.width(12.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text("eusync", style = MaterialTheme.typography.titleLarge,
-                    color = EuColors.GoldBright)
+                    color = EuColors.OnSurfaceWarm)
                 Text(
                     "build ${com.eumeter.eusync.BuildConfig.BUILD_TIME}",
                     style = MaterialTheme.typography.labelSmall,
@@ -2192,6 +2201,16 @@ private fun HomeScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = EuColors.OnSurfaceMuted,
                 )
+            }
+            // THE GEAR (docs/FAMILY_UI.md §6), the last thing at the top
+            // right: the few things worth reaching without scrolling — each
+            // of them also on the settings page — and "Open settings".
+            EuGearMenu(onOpenSettings = { showSettings = true }, tint = EuColors.OnSurfaceMuted) {
+                if (mainEntry != null) {
+                    Switch("Runs on its own", !paused) { onSetPaused(!it) }
+                    Action("Quick sync", onClick = onQuickSync)
+                }
+                Action("Sync history", onClick = { showSyncLog = true })
             }
         }
 
@@ -2238,10 +2257,10 @@ private fun HomeScreen(
                                 ),
                             )
                         }
-                    }) { Text("Open settings") }
+                    }) { EuLabel("Open settings") }
                     TextButton(onClick = {
                         restricted = Net.backgroundRestricted(restrictCtx)
-                    }) { Text("Re-check") }
+                    }) { EuLabel("Re-check") }
                 }
             }
         }
@@ -2274,9 +2293,9 @@ private fun HomeScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = onForgetRevokedRecord) {
-                        Text("Remove it from this device", color = EuColors.WarmError)
+                        EuLabel("Remove it from this device", color = EuColors.WarmError)
                     }
-                    TextButton(onClick = onDismissRevoked) { Text("Keep it for now") }
+                    TextButton(onClick = onDismissRevoked) { EuLabel("Keep it for now") }
                 }
             }
         }
@@ -2294,7 +2313,7 @@ private fun HomeScreen(
                         Text(
                             "$conflictsWaiting to sort out",
                             style = MaterialTheme.typography.titleMedium,
-                            color = EuColors.GoldBright,
+                            color = EuColors.OnSurfaceWarm,
                         )
                         Hint(
                             "Files that ended up with two versions, or that went " +
@@ -2302,7 +2321,7 @@ private fun HomeScreen(
                                 "deleted — these are the ones only you can answer.",
                         )
                     }
-                    TextButton(onClick = onOpenConflicts) { Text("Sort out") }
+                    TextButton(onClick = onOpenConflicts) { EuLabel("Sort out") }
                 }
             }
         }
@@ -2314,7 +2333,7 @@ private fun HomeScreen(
         // is the most personal thing in the system; only your own devices
         // ever see it.
         Text("Your record", style = MaterialTheme.typography.titleMedium,
-            color = EuColors.GoldBright)
+            color = EuColors.OnSurfaceWarm)
         when {
             mainEntry != null -> Unit  // the card below carries everything
             !folderConnected -> {
@@ -2322,7 +2341,7 @@ private fun HomeScreen(
                     "Confirm eumeter's storage folder first — then this section " +
                         "can tell you whether your record is already taken care of.",
                 )
-                TextButton(onClick = onConnectEumeter) { Text("Confirm eumeter folder…") }
+                TextButton(onClick = onConnectEumeter) { EuLabel("Confirm eumeter folder…") }
             }
             folderIsCloud -> {
                 Hint(
@@ -2331,7 +2350,7 @@ private fun HomeScreen(
                         "eusync then does the carrying. " +
                         "Nothing is deleted; other devices keep working.",
                 )
-                TextButton(onClick = onStartMove) { Text("Start the move…") }
+                TextButton(onClick = onStartMove) { EuLabel("Start the move…") }
             }
             else -> {
                 Hint(
@@ -2339,7 +2358,7 @@ private fun HomeScreen(
                         "up carrying to have eusync sync it to Drive or your own " +
                         "server in the background.",
                 )
-                TextButton(onClick = onSetupRecord) { Text("Set up record sync…") }
+                TextButton(onClick = onSetupRecord) { EuLabel("Set up record sync…") }
             }
         }
 
@@ -2358,8 +2377,8 @@ private fun HomeScreen(
                 // touches one folder. "Is everything really in step?" wants
                 // the thorough pass and takes as long as it takes.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onQuickSync) { Text("Quick sync") }
-                    OutlinedButton(onClick = onSyncRecord) { Text("Full check") }
+                    FilledTonalButton(onClick = onQuickSync) { EuLabel("Quick sync") }
+                    TextButton(onClick = onSyncRecord) { EuLabel("Full check") }
                 }
                 // THE STANDING OUTCOME LINE. A spinner that vanishes and a
                 // note with no time on it left people unsure whether
@@ -2408,7 +2427,7 @@ private fun HomeScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = onChangeCarrier) {
-                        Text("Change who carries it…",
+                        EuLabel("Change who carries it…",
                             style = MaterialTheme.typography.labelSmall,
                             color = EuColors.OnSurfaceMuted)
                     }
@@ -2420,15 +2439,16 @@ private fun HomeScreen(
                             confirmStopCarry = true
                         }
                     }) {
-                        Text(
-                            if (confirmStopCarry) {
-                                "Tap again — stops syncing only; your record stays"
-                            } else "Stop carrying…",
+                        EuLabel(
+                            if (confirmStopCarry) "Tap again to stop" else "Stop carrying…",
                             style = MaterialTheme.typography.labelSmall,
                             color = EuColors.OnSurfaceMuted,
                         )
                     }
                 }
+                // What the second tap does, said under the button: a label
+                // is one line (docs/FAMILY_UI.md), the explanation is text.
+                if (confirmStopCarry) Hint("Stops syncing only; your record stays.")
             }
         }
 
@@ -2441,7 +2461,7 @@ private fun HomeScreen(
         // ── Shared rooms: ONE compact section, quiet until used — most
         // users arrive for their record; rooms are the later, social layer.
         Text("Shared rooms", style = MaterialTheme.typography.titleMedium,
-            color = EuColors.GoldBright)
+            color = EuColors.OnSurfaceWarm)
         if (roomEntries.isEmpty()) {
             Hint(
                 "Optional, whenever you want them: share one of your eumeter " +
@@ -2450,8 +2470,8 @@ private fun HomeScreen(
             )
         }
         if (roomEntries.any { it.mirrored }) {
-            Button(onClick = onSyncAll, modifier = Modifier.fillMaxWidth()) {
-                Text("Sync all rooms")
+            FilledTonalButton(onClick = onSyncAll, modifier = Modifier.fillMaxWidth()) {
+                EuLabel("Sync all rooms")
             }
         }
         roomEntries.forEach { room ->
@@ -2474,24 +2494,24 @@ private fun HomeScreen(
                 if (room.mirrored || mainEntry?.mirrored == true) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { onSyncRoom(room, false) }) {
-                            Text("Quick sync", style = MaterialTheme.typography.labelSmall)
+                            EuLabel("Quick sync", style = MaterialTheme.typography.labelSmall)
                         }
                         TextButton(onClick = { onSyncRoom(room, true) }) {
-                            Text("Full check", style = MaterialTheme.typography.labelSmall)
+                            EuLabel("Full check", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
+            FilledTonalButton(
                 onClick = { showShare = true },
                 modifier = Modifier.weight(1f),
-            ) { Text("Share a room") }
-            Button(
+            ) { EuLabel("Share a room") }
+            FilledTonalButton(
                 onClick = { showJoin = true },
                 modifier = Modifier.weight(1f),
-            ) { Text("Join a room") }
+            ) { EuLabel("Join a room") }
         }
 
         // ── Quiet maintenance (power users; invisible until needed) ──
@@ -2511,7 +2531,7 @@ private fun HomeScreen(
                         },
                     )
                 }
-                TextButton(onClick = onOpenDevices) { Text("See them") }
+                TextButton(onClick = onOpenDevices) { EuLabel("See them") }
             }
         }
 
@@ -2532,7 +2552,7 @@ private fun HomeScreen(
                 // Same place, same words as the desktop window's bottom row.
                 FootLink(
                     "Conflicts" + (if (conflictsWaiting > 0) " ($conflictsWaiting)" else ""),
-                    color = if (conflictsWaiting > 0) EuColors.GoldBright else EuColors.OnSurfaceMuted,
+                    color = if (conflictsWaiting > 0) EuColors.AmberGlow else EuColors.OnSurfaceMuted,
                     onClick = onOpenConflicts,
                 )
                 FootLink("Names & identity") { showIdentity = true }
@@ -2611,9 +2631,10 @@ private fun HomeScreen(
                             davYourName = yourName.trim()
                             showWebDavSetup = true
                         }) {
-                            Text("On a server instead (WebDAV — no accounts for joiners)",
+                            EuLabel("On a server instead (WebDAV)",
                                 style = MaterialTheme.typography.labelSmall)
                         }
+                        Hint("A server needs no accounts for joiners.")
                     } else {
                         // THE SERIOUS CHOICE, said plainly and up front.
                         if (leavesPersonal) {
@@ -2664,7 +2685,7 @@ private fun HomeScreen(
                         OutlinedTextField(
                             value = yourName,
                             onValueChange = { yourName = it },
-                            label = { Text("Your name in this room") },
+                            label = { EuLabel("Your name in this room") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -2722,7 +2743,7 @@ private fun HomeScreen(
                             showWebDavSetup = true
                         }
                     }) {
-                        Text(
+                        EuLabel(
                             if (leavesPersonal) "Share — take it out of personal"
                             else "Share this room",
                             color = if (leavesPersonal) MaterialTheme.colorScheme.error
@@ -2734,7 +2755,7 @@ private fun HomeScreen(
             dismissButton = {
                 TextButton(onClick = {
                     if (picked != null) picked = null else showShare = false
-                }) { Text(if (picked != null) "Back" else "Cancel") }
+                }) { EuLabel(if (picked != null) "Back" else "Cancel") }
             },
         )
     }
@@ -2749,6 +2770,52 @@ private fun HomeScreen(
             },
         )
     }
+    // ── Settings: full control, on one page ──────────────────────────────
+    // Everything here already existed on home (the switch in the record's
+    // card, the links at the foot); this gathers it where the gear's "Open
+    // settings" leads, in the family's settings rows. Home keeps its own.
+    if (showSettings) {
+        BackHandler { showSettings = false }
+        Surface(Modifier.fillMaxSize(), color = EuColors.BackgroundDeep) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                EuTopBar("Settings", onBack = { showSettings = false })
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                ) {
+                    if (mainEntry != null) {
+                        EuSection("Your record")
+                        EuSwitchRow(
+                            "Runs on its own", !paused, { onSetPaused(!it) },
+                            about = if (paused) "Paused: nothing runs on its own until this is back on. Quick sync and Full check still work."
+                            else "Every 15 minutes for recent changes; a proper check overnight.",
+                        )
+                        EuNavRow("Quick sync", onClick = { showSettings = false; onQuickSync() }, about = "Exchanges what changed recently — a few seconds.")
+                        EuNavRow("Full check", onClick = { showSettings = false; onSyncRecord() }, about = "Compares every file here and in the folder.")
+                        Spacer(Modifier.height(20.dp))
+                    }
+                    EuSection("What has happened")
+                    EuNavRow("Sync history", onClick = { showSyncLog = true })
+                    EuNavRow(
+                        "Conflicts" + (if (conflictsWaiting > 0) " ($conflictsWaiting)" else ""), onClick = onOpenConflicts,
+                        about = "Files that ended up with two versions; nothing is deleted.",
+                    )
+                    EuNavRow("Devices" + (if (deviceCount > 0) " ($deviceCount)" else ""), onClick = onOpenDevices)
+                    Spacer(Modifier.height(20.dp))
+                    EuSection("Names and places")
+                    EuNavRow("Names & identity", onClick = { showIdentity = true }, about = "Your name in rooms, and this device's name.")
+                    EuNavRow("Change eumeter folder", onClick = { showSettings = false; onChangeBaseFolder() })
+                    EuNavRow("Switch Google account", onClick = { showSettings = false; onSwitchAccount() }, about = accountName?.let { "Signed in: $it" })
+                    Spacer(Modifier.height(20.dp))
+                    EuSection("Checks")
+                    // What these find is said on home (its status lines), so they go back there.
+                    EuNavRow("Connection check", onClick = { showSettings = false; onConnCheck() })
+                    EuNavRow("Drive sharing test", onClick = { showSettings = false; onShareTest() })
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+        }
+    }
+
     if (showSyncLog) SyncHistoryDialogs(events = syncLog(), onDismiss = { showSyncLog = false })
 
     if (showIdentity) {
@@ -2770,14 +2837,14 @@ private fun HomeScreen(
                     OutlinedTextField(
                         value = userDraft,
                         onValueChange = { userDraft = it },
-                        label = { Text("Your name (default for rooms)") },
+                        label = { EuLabel("Your name (default for rooms)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
                         value = deviceDraft,
                         onValueChange = { deviceDraft = it },
-                        label = { Text("Device name (shown on your other devices)") },
+                        label = { EuLabel("Device name (shown on your other devices)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -2787,10 +2854,10 @@ private fun HomeScreen(
                 TextButton(onClick = {
                     onSaveIdentity(userDraft, deviceDraft)
                     showIdentity = false
-                }) { Text("Save") }
+                }) { EuLabel("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { showIdentity = false }) { Text("Cancel") }
+                TextButton(onClick = { showIdentity = false }) { EuLabel("Cancel") }
             },
         )
     }
@@ -2842,7 +2909,7 @@ internal fun SyncHistoryDialogs(
                             Text(
                                 surface,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = EuColors.GoldBright,
+                                color = EuColors.OnSurfaceMuted,
                             )
                             Hint(
                                 rows.firstOrNull()?.let { newest ->
@@ -2899,7 +2966,7 @@ internal fun SyncHistoryDialogs(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { onDismiss() }) { Text("Close") }
+                TextButton(onClick = { onDismiss() }) { EuLabel("Close") }
             },
         )
     }
@@ -3009,7 +3076,7 @@ internal fun SyncHistoryDialogs(
                             Text(
                                 "Changes",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = EuColors.GoldBright,
+                                color = EuColors.OnSurfaceMuted,
                             )
                             Text(
                                 d,
@@ -3018,8 +3085,8 @@ internal fun SyncHistoryDialogs(
                             )
                             Spacer(Modifier.height(6.dp))
                         }
-                        files("Brought down to this device", e.pulled, e.pulledCount, EuColors.GoldBright)
-                        files("Sent up from this device", e.pushed, e.pushedCount, EuColors.GoldBright)
+                        files("Brought down to this device", e.pulled, e.pulledCount, EuColors.AmberGlow)
+                        files("Sent up from this device", e.pushed, e.pushedCount, EuColors.AmberGlow)
                         files(
                             "Removed (already gone elsewhere)",
                             e.deleted, e.deletedCount, EuColors.OnSurfaceMuted,
@@ -3073,7 +3140,7 @@ internal fun SyncHistoryDialogs(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { openEvent = null }) { Text("Close") }
+                TextButton(onClick = { openEvent = null }) { EuLabel("Close") }
             },
         )
     }
@@ -3124,8 +3191,7 @@ internal fun roomHistory(
 @Composable
 private fun FootLink(label: String, color: Color = EuColors.OnSurfaceMuted, onClick: () -> Unit) {
     TextButton(onClick = onClick) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = color,
-            maxLines = 1, softWrap = false)
+        EuLabel(label, style = MaterialTheme.typography.labelSmall, color = color)
     }
 }
 
@@ -3142,7 +3208,7 @@ internal fun StatusLines(busy: String?, error: String?, queuedNote: String? = nu
             // — the next run carries on from where this one left off.
             if (RoomSync.runningSince != 0L) {
                 TextButton(onClick = { EusyncWorker.stopAll(stopCtx) }) {
-                    Text(
+                    EuLabel(
                         if (com.eumeter.eusync.core.SyncInterrupt.isRequested) "Stopping…" else "Stop",
                         style = MaterialTheme.typography.labelSmall,
                         color = EuColors.OnSurfaceMuted,
@@ -3200,18 +3266,19 @@ private fun RoomScreen(
     var confirmRemove by remember(room.key) { mutableStateOf(false) }
     var showInvite by remember(room.key) { mutableStateOf(initialShowInvite) }
 
+    // THE FAMILY'S PAGE (docs/FAMILY_UI.md): the bar (back arrow, the
+    // room's name) stays put; the content scrolls under it in the 16 dp
+    // gutter. (The body below keeps its old indent on purpose.)
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+    EuTopBar(room.name, onBack = onBack)
     Column(
         Modifier
             .fillMaxSize()
-            .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("← Back") }
-            Spacer(Modifier.weight(1f))
             Chip(if (room.recipe == "webdav") "server" else "drive")
             Spacer(Modifier.width(6.dp))
             Chip(
@@ -3223,8 +3290,6 @@ private fun RoomScreen(
                 emphasized = true,
             )
         }
-        Text(room.name, style = MaterialTheme.typography.headlineSmall,
-            color = EuColors.GoldBright)
         if (room.kind != "main") {
             // Who holds the data — no digging required.
             Hint(
@@ -3260,8 +3325,8 @@ private fun RoomScreen(
             // mirror scoped to its own folder.
             if (!room.mirrored) Text("Shared in place", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onQuickSync) { Text("Quick sync") }
-                TextButton(onClick = onFullCheck) { Text("Full check") }
+                FilledTonalButton(onClick = onQuickSync) { EuLabel("Quick sync") }
+                TextButton(onClick = onFullCheck) { EuLabel("Full check") }
             }
             if (room.lastSyncNote.isNotBlank()) Hint("Last sync: ${room.lastSyncNote}")
             Hint(
@@ -3283,7 +3348,7 @@ private fun RoomScreen(
                 },
             )
             if (room.kind != "main") {
-                TextButton(onClick = onShowDoor) { Text("Show door on home") }
+                TextButton(onClick = onShowDoor) { EuLabel("Show door on home") }
                 Hint("Removed the door by accident? That button brings it back.")
             }
         }
@@ -3310,13 +3375,13 @@ private fun RoomScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = onOpenConflicts) {
-                        Text("Resolve them", color = EuColors.GoldBright)
+                        EuLabel("Resolve them", color = EuColors.AmberGlow)
                     }
                     // Clears only this room's NOTICE. The files themselves
                     // are untouched — the Conflicts area still finds them,
                     // because it reads the folder rather than this list.
                     TextButton(onClick = onClearConflicts) {
-                        Text(
+                        EuLabel(
                             "Hide this notice",
                             style = MaterialTheme.typography.labelSmall,
                             color = EuColors.OnSurfaceMuted,
@@ -3337,11 +3402,11 @@ private fun RoomScreen(
                     OutlinedTextField(
                         value = nameDraft,
                         onValueChange = { nameDraft = it },
-                        label = { Text("Your name here") },
+                        label = { EuLabel("Your name here") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { onSetYourName(nameDraft) }) { Text("Save") }
+                    TextButton(onClick = { onSetYourName(nameDraft) }) { EuLabel("Save") }
                 }
                 Hint(
                     "Stamped on what you record in THIS room only — every room " +
@@ -3378,7 +3443,7 @@ private fun RoomScreen(
                             slotsSaid = if (made.isEmpty()) "Everything a joiner needs is already there."
                             else "Made: " + made.joinToString()
                         }
-                    }) { Text("Check / prepare", style = MaterialTheme.typography.labelSmall) }
+                    }) { EuLabel("Check / prepare", style = MaterialTheme.typography.labelSmall) }
                     TextButton(onClick = {
                         runJob("Adding journal slots…", {}) {
                             val client = driveClient() ?: throw IllegalStateException("Sign in with Google first.")
@@ -3387,7 +3452,7 @@ private fun RoomScreen(
                             )
                             slotsSaid = "Added " + made.joinToString() + " — joiners pick them once to use them."
                         }
-                    }) { Text("Add 3 slots", style = MaterialTheme.typography.labelSmall) }
+                    }) { EuLabel("Add 3 slots", style = MaterialTheme.typography.labelSmall) }
                 }
                 slotsSaid?.let { Hint(it) }
             }
@@ -3403,7 +3468,7 @@ private fun RoomScreen(
                         "credentials, so share it like a key, not like a link.",
                 )
                 Hint("Server: " + room.endpoint.optString("url"))
-                TextButton(onClick = { showEdit = true }) { Text("Edit connection\u2026") }
+                TextButton(onClick = { showEdit = true }) { EuLabel("Edit connection\u2026") }
             }
             if (showEdit) {
                 WebDavSetupDialog(
@@ -3427,7 +3492,7 @@ private fun RoomScreen(
         if (room.kind != "main" && (room.hosting || room.recipe == "webdav")) {
             SectionCard {
                 TextButton(onClick = { showInvite = !showInvite }) {
-                    Text(if (showInvite) "Hide invite" else "Show invite (code + QR)")
+                    EuLabel(if (showInvite) "Hide invite" else "Show invite (code + QR)")
                 }
                 if (showInvite) {
                     val code = when (room.recipe) {
@@ -3455,7 +3520,7 @@ private fun RoomScreen(
                     val message = remember(code, room.name, room.recipe, joinPage) {
                         InviteCodec.shareMessage(room.name, code, room.recipe, joinPage)
                     }
-                    Button(
+                    FilledTonalButton(
                         onClick = {
                             runCatching {
                                 ctx.startActivity(
@@ -3473,9 +3538,9 @@ private fun RoomScreen(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Send the invite") }
+                    ) { EuLabel("Send the invite") }
                     TextButton(onClick = { clipboard.setText(AnnotatedString(message)) }) {
-                        Text("Copy invite")
+                        EuLabel("Copy invite")
                     }
                     // The code does NOT expire on its own — saying so
                     // plainly beats implying a rotation that doesn't exist.
@@ -3512,45 +3577,53 @@ private fun RoomScreen(
             TextButton(onClick = {
                 if (confirmStopShare) onStopSharing() else confirmStopShare = true
             }) {
-                Text(
-                    if (confirmStopShare) {
-                        "Tap again — stops sharing. The room becomes private to you " +
-                            "again and everything you recorded stays. People already " +
-                            "given the invite keep whatever copy they synced, so " +
-                            "close the invite window above too if it's open."
-                    } else "Stop sharing this room…",
+                EuLabel(
+                    if (confirmStopShare) "Tap again to stop sharing" else "Stop sharing this room…",
                     color = MaterialTheme.colorScheme.error,
                 )
             }
+            // The second tap's consequences, under the button rather than
+            // inside it: a label is one line (docs/FAMILY_UI.md).
+            if (confirmStopShare) Hint(
+                "Stops sharing. The room becomes private to you " +
+                    "again and everything you recorded stays. People already " +
+                    "given the invite keep whatever copy they synced, so " +
+                    "close the invite window above too if it's open.",
+            )
         }
 
         var confirmLeave by remember(room.key) { mutableStateOf(false) }
         if (room.kind != "main") {
         TextButton(onClick = { if (confirmLeave) onLeaveRoom() else confirmLeave = true }) {
-            Text(
-                if (confirmLeave) {
-                    "Tap again — leaves the room in eumeter too. What you recorded " +
-                        "stays yours; the room lives on for the others."
-                } else "Leave room…",
+            EuLabel(
+                if (confirmLeave) "Tap again to leave" else "Leave room…",
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        if (confirmLeave) Hint(
+            "Leaves the room in eumeter too. What you recorded " +
+                "stays yours; the room lives on for the others.",
+        )
         }
         TextButton(onClick = { if (confirmRemove) onRemove() else confirmRemove = true }) {
-            Text(
+            EuLabel(
                 when {
-                    confirmRemove && room.kind == "main" ->
-                        "Tap again — stops the syncing only. Your record stays " +
-                            "on this phone untouched; set carrying up again anytime."
-                    confirmRemove ->
-                        "Tap again — stops carrying only; the room stays in eumeter" +
-                            if (room.mirrored) " (its folder stays too)" else ""
+                    confirmRemove -> "Tap again to stop carrying"
                     room.kind == "main" -> "Stop carrying my record"
                     else -> "Stop carrying (keep room)"
                 },
                 color = MaterialTheme.colorScheme.error,
             )
         }
+        if (confirmRemove) Hint(
+            if (room.kind == "main") {
+                "Stops the syncing only. Your record stays " +
+                    "on this phone untouched; set carrying up again anytime."
+            } else {
+                "Stops carrying only; the room stays in eumeter" +
+                    if (room.mirrored) " (its folder stays too)." else "."
+            },
+        )
 
         // THIS ROOM'S OWN FOOTER — its history and its conflicts, where the
         // home screen keeps the record's. A room's screen used to send you
@@ -3565,7 +3638,7 @@ private fun RoomScreen(
             FootLink("Sync history") { showSyncLog = true }
             FootLink(
                 "Conflicts" + (if (conflictPaths.isNotEmpty()) " (${conflictPaths.size})" else ""),
-                color = if (conflictPaths.isNotEmpty()) EuColors.GoldBright else EuColors.OnSurfaceMuted,
+                color = if (conflictPaths.isNotEmpty()) EuColors.AmberGlow else EuColors.OnSurfaceMuted,
                 onClick = onOpenConflicts,
             )
             FootLink("Open eumeter") {
@@ -3581,6 +3654,7 @@ private fun RoomScreen(
                 onDismiss = { showSyncLog = false },
             )
         }
+    }
     }
 }
 
@@ -3605,7 +3679,7 @@ private fun DriveAccessCard(
         if (grants == null) {
             TextButton(onClick = {
                 withDrive("Reading access…") { grants = it.listGrants(folderId) }
-            }) { Text("Show members & invite window") }
+            }) { EuLabel("Show members & invite window") }
         } else {
             val linkOn = grants!!.any { it.type == "anyone" }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3640,7 +3714,7 @@ private fun DriveAccessCard(
                                 it.revoke(folderId, g.id)
                                 grants = it.listGrants(folderId)
                             }
-                        }) { Text("Evict", color = MaterialTheme.colorScheme.error) }
+                        }) { EuLabel("Evict", color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
@@ -3668,7 +3742,7 @@ private fun DriveAccessCard(
                 OutlinedTextField(
                     value = inviteEmail,
                     onValueChange = { inviteEmail = it },
-                    label = { Text("Invite by email") },
+                    label = { EuLabel("Invite by email") },
                     singleLine = true,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Email,
@@ -3685,7 +3759,7 @@ private fun DriveAccessCard(
                         grants = it.listGrants(folderId)
                     }
                     inviteEmail = ""
-                }) { Text("Invite") }
+                }) { EuLabel("Invite") }
             }
             TextButton(onClick = {
                 runCatching {
@@ -3697,7 +3771,7 @@ private fun DriveAccessCard(
                     )
                 }
             }) {
-                Text("From contacts", style = MaterialTheme.typography.labelSmall,
+                EuLabel("From contacts", style = MaterialTheme.typography.labelSmall,
                     color = EuColors.OnSurfaceMuted)
             }
         }
@@ -3744,7 +3818,7 @@ private fun JoinDialog(
                 // itself never asks for the camera permission.
                 val ctx = LocalContext.current
                 var scanError by remember { mutableStateOf<String?>(null) }
-                Button(
+                FilledTonalButton(
                     onClick = {
                         scanError = null
                         runCatching {
@@ -3773,7 +3847,7 @@ private fun JoinDialog(
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Scan the host's QR") }
+                ) { EuLabel("Scan the host's QR") }
                 scanError?.let {
                     androidx.compose.foundation.text.selection.SelectionContainer {
                         Text(
@@ -3788,13 +3862,13 @@ private fun JoinDialog(
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("Invite") },
+                    label = { EuLabel("Invite") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = yourName,
                     onValueChange = { yourName = it },
-                    label = { Text("Your name in this room") },
+                    label = { EuLabel("Your name in this room") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -3821,9 +3895,9 @@ private fun JoinDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            Button(onClick = {
                 onJoin(text, yourName.trim(), saveAsDefault)
-            }) { Text("Join") }
+            }) { EuLabel("Join") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -3841,6 +3915,8 @@ private fun WebDavSetupDialog(
     initialSecret: String = "",
     existingRooms: List<String> = emptyList(),
     askName: Boolean = true,
+    /** A weighty commit (docs/FAMILY_UI.md §10): the confirm is filled. */
+    weighty: Boolean = false,
 ) {
     var name by remember { mutableStateOf(initialName) }
     var url by remember { mutableStateOf(initialUrl) }
@@ -3874,7 +3950,7 @@ private fun WebDavSetupDialog(
                             androidx.compose.material3.FilterChip(
                                 selected = name == rn,
                                 onClick = { name = rn },
-                                label = { Text(rn) },
+                                label = { EuLabel(rn) },
                             )
                         }
                     }
@@ -3896,10 +3972,10 @@ private fun WebDavSetupDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = { if (url.isNotBlank()) onConfirm(name.trim(), url.trim(), user.trim(), secret.trim()) },
-            ) { Text(confirmLabel) }
+            val commit = { if (url.isNotBlank()) onConfirm(name.trim(), url.trim(), user.trim(), secret.trim()) }
+            if (weighty) Button(onClick = commit) { EuLabel(confirmLabel) }
+            else TextButton(onClick = commit) { EuLabel(confirmLabel) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }

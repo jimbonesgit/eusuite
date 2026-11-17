@@ -1,5 +1,9 @@
 package com.eumeter.ui.cabinet
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -214,16 +218,17 @@ fun WindowDestinationDialog(
                     ) {
                         // The fold: a chevron only where there is something beneath.
                         if (kids > 0) {
-                            Text(
-                                if (open) "▾" else "▸",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            androidx.compose.material3.Icon(
+                                if (open) androidx.compose.material.icons.Icons.Outlined.KeyboardArrowUp else androidx.compose.material.icons.Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = if (open) "Collapse" else "Expand",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .clickable {
                                         if (visible != null) searchOpen = if (open) searchOpen - d.key else searchOpen + d.key
                                         else expanded = if (open) expanded - d.key else expanded + d.key
                                     }
-                                    .padding(horizontal = 6.dp),
+                                    .padding(horizontal = 3.dp)
+                                    .size(18.dp),
                             )
                         } else {
                             Spacer(Modifier.width(24.dp))
@@ -312,7 +317,7 @@ fun WindowDestinationDialog(
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 

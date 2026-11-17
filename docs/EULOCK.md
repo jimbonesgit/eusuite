@@ -267,8 +267,8 @@ the desktop. No other app talks to it yet; it is not in the install scripts.
   `cryptography`), Recover.java run for real against vaults the core wrote,
   and a full set-up → lock → recover-on-another-computer flow.
 
-**Unlocking.** Phone: an Android keystore key that needs the fingerprint or
-screen lock for every use (minSdk 30). Desktop: a passphrase for that
+**Unlocking.** Phone: an Android keystore key that needs the fingerprint
+for every use (minSdk 30; until 2026-11-17 the screen lock too — see below). Desktop: a passphrase for that
 computer (PBKDF2-HMAC-SHA256, 600 000 rounds). Both are conveniences; the
 words always work. Auto-lock after idle (1/5/15/60 min) and after 30 s away.
 
@@ -325,8 +325,58 @@ model):
   autofill, which eulock's service answers (checked in GeckoView's source; not
   yet on a device).
 
-**Not yet:** a QR scanner for one-time codes (needs the camera and a
-decoding library, or another app seeing the secret — Jim's call), changing
+**Added 2026-11-17 (after the first run on the phone) — none of it yet on a
+phone:**
+- **Fingerprint for most things.** The phone's key now takes a strong
+  biometric ONLY (no screen-lock fallback) and the phone destroys it when a
+  fingerprint is added: a key that also took the PIN would not be destroyed,
+  which would make the PIN a second key to the vault. The fingerprint opens
+  eulock and autofill's sheet, and is asked again to show or copy a password
+  or open an entry's editor unless one was given in the last 30 s. The 24
+  words: first set-up, switching fingerprint unlock on or off, after the
+  phone destroyed the key, recovery. The words are no longer SHOWN for a
+  fingerprint (the desktop still shows them for its passphrase). Offered once,
+  right after the first unlock with the words; never enabled by itself;
+  Settings › "Unlock with fingerprint". `PhoneFlowTest` drives these rules
+  on a stand-in phone.
+- **One-time-code keys by QR** (phone): eulock takes `otpauth://` links from
+  any scanner or page; "Code key" / the scan icon offers the camera app (one
+  picture into eulock's cache, read with ZXing's decoder, deleted at once),
+  a picture already on the phone, a ZXing-style scanner app, or the phone's
+  own scanner. No camera permission, no internet. A scanned key is placed by
+  the person (new login or an existing one) and saved only by Save.
+- **Clipboard:** a copied secret is cleared after 45 s (one timer from the
+  newest copy; said once per device). The folder chooser opens at the folder
+  in use (else the last chosen, else Documents). The recovery words are
+  hidden as typed, with an eye. Amber is the interactive colour; the logo's
+  orange is in the mark only; the family's icons replace word buttons.
+
+**Added 2026-11-17 (second pass: first run, home, settings) — rendered
+(`PhoneFlowTest` pictures), not yet on a phone:**
+- **Welcome is two doors**, a sentence each, one tap to start: "Keep
+  passwords" and "Keep something safe". A third door, locking eumeter's
+  record or rooms, is NOT shown: nothing of §8.5–8.7 exists (no format guard,
+  no eucrypt, no seam), and an absence is never labelled. Set-up is one idea
+  a screen with its step shown (why there are words → write them → check four
+  → where the vault is kept → fingerprint) and ends in the editor of the door
+  it began from.
+- **Home** leads with what is kept: search, then "Logins" and "Other
+  secrets", most recently used first (ids of the entries last opened, in this
+  device's own record; never synced), each head's "+" being its door. An empty
+  vault shows the doors.
+- **The non-login entry is "Other secret"** in every screen (stored
+  `"kind":"note"` unchanged; REDUNDANCIES.md §1 option a′): its text is hidden
+  until asked for, like a password. Notes live in eumeter.
+- **The gear** at the top right of home (the family's `EuGearMenu`, mirrored
+  in `eulock-ui/…/Parts.kt`): Lock now, the fingerprint switch (leads to
+  where the 24 words are typed), Lock after, Clear copies after (20 s / 45 s /
+  2 min, per device; no "never"), then "Open settings".
+- **Settings** is a front page of four rows: This phone/computer, Recovery
+  (the words, the drill, the folder, Recover.java), Family (what uses eulock
+  on this device: filling in apps and browsers on the phone, eubrowser on the
+  desktop), Bring in passwords.
+
+**Not yet:** changing
 the recovery phrase (needs its own design: the old phrase still opens any
 copy left behind), the public-key parts and everything in §8.2–8.7. Never run
 on a real phone.

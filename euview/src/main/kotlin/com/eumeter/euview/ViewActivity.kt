@@ -29,7 +29,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import com.eumeter.ui.files.LocalFileViewerPrefs
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -43,6 +42,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import com.eumeter.ui.files.EuIcons
+import com.eumeter.ui.files.EuLabel
 import com.eumeter.ui.files.FilePlatform
 import com.eumeter.ui.files.FileSource
 import com.eumeter.ui.files.FileViewer
@@ -64,6 +67,17 @@ class ViewActivity : ComponentActivity() {
     /** A file that arrived while edits were unsaved, waiting on "Discard changes?". */
     private var pending by mutableStateOf<Pair<FileSource, Boolean>?>(null)
     private lateinit var settings: SettingsStore
+    /** The open file was chosen from euview's own first screen: Back returns there (a file another app handed over leaves to that app). */
+    private var pickedHere by mutableStateOf(false)
+    private var askLeave by mutableStateOf(false)
+    /** "Save a copy": the bytes waiting for the place the person chooses. */
+    private var copyToSave: ByteArray? = null
+    private val saveCopyTo = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val bytes = copyToSave; copyToSave = null
+        if (uri == null || bytes == null) return@registerForActivityResult
+        val ok = runCatching { contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } != null }.getOrDefault(false)
+        android.widget.Toast.makeText(this, if (ok) "Saved a copy" else "Couldn't save the copy", android.widget.Toast.LENGTH_SHORT).show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -91,16 +105,22 @@ class ViewActivity : ComponentActivity() {
                         LocalFileViewerPrefs provides s.viewerPrefs(),
                     ) {
                         val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                            if (uri != null) current = UriSource(this, uri, contentResolver.getType(uri))
+                            if (uri != null) { current = UriSource(this, uri, contentResolver.getType(uri)); startEdit = false; pickedHere = true }
                         }
                         val src = current
-                        if (src != null) FileViewer(src, Modifier.safeDrawingPadding(), edit = startEdit)
+                        // BACK: a file opened from euview's own first screen goes back to it — unsaved typing asks first
+                        // (the editor's own Back is composed inside the viewer, after this one, so it is asked before this).
+                        // (the bar's arrow can be tapped mid-edit: typing is never dropped without an ask)
+                        val toStart = { if (unsaved) askLeave = true else { current = null; pickedHere = false } }
+                        BackHandler(enabled = src != null && pickedHere) { toStart() }
+                        if (src != null) FileViewer(src, Modifier.safeDrawingPadding(), edit = startEdit, onBack = if (pickedHere) toStart else null)
                         else Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                            TextButton(
-                                onClick = { showSettings = true },
-                                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
-                                    .semantics { contentDescription = "Settings" },
-                            ) { Text("\u2699\uFE0E", style = MaterialTheme.typography.titleLarge) }
+                            // The family's gear: the few settings worth a quick change, then the full page.
+                            com.eumeter.ui.files.EuGearMenu(onOpenSettings = { showSettings = true }, modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp)) {
+                                Switch("Wrap code and data", s.wrapCode) { v -> settings.update { it.copy(wrapCode = v) } }
+                                Choice("Text size", TextSize.entries.map { it.label }, s.textSize.ordinal) { i -> settings.update { it.copy(textSize = TextSize.entries[i]) } }
+                                Choice("Theme", ThemeMode.entries.map { it.label }, s.theme.ordinal) { i -> settings.update { it.copy(theme = ThemeMode.entries[i]) } }
+                            }
                             Column(
                                 Modifier.fillMaxSize().padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -108,11 +128,11 @@ class ViewActivity : ComponentActivity() {
                             ) {
                                 Text("euview", style = MaterialTheme.typography.headlineSmall)
                                 Text(
-                                    "Opens files from other apps — use Open with or Share.",
+                                    "Opens files from other apps — use Open with or Share. Documents, sheets, slides, books, pages, mail, archives, pictures, sound and video; text of every kind can be edited.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                FilledTonalButton(onClick = { pick.launch(arrayOf("*/*")) }) { Text("Open a file") }
+                                FilledTonalButton(onClick = { pick.launch(arrayOf("*/*")) }) { EuLabel("Open a file") }
                             }
                         }
                         // Settings lie over the file rather than replacing it, so a
@@ -122,6 +142,15 @@ class ViewActivity : ComponentActivity() {
                             BackHandler { showSettings = false }
                             SettingsScreen(settings, dark, onBack = { showSettings = false }, Modifier.safeDrawingPadding())
                         }
+                        if (askLeave) AlertDialog(
+                            onDismissRequest = { askLeave = false },
+                            title = { Text("Discard changes?") },
+                            text = { Text("${current?.name ?: "This file"} has unsaved changes.") },
+                            confirmButton = {
+                                TextButton(onClick = { askLeave = false; unsaved = false; current = null; pickedHere = false }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) }
+                            },
+                            dismissButton = { TextButton(onClick = { askLeave = false }) { EuLabel("Keep editing") } },
+                        )
                         pending?.let { (next, edit) ->
                             AlertDialog(
                                 onDismissRequest = { pending = null },
@@ -130,10 +159,10 @@ class ViewActivity : ComponentActivity() {
                                 confirmButton = {
                                     TextButton(onClick = {
                                         pending = null; unsaved = false
-                                        current = next; startEdit = edit; showSettings = false
-                                    }) { Text("Discard") }
+                                        current = next; startEdit = edit; showSettings = false; pickedHere = false
+                                    }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) }
                                 },
-                                dismissButton = { TextButton(onClick = { pending = null }) { Text("Keep editing") } },
+                                dismissButton = { TextButton(onClick = { pending = null }) { EuLabel("Keep editing") } },
                             )
                         }
                     }
@@ -148,7 +177,7 @@ class ViewActivity : ComponentActivity() {
         val edit = intent.action == Intent.ACTION_EDIT
         // Never drop typing for a file that just arrived: ask first.
         if (unsaved) pending = next to edit
-        else { current = next; startEdit = edit; showSettings = false }
+        else { current = next; startEdit = edit; showSettings = false; pickedHere = false }
     }
 
     private fun sourceFrom(intent: Intent?): FileSource? {
@@ -184,6 +213,8 @@ class ViewActivity : ComponentActivity() {
         save = { src, bytes -> (src as? UriSource)?.write(bytes) ?: throw java.io.IOException("This isn't a file — nothing to save it to.") },
         canSave = { it is UriSource },
         onUnsavedChange = { unsaved = it },
+        web = { content, mime, modifier -> OfflinePage(content, mime, modifier) },
+        saveCopy = { name, _, bytes -> copyToSave = bytes; runCatching { saveCopyTo.launch(name) } },
     )
 
     /** The system share sheet, with a read grant for the file — never back to euview itself. */

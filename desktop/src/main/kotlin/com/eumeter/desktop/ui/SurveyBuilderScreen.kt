@@ -1,5 +1,8 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,14 +19,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,7 +71,7 @@ fun SurveyBuilderScreen(
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onDone, modifier = Modifier.handCursor()) { Text("← Surveys") }
+            TextButton(onClick = onDone, modifier = Modifier.handCursor()) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); EuLabel("Surveys") }
             Spacer(Modifier.width(8.dp))
             Text(
                 if (existing == null) "New survey" else "Edit survey",
@@ -118,13 +120,13 @@ fun SurveyBuilderScreen(
             }
 
             Box {
-                OutlinedButton(onClick = { addMenu = true }, modifier = Modifier.handCursor()) {
-                    Text("Add question")
+                FilledTonalButton(onClick = { addMenu = true }, modifier = Modifier.handCursor()) {
+                    EuLabel("Add question")
                 }
                 DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
                     SurveyQuestion.Type.entries.forEach { type ->
                         DropdownMenuItem(
-                            text = { Text(type.displayName) },
+                            text = { EuLabel(type.displayName) },
                             onClick = {
                                 addMenu = false
                                 questions = questions + SurveyQuestion(
@@ -162,7 +164,7 @@ fun SurveyBuilderScreen(
             Spacer(Modifier.height(8.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+            FilledTonalButton(
                 enabled = problem == null,
                 onClick = {
                     // Blank options are scaffolding from the editor, not choices.
@@ -181,8 +183,8 @@ fun SurveyBuilderScreen(
                     onDone()
                 },
                 modifier = Modifier.handCursor(),
-            ) { Text("Save") }
-            TextButton(onClick = onDone, modifier = Modifier.handCursor()) { Text("Cancel") }
+            ) { EuLabel("Save") }
+            TextButton(onClick = onDone, modifier = Modifier.handCursor()) { EuLabel("Cancel") }
         }
     }
 }
@@ -321,7 +323,7 @@ private fun QuestionEditor(
                         TextButton(
                             onClick = { onChange(question.copy(options = question.options + "")) },
                             modifier = Modifier.handCursor(),
-                        ) { Text("Add option") }
+                        ) { EuLabel("Add option") }
                         Spacer(Modifier.width(8.dp))
                         Checkbox(
                             checked = question.allowMultiple,

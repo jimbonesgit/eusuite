@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -18,22 +17,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.EuSection
+import com.eumeter.ui.files.EuSwitchRow
+import com.eumeter.ui.files.EuTopBar
 import com.eumeter.ui.files.FileViewerPrefs
 
 /**
@@ -118,13 +117,9 @@ class SettingsStore(ctx: Context) {
 fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val s = store.current
     Column(modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("←", style = MaterialTheme.typography.titleMedium) }
-            Text("Settings", style = MaterialTheme.typography.titleMedium)
-        }
-        HorizontalDivider()
+        EuTopBar("Settings", onBack)
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Section("Theme") {
@@ -154,20 +149,10 @@ fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modi
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
-            Row(
-                Modifier.fillMaxWidth().clickable { store.update { it.copy(wrapCode = !it.wrapCode) } },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Wrap long lines in code and data", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Plain text always opens wrapped.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = s.wrapCode, onCheckedChange = { v -> store.update { it.copy(wrapCode = v) } })
-            }
+            EuSwitchRow(
+                "Wrap long lines in code and data", s.wrapCode, { v -> store.update { it.copy(wrapCode = v) } },
+                Modifier.widthIn(max = 720.dp), about = "Plain text always opens wrapped.",
+            )
             Section("Reading width (markdown)") {
                 Chips(ReadingWidth.entries, s.readingWidth, { it.label }) { v -> store.update { it.copy(readingWidth = v) } }
             }
@@ -178,7 +163,7 @@ fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modi
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
     Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        EuSection(title)
         content()
     }
 }
@@ -186,6 +171,6 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun <T> Chips(options: List<T>, chosen: T, label: (T) -> String, pick: (T) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { o -> FilterChip(selected = o == chosen, onClick = { pick(o) }, label = { Text(label(o)) }) }
+        options.forEach { o -> FilterChip(selected = o == chosen, onClick = { pick(o) }, label = { EuLabel(label(o)) }) }
     }
 }

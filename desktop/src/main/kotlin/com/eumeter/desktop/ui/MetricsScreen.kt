@@ -1,5 +1,7 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -318,7 +320,7 @@ fun MetricsScreen(
                 androidx.compose.material3.Tab(
                     selected = selectedTab == index,
                     onClick  = { selectedTab = index },
-                    text     = { Text(label) },
+                    text     = { EuLabel(label) },
                     modifier = Modifier.handCursor(),
                 )
             }
@@ -335,10 +337,10 @@ fun MetricsScreen(
                             com.eumeter.desktop.store.Ops.deleteMetricPermanently(store, row)
                             pendingDelete = null
                         },
-                    ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    ) { Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 },
                 dismissButton = {
-                    androidx.compose.material3.TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+                    androidx.compose.material3.TextButton(onClick = { pendingDelete = null }) { EuLabel("Cancel") }
                 },
             )
         }
@@ -471,14 +473,14 @@ fun MetricsScreen(
                                 onDismissRequest = { menu = false },
                             ) {
                                 androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Data") },
+                                    text = { EuLabel("Data") },
                                     onClick = {
                                         menu = false
                                         row?.let { dataUid = it.optString("uid") }
                                     },
                                 )
                                 androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text("Edit") },
+                                    text = { EuLabel("Edit") },
                                     onClick = {
                                         menu = false
                                         row ?: return@DropdownMenuItem
@@ -502,7 +504,7 @@ fun MetricsScreen(
                                     },
                                 )
                                 androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text(if (archived) "Unarchive" else "Archive") },
+                                    text = { EuLabel(if (archived) "Unarchive" else "Archive") },
                                     onClick = {
                                         menu = false
                                         row?.let {
@@ -514,7 +516,7 @@ fun MetricsScreen(
                                 // Permanent delete — archived rows only, as on the phone.
                                 if (archived) {
                                     androidx.compose.material3.DropdownMenuItem(
-                                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                        text = { Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                         onClick = { menu = false; pendingDelete = row },
                                     )
                                 }
@@ -623,7 +625,7 @@ private fun String?.withBlankDisplayName(): String =
 /** "Make a metric" — the door this screen never had. */
 @Composable
 private fun NewMetricButton(onClick: () -> Unit) {
-    androidx.compose.material3.Button(onClick = onClick, modifier = Modifier.handCursor()) {
-        Text("New metric\u2026")
+    androidx.compose.material3.FilledTonalButton(onClick = onClick, modifier = Modifier.handCursor()) {
+        EuLabel("New metric\u2026")
     }
 }

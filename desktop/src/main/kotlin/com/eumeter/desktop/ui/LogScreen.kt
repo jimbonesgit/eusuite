@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.store.Ops
 import androidx.compose.foundation.background
@@ -170,6 +171,7 @@ fun LogScreen(
                                 LogViewMode.TIMELINE -> "Timeline"
                                 LogViewMode.GRID -> "Grid"
                             },
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                         )
                     },
                 )
@@ -179,7 +181,7 @@ fun LogScreen(
             TextButton(
                 onClick = { showBackfill = true },
                 modifier = Modifier.handCursor(),
-            ) { Text("+ Past entry") }
+            ) { EuLabel("+ Past entry") }
             if (state.annotationCount > 0) {
                 Text(
                     "${state.annotationCount} annotations",
@@ -341,11 +343,11 @@ private fun BrowseCard(
             }
             Row {
                 cat.kind?.let { kind ->
-                    TextButton(onClick = { onOpenKind(kind) }) { Text("Open") }
+                    TextButton(onClick = { onOpenKind(kind) }) { EuLabel("Open") }
                 }
                 if (cat.metrics.isNotEmpty()) {
                     TextButton(onClick = { expanded = !expanded }) {
-                        Text(if (expanded) "Hide metrics" else "By metric (${cat.metrics.size})")
+                        EuLabel(if (expanded) "Hide metrics" else "By metric (${cat.metrics.size})")
                     }
                 }
             }
@@ -416,9 +418,9 @@ private fun TimelineView(
                     // Stepping OUT of a visit lands in its room, not all the
                     // way out — the record is nested, so leaving should be too.
                     if (filter.sessionIdNarrow != null) {
-                        TextButton(onClick = { onNarrowSession(null) }) { Text("All visits") }
+                        TextButton(onClick = { onNarrowSession(null) }) { EuLabel("All visits") }
                     }
-                    TextButton(onClick = { onFilter(LogFilter()) }) { Text("Leave") }
+                    TextButton(onClick = { onFilter(LogFilter()) }) { EuLabel("Leave") }
                 }
             }
         }
@@ -451,7 +453,7 @@ private fun TimelineView(
                 onClick = { filtersOpen = !filtersOpen },
                 modifier = Modifier.handCursor(),
             ) {
-                Text(if (filtersOpen) "Hide filters" else "Filters")
+                EuLabel(if (filtersOpen) "Hide filters" else "Filters")
             }
         }
         // What is narrowing the view, when the controls are put away — a
@@ -468,7 +470,7 @@ private fun TimelineView(
                     onClick = { onFilter(LogFilter(roomIdNarrow = filter.roomIdNarrow)) },
                     modifier = Modifier.handCursor(),
                 ) {
-                    Text("Clear", style = MaterialTheme.typography.labelSmall)
+                    Text("Clear", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -482,14 +484,14 @@ private fun TimelineView(
                 FilterChip(
                     selected = filter.kinds.size == LogEntryKind.entries.size,
                     onClick = { onFilter(filter.copy(kinds = LogEntryKind.entries.toSet(), metricIdNarrow = emptySet())) },
-                    label = { Text("All") },
+                    label = { EuLabel("All") },
                 )
             }
             items(LogEntryKind.entries.toList(), key = { it.name }) { kind ->
                 FilterChip(
                     selected = filter.kinds == setOf(kind),
                     onClick = { onFilter(filter.copy(kinds = setOf(kind))) },
-                    label = { Text(kind.name.lowercase().replace('_', ' ')) },
+                    label = { EuLabel(kind.name.lowercase().replace('_', ' ')) },
                 )
             }
         }
@@ -508,7 +510,7 @@ private fun TimelineView(
                                 ),
                             )
                         },
-                        label = { Text(tag) },
+                        label = { EuLabel(tag) },
                     )
                 }
             }
@@ -519,7 +521,7 @@ private fun TimelineView(
             FilterChip(
                 selected = filter.showSystemEntries,
                 onClick = { onFilter(filter.copy(showSystemEntries = !filter.showSystemEntries)) },
-                label = { Text("System entries") },
+                label = { EuLabel("System entries") },
             )
             Spacer(Modifier.width(6.dp))
             listOf(
@@ -530,14 +532,14 @@ private fun TimelineView(
                 FilterChip(
                     selected = filter.metricScope == scope,
                     onClick = { onFilter(filter.copy(metricScope = scope)) },
-                    label = { Text(label) },
+                    label = { EuLabel(label) },
                     modifier = Modifier.padding(end = 4.dp),
                 )
             }
             if (filter.metricIdNarrow.isNotEmpty()) {
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { onFilter(filter.copy(metricIdNarrow = emptySet())) }) {
-                    Text("Clear metric")
+                    EuLabel("Clear metric")
                 }
             }
         }
@@ -653,7 +655,7 @@ private fun TimelineRow(
                     // than offering a button that cannot work.
                     enabled = playable,
                     onClick = { onTogglePlay(entry.audio) },
-                ) { Text(if (playing) "Stop" else if (playable) "Play" else "Missing") }
+                ) { EuLabel(if (playing) "Stop" else if (playable) "Play" else "Missing") }
             }
             Text(
                 formatAt(entry.timestamp, tzOf(entry), "HH:mm"),
@@ -742,7 +744,7 @@ private fun GridView(
                 FilterChip(
                     selected = gridUnit == u,
                     onClick = { onUnit(u) },
-                    label = { Text(u.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                    label = { EuLabel(u.name.lowercase().replaceFirstChar { it.uppercase() }) },
                 )
             }
         }

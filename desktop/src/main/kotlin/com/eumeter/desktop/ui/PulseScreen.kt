@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,7 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -110,14 +111,14 @@ fun PulseScreen(store: DesktopStore) {
                 onCreateTag = { store.addTag(it) },
             )
             Spacer(Modifier.height(12.dp))
-            Button(onClick = doLog) { Text("Log pulse") }
+            FilledTonalButton(onClick = doLog) { EuLabel("Log pulse") }
         }
         Spacer(Modifier.height(20.dp))
         androidx.compose.material3.TextButton(
             onClick = { showHistory = !showHistory },
             modifier = Modifier.handCursor(),
         ) {
-            Text(if (showHistory) "Hide history" else "Show history")
+            EuLabel(if (showHistory) "Hide history" else "Show history")
         }
         if (showHistory) {
             ScrollableList(Modifier.widthIn(max = 560.dp).weight(1f)) {

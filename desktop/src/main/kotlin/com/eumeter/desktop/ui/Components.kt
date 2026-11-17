@@ -1,5 +1,7 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -232,9 +235,9 @@ fun EditCaptureDialog(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { lockConfirmed = true }) { Text("Edit anyway") }
+                TextButton(onClick = { lockConfirmed = true }) { EuLabel("Edit anyway") }
             },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
         )
         return
     }
@@ -269,7 +272,7 @@ fun EditCaptureDialog(
                     TextButton(
                         onClick = { onFlipBool(!boolValue, pendingTimestamp) },
                         modifier = Modifier.handCursor(),
-                    ) { Text(if (boolValue) "yes \u2192 set to no" else "no \u2192 set to yes") }
+                    ) { EuLabel(if (boolValue) "yes \u2192 set to no" else "no \u2192 set to yes") }
                     Spacer(Modifier.height(4.dp))
                 }
                 if (textLabel != null) {
@@ -310,12 +313,12 @@ fun EditCaptureDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(text, tags, value, pendingTimestamp) }) { Text("Save") }
+            TextButton(onClick = { onSave(text, tags, value, pendingTimestamp) }) { EuLabel("Save") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { EuLabel("Cancel") }
             TextButton(onClick = onDelete) {
-                Text("Delete", color = MaterialTheme.colorScheme.error)
+                Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         },
     )
@@ -328,17 +331,26 @@ fun ConfirmDialog(
     confirmLabel: String,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
+    /** A weighty commit (docs/FAMILY_UI.md §10, question 2): the confirm is filled, not in `error`. */
+    weighty: Boolean = false,
+    /**
+     * Data is lost (§10, question 1): the confirm word is in `error`. Red is
+     * spent on nothing else, so an ordinary question ("Submit") leaves this
+     * false and gets a plain confirm. Wins over [weighty].
+     */
+    destructive: Boolean = false,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(body) },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(confirmLabel, color = MaterialTheme.colorScheme.error)
+            if (weighty && !destructive) Button(onClick = onConfirm) { EuLabel(confirmLabel) }
+            else TextButton(onClick = onConfirm) {
+                EuLabel(confirmLabel, color = if (destructive) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -463,7 +475,7 @@ fun TagField(
                 FilterChip(
                     selected  = isSelected,
                     onClick   = { toggle(tag) },
-                    label     = { Text(tag, style = MaterialTheme.typography.labelMedium) },
+                    label     = { Text(tag, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     trailingIcon = if (isSelected) {
                         {
                             Icon(
@@ -480,7 +492,7 @@ fun TagField(
                 FilterChip(
                     selected = false,
                     onClick  = { expanded = true },
-                    label    = { Text("+ $overflow more", style = MaterialTheme.typography.labelMedium) },
+                    label    = { Text("+ $overflow more", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.handCursor(),
                 )
             }
@@ -488,7 +500,7 @@ fun TagField(
                 FilterChip(
                     selected = false,
                     onClick  = { expanded = false; query = "" },
-                    label    = { Text("less", style = MaterialTheme.typography.labelMedium) },
+                    label    = { Text("less", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.handCursor(),
                 )
             }
@@ -496,7 +508,7 @@ fun TagField(
                 FilterChip(
                     selected = false,
                     onClick  = { browsing = true; adding = true },
-                    label    = { Text("+ tag", style = MaterialTheme.typography.labelMedium) },
+                    label    = { Text("+ tag", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.handCursor(),
                 )
             }

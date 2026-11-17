@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -98,7 +100,7 @@ fun EubrowserDataSection(store: DesktopStore) {
                 val f = withContext(Dispatchers.IO) { BrowserBookmarks.read() }
                 if (f.isEmpty()) said = "No bookmarks were found in eubrowser." else folders = f
             }
-        }) { Text("Bring in…") }
+        }) { EuLabel("Bring in…") }
     }
     folders?.let { all ->
         BookmarkFoldersDialog(
@@ -146,11 +148,11 @@ private fun BookmarkFoldersDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = count > 0, onClick = { onImport(ticked.sorted().map { folders[it] }) }) {
-                Text(if (count > 0) "Bring in $count" else "Bring in")
+            Button(enabled = count > 0, onClick = { onImport(ticked.sorted().map { folders[it] }) }) {
+                EuLabel(if (count > 0) "Bring in $count" else "Bring in")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 

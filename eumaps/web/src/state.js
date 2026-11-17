@@ -10,9 +10,18 @@ import { weightToDots, dotsToWeight } from './search.js';
 const FILTER_FLAGS = { open: 'openNow', indie: 'independent', outdoor: 'outdoor', takeaway: 'takeaway', delivery: 'delivery', local: 'localFood' };
 const DIET_FLAGS = { veg: 'vegetarian', vegan: 'vegan', halal: 'halal', kosher: 'kosher', gf: 'gluten_free' };
 
-export function readState() {
-  const h = location.hash.startsWith('#') ? location.hash.slice(1) : location.hash;
-  const p = new URLSearchParams(h);
+export function readState() { return parseState(location.hash); }
+
+/**
+ * A URL hash as state. `start=cold` marks a fresh start of the app (eumaps for Android
+ * adds it to the URL it remembered): the map returns to where it was and NOTHING else
+ * comes back — no query, no chips, no filters, no open place. A search is something a
+ * person makes, never something the app opens with.
+ */
+export function parseState(hash) {
+  const h = hash.startsWith('#') ? hash.slice(1) : hash;
+  let p = new URLSearchParams(h);
+  if (p.get('start') === 'cold') { const v = p.get('v'); p = new URLSearchParams(); if (v) p.set('v', v); }
   const state = {
     query: p.get('q') || '',
     chipOverrides: {},

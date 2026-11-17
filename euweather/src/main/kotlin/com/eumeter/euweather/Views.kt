@@ -1,5 +1,7 @@
 package com.eumeter.euweather
 
+import com.eumeter.euweather.core.Glyph
+import com.eumeter.euweather.core.GlyphIcon
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -62,6 +64,12 @@ import com.eumeter.euweather.core.BoxStrip
 import com.eumeter.euweather.core.Dist
 import com.eumeter.euweather.core.MonthBoxes
 import com.eumeter.euweather.core.YearsChart
+import com.eumeter.euweather.core.WindArrow
+import com.eumeter.euweather.core.countBelow
+import com.eumeter.euweather.core.cumulativeQuantiles
+import com.eumeter.euweather.core.cumulativeRain
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.eumeter.euweather.core.Normals
 import com.eumeter.euweather.core.archiveUrl
 import com.eumeter.euweather.core.aroundDate
@@ -84,6 +92,7 @@ import com.eumeter.euweather.core.soFar
 import com.eumeter.euweather.core.trendPerDecade
 import com.eumeter.euweather.core.yearOf
 import com.eumeter.euweather.core.yearStats
+import com.eumeter.ui.files.EuLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -100,12 +109,22 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/**
+ * THE DATA COLOURS, one answer for every drawing in the app. Warm (the
+ * temperature, the sun) runs from a soft orange to gold — its own pair,
+ * neither the logo's red-orange nor the amber that means "tap me" — and
+ * rain is the one cool colour, so the two never read as each other or as a
+ * control. The accent (amber) marks "now" and the forecast set among the
+ * past.
+ */
 @Composable
 internal fun graphColors(): GraphColors {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalDark.current
     return GraphColors(
-        text = scheme.onSurface, muted = scheme.onSurfaceVariant, warmA = scheme.primary, warmB = scheme.secondary,
+        text = scheme.onSurface, muted = scheme.onSurfaceVariant,
+        warmA = if (dark) Color(0xFFEC7A3C) else Color(0xFFC65A1E), warmB = if (dark) Color(0xFFF5C451) else Color(0xFFA06F06),
+        accent = scheme.primary,
         rain = if (dark) Color(0xFF6FA8FF) else Color(0xFF2F5FB3),
         night = if (dark) Color.Black.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.05f),
         grid = scheme.onSurfaceVariant.copy(alpha = 0.22f),
@@ -222,20 +241,29 @@ fun AroundContent(store: Store, place: Place, zone: ZoneId?) {
                         SkyGlyph(skyOf(a.code[p][hr]), colors.warmA, colors.warmB, colors.rain, Modifier.padding(vertical = 3.dp).size(32.dp))
                         Text(units.temp(a.temp[p][hr]), style = MaterialTheme.typography.titleMedium)
                         Text(if (!wet.isNaN() && wet >= WET_MM) units.rain(wet) else codeWord(a.code[p][hr]), style = MaterialTheme.typography.bodySmall, color = if (!wet.isNaN() && wet >= WET_MM) colors.rain else colors.muted, maxLines = 1)
-                        Text("${units.wind(a.wind[p][hr])} ${compass(a.dir[p][hr])}".trim(), style = MaterialTheme.typography.bodySmall, color = colors.muted, maxLines = 1)
+                        // The wind as an arrow that flies with it (the caption below says which way round).
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "wind ${units.wind(a.wind[p][hr])} from ${compass(a.dir[p][hr])}" }) {
+                            WindArrow(a.dir[p][hr], MaterialTheme.colorScheme.onSurface, Modifier.padding(end = 4.dp).size(15.dp))
+                            Text(units.wind(a.wind[p][hr]), style = MaterialTheme.typography.bodySmall, color = colors.muted, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }
         }
     }
-    Slider(value = hr.toFloat(), onValueChange = { hour = it.roundToInt() }, valueRange = 0f..(a.time.size - 1).toFloat(), modifier = Modifier.padding(horizontal = 8.dp))
-    Note("The eight points are $AROUND_KM km from ${place.name}. Drag through the next two days. Wind is where it blows FROM: rain to the south-west on a south-west wind is rain on its way.")
+    val nowHour = remember(a.fetchedAt, hr) { Duration.between(a.time.first(), LocalDateTime.now(ZoneOffset.UTC)).toHours().toInt().coerceIn(0, a.time.size - 1) }
+    Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Slider(value = hr.toFloat(), onValueChange = { hour = it.roundToInt() }, valueRange = 0f..(a.time.size - 1).toFloat(), modifier = Modifier.weight(1f))
+        // Back to the present — there only once dragged away from it.
+        if (hr != nowHour) Pill("Now", onClick = { hour = nowHour }, glyph = Glyph.NOW, modifier = Modifier.padding(start = 8.dp))
+    }
+    Note("The eight points are $AROUND_KM km from ${place.name}. Drag through the next two days. Each arrow flies with the wind — it points where the air is GOING — so weather lying behind an arrow that points at you is on its way.")
     problem?.let { Note(it) }
     Fold("Source", "Open-Meteo's best match at nine points · fetched ${stamp(a.fetchedAt)}", boxed = false, key = "around-source") {
         Facts(
             listOf(
                 "What" to "The forecast at ${place.name} and at eight points $AROUND_KM km away: nine in all, in one request.",
-                "Model" to "Open-Meteo's best match for each point (this does not follow More › Forecast from).",
+                "Model" to "Open-Meteo's best match for each point (this does not follow Settings › Forecast from).",
                 "Points asked (rounded like everything sent)" to (0 until 9).joinToString("\n") { "${AROUND_NAMES[it]}: ${coords(a.lats[it / 3], a.lons[it % 3])}" },
                 "Kept for" to "Three hours, then asked again when this is next opened.",
                 "Request" to aroundUrl(place),
@@ -277,7 +305,7 @@ internal fun DateSpread(series: DailySeries, usual: Normals, date: LocalDate, fo
                 )
             }
         }
-        BoxStrip(d, ticks, mark, if (mark != null && !mark.isNaN()) "forecast ${units.temp(mark)}" else "", tint, units, colors, Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(92.dp))
+        BoxStrip(d, ticks, mark, if (mark != null && !mark.isNaN()) "forecast ${units.temp(mark)}" else "", tint, units, colors, Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(106.dp))
     }
     val wetDays = near.third.count { !it.isNaN() && it >= 1f }; val rainKnown = near.third.count { !it.isNaN() }
     val from = date.minusDays(usual.halfWindow.toLong()); val to = date.plusDays(usual.halfWindow.toLong())
@@ -291,7 +319,7 @@ internal fun DateSpread(series: DailySeries, usual: Normals, date: LocalDate, fo
     Fold("How to read this", boxed = false, key = "spread-how") {
         Note(
             "The box is the middle half of days; the line through it, nine in ten; the bar, the median (half were warmer, half colder); the dots, the most extreme. " +
-                "Each tick is ${dayMonth(date)} itself in one year. The diamond is the forecast.",
+                "Each tick is ${dayMonth(date)} itself in one year. The diamond is the forecast. The scale runs along the bottom.",
         )
     }
 }
@@ -308,15 +336,16 @@ internal const val CLIMATE_YEARS = 30
 internal suspend fun pastYears(store: Store, place: Place, year: Int, fetch: Boolean): Pair<DailySeries, Long>? {
     val first = year - CLIMATE_YEARS
     val kind = "climate_${first}_${year - 1}"
-    var kept = withContext(Dispatchers.IO) { store.readKept(place, kind) }
-    if (kept == null) {
-        if (!fetch) return null
-        val json = withContext(Dispatchers.IO) { OpenMeteo.get(archiveUrl(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31))) }
-        withContext(Dispatchers.IO) { store.keepAs(place, kind, json) }
-        kept = json to System.currentTimeMillis()
-    }
-    val json = kept.first
-    return withContext(Dispatchers.Default) { parseDaily(json) } to kept.second
+    val kept = withContext(Dispatchers.IO) { store.readKept(place, kind) }
+    // What is kept, if it can be read: a file that cannot is as good as none, and the next fetch replaces it
+    // (kept as it came, an unreadable answer was found again by every later look and never asked for anew).
+    val had = kept?.let { k -> withContext(Dispatchers.Default) { runCatching { parseDaily(k.first) }.getOrNull() }?.let { it to k.second } }
+    if (had != null || !fetch) return had
+    val json = withContext(Dispatchers.IO) { OpenMeteo.get(archiveUrl(place, LocalDate.of(first, 1, 1), LocalDate.of(year - 1, 12, 31))) }
+    // Read BEFORE it is kept, for the same reason.
+    val series = withContext(Dispatchers.Default) { parseDaily(json) }
+    withContext(Dispatchers.IO) { store.keepAs(place, kind, json) }
+    return series to System.currentTimeMillis()
 }
 
 /**
@@ -344,6 +373,8 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
     // The date looked at on "This date": the day chosen on the weather screen, else today.
     var date by remember { mutableStateOf(startDate ?: today) }
     var lowsNotHighs by remember { mutableStateOf(false) }
+    // The day of the year under the finger on "The year"'s drawings (a slot); null = today.
+    var pick by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(place.key) {
         busy = true; problem = null
@@ -403,11 +434,11 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                 val rows = remember(series, date) { onThisDay(series, date.monthValue, date.dayOfMonth) }
                 val day = forecast?.days?.firstOrNull { it.date == date }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { date = date.minusDays(1) }) { Text("‹", style = MaterialTheme.typography.titleLarge) }
+                    IconBtn(Glyph.LEFT, "The day before", onClick = { date = date.minusDays(1) })
                     Text(dayMonth(date), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                    TextButton(onClick = { date = date.plusDays(1) }) { Text("›", style = MaterialTheme.typography.titleLarge) }
+                    IconBtn(Glyph.RIGHT, "The day after", onClick = { date = date.plusDays(1) })
                 }
-                if (date != today) TextButton(onClick = { date = today }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Back to today") }
+                if (date != today) TextButton(onClick = { date = today }, modifier = Modifier.align(Alignment.CenterHorizontally)) { EuLabel("Back to today") }
                 DateSpread(series, usual, date, day, units, colors)
                 Fold("Year by year", "${dayMonth(date)} in each of ${rows.size} years", boxed = false, key = "climate-date-years") {
                     SelectionContainer {
@@ -420,45 +451,103 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                 }
             }
 
-            // ── The year: the usual band, this year, the forecast, any past year. ──
+            // ── The year, to EXPLORE (Jim, 2026-11-17): two drawings, each read by touch. ──
             Fold(
                 "The year", if (stand != null) "$year so far: " + (if (abs(stand.first) < 0.05f) "as warm as usual" else "${units.tempDiff(stand.first)} ${if (stand.first > 0) "warmer" else "colder"} than usual") else "The usual year, and $year against it",
-                key = "climate-year",
+                initiallyOpen = true, key = "climate-year",
             ) {
-                Row(Modifier.padding(horizontal = 8.dp).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !lowsNotHighs, onClick = { lowsNotHighs = false }, label = { Text("Daily highs") })
-                    FilterChip(selected = lowsNotHighs, onClick = { lowsNotHighs = true }, label = { Text("Daily lows") })
+                // The day the finger is on; today until it has been.
+                val at = pick ?: slot(today)
+                val atDate = LocalDate.ofYearDay(2024, at + 1)
+                fun atName() = "${atDate.dayOfMonth} ${monthName(atDate.monthValue)}"
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !lowsNotHighs, onClick = { lowsNotHighs = false }, label = { Text("Daily highs", maxLines = 1, softWrap = false) })
+                        FilterChip(selected = lowsNotHighs, onClick = { lowsNotHighs = true }, label = { Text("Daily lows", maxLines = 1, softWrap = false) })
+                    }
+                    if (pick != null && pick != slot(today)) Pill("Today", onClick = { pick = null }, glyph = Glyph.NOW, modifier = Modifier.padding(start = 8.dp))
                 }
-                val lines = remember(series, cur, forecast, shown, lowsNotHighs) {
-                    fun pick(p: Pair<FloatArray, FloatArray>) = if (lowsNotHighs) p.second else p.first
+                val q = if (lowsNotHighs) usual.lowQ else usual.highQ
+                val mine = remember(cur, lowsNotHighs) { cur?.let { c -> yearOf(c, year).let { if (lowsNotHighs) it.second else it.first } } }
+                val ahead = remember(forecast, lowsNotHighs) {
+                    forecast?.let { fc -> FloatArray(SLOTS) { Float.NaN }.also { v -> for (d in fc.days) if (d.date.year == year) v[slot(d.date)] = if (lowsNotHighs) d.min else d.max } }
+                }
+                val lines = remember(series, mine, ahead, shown, lowsNotHighs) {
+                    fun side(p: Pair<FloatArray, FloatArray>) = if (lowsNotHighs) p.second else p.first
                     buildList {
-                        for ((i, y) in shown.sorted().withIndex()) add(YearLine(YEAR_COLORS[i % YEAR_COLORS.size], pick(yearOf(series, y)), width = 1f))
-                        if (cur != null) add(YearLine(colors.warmA, pick(yearOf(cur, year))))
-                        if (forecast != null) {
-                            val v = FloatArray(SLOTS) { Float.NaN }
-                            for (d in forecast.days) if (d.date.year == year) v[slot(d.date)] = if (lowsNotHighs) d.min else d.max
-                            add(YearLine(colors.warmB, v, dashed = true, width = 2f))
-                        }
+                        for ((i, y) in shown.sorted().withIndex()) add(YearLine(YEAR_COLORS[i % YEAR_COLORS.size], side(yearOf(series, y)), width = 1f))
+                        if (mine != null) add(YearLine(colors.warmA, mine))
+                        if (ahead != null) add(YearLine(colors.accent, ahead, dashed = true, width = 2f))
                     }
                 }
-                YearChart(if (lowsNotHighs) usual.lowQ else usual.highQ, lines, slot(today), units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp).height(230.dp))
+                // What the day under the finger says: the usual spread, this year, the forecast, the years laid over.
+                SelectionContainer {
+                    Column(Modifier.padding(horizontal = 8.dp).padding(top = 6.dp)) {
+                        Text(atName() + if (pick == null) " (today)" else "", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Usual ${if (lowsNotHighs) "low" else "high"}: ${units.tempOne(q[1][at])} to ${units.tempOne(q[3][at])} (middle half), median ${units.tempOne(q[2][at])}; nine in ten ${units.tempOne(q[0][at])} to ${units.tempOne(q[4][at])}",
+                            style = MaterialTheme.typography.bodySmall, color = colors.muted,
+                        )
+                        val said = listOfNotNull(
+                            mine?.get(at)?.takeIf { !it.isNaN() }?.let { v -> "$year: ${units.tempOne(v)}" + (if (!q[2][at].isNaN()) ", ${units.tempDiff(v - q[2][at])} ${if (v >= q[2][at]) "above" else "below"} the median" else "") },
+                            ahead?.get(at)?.takeIf { !it.isNaN() }?.let { "forecast ${units.tempOne(it)}" },
+                        ) + shown.sorted().mapNotNull { y -> yearOf(series, y).let { if (lowsNotHighs) it.second else it.first }[at].takeIf { !it.isNaN() }?.let { "$y: ${units.tempOne(it)}" } }
+                        if (said.isNotEmpty()) Text(said.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                YearChart(q, lines, slot(today), units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp).height(240.dp), cursor = pick, onCursor = { pick = it })
                 Note(
-                    "Grey: where each day's ${if (lowsNotHighs) "low" else "high"} has lain in $span — the darker band the middle half of days, the paler nine in ten, the line the median " +
-                        "(each day drawn from ${2 * usual.halfWindow + 1} calendar days × the years). Orange: $year. Dashed: the forecast.",
+                    "Touch or drag for a day. Grey: where each day's ${if (lowsNotHighs) "low" else "high"} has lain in $span — the darker band the middle half of days, the paler nine in ten, the line the median " +
+                        "(each day drawn from ${2 * usual.halfWindow + 1} calendar days × the years). Orange: $year. Dashed: the forecast. The upright line is today.",
                 )
                 Note("Lay a past year over it:")
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (y in usual.lastYear downTo usual.firstYear) FilterChip(selected = y in shown, onClick = { shown = if (y in shown) shown - y else shown + y }, label = { Text("$y") })
-                }
-                if (shown.isNotEmpty()) FlowRow(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    for ((i, y) in shown.sorted().withIndex()) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(14.dp).height(2.dp).background(YEAR_COLORS[i % YEAR_COLORS.size]))
-                        Text("  $y", style = MaterialTheme.typography.bodySmall, color = colors.muted)
+                    for (y in usual.lastYear downTo usual.firstYear) {
+                        val i = shown.sorted().indexOf(y)
+                        FilterChip(
+                            selected = y in shown, onClick = { shown = if (y in shown) shown - y else shown + y }, label = { Text("$y", maxLines = 1, softWrap = false) },
+                            leadingIcon = if (i >= 0) ({ Box(Modifier.width(12.dp).height(3.dp).background(YEAR_COLORS[i % YEAR_COLORS.size])) }) else null,
+                        )
                     }
                 }
+
+                // ── Rain since 1 January: this year's running total against where past years stood on each day. ──
+                val byYear = remember(series) { cumulativeRain(series) }
+                val rainQ = remember(byYear) { cumulativeQuantiles(byYear.values) }
+                val fallen = remember(cur) { cur?.let { cumulativeRain(it)[year] } }
+                val rainLines = remember(byYear, fallen, shown) {
+                    buildList {
+                        for ((i, y) in shown.sorted().withIndex()) byYear[y]?.let { add(YearLine(YEAR_COLORS[i % YEAR_COLORS.size], it, width = 1f)) }
+                        if (fallen != null) add(YearLine(colors.rain, fallen, width = 2f))
+                    }
+                }
+                Text("Rain since 1 January", Modifier.padding(start = 8.dp, top = 16.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                SelectionContainer {
+                    Column(Modifier.padding(horizontal = 8.dp)) {
+                        // This year's total is known only up to the archive's last day: read it there when the finger is past it.
+                        val lastKnown = fallen?.indexOfLast { !it.isNaN() } ?: -1
+                        val k = if (pick == null && lastKnown >= 0) lastKnown else at
+                        val kDate = LocalDate.ofYearDay(2024, k + 1)
+                        val past = byYear.values.filter { !it[SLOTS - 1].isNaN() }.map { it[k] }
+                        Text(
+                            "By ${kDate.dayOfMonth} ${monthName(kDate.monthValue)}, usually ${units.rainTotal(rainQ[1][k])} to ${units.rainTotal(rainQ[3][k])} (middle half of ${past.size} years), median ${units.rainTotal(rainQ[2][k])}",
+                            style = MaterialTheme.typography.bodySmall, color = colors.muted,
+                        )
+                        val said = listOfNotNull(
+                            fallen?.get(k)?.takeIf { !it.isNaN() }?.let { v -> "$year: ${units.rainTotal(v)} — more than in ${countBelow(v, past)} of ${past.size} years by this date" },
+                        ) + shown.sorted().mapNotNull { y -> byYear[y]?.get(k)?.takeIf { !it.isNaN() }?.let { "$y: ${units.rainTotal(it)}" } }
+                        if (said.isNotEmpty()) Text(said.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                YearChart(rainQ, rainLines, slot(today), units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp).height(210.dp), cursor = pick, onCursor = { pick = it }, rain = true)
+                Note(
+                    "Each year's rain added up from 1 January. Grey: where the running totals of the whole years $span stood on each day — the middle half, nine in ten, the median. " +
+                        "Blue: $year" + (cur?.takeIf { it.size > 0 }?.let { ", to ${dayMonth(it.dates.last())} (the archive runs about five days behind)" } ?: "") + ". A steep stretch is a wet spell; a flat one, a dry one. The same finger reads both drawings.",
+                )
+
                 if (cur != null && stand != null && cur.size > 0) {
                     val (diff, fell, usually) = stand
-                    Text("$year so far", Modifier.padding(start = 8.dp, top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text("$year so far", Modifier.padding(start = 8.dp, top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     SelectionContainer {
                         Column(Modifier.padding(horizontal = 8.dp)) {
                             Text(
@@ -473,9 +562,9 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                             )
                         }
                     }
-                    val fallen = FloatArray(SLOTS) { Float.NaN }
-                    for (i in 0 until cur.size) fallen[slot(cur.dates[i])] = cur.rain[i]
-                    MonthBars(monthly(usual.rain), monthly(fallen), colors, ::letter, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp).height(130.dp))
+                    val perMonth = FloatArray(SLOTS) { Float.NaN }
+                    for (i in 0 until cur.size) perMonth[slot(cur.dates[i])] = cur.rain[i]
+                    MonthBars(monthly(usual.rain), monthly(perMonth), colors, ::letter, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).height(140.dp), units = units)
                     Note("Rain by month: wide bars usual, blue $year. The figures are under Months.")
                 }
             }
@@ -486,7 +575,7 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                 key = "climate-months",
             ) {
                 val boxes = remember(series) { (1..12).map { monthDist(series, it) } }
-                MonthBoxes(boxes.map { it.first }, boxes.map { it.second }, units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 8.dp).height(200.dp))
+                MonthBoxes(boxes.map { it.first }, boxes.map { it.second }, units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 8.dp).height(200.dp))
                 Note("Every day of each month, $span: daily highs in orange, lows in blue. Box: the middle half of days; line: nine in ten; bar: the median.")
                 Note("Below, each month's average daily high and low and its total rain. Tap a month for every year.")
                 SelectionContainer {
@@ -564,7 +653,7 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                         )
                     }
                 }
-                YearsChart(stats, slope, units, colors, Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(170.dp))
+                YearsChart(stats, slope, units, colors, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp).height(180.dp))
                 Note("Each point is a year's average; the dashed line is the fitted trend.")
                 val lo = stats.minOfOrNull { it.meanTemp } ?: 0f; val hi = stats.maxOfOrNull { it.meanTemp } ?: 1f
                 SelectionContainer {

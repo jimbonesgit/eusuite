@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The widget: place, temperature + the plain sentence, and (given height)
-     the next day's graph. Colours are the family's dark ground and warm
-     off-white, fixed: a widget sits on a wallpaper, not in a theme. -->
+<!-- WHAT A WIDGET PICKER SHOWS (Android 12+ previewLayout): the face in the
+     family's tones with words that stand for the real thing. Each app names
+     its own words (strings eu_preview_*) and picture (drawable eu_preview_glyph). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/root"
+    android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
+    android:background="@drawable/eu_widget_bg_family"
+    android:gravity="center_vertical"
     android:orientation="vertical"
     android:paddingStart="12dp"
     android:paddingTop="8dp"
@@ -14,12 +15,12 @@
     android:paddingBottom="8dp">
 
     <TextView
-        android:id="@+id/place"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="#B8AC9F"
+        android:text="@string/eu_preview_title"
+        android:textColor="@color/eu_widget_muted"
         android:textSize="12sp" />
 
     <LinearLayout
@@ -28,33 +29,39 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
+        <ImageView
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_marginEnd="8dp"
+            android:contentDescription="@null"
+            android:src="@drawable/eu_preview_glyph" />
+
         <TextView
-            android:id="@+id/temp"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"
-            android:textColor="#E4DACD"
+            android:text="@string/eu_preview_value"
+            android:textColor="@color/eu_widget_text"
             android:textSize="28sp" />
 
         <TextView
-            android:id="@+id/phrase"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:ellipsize="end"
-            android:maxLines="2"
-            android:textColor="#E4DACD"
+            android:maxLines="1"
+            android:text="@string/eu_preview_side"
+            android:textColor="@color/eu_widget_text"
             android:textSize="13sp" />
     </LinearLayout>
 
-    <ImageView
-        android:id="@+id/graph"
+    <TextView
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="4dp"
-        android:layout_weight="1"
-        android:contentDescription="@null"
-        android:scaleType="fitXY"
-        android:visibility="gone" />
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="@string/eu_preview_detail"
+        android:textColor="@color/eu_widget_muted"
+        android:textSize="12sp" />
 </LinearLayout>

@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.note
 
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.euBarBleed
 import com.eumeter.ui.note.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,7 +34,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Settings
@@ -438,7 +440,7 @@ fun TodoEditorScreen(
                 .imePadding()
                 .padding(horizontal = 12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed(12.dp).fillMaxWidth()) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
                 }
@@ -478,7 +480,7 @@ fun TodoEditorScreen(
                 }
                 IconButton(onClick = { viewModel.openAddWindow() }) {
                     Icon(
-                        imageVector        = Icons.Outlined.OpenInNew,
+                        imageVector        = Icons.AutoMirrored.Outlined.OpenInNew,
                         contentDescription = "Add a window",
                         tint               = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -528,10 +530,10 @@ fun TodoEditorScreen(
                         text = { Text("It goes to the archive: every version is kept, and Manage \u203A Archived brings it back to where it was.") },
                         confirmButton = {
                             androidx.compose.material3.TextButton(onClick = { askDelete = false; viewModel.archiveNote(); onBack() }) {
-                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                                Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                         },
-                        dismissButton = { androidx.compose.material3.TextButton(onClick = { askDelete = false }) { Text("Cancel") } },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { askDelete = false }) { EuLabel("Cancel") } },
                     )
                 }
                 IconButton(onClick = { viewModel.loadHistory(); showHistory = true }) {
@@ -752,6 +754,7 @@ fun TodoEditorScreen(
                         text  = "Edit as text — full markdown, everything",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -784,12 +787,12 @@ fun TodoEditorScreen(
                         FilterChip(
                             selected = showCompleted,
                             onClick  = { showCompleted = true },
-                            label    = { Text("Completed") },
+                            label    = { EuLabel("Completed") },
                         )
                         FilterChip(
                             selected = !showCompleted,
                             onClick  = { showCompleted = false },
-                            label    = { Text("All edits") },
+                            label    = { EuLabel("All edits") },
                         )
                     }
                     Spacer(Modifier.height(6.dp))
@@ -866,7 +869,7 @@ fun TodoEditorScreen(
                     }
                 }
             },
-            confirmButton    = { TextButton(onClick = { showHistory = false }) { Text("Close") } },
+            confirmButton    = { TextButton(onClick = { showHistory = false }) { EuLabel("Close") } },
         )
         openVersion?.let { v ->
             AlertDialog(
@@ -888,7 +891,7 @@ fun TodoEditorScreen(
                         }
                     }
                 },
-                confirmButton    = { TextButton(onClick = { openVersion = null }) { Text("Close") } },
+                confirmButton    = { TextButton(onClick = { openVersion = null }) { EuLabel("Close") } },
             )
         }
     }

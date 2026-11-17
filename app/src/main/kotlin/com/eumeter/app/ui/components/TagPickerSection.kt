@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.components
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -145,7 +146,7 @@ fun TagPickerSection(
                 FilterChip(
                     selected  = isSelected,
                     onClick   = { toggle(tag) },
-                    label     = { Text(tag, style = MaterialTheme.typography.labelMedium) },
+                    label     = { Text(tag, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     trailingIcon = if (isSelected) {
                         {
                             Icon(
@@ -161,21 +162,21 @@ fun TagPickerSection(
                 FilterChip(
                     selected = false,
                     onClick  = { expanded = true },
-                    label    = { Text("+ $overflow more", style = MaterialTheme.typography.labelMedium) },
+                    label    = { Text("+ $overflow more", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                 )
             }
             if (expanded) {
                 FilterChip(
                     selected = false,
                     onClick  = { expanded = false; query = "" },
-                    label    = { Text("less", style = MaterialTheme.typography.labelMedium) },
+                    label    = { Text("less", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                 )
             }
             if (!adding) {
                 FilterChip(
                     selected = false,
                     onClick  = { browsing = true; adding = true },
-                    label    = { Text("+ tag", style = MaterialTheme.typography.labelMedium) },
+                    label    = { Text("+ tag", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                 )
             }
         }

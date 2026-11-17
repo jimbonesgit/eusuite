@@ -4,6 +4,53 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2026-11-17 — a search stays put; one place card; the list's own header
+
+Jim, after using it on the phone (twelve points). What was chosen:
+
+- **A search is made once.** `web/src/area.js`: an explicit act (a query, a
+  chip, "Search this area", the location button, the first view of a start)
+  fixes the area; `moveend` — which MapLibre also fires for every RESIZE, the
+  reason raising the list used to search again — only remembers the view and
+  decides whether to offer **Search this area**. The ordinary search is the
+  view + 35% beyond each edge, at least 2.5 km each way; "Search this area" is
+  the view exactly. "Moved away" = the middle moved 30% of the view, or a
+  zoom of ¾ of a level; a size change is neither. A new query re-anchors only
+  if the map was moved since. Filters and sorts keep the area. Places the
+  map's own tiles reveal while panning are not added once the area's places
+  have loaded. Location fixes re-measure distances only after 100 m.
+- **The map is sized by `resizeMap()` only** (`trackResize: false`): a map
+  folded to 0 px lost its centre when MapLibre re-measured it.
+- **The map can be turned** (two fingers), reversing 2026-11-07's "north-up
+  only": a north button was asked for, and it has nothing to do on a map that
+  cannot turn. Tilt stays off; within 7° of north it snaps back.
+- **One place card** (`renderPlaceCard`): a low strip with no scrim — name;
+  kind · distance · state ("hours?" when unknown — the one absence that is
+  labelled, by request); Google Maps · Share · More. Details under More.
+  Share copies when nothing can share, so the slot never goes.
+  "Google Maps" is tonal (FAMILY_UI §10: opens another app), not filled.
+- **Google Maps hand-off** (`mapsHandoff`): Google id → the documented
+  `?api=1&query=…&query_place_id=…`; a findable name → name (+ street, number,
+  town) searched at `@lat,lng,18z`; a generic or missing name without a house
+  number → the documented `?api=1&query=lat,lng` pin. Limits: only the first
+  and last are documented forms and exact; the middle one is Google's own
+  search-here URL and can still show a list for a chain with two branches in
+  sight (the details offer "Exact spot as a pin"); "generic" is a word list
+  (European languages mostly) plus the place's own type and cuisines — a
+  generic name in a script the list lacks is searched by name as before. Maps
+  URLs cannot carry a text query AND a point in the documented form.
+  `geo:lat,lng?q=lat,lng(Label)` is offered in the Android app as "Other map
+  apps" (the chooser, without eumaps itself).
+- **No search on a fresh start.** "Always opens with a search for Nepali" was
+  the Android app restoring its last URL on every launch. Now `start=cold` is
+  appended on a fresh start and `parseState` keeps only the view; a rebuilt
+  activity within 30 minutes of use (back from Google Maps) still resumes.
+  The web keeps the last view in localStorage for a bare URL.
+- **Tests with no network**: `tests/run_offline_app_test.sh` runs the real app
+  with the MapLibre bundled for Android and every outside host unresolvable.
+  The map then has no style (and no fonts): the name labels are checked only
+  as far as "the map accepts the layers", never drawn.
+
 ## 2026-11-15 — real timezones, freer gestures, Toronto as the second city
 
 Jim: use real timezone data; every gesture smooth and not overly constrained;

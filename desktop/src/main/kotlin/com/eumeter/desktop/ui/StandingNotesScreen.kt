@@ -2,6 +2,7 @@
 
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawBehind
@@ -24,7 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.Icons
@@ -36,7 +37,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import com.eumeter.desktop.model.lngOrNull
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.OutlinedTextField
@@ -1161,7 +1162,7 @@ private fun StandingEditor(
                         // the only choices were "Add their lines" or
                         // "Later" — "that button got hidden from me this
                         // time with diff options" (Jim, 2026-10-09).
-                        Button(onClick = {
+                        FilledTonalButton(onClick = {
                             mergedInUids += offer.uid
                             picking = Picking(
                                 theirs = offer.theirs, theirWho = offer.who,
@@ -1169,7 +1170,7 @@ private fun StandingEditor(
                                 mineIsSelf = true, theirsIsSelf = offer.who == "this device",
                             )
                             mergeOffer = null
-                        }) { Text("Pick what to keep") }
+                        }) { EuLabel("Pick what to keep") }
                         if (offer.fitsAlongside) {
                             // ONE CLICK, AND SAVED. The merged text goes
                             // into the editor and is written at once with
@@ -1184,9 +1185,9 @@ private fun StandingEditor(
                                 mergedInUids += offer.uid
                                 mergeOffer = null
                                 resolveWith(offer.merged)
-                            }) { Text("Add their lines") }
+                            }) { EuLabel("Add their lines") }
                         }
-                        TextButton(onClick = { mergeOffer = null }) { Text("Later") }
+                        TextButton(onClick = { mergeOffer = null }) { EuLabel("Later") }
                     }
                 }
             }
@@ -1326,22 +1327,22 @@ private fun StandingEditor(
                         // sitting in the user's prose for them to delete by
                         // hand. The picker offers each side's lines as a
                         // tick and writes only what was kept.
-                        Button(onClick = {
+                        FilledTonalButton(onClick = {
                             picking = Picking(
                                 theirs = forkText, theirWho = forkWho,
                                 base = forkBase, mineWho = mineWho,
                                 mineIsSelf = head?.strOrNull("writerId") == store.writerId,
                                 theirsIsSelf = fork.strOrNull("writerId") == store.writerId,
                             )
-                        }) { Text("Pick what to keep") }
+                        }) { EuLabel("Pick what to keep") }
                         TextButton(onClick = {
                             resolveWith(docNow())
-                        }) { Text("Keep $mineWho's") }
+                        }) { EuLabel("Keep $mineWho's") }
                         TextButton(onClick = {
                             history.recordEdit(field)
                             setDoc(forkText)
                             resolveWith(forkText)
-                        }) { Text("Keep $forkWho's") }
+                        }) { EuLabel("Keep $forkWho's") }
                     }
                 }
             }
@@ -1479,7 +1480,7 @@ private fun StandingEditor(
             LabelTooltip("Add a window") {
                 IconButton(onClick = { showAddWindow = true }, modifier = Modifier.size(HEADER_BUTTON).handCursor()) {
                     Icon(
-                        Icons.Outlined.OpenInNew,
+                        Icons.AutoMirrored.Outlined.OpenInNew,
                         contentDescription = "Add a window",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(HEADER_ICON),
@@ -1645,10 +1646,10 @@ private fun StandingEditor(
                             Ops.removePanelsOf(store, metric.rowUid)
                             Ops.setMetricArchived(store, metric, true)
                             onDiscarded()
-                        }, modifier = Modifier.handCursor()) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                        }, modifier = Modifier.handCursor()) { Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                     },
                     dismissButton = {
-                        androidx.compose.material3.TextButton(onClick = { askDelete = false }, modifier = Modifier.handCursor()) { Text("Cancel") }
+                        androidx.compose.material3.TextButton(onClick = { askDelete = false }, modifier = Modifier.handCursor()) { EuLabel("Cancel") }
                     },
                 )
             }
@@ -2444,7 +2445,7 @@ private fun StandingEditor(
                     )
                 },
                 confirmButton = {
-                    Button(
+                    FilledTonalButton(
                         enabled = newPageName.isNotBlank(),
                         onClick = {
                             // addPage saves pending edits first (phone).
@@ -2460,9 +2461,9 @@ private fun StandingEditor(
                             userEdited = true
                             showAddPage = false
                         },
-                    ) { Text("Add") }
+                    ) { EuLabel("Add") }
                 },
-                dismissButton = { TextButton(onClick = { showAddPage = false }) { Text("Cancel") } },
+                dismissButton = { TextButton(onClick = { showAddPage = false }) { EuLabel("Cancel") } },
             )
         }
 
@@ -2497,11 +2498,11 @@ private fun StandingEditor(
                         Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
                             androidx.compose.material3.FilterChip(
                                 selected = showSubmits, onClick = { showSubmits = true },
-                                label = { Text("Submits") },
+                                label = { EuLabel("Submits") },
                             )
                             androidx.compose.material3.FilterChip(
                                 selected = !showSubmits, onClick = { showSubmits = false },
-                                label = { Text("All edits") },
+                                label = { EuLabel("All edits") },
                             )
                         }
                         Spacer(Modifier.height(6.dp))
@@ -2553,7 +2554,7 @@ private fun StandingEditor(
                         }
                     }
                 },
-                confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Close") } },
+                confirmButton = { TextButton(onClick = { showHistory = false }) { EuLabel("Close") } },
             )
             openText?.let { (titleStr, content, entry) ->
                 // A MERGE can be reviewed again (phone rule): both parents
@@ -2616,7 +2617,7 @@ private fun StandingEditor(
                         Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
                             if (reReview != null) {
                                 TextButton(onClick = reReview, modifier = Modifier.handCursor()) {
-                                    Text("Re-review merge")
+                                    EuLabel("Re-review merge")
                                 }
                             }
                             TextButton(
@@ -2629,10 +2630,10 @@ private fun StandingEditor(
                                     showHistory = false
                                 },
                                 modifier = Modifier.handCursor(),
-                            ) { Text("Restore this version") }
+                            ) { EuLabel("Restore this version") }
                         }
                     },
-                    dismissButton = { TextButton(onClick = { openText = null }) { Text("Close") } },
+                    dismissButton = { TextButton(onClick = { openText = null }) { EuLabel("Close") } },
                 )
             }
         }

@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.components.colour
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -266,7 +267,7 @@ fun FavouriteColoursRow(
                     horizontal = 8.dp, vertical = 0.dp,
                 ),
             ) {
-                Text("Enter hex")
+                EuLabel("Enter hex")
             }
             if (favourites.isNotEmpty()) {
                 TextButton(
@@ -275,7 +276,7 @@ fun FavouriteColoursRow(
                         horizontal = 8.dp, vertical = 0.dp,
                     ),
                 ) {
-                    Text(if (isEditing) "Done" else "Edit favourites")
+                    EuLabel(if (isEditing) "Done" else "Edit favourites")
                 }
             }
         }
@@ -329,10 +330,10 @@ private fun HexEntryDialog(
                 val parsed = parseHexInput(text)
                 if (parsed != null) onConfirm(parsed)
                 else error = "Use 3 or 6 hex digits (0-9, A-F)"
-            }) { Text("OK") }
+            }) { EuLabel("OK") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { EuLabel("Cancel") }
         },
     )
 }

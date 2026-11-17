@@ -21,6 +21,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class ActiveRoomStore @Inject constructor() {
+    companion object { const val REVEAL_FRESH_MS = 8_000L }
     private val _activeRoomId = MutableStateFlow<Long?>(null)
     val activeRoomId: StateFlow<Long?> = _activeRoomId.asStateFlow()
     fun set(roomId: Long?) { _activeRoomId.value = roomId; _activeDrawerUid.value = null }
@@ -52,8 +53,20 @@ class ActiveRoomStore @Inject constructor() {
      */
     private val _revealPanelId = MutableStateFlow<Long?>(null)
     val revealPanelId: StateFlow<Long?> = _revealPanelId.asStateFlow()
-    fun askReveal(panelId: Long) { _revealPanelId.value = panelId }
+    private var revealAskedAt = 0L
+    fun askReveal(panelId: Long, now: Long = System.currentTimeMillis()) {
+        revealAskedAt = now
+        _revealPanelId.value = panelId
+    }
     fun revealDone(panelId: Long) { _revealPanelId.compareAndSet(panelId, null) }
+    /**
+     * An ask is for NOW. Every way of making a panel asks (new drawer, new
+     * cabinet, Put on home, a door, a duplicate — 2026-11-17), and some are
+     * made while the plain grid is not the one showing (edit mode). An ask
+     * that old must not move the page whenever that grid next appears.
+     */
+    fun revealIsFresh(now: Long = System.currentTimeMillis()): Boolean =
+        now - revealAskedAt in 0..REVEAL_FRESH_MS
 
     private val _currentPage = MutableStateFlow(0)
     val currentPage: StateFlow<Int> = _currentPage.asStateFlow()

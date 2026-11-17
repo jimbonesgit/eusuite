@@ -109,6 +109,22 @@ android {
     }
 }
 
+android {
+    sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/sharedFamilyLook"))
+}
+
+// THE FAMILY'S LOOK, shared rather than copied (docs/FAMILY_UI.md): the theme
+// (eumeter's palette, type and shapes) and the common parts (bar, settings
+// rows, one-line labels, the icon for each meaning) are ui-core's own files,
+// taken in at build time exactly as eumessages takes them. Three files of
+// plain Compose + Material: no ui-core dependency, nothing else of eumeter's
+// comes with them.
+val sharedFamilyLook = tasks.register<Sync>("sharedFamilyLook") {
+    from("../ui-core/src/main/kotlin/com/eumeter/ui/files") { include("EuFamilyTheme.kt", "EuFamilyParts.kt", "EuGlyphs.kt") }
+    into(layout.buildDirectory.dir("generated/sharedFamilyLook"))
+}
+tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.configureEach { dependsOn(sharedFamilyLook) }
+
 dependencies {
     // The shared transport core: endpoint recipes, mirror sync, invite
     // codec — one algorithm for the Android and desktop couriers.
@@ -123,6 +139,8 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.documentfile)
     implementation(libs.coroutines.android)
+    // The family's widget face and tone picker (the home-screen widget, Widget.kt).
+    implementation(project(":eu-widget-kit"))
     implementation(libs.work.runtime.ktx)
 
     // Google sign-in + OAuth token for the Drive REST API (no heavy Drive

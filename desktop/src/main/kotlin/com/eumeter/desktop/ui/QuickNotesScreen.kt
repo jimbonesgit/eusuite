@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,8 +20,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -143,7 +144,7 @@ fun QuickNotesScreen(store: DesktopStore) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "quick notes",
+                    text = "Quick notes",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -182,7 +183,7 @@ fun QuickNotesScreen(store: DesktopStore) {
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.weight(1f))
-                    Button(enabled = draft.isNotBlank(), onClick = capture) { Text("Capture") }
+                    FilledTonalButton(enabled = draft.isNotBlank(), onClick = capture) { EuLabel("Capture") }
                 }
             }
         }
@@ -204,7 +205,7 @@ fun QuickNotesScreen(store: DesktopStore) {
                 FilterChip(
                     selected = window == w,
                     onClick = { window = w },
-                    label = { Text(w.label) },
+                    label = { EuLabel(w.label) },
                     modifier = Modifier.handCursor(),
                 )
             }
@@ -212,7 +213,7 @@ fun QuickNotesScreen(store: DesktopStore) {
                 FilterChip(
                     selected = includeRoomKept,
                     onClick = { includeRoomKept = !includeRoomKept },
-                    label = { Text("room-kept ($roomKeptCount)") },
+                    label = { EuLabel("room-kept ($roomKeptCount)") },
                     modifier = Modifier.handCursor(),
                 )
             }
@@ -234,6 +235,7 @@ fun QuickNotesScreen(store: DesktopStore) {
                     text = if (confirmRelease)
                         "Click again — all $roomKeptCount room-kept notes become visible everywhere (room links kept)"
                     else "Release all $roomKeptCount room-kept notes to general",
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -250,7 +252,7 @@ fun QuickNotesScreen(store: DesktopStore) {
                                 tagFilter.filterNot { it.equals(tag, true) }.toSet()
                             } else tagFilter + tag
                         },
-                        label = { Text("#$tag") },
+                        label = { EuLabel("#$tag") },
                         modifier = Modifier.handCursor(),
                     )
                 }
@@ -388,9 +390,9 @@ private fun QuickNoteDialog(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { lockPrompt = false; editing = true }) { Text("Edit anyway") }
+                TextButton(onClick = { lockPrompt = false; editing = true }) { EuLabel("Edit anyway") }
             },
-            dismissButton = { TextButton(onClick = { lockPrompt = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { lockPrompt = false }) { EuLabel("Cancel") } },
         )
     }
     AlertDialog(
@@ -440,7 +442,7 @@ private fun QuickNoteDialog(
                 }
                 if (note.optBoolean("inRoomOnly")) {
                     TextButton(onClick = onReleaseToGeneral) {
-                        Text("Show in general too — keeps its room link")
+                        EuLabel("Show in general too")
                     }
                 }
                 if (editing) {
@@ -449,6 +451,7 @@ private fun QuickNoteDialog(
                             text = if (confirmDelete) "Click again — marks deleted, never erased"
                             else "Delete note",
                             color = MaterialTheme.colorScheme.error,
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -456,15 +459,15 @@ private fun QuickNoteDialog(
         },
         confirmButton = {
             if (editing) {
-                TextButton(onClick = { onSave(text, tags) }) { Text("Save") }
+                TextButton(onClick = { onSave(text, tags) }) { EuLabel("Save") }
             } else {
                 TextButton(onClick = {
                     if (lockRequired) lockPrompt = true else editing = true
-                }) { Text("Edit") }
+                }) { EuLabel("Edit") }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(if (editing) "Cancel" else "Close") }
+            TextButton(onClick = onDismiss) { EuLabel(if (editing) "Cancel" else "Close") }
         },
     )
 }

@@ -1,5 +1,6 @@
 package com.eumeter.euweather
 
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -167,9 +169,9 @@ fun AccuracyScreen(store: Store, place: Place, onDone: () -> Unit) {
         if (useStation && stTruth != null && stTruth.time.isNotEmpty()) Note(
             "${place.name}, ${stTruth.time.first().toLocalDate()} to ${stTruth.time.last().toLocalDate()}: what each model forecast, against the thermometer at ${st!!.name} (${st.id}), ${st.km} km away.",
         ) else Note("${place.name}, $start to $end: what each model forecast, against what the archive's reanalysis says happened.")
-        if (st != null && stationScores.isNotEmpty()) Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !useStation, onClick = { byStation = false }, label = { Text("Reanalysis · $ACCURACY_DAYS days") })
-            FilterChip(selected = useStation, onClick = { byStation = true }, label = { Text("Thermometer · ${st.id}") })
+        if (st != null && stationScores.isNotEmpty()) ChipRow {
+            FilterChip(selected = !useStation, onClick = { byStation = false }, label = { EuLabel("Reanalysis · $ACCURACY_DAYS days") })
+            FilterChip(selected = useStation, onClick = { byStation = true }, label = { EuLabel("Thermometer · ${st.id}") })
         } else Fold("Measure against a thermometer instead", "An independent yardstick: a weather station's own readings", key = "accuracy-station") {
             Note(
                 "The reanalysis is made with ECMWF's own forecasting system, so it tilts ECMWF's way. An airport weather station is nobody's model: " +
@@ -179,11 +181,11 @@ fun AccuracyScreen(store: Store, place: Place, onDone: () -> Unit) {
                 "This asks a second service — aviationweather.gov, the US weather service — which is sent a box about 150 km across around ${place.name} " +
                     "(to one decimal), to find the nearest station. Nothing is asked until you tap.",
             )
-            TextButton(onClick = { wantStation++ }, enabled = !stationBusy) { Text(if (stationBusy) "Finding a station…" else "Find the nearest station and measure") }
+            FilledTonalButton(onClick = { wantStation++ }, enabled = !stationBusy, modifier = Modifier.padding(start = 8.dp)) { EuLabel(if (stationBusy) "Finding a station…" else "Find the nearest station") }
             stationNote?.let { Note(it) }
         }
-        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (l in LEADS) FilterChip(selected = lead == l, onClick = { lead = l }, label = { Text(if (l == 1) "1 day ahead" else "$l days ahead") })
+        ChipRow {
+            for (l in LEADS) FilterChip(selected = lead == l, onClick = { lead = l }, label = { EuLabel(if (l == 1) "1 day ahead" else "$l days ahead") })
         }
         val at = shown.filter { it.lead == lead }.sortedBy { it.mae }
         val worst = at.maxOfOrNull { it.mae } ?: 1f
@@ -203,7 +205,7 @@ fun AccuracyScreen(store: Store, place: Place, onDone: () -> Unit) {
                         "About the model" to s.model.about,
                     ),
                 )
-                if (store.source != s.model) TextButton(onClick = { store.useSource(s.model) }) { Text("Take my forecast from ${s.model.title}") }
+                if (store.source != s.model) TextButton(onClick = { store.useSource(s.model) }) { EuLabel("Take my forecast from ${s.model.title}") }
             }
         }
 

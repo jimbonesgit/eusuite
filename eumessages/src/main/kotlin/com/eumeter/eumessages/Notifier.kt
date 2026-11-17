@@ -104,7 +104,7 @@ object Notifier {
         )
         val flags = PendingIntent.FLAG_UPDATE_CURRENT
         val b = NotificationCompat.Builder(context, if (quiet) QUIET_CHANNEL else CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_eumessages).setColor(0xFFFD5F3A.toInt())
+            .setSmallIcon(R.drawable.ic_stat_eumessages).setColor(0xFFD4860A.toInt())
             .setStyle(style).setShortcutId(shortcutId).setLocusId(androidx.core.content.LocusIdCompat(shortcutId)).setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setSubText(appLabel(context, conv.pkg)).setLargeIcon(face).setWhen(conv.lastTime).setShowWhen(true).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, convId.toInt(), openIntent(context, convId), flags or PendingIntent.FLAG_IMMUTABLE))
@@ -134,7 +134,7 @@ object Notifier {
         if (!allowed(context)) return
         channels(context)
         val open = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra(EXTRA_ROUND, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val b = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_stat_eumessages).setColor(0xFFFD5F3A.toInt())
+        val b = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_stat_eumessages).setColor(0xFFD4860A.toInt())
             .setContentTitle(if (messages == 1) "1 message" else "$messages messages")
             .setContentText(if (people == 1) "from one conversation, held for this round" else "from $people conversations, held for this round")
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setAutoCancel(true)

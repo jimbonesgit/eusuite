@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +24,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.eumeter.euweather.core.Glyph
+import com.eumeter.euweather.core.GlyphIcon
 
 /**
  * A FOLD — euweather's one way of going deeper (Jim, 2026-11-13: "a lot
@@ -61,7 +64,8 @@ fun Fold(
                 Text(title, style = if (boxed) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge, color = if (boxed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary)
                 if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(if (open) "▾" else "▸", Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // The family's fold arrow: down while closed, up while open.
+            GlyphIcon(if (open) Glyph.UP else Glyph.DOWN, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.padding(start = 8.dp).size(24.dp))
         }
         AnimatedVisibility(open) {
             Column(Modifier.fillMaxWidth().padding(start = if (boxed) 6.dp else 0.dp, end = if (boxed) 6.dp else 0.dp, bottom = 10.dp), content = content)

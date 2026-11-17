@@ -27,7 +27,10 @@ class Spread(
     val t90: FloatArray,
     val wet: IntArray,
     val known: BooleanArray,
-)
+) {
+    /** Is this spread laid on a forecast of [hours] hours? */
+    fun fits(hours: Int): Boolean = known.size == hours && wet.size == hours && t10.size == hours && t25.size == hours && t75.size == hours && t90.size == hours
+}
 
 fun parseEnsemble(json: String, onto: Forecast): Spread? {
     val h = JSONObject(json).optJSONObject("hourly") ?: return null

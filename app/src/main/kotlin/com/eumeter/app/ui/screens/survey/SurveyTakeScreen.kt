@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.eumeter.app.ui.screens.survey
 
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.euBarBleed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -81,7 +83,7 @@ fun SurveyTakeScreen(
             .padding(horizontal = 16.dp),
     ) {
         // ── Top bar ──────────────────────────────────────────────────────────
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
@@ -101,7 +103,7 @@ fun SurveyTakeScreen(
             }
         }
 
-        HorizontalDivider()
+        HorizontalDivider(Modifier.euBarBleed(16.dp, 16.dp))
 
         val current = survey ?: return
 
@@ -141,7 +143,7 @@ fun SurveyTakeScreen(
                     FilledTonalButton(
                         onClick  = { viewModel.submit(onSubmitted) },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Submit") }
+                    ) { EuLabel("Submit") }
                     Spacer(Modifier.height(32.dp))
                 }
             }
@@ -294,7 +296,7 @@ private fun DateInput(
     OutlinedButton(onClick = { showPicker = true }) {
         Icon(Icons.Outlined.CalendarToday, contentDescription = null)
         Spacer(Modifier.width(8.dp))
-        Text(draft.dateMillis?.let { formatUtcDate(it) } ?: "Pick a date")
+        EuLabel(draft.dateMillis?.let { formatUtcDate(it) } ?: "Pick a date")
     }
 
     if (showPicker) {
@@ -307,10 +309,10 @@ private fun DateInput(
                         onUpdate { it.copy(dateMillis = millis) }
                     }
                     showPicker = false
-                }) { Text("OK") }
+                }) { EuLabel("OK") }
             },
             dismissButton    = {
-                TextButton(onClick = { showPicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showPicker = false }) { EuLabel("Cancel") }
             },
         ) {
             DatePicker(state = state)
@@ -328,7 +330,7 @@ private fun TimeInput(
     OutlinedButton(onClick = { showPicker = true }) {
         Icon(Icons.Outlined.Schedule, contentDescription = null)
         Spacer(Modifier.width(8.dp))
-        Text(
+        EuLabel(
             if (draft.timeHour != null && draft.timeMinute != null)
                 String.format(Locale.US, "%02d:%02d", draft.timeHour, draft.timeMinute)
             else "Pick a time"
@@ -348,10 +350,10 @@ private fun TimeInput(
                 TextButton(onClick = {
                     onUpdate { it.copy(timeHour = state.hour, timeMinute = state.minute) }
                     showPicker = false
-                }) { Text("OK") }
+                }) { EuLabel("OK") }
             },
             dismissButton    = {
-                TextButton(onClick = { showPicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showPicker = false }) { EuLabel("Cancel") }
             },
         )
     }

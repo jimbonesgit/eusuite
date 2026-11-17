@@ -1,0 +1,47 @@
+package com.eumeter.app.widget
+
+import com.eumeter.ui.grid.GRID_COLUMNS
+import com.eumeter.ui.widget.WidgetSpec
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * WIDGETS ON THEIR WAY TO THE HOME. Another app's widget is bound in euhome
+ * (the picker, or an app's own "Add to the home screen" — PinWidgetActivity)
+ * while the home grid may not even be on screen; what was bound waits here
+ * and the home places it, on the page being looked at, the next moment it
+ * is shown. In memory only: the binding activity and the home share the
+ * process, and a widget nobody placed is released by euhome's own sweep of
+ * nothing — it simply stays bound until removed, as on any launcher.
+ */
+object PinInbox {
+    /** One bound widget: the panel's name, what it shows, its span in eumeter's grid. */
+    data class Pending(val name: String, val spec: WidgetSpec, val span: Pair<Int, Int>?)
+
+    private val waiting = MutableStateFlow<List<Pending>>(emptyList())
+    val pending: StateFlow<List<Pending>> = waiting
+
+    fun offer(item: Pending) = waiting.update { it + item }
+
+    /** Hands over everything waiting, once. */
+    fun take(): List<Pending> {
+        var out = emptyList<Pending>()
+        waiting.update { out = it; emptyList() }
+        return out
+    }
+}
+
+/**
+ * A widget's size in LAUNCHER cells (a four-column home, as its provider
+ * states it) as a span in eumeter's grid: eumeter's columns are half a
+ * launcher's, its rows two thirds — so the launcher's 4×2 is the full width
+ * and three rows, the size live widgets have always been given here. Null
+ * when the size is unknown (the home then uses that same default).
+ */
+fun hostedSpan(cellsW: Int, cellsH: Int): Pair<Int, Int>? {
+    if (cellsW <= 0 || cellsH <= 0) return null
+    val cols = (cellsW * 2).coerceIn(2, GRID_COLUMNS)
+    val rows = ((cellsH * 3 + 1) / 2).coerceIn(2, 8)
+    return cols to rows
+}

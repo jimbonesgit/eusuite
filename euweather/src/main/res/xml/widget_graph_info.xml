@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- THE WIDER ONE: now, the next 24 hours as a graph, the coming days. A
+     launcher's 4×2 by default. See widget_info.xml for the rest. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="com.eumeter.widgetkit.EuWidgetConfigActivity"
+    android:description="@string/widget_graph_description"
+    android:initialLayout="@layout/eu_widget_initial"
+    android:minWidth="250dp"
+    android:minHeight="110dp"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="70dp"
+    android:previewLayout="@layout/eu_widget_preview"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="3600000"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

@@ -465,6 +465,19 @@ files. euview has no internet and no permissions.
 | V5+ | table → *import as metric data* (HabitsImporter shape) | eumeter-specific, after V5 is used |
 | V2+ | find-in-file, line numbers | after first use |
 | V8 | video | last (desktop codecs are the heavy part) |
+| V9 | (2026-11-17) anything else is now: text when it reads as text; else its kind by its first bytes, a hex view and its strings | **built** |
+| V10 | web pages and SVG: drawn offline (scripts off, no network loads; euview's shut WebView) or as source, which is where they are edited. Without a platform engine the page is read as a document | **built** (never on a phone) |
+| V11 | documents, decks, books: `.docx` `.odt` `.rtf` `.doc` (text only) `.pptx` `.odp` `.epub` → one document view (headings, emphasis, lists, tables, pictures, Find, "Save a copy" as text/markdown). `.docx`: the text of uniform paragraphs is editable, proved byte-safe before writing (`Docx.withEdits`) | **built** (never on a phone) |
+| V12 | workbooks: `.xlsx` `.ods` → sheets as tabs over V5's table; dates, percentages, "Save as CSV" | **built** (never on a phone) |
+| V13 | saved e-mail (`.eml`): headers, text (or the HTML part read as a document), attachments open in place | **built** (never on a phone) |
+| V14 | calendar files and contact cards (`.ics` `.vcf`) as cards, or source | **built** (never on a phone) |
+| V15 | archives (`.zip` `.tar` `.tar.gz` `.gz`): listed, an entry opened in place | **built** (never on a phone) |
+
+V10–V15 parse with what the JDK and Android already have (`java.util.zip` and
+a small XML reader of our own, `ui-core/files/formats/MiniXml.kt`): **no
+dependency was added**. Not opened yet: `.xls`, `.ppt` (old binary formats —
+named for what they are, with the hex/strings view and Open with), Apple's
+`.pages` / `.numbers` / `.key`, `.7z` / `.rar` / `.bz2` / `.xz` / `.zst`.
 
 **Customisation** (the emphasis), planned for all viewers: theme colour
 (`withAccent`), reading width, font and size, per-viewer light/dark, a default

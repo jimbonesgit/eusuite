@@ -19,8 +19,8 @@
     #map { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #14110E; }
     .place { font: 12px/1.2 system-ui, sans-serif; color: #E4DACD; background: rgba(20, 17, 14, .82);
              border: 1px solid #332C26; border-radius: 10px; padding: 3px 8px; white-space: nowrap; }
-    .place.here { border-color: #FD5F3A; color: #FBB82E; }
-    .probe { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #FBB82E; background: rgba(253, 95, 58, .35); }
+    .place.here { border-color: #D4860A; color: #E8B84B; }
+    .probe { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #E8B84B; background: rgba(212, 134, 10, .35); }
     /* The map's own controls in the family's dark, like the place marks: the stock ones are white
        boxes, and the stock compact attribution sets black text, which on our dark ground could not be read. */
     .maplibregl-ctrl-group { background: #1C1815; border-radius: 10px; overflow: hidden; }
@@ -33,7 +33,7 @@
     /* Who the map is by: one "i" until it is asked for; open, light words on the dark surface. */
     .maplibregl-ctrl-attrib, .maplibregl-ctrl-attrib.maplibregl-compact {
       background: #1C1815; color: #E4DACD; font: 12px/1.5 system-ui, sans-serif; box-shadow: 0 0 0 1px #332C26; }
-    .maplibregl-ctrl-attrib a { color: #FBB82E; }
+    .maplibregl-ctrl-attrib a { color: #E8B84B; }
     .maplibregl-ctrl-attrib-button, .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
       background-color: transparent; background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='%23E4DACD' fill-rule='evenodd' viewBox='0 0 20 20'%3E%3Cpath d='M4 10a6 6 0 1 0 12 0 6 6 0 1 0-12 0m5-3a1 1 0 1 0 2 0 1 1 0 1 0-2 0m0 3a1 1 0 1 1 2 0v3a1 1 0 1 1-2 0'/%3E%3C/svg%3E"); }
   </style>
@@ -49,7 +49,7 @@
   const EMPTY = { version: 8, sources: {}, layers: [{ id: 'ground', type: 'background', paint: { 'background-color': '#1C1815' } }] };
   function report(kind, text) { try { if (window.EuweatherAndroid) EuweatherAndroid.event(kind, String(text || '')); } catch (e) {} }
 
-  const euw = window.euw = { frames: [], shown: -1, opacity: 0.8, radarOn: true, ready: false, markers: [], errors: [], labels: {} };
+  const euw = window.euw = { frames: [], forecast: [], predOn: false, shown: -1, opacity: 0.8, radarOn: true, ready: false, markers: [], errors: [], labels: {} };
   const map = euw.map = new maplibregl.Map({
     container: 'map',
     style: q.get('style') === 'empty' ? EMPTY : (STYLES[q.get('theme')] || STYLES.dark),
@@ -78,7 +78,7 @@
   // The layer our pictures go under: the first of the style's closing run of name layers — so radar and
   // satellite lie over every line and fill of the base map, and under all of its names.
   function firstLabel() {
-    const layers = (map.getStyle().layers || []).filter(l => l.id !== 'sat' && l.id.indexOf('radar') !== 0);
+    const layers = (map.getStyle().layers || []).filter(l => l.id !== 'sat' && l.id !== 'pred' && l.id.indexOf('radar') !== 0);
     let i = layers.length;
     while (i > 0 && layers[i - 1].type === 'symbol') i--;
     return i < layers.length ? layers[i].id : undefined;
@@ -105,30 +105,56 @@
     if (!map.getSource(id)) {
       map.addSource(id, { type: 'raster', tiles: [euw.frames[i]], tileSize: 256, maxzoom: euw.maxZoom || 7,
         attribution: 'Radar: <a href="https://www.rainviewer.com/">RainViewer</a>' });
-      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0, 'raster-fade-duration': 0 } }, firstLabel());
+      // A frame that is the service's FORECAST, not a measurement, is drawn grey: never to be taken for radar.
+      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-saturation': euw.forecast[i] ? -1 : 0 } }, firstLabel());
     }
     return id;
   }
-  /** The frames to choose among: tile addresses, oldest first. */
-  euw.setFrames = function (urls, maxZoom) {
+  /** The frames to choose among: tile addresses, oldest first; forecast[i] = frame i is a forecast, not a measurement. */
+  euw.setFrames = function (urls, maxZoom, forecast) {
     for (let i = 0; i < euw.frames.length; i++) {
       const id = 'radar' + i;
       if (map.getLayer(id)) map.removeLayer(id);
       if (map.getSource(id)) map.removeSource(id);
     }
-    euw.frames = urls || []; euw.shown = -1; euw.maxZoom = maxZoom || 7;
+    euw.frames = urls || []; euw.forecast = forecast || []; euw.shown = -1; euw.maxZoom = maxZoom || 7;
+    // (The predicted picture is left alone: the app keeps it while the newest measured frame is the one it was made from.)
   };
   /** Shows frame i (and loads the one after it unseen, so stepping on is instant). */
   euw.show = function (i) {
     if (!euw.ready || i < 0 || i >= euw.frames.length) return;
     const id = ensure(i);
     if (euw.shown >= 0 && euw.shown !== i && map.getLayer('radar' + euw.shown)) map.setPaintProperty('radar' + euw.shown, 'raster-opacity', 0);
-    map.setPaintProperty(id, 'raster-opacity', euw.radarOn ? euw.opacity : 0);
+    map.setPaintProperty(id, 'raster-opacity', euw.radarOn && !euw.predOn ? euw.opacity : 0);
     euw.shown = i;
     if (i + 1 < euw.frames.length) ensure(i + 1);
   };
   /** Radar on or off, without losing the frame. */
-  euw.setRadar = function (on) { euw.radarOn = !!on; if (euw.shown >= 0 && map.getLayer('radar' + euw.shown)) map.setPaintProperty('radar' + euw.shown, 'raster-opacity', on ? euw.opacity : 0); };
+  euw.setRadar = function (on) {
+    euw.radarOn = !!on;
+    if (euw.shown >= 0 && map.getLayer('radar' + euw.shown)) map.setPaintProperty('radar' + euw.shown, 'raster-opacity', on && !euw.predOn ? euw.opacity : 0);
+    if (map.getLayer('pred')) map.setPaintProperty('pred', 'raster-opacity', on && euw.predOn ? 0.9 : 0);
+  };
+  /** The PREDICTED picture (the app's own: the newest radar picture, pale and striped), as one image laid on
+      four corners [[lon, lat] × 4: top-left, top-right, bottom-right, bottom-left]; null takes it away. */
+  euw.setPredicted = function (url, corners) {
+    if (map.getLayer('pred')) map.removeLayer('pred');
+    if (map.getSource('pred')) map.removeSource('pred');
+    euw.predOn = false;
+    if (!url) return;
+    map.addSource('pred', { type: 'image', url: url, coordinates: corners });
+    map.addLayer({ id: 'pred', type: 'raster', source: 'pred', paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-resampling': 'nearest' } }, firstLabel());
+  };
+  /** Shows the predicted picture moved to these corners INSTEAD of the measured frame; null goes back to the measured one. */
+  euw.showPredicted = function (corners) {
+    const had = !!euw.predOn;
+    euw.predOn = !!corners && !!map.getLayer('pred');
+    if (map.getLayer('pred')) {
+      if (corners) map.getSource('pred').setCoordinates(corners);
+      map.setPaintProperty('pred', 'raster-opacity', euw.predOn && euw.radarOn ? 0.9 : 0);
+    }
+    if (had !== euw.predOn && euw.shown >= 0 && map.getLayer('radar' + euw.shown)) map.setPaintProperty('radar' + euw.shown, 'raster-opacity', euw.radarOn && !euw.predOn ? euw.opacity : 0);
+  };
   /** A satellite picture under the radar and the names (null takes it away): a {z}/{y}/{x} tile address. */
   euw.setSatellite = function (url, maxZoom, attribution) {
     if (map.getLayer('sat')) map.removeLayer('sat');
@@ -146,7 +172,10 @@
     const el = document.createElement('div'); el.className = 'probe';
     euw.probe = new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(map);
   };
-  euw.setOpacity = function (o) { euw.opacity = o; if (euw.shown >= 0) map.setPaintProperty('radar' + euw.shown, 'raster-opacity', o); };
+  euw.setOpacity = function (o) {
+    euw.opacity = o;
+    if (euw.shown >= 0 && euw.radarOn && !euw.predOn && map.getLayer('radar' + euw.shown)) map.setPaintProperty('radar' + euw.shown, 'raster-opacity', o);
+  };
   /** The person's places: [{name, lat, lon, label, here}] — label is what to write (name and its temperature). */
   euw.setPlaces = function (list) {
     euw.markers.forEach(m => m.remove()); euw.markers = [];
@@ -162,7 +191,35 @@
   // HOLD a finger on a spot to ask about it (a right-click does the same with a mouse).
   let holdTimer = null, holdFrom = null;
   function endHold() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } }
-  function asked(lngLat) { report('hold', lngLat.lat.toFixed(4) + ',' + lngLat.lng.toFixed(4)); }
+  // The nearest town name the map has ALREADY drawn (from its own tiles — nothing is asked of anyone): "|name|lat,lon", or "".
+  function nearestName(lngLat) {
+    try {
+      let best = null, bd = Infinity;
+      map.queryRenderedFeatures().forEach(f => {
+        if (f.sourceLayer !== 'place' || !f.geometry || f.geometry.type !== 'Point' || !f.properties || !f.properties.name) return;
+        const c = f.geometry.coordinates;
+        const dx = (c[0] - lngLat.lng) * Math.cos(lngLat.lat * Math.PI / 180), dy = c[1] - lngLat.lat;
+        const d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = f; }
+      });
+      if (!best) return '';
+      const c = best.geometry.coordinates;
+      return '|' + String(best.properties.name).replace(/\|/g, ' ') + '|' + c[1].toFixed(4) + ',' + c[0].toFixed(4);
+    } catch (e) { return ''; }
+  }
+  // A long press on a phone ALSO fires the browser's own "contextmenu" (at about half a second, before our
+  // 650 ms timer): one hold must be one ask, or the app starts on the spot twice and can drop the first answer.
+  let lastAsk = 0;
+  function asked(lngLat) {
+    endHold();
+    const t = Date.now();
+    if (t - lastAsk < 1000) return;
+    lastAsk = t;
+    report('hold', lngLat.lat.toFixed(4) + ',' + lngLat.lng.toFixed(4) + nearestName(lngLat));
+  }
+  // Where the map is looking, said to the app whenever it comes to rest (the prediction is worked out round it).
+  function looking() { const c = map.getCenter(); report('view', c.lat.toFixed(3) + ',' + c.lng.toFixed(3) + ',' + map.getZoom().toFixed(1)); }
+  map.on('moveend', looking);
   map.on('touchstart', (e) => {
     endHold();
     if (!e.points || e.points.length !== 1) return;

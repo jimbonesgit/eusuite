@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.data
 
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.euBarBleed
 import com.eumeter.app.ui.toPanelEntry
 import com.eumeter.app.ui.toPanelInputType
 import com.eumeter.ui.data.DataAgg
@@ -345,7 +347,7 @@ fun MetricDataScreen(
         // empty, so nothing moves when the metric and the count fill in.
         item(key = "header", contentType = "header") {
             Column(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
                     }
@@ -371,7 +373,7 @@ fun MetricDataScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    TextButton(onClick = { onOpenTimeline(viewModel.metricId) }) { Text("Timeline") }
+                    TextButton(onClick = { onOpenTimeline(viewModel.metricId) }) { EuLabel("Timeline") }
                 }
                 if (loaded == null || entries.isNotEmpty()) {
                     Text(
@@ -416,7 +418,7 @@ fun MetricDataScreen(
                                 FilterChip(
                                     selected = grouping == g,
                                     onClick  = { viewModel.setGrouping(g) },
-                                    label    = { Text(g.label) },
+                                    label    = { EuLabel(g.label) },
                                 )
                             }
                     }
@@ -443,7 +445,7 @@ fun MetricDataScreen(
                                 FilterChip(
                                     selected = agg == a,
                                     onClick  = { viewModel.setAgg(a) },
-                                    label    = { Text(a.label) },
+                                    label    = { EuLabel(a.label) },
                                 )
                             }
                         }
@@ -475,12 +477,12 @@ fun MetricDataScreen(
                         FilterChip(
                             selected = noteFinalOnly,
                             onClick  = { noteFinalOnly = true },
-                            label    = { Text("Final states") },
+                            label    = { EuLabel("Final states") },
                         )
                         FilterChip(
                             selected = !noteFinalOnly,
                             onClick  = { noteFinalOnly = false },
-                            label    = { Text("All edits") },
+                            label    = { EuLabel("All edits") },
                         )
                     }
                     Spacer(Modifier.height(6.dp))
@@ -546,11 +548,11 @@ fun MetricDataScreen(
             },
             confirmButton    = {
                 androidx.compose.material3.TextButton(onClick = { viewModel.deleteEntry(e); deletingId = null }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             },
             dismissButton    = {
-                androidx.compose.material3.TextButton(onClick = { deletingId = null }) { Text("Cancel") }
+                androidx.compose.material3.TextButton(onClick = { deletingId = null }) { EuLabel("Cancel") }
             },
         )
     }
@@ -723,7 +725,7 @@ private fun EntryRow(
                     androidx.compose.material3.Icon(
                         imageVector = Icons.Outlined.Delete,
                         contentDescription = "Delete entry",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(17.dp),
                     )
                 }

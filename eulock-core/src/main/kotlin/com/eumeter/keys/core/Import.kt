@@ -252,7 +252,7 @@ object Import {
                 sourceKey = "csv:$base" + if (nth > 1) "#$nth" else "",
                 draft = draft,
                 archived = at(iArch).trim().lowercase() in setOf("true", "1", "yes"),
-                category = if (draft.kind == EntryVersion.KIND_NOTE) "Note" else "Login",
+                category = if (draft.kind == EntryVersion.KIND_NOTE) "Other secret" else "Login",
             )
         }
         return Batch(if (is1P) "1Password (CSV)" else "CSV", items, emptyList())

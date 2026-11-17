@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.home
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,8 +36,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -46,7 +47,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -297,7 +297,7 @@ fun OrganiseSheet(
                     androidx.compose.material3.IconButton(onClick = { pending = emptyMap() }) {
                         Icon(Icons.Outlined.Close, contentDescription = "Cancel")
                     }
-                    Button(onClick = {
+                    FilledTonalButton(onClick = {
                         val byKey = items.associateBy { it.key }
                         onApply(
                             focusDrawerId,
@@ -323,9 +323,9 @@ fun OrganiseSheet(
                 TextButton(onClick = {
                     onPut(items.filter { it.key in picked }, OrgTarget.NewDrawer(name.trim()), move)
                     naming = null; picked = emptySet()
-                }) { Text(if (move) "Move in" else "Add in") }
+                }) { EuLabel(if (move) "Move in" else "Add in") }
             },
-            dismissButton = { TextButton(onClick = { naming = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { naming = null }) { EuLabel("Cancel") } },
         )
     }
 }
@@ -342,17 +342,17 @@ private fun TargetButton(
     // run (Jim, 2026-11-07). Loose and New drawer stay at either end.
     val folded = drawers.size > MENU_UP_TO
     Box(modifier) {
-        if (primary) Button(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text(label, maxLines = 1) }
-        else OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text(label, maxLines = 1) }
+        if (primary) FilledTonalButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text(label, maxLines = 1) }
+        else TextButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text(label, maxLines = 1) }
         if (!folded) DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Loose on $surfaceName") }, onClick = { open = false; onTarget(OrgTarget.Loose) })
+            DropdownMenuItem(text = { EuLabel("Loose on $surfaceName") }, onClick = { open = false; onTarget(OrgTarget.Loose) })
             drawers.forEach { d ->
                 DropdownMenuItem(
                     text = { Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = (d.depth * 14).dp)) },
                     onClick = { open = false; onTarget(OrgTarget.Drawer(d.id)) },
                 )
             }
-            DropdownMenuItem(text = { Text("New drawer…") }, onClick = { open = false; onNewDrawer() })
+            DropdownMenuItem(text = { EuLabel("New drawer…") }, onClick = { open = false; onNewDrawer() })
         }
     }
     if (folded && open) {
@@ -391,7 +391,7 @@ private fun TargetButton(
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { open = false }) { EuLabel("Cancel") } },
         )
     }
 }

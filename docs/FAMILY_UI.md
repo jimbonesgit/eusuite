@@ -1,0 +1,430 @@
+# The eu family's common look
+
+The reference every app in the family is held to. eumeter's phone UI is the
+model (`app/…/ui/`, shared `ui-core/`); this page writes down what it does so
+the other apps can do the same. Custom things stay custom; the core
+functional things — colours, icons, bars, menus, dialogs, settings, button
+labels — are the same everywhere.
+
+Shared code, so the values are not copied by hand:
+
+| What | Where | Who uses it |
+|---|---|---|
+| Palette, type scale, shapes (`EuFamilyTheme`, `EuFamily { }`) | `ui-core/…/ui/files/EuFamilyTheme.kt` | euview, eufiles, eumessages, eusync (phone and desktop), euhome, euweather |
+| Bar, settings rows, confirm dialog, one-line label, icon names (`EuTopBar`, `EuSection`, `EuSwitchRow`, `EuNavRow`, `EuConfirm`, `EuLabel`, `EuDeleteIcon`, `EuIcons`, `EuGearMenu`, `EuGearMenuItems`, `Modifier.euBarBleed`) | `ui-core/…/ui/files/EuFamilyParts.kt` | the same; eumeter (phone and desktop) uses `EuLabel`, `EuNavRow`, `EuSwitchRow`, `EuGearMenuItems` and `euBarBleed` on its own theme |
+| The hold that throws a sitting away (`HoldToDiscardDialog`) | `ui-core/…/ui/util/HoldToDiscard.kt` | eumeter phone and desktop |
+| The roles as Firefox's accent variables | `eubrowser/desktop/layer/chrome/*.css`; Android: the "home ground, dark" edits in `eubrowser/android/apply.py` | eubrowser |
+| The same roles as CSS variables | `eumaps/web/styles.css` (`:root`) | eumaps |
+
+euview and eufiles compile the `ui/files` package as source; eumessages,
+eusync, eusync-desktop, euhome and euweather copy the three files (`EuFamilyTheme.kt`, `EuFamilyParts.kt`,
+`EuGlyphs.kt`) at build time (`sharedFamilyLook` in its `build.gradle.kts`).
+They need only Compose, Material 3 and Material's core icons.
+
+## 1. Colour roles
+
+| Role | Dark | Light | Used for |
+|---|---|---|---|
+| background | `#14110E` | `#F5EFE6` | the page |
+| surface | `#1C1815` | `#EDE5D8` | bars, sheets |
+| surfaceVariant / surfaceContainer | `#262119` | `#E6DCCB` | cards, chips, menus |
+| surfaceContainerHigh | `#2E2820` | `#EBE3D5` | dialogs |
+| outline | `#332C26` | `#8A7D6E` | dividers, borders |
+| onSurface | `#E4DACD` | `#1A130A` | text |
+| onSurfaceVariant | `#9A8878` | `#5E544A` | secondary text, resting icons |
+| **primary (the accent)** | **`#D4860A`** amber | `#8A5500` | everything interactive: chosen chip, switch, text button, focus, main button, unread badge |
+| error | `#CF4A35` | `#CF4A35` | destructive actions, failures — nothing else |
+
+- The accent is ONE flat colour. Where an app lets the person pick a theme
+  colour, that colour takes the accent's place; nothing else changes.
+- Logo orange `#FD5F3A` → logo amber `#FBB82E` is the **mark's** gradient:
+  launcher icons, the mark drawn in an app. Never a button, badge, chip,
+  border or selection.
+- Red is spent only on: the trash icon, the word on a destructive button,
+  an error message.
+- Never pure black, never blue-grey: every Material surface role is set
+  (menus, dialogs and sheets otherwise fall back to Material's cold greys).
+
+## 2. Type and shape
+
+Type scale (Material names): titleLarge 22/28 W500 · titleMedium 16/24 W500 ·
+bodyLarge 16/24 · bodyMedium 14/20 · labelLarge 14/20 W500 · labelSmall
+11/16 W500. The platform's font; no custom family.
+
+Corners: 4 dp chips and badges · 8 dp small · 12 dp panels and cards ·
+20 dp sheets · 28 dp full sheets. Pills (chips, search fields) are fully
+round.
+
+Page gutter: 16 dp.
+
+## 3. The no-wrap rule
+
+A label on a button, chip, tab or pill is **one line**: `maxLines = 1`,
+`softWrap = false`, ellipsis (`EuLabel`; in CSS `white-space: nowrap`). A
+word is never broken in half and a label never takes a second line. When a
+label does not fit: shorten it, use the icon, or let the row scroll
+sideways (chip rows) or wrap whole buttons (action rows). Titles in a bar
+are one line with an ellipsis too.
+
+- Labels are sentence case ("Manage tags", "Save changes", "New metric"),
+  never Title Case. (Metric type names such as "Text Entry" are written into
+  the record's history and stay as they are.)
+- A hint does not live inside a label: "More: label, colours, tags…" is the
+  longest a label gets; what a button will do goes in a muted line under it.
+- A two-tap confirm keeps a one-line label ("Tap again to leave"); what the
+  second tap does is a hint under the button, never inside it.
+- In a bubble that holds two actions (eumeter's entry chip: name · Edit |
+  Undo) the name gives way with an ellipsis; the action words never shrink.
+
+## 4. Icons
+
+Material **Outlined**, 24 dp inside a 48 dp `IconButton`, tinted
+`onSurface` in a bar and `onSurfaceVariant` for quiet tools; `primary`
+while a toggle is on. Small inline icons (in a button, beside text) are
+18 dp with a 6 dp gap. Every icon-only control carries a
+`contentDescription`. An icon replaces the word wherever the meaning is
+unambiguous; text glyphs (`←`, `✕`, `⚙`, `↑`) are never used as icons.
+
+One icon per meaning:
+
+| Meaning | Icon (`Icons.Outlined.…`) | Note |
+|---|---|---|
+| Back | `AutoMirrored.ArrowBack` | first thing in a bar: the way you came |
+| Up to the parent | `EuIcons.Up` (Material's `ArrowUpward`) | a folder's bar in a file browser, where the arrow leads to the folder above; at a folder's top, where it leaves, it is Back again |
+| Close / dismiss / cancel a mode | `Close` | |
+| Add / new | `Add` | |
+| Edit | `Edit` (pencil) | editing an existing thing, not creating |
+| Delete | `Delete` (trash) | **always `error` tint** (`EuDeleteIcon`) |
+| Done / confirm | `Check` | |
+| Search / find | `Search` | |
+| Settings | `Settings` (gear) | |
+| More | `MoreVert` | the one overflow |
+| Copy | `ContentCopy` | |
+| Cut | `ContentCut` | |
+| Share | `Share` | |
+| Open in another app / elsewhere | `AutoMirrored.OpenInNew` | |
+| Undo / redo | `AutoMirrored.Undo` / `Redo` | |
+| Archive | `Archive` | |
+| Folder | `Folder` | `FolderOpen` for "choose a folder" |
+| History | `History` | |
+| Lock | `Lock` | |
+| Sync | `Sync` | |
+| Info | `Info` | |
+| Tune / options | `Tune` | |
+| Colour | `Palette` | |
+| Time / later | `Schedule` | `Alarm` for a ringing alarm |
+| Notifications | `Notifications` / `NotificationsOff` | |
+| Keep / bookmark | `Bookmark` (`BookmarkBorder` when not kept) | |
+| Star | `Star` (`StarOutline` when not) | |
+| Tags | `Sell` | |
+| List / grid view | `AutoMirrored.ViewList` / `GridView` | |
+| Resize | `OpenInFull` | |
+| Drag | `DragHandle` | |
+| Expand / collapse, previous / next | `KeyboardArrowDown` / `KeyboardArrowUp` | a fold shows Down while closed, Up while open — in lists and trees alike |
+| Previous / next page, sideways | `AutoMirrored.KeyboardArrowLeft` / `KeyboardArrowRight` | month, home page, panel pager |
+| A row that leads somewhere | `AutoMirrored.ArrowForwardIos` | at the row's end, `onSurfaceVariant` |
+| Send | `AutoMirrored.Send` | |
+| Play / pause | `Filled.PlayArrow` / `Filled.Pause` | the one filled pair |
+| My location (eumaps) | `MyLocation` | |
+
+`EuIcons` names the ones every app needs (they are in Material's core set,
+plus three drawn in `EuGlyphs`); apps with the extended icon library use the
+table for the rest. On the web the same Outlined paths are inline SVG
+(`icon()` in `eumaps/web/src/ui.js`).
+
+## 5. Top bar (`EuTopBar`)
+
+- A plain row on the page's own background: no coloured band, no elevation.
+- 48 dp high (the icon button's height). Back arrow at the start edge;
+  without one the title starts at the 16 dp gutter.
+- Title in titleLarge, one line. A quiet second line (bodySmall,
+  `onSurfaceVariant`, one line) is allowed under it.
+- Actions at the end are icon buttons, 4 dp from the edge; rarely used ones
+  go behind one `MoreVert`.
+- A `HorizontalDivider` under the bar.
+- A selection bar is the same row on `secondaryContainer` with `Close` at
+  the start.
+- A page that is one padded column with the bar as its first row puts
+  `Modifier.euBarBleed()` on that row (and `euBarBleed(16.dp, 16.dp)` on the
+  divider under it), so the arrow is at the edge there too.
+- On the desktop, a page inside a tab has no bar of its own; where it needs
+  a way back it is a `TextButton` with the back arrow and the name of the
+  place ("Surveys", "Metrics").
+
+## 6. Menus
+
+Material `DropdownMenu` on `surfaceContainer`. Items are text only
+(bodyLarge), one line, no leading icons. Plain actions first; the rest
+behind one "More…". Groups are separated by a `HorizontalDivider`. A
+destructive item is last, after a divider, its text in `error`, and ends in
+"…" when it asks first. Order by meaning or use, never alphabetically.
+
+### The gear (`EuGearMenu`)
+
+Every app's home has the gear (`Settings`) as the LAST action at the top
+right. A tap drops down a menu of the few settings worth changing without
+leaving the page, and its last item, under a divider, is always **"Open
+settings"** — the page with full control. Quick items are written in the
+menu's scope: `Switch(label, checked) { … }` flips in place and leaves
+the menu open; `Choice(label, options, selected) { … }` shows the chosen
+one in the accent and unfolds the others on a tap (with two it just flips);
+`Action(label) { … }` does it and closes; `Divider()` between groups. A
+quick item is always a setting that also lives on the settings page, never
+one that exists only in the menu. Three to six items, ordered by use.
+
+eumeter's home (phone and desktop) draws its own gear button — 34 dp in a
+tight row on the phone; in the window's strip on the desktop — so it calls
+`EuGearMenuItems` inside its own `DropdownMenu`: the same scope, divider and
+"Open settings". Its quick settings lead (phone: "Dark theme", "Sync
+button" Quick sync / Full check, "Arrange panels" — the one act among
+them, because edit mode has no other named door; desktop: "Sync button");
+the ways in that Jim put behind that gear (manage pages, the log, recent
+notes, the shelves, layout import, "Open eusync") follow under a divider.
+Anything that names eusync shows only where eusync is installed. euhome is
+one page — the page IS its settings — and has no gear.
+
+```kotlin
+EuTopBar("eufiles", onBack = null) {
+    EuGearMenu(onOpenSettings = { go(Settings) }) {
+        Switch("Show hidden files", hidden) { setHidden(it) }
+        Choice("View", listOf("List", "Grid"), if (grid) 1 else 0) { setGrid(it == 1) }
+    }
+}
+```
+
+## 7. Dialogs (`EuConfirm`)
+
+Material `AlertDialog` on `surfaceContainerHigh`. Title is the question
+("Delete “name”?"); text says what happens and what does not. The action is
+the confirm button (right), Cancel the dismiss button (left of it); both
+`TextButton`. A destructive action's word is in `error`. Long content
+scrolls inside the dialog; shown text is selectable.
+
+A dialog that is a small editor (not a question) has its main act — "Save",
+"Done" — as a `FilledTonalButton`; one whose confirm is a weighty commit
+(§10) has it as a filled `Button`. An ask with one field (a name, a hex
+colour: "Rename", "New folder") is a question, not an editor: both buttons
+stay `TextButton`. Throwing away something that cannot be
+got back and took time to make (a room session, a recording) is a hold, not
+a tap: `HoldToDiscardDialog`, on the phone and the desktop alike; its one
+ordinary button is the safe one ("Keep …"), tonal.
+
+System dialogs, tray menus and a desktop's own choosers (zenity/kdialog in
+eubrowser) stay the system's: never themed.
+
+## 8. Settings
+
+- Bar "Settings", then one scrolling column in the 16 dp gutter.
+- Section (`EuSection`): name in titleMedium, what it is in bodySmall
+  `onSurfaceVariant` under it. 16–24 dp between sections.
+- Switch row (`EuSwitchRow`): label (bodyMedium; bodySmall note under it)
+  at the start, `Switch` at the end; the whole row flips it.
+- Row that opens a page (`EuNavRow`): bodyMedium label, 12 dp vertical
+  padding, `ArrowForwardIos` at the end.
+- One-of-several: a row of `FilterChip`s that scrolls sideways.
+- A plain action that changes the setting in place (reset, pick a value,
+  test): a `TextButton` aligned with the text (no content padding), label
+  one line. A section's act that leaves the page or starts work (opens a
+  picker, another app, an import, a sync) is a button, weighed by §10.
+- A destructive action is last, in `error`, with the trash icon.
+- List section head (in lists and browsers, not settings): labelMedium
+  SemiBold `onSurfaceVariant` over a hairline.
+
+## 9. Buttons and chips
+
+- Main action on a page: `FilledTonalButton` (optionally an 18 dp icon,
+  6 dp gap, then the label). When it is a filled `Button` instead: §10.
+- Secondary and dialog actions: `TextButton`.
+- Toggles and choices: `FilterChip` / a pill, the chosen one in the accent
+  (tinted fill, accent border). Chip rows scroll sideways.
+- An icon-only action: `IconButton`.
+
+## 10. Button weight
+
+How heavy a button looks says how much the press deserves a thought.
+Tonal almost everywhere; filled is rare and means "stop and mean it"
+(Jim, 2026-11-17).
+
+| Weight | Composable | For |
+|---|---|---|
+| **Tonal** | `FilledTonalButton` | The default. The main act of a page, sheet, small-editor dialog or settings section: Save, Done, Submit, Add, New …, Start, Open …, Choose …, Sync. One item or one sitting is touched, and it can be put right by editing or deleting that one thing. |
+| **Filled** | `Button` (accent) | A weighty commit only — see the test. |
+| **Text** | `TextButton` | The way out (Cancel, Back, Not now, Later, Close, Skip); both buttons of an ordinary question (§7); the lesser act beside a tonal or filled one; an in-place settings action (§8). |
+| **Destructive** | `TextButton` in `error` / `EuDeleteIcon` / `HoldToDiscardDialog` | Anything that loses data (§6–8). Never a tonal or filled button. |
+| **Outlined** | `OutlinedButton` | Two things only: a **value field** — its label is the current value and a tap opens the picker (a date, a time); and the lesser controls of a **live alarm or timer** (below). Never an action's weight anywhere else. |
+
+`ElevatedButton` is not used.
+
+**The test — three questions, in this order; the first yes decides.**
+
+1. **Is data lost?** (delete, discard, remove with its contents, overwrite
+   with no copy kept) → destructive treatment. This wins over everything
+   below: a weighty AND destructive act is destructive, never amber.
+2. **Is it a weighty commit?** All of (a) and one of (b):
+   - (a) it is the **last press inside the app** before the work runs. A
+     button that opens a page, a form, a preview or an ask is not the
+     commit — the confirm that follows is. A system file or folder picker
+     does not count as a further step: if picking is all that is left, the
+     button that opens the picker is the commit.
+   - (b) the work **moves, imports, replaces, merges or repaints many
+     things at once** — a whole record, folder, vault, room, or a batch
+     chosen in one go; or it **joins this record with other people's**
+     (join a shared room, link a shared room's folder); or it is the
+     **confirm of a warning** the person was just shown ("… — I
+     understand").
+
+   → filled.
+3. **Otherwise** → tonal if it is the main act of its page, dialog or
+   section; text if it is the way out or the lesser act beside the main
+   one.
+
+**What does not make a button filled.** Being the only button, being
+first-run, being important to us, or needing set-up ("Open eusync…").
+Pointing the app at a folder (nothing is moved; choosing again undoes it).
+A sync, however much it carries: syncing is everyday. Sharing a room (it
+offers; nothing of anyone else's arrives until they join).
+
+**Limits.**
+
+- At most ONE filled button on a screen or dialog. If two acts both pass
+  question 2, each gets its own ask, and the opener of each is tonal.
+- Filled is never in a list row and never repeated per item. A row's own
+  act may be tonal (one per row) or a `TextButton`.
+- One main button per group. The lesser act beside it is a `TextButton`.
+  Two true equals, neither the default (Quick sync / Full check; Join a
+  room / Share a room; Google Drive / My own server), are both tonal.
+- A filled button's colours are the accent's. The one other colour allowed
+  is a room's own colour on an act that paints with it ("Repaint now").
+
+**A live alarm or timer is its own case.** While one rings or runs, the
+control that stops it is a filled `Button` — in `error` while it rings
+("OFF"), accent while it only runs ("Stop and record") — because it must
+be found half-asleep; the lesser controls beside it (Snooze, Pause,
++1 min) are `OutlinedButton` so they still read as buttons. This is the
+only place a filled button means urgency rather than weight.
+
+**A warning about harm is not a weighty commit.** Where the ask warns
+that going on may hurt the person (a look-alike page asking for a
+password, an unknown sender), the SAFE answer is the main act — tonal,
+worded as the act ("Don't fill") — and going on is a `TextButton`
+("Fill anyway"). Filled never invites the risky press.
+
+**In a destructive ask** both buttons are `TextButton` (§7): the safe one
+plain, the destructive word in `error`. Only in `HoldToDiscardDialog`,
+where the destructive act is a hold, is the safe act ("Keep …") a tonal
+button.
+
+Examples (as built in eumeter, eusync, euhome, eumessages, eulock and the
+widget kit):
+
+| Button | Where | Class | Why |
+|---|---|---|---|
+| Save / Save changes / Done | editors, sheets, small-editor dialogs | tonal | one item, edit it again |
+| Submit | survey; note version | tonal | one response; delete it |
+| New tag / New survey / New metric… / New room… / Add question | list heads | tonal | opens a form |
+| Start session | room | tonal | one sitting; stop it |
+| Log / Capture / Log pulse / Save entry | desktop capture | tonal | one row |
+| Next / Begin | first-run pages | tonal | paging |
+| Choose a folder / Use it / Choose folder | first run (phone, desktop) | tonal | points the app at a folder; nothing moves |
+| Open eusync / Open eusync… / Get eusync | settings | tonal | opens another app |
+| Quick sync now + Full check now | settings; eusync | tonal, both | equals; a sync is everyday |
+| Sync all rooms / Join a room / Share a room | eusync home | tonal | a sync; openers of a flow |
+| Import a folder of notes… / Import from Habits… / Import voice notes… | phone settings | tonal | each opens a preview; the preview's "Import" commits |
+| Import | the vault, Habits and voice-note previews | **filled** | a batch into the record |
+| Import a folder of notes… | desktop settings | **filled** | no preview there: the folder picker is all that is left |
+| Import (a pasted survey) / Copy to mine | surveys | tonal | one survey |
+| Move record to this phone… | phone settings | **filled** | the whole record; only the folder picker follows |
+| Move it — I understand | adding a metric to a room | **filled** | confirm of a warning |
+| Repaint now — every metric in this room | room settings, second tap | **filled** (room colour) | every metric at once |
+| Join | eusync's join dialog | **filled** | joins the record with other people's |
+| Link a shared room folder… | desktop rooms | **filled** | the same join; only the picker follows |
+| Pick what to keep | note conflict | tonal | opens the picker; the default answer |
+| Keep session / Keep recording / Keep it | hold-to-discard | tonal | the safe act; the discard is the hold |
+| Keep + Delete | "Delete “survey”?" | text + text in `error` | an ordinary destructive ask |
+| Discard this observation / Delete … | sheets, menus, settings | destructive | data is lost |
+| Cancel / Back / Later / Skip / Close | everywhere | text | the way out |
+| Move to… + Add to… | organise sheet | tonal + text | main and lesser of a pair |
+| Change folder + Refresh now | desktop settings | text + tonal | lesser and main of a pair |
+| a date / a time | backfill, survey answers | outlined | value field |
+| Put on home / Put 3 on home | app drawer, apps picked | tonal | adds tiles; each comes off again |
+| Done | a widget's colours page | tonal | one widget; open it again |
+| Import / Use it | "Import layout from …?", "Use …'s arrangement?" | **filled** | repaints a whole arrangement in one press; an arrangement is not recorded data, so it is not question 1 |
+| Restore this version / Make this the current version / Restore (a row) | note versions, eulock history, shelves | text (tonal for eulock's deleted entry) | one item; the version it replaces is kept |
+| Set it up (recommended) / Pick again / Try again | the record-move asks | **filled** | the same commit as "Move record to this phone…": only the folder picker follows |
+| Start the move (recommended) / Continue / Open browser and sign in | eusync's asks | text | opens eumeter, a folder picker that only points, a browser |
+| Start carrying / Use this server | eusync's own-server form (phone, desktop) | **filled** | the last press before the whole record meets what that folder holds; its opener "My own server" stays tonal |
+| Set up / Share this room | eusync's host-a-room form, share ask | text | sharing only offers |
+| Join a room from a folder (no eusync)… | phone rooms | **filled** | the phone's "Link a shared room folder…" |
+| Bring in 12 | desktop's bookmark folders ask; eulock's import preview | **filled** | a batch chosen in one go |
+| Import | eumessages' chat-export page | **filled** | a batch of messages |
+| Choose Signal's main.jsonl | eumessages settings | **filled** | no preview: the file picker is all that is left before a whole history comes in |
+| Send in your mail app / Allow notification access / Choose who goes here | eumessages | tonal | opens another app, a system page, a picker |
+| Show my 24 words / I've written them down / Check | eulock first run | tonal | paging; the warning on the page is not about the press |
+| Choose a folder | eulock first run; Recovery with no folder yet | tonal | first run does not make it filled; points the vault at a folder |
+| Keep it here for now | eulock "Only on this phone?" | **filled** | confirm of a warning |
+| Move to another folder | eulock Recovery | **filled** | the whole vault is copied; only the folder picker follows |
+| Recover | eulock's recover page; its "One slip found" ask | **filled** (one each) | brings a whole vault onto this device |
+| Don't fill + Fill anyway | eulock "Fill it here?" (a login saved for another site) | tonal + text | a warning about harm: the safe answer leads (below) |
+| Unlock / Open / Turn on / Turn off / Use fingerprint / Save | eulock | tonal | the main act of its page; one setting, one entry |
+| Remove | eulock "Remove from this phone?" | text in `error` | this device's vault goes: destructive, never amber |
+| Allow + Don't allow | eulock's browser pairing ask | text + text | an ordinary question |
+| OFF + Snooze 10m; Stop and record + Pause, +1 min | ringing alarm; running timer | filled + outlined | the live alarm/timer case |
+| Open a file / Open with… (no viewer) / Try again | euview's empty page; a file with no viewer; euweather with no forecast | tonal | the one act of the page |
+| Save (+ Cancel / Done) | the text and .docx editors; euweather's condition editor and "name this spot" | tonal + text | one file, one item |
+| Paste here / Move here / Copy here | eufiles' clipboard strip and its place chooser | tonal | everyday in a file manager, and the Undo bar takes it back |
+| Extract all / Back up now / Link a folder / Allow access to all files | eufiles | tonal | the main act of its page, sheet or section; a backup run is a sync |
+| Connect eumeter's folder + Choose another folder… | eufiles settings | tonal + text (text once connected: "… again", "Change") | points eufiles at a folder; main and lesser |
+| Back up | eufiles "Back up 2 GB?" | **filled** | the last press before a whole folder is copied into the eumeter folder |
+| Back them up + Skip this time | eufiles "Lots changed in …" | **filled** + text | a batch of files at once, after the warning |
+| Rename / Create / Save (a folder's name) / OK (a hex) | one-field asks | text | a question (§7) |
+| Put back + Delete forever; Empty; Clear | eufiles trash, backup shelf | text + text in `error` | an ordinary destructive ask |
+| New condition / Add “Weather now” + Add “Weather graph” / Get it (one large request) / Find the nearest station | euweather settings folds | tonal (the two widgets are equals) | opens a form, the launcher's sheet, or starts a fetch (§8) |
+| Take my forecast from … / Search / Arrange / Back to today | euweather | text | an in-place setting; the lesser act beside a field |
+| Use my location / Show places matching any / Teach eumaps this word / Ask Claude what it means | eumaps empty states, settings | tonal (`.btn.tonal`) | the one act of that state or section |
+| Google Maps + Share, More | eumaps place card | tonal + text (`.btn.text`) | main and lesser; the hand-offs under "More" are text too |
+| Clear cached map data / Retry / Refresh | eumaps settings | text | in-place settings actions (map tiles are fetched again: not data loss) |
+| Submit + Cancel | desktop's "Submit" ask (`ConfirmDialog`) | text + text | an ordinary question; `destructive = true` only for "Delete “survey”?" |
+
+## 11. What still differs from this page
+
+Brought into line on 2026-11-17, in every app of the family: trash tint,
+destructive words, the back arrow's place (and the up arrow where the bar
+leads to the parent folder), title case and lowercase page titles, one
+icon variant per meaning (Undo, OpenInNew, PlayArrow, folds), settings rows
+(`EuNavRow`, `EuSwitchRow`), one-line labels on every button, chip, tab and
+menu item, text glyphs used as icons (`←`, `✕`, `⚙`, `▾`, `‹ ›`, `+`, a
+row's `›`), button weight (§10) on every `Button`, `FilledTonalButton`,
+`OutlinedButton` and weighty `TextButton` confirm, the gear on every home
+(§6), and desktop's `ConfirmDialog` (red only with `destructive = true`).
+
+What is still open, each with its reason:
+
+- **eumessages-desktop is not weighed** (§10) and has not been checked
+  against this page since its sending work began: it was being rebuilt
+  while the rest was done, and is left to that work.
+- **eumeter's gear holds more than three to six items.** The quick
+  settings and "Open settings" are as §6 says, but the ways in that Jim
+  placed behind that gear one by one (manage pages, the log, recent notes,
+  "No panel here", "Removed panels", "Import a layout…", "Open eusync")
+  are still in the same menu, under a divider. Moving them is his call.
+  "View home as a list" is there as an action, not as a `Choice`: it is
+  not on the settings page, and a quick item must be.
+- **eumeter's menus are labelLarge, not bodyLarge** (§6): Material's
+  default, the same in every eumeter menu on the phone and the desktop.
+  The family's shared menus are bodyLarge. Changing eumeter's is one
+  decision for all of its menus (the desktop's would grow), not made here.
+- **Marks inside content stay text**: sort direction in a list header
+  (`▲` / `▼` after the column's name), a panel's or home-screen widget's
+  face ("room ▸", "drawer ▸", "note ▸"), an annotation's `✎` in a row,
+  and `›` between the parts of a path ("Work › Invoices"). They are part
+  of what is read, not controls; a widget's face is drawn as text by the
+  launcher.
+- **"Discard this observation"** (`EntryEditSheet`) is one tap, styled as
+  destructive (trash + `error`), with no ask. Adding an ask changes what
+  the press does, so it waits for Jim.
+- **eulock first run**: "Choose a folder" is tonal and the main act, "Not
+  now, keep it on this phone" is the text button beside it, and "Keep it
+  here for now" in the "Only on this phone?" warning is filled (confirm of
+  a warning). Built on the sensible reading of §10; Jim has not said.
+- **Metric type names** ("Text Entry") stay Title Case: they are written
+  into the record's history (§3).

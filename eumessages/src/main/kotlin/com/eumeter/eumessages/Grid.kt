@@ -1,5 +1,9 @@
 package com.eumeter.eumessages
 
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Add
+import com.eumeter.ui.files.EuLabel
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -102,7 +106,7 @@ fun GridHome(store: Store, open: (Long) -> Unit, openSpace: (String) -> Unit) {
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(18.dp))
-            FilledTonalButton(onClick = { adding = true }) { Text("Choose who goes here") }
+            FilledTonalButton(onClick = { adding = true }) { EuLabel("Choose who goes here") }
         }
     } else Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState(), enabled = dragging < 0)) {
@@ -178,8 +182,8 @@ fun GridHome(store: Store, open: (Long) -> Unit, openSpace: (String) -> Unit) {
         }
         if (arranging) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Drag to move. A tile dropped on another takes its place.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { adding = true }) { Text("Add") }
-            FilledTonalButton(onClick = { arranging = false }) { Text("Done") }
+            IconButton(onClick = { adding = true }) { Icon(Icons.Outlined.Add, "Add to the grid") }
+            IconButton(onClick = { arranging = false }) { Icon(Icons.Outlined.Check, "Done", tint = MaterialTheme.colorScheme.primary) }
         }
     }
     if (adding) TilePicker(store) { adding = false }
@@ -200,12 +204,12 @@ private fun TileFace(store: Store, p: Placed, arranging: Boolean, onTap: () -> U
     val unread = c?.unread ?: p.members.sumOf { it.unread }
     val colors = MaterialTheme.colorScheme
     val tint = parseColor(c?.color)
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(12.dp)
     val title = c?.title ?: p.tile.ref
     Box(
         Modifier.fillMaxSize().clip(shape)
             .background((tint ?: colors.surfaceVariant).copy(alpha = if (tint != null) 0.20f else 0.80f))
-            .then(if (unread > 0) Modifier.border(1.5.dp, accentBrush(), shape) else Modifier.border(1.dp, colors.outlineVariant, shape))
+            .then(if (unread > 0) Modifier.border(1.dp, accentBrush(), shape) else Modifier.border(1.dp, colors.outlineVariant, shape))
             .then(if (arranging) Modifier else Modifier.combinedClickable(onClick = onTap, onLongClick = onHold)),
     ) {
         val bright = Modifier.alpha(warmth(c?.lastTime ?: (p.members.maxOfOrNull { it.lastTime } ?: 0)))
@@ -214,19 +218,19 @@ private fun TileFace(store: Store, p: Placed, arranging: Boolean, onTap: () -> U
             c == null -> Column(Modifier.fillMaxSize().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Row(bright, horizontalArrangement = Arrangement.spacedBy((-8).dp)) { for (m in p.members.take(if (p.tile.size == 1) 2 else 4)) Face(store, m, if (p.tile.size == 1) 30 else 38, badge = false) }
                 Spacer(Modifier.height(6.dp))
-                Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal)
+                Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal)
                 if (p.tile.size != 1) Text("${p.members.size} conversations", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
             p.tile.size == 1 -> Column(Modifier.fillMaxSize().padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Box(bright) { Face(store, c, 50, badge = true) }
                 Spacer(Modifier.height(5.dp))
-                Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal)
+                Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal)
             }
             p.tile.size == 2 -> Row(Modifier.fillMaxSize().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(bright) { Face(store, c, 50, badge = true) }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal)
+                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal)
                     Text(c.lastText.replace('\n', ' '), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
                 }
             }
@@ -235,7 +239,7 @@ private fun TileFace(store: Store, p: Placed, arranging: Boolean, onTap: () -> U
                     Box(bright) { Face(store, c, 44, badge = true) }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal)
+                        Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal)
                         Text(shortWhen(context, c.lastTime), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     }
                 }
@@ -285,6 +289,6 @@ private fun TilePicker(store: Store, close: () -> Unit) {
                 items(convs, key = { it.id }) { c -> Line("conv", c.id.toString(), c.title) { Face(store, c, 38, badge = true) } }
             }
         },
-        confirmButton = { TextButton(close) { Text("Done") } },
+        confirmButton = { TextButton(close) { EuLabel("Done") } },
     )
 }

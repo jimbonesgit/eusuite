@@ -1,5 +1,6 @@
 package com.eumeter.ui.panel
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -208,11 +209,11 @@ fun StringPanelContent(
                             showInput = false
                         }
                     }
-                ) { Text("Save") }
+                ) { EuLabel("Save") }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { showInput = false }) {
-                    Text("Cancel")
+                    EuLabel("Cancel")
                 }
             },
         )

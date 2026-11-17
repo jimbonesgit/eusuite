@@ -1,5 +1,7 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
@@ -18,13 +20,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -212,8 +213,8 @@ private fun SurveyHub(
                 Icon(Icons.Outlined.Add, contentDescription = "New survey")
             }
             Spacer(Modifier.weight(1f))
-            OutlinedButton(onClick = { importing = true }, modifier = Modifier.handCursor()) {
-                Text("Import…")
+            TextButton(onClick = { importing = true }, modifier = Modifier.handCursor()) {
+                EuLabel("Import…")
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -284,8 +285,8 @@ private fun SurveyHub(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Button(onClick = { onTake(survey) }, modifier = Modifier.handCursor()) {
-                        Text("Take")
+                    FilledTonalButton(onClick = { onTake(survey) }, modifier = Modifier.handCursor()) {
+                        EuLabel("Take")
                     }
                     Spacer(Modifier.width(8.dp))
                     var menu by remember { mutableStateOf(false) }
@@ -295,23 +296,23 @@ private fun SurveyHub(
                         }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(
-                                text = { Text(if (taken == 0) "No responses yet" else "Responses ($taken)") },
+                                text = { EuLabel(if (taken == 0) "No responses yet" else "Responses ($taken)") },
                                 enabled = taken > 0,
                                 onClick = { menu = false; onResponses(uid) },
                             )
                             DropdownMenuItem(
-                                text = { Text("Edit") },
+                                text = { EuLabel("Edit") },
                                 onClick = { menu = false; onEdit(survey) },
                             )
                             DropdownMenuItem(
-                                text = { Text("Copy shareable text") },
+                                text = { EuLabel("Copy shareable text") },
                                 onClick = {
                                     menu = false
                                     exporting = survey.title to SurveyCodec.encode(survey)
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Put on home grid") },
+                                text = { EuLabel("Put on home grid") },
                                 enabled = adapter.rowOf(survey)?.let {
                                     SurveyOps.metricForSurvey(store, it)
                                 } == null,
@@ -323,7 +324,7 @@ private fun SurveyHub(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text(if (survey.isArchived) "Unarchive" else "Archive") },
+                                text = { EuLabel(if (survey.isArchived) "Unarchive" else "Archive") },
                                 onClick = {
                                     menu = false
                                     adapter.rowOf(survey)?.let {
@@ -332,7 +333,7 @@ private fun SurveyHub(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Delete") },
+                                text = { EuLabel("Delete", color = MaterialTheme.colorScheme.error) },
                                 onClick = { menu = false; confirmDelete = survey },
                             )
                         }
@@ -399,14 +400,14 @@ private fun SurveyHub(
                           // survey with its own uid, never a second claim on
                           // the room's row, which is what keeps "which one am
                           // I editing?" answerable.
-                          OutlinedButton(
+                          FilledTonalButton(
                               onClick = {
                                   SurveyOps.importSurvey(
                                       store, SurveyCodec.encode(f.survey),
                                   )
                               },
                               modifier = Modifier.handCursor(),
-                          ) { Text(if (already) "Copy again" else "Copy to mine") }
+                          ) { EuLabel(if (already) "Copy again" else "Copy to mine") }
                           Spacer(Modifier.width(8.dp))
                           // Sharing a room's survey onward needs no copy in
                           // your record first — it is the same portable text.
@@ -423,7 +424,7 @@ private fun SurveyHub(
                                   onDismissRequest = { rmenu = false },
                               ) {
                                   DropdownMenuItem(
-                                      text = { Text("Copy shareable text") },
+                                      text = { EuLabel("Copy shareable text") },
                                       onClick = {
                                           rmenu = false
                                           exporting = f.survey.title to
@@ -469,6 +470,7 @@ private fun SurveyHub(
                 "The survey stops being offered. Nothing has been recorded with it yet."
             },
             confirmLabel = "Delete",
+            destructive = true,
             onDismiss = { confirmDelete = null },
             onConfirm = {
                 adapter.rowOf(survey)?.let { SurveyOps.deleteSurvey(store, it) }
@@ -534,13 +536,13 @@ private fun ImportSurveyDialog(onDismiss: () -> Unit, onImport: (String) -> Bool
             }
         },
         confirmButton = {
-            Button(
+            FilledTonalButton(
                 onClick = { if (!onImport(text)) rejected = true },
                 enabled = text.isNotBlank(),
                 modifier = Modifier.handCursor(),
-            ) { Text("Import") }
+            ) { EuLabel("Import") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -572,15 +574,15 @@ private fun ShareSurveyDialog(title: String, text: String, onDismiss: () -> Unit
             }
         },
         confirmButton = {
-            Button(
+            FilledTonalButton(
                 onClick = {
                     clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
                     onDismiss()
                 },
                 modifier = Modifier.handCursor(),
-            ) { Text("Copy") }
+            ) { EuLabel("Copy") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Close") } },
     )
 }
 
@@ -595,7 +597,7 @@ private fun SurveyResponsesScreen(store: DesktopStore, surveyUid: String, onBack
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack, modifier = Modifier.handCursor()) { Text("← Surveys") }
+            TextButton(onClick = onBack, modifier = Modifier.handCursor()) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); EuLabel("Surveys") }
             Spacer(Modifier.width(8.dp))
             Text(survey?.title ?: "Responses", style = MaterialTheme.typography.titleMedium)
         }

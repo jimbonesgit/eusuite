@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.log
 
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.euBarBleed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -121,13 +123,13 @@ fun PeriodReportsScreen(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed().fillMaxWidth()) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    text  = "period reports",
+                    text  = "Period reports",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -147,13 +149,13 @@ fun PeriodReportsScreen(
                 FilterChip(
                     selected = selected == null,
                     onClick  = { viewModel.selectShape(null) },
-                    label    = { Text("All") },
+                    label    = { EuLabel("All") },
                 )
                 state.shapes.forEach { shape ->
                     FilterChip(
                         selected = selected == shape.key,
                         onClick  = { viewModel.selectShape(shape.key) },
-                        label    = { Text("${shape.label} (${shape.count})") },
+                        label    = { EuLabel("${shape.label} (${shape.count})") },
                     )
                 }
             }
@@ -221,7 +223,7 @@ fun PeriodReportsScreen(
                 }
             },
             confirmButton    = {
-                TextButton(onClick = { openReport = null }) { Text("Close") }
+                TextButton(onClick = { openReport = null }) { EuLabel("Close") }
             },
         )
     }

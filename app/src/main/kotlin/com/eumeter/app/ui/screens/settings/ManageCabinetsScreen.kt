@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.settings
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -108,8 +109,8 @@ fun ManageCabinetsScreen(onBack: () -> Unit, viewModel: ManageCabinetsViewModel 
             onDismissRequest = { renaming = null },
             title = { Text("Rename cabinet") },
             text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = { TextButton(onClick = { viewModel.rename(d.uid, name); renaming = null }) { Text("Rename") } },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { viewModel.rename(d.uid, name); renaming = null }) { EuLabel("Rename") } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { EuLabel("Cancel") } },
         )
     }
     deleting?.let { d ->
@@ -130,10 +131,10 @@ fun ManageCabinetsScreen(onBack: () -> Unit, viewModel: ManageCabinetsViewModel 
             },
             confirmButton = {
                 TextButton(onClick = { viewModel.delete(d.uid); deleting = null }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { EuLabel("Cancel") } },
         )
     }
 }

@@ -18,7 +18,7 @@ class AccentRolesTest {
         primary = AmberGlow, onSurface = OnSurfaceWarm, surfaceContainerHighest = SurfaceOverlay,
     )
 
-    @Test fun `the amber gives warm roles, not the stock purple`() {
+    @Test fun `the roles are warm, not the stock purple`() {
         val s = accentRoles(base, dark = true)
         assertEquals(AmberGlow, s.surfaceTint)
         assertEquals(OnSurfaceWarm, s.onSecondaryContainer)
@@ -28,11 +28,22 @@ class AccentRolesTest {
         assertNotEquals(darkColorScheme().secondaryContainer, c)
     }
 
-    @Test fun `a chosen theme colour carries into them`() {
+    /** Tonal buttons and selected chips are a quiet step up from the
+     *  surface — never a fill of the accent (the day they were, the app
+     *  read as rust: Jim, 2026-11-17 "looking so red"). */
+    @Test fun `tonal is neutral - a grey lift, not the accent`() {
+        val c = accentRoles(base, dark = true).secondaryContainer
+        // lighter than the top surface step, so it reads on a dialog
+        assertTrue(c.red > SurfaceOverlay.red && c.blue > SurfaceOverlay.blue)
+        // and barely saturated: a warm grey, where the accent mix was ~70%
+        val saturation = (c.red - c.blue) / c.red
+        assertTrue("saturation $saturation", saturation < 0.3f)
+    }
+
+    @Test fun `a chosen theme colour carries into the tint but not into tonal`() {
         val teal = accentRoles(withAccent(base, "#1E88A8"), dark = true)
         assertEquals(teal.primary, teal.surfaceTint)
-        assertNotEquals(accentRoles(base, dark = true).secondaryContainer, teal.secondaryContainer)
-        assertTrue(teal.secondaryContainer.blue > teal.secondaryContainer.red)
+        assertEquals(accentRoles(base, dark = true).secondaryContainer, teal.secondaryContainer)
     }
 
     @Test fun `what was already set is untouched`() {

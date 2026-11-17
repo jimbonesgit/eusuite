@@ -581,7 +581,7 @@ class HomeViewModel @Inject constructor(
                     displayConfig = JSONObject().put("roomDoorFor", room.id).put("panelName", room.name).toString(),
                 ),
                 emptyList(),
-            )
+            ).also(activeRoomStore::askReveal)   // home brings it into view
         }
     }
 
@@ -639,7 +639,7 @@ class HomeViewModel @Inject constructor(
 
     /** NEW WIDGET: a WIDGET metric (no data) and its panel on the surface you
      *  are looking at, at the next free spot. */
-    fun createWidget(name: String, spec: com.eumeter.ui.widget.WidgetSpec) {
+    fun createWidget(name: String, spec: com.eumeter.ui.widget.WidgetSpec, span: Pair<Int, Int>? = null) {
         viewModelScope.launch {
             val page = currentPage.value
             val surface = activeSurface()
@@ -653,7 +653,8 @@ class HomeViewModel @Inject constructor(
             )
             // Another app's live widget needs room to be itself: the width of
             // the page and three rows, about a launcher's 4×2.
-            val (cs, rs) = if (spec.kind == com.eumeter.ui.widget.WidgetKind.HOSTED) com.eumeter.ui.grid.GRID_COLUMNS to 3 else 1 to 1
+            // One that states its own size (hostedSpan) gets that instead.
+            val (cs, rs) = span ?: if (spec.kind == com.eumeter.ui.widget.WidgetKind.HOSTED) com.eumeter.ui.grid.GRID_COLUMNS to 3 else 1 to 1
             val (col, row) = if (cs == 1) firstFreeOn(surface, page) else firstFreeOn(surface, page, cs, rs)
             panelRepository.insertPanel(
                 Panel(
@@ -661,7 +662,7 @@ class HomeViewModel @Inject constructor(
                     gridPage = page, roomId = surface.roomId, drawerUid = surface.drawerUid,
                 ),
                 listOf(metricId),
-            )
+            ).also(activeRoomStore::askReveal)   // home brings it into view
         }
     }
 
@@ -689,7 +690,8 @@ class HomeViewModel @Inject constructor(
                         gridPage = page, roomId = surface.roomId, drawerUid = surface.drawerUid,
                     ),
                     listOf(metricId),
-                )
+                // The last one made is the one shown: the rest sit just before it.
+                ).also(activeRoomStore::askReveal)   // home brings it into view
             }
         }
     }
@@ -709,7 +711,7 @@ class HomeViewModel @Inject constructor(
                     displayConfig = com.eumeter.ui.model.DrawerPanel.config(name.ifBlank { "Drawer" }),
                 ),
                 emptyList(),
-            )
+            ).also(activeRoomStore::askReveal)   // home brings it into view
         }
     }
 
@@ -737,7 +739,7 @@ class HomeViewModel @Inject constructor(
                     displayConfig = com.eumeter.app.domain.usecase.RepairCabinetsUseCase.doorConfig(row.uid, row.name),
                 ),
                 emptyList(),
-            )
+            ).also(activeRoomStore::askReveal)   // home brings it into view
         }
     }
 
@@ -771,7 +773,7 @@ class HomeViewModel @Inject constructor(
                     displayConfig = com.eumeter.app.domain.usecase.RepairCabinetsUseCase.doorConfig(row.uid, row.name),
                 ),
                 emptyList(),
-            )
+            ).also(activeRoomStore::askReveal)   // home brings it into view
         }
     }
 
@@ -1793,6 +1795,7 @@ class HomeViewModel @Inject constructor(
     /** The panel just made from the add menu, for home to scroll to. */
     val revealPanelId: StateFlow<Long?> = activeRoomStore.revealPanelId
     fun panelRevealed(panelId: Long) { activeRoomStore.revealDone(panelId) }
+    fun revealIsFresh(): Boolean = activeRoomStore.revealIsFresh()
 
     /** Distinct sorted pages of the given top-level panel list (always contains 0). */
     fun pagesOf(panels: List<PanelWithMetrics>): List<Int> =
@@ -3262,7 +3265,7 @@ class HomeViewModel @Inject constructor(
                     positionInParent = 0,
                 ),
                 src.metrics.map { it.id },
-            )
+            ).also(activeRoomStore::askReveal)   // home brings it into view
         }
     }
 
@@ -3306,7 +3309,7 @@ class HomeViewModel @Inject constructor(
                     displayConfig = if (superRoom) JSONObject().put("superRoom", true).toString() else "{}",
                 ),
                 listOf(metricId),
-            )
+            ).also(activeRoomStore::askReveal)   // home brings it into view
         }
     }
 

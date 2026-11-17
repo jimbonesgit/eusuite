@@ -1,5 +1,6 @@
 package com.eumeter.ui.panel
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.FilterChip
@@ -259,7 +261,7 @@ fun widgetKindIcon(kind: WidgetKind?, on: Boolean = false): ImageVector = when (
     WidgetKind.BATTERY -> Icons.Outlined.BatterySaver
     WidgetKind.NFC -> Icons.Outlined.Nfc
     WidgetKind.FILE -> Icons.Outlined.Description
-    WidgetKind.APP, null -> Icons.Outlined.OpenInNew
+    WidgetKind.APP, null -> Icons.AutoMirrored.Outlined.OpenInNew
 }
 
 /**
@@ -470,7 +472,7 @@ fun PanelIconSection(
                             onChange(icon.copy(show = s))
                             if (s != PanelIcon.Show.NAME && !icon.hasGlyph) choosing = true
                         },
-                        label = { Text(s.title) },
+                        label = { EuLabel(s.title) },
                     )
                 }
             }
@@ -486,12 +488,12 @@ fun PanelIconSection(
             }
             Spacer(Modifier.width(8.dp))
             TextButton(onClick = { choosing = !choosing }) {
-                Text(if (choosing) "Hide icons" else if (icon.hasGlyph) "Change icon…" else "Choose an icon…")
+                EuLabel(if (choosing) "Hide icons" else if (icon.hasGlyph) "Change icon…" else "Choose an icon…")
             }
-            if (onPickImage != null) TextButton(onClick = onPickImage) { Text("Picture…") }
+            if (onPickImage != null) TextButton(onClick = onPickImage) { EuLabel("Picture…") }
             if (icon.hasGlyph) TextButton(onClick = {
                 onChange(icon.copy(name = null, image = null, show = PanelIcon.Show.NAME)); choosing = false
-            }) { Text("None") }
+            }) { EuLabel("None") }
         }
         if (choosing) {
             OutlinedTextField(

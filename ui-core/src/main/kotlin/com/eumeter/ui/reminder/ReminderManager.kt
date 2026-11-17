@@ -1,5 +1,6 @@
 package com.eumeter.ui.reminder
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,8 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DragIndicator
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -104,6 +107,12 @@ fun ReminderManagerContent(
     onOpenSettings: () -> Unit,
     /** Past firings of this set, newest first — see [ReminderFiring]. */
     history      : List<ReminderFiring> = emptyList(),
+    /** A tap on a history line opens a note on that past firing — it was
+     *  cancelled, how it went. The host writes [text] (blank = no note)
+     *  into the firing's own row, read FRESH at that instant: only the
+     *  person's part of the row's note changes. Null = lines are not
+     *  tappable. */
+    onHistoryNote: ((entryUid: String, text: String) -> Unit)? = null,
     /** The phone has a back button; the desktop's tabs are the way out
      *  (Jim: "clunky, unneeded"). */
     showBack     : Boolean = true,
@@ -133,6 +142,30 @@ fun ReminderManagerContent(
     var fresh by remember { mutableStateOf(stashed?.fresh ?: false) }
     val latestItems by rememberUpdatedState(items)
     val latestOnItemsChange by rememberUpdatedState(onItemsChange)
+
+    // THE NOTE ON A PAST FIRING. One history line at a time is open; its
+    // field is this screen's own text from the moment it opens — the
+    // record moving under it (a sync, "seen" landing) never replaces what
+    // is being typed. Typing is written a moment after it stops, and at
+    // once on Done, on opening another line and on leaving the screen.
+    val latestOnHistoryNote by rememberUpdatedState(onHistoryNote)
+    var noteOpen by remember { mutableStateOf<String?>(null) }
+    var noteDraft by remember { mutableStateOf("") }
+    var noteSaved by remember { mutableStateOf("") }
+    fun flushNote() {
+        val uid = noteOpen ?: return
+        if (noteDraft != noteSaved) { noteSaved = noteDraft; latestOnHistoryNote?.invoke(uid, noteDraft) }
+    }
+    fun openNote(f: ReminderFiring?) {
+        flushNote()
+        noteOpen = f?.uid
+        noteDraft = f?.note.orEmpty()
+        noteSaved = noteDraft
+    }
+    LaunchedEffect(noteOpen, noteDraft) {
+        if (noteOpen != null && noteDraft != noteSaved) { delay(400L); flushNote() }
+    }
+    DisposableEffect(Unit) { onDispose { flushNote() } }
     // The row whose text field should take focus once it is open — the
     // reminder Enter just created, or the last of a pasted list.
     var focusIndex by remember { mutableStateOf<Int?>(null) }
@@ -598,7 +631,7 @@ fun ReminderManagerContent(
                                         // Done on a row nothing was put in is not a
                                         // mistake to point out: the row just goes.
                                         if (item.isUntouchedBlank() || reminderItemsProblem(listOf(item)) == null) openRow(null)
-                                    }) { Text("Done") }
+                                    }) { EuLabel("Done") }
                                 }
                             }
                         }
@@ -620,7 +653,7 @@ fun ReminderManagerContent(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(onClick = { justDone = null; onRestore(uid) }) { Text("Undo") }
+                    TextButton(onClick = { justDone = null; onRestore(uid) }) { EuLabel("Undo") }
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -638,7 +671,7 @@ fun ReminderManagerContent(
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Add reminder")
+                EuLabel("Add reminder")
             }
             // WHAT FIRED, newest first — the set's own history, on the
             // page (Jim: "no history in reminders??"). Each line is a
@@ -653,11 +686,21 @@ fun ReminderManagerContent(
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
                 Spacer(Modifier.height(4.dp))
+                if (onHistoryNote != null) Text(
+                    "Tap a line to add a note",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
                 val whenFmt = remember { SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault()) }
                 history.forEach { f ->
+                    val canNote = onHistoryNote != null && f.uid.isNotBlank()
+                    val open = canNote && noteOpen == f.uid
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp),
+                        modifier = Modifier.fillMaxWidth()
+                            .then(if (canNote) Modifier.clickable { openNote(if (open) null else f) } else Modifier)
+                            .padding(horizontal = 4.dp, vertical = 3.dp),
                     ) {
                         Text(
                             whenFmt.format(Date(f.at)),
@@ -676,12 +719,60 @@ fun ReminderManagerContent(
                         if (f.restorable) TextButton(
                             onClick = { onRestore(f.uid) },
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        ) { Text("Restore", style = MaterialTheme.typography.labelSmall) }
+                        ) { Text("Restore", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                         else if (f.answered) Text(
                             "done",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
+                    }
+                    if (open) {
+                        // The line in full (the row above cuts it to one
+                        // line), selectable, then the note's own field.
+                        Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp)) {
+                            if (f.text.isNotBlank()) SelectionContainer {
+                                Text(
+                                    f.text,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            val noteFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                            LaunchedEffect(Unit) { runCatching { noteFocus.requestFocus() } }
+                            OutlinedTextField(
+                                value = noteDraft,
+                                onValueChange = { noteDraft = it },
+                                placeholder = { Text("Note: cancelled, how it went…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                textStyle = MaterialTheme.typography.bodyMedium,
+                                minLines = 1,
+                                maxLines = 6,
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).focusRequester(noteFocus),
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
+                                TextButton(onClick = { openNote(null) }) { EuLabel("Done") }
+                            }
+                        }
+                    } else if (f.note.isNotBlank()) {
+                        // The note under its line: selectable to copy, the
+                        // pencil (or the line itself) to change it.
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier.fillMaxWidth().padding(start = 136.dp, end = 4.dp, bottom = 4.dp),
+                        ) {
+                            SelectionContainer(Modifier.weight(1f)) {
+                                Text(
+                                    f.note,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (canNote) Icon(
+                                Icons.Outlined.Edit,
+                                contentDescription = "Edit note",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 8.dp).size(16.dp).clickable { openNote(f) },
+                            )
+                        }
                     }
                 }
             }
@@ -709,6 +800,9 @@ data class ReminderFiring(
     val at: Long, val text: String, val answered: Boolean,
     /** The row's uid, and whether its reminder waits to be restored. */
     val uid: String = "", val restorable: Boolean = false,
+    /** The person's own note on this firing ([reminderNoteText] of the
+     *  row's note), "" when there is none. */
+    val note: String = "",
 )
 
 /** "9h 12m" / "42m" / "under a minute" — coarse on purpose. */

@@ -44,6 +44,15 @@ interface FilesHost {
     /** Link a folder: [place] = one of [usualPlaces], or null to choose any folder. */
     fun link(place: UsualPlace?)
     fun connectRecord()
+    /**
+     * eumeter itself is installed on this device, so its folder needn't be
+     * searched for: [connectEumeter] asks eumeter where it is and takes one
+     * consent. False where there's no such thing (desktop) — then nothing is offered.
+     */
+    val eumeterHere: Boolean get() = false
+    fun connectEumeter() {}
+    /** Connect the eumeter folder the shortest way this device has. */
+    fun connectRecordEasily() { if (eumeterHere) connectEumeter() else connectRecord() }
     fun unlink(uid: String)
     fun editFolder(uid: String, change: (FolderInfo) -> FolderInfo)
     fun renameDevice(name: String)

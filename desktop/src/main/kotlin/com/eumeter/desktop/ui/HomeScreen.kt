@@ -2,6 +2,10 @@
 
 package com.eumeter.desktop.ui
 
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import com.eumeter.ui.widget.inDrawer
 import kotlinx.coroutines.flow.first
 import com.eumeter.desktop.model.renderId
@@ -37,6 +41,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll as hScrollModifier
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.Icons
@@ -56,7 +61,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -102,7 +106,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.material3.Button
 import com.eumeter.ui.grid.PageIndicatorDots
 import com.eumeter.ui.grid.PanelGridItem
 import com.eumeter.ui.grid.PanelGridLayout
@@ -1168,9 +1171,9 @@ fun LayoutGridScreen(
                             }
                             renameItem = null
                         },
-                    ) { Text("Save") }
+                    ) { EuLabel("Save") }
                 },
-                dismissButton = { TextButton(onClick = { renameItem = null }) { Text("Cancel") } },
+                dismissButton = { TextButton(onClick = { renameItem = null }) { EuLabel("Cancel") } },
             )
         }
         moveItem?.let { item ->
@@ -1231,9 +1234,9 @@ fun LayoutGridScreen(
                             com.eumeter.desktop.store.CabinetOps.deleteDrawer(contentStore, item.key.removePrefix("drawer:"))
                         }
                         deleteItem = null
-                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    }) { Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 },
-                dismissButton = { TextButton(onClick = { deleteItem = null }) { Text("Cancel") } },
+                dismissButton = { TextButton(onClick = { deleteItem = null }) { EuLabel("Cancel") } },
             )
         }
         if (recentOpen) {
@@ -1250,7 +1253,7 @@ fun LayoutGridScreen(
                         )
                     }
                 },
-                confirmButton = { TextButton(onClick = { recentOpen = false }) { Text("Close") } },
+                confirmButton = { TextButton(onClick = { recentOpen = false }) { EuLabel("Close") } },
             )
         }
         // JUST THE PAGE DOTS. The +, sync and gear used to sit at the end of
@@ -1304,23 +1307,25 @@ fun LayoutGridScreen(
                     modifier = Modifier.align(Alignment.Center),
                 )
                 if (dotsHovered) {
-                    Text(
-                        "\u2039",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                        contentDescription = "Previous page",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.align(Alignment.CenterStart)
                             .padding(start = 12.dp)
                             .handCursor()
-                            .clickable { flipPage(-1) },
+                            .clickable { flipPage(-1) }
+                            .size(20.dp),
                     )
-                    Text(
-                        "\u203a",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = "Next page",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.align(Alignment.CenterEnd)
                             .padding(end = 12.dp)
                             .handCursor()
-                            .clickable { flipPage(1) },
+                            .clickable { flipPage(1) }
+                            .size(20.dp),
                     )
                 }
             }
@@ -1335,6 +1340,25 @@ fun LayoutGridScreen(
         Box(Modifier.fillMaxWidth()) {
             Box(Modifier.align(Alignment.TopEnd)) {
                 DropdownMenu(expanded = layoutMenu, onDismissRequest = { layoutMenu = false }) {
+                    // THE FAMILY'S GEAR (docs/FAMILY_UI.md §6): quick settings
+                    // first, the ways in that already lived here after them,
+                    // "Open settings" last under its divider.
+                    val eusyncHere = remember(layoutMenu) { com.eumeter.desktop.store.EusyncCall.installed() }
+                    com.eumeter.ui.files.EuGearMenuItems(
+                        close = { layoutMenu = false },
+                        onOpenSettings = onOpenSettings,
+                        style = MaterialTheme.typography.labelLarge,
+                    ) {
+                    // What the sync arrow beside the gear asks for (Settings › Sync).
+                    // eusync is named only where it is installed (never a prompt).
+                    if (!inRoom && eusyncHere) {
+                        var syncMode by remember { mutableStateOf(Prefs.syncMode()) }
+                        Choice("Sync button", listOf("Quick sync", "Full check"), if (syncMode == "full") 1 else 0) {
+                            syncMode = if (it == 1) "full" else "quick"
+                            Prefs.setSyncMode(syncMode)
+                        }
+                        Divider()
+                    }
                     others.forEach { other ->
                         DropdownMenuItem(
                             text = {
@@ -1348,6 +1372,7 @@ fun LayoutGridScreen(
                                         store.displayNameFor(other.optString("writerId")) +
                                         (if (inRoom) "'s arrangement" else "") +
                                         " · ${formatAt(other.optLong("updatedAt"), null)}",
+                                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 )
                             },
                             onClick = { layoutMenu = false; confirmAdopt = other },
@@ -1359,6 +1384,7 @@ fun LayoutGridScreen(
                                 Text(
                                     if (inRoom) "Nobody else has arranged this room yet"
                                     else "No other device layouts yet",
+                                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 )
                             },
                             onClick = {},
@@ -1377,6 +1403,7 @@ fun LayoutGridScreen(
                                         (if (on) "Following " else "Auto-follow ") +
                                             store.displayNameFor(wid) +
                                             (if (on) " — tap to stop" else "'s layout"),
+                                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                     )
                                 },
                                 onClick = {
@@ -1393,23 +1420,23 @@ fun LayoutGridScreen(
                     // face, but somewhere to look for the note you just had
                     // open). Same entry as the phone's gear menu.
                     DropdownMenuItem(
-                        text = { Text("Recent notes") },
+                        text = { EuLabel("Recent notes") },
                         onClick = { layoutMenu = false; recentOpen = true },
                     )
                     // WHAT IS HERE WITH NO PANEL (Jim, 2026-11-07), the
                     // phone's entry: only while there is something to list.
                     if (noPanelHere.isNotEmpty()) DropdownMenuItem(
-                        text = { Text("No panel here") },
+                        text = { EuLabel("No panel here") },
                         onClick = { layoutMenu = false; noPanelOpen = true },
                     )
                     // WHAT LEFT A GRID WITH CONTENT — on any device — comes
                     // back from here, whole (Jim, 2026-11-09). Only while there is something.
                     if (!inRoom && removedPanels.isNotEmpty()) DropdownMenuItem(
-                        text = { Text("Removed panels") },
+                        text = { EuLabel("Removed panels") },
                         onClick = { layoutMenu = false; removedOpen = true },
                     )
                     if (!inRoom) DropdownMenuItem(
-                        text = { Text(if (homeListView) "View home as a grid" else "View home as a list") },
+                        text = { EuLabel(if (homeListView) "View home as a grid" else "View home as a list") },
                         onClick = {
                             layoutMenu = false
                             homeListView = !homeListView
@@ -1423,7 +1450,7 @@ fun LayoutGridScreen(
                     // gear is where a person looks for "how do I change
                     // this", so edit mode is named here too.
                     DropdownMenuItem(
-                        text = { Text("Arrange panels") },
+                        text = { EuLabel("Arrange panels") },
                         onClick = {
                             layoutMenu = false
                             slider = null
@@ -1431,24 +1458,22 @@ fun LayoutGridScreen(
                             editMode = true
                         },
                     )
-                    androidx.compose.material3.HorizontalDivider()
                     // EUSYNC, ONE CLICK AWAY (Jim, 2026-09-30: "should have
                     // open eusync there right away accessible, not just
                     // through settings"). Only where eusync is installed —
                     // someone keeping everything local is never shown it.
-                    if (remember(layoutMenu) { com.eumeter.desktop.store.EusyncCall.installed() }) {
+                    if (eusyncHere) {
+                        androidx.compose.material3.HorizontalDivider()
                         DropdownMenuItem(
-                            text = { Text("Open eusync") },
+                            text = { EuLabel("Open eusync") },
                             onClick = { layoutMenu = false; com.eumeter.desktop.store.EusyncCall.open() },
                         )
                     }
                     // Settings itself, last — the gear must still be the way
                     // to Settings, or moving it here would have taken a door
-                    // away rather than tidying one.
-                    DropdownMenuItem(
-                        text = { Text("Settings") },
-                        onClick = { layoutMenu = false; onOpenSettings() },
-                    )
+                    // away rather than tidying one. EuGearMenuItems adds
+                    // "Open settings" under its divider.
+                    }
                 }
             }
         }
@@ -1618,12 +1643,12 @@ fun LayoutGridScreen(
                                     FilterChip(
                                         selected = !addSuperRoom,
                                         onClick  = { addSuperRoom = false },
-                                        label    = { Text("In this room") },
+                                        label    = { EuLabel("In this room") },
                                     )
                                     FilterChip(
                                         selected = addSuperRoom,
                                         onClick  = { addSuperRoom = true },
-                                        label    = { Text("Personal record") },
+                                        label    = { EuLabel("Personal record") },
                                     )
                                 }
                                 Text(
@@ -1730,7 +1755,7 @@ fun LayoutGridScreen(
                 },
                 confirmButton = {},
                 dismissButton = {
-                    TextButton(onClick = { addChooser = false }) { Text("Cancel") }
+                    TextButton(onClick = { addChooser = false }) { EuLabel("Cancel") }
                 },
             )
         }
@@ -1897,10 +1922,10 @@ fun LayoutGridScreen(
                             )
                             newCompound = false
                         },
-                    ) { Text("Save") }
+                    ) { EuLabel("Save") }
                 },
                 dismissButton = {
-                    androidx.compose.material3.TextButton(onClick = { newCompound = false }) { Text("Cancel") }
+                    androidx.compose.material3.TextButton(onClick = { newCompound = false }) { EuLabel("Cancel") }
                 },
             )
         }
@@ -1931,10 +1956,10 @@ fun LayoutGridScreen(
                             )
                             newDrawer = false
                         },
-                    ) { Text("Save") }
+                    ) { EuLabel("Save") }
                 },
                 dismissButton = {
-                    androidx.compose.material3.TextButton(onClick = { newDrawer = false }) { Text("Cancel") }
+                    androidx.compose.material3.TextButton(onClick = { newDrawer = false }) { EuLabel("Cancel") }
                 },
             )
         }
@@ -2401,12 +2426,12 @@ fun LayoutGridScreen(
                     TextButton(
                         onClick = { accessStack = accessStack.dropLast(1) },
                         modifier = Modifier.handCursor(),
-                    ) { Text("Back") }
+                    ) { EuLabel("Back") }
                 }
                 TextButton(
                     onClick = { accessStack = emptyList() },
                     modifier = Modifier.handCursor(),
-                ) { Text("Close") }
+                ) { EuLabel("Close") }
             },
         ) {
             // Inside a drawer things are named (WidgetDefaults.inDrawer).
@@ -2540,13 +2565,13 @@ fun LayoutGridScreen(
                         doorRemoveAsk = null
                     },
                     modifier = Modifier.handCursor(),
-                ) { Text("Remove the room door") }
+                ) { EuLabel("Remove the room door") }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(
                     onClick = { doorRemoveAsk = null },
                     modifier = Modifier.handCursor(),
-                ) { Text("Cancel") }
+                ) { EuLabel("Cancel") }
             },
         )
     }
@@ -2574,10 +2599,10 @@ fun LayoutGridScreen(
                         removeArchiveAsk = null
                     },
                     modifier = Modifier.handCursor(),
-                ) { Text("Archive", color = MaterialTheme.colorScheme.error) }
+                ) { Text("Archive", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { removeArchiveAsk = null }, modifier = Modifier.handCursor()) { Text("Cancel") }
+                androidx.compose.material3.TextButton(onClick = { removeArchiveAsk = null }, modifier = Modifier.handCursor()) { EuLabel("Cancel") }
             },
         )
     }
@@ -2613,7 +2638,7 @@ fun LayoutGridScreen(
                     onDelete = { p -> byKey[p.key]?.let { deleteFromNoPanel(it) } },
                 )
             },
-            confirmButton = { TextButton(onClick = { noPanelOpen = false }, modifier = Modifier.handCursor()) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { noPanelOpen = false }, modifier = Modifier.handCursor()) { EuLabel("Done") } },
         )
     }
 
@@ -2632,15 +2657,15 @@ fun LayoutGridScreen(
                 TextButton(onClick = {
                     removeCabinetDoorAsk = null
                     com.eumeter.desktop.store.PanelOps.removePanel(s, pid)
-                }, modifier = Modifier.handCursor()) { Text("Remove cabinet door") }
+                }, modifier = Modifier.handCursor()) { EuLabel("Remove cabinet door") }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { removeCabinetDoorAsk = null }, modifier = Modifier.handCursor()) { Text("Cancel") }
+                    TextButton(onClick = { removeCabinetDoorAsk = null }, modifier = Modifier.handCursor()) { EuLabel("Cancel") }
                     TextButton(onClick = {
                         removeCabinetDoorAsk = null
                         com.eumeter.desktop.store.PanelOps.removePanel(s, pid, deleteEmptyCabinet = true)
-                    }, modifier = Modifier.handCursor()) { Text("Delete cabinet", color = MaterialTheme.colorScheme.error) }
+                    }, modifier = Modifier.handCursor()) { Text("Delete cabinet", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 }
             },
         )
@@ -2663,15 +2688,15 @@ fun LayoutGridScreen(
                 TextButton(onClick = {
                     drawerRemoveAsk = null
                     com.eumeter.desktop.store.PanelOps.spillContents(s, pid)
-                }, modifier = Modifier.handCursor()) { Text("Keep contents") }
+                }, modifier = Modifier.handCursor()) { EuLabel("Keep contents") }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { drawerRemoveAsk = null }, modifier = Modifier.handCursor()) { Text("Cancel") }
+                    TextButton(onClick = { drawerRemoveAsk = null }, modifier = Modifier.handCursor()) { EuLabel("Cancel") }
                     TextButton(onClick = {
                         drawerRemoveAsk = null
                         removePanelAsking(s, pid, drawerAnswered = true)
-                    }, modifier = Modifier.handCursor()) { Text("Remove all", color = MaterialTheme.colorScheme.error) }
+                    }, modifier = Modifier.handCursor()) { Text("Remove all", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 }
             },
         )
@@ -2683,7 +2708,7 @@ fun LayoutGridScreen(
             onDismissRequest = { removedOpen = false },
             title = { Text("Removed panels") },
             text = { com.eumeter.ui.cabinet.RemovedPanelsList(items = removedPanels, onRestore = { com.eumeter.desktop.store.RemovedPanels.restore(store, it.id) }) },
-            confirmButton = { TextButton(onClick = { removedOpen = false }, modifier = Modifier.handCursor()) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { removedOpen = false }, modifier = Modifier.handCursor()) { EuLabel("Done") } },
         )
     }
 
@@ -2718,11 +2743,11 @@ fun LayoutGridScreen(
                             contentStore, ask.panelId, ask.drawerUid, pwm.liveMetrics().mapNotNull { metricUidById[it.id] },
                         )
                     }
-                }) { Text("Move in") }
+                }) { EuLabel("Move in") }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { drawerDrop = null }) { Text("Cancel") }
+                    TextButton(onClick = { drawerDrop = null }) { EuLabel("Cancel") }
                     TextButton(onClick = {
                         drawerDrop = null
                         // The phone's answer: a drawer WHERE THE DOOR STOOD,
@@ -2731,7 +2756,7 @@ fun LayoutGridScreen(
                         // joins that drawer.
                         if (ask.doorInsideDrawer) com.eumeter.desktop.store.PanelOps.mergePanelInto(contentStore, ask.panelId, ask.doorPanelId)
                         else com.eumeter.desktop.store.PanelOps.newDrawerWith(contentStore, listOf(ask.doorPanelId, ask.panelId))
-                    }) { Text(if (ask.doorInsideDrawer) "Into the drawer" else "Make a drawer") }
+                    }) { EuLabel(if (ask.doorInsideDrawer) "Into the drawer" else "Make a drawer") }
                 }
             },
         )
@@ -2780,6 +2805,7 @@ fun LayoutGridScreen(
                     "A one-time copy — the grids stay independent afterwards."
             },
             confirmLabel = if (inRoom) "Use it" else "Import",
+            weighty = true,
             onDismiss = { confirmAdopt = null },
             onConfirm = {
                 if (inRoom) roomStore!!.adoptRoomLayout(source) else store.adoptLayout(source)
@@ -2922,12 +2948,12 @@ internal fun androidx.compose.foundation.layout.BoxScope.ManualEntryOverlay(
         title = "Enter value",
         onDismiss = onDismiss,
         buttons = {
-            TextButton(onClick = onDismiss, modifier = Modifier.handCursor()) { Text("Cancel") }
-            Button(
+            TextButton(onClick = onDismiss, modifier = Modifier.handCursor()) { EuLabel("Cancel") }
+            FilledTonalButton(
                 onClick = { onCommit(text) },
                 enabled = canCommit,
                 modifier = Modifier.handCursor(),
-            ) { Text("Log") }
+            ) { EuLabel("Log") }
         },
     ) {
         OutlinedTextField(
@@ -2971,12 +2997,12 @@ internal fun androidx.compose.foundation.layout.BoxScope.StringEntryOverlay(
         title = entry.label,
         onDismiss = onDismiss,
         buttons = {
-            TextButton(onClick = onDismiss, modifier = Modifier.handCursor()) { Text("Cancel") }
-            Button(
+            TextButton(onClick = onDismiss, modifier = Modifier.handCursor()) { EuLabel("Cancel") }
+            FilledTonalButton(
                 onClick = { onCommit(text.trim()) },
                 enabled = canCommit,
                 modifier = Modifier.handCursor(),
-            ) { Text("Save") }
+            ) { EuLabel("Save") }
         },
     ) {
         OutlinedTextField(
@@ -3278,13 +3304,14 @@ private fun RoomLayoutOffers(
     var confirm by remember { mutableStateOf<JSONObject?>(null) }
     Column(Modifier.padding(16.dp)) {
         others.forEach { other ->
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = { confirm = other },
                 modifier = Modifier.padding(top = 8.dp),
             ) {
                 Text(
                     "Use ${store.displayNameFor(other.optString("writerId"))}'s arrangement" +
                         " · ${formatAt(other.optLong("updatedAt"), null)}",
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -3295,6 +3322,7 @@ private fun RoomLayoutOffers(
             body = "Sets how you see this room. Nothing recorded changes, and their " +
                 "own view is untouched — a one-time copy, independent from here.",
             confirmLabel = "Use it",
+            weighty = true,
             onDismiss = { confirm = null },
             onConfirm = { roomStore.adoptRoomLayout(source); confirm = null },
         )
@@ -3382,13 +3410,13 @@ internal fun RecentActionsStrip(recent: com.eumeter.desktop.store.RecentActions)
                         onClick = { editing = e },
                         modifier = Modifier.handCursor(),
                     ) {
-                        Text("Edit", style = MaterialTheme.typography.labelSmall)
+                        Text("Edit", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     androidx.compose.material3.TextButton(
                         onClick = { recent.undo(e.id) },
                         modifier = Modifier.handCursor(),
                     ) {
-                        Text("Undo", style = MaterialTheme.typography.labelSmall)
+                        Text("Undo", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -3401,6 +3429,7 @@ internal fun RecentActionsStrip(recent: com.eumeter.desktop.store.RecentActions)
                 "Clear",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
             )
         }
     }

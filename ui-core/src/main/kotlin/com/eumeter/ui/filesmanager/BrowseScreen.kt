@@ -1,5 +1,8 @@
 package com.eumeter.ui.filesmanager
 
+import androidx.compose.foundation.layout.heightIn
+import com.eumeter.ui.files.EuDeleteIcon
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,7 +35,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -142,9 +144,16 @@ private data class Ctx(val item: Item?, val at: Offset)
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?, onClip: (Clip?) -> Unit, onBack: () -> Unit,
-                          onOpen: (Loc) -> Unit, onJump: (Loc) -> Unit, onArchive: (Item) -> Unit = {},
-                          onNewTab: ((Loc) -> Unit)? = null, split: (() -> Unit)? = null, splitOn: Boolean = false) {
+internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?, onClip: (Clip?) -> Unit,
+                          /** The bar's arrow, a crumb, Backspace: UP to that folder; null = above the top folder, Home. */
+                          onUp: (Loc?) -> Unit,
+                          /** Into a folder: a step forward. */
+                          onOpen: (Loc) -> Unit, onArchive: (Item) -> Unit = {},
+                          onNewTab: ((Loc) -> Unit)? = null, split: (() -> Unit)? = null, splitOn: Boolean = false,
+                          /** Where this folder was scrolled to when it was left (list index, offset, grid index, offset). */
+                          memory: IntArray = IntArray(4),
+                          /** The pane Back speaks to (the other half of a split leaves it alone). */
+                          active: Boolean = true) {
     val sort = runCatching { SortBy.valueOf(prefs.sort) }.getOrDefault(SortBy.NAME)
     val descending = prefs.descending
     val showHidden = prefs.showHidden
@@ -177,6 +186,23 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     LaunchedEffect(loc, showHidden, lib.browseVersion, tick) {
         listing = withContext(Dispatchers.IO) { runCatching { listAny(lib, loc, showHidden) } }
     }
+    // RETURNING TO A FOLDER (Back, or up to the one you came from) finds it where it was left
+    var restored by remember { mutableStateOf(false) }
+    LaunchedEffect(listing) {
+        if (!restored && listing?.getOrNull() != null) {
+            restored = true
+            if (memory[0] > 0 || memory[1] > 0) runCatching { listState.scrollToItem(memory[0], memory[1]) }
+            if (memory[2] > 0 || memory[3] > 0) runCatching { gridState.scrollToItem(memory[2], memory[3]) }
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            if (restored) {
+                memory[0] = listState.firstVisibleItemIndex; memory[1] = listState.firstVisibleItemScrollOffset
+                memory[2] = gridState.firstVisibleItemIndex; memory[3] = gridState.firstVisibleItemScrollOffset
+            }
+        }
+    }
     // changes made elsewhere (a download landing, another app saving): look again
     LaunchedEffect(loc) {
         var last = withContext(Dispatchers.IO) { runCatching { lib.changeStamp(loc) }.getOrNull() } ?: return@LaunchedEffect
@@ -191,6 +217,21 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     // a COLLECTION (every image on the phone…): its files can be acted on, but it isn't a folder to put things in
     val collection = loc.root.startsWith("cat:")
     val fixed = readOnly || collection
+    // where this folder sits: the crumbs, and the folder above it (none above a top folder: there the arrow leads Home)
+    val crumbs = if (readOnly) Virtual.crumbs(lib, loc) else lib.crumbs(loc)
+    val above: Loc? = crumbs.getOrNull(crumbs.size - 2)?.second?.takeIf { it != loc }
+
+    // BACK, by the rule (NavStack.kt): what lies over the screen, then the selection, then the search —
+    // and only then (not handled here) the screen before this one.
+    val step = backStep(overlay = editingPath, selecting = selected.isNotEmpty(), searching = searching)
+    lib.BackHandler(enabled = active && step.isLocal) {
+        when (step) {
+            BackStep.CLOSE_OVERLAY -> editingPath = false
+            BackStep.LEAVE_SELECTION -> selected = emptySet()
+            BackStep.LEAVE_SEARCH -> { searching = false; query = "" }
+            else -> {}
+        }
+    }
     val items = remember(listing, sort, descending) {
         val l = listing?.getOrNull().orEmpty()
         val by: Comparator<Item> = when (sort) {
@@ -311,7 +352,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         fun move(to: Int) { if (shown.isEmpty()) return; kbd = true; cursor = to.coerceIn(0, shown.lastIndex)
             if (shift) selected = selected + keyOf(shown[cursor]); bringIntoView(cursor) }
         when {
-            (alt && e.key == Key.DirectionUp) || (e.key == Key.Backspace && !ctrl) -> { parentOf(loc)?.let(onOpen); parentOf(loc) != null }
+            (alt && e.key == Key.DirectionUp) || (e.key == Key.Backspace && !ctrl) -> { parentOf(loc)?.let { onUp(it) }; parentOf(loc) != null }
             alt -> false
             e.key == Key.DirectionDown -> { move(if (cursor < 0) 0 else cursor + columns()); true }
             e.key == Key.DirectionUp -> { move(if (cursor < 0) 0 else cursor - columns()); true }
@@ -361,7 +402,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             BoxWithConstraints(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)) {
             val roomy = maxWidth >= 520.dp
             val selectAll = { selected = shown.map(::keyOf).toSet() }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Outlined.Close, "Done selecting") }
                 Column(Modifier.weight(1f)) {
                     Text("${selected.size} selected", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
@@ -374,7 +415,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     IconButton(onClick = { onClip(Clip(chosen, move = false)); selected = emptySet() }) { Icon(Icons.Outlined.ContentCopy, "Copy") }
                     IconButton(onClick = { onClip(Clip(chosen, move = true)); selected = emptySet() }) { Icon(Icons.Outlined.ContentCut, "Cut") }
                     if (roomy && lib.canShare && chosen.none { it.isDir }) IconButton(onClick = { lib.shareItems(chosen) }) { Icon(Icons.Outlined.Share, "Share") }
-                    IconButton(onClick = { ask("delete", chosen) }) { Icon(Icons.Outlined.Delete, "Delete") }
+                    IconButton(onClick = { ask("delete", chosen) }) { EuDeleteIcon("Delete") }
                 }
                 Box {
                     IconButton(onClick = { moreMenu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
@@ -388,10 +429,11 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             }
             }
         } else {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                // the bar's arrow in a folder leads UP (Back, the system's, is the history)
+                IconButton(onClick = { onUp(above) }) { Icon(com.eumeter.ui.files.EuIcons.Up, if (above != null) "Up to ${crumbs[crumbs.size - 2].first}" else "Up to eufiles' home") }
                 Column(Modifier.weight(1f)) {
-                    Text(if (readOnly) Virtual.label(lib, loc) else lib.label(loc), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (readOnly) Virtual.label(lib, loc) else lib.label(loc), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     listing?.getOrNull()?.let { l ->
                         Text(counted(l.size, "item") + (spot?.let { " · tracked" } ?: ""), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -428,12 +470,11 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     else if (e.key == Key.Escape) { editingPath = false; true } else false
                 })
         } else {
-            val crumbs = if (readOnly) Virtual.crumbs(lib, loc) else lib.crumbs(loc)
             if (crumbs.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     crumbs.forEachIndexed { i, (name, l) ->
                         if (i > 0) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { if (l != loc) onJump(l) }) { Text(name, maxLines = 1) }
+                        TextButton(onClick = { if (l != loc) onUp(l) }) { EuLabel(name) }
                     }
                 }
                 // the empty end of the path is where you click to type one (as the desktop's file managers do)
@@ -441,7 +482,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             }
         }
         if (readOnly && loc.root.startsWith("eumeter:")) Text("From eumeter — notes are readable copies; change them in eumeter.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
 
         // ── search ──
         if (searching) {
@@ -452,16 +493,16 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     placeholder = { Text(if (deep) "Search here and below" else "Search this folder") },
                     modifier = Modifier.weight(1f).focusRequester(sf))
                 Spacer(Modifier.width(8.dp))
-                FilterChip(selected = deep, onClick = { deep = !deep }, label = { Text("Subfolders") })
+                FilterChip(selected = deep, onClick = { deep = !deep }, label = { EuLabel("Subfolders") })
             }
             deepNote?.takeIf { deepOn }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)) }
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
         } else {
             // ── sort and view: one quiet strip ──
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box {
                     TextButton(onClick = { sortMenu = true }) {
-                        Text(sort.label + if (descending) "  ↓" else "  ↑", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        EuLabel(sort.label + if (descending) "  ↓" else "  ↑", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                         SortBy.entries.forEach { s ->
@@ -485,8 +526,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text((if (c.move) "Moving " else "Copying ") + if (c.items.size == 1) "“${c.items[0].name}”" else counted(c.items.size, "item"),
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = { onClip(null) }) { Text("Cancel") }
-                FilledTonalButton(enabled = block == null, onClick = ::pasteHere) { Text(block ?: "Paste here") }
+                TextButton(onClick = { onClip(null) }) { EuLabel("Cancel") }
+                FilledTonalButton(enabled = block == null, onClick = ::pasteHere) { EuLabel(block ?: "Paste here") }
             }
         }
         HorizontalDivider()
@@ -495,9 +536,9 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         val r = listing
         when {
             r == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
-            r.isFailure -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            r.isFailure -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(r.exceptionOrNull()?.message ?: "This folder can't be read.", color = MaterialTheme.colorScheme.error)
-                if (lib.fullAccess == false) TextButton(onClick = { lib.requestFullAccess() }) { Text("Allow access to all files") }
+                if (lib.fullAccess == false) FilledTonalButton(onClick = { lib.requestFullAccess() }) { EuLabel("Allow access to all files") }
             }
             else -> Box(Modifier.fillMaxSize()
                 .pointerInput(Unit) {
@@ -572,7 +613,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                         val e = entryOf(i)
                         Row(Modifier.fillMaxWidth()
                             .background(when { sel -> MaterialTheme.colorScheme.secondaryContainer; kbd && idx == cursor -> MaterialTheme.colorScheme.surfaceVariant; else -> MaterialTheme.colorScheme.background })
-                            .itemInput(i).padding(horizontal = 20.dp, vertical = 8.dp),
+                            .itemInput(i).padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             ItemThumb(lib, i, 40.dp, sel)
                             Spacer(Modifier.width(16.dp))
@@ -637,8 +678,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             AlertDialog(onDismissRequest = { asking = null }, title = { Text("Delete $what?") },
                 text = { Text(lib.deleteWords(targets)) },
                 confirmButton = { TextButton(onClick = { asking = null; val c = targets; selected = emptySet(); trashWithUndo(c) }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error) } },
-                dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } })
+                    EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
+                dismissButton = { TextButton(onClick = { asking = null }) { EuLabel("Cancel") } })
         }
         "zip" -> {
             val t = targets
@@ -684,8 +725,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            }, confirmButton = { TextButton(onClick = { asking = null }) { Text("Done") } },
-                dismissButton = { if (path != null) TextButton(onClick = { copyPaths(listOf(i)) }) { Text("Copy path") } })
+            }, confirmButton = { TextButton(onClick = { asking = null }) { EuLabel("Done") } },
+                dismissButton = { if (path != null) TextButton(onClick = { copyPaths(listOf(i)) }) { EuLabel("Copy path") } })
         } ?: run { asking = null }
     }
 }
@@ -698,8 +739,8 @@ private fun NameDialog(title: String, value: TextFieldValue, onValue: (TextField
         text = { OutlinedTextField(value = value, onValueChange = onValue, singleLine = true, placeholder = { Text("Name") },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { if (ok) onOk() }),
             modifier = Modifier.focusRequester(f).onKeyEvent { e -> if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter) && ok) { onOk(); true } else false }) },
-        confirmButton = { TextButton(enabled = ok, onClick = onOk) { Text(verb) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+        confirmButton = { TextButton(enabled = ok, onClick = onOk) { EuLabel(verb) } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } })
 }
 
 /** What can be done to [t] — the right-click menu, and the selection bar's ⋮ (where [basics] already sit as icons). */
@@ -793,7 +834,7 @@ internal fun RecentScreen(lib: FilesHost, onBack: () -> Unit, onFolder: (Loc) ->
         if (l == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
         else if (l.isEmpty()) item { Quiet(if (lib.fullAccess == false) "Recent files show once eufiles can see all files." else "Nothing touched lately.") }
         else itemsIndexed(l, key = { _, i -> keyOf(i) }) { _, i ->
-            Row(Modifier.fillMaxWidth().clickable { lib.openItem(i) }.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable { lib.openItem(i) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ItemThumb(lib, i, 40.dp)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
@@ -819,7 +860,7 @@ internal fun StarredScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
             val i = Item(b.loc, b.label, b.isDir, mime = if (b.isDir) null else java.net.URLConnection.guessContentTypeFromName(b.label))
             Row(Modifier.fillMaxWidth().clickable {
                 when { b.isDir -> onFolder(b.loc); Virtual.isVirtual(b.loc) -> Virtual.open(lib, i); else -> lib.openItem(i) }
-            }.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            }.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ItemThumb(lib, i, 40.dp)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {

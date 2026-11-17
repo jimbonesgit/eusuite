@@ -1,5 +1,7 @@
 package com.eumeter.ui.reminder
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -218,7 +220,8 @@ fun QuietScheduleFields(
         Spacer(Modifier.weight(1f))
         TextButton(onClick = { more = !more }) {
             Text("More", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             Icon(
                 if (more) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
                 contentDescription = null, modifier = Modifier.size(18.dp),
@@ -257,11 +260,11 @@ fun QuietScheduleFields(
     // THE POP-OUT: the rarer things, only when asked for.
     if (more) Column(Modifier.fillMaxWidth().padding(start = 4.dp)) {
         TextButton(onClick = { more = false; onAddReminder() }) {
-            Text(addLabel, style = MaterialTheme.typography.labelMedium)
+            Text(addLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
         extras.forEach { (label, reveal) ->
             TextButton(onClick = { more = false; reveal() }) {
-                Text(label, style = MaterialTheme.typography.labelMedium)
+                Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -299,7 +302,7 @@ private fun RepeatChooser(item: AlarmEditItem, update: (AlarmEditItem.() -> Alar
             listOf("once" to "No repeat", "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "interval" to "Every…", "random" to "Random…")
                 .forEach { (key, label) ->
                     androidx.compose.material3.DropdownMenuItem(
-                        text = { Text(label) },
+                        text = { EuLabel(label) },
                         onClick = {
                             open = false
                             update {

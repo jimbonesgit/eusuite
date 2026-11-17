@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget's name in a launcher's list, and the words its preview shows (:eu-widget-kit). -->
+<resources>
+    <string name="widget_label">Food open now</string>
+    <string name="widget_description">Opens eumaps on food that is open now, nearest first.</string>
+    <string name="eu_preview_title">eumaps</string>
+    <string name="eu_preview_value"></string>
+    <string name="eu_preview_side">Food open now</string>
+    <string name="eu_preview_detail">Nearest first</string>
+</resources>

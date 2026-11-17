@@ -1,5 +1,6 @@
 package com.eumeter.ui.time
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -93,6 +94,7 @@ fun TimePickerField(
                 text  = value.ifBlank { "--:--" },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -118,7 +120,7 @@ fun TimePickerDialog(value: String, onPick: (String) -> Unit, onDismiss: () -> U
                 if (typeMode) TimeInput(state = pickerState)
                 else          TimePicker(state = pickerState)
                 TextButton(onClick = { typeMode = !typeMode }) {
-                    Text(if (typeMode) "Use dial" else "Type instead")
+                    EuLabel(if (typeMode) "Use dial" else "Type instead")
                 }
             }
         },
@@ -126,9 +128,9 @@ fun TimePickerDialog(value: String, onPick: (String) -> Unit, onDismiss: () -> U
             TextButton(onClick = {
                 onPick("%02d:%02d".format(pickerState.hour, pickerState.minute))
                 onDismiss()
-            }) { Text("OK") }
+            }) { EuLabel("OK") }
         },
-        dismissButton    = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton    = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -187,7 +189,8 @@ fun DatePickerField(
         if (value.isNotBlank()) {
             TextButton(onClick = { onChange("") }) {
                 Text("Clear", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
         TextButton(onClick = { open = true }) {
@@ -195,6 +198,7 @@ fun DatePickerField(
                 text  = if (value.isBlank()) "Pick a day" else isoDateLabel(value),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -214,9 +218,9 @@ fun DatePickDialog(value: String, onPick: (String) -> Unit, onDismiss: () -> Uni
             TextButton(onClick = {
                 state.selectedDateMillis?.let { onPick(utcMillisToIsoDate(it)) }
                 onDismiss()
-            }) { Text("OK") }
+            }) { EuLabel("OK") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     ) {
         androidx.compose.material3.DatePicker(state = state)
     }
@@ -298,7 +302,7 @@ fun IntervalFields(
                     selected = item.everyUnit == v,
                     onClick  = { updateItem { copy(everyUnit = v) } },
                     shape    = SegmentedButtonDefaults.itemShape(index = i, count = 4),
-                    label    = { Text(lbl) },
+                    label    = { EuLabel(lbl) },
                 )
             }
     }
@@ -361,7 +365,7 @@ fun RandomFields(
                     selected = item.randomEach == v,
                     onClick  = { updateItem { copy(randomEach = v) } },
                     shape    = SegmentedButtonDefaults.itemShape(index = i, count = 3),
-                    label    = { Text(lbl) },
+                    label    = { EuLabel(lbl) },
                 )
             }
     }
@@ -404,7 +408,7 @@ fun WeekdayRow(item: AlarmEditItem, updateItem: (AlarmEditItem.() -> AlarmEditIt
                 },
                 shape = SegmentedButtonDefaults.itemShape(index = i, count = weekDays.size),
                 icon  = {},
-                label = { Text(lbl) },
+                label = { EuLabel(lbl) },
             )
         }
     }
@@ -433,7 +437,7 @@ fun MonthDaysRow(item: AlarmEditItem, updateItem: (AlarmEditItem.() -> AlarmEdit
                         copy(daysOfMonth = newDays)
                     }
                 },
-                label    = { Text(day.toString()) },
+                label    = { EuLabel(day.toString()) },
             )
         }
     }

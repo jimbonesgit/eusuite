@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -54,9 +55,11 @@ import com.eumeter.keys.core.EntryVersion
 import com.eumeter.keys.core.Matching
 import com.eumeter.keys.ui.EuLockTheme
 import com.eumeter.keys.ui.Hint
+import com.eumeter.keys.ui.Label
 import com.eumeter.keys.ui.LockModel
 import com.eumeter.keys.ui.LockedScreen
 import com.eumeter.keys.ui.Page
+import com.eumeter.keys.ui.Section
 import com.eumeter.keys.ui.Warning
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -74,7 +77,7 @@ class FillActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
-        model = LockModel(AndroidPlatform(this), scope).also { it.start() }
+        model = LockModel(AndroidPlatform(this), scope, offersQuick = false).also { it.start() }
         val save = if (intent.getStringExtra(EXTRA_MODE) == MODE_SAVE) {
             SaveStash.take(intent.getIntExtra(EXTRA_SAVE_TOKEN, -1)) ?: run { finish(); return }
         } else null
@@ -98,7 +101,7 @@ class FillActivity : ComponentActivity() {
                             LockModel.Screen.Loading -> {}
                             else -> Page("eulock") {
                                 Hint("eulock isn't set up on this phone yet.")
-                                Button(onClick = { startActivity(Intent(this@FillActivity, MainActivity::class.java)); finish() }) { Text("Open eulock") }
+                                FilledTonalButton(onClick = { startActivity(Intent(this@FillActivity, MainActivity::class.java)); finish() }) { Label("Open eulock") }
                             }
                         }
                         model.notice?.let { n ->
@@ -146,7 +149,7 @@ private fun PickScreen(model: LockModel, domain: String?, pkg: String, onFill: (
     Page("Fill $where", onBack = onCancel) {
         if (matching.isEmpty()) Hint("No login saved for $where yet.")
         matching.forEach { h -> LoginRow(h) { onFill(h.current, false) } }
-        OutlinedTextField(query, { query = it }, label = { Text("Another login") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(query, { query = it }, label = { Label("Another login") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         val q = query.trim().lowercase()
         if (q.isNotEmpty()) others.filter { it.current.title.lowercase().contains(q) || it.current.user.lowercase().contains(q) }
             .forEach { h -> LoginRow(h) { elsewhere = h.current } }
@@ -165,8 +168,10 @@ private fun PickScreen(model: LockModel, domain: String?, pkg: String, onFill: (
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { elsewhere = null; onFill(e, rememberHere) }) { Text("Fill") } },
-            dismissButton = { TextButton(onClick = { elsewhere = null }) { Text("Cancel") } },
+            // A possible look-alike page: the SAFE answer is the prominent one
+            // (FAMILY_UI §10, "a warning about harm"), the risky one is plain text.
+            confirmButton = { FilledTonalButton(onClick = { elsewhere = null }) { Label("Don't fill") } },
+            dismissButton = { TextButton(onClick = { elsewhere = null; onFill(e, rememberHere) }) { Label("Fill anyway") } },
         )
     }
 }
@@ -195,18 +200,18 @@ private fun SaveScreen(model: LockModel, p: SaveStash.Pending, onDone: () -> Uni
     Page(if (existing != null) "Update the password?" else "Save this login?", onBack = onDone) {
         Hint(if (existing != null) "\"${existing.current.title}\" gets the new password; the old one stays in its history."
             else "For $where.")
-        OutlinedTextField(title, { title = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(user, { user = it }, label = { Text("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        OutlinedTextField(title, { title = it }, label = { Label("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(user, { user = it }, label = { Label("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(password, { password = it }, label = { Label("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation())
-        TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") }
+        TextButton(onClick = { show = !show }) { Label(if (show) "Hide" else "Show") }
         if (model.readOnly) Warning("This vault was written by a newer eulock; update eulock to save here.")
-        Button(onClick = {
+        FilledTonalButton(onClick = {
             val base = existing?.current?.let { EntryDraft.of(it) } ?: EntryDraft()
             val urls = if (base.urls.any { Matching.matchesUrl(it, p.webDomain, p.packageName) }) base.urls else base.urls + here
             model.save(existing?.uid, base.copy(title = title.trim(), user = user.trim(), password = password, urls = urls)) { onDone() }
-        }, enabled = !model.busy && !model.readOnly && password.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Save") }
-        TextButton(onClick = onDone) { Text("Not now") }
+        }, enabled = !model.busy && !model.readOnly && password.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Label("Save") }
+        TextButton(onClick = onDone) { Label("Not now") }
     }
 }
 
@@ -219,18 +224,18 @@ fun AutofillSettings(activity: ComponentActivity) {
         on = afm?.hasEnabledAutofillServices() == true
     }
     val ask = { chooser.launch(Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData(Uri.parse("package:${activity.packageName}"))) }
-    Text("Filling in other apps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+    Section("Filling in apps and browsers")
     when {
         afm == null || !afm.isAutofillSupported -> Hint("This phone doesn't let apps fill passwords in other apps.")
         on -> {
-            Hint("On — in apps and browsers, eulock offers \"Fill with eulock\"; your logins appear only after you unlock. " +
+            Hint("On. In apps and browsers, eubrowser among them, eulock offers \"Fill with eulock\". Your logins appear only after you unlock. " +
                 "When you sign in somewhere new, Android offers to save it here.")
-            TextButton(onClick = ask) { Text("Change in Android settings") }
+            TextButton(onClick = ask) { Label("Change in Android settings") }
         }
         else -> {
-            Hint("Off. Turn it on to fill your logins in other apps and browsers — Android asks you to choose eulock. " +
+            Hint("Off. Turn it on to have your logins filled in for you in apps and browsers, eubrowser among them. Android asks you to choose eulock. " +
                 "Some browsers also need it switched on in their own settings (\"autofill using another service\").")
-            Button(onClick = ask, modifier = Modifier.fillMaxWidth()) { Text("Turn on") }
+            FilledTonalButton(onClick = ask, modifier = Modifier.fillMaxWidth()) { Label("Turn on") }
         }
     }
 }

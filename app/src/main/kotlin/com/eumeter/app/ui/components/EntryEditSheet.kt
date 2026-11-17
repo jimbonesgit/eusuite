@@ -1,5 +1,10 @@
 package com.eumeter.app.ui.components
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.Delete
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -57,9 +62,9 @@ fun EntryEditSheet(
                 )
             },
             confirmButton    = {
-                TextButton(onClick = { lockConfirmed = true }) { Text("Edit anyway") }
+                TextButton(onClick = { lockConfirmed = true }) { EuLabel("Edit anyway") }
             },
-            dismissButton    = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+            dismissButton    = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
         )
         return
     }
@@ -134,7 +139,7 @@ fun EntryEditSheet(
                         onSave(entry.copy(valueBool = !current, timestamp = pendingTimestamp))
                         onDismiss()
                     }) {
-                        Text(if (current) "yes → set to no" else "no → set to yes")
+                        EuLabel(if (current) "yes → set to no" else "no → set to yes")
                     }
                 }
                 OutlinedTextField(
@@ -178,7 +183,12 @@ fun EntryEditSheet(
                 }
                 if (onDiscard != null) {
                     TextButton(onClick = { onDiscard(); onDismiss() }) {
-                        Text("Discard this observation", color = MaterialTheme.colorScheme.error)
+                        androidx.compose.material3.Icon(
+                            androidx.compose.material.icons.Icons.Outlined.Delete, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Discard this observation", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -190,8 +200,8 @@ fun EntryEditSheet(
                     onSaveAnnotation?.invoke(annotationText.trim())
                     onDismiss()
                 }
-            }) { Text("Save") }
+            }) { EuLabel("Save") }
         },
-        dismissButton    = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton    = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }

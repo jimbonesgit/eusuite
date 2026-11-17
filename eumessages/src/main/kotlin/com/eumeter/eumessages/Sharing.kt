@@ -1,5 +1,7 @@
 package com.eumeter.eumessages
 
+import com.eumeter.ui.files.EuTopBar
+import com.eumeter.ui.files.EuLabel
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -149,10 +152,9 @@ fun ImportScreen(store: Store, shared: Shared.Export, done: (Long?) -> Unit) {
     BackHandler(enabled = !working) { cancel() }
 
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
+        EuTopBar("Import a chat", onBack = { if (!working) cancel() })
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
             item {
-                Text("Import a chat", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(6.dp))
                 val fmt = DateFormat.getMediumDateFormat(context)
                 Text(
                     "${export.messages.size} messages, ${fmt.format(Date(export.messages.first().time))} to ${fmt.format(Date(export.messages.last().time))}" +
@@ -181,9 +183,9 @@ fun ImportScreen(store: Store, shared: Shared.Export, done: (Long?) -> Unit) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            TextButton(enabled = !working, onClick = { cancel() }) { Text("Cancel") }
+            TextButton(enabled = !working, onClick = { cancel() }) { EuLabel("Cancel") }
             Spacer(Modifier.width(8.dp))
-            FilledTonalButton(enabled = !working && me != null && title.isNotBlank(), onClick = {
+            Button(enabled = !working && me != null && title.isNotBlank(), onClick = {
                 working = true
                 scope.launch {
                     val id = withContext(Dispatchers.IO) {
@@ -199,7 +201,7 @@ fun ImportScreen(store: Store, shared: Shared.Export, done: (Long?) -> Unit) {
                     }
                     done(id)
                 }
-            }) { Text(if (working) "Importing…" else "Import") }
+            }) { EuLabel(if (working) "Importing…" else "Import") }
         }
     }
 }

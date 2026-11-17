@@ -6,21 +6,23 @@
    THE THEME IS ONE COLOUR (Jim, 2026-11-13: "minimal and cheap but where
    feasible eumeterized"). Firefox's interface takes its accent — focus
    rings, the selected marks, primary buttons, links — from a handful of
-   variables; eubrowser sets those to the family's own orange → amber and
-   touches nothing else. Light or dark, layout, spacing, every shape stay
+   variables; eubrowser sets those to the family's accent and touches
+   nothing else. Light or dark, layout, spacing, every shape stay
    exactly Firefox's and the person's. Cheap to keep: no selectors that a
    Firefox redesign can break, only the colour variables.
 
-   Family colours (ui-core Color.kt): LogoOrange #FD5F3A, LogoAmber #FBB82E.
-   On a light interface the accent has to carry white text and read as a
-   link on white, so it is the family's deep ember there. */
+   The accent is the family's ONE interactive colour (docs/FAMILY_UI.md §1):
+   amber #D4860A on a dark interface, #8A5500 on a light one (where it has
+   to carry white text and read as a link on white). Hover and pressed are
+   that colour a step lighter (dark) or deeper (light). The logo's orange →
+   amber (#FD5F3A → #FBB82E) belongs to the mark only, never to a control. */
 @media not (forced-colors) {
   :root {
-    --color-accent-primary: light-dark(#B9452A, #FBB82E) !important;
-    --color-accent-primary-hover: light-dark(#9E3A22, #FCC658) !important;
-    --color-accent-primary-active: light-dark(#84301C, #FDD47F) !important;
-    --color-accent-primary-selected: light-dark(#B9452A, #FBB82E) !important;
-    --focus-outline-color: light-dark(#B9452A, #FBB82E) !important;
-    --toolbarbutton-icon-fill-attention: light-dark(#B9452A, #FBB82E) !important;
+    --color-accent-primary: light-dark(#8A5500, #D4860A) !important;
+    --color-accent-primary-hover: light-dark(#744700, #E09A2B) !important;
+    --color-accent-primary-active: light-dark(#5E3A00, #EBAF55) !important;
+    --color-accent-primary-selected: light-dark(#8A5500, #D4860A) !important;
+    --focus-outline-color: light-dark(#8A5500, #D4860A) !important;
+    --toolbarbutton-icon-fill-attention: light-dark(#8A5500, #D4860A) !important;
   }
 }

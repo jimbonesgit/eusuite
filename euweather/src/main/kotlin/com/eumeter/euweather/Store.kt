@@ -57,16 +57,35 @@ class Store(private val ctx: Context) {
 
     /** Moves [p] one up the list — the order is the person's, never A–Z. */
     fun moveUp(p: Place) {
-        val i = places.indexOfFirst { it.key == p.key }
-        if (i <= 0) return
+        val i = places.indexOf(p)
+        // "Here" keeps the first page: nothing moves above it, and it does not move.
+        if (i <= 0 || p.here || places[i - 1].here) return
         places = places.toMutableList().apply { add(i - 1, removeAt(i)) }
         savePlaces()
     }
 
-    /** The models drawn over the forecast (More › Compare models). */
-    var models by mutableStateOf(
-        prefs.getStringSet("models", emptySet()).orEmpty().mapNotNull { k -> Model.entries.firstOrNull { it.id == k } }.toSet(),
+    /**
+     * The models drawn over the forecast: ALL of them, by default (Jim,
+     * 2026-11-17) — one request beside each fresh forecast. A model with
+     * nothing for a place simply has no line there.
+     */
+    val models: Set<Model> get() = Model.entries.toSet()
+
+    /** The models whose lines are put away (the chips under the graph). */
+    var hiddenModels by mutableStateOf(
+        prefs.getStringSet("models_hidden", emptySet()).orEmpty().mapNotNull { k -> Model.entries.firstOrNull { it.id == k } }.toSet(),
     ); private set
+
+    fun hideModel(m: Model, hidden: Boolean) {
+        hiddenModels = if (hidden) hiddenModels + m else hiddenModels - m
+        prefs.edit().putStringSet("models_hidden", hiddenModels.map { it.id }.toSet()).apply()
+    }
+
+    /** Every other model's line at once: all drawn, or all put away (the gear's switch). */
+    fun showModels(on: Boolean) {
+        hiddenModels = if (on) emptySet() else Model.entries.toSet()
+        prefs.edit().putStringSet("models_hidden", hiddenModels.map { it.id }.toSet()).apply()
+    }
 
     /** Your conditions, in the order they were made. */
     var conditions by mutableStateOf(
@@ -86,19 +105,47 @@ class Store(private val ctx: Context) {
 
     fun select(p: Place) { selectedKey = p.key; prefs.edit().putString("selected", p.key).apply() }
 
-    /** Adds (or re-finds) [p] and makes it the place shown. Order = the order added. */
+    /** Adds (or re-finds) [p] and makes it the place shown. Order = the order added; "here" is always first. */
     fun add(p: Place) {
-        // "Here" is ONE place that moves; the same spot twice is one place.
-        val kept = places.filterNot { it.key == p.key || (p.here && it.here) }
-        if (p.here) places.firstOrNull { it.here && it.key != p.key }?.let { old -> ctx.filesDir.listFiles()?.filter { it.name.contains("_${old.key}") }?.forEach { it.delete() } }
-        places = kept + p
-        savePlaces(); select(p)
+        if (p.here) { moveHere(p.lat, p.lon, asked = true); places.firstOrNull { it.here }?.let(::select); return }
+        // The same spot twice is one place. A saved place on the spot "here" is at just now stays apart from it.
+        if (places.none { it.key == p.key && !it.here }) { places = places + p; savePlaces() }
+        select(places.first { it.key == p.key && !it.here })
     }
 
+    /**
+     * "HERE" is ONE place that moves with the phone, and the FIRST page:
+     * puts it at ([lat], [lon]) (already rounded), making it if there is
+     * none. What was kept for the spot it left goes — unless a saved place
+     * is on that spot too. If "here" was the place shown, it still is.
+     * [asked] = the person tapped for it just now (which also turns following back on).
+     */
+    fun moveHere(lat: Double, lon: Double, asked: Boolean = false): Place {
+        if (asked) { hereFollows = true; prefs.edit().putBoolean("here_follows", true).apply() }
+        val old = places.firstOrNull { it.here }
+        val p = Place("Here", "", lat, lon, here = true)
+        if (old?.key == p.key) return old
+        if (old != null && places.none { !it.here && it.key == old.key }) ctx.filesDir.listFiles()?.filter { it.name.contains("_${old.key}") }?.forEach { it.delete() }
+        val wasShown = old != null && selectedKey == old.key
+        places = listOf(p) + places.filterNot { it.here }
+        savePlaces()
+        if (wasShown || selectedKey == null) select(p)
+        return p
+    }
+
+    /**
+     * Does "here" follow the phone when the app is opened? Yes from the moment
+     * location is first used — until the person REMOVES "here" from Places:
+     * a page taken away is not put back unasked. Using the location again
+     * turns it back on.
+     */
+    var hereFollows by mutableStateOf(prefs.getBoolean("here_follows", true)); private set
+
     fun remove(p: Place) {
-        places = places.filterNot { it.key == p.key }
-        // Everything kept for it: forecasts (one per source), models, field, past years.
-        ctx.filesDir.listFiles()?.filter { it.name.contains("_${p.key}") }?.forEach { it.delete() }
+        if (p.here) { hereFollows = false; prefs.edit().putBoolean("here_follows", false).apply() }
+        places = places.filterNot { it == p }
+        // Everything kept for it: forecasts (one per source), models, field, past years — unless another page is on the same spot.
+        if (places.none { it.key == p.key }) ctx.filesDir.listFiles()?.filter { it.name.contains("_${p.key}") }?.forEach { it.delete() }
         savePlaces()
         if (selectedKey == p.key) { selectedKey = places.firstOrNull()?.key; prefs.edit().putString("selected", selectedKey).apply() }
     }
@@ -111,11 +158,6 @@ class Store(private val ctx: Context) {
     fun useUnits(u: Units) {
         units = u
         prefs.edit().putString("temp", u.temp.key).putString("wind", u.wind.key).putString("rain", u.rain.key).apply()
-    }
-
-    fun useModel(m: Model, on: Boolean) {
-        models = if (on) models + m else models - m
-        prefs.edit().putStringSet("models", models.map { it.id }.toSet()).apply()
     }
 
     /** Adds a condition, or replaces the one with its id (keeping its place in the order). */
@@ -206,7 +248,7 @@ class Store(private val ctx: Context) {
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
             Place(o.getString("name"), o.optString("detail"), o.getDouble("lat"), o.getDouble("lon"), o.optBoolean("here"))
-        }
+        }.sortedByDescending { it.here }      // "here" is the first page (a stable sort: the rest keep the person's order)
     }.getOrDefault(emptyList())
 
     private fun savePlaces() {

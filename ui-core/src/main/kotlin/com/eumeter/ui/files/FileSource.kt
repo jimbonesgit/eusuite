@@ -76,6 +76,21 @@ class FilePlatform(
      * can ask before replacing the file (e.g. a new "Open with" arriving).
      */
     val onUnsavedChange: ((Boolean) -> Unit)? = null,
+    /**
+     * Shows a page OFFLINE: [content] (HTML, or an SVG picture, by [mime])
+     * drawn by the platform's own engine with scripts off and every load
+     * from the network refused (euview: a locked-down WebView in an app that
+     * has no INTERNET permission anyway). null = the page is read as a
+     * document by the viewers' own HTML reader instead.
+     */
+    val web: (@Composable (content: String, mime: String, modifier: Modifier) -> Unit)? = null,
+    /**
+     * Saves [bytes] as a NEW file the person names and places (the system's
+     * "save as"), suggested [name]: a document's text or markdown, a sheet
+     * as CSV, a file out of an archive or a mail. Never touches the open
+     * file. null hides every "Save a copy".
+     */
+    val saveCopy: ((name: String, mime: String, bytes: ByteArray) -> Unit)? = null,
 )
 
 val LocalFilePlatform = staticCompositionLocalOf { FilePlatform() }
@@ -114,6 +129,12 @@ object FileLimits {
     const val TEXT_BYTES = 2 * 1024 * 1024
     const val TABLE_BYTES = 4 * 1024 * 1024
     const val IMAGE_BYTES = 40 * 1024 * 1024
+    /** Documents, workbooks, decks, books, archives and mails are read whole: up to this, or not at all. */
+    const val DOC_BYTES = 64 * 1024 * 1024
+    /** One file opened from inside an archive or a mail. */
+    const val INNER_BYTES = 32 * 1024 * 1024
+    /** How much of an unknown file the hex view shows. */
+    const val HEX_BYTES = 256 * 1024
 }
 
 /** "0:07", "12:34", "1:02:03" — a player's elapsed / total time. Negative = "0:00". */

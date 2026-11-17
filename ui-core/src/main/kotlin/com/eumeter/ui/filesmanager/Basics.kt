@@ -199,7 +199,7 @@ internal fun Sidebar(lib: FilesHost, prefs: UiPrefs, here: Loc?, atHome: Boolean
 
 @Composable
 private fun SideHead(t: String) = Text(t, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp))
+    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
 
 @Composable
 private fun SideRow(icon: ImageVector, label: String, on: Boolean, bold: Boolean = false, dim: Boolean = false,

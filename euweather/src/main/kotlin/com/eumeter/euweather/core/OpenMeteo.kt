@@ -12,6 +12,9 @@ import kotlin.math.roundToInt
 data class Place(val name: String, val detail: String, val lat: Double, val lon: Double, val here: Boolean = false) {
     /** Identity: two places at the same rounded spot are the same place. */
     val key: String get() = String.format(Locale.ROOT, "%.2f_%.2f", lat, lon)
+
+    /** Identity as a PAGE: "here" is its own page even when it stands on a saved place's spot. */
+    val page: String get() = if (here) "here" else key
 }
 
 /**
@@ -61,6 +64,20 @@ object OpenMeteo {
                 throw IllegalStateException(reason.ifBlank { "The weather service answered $code" })
             }
             return body
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Blocking GET of a picture (a map tile); call off the main thread. Throws on any failure. */
+    fun getBytes(url: String): ByteArray {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 10_000
+            c.readTimeout = 15_000
+            c.setRequestProperty("User-Agent", "euweather")
+            if (c.responseCode !in 200..299) throw IllegalStateException("The service answered ${c.responseCode}")
+            return c.inputStream.use { it.readBytes() }
         } finally {
             c.disconnect()
         }

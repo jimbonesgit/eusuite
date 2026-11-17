@@ -10,6 +10,7 @@ import com.eumeter.desktop.store.DesktopStore
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.eumeter.desktop.model.isLive
+import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.model.timestampMs
 import com.eumeter.ui.reminder.ReminderFiring
 import com.eumeter.ui.reminder.ReminderManagerContent
@@ -49,6 +50,7 @@ internal fun ReminderManagerPane(
                 ReminderFiring(
                     it.timestampMs, it.optString("valueText"), !it.isNull("valueInt"),
                     uid = it.optString("uid"), restorable = it.optString("uid") in restorable,
+                    note = com.eumeter.ui.reminder.reminderNoteText(it.strOrNull("note")),
                 )
             }
     }
@@ -120,6 +122,7 @@ internal fun ReminderManagerPane(
                     }
                 }
             },
+            onHistoryNote = { entryUid, text -> setReminderHistoryNote(store, uid, entryUid, text) },
             onBack = onBack,
             onOpenSettings = onOpenSettings,
             history = history,
@@ -129,6 +132,22 @@ internal fun ReminderManagerPane(
             draftKey = "d:$uid",
             modifier = Modifier.fillMaxSize(),
         )
+    }
+}
+
+/**
+ * The person's note on a past firing of [metricUid]'s set, written into
+ * the firing's own row. The row is read as it is NOW, under the store's
+ * lock, and only the words change: the stamp the ticker or the phone put
+ * there stays. A note that changes nothing writes nothing.
+ */
+internal fun setReminderHistoryNote(store: DesktopStore, metricUid: String, entryUid: String, text: String) {
+    store.atomically {
+        val row = store.row(T.ENTRIES, entryUid) ?: return@atomically
+        if (!row.isLive || row.optString("metricUid") != metricUid) return@atomically
+        val now = row.strOrNull("note")
+        val next = com.eumeter.ui.reminder.reminderNoteWithText(now, text)
+        if (next != now) store.editRow(T.ENTRIES, entryUid) { put("note", next ?: JSONObject.NULL) }
     }
 }
 

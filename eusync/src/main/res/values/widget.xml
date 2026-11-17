@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget's name in a launcher's list, and the words its preview shows (:eu-widget-kit). -->
+<resources>
+    <string name="widget_label">Sync state</string>
+    <string name="widget_description">When your record last synced, and a Sync now button.</string>
+    <string name="eu_preview_title">eusync</string>
+    <string name="eu_preview_value"></string>
+    <string name="eu_preview_side">12 min. ago</string>
+    <string name="eu_preview_detail">Sync now</string>
+</resources>

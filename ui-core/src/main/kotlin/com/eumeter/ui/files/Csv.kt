@@ -64,6 +64,17 @@ object Csv {
         return rows.map { r -> if (r.size < width) r + List(width - r.size) { "" } else r }
     }
 
+    /** [rows] as CSV text (RFC 4180): a field with a comma, a quote or a line break is quoted, quotes doubled. */
+    fun write(rows: List<List<String>>): String = buildString {
+        for (r in rows) {
+            r.forEachIndexed { i, f ->
+                if (i > 0) append(',')
+                if (f.any { it == ',' || it == '"' || it == '\n' || it == '\r' } || f.startsWith(" ") || f.endsWith(" ")) append('"').append(f.replace("\"", "\"\"")).append('"') else append(f)
+            }
+            append("\r\n")
+        }
+    }
+
     /**
      * Orders rows by column [col]: numbers numerically (a column whose
      * non-blank cells all read as numbers), everything else

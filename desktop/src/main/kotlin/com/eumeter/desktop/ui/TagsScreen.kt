@@ -1,5 +1,7 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,7 +82,7 @@ fun TagsScreen(store: DesktopStore) {
                 FilledTonalButton(onClick = { showAddRow = true; newTagText = "" }) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("New tag")
+                    EuLabel("New tag")
                 }
             }
         } else {
@@ -155,11 +157,11 @@ fun TagsScreen(store: DesktopStore) {
             },
             confirmButton = {
                 TextButton(onClick = { store.deleteTag(tag); pendingDelete = null }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingDelete = null }) { EuLabel("Cancel") }
             },
         )
     }

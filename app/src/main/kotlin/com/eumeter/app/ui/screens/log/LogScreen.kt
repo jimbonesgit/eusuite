@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.log
 
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.euBarBleed
 import com.eumeter.ui.log.BrowseCategory
 import com.eumeter.ui.log.LogHue
 import com.eumeter.ui.log.LogNote
@@ -51,7 +53,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
 import androidx.compose.material.icons.filled.Pause
@@ -184,7 +186,7 @@ fun LogScreen(
             .padding(horizontal = 16.dp),
     ) {
         // ── Header ─────────────────────────────────────────────────────────
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
@@ -194,10 +196,10 @@ fun LogScreen(
             TextButton(onClick = { showBackfillSheet = true }) {
                 Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Past entry")
+                EuLabel("Past entry")
             }
         }
-        HorizontalDivider()
+        HorizontalDivider(Modifier.euBarBleed(16.dp, 16.dp))
 
         when (val state = uiState) {
             // A blank page read as a dead one while the record loaded.
@@ -270,14 +272,14 @@ fun LogScreen(
                         FilterChip(
                             selected = allSelected,
                             onClick  = { viewModel.toggleAllKinds() },
-                            label    = { Text("All") },
+                            label    = { EuLabel("All") },
                         )
                     }
                     items(kindDisplayOrder) { kind ->
                         FilterChip(
                             selected = kind in state.filter.kinds,
                             onClick  = { viewModel.toggleKind(kind) },
-                            label    = { Text(kind.label()) },
+                            label    = { EuLabel(kind.label()) },
                         )
                     }
                 }
@@ -301,21 +303,21 @@ fun LogScreen(
                                 FilterChip(
                                     selected = state.filter.metricScope is MetricScope.All,
                                     onClick  = { viewModel.setMetricScope(MetricScope.All) },
-                                    label    = { Text("All metrics") },
+                                    label    = { EuLabel("All metrics") },
                                 )
                             }
                             item {
                                 FilterChip(
                                     selected = state.filter.metricScope is MetricScope.Active,
                                     onClick  = { viewModel.setMetricScope(MetricScope.Active) },
-                                    label    = { Text("Active") },
+                                    label    = { EuLabel("Active") },
                                 )
                             }
                             item {
                                 FilterChip(
                                     selected = state.filter.metricScope is MetricScope.Archived,
                                     onClick  = { viewModel.setMetricScope(MetricScope.Archived) },
-                                    label    = { Text("Archived") },
+                                    label    = { EuLabel("Archived") },
                                 )
                             }
                             item {
@@ -343,7 +345,7 @@ fun LogScreen(
                                         modifier           = Modifier.size(18.dp),
                                     )
                                 },
-                                label = { Text(if (metricSearchOpen) "Close" else "Search") },
+                                label = { EuLabel(if (metricSearchOpen) "Close" else "Search") },
                             )
                         }
                         // "All" sub-chip = clear the narrow set, i.e. include every metric in scope.
@@ -351,14 +353,14 @@ fun LogScreen(
                             FilterChip(
                                 selected = state.filter.metricIdNarrow.isEmpty(),
                                 onClick  = { viewModel.clearMetricNarrow() },
-                                label    = { Text("Every metric") },
+                                label    = { EuLabel("Every metric") },
                             )
                         }
                         items(displayedMetrics) { metric ->
                             FilterChip(
                                 selected = metric.id in state.filter.metricIdNarrow,
                                 onClick  = { viewModel.toggleMetricNarrow(metric.id) },
-                                label    = { Text(metric.label()) },
+                                label    = { EuLabel(metric.label()) },
                             )
                         }
                         // System rows (reset boundaries, period summaries) are
@@ -367,7 +369,7 @@ fun LogScreen(
                             FilterChip(
                                 selected = state.filter.showSystemEntries,
                                 onClick  = { viewModel.toggleSystemEntries() },
-                                label    = { Text("System entries") },
+                                label    = { EuLabel("System entries") },
                             )
                         }
                     }
@@ -483,10 +485,10 @@ fun LogScreen(
                         title   = { Text("Locked entry") },
                         text    = { Text("This entry is past its grace window. Edit anyway?") },
                         confirmButton = {
-                            TextButton(onClick = { viewModel.confirmLockedEdit() }) { Text("Edit") }
+                            TextButton(onClick = { viewModel.confirmLockedEdit() }) { EuLabel("Edit") }
                         },
                         dismissButton = {
-                            TextButton(onClick = { viewModel.dismissLockedEdit() }) { Text("Cancel") }
+                            TextButton(onClick = { viewModel.dismissLockedEdit() }) { EuLabel("Cancel") }
                         },
                     )
                 }
@@ -553,9 +555,9 @@ private fun AnnotationDialog(
             FilledTonalButton(onClick = {
                 onSave(noteText.text.trim(), tags?.ifBlank { null })
                 onDismiss()
-            }) { Text("Save") }
+            }) { EuLabel("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -742,14 +744,14 @@ private fun PulseEditDetail(pulse: LogPulse, viewModel: LogViewModel) {
                 colors  = androidx.compose.material3.ButtonDefaults.textButtonColors(
                     contentColor = MaterialTheme.colorScheme.error,
                 ),
-            ) { Text("Delete") }
+            ) { EuLabel("Delete") }
             Row {
-                TextButton(onClick = { viewModel.toggleExpanded("pulse-${pulse.id}") }) { Text("Cancel") }
+                TextButton(onClick = { viewModel.toggleExpanded("pulse-${pulse.id}") }) { EuLabel("Cancel") }
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = {
                     val s = scoreText.trim().toIntOrNull()?.coerceIn(1, 100) ?: (pulse.value?.toInt() ?: 0)
                     viewModel.savePulse(pulse.id, s, noteText.text.ifBlank { null })
-                }) { Text("Save") }
+                }) { EuLabel("Save") }
             }
         }
     }
@@ -765,10 +767,10 @@ private fun PulseEditDetail(pulse: LogPulse, viewModel: LogViewModel) {
                     colors  = androidx.compose.material3.ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
-                ) { Text("Delete") }
+                ) { EuLabel("Delete") }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+                TextButton(onClick = { showDeleteConfirm = false }) { EuLabel("Cancel") }
             },
         )
     }
@@ -801,10 +803,10 @@ private fun MetricEntryRow(
             title   = { Text("Locked entry") },
             text    = { Text("This entry is past its grace window. Edit anyway?") },
             confirmButton = {
-                TextButton(onClick = { confirmOpenVersion = false; onOpenNoteVersion(entry.metricId, entry.id) }) { Text("Edit") }
+                TextButton(onClick = { confirmOpenVersion = false; onOpenNoteVersion(entry.metricId, entry.id) }) { EuLabel("Edit") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmOpenVersion = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmOpenVersion = false }) { EuLabel("Cancel") }
             },
         )
     }
@@ -1000,7 +1002,7 @@ private fun MetricEntryEditDetail(
                 colors  = androidx.compose.material3.ButtonDefaults.textButtonColors(
                     contentColor = MaterialTheme.colorScheme.error,
                 ),
-            ) { Text("Delete") }
+            ) { EuLabel("Delete") }
         }
     }
 
@@ -1015,10 +1017,10 @@ private fun MetricEntryEditDetail(
                     colors  = androidx.compose.material3.ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
-                ) { Text("Delete") }
+                ) { EuLabel("Delete") }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+                TextButton(onClick = { showDeleteConfirm = false }) { EuLabel("Cancel") }
             },
         )
     }
@@ -1035,7 +1037,7 @@ private fun BoolEditField(entry: PanelEntry, noteText: String, viewModel: LogVie
         )
         Spacer(Modifier.width(16.dp))
         TextButton(onClick = { viewModel.saveMetricEntry(entry.id) { it.copy(valueBool = checked, note = noteText.ifBlank { null }) } }) {
-            Text("Save")
+            EuLabel("Save")
         }
     }
 }
@@ -1074,7 +1076,7 @@ private fun NumericEditField(entry: PanelEntry, metric: PanelMetric, isInt: Bool
                 }
             }
         }) {
-            Text("Save")
+            EuLabel("Save")
         }
     }
 }
@@ -1094,7 +1096,7 @@ private fun TextEditField(entry: PanelEntry, noteText: String, viewModel: LogVie
         TextButton(onClick = {
             viewModel.saveMetricEntry(entry.id) { it.copy(valueText = textVal.ifBlank { null }, note = noteText.ifBlank { null }) }
         }) {
-            Text("Save")
+            EuLabel("Save")
         }
     }
 }
@@ -1186,7 +1188,7 @@ private fun NoteRow(
                 TextButton(
                     onClick  = { showTagPicker = true },
                     modifier = Modifier.padding(start = 40.dp),
-                ) { Text("+ Tags", style = MaterialTheme.typography.labelMedium) }
+                ) { Text("+ Tags", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
             } else {
                 TagPickerSection(
                     currentTags   = note.tags,
@@ -1262,7 +1264,7 @@ private fun AudioRow(
             TextButton(
                 onClick  = { showTagPicker = true },
                 modifier = Modifier.padding(start = 40.dp),
-            ) { Text("+ Tags", style = MaterialTheme.typography.labelMedium) }
+            ) { Text("+ Tags", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
         } else {
             TagPickerSection(
                 currentTags   = audio.tags,
@@ -1318,7 +1320,7 @@ private fun AudioNoteEditor(
         TextButton(
             onClick = { onSave(text.text) },
             enabled = text.text != existingText,
-        ) { Text("Save") }
+        ) { EuLabel("Save") }
     }
 }
 
@@ -1604,7 +1606,7 @@ private fun HueRow(hue: LogHue, timeFormat: SimpleDateFormat, viewModel: LogView
         var recolouring by remember(hue.id) { mutableStateOf(false) }
         if (viewModel.isHueEditable(hue)) {
             TextButton(onClick = { recolouring = true }) {
-                Text("recolour", style = MaterialTheme.typography.labelSmall)
+                Text("recolour", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
         if (recolouring) {
@@ -1623,7 +1625,7 @@ private fun HueRow(hue: LogHue, timeFormat: SimpleDateFormat, viewModel: LogView
                 },
                 confirmButton = {},
                 dismissButton = {
-                    TextButton(onClick = { recolouring = false }) { Text("Cancel") }
+                    TextButton(onClick = { recolouring = false }) { EuLabel("Cancel") }
                 },
             )
         }
@@ -1829,35 +1831,35 @@ private fun DateRangeFilterRow(
             FilterChip(
                 selected = isAll,
                 onClick  = { onClear() },
-                label    = { Text("All time") },
+                label    = { EuLabel("All time") },
             )
         }
         item {
             FilterChip(
                 selected = isToday,
                 onClick  = { onSet(today, null) },
-                label    = { Text("Today") },
+                label    = { EuLabel("Today") },
             )
         }
         item {
             FilterChip(
                 selected = is7d,
                 onClick  = { onSet(startOfDay(6), null) },
-                label    = { Text("7 days") },
+                label    = { EuLabel("7 days") },
             )
         }
         item {
             FilterChip(
                 selected = is30d,
                 onClick  = { onSet(startOfDay(29), null) },
-                label    = { Text("30 days") },
+                label    = { EuLabel("30 days") },
             )
         }
         item {
             FilterChip(
                 selected = isMonth,
                 onClick  = { onSet(startOfThisMonth(), null) },
-                label    = { Text("This month") },
+                label    = { EuLabel("This month") },
             )
         }
         item {
@@ -1866,7 +1868,7 @@ private fun DateRangeFilterRow(
                 onClick  = { showPicker = true },
                 label    = {
                     val label = if (isCustom) formatDateRange(startMs, endMs) else "Custom…"
-                    Text(label)
+                    EuLabel(label)
                 },
             )
         }
@@ -1934,10 +1936,10 @@ private fun DateRangePickerDialog(
                 // Make the end-of-day inclusive by adding 24h-1ms when an end day is picked.
                 val e = pickerState.selectedEndDateMillis?.let { it + 24L * 60 * 60 * 1000 - 1 }
                 onConfirm(s, e)
-            }) { Text("OK") }
+            }) { EuLabel("OK") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { EuLabel("Cancel") }
         },
     ) {
         androidx.compose.material3.DateRangePicker(
@@ -1974,8 +1976,8 @@ private fun BrowseSectionHeader(
             .padding(vertical = 6.dp),
     ) {
         Icon(
-            imageVector        = if (expanded) Icons.Outlined.KeyboardArrowDown
-                                 else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            imageVector        = if (expanded) Icons.Outlined.KeyboardArrowUp
+                                 else Icons.Outlined.KeyboardArrowDown,
             contentDescription = if (expanded) "Collapse" else "Expand",
             tint               = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier           = Modifier.size(20.dp),
@@ -2249,17 +2251,17 @@ private fun LogViewToggle(mode: LogViewMode, onSelect: (LogViewMode) -> Unit) {
         FilterChip(
             selected = mode == LogViewMode.BROWSE,
             onClick  = { onSelect(LogViewMode.BROWSE) },
-            label    = { Text("Browse") },
+            label    = { EuLabel("Browse") },
         )
         FilterChip(
             selected = mode == LogViewMode.TIMELINE,
             onClick  = { onSelect(LogViewMode.TIMELINE) },
-            label    = { Text("Timeline") },
+            label    = { EuLabel("Timeline") },
         )
         FilterChip(
             selected = mode == LogViewMode.GRID,
             onClick  = { onSelect(LogViewMode.GRID) },
-            label    = { Text("Grid") },
+            label    = { EuLabel("Grid") },
         )
     }
 }
@@ -2318,7 +2320,7 @@ private fun HabitGridView(
                 FilterChip(
                     selected = unit == gridUnit,
                     onClick  = { onUnitChange(unit) },
-                    label    = { Text(when (unit) {
+                    label    = { EuLabel(when (unit) {
                         GridPeriodUnit.DAY   -> "Day"
                         GridPeriodUnit.WEEK  -> "Week"
                         GridPeriodUnit.MONTH -> "Month"
@@ -2647,11 +2649,11 @@ private fun BackfillEntrySheet(
                 androidx.compose.material3.OutlinedButton(
                     onClick  = { showDatePicker = true },
                     modifier = Modifier.weight(1.5f),
-                ) { Text(dayFmt.format(Date(timestampMs))) }
+                ) { EuLabel(dayFmt.format(Date(timestampMs))) }
                 androidx.compose.material3.OutlinedButton(
                     onClick  = { showTimePicker = true },
                     modifier = Modifier.weight(1f),
-                ) { Text(timeFmt.format(Date(timestampMs))) }
+                ) { EuLabel(timeFmt.format(Date(timestampMs))) }
             }
             if (inFuture) {
                 Text(
@@ -2687,8 +2689,8 @@ private fun BackfillEntrySheet(
             // ── Value (type-appropriate) ──────────────────────────────────
             when (m?.inputType) {
                 PanelInputType.BOOLEAN -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = boolValue == true,  onClick = { boolValue = true },  label = { Text("Yes") })
-                    FilterChip(selected = boolValue == false, onClick = { boolValue = false }, label = { Text("No") })
+                    FilterChip(selected = boolValue == true,  onClick = { boolValue = true },  label = { EuLabel("Yes") })
+                    FilterChip(selected = boolValue == false, onClick = { boolValue = false }, label = { EuLabel("No") })
                 }
                 PanelInputType.NUMERIC, PanelInputType.INTEGER -> OutlinedTextField(
                     value           = numberText,
@@ -2704,7 +2706,7 @@ private fun BackfillEntrySheet(
                             FilterChip(
                                 selected = choice == option,
                                 onClick  = { choice = option; textValue = "" },
-                                label    = { Text(option) },
+                                label    = { EuLabel(option) },
                             )
                         }
                     }
@@ -2744,7 +2746,7 @@ private fun BackfillEntrySheet(
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Save entry") }
+            ) { EuLabel("Save entry") }
         }
     }
 
@@ -2769,10 +2771,10 @@ private fun BackfillEntrySheet(
                         }.timeInMillis
                     }
                     showDatePicker = false
-                }) { Text("OK") }
+                }) { EuLabel("OK") }
             },
             dismissButton    = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showDatePicker = false }) { EuLabel("Cancel") }
             },
         ) { DatePicker(state = dpState) }
     }
@@ -2788,10 +2790,10 @@ private fun BackfillEntrySheet(
                     hour   = tpState.hour
                     minute = tpState.minute
                     showTimePicker = false
-                }) { Text("OK") }
+                }) { EuLabel("OK") }
             },
             dismissButton    = {
-                TextButton(onClick = { showTimePicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showTimePicker = false }) { EuLabel("Cancel") }
             },
         )
     }

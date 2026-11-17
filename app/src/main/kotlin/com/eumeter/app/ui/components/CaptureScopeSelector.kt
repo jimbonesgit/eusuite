@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.components
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -74,7 +76,7 @@ fun CaptureScopeSelector(
                 )
             }
             TextButton(onClick = { expanded = !expanded }) {
-                Text(if (expanded) "Done" else "Change")
+                EuLabel(if (expanded) "Done" else "Change")
             }
         }
         if (!expanded) return@Column
@@ -97,7 +99,7 @@ fun CaptureScopeSelector(
                 FilterChip(
                     selected = everyKindSame == value,
                     onClick  = { CAPTURE_KINDS.forEach { (kind, _) -> onChange(kind, value) } },
-                    label    = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) },
+                    label    = { Text(chipLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.padding(start = 4.dp),
                 )
             }
@@ -117,7 +119,7 @@ fun CaptureScopeSelector(
                     FilterChip(
                         selected = (scopes[kind] ?: "general") == value,
                         onClick  = { onChange(kind, value) },
-                        label    = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) },
+                        label    = { Text(chipLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                         modifier = Modifier.padding(start = 4.dp),
                     )
                 }

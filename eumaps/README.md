@@ -56,10 +56,19 @@ been exercised against the live API yet.
   opinion" as a rank; place ids are matched to OSM places and stored forever;
   ratings and current hours load lazily as rows scroll into view, once per
   group, inside the free tier with hard caps. Reviews are never fetched — the
-  **Open in Google Maps** button hands you over, and **Check reviews for
-  "pho"** copies your term so you can paste it into Maps' review search.
-- **Returns where you left it.** Query, chips, map view, filters, sort, open
-  place and scroll position live in the URL.
+  **Google Maps** button on every place's card hands you over (by Google id
+  when known, else the name and address at the spot, else — for a name as
+  common as "Kiosk" — a pin on the exact spot; `mapsHandoff` in
+  `web/src/places.js`), and **Check reviews for "pho"** copies your term so
+  you can paste it into Maps' review search.
+- **A search stays put.** Results are computed once per explicit search (a
+  query, a chip, "Search this area", the location button) over the view plus
+  a margin; moving, zooming or resizing the map never changes them — it only
+  offers **Search this area**, which is strict (`web/src/area.js`).
+- **Returns where you left it — but never opens with a search.** Query,
+  chips, map view, filters, sort, open place and scroll position live in the
+  URL (a reload, Back, or a return from Google Maps lands where it was). A
+  fresh start of the app brings back the map's last view and nothing else.
 - **An Android app** (`android/`) carrying this same app inside it, and an
   installable PWA for everything else. Dark warm theme like the rest of the
   family. No account, no analytics, no trackers; the Google key never reaches
@@ -90,23 +99,30 @@ The web app is plain ES modules; any static server works:
     # then open http://localhost:8080/ — not the http://0.0.0.0:8080/ address
     # Python prints; Chrome refuses to load pages from 0.0.0.0
 
-Zoom into a city (or tap ◎). Overpass's public mirrors are sometimes at
+Zoom into a city (or tap the location button). Overpass's public mirrors are sometimes at
 capacity; the app rotates mirrors with backoff and shows what it has cached.
 Places and the location dot are map layers (not DOM markers). The bar between
-map and list drags to size the map and taps to hide it; place, Filters and
-Settings sheets swipe down to close. The list covers "around here" — the view
-widened to at least ~900 m each way — so street zoom still finds the pizzeria
-a block past the edge.
+map and list drags to size the map and taps to hide it (a pull down at the top
+of the list does the same); the Filters and Settings sheets swipe down to
+close. A tapped place comes up as a low card at the bottom (name; kind ·
+distance · open or closed; Google Maps · Share · More) that the next tap
+simply takes over; More or a pull up opens its details. Filter and sort sit in
+the list's own header. On the map: north (while it is turned), my location,
+and what the dots' size and opacity mean (`web/src/markers.js` — the legend
+and the drawing read the same numbers). The list covers the view plus 35%
+beyond each edge, and at least 2.5 km each way.
 
 ### Tests
 
     python3 tests/validate_data.py        # knowledge files: shapes, ranges, every reference resolves
-    tests/run_browser_tests.sh            # 228 engine tests in headless Chrome (needs google-chrome or chromium)
+    tests/run_browser_tests.sh            # 331 engine tests in headless Chrome (needs google-chrome or chromium)
     tests/harness.sh start 'web/index.html#v=51.34,12.375,15'   # the real app on the baked layer, headless
     CDP_PORT=9340 tests/cdp.py 'window.__eumaps.app.results.length'   # ask it anything; --shot out.png for a picture
     tests/harness.sh stop
     tests/battery.sh 43.6532,-79.3832,14 jerk momo 'banh mi' 'butter tart'   # a list of searches in one city: answers, first rows, chips
-    tests/run_app_test.sh                 # UI smoke test (33 checks) driving the real app on the Leipzig fixture
+    tests/run_offline_app_test.sh         # UI test (115 checks) driving the real app on the Leipzig fixture with NO network:
+                                          #   the bundled MapLibre, every outside host unresolvable (SHOW=1 prints each check)
+    tests/run_app_test.sh                 # the same page with the network on (MapLibre from unpkg, live map tiles)
     # tests/live.html?q=pizza&v=51.34,12.375,15.5 — loads the real app against live Overpass and waits for places
 
 ### The baked food layer (recommended)
@@ -135,9 +151,10 @@ the app shows ("places baked 2026-11-07").
 
 The APK carries `web/` as its assets and serves it from a private https
 origin inside the app, so there is one eumaps, not two to keep in step.
-Android adds only what a phone app owns: location asked when ◎ is tapped,
+Android adds only what a phone app owns: location asked when the location button is tapped,
 Back closing what is open, links handed to the Google Maps app, copying,
-reopening exactly where you were (even after the system ended the app), and
+reopening exactly where you were when Android rebuilds an app used in the
+last half hour (a fresh start opens the last map view with no search), and
 a fresh page if the system ends the page's renderer. The pinned MapLibre
 travels inside the APK (`android/vendor-assets/`, the same bytes the page's
 integrity hashes check). Edit the app in `web/`; rebuild to ship it.
@@ -147,7 +164,7 @@ integrity hashes check). Edit the app in `web/`; rebuild to ship it.
 See `worker/wrangler.toml` for the five commands. You need a Google Cloud
 project with **Places API (New)** enabled and a key restricted to it, plus a
 Cloudflare account (free). Then put the worker URL and the group key into
-eumaps → Settings (tap the mark). Settings also shows month-to-date usage per
+eumaps → Settings (the gear › Open settings, or tap the mark). Settings also shows month-to-date usage per
 SKU against the caps.
 
 Caps are set below Google's free tiers as verified on 2026-10-29
@@ -188,6 +205,6 @@ unambiguous in a food place's name (no "nice", "lima", "georgia", "lao").
 - The browser talks to: OpenStreetMap's Overpass mirrors, OpenFreeMap tiles,
   unpkg (the pinned MapLibre library, with integrity hashes), and — only if
   you configure it — your own proxy. Nothing else.
-- Location is requested only when you tap ◎, never on load.
+- Location is requested only when you tap the location button, never on load.
 - Everything cached stays in your browser's IndexedDB; the shared cache in the
   proxy holds Google fields with timestamps and the OSM↔Google links.

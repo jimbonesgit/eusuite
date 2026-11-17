@@ -1,6 +1,11 @@
 package com.eumeter.euweather.core
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -256,29 +261,92 @@ fun monthly(daily: FloatArray): FloatArray {
     return FloatArray(12) { if (any[it]) out[it] else Float.NaN }
 }
 
+/**
+ * RAIN SINCE 1 JANUARY, year by year: for each year of [s], the running
+ * total on every slot of the year (29 February carries the day before in a
+ * common year). A year that stops early — this year — is unknown (NaN) after
+ * its last day; days without a figure add nothing.
+ */
+fun cumulativeRain(s: DailySeries): Map<Int, FloatArray> {
+    val out = LinkedHashMap<Int, FloatArray>()
+    val last = HashMap<Int, Int>()
+    for (i in 0 until s.size) {
+        val y = s.dates[i].year
+        val a = out.getOrPut(y) { FloatArray(SLOTS) { Float.NaN } }
+        val k = slot(s.dates[i])
+        val before = last[y]?.let { a[it] } ?: 0f
+        // Fill any slot skipped since the last day (29 February in a common year).
+        for (j in (last[y] ?: -1) + 1 until k) a[j] = before
+        a[k] = before + (if (s.rain[i].isNaN()) 0f else s.rain[i])
+        last[y] = k
+    }
+    return out
+}
+
+/**
+ * Where the running totals of WHOLE years have stood on each day of the
+ * year: the five [QUANTILES] per slot, in the shape of [Normals.highQ]. A
+ * year counts only if it runs to the end of December.
+ */
+fun cumulativeQuantiles(byYear: Collection<FloatArray>): Array<FloatArray> {
+    val whole = byYear.filter { !it[SLOTS - 1].isNaN() }
+    val out = Array(QUANTILES.size) { FloatArray(SLOTS) { Float.NaN } }
+    if (whole.isEmpty()) return out
+    for (k in 0 until SLOTS) {
+        val v = whole.map { it[k] }.filter { !it.isNaN() }.toFloatArray().also { it.sort() }
+        if (v.isEmpty()) continue
+        for (q in QUANTILES.indices) out[q][k] = quantile(v, QUANTILES[q])
+    }
+    return out
+}
+
+/** How many of [others] lie below [value] — "more than in 21 of 30 years". Unknowns are not counted. */
+fun countBelow(value: Float, others: Collection<Float>): Int = others.count { !it.isNaN() && it < value }
+
 /** A line across the year: one value per slot, unknown where there is none. */
 class YearLine(val color: Color, val values: FloatArray, val dashed: Boolean = false, val width: Float = 1.5f)
 
 /**
- * THE YEAR, January to December, for ONE quantity (the daily highs, or the
- * lows): [q] is its five percentile arrays ([Normals.highQ] / lowQ). Nine
- * days in ten fall in the pale band, the middle half in the darker one, the
- * line through it is the median. [lines] are laid over it (this year, the
+ * THE YEAR, January to December, for ONE quantity — the daily highs, the
+ * lows, or ([rain]) the rain fallen since 1 January: [q] is its five
+ * percentile arrays ([Normals.highQ] / lowQ / [cumulativeQuantiles]). Nine
+ * in ten fall in the pale band, the middle half in the darker one, the line
+ * through it is the median. [lines] are laid over it (this year, the
  * forecast, a past year). [today] is a slot.
+ *
+ * The scale is at the left, in the person's units. With [onCursor], a touch
+ * or a sideways drag picks a day ([cursor]) for whoever draws the figures
+ * beside it.
  */
 @Composable
-fun YearChart(q: Array<FloatArray>, lines: List<YearLine>, today: Int, units: Units, colors: GraphColors, monthLetter: (Int) -> String, modifier: Modifier = Modifier) {
+fun YearChart(
+    q: Array<FloatArray>, lines: List<YearLine>, today: Int, units: Units, colors: GraphColors, monthLetter: (Int) -> String, modifier: Modifier = Modifier,
+    cursor: Int? = null, onCursor: ((Int) -> Unit)? = null, rain: Boolean = false,
+) {
     val tm = rememberTextMeasurer()
     val small = TextStyle(fontSize = 11.sp, color = colors.muted)
-    Canvas(modifier) {
+    val send by rememberUpdatedState(onCursor)
+    val touch = if (onCursor == null) Modifier else Modifier
+        .pointerInput(Unit) {
+            fun slotAt(x: Float) = ((x - AXIS_GUTTER.toPx()) / (size.width - AXIS_GUTTER.toPx()) * SLOTS).toInt().coerceIn(0, SLOTS - 1)
+            detectTapGestures(onPress = { send?.invoke(slotAt(it.x)) })
+        }
+        .pointerInput(Unit) {
+            fun slotAt(x: Float) = ((x - AXIS_GUTTER.toPx()) / (size.width - AXIS_GUTTER.toPx()) * SLOTS).toInt().coerceIn(0, SLOTS - 1)
+            detectHorizontalDragGestures { change, _ -> send?.invoke(slotAt(change.position.x)) }
+        }
+    Canvas(modifier.then(touch)) {
         val axis = 18.dp.toPx()
         val h = size.height - axis
+        val padL = AXIS_GUTTER.toPx()
+        val plotW = size.width - padL
         var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
         for (a in listOf(q[0], q[4]) + lines.map { it.values }) for (v in a) if (!v.isNaN()) { lo = minOf(lo, v); hi = maxOf(hi, v) }
         if (lo > hi) return@Canvas
-        if (hi - lo < 4f) { hi += 2f; lo -= 2f }
-        fun x(k: Int) = (k + 0.5f) / SLOTS * size.width
-        fun y(v: Float) = h - 6.dp.toPx() - (v - lo) / (hi - lo) * (h - 12.dp.toPx())
+        if (rain) lo = 0f
+        if (hi - lo < 4f) { hi += 2f; if (!rain) lo -= 2f }
+        fun x(k: Int) = padL + (k + 0.5f) / SLOTS * plotW
+        fun y(v: Float) = h - 6.dp.toPx() - (v - lo) / (hi - lo) * (h - 20.dp.toPx())
         fun path(a: FloatArray): Path {
             val p = Path(); var pen = false
             for (k in 0 until SLOTS) {
@@ -295,26 +363,30 @@ fun YearChart(q: Array<FloatArray>, lines: List<YearLine>, today: Int, units: Un
             p.close()
             return p
         }
+        if (rain) yAxis(tm, niceTicks(units.rainValue(lo), units.rainValue(hi), 5), { y(units.rainFromShown(it)) }, small, padL, size.width, colors.grid, units.rain.label)
+        else yAxis(tm, niceTicks(units.tempValue(lo), units.tempValue(hi), 6, doubleArrayOf(1.0, 2.0, 5.0)), { y(units.tempFromShown(it)) }, small, padL, size.width, colors.grid, units.temp.label)
         for (m in 1..12) {
             val k = LocalDate.of(2024, m, 1).dayOfYear - 1
-            if (m > 1) drawLine(colors.grid, Offset(k.toFloat() / SLOTS * size.width, 0f), Offset(k.toFloat() / SLOTS * size.width, h), 1.dp.toPx())
+            if (m > 1) drawLine(colors.grid, Offset(padL + k.toFloat() / SLOTS * plotW, 0f), Offset(padL + k.toFloat() / SLOTS * plotW, h), 1.dp.toPx())
             val l = tm.measure(monthLetter(m), small, maxLines = 1)
-            drawText(l, topLeft = Offset((k + 15f) / SLOTS * size.width - l.size.width / 2f, h + 3.dp.toPx()))
+            drawText(l, topLeft = Offset(padL + (k + 15f) / SLOTS * plotW - l.size.width / 2f, h + 3.dp.toPx()))
         }
-        drawPath(band(q[4], q[0]), colors.muted.copy(alpha = 0.16f))       // nine days in ten
+        drawPath(band(q[4], q[0]), colors.muted.copy(alpha = 0.16f))       // nine in ten
         drawPath(band(q[3], q[1]), colors.muted.copy(alpha = 0.26f))       // the middle half
         drawPath(path(q[2]), colors.muted.copy(alpha = 0.8f), style = Stroke(1.dp.toPx()))
-        if (0f in lo..hi) drawLine(colors.grid, Offset(0f, y(0f)), Offset(size.width, y(0f)), 1.dp.toPx())
 
         for (line in lines) drawPath(
             path(line.values), line.color,
             style = Stroke(line.width.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = if (line.dashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null),
         )
-        drawLine(colors.text.copy(alpha = 0.6f), Offset(x(today), 0f), Offset(x(today), h), 1.dp.toPx())
-        drawLine(colors.grid, Offset(0f, h), Offset(size.width, h), 1.dp.toPx())
-        drawText(tm.measure(units.temp(hi), small, maxLines = 1), topLeft = Offset(2.dp.toPx(), 0f))
-        val bottom = tm.measure(units.temp(lo), small, maxLines = 1)
-        drawText(bottom, topLeft = Offset(2.dp.toPx(), h - bottom.size.height - 2.dp.toPx()))
+        // Today: the accent, through the plot.
+        drawLine(colors.accent.copy(alpha = 0.85f), Offset(x(today), 0f), Offset(x(today), h), 1.5.dp.toPx())
+        if (cursor != null && cursor in 0 until SLOTS) {
+            drawLine(colors.text.copy(alpha = 0.6f), Offset(x(cursor), 0f), Offset(x(cursor), h), 1.dp.toPx())
+            for (line in lines) line.values[cursor].takeIf { !it.isNaN() }?.let { drawCircle(line.color, 3.5.dp.toPx(), Offset(x(cursor), y(it))) }
+            q[2][cursor].takeIf { !it.isNaN() }?.let { drawCircle(colors.muted, 3.dp.toPx(), Offset(x(cursor), y(it))) }
+        }
+        drawLine(colors.grid, Offset(padL, h), Offset(size.width, h), 1.dp.toPx())
     }
 }
 
@@ -323,6 +395,7 @@ fun YearChart(q: Array<FloatArray>, lines: List<YearLine>, today: Int, units: Un
  * half as a box, nine in ten as the line through it, the median marked and
  * named, the extremes at the ends — and [marker] (say, the forecast) set
  * among them, so "warm for the date" is something you SEE the size of.
+ * Its scale runs along the bottom, in the person's units.
  */
 @Composable
 fun BoxStrip(d: Dist, ticks: List<Float>, marker: Float?, markerLabel: String, color: Color, units: Units, colors: GraphColors, modifier: Modifier = Modifier) {
@@ -335,8 +408,18 @@ fun BoxStrip(d: Dist, ticks: List<Float>, marker: Float?, markerLabel: String, c
         if (hi - lo < 1f) { hi += 0.5f; lo -= 0.5f }
         val pad = 18.dp.toPx()
         fun x(v: Float) = pad + (v - lo) / (hi - lo) * (size.width - 2 * pad)
-        val mid = size.height * 0.5f
+        val scale = 15.dp.toPx()
+        val mid = (size.height - scale) * 0.5f
         val boxH = 16.dp.toPx()
+        // The scale: round values along the bottom, the unit after the last.
+        val base = size.height - scale
+        drawLine(colors.grid, Offset(pad, base), Offset(size.width - pad, base), 1.dp.toPx())
+        val steps = niceTicks(units.tempValue(lo), units.tempValue(hi), 6, doubleArrayOf(1.0, 2.0, 5.0))
+        steps.forEachIndexed { n, t ->
+            val px = x(units.tempFromShown(t))
+            drawLine(colors.muted.copy(alpha = 0.6f), Offset(px, base), Offset(px, base + 3.dp.toPx()), 1.dp.toPx())
+            label(tm, axisNumber(t) + if (n == steps.lastIndex) " ${units.temp.label}" else "", px, base + 2.dp.toPx(), small, if (n == steps.lastIndex) 0.3f else 0.5f)
+        }
         for (t in ticks) if (!t.isNaN()) drawLine(colors.muted.copy(alpha = 0.45f), Offset(x(t), mid - 5.dp.toPx()), Offset(x(t), mid + 5.dp.toPx()), 1.dp.toPx())
         drawLine(color.copy(alpha = 0.8f), Offset(x(d.p10), mid), Offset(x(d.p90), mid), 2.dp.toPx(), StrokeCap.Round)
         drawRoundRect(color.copy(alpha = 0.38f), Offset(x(d.p25), mid - boxH / 2), Size(maxOf(2f, x(d.p75) - x(d.p25)), boxH), androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
@@ -347,7 +430,7 @@ fun BoxStrip(d: Dist, ticks: List<Float>, marker: Float?, markerLabel: String, c
             drawText(l, topLeft = Offset((at - l.size.width / 2f).coerceIn(0f, max(0f, size.width - l.size.width)), y))
         }
         // Below: the ends and the quartiles; the quartiles only when there is room between them.
-        val under = mid + boxH / 2 + 5.dp.toPx()
+        val under = mid + boxH / 2 + 3.dp.toPx()
         put(units.temp(d.min), x(d.min), under, small); put(units.temp(d.max), x(d.max), under, small)
         if (x(d.p75) - x(d.p25) > 44.dp.toPx() && x(d.p25) - x(d.min) > 26.dp.toPx() && x(d.max) - x(d.p75) > 26.dp.toPx()) {
             put(units.temp(d.p25), x(d.p25), under, bright); put(units.temp(d.p75), x(d.p75), under, bright)
@@ -355,13 +438,13 @@ fun BoxStrip(d: Dist, ticks: List<Float>, marker: Float?, markerLabel: String, c
         if (marker != null && !marker.isNaN()) {
             val mx = x(marker)
             val p = Path().apply { moveTo(mx, mid - 7.dp.toPx()); lineTo(mx + 6.dp.toPx(), mid); lineTo(mx, mid + 7.dp.toPx()); lineTo(mx - 6.dp.toPx(), mid); close() }
-            drawPath(p, colors.warmB)
-            put(markerLabel, mx, mid - boxH / 2 - 22.dp.toPx(), bright.copy(color = colors.warmB))
+            drawPath(p, colors.accent)
+            put(markerLabel, mx, (mid - boxH / 2 - 22.dp.toPx()).coerceAtLeast(0f), bright.copy(color = colors.accent))
         }
     }
 }
 
-/** The twelve months side by side: each month's daily highs ([high]) and lows ([low]) as a box and line, like [BoxStrip] stood up. */
+/** The twelve months side by side: each month's daily highs ([high]) and lows ([low]) as a box and line, like [BoxStrip] stood up; the scale at the left. */
 @Composable
 fun MonthBoxes(high: List<Dist?>, low: List<Dist?>, units: Units, colors: GraphColors, monthLetter: (Int) -> String, modifier: Modifier = Modifier) {
     val tm = rememberTextMeasurer()
@@ -369,12 +452,13 @@ fun MonthBoxes(high: List<Dist?>, low: List<Dist?>, units: Units, colors: GraphC
     Canvas(modifier) {
         val axis = 18.dp.toPx()
         val h = size.height - axis
+        val padL = AXIS_GUTTER.toPx()
         val all = (high + low).filterNotNull()
         if (all.isEmpty()) return@Canvas
         val lo = all.minOf { it.p10 }; val hi = all.maxOf { it.p90 }
-        fun y(v: Float) = h - 6.dp.toPx() - (v - lo) / max(1f, hi - lo) * (h - 12.dp.toPx())
-        val slotW = size.width / 12
-        if (0f in lo..hi) drawLine(colors.grid, Offset(0f, y(0f)), Offset(size.width, y(0f)), 1.dp.toPx())
+        fun y(v: Float) = h - 6.dp.toPx() - (v - lo) / max(1f, hi - lo) * (h - 20.dp.toPx())
+        val slotW = (size.width - padL) / 12
+        yAxis(tm, niceTicks(units.tempValue(lo), units.tempValue(hi), 6, doubleArrayOf(1.0, 2.0, 5.0)), { y(units.tempFromShown(it)) }, small, padL, size.width, colors.grid, units.temp.label)
         for (m in 0 until 12) {
             fun box(d: Dist?, cx: Float, c: Color) {
                 d ?: return
@@ -383,19 +467,16 @@ fun MonthBoxes(high: List<Dist?>, low: List<Dist?>, units: Units, colors: GraphC
                 drawRect(c.copy(alpha = 0.4f), Offset(cx - w / 2, y(d.p75)), Size(w, max(2f, y(d.p25) - y(d.p75))))
                 drawLine(c, Offset(cx - w / 2, y(d.p50)), Offset(cx + w / 2, y(d.p50)), 2.dp.toPx())
             }
-            box(low[m], m * slotW + slotW * 0.32f, colors.rain)
-            box(high[m], m * slotW + slotW * 0.68f, colors.warmA)
+            box(low[m], padL + m * slotW + slotW * 0.32f, colors.rain)
+            box(high[m], padL + m * slotW + slotW * 0.68f, colors.warmA)
             val l = tm.measure(monthLetter(m + 1), small, maxLines = 1)
-            drawText(l, topLeft = Offset(m * slotW + slotW / 2 - l.size.width / 2f, h + 3.dp.toPx()))
+            drawText(l, topLeft = Offset(padL + m * slotW + slotW / 2 - l.size.width / 2f, h + 3.dp.toPx()))
         }
-        drawLine(colors.grid, Offset(0f, h), Offset(size.width, h), 1.dp.toPx())
-        drawText(tm.measure(units.temp(hi), small, maxLines = 1), topLeft = Offset(2.dp.toPx(), 0f))
-        val bottom = tm.measure(units.temp(lo), small, maxLines = 1)
-        drawText(bottom, topLeft = Offset(2.dp.toPx(), h - bottom.size.height - 2.dp.toPx()))
+        drawLine(colors.grid, Offset(padL, h), Offset(size.width, h), 1.dp.toPx())
     }
 }
 
-/** Each year's average as a point, and the fitted line ([perDecade], from [trendPerDecade]) through them. */
+/** Each year's average as a point, and the fitted line ([perDecade], from [trendPerDecade]) through them; the scale at the left. */
 @Composable
 fun YearsChart(stats: List<YearStat>, perDecade: Float?, units: Units, colors: GraphColors, modifier: Modifier = Modifier) {
     val tm = rememberTextMeasurer()
@@ -407,45 +488,46 @@ fun YearsChart(stats: List<YearStat>, perDecade: Float?, units: Units, colors: G
         val y0 = stats.first().year; val y1 = stats.last().year
         var lo = stats.minOf { it.meanTemp }; var hi = stats.maxOf { it.meanTemp }
         if (hi - lo < 1f) { hi += 0.5f; lo -= 0.5f }
+        val padL = AXIS_GUTTER.toPx()
         val pad = 10.dp.toPx()
-        fun x(year: Float) = pad + (year - y0) / (y1 - y0) * (size.width - 2 * pad)
-        fun y(v: Float) = h - 8.dp.toPx() - (v - lo) / (hi - lo) * (h - 22.dp.toPx())
+        fun x(year: Float) = padL + pad + (year - y0) / (y1 - y0) * (size.width - padL - 2 * pad)
+        fun y(v: Float) = h - 8.dp.toPx() - (v - lo) / (hi - lo) * (h - 26.dp.toPx())
+        yAxis(tm, niceTicks(units.tempValue(lo), units.tempValue(hi), 5), { y(units.tempFromShown(it)) }, small, padL, size.width, colors.grid, units.temp.label)
         val line = Path()
         stats.forEachIndexed { i, s -> if (i == 0) line.moveTo(x(s.year.toFloat()), y(s.meanTemp)) else line.lineTo(x(s.year.toFloat()), y(s.meanTemp)) }
         drawPath(line, colors.muted.copy(alpha = 0.5f), style = Stroke(1.dp.toPx()))
         if (perDecade != null) {
             val mx = stats.map { it.year }.average().toFloat(); val my = stats.map { it.meanTemp }.average().toFloat()
             fun fit(year: Float) = my + perDecade / 10f * (year - mx)
-            drawLine(colors.warmB, Offset(x(y0.toFloat()), y(fit(y0.toFloat()))), Offset(x(y1.toFloat()), y(fit(y1.toFloat()))), 2.dp.toPx(), StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())))
+            drawLine(colors.accent, Offset(x(y0.toFloat()), y(fit(y0.toFloat()))), Offset(x(y1.toFloat()), y(fit(y1.toFloat()))), 2.dp.toPx(), StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())))
         }
         for (s in stats) drawCircle(colors.warmA, 3.dp.toPx(), Offset(x(s.year.toFloat()), y(s.meanTemp)))
-        drawLine(colors.grid, Offset(0f, h), Offset(size.width, h), 1.dp.toPx())
-        drawText(tm.measure("$y0", small, maxLines = 1), topLeft = Offset(pad, h + 3.dp.toPx()))
-        val last = tm.measure("$y1", small, maxLines = 1)
-        drawText(last, topLeft = Offset(size.width - pad - last.size.width, h + 3.dp.toPx()))
-        drawText(tm.measure(units.tempOne(hi), small, maxLines = 1), topLeft = Offset(2.dp.toPx(), 0f))
-        val bottom = tm.measure(units.tempOne(lo), small, maxLines = 1)
-        drawText(bottom, topLeft = Offset(2.dp.toPx(), h - bottom.size.height - 2.dp.toPx()))
+        drawLine(colors.grid, Offset(padL, h), Offset(size.width, h), 1.dp.toPx())
+        // The years along the bottom: the first, the last, and each round decade between.
+        for (yr in y0..y1) if (yr == y0 || yr == y1 || (yr % 10 == 0 && yr - y0 >= 4 && y1 - yr >= 4)) label(tm, "$yr", x(yr.toFloat()), h + 3.dp.toPx(), small, 0.5f)
     }
 }
 
-/** Rain by month: what is usual (wide, faint) and what fell this year (narrow, in front). */
+/** Rain by month: what is usual (wide, faint) and what fell this year (narrow, in front); the scale at the left. */
 @Composable
-fun MonthBars(usual: FloatArray, now: FloatArray, colors: GraphColors, monthLetter: (Int) -> String, modifier: Modifier = Modifier) {
+fun MonthBars(usual: FloatArray, now: FloatArray, colors: GraphColors, monthLetter: (Int) -> String, modifier: Modifier = Modifier, units: Units = Units()) {
     val tm = rememberTextMeasurer()
     val small = TextStyle(fontSize = 11.sp, color = colors.muted)
     Canvas(modifier) {
         val axis = 18.dp.toPx()
         val h = size.height - axis
+        val padL = AXIS_GUTTER.toPx()
         val top = max(1f, (usual.toList() + now.toList()).filter { !it.isNaN() }.maxOrNull() ?: 1f)
-        val slotW = size.width / 12
+        val slotW = (size.width - padL) / 12
+        fun y(v: Float) = h - v / top * (h - 16.dp.toPx())
+        yAxis(tm, niceTicks(0f, units.rainValue(top), 4), { y(units.rainFromShown(it)) }, small, padL, size.width, colors.grid, units.rain.label)
         for (m in 0 until 12) {
-            val x0 = m * slotW
-            if (!usual[m].isNaN()) { val b = usual[m] / top * (h - 4.dp.toPx()); drawRect(colors.muted.copy(alpha = 0.3f), Offset(x0 + slotW * 0.12f, h - b), Size(slotW * 0.76f, b)) }
-            if (!now[m].isNaN()) { val b = now[m] / top * (h - 4.dp.toPx()); drawRect(colors.rain.copy(alpha = 0.85f), Offset(x0 + slotW * 0.3f, h - b), Size(slotW * 0.4f, b)) }
+            val x0 = padL + m * slotW
+            if (!usual[m].isNaN()) drawRect(colors.muted.copy(alpha = 0.3f), Offset(x0 + slotW * 0.12f, y(usual[m])), Size(slotW * 0.76f, h - y(usual[m])))
+            if (!now[m].isNaN()) drawRect(colors.rain.copy(alpha = 0.85f), Offset(x0 + slotW * 0.3f, y(now[m])), Size(slotW * 0.4f, h - y(now[m])))
             val l = tm.measure(monthLetter(m + 1), small, maxLines = 1)
             drawText(l, topLeft = Offset(x0 + slotW / 2 - l.size.width / 2f, h + 3.dp.toPx()))
         }
-        drawLine(colors.grid, Offset(0f, h), Offset(size.width, h), 1.dp.toPx())
+        drawLine(colors.grid, Offset(padL, h), Offset(size.width, h), 1.dp.toPx())
     }
 }

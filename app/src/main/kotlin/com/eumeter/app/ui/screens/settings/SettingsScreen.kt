@@ -1,5 +1,10 @@
 package com.eumeter.app.ui.screens.settings
 
+import com.eumeter.ui.files.EuSwitchRow
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.EuNavRow
+import androidx.compose.ui.text.style.TextOverflow
+import com.eumeter.ui.files.euBarBleed
 import com.eumeter.app.EumeterBackupAgent
 import android.content.Intent
 import android.net.Uri
@@ -24,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,7 +39,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -162,10 +167,10 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     cloudPickRejected = false
                     folderPickerLauncher.launch(documentsInitialUri())
-                }) { Text("Pick again") }
+                }) { EuLabel("Pick again") }
             },
             dismissButton = {
-                TextButton(onClick = { cloudPickRejected = false }) { Text("Cancel") }
+                TextButton(onClick = { cloudPickRejected = false }) { EuLabel("Cancel") }
             },
         )
     }
@@ -185,14 +190,14 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
             Text("Settings", style = MaterialTheme.typography.titleLarge)
         }
 
-        HorizontalDivider()
+        HorizontalDivider(Modifier.euBarBleed(16.dp, 16.dp))
         Spacer(Modifier.height(16.dp))
 
         // ── Day change time ───────────────────────────────────────────────
@@ -219,7 +224,7 @@ fun SettingsScreen(
         val weekStartDay by viewModel.weekStartDay.collectAsStateWithLifecycle()
         Text(
             text  = "Week starts on",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
@@ -236,7 +241,7 @@ fun SettingsScreen(
                 androidx.compose.material3.FilterChip(
                     selected = weekStartDay == day,
                     onClick  = { viewModel.setWeekStartDay(day) },
-                    label    = { Text(day.lowercase().replaceFirstChar { it.uppercase() }) },
+                    label    = { EuLabel(day.lowercase().replaceFirstChar { it.uppercase() }) },
                 )
             }
         }
@@ -274,18 +279,16 @@ fun SettingsScreen(
             phoneUseLifecycle.lifecycle.addObserver(obs)
             onDispose { phoneUseLifecycle.lifecycle.removeObserver(obs) }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Record phone use", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            androidx.compose.material3.Switch(
-                checked = phoneUseOn,
-                onCheckedChange = { on ->
-                    viewModel.setPhoneUseEnabled(on)
-                    // The access is euhome's (Jim, 2026-10-29): its screen
-                    // is one tap from Android's Usage access list.
-                    if (on && !phoneUseAccess) com.eumeter.app.data.launcher.Euhome.open(phoneUseCtx)
-                },
-            )
-        }
+        EuSwitchRow(
+            "Record phone use",
+            phoneUseOn,
+            onChange = { on ->
+                viewModel.setPhoneUseEnabled(on)
+                // The access is euhome's (Jim, 2026-10-29): its screen
+                // is one tap from Android's Usage access list.
+                if (on && !phoneUseAccess) com.eumeter.app.data.launcher.Euhome.open(phoneUseCtx)
+            },
+        )
         if (phoneUseOn && !phoneUseAccess) {
             Text(
                 text  = if (com.eumeter.app.data.launcher.Euhome.installed(phoneUseCtx))
@@ -296,7 +299,7 @@ fun SettingsScreen(
             )
             if (com.eumeter.app.data.launcher.Euhome.installed(phoneUseCtx)) androidx.compose.material3.TextButton(onClick = {
                 com.eumeter.app.data.launcher.Euhome.open(phoneUseCtx)
-            }) { Text("Open euhome") }
+            }) { EuLabel("Open euhome") }
         }
 
         Spacer(Modifier.height(24.dp))
@@ -393,42 +396,22 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(8.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier          = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text     = if (isDarkTheme) "Dark theme" else "Light theme",
-                style    = MaterialTheme.typography.bodyMedium,
-                color    = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Switch(
-                checked         = isDarkTheme,
-                onCheckedChange = { viewModel.setIsDarkTheme(it) },
-            )
-        }
+        // The family's switch row (docs/FAMILY_UI.md §8): the whole row flips it.
+        EuSwitchRow(
+            if (isDarkTheme) "Dark theme" else "Light theme",
+            isDarkTheme,
+            onChange = { viewModel.setIsDarkTheme(it) },
+        )
         // ── Motion (Jim, 2026-10-30, chosen in the animation playground):
         // apps zoom out of their panel, drawers grow from theirs, rooms open
         // through a door, cabinets pull open — or, classic, none of it.
         val motion by viewModel.motion.collectAsStateWithLifecycle()
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier          = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Classic motion", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    "Instant drawers and plain fades, instead of apps zooming out of their panel, drawers growing, room doors and cabinet drawers opening.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(
-                checked         = motion == "classic",
-                onCheckedChange = { viewModel.setClassicMotion(it) },
-            )
-        }
+        EuSwitchRow(
+            "Classic motion",
+            motion == "classic",
+            onChange = { viewModel.setClassicMotion(it) },
+            about = "Instant drawers and plain fades, instead of apps zooming out of their panel, drawers growing, room doors and cabinet drawers opening.",
+        )
         // ── Theme colour (Jim, 2026-09-15): the app's accent, from the
         // standard amber to any colour — then home is treated exactly as a
         // room in that colour is, except the top bar. Device-local.
@@ -472,13 +455,13 @@ fun SettingsScreen(
                 )
             }
             if (homeBackgroundPath != null) {
-                TextButton(onClick = { viewModel.setHomeBackground(null) }) { Text("Remove") }
+                TextButton(onClick = { viewModel.setHomeBackground(null) }) { EuLabel("Remove") }
             }
             TextButton(onClick = {
                 pickBackground.launch(
                     androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                 )
-            }) { Text(if (homeBackgroundPath == null) "Choose\u2026" else "Change\u2026") }
+            }) { EuLabel(if (homeBackgroundPath == null) "Choose\u2026" else "Change\u2026") }
         }
         // ── eumeter as a home screen (Jim, 2026-10-26): off until asked.
         // Switching it on lists eumeter among Android's home apps and opens
@@ -492,22 +475,10 @@ fun SettingsScreen(
                     android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
             )
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier          = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Use eumeter as a home screen", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    if (homeOffered) "Android lists eumeter among your home apps. Pick it in the system's Home app settings; an App drawer widget opens everything else. With euhome installed, double-tap empty space on home to lock the screen."
-                    else "When on, Android can make eumeter your home screen. Your other launcher stays as it is.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(
-                checked = homeOffered,
-                onCheckedChange = { on ->
+        EuSwitchRow(
+            "Use eumeter as a home screen",
+            homeOffered,
+            onChange = { on ->
                     runCatching {
                         homeCtx.packageManager.setComponentEnabledSetting(
                             homeAlias,
@@ -521,44 +492,34 @@ fun SettingsScreen(
                         homeCtx.startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                 },
-            )
-        }
+            about = if (homeOffered) "Android lists eumeter among your home apps. Pick it in the system's Home app settings; an App drawer widget opens everything else. With euhome installed, double-tap empty space on home to lock the screen."
+                    else "When on, Android can make eumeter your home screen. Your other launcher stays as it is.",
+        )
         // SWIPE DOWN FOR NOTIFICATIONS — a launcher's gesture, through euhome
         // (Jim, 2026-10-28). Off until asked for; needs euhome on.
         val swipeDown by viewModel.homeSwipeDownNotifications.collectAsStateWithLifecycle()
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Swipe down on home opens notifications", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    if (com.eumeter.app.data.launcher.Euhome.installed(homeCtx)) "At the top of the home screen, pulling down opens the shade — through euhome."
-                    else "Needs euhome, the small separate app that can do this; it isn't installed.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(
-                checked = swipeDown,
-                onCheckedChange = { on ->
+        EuSwitchRow(
+            "Swipe down on home opens notifications",
+            swipeDown,
+            onChange = { on ->
                     viewModel.setHomeSwipeDownNotifications(on)
                     if (on && com.eumeter.app.data.launcher.Euhome.installed(homeCtx) && !com.eumeter.app.data.launcher.Euhome.serviceOn(homeCtx)) {
                         com.eumeter.app.data.launcher.Euhome.open(homeCtx)
                     }
                 },
-            )
-        }
+            modifier = Modifier.padding(top = 4.dp),
+            about = if (com.eumeter.app.data.launcher.Euhome.installed(homeCtx)) "At the top of the home screen, pulling down opens the shade — through euhome."
+                    else "Needs euhome, the small separate app that can do this; it isn't installed.",
+        )
         // SHOW UNLINKED APPS — per device, flipped on to link, off again after.
         val showUnlinked by viewModel.showUnlinkedApps.collectAsStateWithLifecycle()
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Show unlinked apps", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Apps from your other devices that this phone can't open. Off hides them; edit mode still shows them.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(checked = showUnlinked, onCheckedChange = { viewModel.setShowUnlinkedApps(it) })
-        }
+        EuSwitchRow(
+            "Show unlinked apps",
+            showUnlinked,
+            onChange = { viewModel.setShowUnlinkedApps(it) },
+            modifier = Modifier.padding(top = 4.dp),
+            about = "Apps from your other devices that this phone can't open. Off hides them; edit mode still shows them.",
+        )
         // NOTIFICATION DOTS — presence only, through euhome (Jim,
         // 2026-10-29). Nothing to switch here: euhome's access IS the switch.
         if (com.eumeter.app.data.launcher.Euhome.installed(homeCtx)) {
@@ -582,153 +543,36 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                TextButton(onClick = { com.eumeter.app.data.launcher.Euhome.open(homeCtx) }) { Text(if (notifsOn) "euhome" else "Allow") }
+                TextButton(onClick = { com.eumeter.app.data.launcher.Euhome.open(homeCtx) }) { EuLabel(if (notifsOn) "euhome" else "Allow") }
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier          = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text  = "Sync the home layout across my devices",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text  = "On: the latest arrangement from any of your devices wins everywhere, both ways. " +
+        EuSwitchRow(
+            "Sync the home layout across my devices",
+            followLayouts,
+            onChange = { viewModel.setFollowLayouts(it) },
+            about = "On: the latest arrangement from any of your devices wins everywhere, both ways. " +
                         "Off: this device keeps its own layout.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(
-                checked         = followLayouts,
-                onCheckedChange = { viewModel.setFollowLayouts(it) },
-            )
-        }
+        )
 
         Spacer(Modifier.height(24.dp))
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
 
         // ── Tag management ────────────────────────────────────
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier          = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onManageTags)
-                .padding(vertical = 12.dp),
-        ) {
-            Text(
-                text     = "Manage tags",
-                style    = MaterialTheme.typography.bodyMedium,
-                color    = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector        = Icons.AutoMirrored.Outlined.ArrowForwardIos,
-                contentDescription = null,
-                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        EuNavRow("Manage tags", onClick = onManageTags)
 
         // ── Surveys ───────────────────────────────────────────
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier          = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onManageSurveys)
-                .padding(vertical = 12.dp),
-        ) {
-            Text(
-                text     = "Manage surveys",
-                style    = MaterialTheme.typography.bodyMedium,
-                color    = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector        = Icons.AutoMirrored.Outlined.ArrowForwardIos,
-                contentDescription = null,
-                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        EuNavRow("Manage surveys", onClick = onManageSurveys)
         // Cabinets too (Jim): every cabinet, the empty ones included,
         // with rename and delete — the door that the home grid cannot be.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier          = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onManageCabinets)
-                .padding(vertical = 12.dp),
-        ) {
-            Text(
-                text     = "Manage cabinets",
-                style    = MaterialTheme.typography.bodyMedium,
-                color    = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector        = Icons.AutoMirrored.Outlined.ArrowForwardIos,
-                contentDescription = null,
-                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        EuNavRow("Manage cabinets", onClick = onManageCabinets)
 
         // ── How data is recorded (power-user transparency docs) ───────────
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier          = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onHowRecorded)
-                .padding(vertical = 12.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text  = "How data is recorded",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text  = "Field-by-field, per metric type — your rows, transparently",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                )
-            }
-            Icon(
-                imageVector        = Icons.AutoMirrored.Outlined.ArrowForwardIos,
-                contentDescription = null,
-                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        EuNavRow("How data is recorded", onClick = onHowRecorded, about = "Field-by-field, per metric type — your rows, transparently")
 
         // ── Tutorial (replayable any time) ────────────────────────────────
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier          = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onTutorial)
-                .padding(vertical = 12.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text  = "Tutorial",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text  = "The two-minute tour — panels, gestures, metric types",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                )
-            }
-            Icon(
-                imageVector        = Icons.AutoMirrored.Outlined.ArrowForwardIos,
-                contentDescription = null,
-                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        EuNavRow("Tutorial", onClick = onTutorial, about = "The two-minute tour — panels, gestures, metric types")
 
         Spacer(Modifier.height(24.dp))
         HorizontalDivider()
@@ -780,8 +624,8 @@ fun SettingsScreen(
             )
         }
         Spacer(Modifier.height(8.dp))
-        Button(onClick = { importLauncher.launch(null) }) {
-            Text("Import a folder of notes\u2026")
+        FilledTonalButton(onClick = { importLauncher.launch(null) }) {
+            EuLabel("Import a folder of notes\u2026")
         }
         Text(
             text  = "Copy a vault or folder of markdown in — every note filed where its folder was. " +
@@ -823,11 +667,11 @@ fun SettingsScreen(
         }
         val habitsProgress by viewModel.habitsImporter.progress.collectAsStateWithLifecycle()
         Spacer(Modifier.height(12.dp))
-        Button(onClick = {
+        FilledTonalButton(onClick = {
             // Loop writes a zip; some file apps report it as a plain stream.
             habitsLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
         }) {
-            Text("Import from Habits…")
+            EuLabel("Import from Habits…")
         }
         Text(
             text  = "A Loop Habit Tracker export (.zip): each habit becomes an archived metric, " +
@@ -859,8 +703,8 @@ fun SettingsScreen(
         val voiceProgress by viewModel.voiceImporter.progress.collectAsStateWithLifecycle()
         val voiceTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
         Spacer(Modifier.height(12.dp))
-        Button(onClick = { voiceLauncher.launch(arrayOf("audio/*")) }) {
-            Text("Import voice notes…")
+        FilledTonalButton(onClick = { voiceLauncher.launch(arrayOf("audio/*")) }) {
+            EuLabel("Import voice notes…")
         }
         Text(
             text  = "Recordings from another app. Each one is shown with its time and length to " +
@@ -936,35 +780,20 @@ fun SettingsScreen(
         var cloudBackupOk by remember {
             mutableStateOf(backupPrefs.getBoolean(EumeterBackupAgent.KEY_CLOUD_OK, false))
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text  = "Include in Android backup",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text  = "Lets Android copy your record into your Google " +
-                        "account's device backup. Off: it leaves this phone " +
-                        "only through eusync.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(
-                checked = cloudBackupOk,
-                onCheckedChange = {
+        EuSwitchRow(
+            "Include in Android backup",
+            cloudBackupOk,
+            onChange = {
                     cloudBackupOk = it
                     backupPrefs.edit()
                         .putBoolean(EumeterBackupAgent.KEY_CLOUD_OK, it)
                         .putBoolean(EumeterBackupAgent.KEY_ASKED, true)
                         .apply()
                 },
-            )
-        }
+            about = "Lets Android copy your record into your Google " +
+                        "account's device backup. Off: it leaves this phone " +
+                        "only through eusync.",
+        )
 
         Spacer(Modifier.height(24.dp))
         HorizontalDivider()
@@ -1041,13 +870,13 @@ fun SettingsScreen(
             if (folderIsCloud) {
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = { MoveNudge.request.value = true }) {
-                    Text("Move record to this phone\u2026")
+                    EuLabel("Move record to this phone\u2026")
                 }
             } else if (!eusyncInstalled && storageFolderUri != null) {
                 // The store cross-link (two apps is the design): one tap to
                 // the Play listing, browser fallback where Play is absent.
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = {
+                FilledTonalButton(onClick = {
                     val pkg = "com.eumeter.eusync"
                     runCatching {
                         context.startActivity(
@@ -1065,7 +894,7 @@ fun SettingsScreen(
                         )
                     }
                 }) {
-                    Text("Get eusync")
+                    EuLabel("Get eusync")
                 }
             }
         }
@@ -1098,7 +927,7 @@ fun SettingsScreen(
             trailingIcon = {
                 if (deviceNameDraft.trim() != deviceName && deviceNameDraft.isNotBlank()) {
                     TextButton(onClick = { viewModel.setDeviceName(deviceNameDraft) }) {
-                        Text("Save")
+                        EuLabel("Save")
                     }
                 }
             },
@@ -1119,7 +948,7 @@ fun SettingsScreen(
             trailingIcon = {
                 if (userNameDraft.trim() != userName) {
                     TextButton(onClick = { viewModel.setUserName(userNameDraft) }) {
-                        Text("Save")
+                        EuLabel("Save")
                     }
                 }
             },
@@ -1138,7 +967,7 @@ fun SettingsScreen(
         // which of the two speeds it means.
         Text(
             text  = "The sync button",
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
@@ -1187,11 +1016,11 @@ fun SettingsScreen(
         // BOTH SPEEDS, always reachable — whichever is the default, the other
         // is one press away. Same pair eusync itself offers.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { backupViewModel.requestQuickSync() }) {
-                Text("Quick sync now")
+            FilledTonalButton(onClick = { backupViewModel.requestQuickSync() }) {
+                EuLabel("Quick sync now")
             }
-            OutlinedButton(onClick = { backupViewModel.startBackup() }) {
-                Text("Full check now")
+            FilledTonalButton(onClick = { backupViewModel.startBackup() }) {
+                EuLabel("Full check now")
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -1245,7 +1074,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.error,
                     )
                     Spacer(Modifier.height(6.dp))
-                    Button(onClick = openEusync) { Text("Open eusync\u2026") }
+                    FilledTonalButton(onClick = openEusync) { EuLabel("Open eusync\u2026") }
                 }
                 else -> {
                     val mins = (System.currentTimeMillis() - lastAt) / 60_000
@@ -1263,7 +1092,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(6.dp))
-                    OutlinedButton(onClick = openEusync) { Text("Open eusync") }
+                    FilledTonalButton(onClick = openEusync) { EuLabel("Open eusync") }
                 }
             }
             Text(
@@ -1436,7 +1265,8 @@ fun SettingsScreen(
             freezeCtx.startActivity(Intent.createChooser(send, "Share freeze log"))
         }) {
             Text("Share freeze log\u2026", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
         // THE ALARM LOG, sendable: every ring's steps (AlarmLog) — the
         // answer to "it never made a sound" is in this file.
@@ -1450,7 +1280,8 @@ fun SettingsScreen(
             freezeCtx.startActivity(Intent.createChooser(send, "Share alarm log"))
         }) {
             Text("Share alarm log\u2026", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
 
         // A place to compare candidate animations on pretend panels (Jim,
@@ -1459,7 +1290,8 @@ fun SettingsScreen(
             freezeCtx.startActivity(Intent(freezeCtx, com.eumeter.app.ui.playground.AnimationPlaygroundActivity::class.java))
         }) {
             Text("Animation playground\u2026", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
 
         Spacer(Modifier.height(24.dp))

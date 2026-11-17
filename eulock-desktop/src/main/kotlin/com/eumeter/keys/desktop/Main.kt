@@ -3,6 +3,7 @@ package com.eumeter.keys.desktop
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -31,7 +32,14 @@ import com.eumeter.keys.core.PassphraseWrap
 import com.eumeter.keys.core.VaultFolder
 import com.eumeter.keys.ui.EulockApp
 import com.eumeter.keys.ui.LockModel
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import com.eumeter.keys.ui.IconAction
+import com.eumeter.keys.ui.Label
 import com.eumeter.keys.ui.LockPlatform
+import com.eumeter.keys.ui.WeighedButton
+import com.eumeter.keys.ui.Section
+import com.eumeter.keys.ui.SwitchRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,7 +70,10 @@ class DesktopPlatform(
 ) : LockPlatform {
     override val deviceWord = "computer"
     override val quickName = "a passphrase for this computer"
+    override val quickSwitchLabel = "Unlock with a passphrase"
+    override val quickRevealsPhrase = true
     override val quickNeedsSecret = true
+    override val fillWhere = "eubrowser"
     override fun quickAvailable() = true
 
     private val recordFile get() = File(configDir, "device.json")
@@ -115,7 +126,7 @@ class DesktopPlatform(
 
     private val clearTimer = Timer("eulock-clipboard", true)
 
-    override fun copy(text: String, sensitive: Boolean) {
+    override fun copy(text: String, sensitive: Boolean, clearSeconds: Int) {
         val clip = Toolkit.getDefaultToolkit().systemClipboard
         clip.setContents(StringSelection(text), null)
         clearTimer.schedule(object : TimerTask() {
@@ -125,30 +136,30 @@ class DesktopPlatform(
                     if (now == text) clip.setContents(StringSelection(""), null)
                 }
             }
-        }, LockPlatform.CLEAR_SECONDS * 1000L)
+        }, clearSeconds * 1000L)
     }
 
     @Composable
-    override fun FolderButton(text: String, onPicked: (ref: String, label: String) -> Unit) {
+    override fun FolderButton(text: String, startAt: String, weighty: Boolean, onPicked: (ref: String, label: String) -> Unit) {
         val scope = rememberCoroutineScope()
-        Button(onClick = {
+        WeighedButton(weighty, onClick = {
             scope.launch {
-                val path = withContext(Dispatchers.IO) { pickFolderNative() } ?: return@launch
+                val path = withContext(Dispatchers.IO) { pickFolderNative(startAt) } ?: return@launch
                 onPicked(path, path.replace(System.getProperty("user.home"), "~"))
             }
-        }, modifier = Modifier.fillMaxWidth()) { Text(text) }
+        }, modifier = Modifier.fillMaxWidth()) { Label(text) }
     }
 
     @Composable
     override fun FileButton(text: String, onPicked: (name: String, open: () -> java.io.InputStream) -> Unit) {
         val scope = rememberCoroutineScope()
-        Button(onClick = {
+        FilledTonalButton(onClick = {
             scope.launch {
                 val path = withContext(Dispatchers.IO) { pickFileNative() } ?: return@launch
                 val f = File(path)
                 onPicked(f.name) { f.inputStream() }
             }
-        }, modifier = Modifier.fillMaxWidth()) { Text(text) }
+        }, modifier = Modifier.fillMaxWidth()) { Label(text) }
     }
 
     companion object {
@@ -168,12 +179,17 @@ class DesktopPlatform(
     }
 }
 
-/** The desktop's own folder dialog (zenity, kdialog), Swing only as a last resort — as eumeter's desktop does. */
-fun pickFolderNative(): String? {
+/**
+ * The desktop's own folder dialog (zenity, kdialog), Swing only as a last
+ * resort — as eumeter's desktop does. It opens at [startAt] (the folder in
+ * use) when that still exists, else at home.
+ */
+fun pickFolderNative(startAt: String = ""): String? {
     val title = "Choose the folder for your eulock vault"
+    val start = File(startAt).takeIf { startAt.isNotEmpty() && it.isDirectory }?.absolutePath ?: System.getProperty("user.home") ?: "/"
     val candidates = listOf(
-        listOf("zenity", "--file-selection", "--directory", "--title=$title"),
-        listOf("kdialog", "--getexistingdirectory", System.getProperty("user.home") ?: "/"),
+        listOf("zenity", "--file-selection", "--directory", "--title=$title", "--filename=$start/"),
+        listOf("kdialog", "--getexistingdirectory", start),
     )
     for (cmd in candidates) {
         try {
@@ -186,7 +202,7 @@ fun pickFolderNative(): String? {
             // not installed — try the next
         }
     }
-    val chooser = JFileChooser().apply {
+    val chooser = JFileChooser(start).apply {
         dialogTitle = title
         fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
         preferredSize = java.awt.Dimension(820, 540)
@@ -255,7 +271,7 @@ fun main() {
 fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
     var s by remember { mutableStateOf(bridge.settings) }
     fun change(f: (BridgeSettings) -> BridgeSettings) { bridge.update(f); s = bridge.settings }
-    Text("Filling in eubrowser", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+    Section("Filling in eubrowser")
     SwitchRow("Let eubrowser fill and save logins", s.enabled) { on -> change { it.copy(enabled = on) } }
     if (s.enabled) {
         Hint("In eubrowser, switch on \"Fill logins from eulock\" (app menu › eubrowser options). Then: the eulock button " +
@@ -263,23 +279,15 @@ fun BridgeSection(bridge: Bridge, quit: () -> Unit) {
             "eulock is unlocked; closing this window locks it and keeps it ready in the background.")
         SwitchRow("Show suggestions under login boxes", s.inline) { on -> change { it.copy(inline = on) } }
         SwitchRow("Offer to save new logins", s.offerSave) { on -> change { it.copy(offerSave = on) } }
-        if (s.clients.isEmpty()) Hint("No browser allowed yet — eubrowser asks the first time it connects.")
+        if (s.clients.isEmpty()) Hint("No browser allowed yet. eubrowser asks the first time it connects.")
         s.clients.forEach { c ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(c.name + " · allowed " + java.text.DateFormat.getDateInstance().format(java.util.Date(c.added)), modifier = Modifier.weight(1f))
-                TextButton(onClick = { change { it.copy(clients = it.clients - c) } }) { Text("Remove") }
+                IconAction(Icons.Outlined.Delete, "Remove ${c.name}", onClick = { change { it.copy(clients = it.clients - c) } }, tint = MaterialTheme.colorScheme.error)
             }
         }
-        TextButton(onClick = quit) { Text("Quit eulock") }
+        TextButton(onClick = quit) { Label("Quit eulock") }
     } else {
         Hint("Off. eubrowser can't reach eulock at all.")
-    }
-}
-
-@Composable
-private fun SwitchRow(text: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(text, modifier = Modifier.weight(1f))
-        Switch(on, onChange)
     }
 }

@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.manage
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -338,7 +341,7 @@ fun RoomsManageContent(
         // A room definition travels as a small file — name, colour, prompts;
         // never any data. Share it, open it on any device or account.
         TextButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) {
-            Text("Import a room file…")
+            EuLabel("Import a room file…")
         }
         // A LIVE shared room: someone shared their room's folder with you
         // (cloud share / Syncthing); pick it and the room appears on your
@@ -352,8 +355,8 @@ fun RoomsManageContent(
         // not have to disambiguate what the button could just say. There
         // are no invite codes down this path and eusync is not involved:
         // it is a folder somebody put in front of you.
-        TextButton(onClick = { linkLauncher.launch(null) }) {
-            Text("Join a room from a folder (no eusync)…")
+        Button(onClick = { linkLauncher.launch(null) }) {
+            EuLabel("Join a room from a folder (no eusync)…")
         }
         Text(
             "For Syncthing, a USB stick or a folder you manage yourself. " +
@@ -444,15 +447,15 @@ fun RoomsManageContent(
                             pendingShareText = text
                             shareLauncher.launch("${room.name.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim()}.eumeter-room.json")
                         }
-                    }) { Text("Share file") }
+                    }) { EuLabel("Share file") }
                     if (link != null && link.owned) {
                         TextButton(onClick = { viewModel.stopFolderShare(room) }) {
-                            Text("Stop folder share")
+                            EuLabel("Stop folder share")
                         }
                     }
                     if (link == null) {
                         TextButton(onClick = { viewModel.setRoomShared(room, !isShared) }) {
-                            Text(if (isShared) "Stop sharing" else "Share live")
+                            EuLabel(if (isShared) "Stop sharing" else "Share live")
                         }
                         // Share THROUGH any folder a transport carries — a
                         // courier mirror, a Syncthing share, a USB stick.
@@ -463,13 +466,13 @@ fun RoomsManageContent(
                         TextButton(onClick = {
                             pendingShareRoom = room
                             shareFolderLauncher.launch(null)
-                        }) { Text("Share to a folder (no eusync)…") }
+                        }) { EuLabel("Share to a folder (no eusync)…") }
                     }
                     if (room.isArchived) {
-                        TextButton(onClick = { viewModel.unarchiveRoom(room) }) { Text("Unarchive") }
+                        TextButton(onClick = { viewModel.unarchiveRoom(room) }) { EuLabel("Unarchive") }
                     }
                     TextButton(onClick = { confirmDelete = !confirmDelete }) {
-                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                        Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (confirmDelete) {
@@ -485,7 +488,7 @@ fun RoomsManageContent(
                         color = MaterialTheme.colorScheme.error,
                     )
                     TextButton(onClick = { viewModel.deleteRoom(room.id) }) {
-                        Text("Delete room permanently", color = MaterialTheme.colorScheme.error)
+                        Text("Delete room permanently", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 HorizontalDivider(Modifier.padding(top = 6.dp))

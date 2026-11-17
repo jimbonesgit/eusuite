@@ -26,7 +26,11 @@ data class Units(val temp: TempUnit = TempUnit.C, val wind: WindUnit = WindUnit.
     fun tempDiff(c: Float): String = String.format(Locale.ROOT, "%.1f°", kotlin.math.abs(if (temp == TempUnit.F) c * 9f / 5f else c))
 
     /** Rain in whole units, for totals: "512 mm". */
-    fun rainTotal(mm: Float): String = if (rain == RainUnit.IN) String.format(Locale.ROOT, "%.1f in", mm / 25.4f) else "${mm.roundToInt()} mm"
+    fun rainTotal(mm: Float): String = if (mm.isNaN()) "–" else if (rain == RainUnit.IN) String.format(Locale.ROOT, "%.1f in", mm / 25.4f) else "${mm.roundToInt()} mm"
+
+    /** Rain as the number shown on a scale (mm, or inches). */
+    fun rainValue(mm: Float): Float = if (rain == RainUnit.IN) mm / 25.4f else mm
+    fun rainFromShown(v: Float): Float = if (rain == RainUnit.IN) v * 25.4f else v
 
     /** A typed-in limit, back to what the forecast is kept in. */
     fun tempFromShown(v: Float): Float = if (temp == TempUnit.F) (v - 32f) * 5f / 9f else v
@@ -47,3 +51,27 @@ private val COMPASS = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 
 /** Where the wind comes from, as a compass point; "" when unknown. */
 fun compass(deg: Float): String = if (deg.isNaN()) "" else COMPASS[(((deg % 360f + 360f) % 360f) / 45f).roundToInt() % 8]
+
+/** Where the wind blows TO, in degrees, given where it comes FROM (which is what forecasts report). */
+fun windTo(from: Float): Float = if (from.isNaN()) Float.NaN else ((from + 180f) % 360f + 360f) % 360f
+
+private const val ARROWS = "↑↗→↘↓↙←↖"
+
+/** An arrow flying WITH the wind — it points where the air is going — for a wind that comes FROM [from]; "" when unknown. */
+fun windArrow(from: Float): String = if (from.isNaN()) "" else ARROWS[(windTo(from) / 45f).roundToInt() % 8].toString()
+
+/**
+ * The mean direction of [dirs] (degrees), each weighted by [weights] — a
+ * vector mean, so 350° and 10° average to north, not south. NaN when nothing
+ * is known or the winds cancel out.
+ */
+fun meanDirection(dirs: List<Float>, weights: List<Float>): Float {
+    var x = 0.0; var y = 0.0
+    for (i in dirs.indices) {
+        val d = dirs[i]; val w = weights.getOrElse(i) { 1f }
+        if (d.isNaN() || w.isNaN()) continue
+        x += w * kotlin.math.sin(Math.toRadians(d.toDouble())); y += w * kotlin.math.cos(Math.toRadians(d.toDouble()))
+    }
+    if (kotlin.math.hypot(x, y) < 1e-6) return Float.NaN
+    return ((Math.toDegrees(kotlin.math.atan2(x, y)) + 360.0) % 360.0).toFloat()
+}

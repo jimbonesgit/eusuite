@@ -72,6 +72,40 @@ object Totp {
     private fun decode(s: String) = runCatching { URLDecoder.decode(s.replace("+", "%2B"), "UTF-8") }.getOrDefault(s)
 }
 
+/**
+ * What a scanned QR code (or a tapped link) says, for adding a one-time-code
+ * key. Only time-based keys are taken; everything else is refused with the
+ * reason in plain words, never guessed at.
+ */
+object OtpScan {
+    sealed interface Result {
+        /** [text] is what goes into an entry's "totp" (the link as scanned, trimmed). */
+        class Key(val text: String, val spec: Totp.Spec) : Result {
+            /** A name for a new login: the issuer, else the account. */
+            val title: String get() = spec.issuer?.takeIf { it.isNotBlank() } ?: spec.account.orEmpty()
+            val account: String get() = spec.account.orEmpty()
+        }
+        class No(val why: String) : Result
+    }
+
+    fun read(scanned: String): Result {
+        val t = scanned.trim()
+        val lower = t.lowercase()
+        return when {
+            t.isEmpty() -> Result.No("The code was empty.")
+            lower.startsWith("otpauth-migration:") -> Result.No(
+                "That code is an authenticator app's export (several keys in one). eulock can't read those; " +
+                    "scan the code the site itself shows.")
+            lower.startsWith("otpauth://hotp") -> Result.No(
+                "That is a counter-based key. eulock makes time-based codes only.")
+            lower.startsWith("otpauth://totp") ->
+                Totp.parse(t)?.let { Result.Key(t, it) } ?: Result.No("That one-time-code link is damaged or incomplete (no usable key in it).")
+            lower.startsWith("otpauth:") -> Result.No("That one-time-code link is of a kind eulock doesn't know.")
+            else -> Result.No("That code isn't a one-time-code key.")
+        }
+    }
+}
+
 /** Passwords and passphrases from the system's secure random source. */
 object Generator {
     const val LOWER = "abcdefghijkmnopqrstuvwxyz"

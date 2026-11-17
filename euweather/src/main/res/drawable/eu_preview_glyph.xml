@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget preview's picture: the app's own clear-sky mark (core/Glyph.kt skyParts: the dial ringed by its
+     eight dots, r 0.2 and ring 0.38 of the side), in the family's amber — what the placed widget then draws. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="30dp" android:height="30dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#D4860A"
+        android:pathData="M12.00,12.00m-4.80,0a4.80,4.80 0,1 1,9.60 0a4.80,4.80 0,1 1,-9.60 0M12.00,2.88m-1.06,0a1.06,1.06 0,1 1,2.12 0a1.06,1.06 0,1 1,-2.12 0M18.45,5.55m-1.06,0a1.06,1.06 0,1 1,2.12 0a1.06,1.06 0,1 1,-2.12 0M21.12,12.00m-1.06,0a1.06,1.06 0,1 1,2.12 0a1.06,1.06 0,1 1,-2.12 0M18.45,18.45m-1.06,0a1.06,1.06 0,1 1,2.12 0a1.06,1.06 0,1 1,-2.12 0M12.00,21.12m-1.06,0a1.06,1.06 0,1 1,2.12 0a1.06,1.06 0,1 1,-2.12 0M5.55,18.45m-1.06,0a1.06,1.06 0,1 1,2.12 0a1.06,1.06 0,1 1,-2.12 0M2.88,12.00m-1.06,0a1.06,1.06 0,1 1,2.12 0a1.06,1.06 0,1 1,-2.12 0M5.55,5.55m-1.06,0a1.06,1.06 0,1 1,2.12 0a1.06,1.06 0,1 1,-2.12 0" />
+</vector>

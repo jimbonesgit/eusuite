@@ -1,5 +1,6 @@
 package com.eumeter.ui.files
 
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -52,7 +52,11 @@ internal class EditState(
     val offered: Boolean,
     /** Why this file can't be edited (said quietly in place of the chip), or null. */
     val refusal: String?,
+    /** The file's bytes as last read or written here: a save first checks the file still holds exactly these. */
+    var onDisk: ByteArray? = null,
 ) {
+    /** The file was found changed underneath and the person was told: the next Save writes over it. */
+    var overwriteTold = false
     /** What the last save wrote, shown in place of what was first read. */
     var saved by mutableStateOf<String?>(null)
     /** How many bytes the last save wrote — the header's size follows it. */
@@ -102,6 +106,7 @@ internal fun rememberEditState(source: FileSource, loaded: Loaded, startEditing:
         EditState(
             source, loaded.text, offered,
             if (!offered) null else TextEdit.refusal(loaded.bytes, loaded.truncated, loaded.failed),
+            onDisk = loaded.bytes.takeIf { !loaded.truncated && !loaded.failed },
         )
     }
     LaunchedEffect(state) { if (startEditing && state.offered && state.refusal == null && state.text != null) state.begin() }
@@ -123,13 +128,12 @@ internal fun EditChip(state: EditState, caretAt: () -> Int? = { null }) {
             refusal,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 14.dp),
         )
         return
     }
-    FilterChip(selected = false, onClick = { state.begin(caretAt()) }, label = { Text("Edit") })
+    ToolIcon(EuIcons.Edit, "Edit") { state.begin(caretAt()) }
     state.note?.takeIf { !state.noteIsError }?.let {
-        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp))
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
     FadeSaved(state)
 }
@@ -190,8 +194,8 @@ internal fun TextEditor(state: EditState, mono: Boolean, closeAfterSave: Boolean
                 color = if (state.noteIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f).padding(start = 4.dp),
             )
-            TextButton(onClick = leave, enabled = !state.saving) { Text(if (dirty) "Cancel" else "Done") }
-            TextButton(
+            TextButton(onClick = leave, enabled = !state.saving) { EuLabel(if (dirty) "Cancel" else "Done") }
+            FilledTonalButton(
                 enabled = dirty && !state.saving,
                 onClick = {
                     val text = state.draft
@@ -201,9 +205,26 @@ internal fun TextEditor(state: EditState, mono: Boolean, closeAfterSave: Boolean
                     state.noteIsError = false
                     scope.launch {
                         val bytes = TextEdit.encode(text, form)
-                        val r = withContext(Dispatchers.IO) { runCatching { save(state.source, bytes) } }
+                        val r = withContext(Dispatchers.IO) {
+                            runCatching {
+                                // CHANGED UNDERNEATH? Another app (or a sync) may have written the file since it was
+                                // opened; saving would silently put this text over that. Said once — the typed text
+                                // stays, and a second Save is the person's decision to write over it.
+                                val was = state.onDisk
+                                if (was != null && !state.overwriteTold) {
+                                    val now = runCatching { state.source.read(was.size + 1) }.getOrNull()
+                                    if (now != null && !now.contentEquals(was)) {
+                                        state.overwriteTold = true
+                                        throw java.io.IOException("This file changed since it was opened. Copy your text if you need what's there now — Save again writes over it.")
+                                    }
+                                }
+                                save(state.source, bytes)
+                            }
+                        }
                         state.saving = false
                         r.onSuccess {
+                            state.onDisk = bytes
+                            state.overwriteTold = false
                             state.saved = String(bytes, Charsets.UTF_8)
                             state.savedSize = bytes.size.toLong()
                             state.base = text.replace("\r\n", "\n")
@@ -216,7 +237,7 @@ internal fun TextEditor(state: EditState, mono: Boolean, closeAfterSave: Boolean
                         }
                     }
                 },
-            ) { Text(if (state.saving) "Saving…" else "Save") }
+            ) { EuLabel(if (state.saving) "Saving…" else "Save") }
         }
         HorizontalDivider()
         BasicTextField(
@@ -232,7 +253,7 @@ internal fun TextEditor(state: EditState, mono: Boolean, closeAfterSave: Boolean
     if (state.asking) AlertDialog(
         onDismissRequest = { state.asking = false },
         title = { Text("Discard changes?") },
-        confirmButton = { TextButton(onClick = { state.end() }) { Text("Discard") } },
-        dismissButton = { TextButton(onClick = { state.asking = false }) { Text("Keep editing") } },
+        confirmButton = { TextButton(onClick = { state.end() }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { state.asking = false }) { EuLabel("Keep editing") } },
     )
 }

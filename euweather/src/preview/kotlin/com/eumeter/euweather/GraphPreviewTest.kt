@@ -70,28 +70,40 @@ class GraphPreviewTest {
           "wind_direction_10m":${arr { 250 }},"cloud_cover":${arr { 50 + 50 * sin(it / 7.0) }},
           "pressure_msl":${arr { 1012 - it / 6.0 }},"relative_humidity_2m":${arr { 75 - 15 * sin((it % 24 - 9) / 24.0 * 2 * PI) }},
           "dew_point_2m":${arr { temp(it) - 4 }},"uv_index":${arr { if (it % 24 in 8..16) 1.5 * sin((it % 24 - 8) / 8.0 * PI) else 0.0 }},
-          "is_day":${arr { if (it % 24 in 8..16) 1 else 0 }}}}"""
+          "is_day":${arr { if (it % 24 in 8..16) 1 else 0 }}},
+          "daily":{"time":${(0 until 8).joinToString(",", "[", "]") { "\"" + java.time.LocalDate.of(2026, 11, 13).plusDays(it.toLong()) + "\"" }},
+            "sunrise":${(0 until 8).joinToString(",", "[", "]") { "\"" + java.time.LocalDate.of(2026, 11, 13).plusDays(it.toLong()) + "T07:21\"" }},
+            "sunset":${(0 until 8).joinToString(",", "[", "]") { "\"" + java.time.LocalDate.of(2026, 11, 13).plusDays(it.toLong()) + "T16:20\"" }}}}"""
     }
 
     @Test fun render() {
         val dir = File("../euweather/build/preview").apply { mkdirs() }
         val f = parseForecast(made(), 0L)
         val colors = GraphColors(
-            text = Color(0xFFE6E1E5), muted = Color(0xFFB8AC9F), warmA = Color(0xFFFD5F3A), warmB = Color(0xFFFBB82E),
+            text = Color(0xFFE4DACD), muted = Color(0xFFB0A090), warmA = Color(0xFFEC7A3C), warmB = Color(0xFFF5C451), accent = Color(0xFFD4860A),
             rain = Color(0xFF6FA8FF), night = Color.Black.copy(alpha = 0.28f), grid = Color(0xFFB8AC9F).copy(alpha = 0.22f), good = Color(0xFF8FD46A),
         )
         val run = Condition("r", "Run", tempMin = 4f, tempMax = 18f, dry = true, daylight = true, minHours = 2)
         val warm = Condition("w", "Sit outside", tempMin = 9f, dry = true)
         val other = listOf(
-            ModelLine("ECMWF", Color(0xFFB48CFF), FloatArray(f.hourly.size) { f.hourly.temp[it] + 1.2f * sin(it / 11.0).toFloat() - it / 60f }),
-            ModelLine("ICON", Color(0xFF3CCFC0), FloatArray(f.hourly.size) { f.hourly.temp[it] - 0.8f + it / 45f }),
+            ModelLine("ECMWF", Color(0xFFB48CFF), FloatArray(f.hourly.size) { f.hourly.temp[it] + 1.2f * sin(it / 11.0).toFloat() - it / 60f }, FloatArray(f.hourly.size) { f.hourly.rain[(it + 2).coerceAtMost(f.hourly.size - 1)] * 0.7f }),
+            ModelLine("ICON", Color(0xFF3CCFC0), FloatArray(f.hourly.size) { f.hourly.temp[it] - 0.8f + it / 45f }, FloatArray(f.hourly.size) { f.hourly.rain[it] * 1.3f }, strong = true),
+            ModelLine("GFS", Color(0xFFFF6B9A), FloatArray(f.hourly.size) { f.hourly.temp[it] + 0.6f }, FloatArray(f.hourly.size) { 0f }, dim = true),
         )
-        val scene = ImageComposeScene(width = 2 * 412, height = 2 * 1060, density = Density(2f)) {
+        val clock = { t: LocalDateTime -> String.format("%02d:%02d", t.hour, t.minute) }
+        val scene = ImageComposeScene(width = 2 * 412, height = 2 * 1400, density = Density(2f)) {
             Column(Modifier.fillMaxSize().background(Color(0xFF0D0A08)).padding(12.dp)) {
                 // The plain case, from "now" at 10:30 with the finger on 17:00.
-                Meteogram(f, 9, 48, 10.5f, 17, {}, emptySet(), Units(), { String.format("%02d", it) }, { it.dayOfWeek.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }, colors, conditions = listOf(run, warm), models = other, usual = { 3f to 9f })
+                Meteogram(f, 9, 48, 10.5f, 17, {}, emptySet(), Units(), { String.format("%02d", it) }, { it.dayOfWeek.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }, colors, conditions = listOf(run, warm), models = other, usual = { 3f to 9f }, clock = clock)
+                // One day, as a day row opens into it.
+                Meteogram(f, 24, 24, Float.NaN, null, {}, emptySet(), Units(), { String.format("%02d", it) }, { it.dayOfWeek.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }, colors, Modifier.padding(top = 16.dp), models = other.take(2), clock = clock)
                 // Everything on.
                 Meteogram(f, 24, 48, Float.NaN, 40, {}, Line.entries.toSet(), Units(), { String.format("%02d", it) }, { it.dayOfWeek.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }, colors, Modifier.padding(top = 16.dp))
+                // The icons (the top bar's, the Now pill's, the map's) and the wind arrow through the compass.
+                Row(Modifier.padding(top = 16.dp)) {
+                    for (g in com.eumeter.euweather.core.Glyph.entries) com.eumeter.euweather.core.GlyphIcon(g, colors.text, Modifier.padding(end = 10.dp).size(22.dp))
+                    for (d in listOf(0f, 45f, 90f, 225f, 270f)) com.eumeter.euweather.core.WindArrow(d, colors.text, Modifier.padding(end = 6.dp).size(18.dp))
+                }
                 Row(Modifier.padding(top = 16.dp)) {
                     for (s in Sky.entries) SkyGlyph(s, colors.warmA, colors.warmB, colors.rain, Modifier.size(42.dp))
                 }
@@ -118,16 +130,23 @@ class GraphPreviewTest {
         val thisYear = parseDaily(daily(generateSequence(java.time.LocalDate.of(2026, 1, 1)) { it.plusDays(1) }.takeWhile { it < java.time.LocalDate.of(2026, 11, 8) }.toList(), 1.5))
         val (mx, mn) = yearOf(thisYear, 2026)
         val fallen = FloatArray(SLOTS) { Float.NaN }.also { for (i in 0 until thisYear.size) it[slot(thisYear.dates[i])] = thisYear.rain[i] * 0.7f }
-        val scene2 = ImageComposeScene(width = 2 * 412, height = 2 * 980, density = Density(2f)) {
+        val scene2 = ImageComposeScene(width = 2 * 412, height = 2 * 1260, density = Density(2f)) {
             Column(Modifier.fillMaxSize().background(Color(0xFF0D0A08)).padding(12.dp)) {
                 val k = slot(java.time.LocalDate.of(2026, 11, 13))
                 val near = aroundDate(past, k, usual.halfWindow)
                 val rows = onThisDay(past, 11, 13)
-                BoxStrip(dist(near.first)!!, rows.map { it.max }, 17.5f, "forecast 18°", colors.warmA, Units(), colors, Modifier.fillMaxWidth().height(92.dp))
-                BoxStrip(dist(near.second)!!, rows.map { it.min }, 6f, "forecast 6°", colors.rain, Units(), colors, Modifier.fillMaxWidth().height(92.dp))
+                BoxStrip(dist(near.first)!!, rows.map { it.max }, 17.5f, "forecast 18°", colors.warmA, Units(), colors, Modifier.fillMaxWidth().height(106.dp))
+                BoxStrip(dist(near.second)!!, rows.map { it.min }, 6f, "forecast 6°", colors.rain, Units(), colors, Modifier.fillMaxWidth().height(106.dp))
                 YearChart(
                     usual.highQ, listOf(YearLine(Color(0xFFB48CFF), yearOf(past, 2022).first, width = 1f), YearLine(colors.warmA, mx)),
-                    k, Units(), colors, { "JFMAMJJASOND"[it - 1].toString() }, Modifier.padding(top = 10.dp).fillMaxWidth().height(230.dp),
+                    k, Units(), colors, { "JFMAMJJASOND"[it - 1].toString() }, Modifier.padding(top = 10.dp).fillMaxWidth().height(230.dp), cursor = 200,
+                )
+                // Rain since 1 January: this year's running total against the whole years' spread.
+                val by = com.eumeter.euweather.core.cumulativeRain(past)
+                YearChart(
+                    com.eumeter.euweather.core.cumulativeQuantiles(by.values.mapIndexed { i, a -> FloatArray(SLOTS) { a[it] * (0.8f + i % 7 * 0.07f) } }),
+                    listOf(YearLine(colors.rain, com.eumeter.euweather.core.cumulativeRain(thisYear).getValue(2026).let { a -> FloatArray(SLOTS) { a[it] * 1.15f } }, width = 2f)),
+                    k, Units(), colors, { "JFMAMJJASOND"[it - 1].toString() }, Modifier.padding(top = 10.dp).fillMaxWidth().height(210.dp), cursor = 200, rain = true,
                 )
                 val boxes = (1..12).map { monthDist(past, it) }
                 MonthBoxes(boxes.map { it.first }, boxes.map { it.second }, Units(), colors, { "JFMAMJJASOND"[it - 1].toString() }, Modifier.padding(top = 12.dp).fillMaxWidth().height(200.dp))

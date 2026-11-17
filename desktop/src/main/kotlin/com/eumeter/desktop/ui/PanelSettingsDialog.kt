@@ -1,5 +1,8 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.material.icons.outlined.Close
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -189,7 +192,7 @@ internal fun PanelSettingsDialog(
                                     FilterChip(
                                         selected = frontStyle == key,
                                         onClick  = { frontStyle = key; pushDisplayConfig() },
-                                        label    = { Text(label) },
+                                        label    = { EuLabel(label) },
                                     )
                                 }
                         }
@@ -206,7 +209,7 @@ internal fun PanelSettingsDialog(
                                         FilterChip(
                                             selected = frontNumericMode == key,
                                             onClick  = { frontNumericMode = key; pushDisplayConfig() },
-                                            label    = { Text(label) },
+                                            label    = { EuLabel(label) },
                                         )
                                     }
                             }
@@ -231,7 +234,7 @@ internal fun PanelSettingsDialog(
                                         }
                                         pushDisplayConfig()
                                     },
-                                    label    = { Text(label) },
+                                    label    = { EuLabel(label) },
                                 )
                             }
                         }
@@ -303,7 +306,7 @@ internal fun PanelSettingsDialog(
                                     satisfactionMode = if (key == "all") "all" else key
                                     pushDisplayConfig()
                                 },
-                                label    = { Text(label) },
+                                label    = { EuLabel(label) },
                             )
                         }
                     }
@@ -339,8 +342,8 @@ internal fun PanelSettingsDialog(
                                     .handCursor(),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (hex == null) Text("✕", style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (hex == null) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Close, contentDescription = "No colour",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                                 if (isSelected && hex != null) Icon(
                                     Icons.Outlined.Check, contentDescription = null,
                                     modifier = Modifier.size(16.dp), tint = Color.White)
@@ -405,9 +408,9 @@ internal fun PanelSettingsDialog(
                                 }
                             },
                             confirmButton = {
-                                if (isCustomPanel) TextButton(onClick = { colorHex = null; pushDisplayConfig(); wheelOpen = false }) { Text("Clear") }
+                                if (isCustomPanel) TextButton(onClick = { colorHex = null; pushDisplayConfig(); wheelOpen = false }) { EuLabel("Clear") }
                             },
-                            dismissButton = { TextButton(onClick = { wheelOpen = false }) { Text("Cancel") } },
+                            dismissButton = { TextButton(onClick = { wheelOpen = false }) { EuLabel("Cancel") } },
                         )
                     }
                 }
@@ -426,8 +429,14 @@ internal fun PanelSettingsDialog(
                     modifier = Modifier.handCursor(),
                 ) {
                     Text(
-                        (if (textStyleOpen) "▾ " else "▸ ") + "Text" +
-                            if (!textStyle.isDefault) " · customised" else "",
+                        "Text" + if (!textStyle.isDefault) " · customised" else "",
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    // a fold: Down while closed, Up while open (docs/FAMILY_UI.md §4)
+                    Icon(
+                        if (textStyleOpen) com.eumeter.ui.files.EuIcons.Previous else com.eumeter.ui.files.EuIcons.Next,
+                        contentDescription = null, modifier = Modifier.size(18.dp),
                     )
                 }
                 if (textStyleOpen) {
@@ -442,7 +451,7 @@ internal fun PanelSettingsDialog(
                             TextButton(
                                 onClick = { set(textStyle.copy(sizeDelta = (textStyle.sizeDelta - 1).coerceAtLeast(-8))) },
                                 modifier = Modifier.handCursor(),
-                            ) { Text("–") }
+                            ) { EuLabel("–") }
                             Text(
                                 if (textStyle.sizeDelta == 0) "default"
                                 else (if (textStyle.sizeDelta > 0) "+" else "") + textStyle.sizeDelta,
@@ -451,7 +460,7 @@ internal fun PanelSettingsDialog(
                             TextButton(
                                 onClick = { set(textStyle.copy(sizeDelta = (textStyle.sizeDelta + 1).coerceAtMost(16))) },
                                 modifier = Modifier.handCursor(),
-                            ) { Text("+") }
+                            ) { EuLabel("+") }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Weight", style = MaterialTheme.typography.labelMedium,
@@ -467,6 +476,7 @@ internal fun PanelSettingsDialog(
                                         label,
                                         color = if (textStyle.bold == value) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -488,6 +498,7 @@ internal fun PanelSettingsDialog(
                                         label,
                                         color = if (textStyle.align == value) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -514,7 +525,7 @@ internal fun PanelSettingsDialog(
                             TextButton(
                                 onClick = { set(com.eumeter.ui.panel.PanelTextStyle.NONE) },
                                 modifier = Modifier.handCursor(),
-                            ) { Text("Reset text to default") }
+                            ) { EuLabel("Reset text to default") }
                         }
                     }
                     HorizontalDivider()
@@ -522,7 +533,7 @@ internal fun PanelSettingsDialog(
 
                 if (onDuplicate != null) {
                     TextButton(onClick = { onDuplicate(); onDismiss() }) {
-                        Text("Duplicate panel — same metric, another spot")
+                        EuLabel("Duplicate panel")
                     }
                 }
                 // SAY WHICH THING IS GOING. In a drawer a panel looks like
@@ -544,12 +555,13 @@ internal fun PanelSettingsDialog(
                         if (inDrawer) "Take off this shelf — the note stays filed"
                         else "Remove panel",
                         color = MaterialTheme.colorScheme.error,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         },
         confirmButton = {
-            FilledTonalButton(onClick = onDismiss, modifier = Modifier.handCursor()) { Text("Done") }
+            FilledTonalButton(onClick = onDismiss, modifier = Modifier.handCursor()) { EuLabel("Done") }
         },
     )
 }
@@ -596,18 +608,18 @@ private fun RuleGroupEditor(
                     shape    = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                     selected = group.isAnd,
                     onClick  = { onUpdate(group.copy(isAnd = true)) },
-                    label    = { Text("AND") },
+                    label    = { EuLabel("AND") },
                 )
                 SegmentedButton(
                     shape    = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                     selected = !group.isAnd,
                     onClick  = { onUpdate(group.copy(isAnd = false)) },
-                    label    = { Text("OR") },
+                    label    = { EuLabel("OR") },
                 )
             }
             if (onRemove != null) {
                 IconButton(onClick = onRemove) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "Remove group")
+                    Icon(Icons.Outlined.Delete, contentDescription = "Remove group", tint = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -629,7 +641,7 @@ private fun RuleGroupEditor(
                         IconButton(onClick = {
                             onUpdate(group.copy(children = group.children.toMutableList().also { it.removeAt(idx) }))
                         }) {
-                            Icon(Icons.Outlined.Delete, contentDescription = "Remove metric")
+                            Icon(Icons.Outlined.Delete, contentDescription = "Remove metric", tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -652,14 +664,14 @@ private fun RuleGroupEditor(
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Box {
                 var showPicker by remember { mutableStateOf(false) }
-                TextButton(onClick = { showPicker = true }) { Text("+ Metric") }
+                TextButton(onClick = { showPicker = true }) { EuLabel("+ Metric") }
                 DropdownMenu(
                     expanded         = showPicker,
                     onDismissRequest = { showPicker = false },
                 ) {
                     metrics.forEach { m ->
                         DropdownMenuItem(
-                            text    = { Text(text = m.label(), color = MaterialTheme.colorScheme.onSurface) },
+                            text    = { Text(text = m.label(), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                             onClick = {
                                 showPicker = false
                                 onUpdate(group.copy(children = group.children + SatRule.Leaf(m.id)))
@@ -671,7 +683,7 @@ private fun RuleGroupEditor(
             TextButton(onClick = {
                 val newGroup = SatRule.Group(isAnd = true, children = emptyList())
                 onUpdate(group.copy(children = group.children + newGroup))
-            }) { Text("+ Group") }
+            }) { EuLabel("+ Group") }
         }
     }
 }
@@ -727,22 +739,22 @@ internal fun DrawerSettingsDialog(
                         )
                     }
                 }
-                TextButton(onClick = onRemoveDoor) { Text("Remove this $kind door only") }
+                TextButton(onClick = onRemoveDoor) { EuLabel("Remove this $kind door only") }
             }
         },
         confirmButton = {
-            if (drawer == null) TextButton(onClick = onRemoveDoor) { Text("Remove $kind door") }
-            else if (confirmDelete) TextButton(onClick = onDelete) { Text("Delete $kind and its contents") }
-            else TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { Text("Save") }
+            if (drawer == null) TextButton(onClick = onRemoveDoor) { EuLabel("Remove $kind door") }
+            else if (confirmDelete) TextButton(onClick = onDelete) { EuLabel("Delete $kind and its contents", color = MaterialTheme.colorScheme.error) }
+            else TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { EuLabel("Save") }
         },
         dismissButton = {
             Row {
                 if (drawer != null && !confirmDelete && !isDefault) {
                     TextButton(onClick = { confirmDelete = true }) {
-                        Text("Delete…", color = MaterialTheme.colorScheme.error)
+                        Text("Delete…", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss) { EuLabel("Cancel") }
             }
         },
     )

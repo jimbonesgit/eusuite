@@ -30,7 +30,18 @@ import java.util.concurrent.Executors
  *
  * What this cannot see, by its nature: anything from before the grant,
  * muted conversations, apps set to hide notification content, and what the
- * person sends from the other app.
+ * person sends from the other app (unless the app lists it in a notification
+ * that is still up — then it is taken as theirs, and the conversation as
+ * answered).
+ *
+ * WHAT A NOTIFICATION GOING OR CHANGING MEANS (the rules are in [Rules]):
+ *  · the whole notification taken down by its app, or tapped open: the
+ *    conversation was READ there (or on another device) — marked read here;
+ *  · swiped away by the person, or taken down by eumessages itself: nothing;
+ *  · still up, but a message it listed is no longer in it, or stands there
+ *    as "this message was deleted": DELETED by its sender — what arrived is
+ *    kept and marked, never removed;
+ *  · still up, the same message with other words: EDITED — both kept.
  */
 class InboxService : NotificationListenerService() {
 
@@ -61,14 +72,24 @@ class InboxService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?, rankingMap: RankingMap?, reason: Int) {
         sbn ?: return
         pendingTake.remove(sbn.key)?.let { main.removeCallbacks(it) }
+        posted.remove(sbn.key)
+        // A group's summary going: remembered with its reason, because its conversations then go with
+        // "the summary went" as theirs — and whether that was the app (read) or a swipe (not) is known only here.
+        if (sbn.notification?.let { it.flags and Notification.FLAG_GROUP_SUMMARY != 0 } == true) {
+            summaryGone[sbn.groupKey] = reason to System.currentTimeMillis()
+            return
+        }
         val conv = bySbn[sbn.key] ?: return
         // Opened there, or the app took it down itself: it was read in the
-        // app. (A swipe away is not reading.) Apps also take a notification
-        // down just to post it afresh — so wait a moment and see.
-        if (reason != REASON_CLICK && reason != REASON_APP_CANCEL) return
+        // app, or on another device. (A swipe away is not reading.) Apps also
+        // take a notification down just to post it afresh — so wait a moment
+        // and see; by then the summary's reason, if it matters, has arrived.
+        if (!Rules.removalMayRead(reason)) return
+        val group = sbn.groupKey
         val r = Runnable {
             pendingRead.remove(sbn.key)
-            io.execute { Store.get(this).markRead(conv.first, conv.second) }
+            val summary = summaryGone[group]?.takeIf { System.currentTimeMillis() - it.second < 10_000 }?.first
+            if (Rules.removalReads(reason, summary)) io.execute { Store.get(this).markRead(conv.first, conv.second) }
         }
         pendingRead.put(sbn.key, r)?.let { main.removeCallbacks(it) }
         main.postDelayed(r, 1500)
@@ -82,11 +103,18 @@ class InboxService : NotificationListenerService() {
         val parsed = runCatching { parse(sbn, label) }.getOrNull()
         if (parsed == null) {
             if (runCatching { hidesContent(sbn, label) }.getOrDefault(false)) io.execute { store.noteHidden(sbn.packageName, sbn.postTime) }
+            // looked like a message and was not taken as one: how it described itself is kept for the person to see
+            runCatching { passedOver(sbn, label) }.getOrNull()?.let { why -> val what = describe(sbn); io.execute { runCatching { store.noteSkipped(sbn.packageName, why, what) } } }
             return
         }
         pendingRead.remove(sbn.key)?.let { main.removeCallbacks(it) }
         val n = sbn.notification
         bySbn[sbn.key] = sbn.packageName to parsed.key
+        // What this posting says about the messages the last posting of the same notification listed.
+        val now = parsed.messages.map { Rules.Sig(it.time, it.sender, it.text, it.out) }
+        val change = if (parsed.styled) posted.put(sbn.key, now)?.let { Rules.compare(it, now) }?.takeIf { !it.nothing } else null
+        // a picture the notification shows as its big picture, when no message carried one of its own
+        val bigPicture = if (parsed.messages.none { it.media != null }) runCatching { bigPicture(n) }.getOrNull() else null
         val reply = replyAction(n)
         live[liveKey(sbn.packageName, parsed.key)] = Live(reply, n.contentIntent, readAction(n), suggestions(sbn, reply))
         Link.poke()
@@ -95,8 +123,12 @@ class InboxService : NotificationListenerService() {
         val quiet = runCatching { Ranking().let { currentRanking?.getRanking(sbn.key, it) == true && it.importance < android.app.NotificationManager.IMPORTANCE_DEFAULT } }.getOrDefault(false)
         io.execute {
             runCatching {
-                val withPictures = parsed.copy(messages = parsed.messages.map { m -> m.media?.let { m.copy(media = keepPicture(store, sbn.packageName, parsed.key, m)) } ?: m })
-                val landed = store.ingest(sbn.packageName, withPictures)
+                var withPictures = parsed.copy(messages = parsed.messages.map { m -> m.media?.let { m.copy(media = keepPicture(store, sbn.packageName, parsed.key, m)) } ?: m })
+                if (bigPicture != null) withPictures.messages.filter { !it.out }.maxByOrNull { it.time }?.let { last ->
+                    val kept = keepBitmap(store, sbn.packageName, parsed.key, last, bigPicture)
+                    if (kept != null) withPictures = withPictures.copy(messages = withPictures.messages.map { if (it === last) it.copy(media = kept) else it })
+                }
+                val landed = store.ingest(sbn.packageName, withPictures, change)
                 keepFace(store, landed.conv, face, sbn.packageName, parsed.key)
                 learnNumber(store, landed.conv, parsed)
                 if (landed.fresh > 0) Notifier.publish(this, store, landed.conv)
@@ -109,7 +141,8 @@ class InboxService : NotificationListenerService() {
                     // Taken down only after it has stood a few seconds (Android notes a listener that clears
                     // notifications the instant they change), and after its pictures were read in — they can
                     // be read only while it is up. Its reply and open doors stay in hand.
-                    if (store.takeOver) {
+                    // (Not for a category that is out of the inbox: its app's own notification is then the only one there is.)
+                    if (store.takeOver && store.shows(parsed.kind)) {
                         val r = Runnable { pendingTake.remove(sbn.key); runCatching { cancelNotification(sbn.key) } }
                         pendingTake.put(sbn.key, r)?.let { main.removeCallbacks(it) }
                         main.postDelayed(r, TAKE_AFTER)
@@ -161,6 +194,29 @@ class InboxService : NotificationListenerService() {
         tmp.renameTo(f)
     }
 
+    /** The picture a notification shows large (the big-picture layout): the bitmap itself travels in the notification. */
+    private fun bigPicture(n: Notification): android.graphics.Bitmap? {
+        val x = n.extras ?: return null
+        @Suppress("DEPRECATION")
+        (x.getParcelable(Notification.EXTRA_PICTURE) as? android.graphics.Bitmap)?.let { return it }
+        if (Build.VERSION.SDK_INT >= 31) @Suppress("DEPRECATION") (x.getParcelable(Notification.EXTRA_PICTURE_ICON) as? android.graphics.drawable.Icon)
+            ?.loadDrawable(this)?.let { d -> if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) return d.toBitmap() }
+        return null
+    }
+
+    private fun pictureName(pkg: String, key: String, m: Incoming) =
+        java.security.MessageDigest.getInstance("SHA-1").digest("$pkg|$key|${m.time}|${m.sender}".toByteArray()).joinToString("") { "%02x".format(it) }
+
+    /** Keeps a picture that came as a bitmap. Returns the kept file's name. */
+    private fun keepBitmap(store: Store, pkg: String, key: String, m: Incoming, bmp: android.graphics.Bitmap): String? = runCatching {
+        val name = pictureName(pkg, key, m)
+        val f = java.io.File(store.mediaDir, name)
+        if (f.exists()) return@runCatching name
+        val tmp = java.io.File(store.mediaDir, "$name.tmp")
+        tmp.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
+        if (tmp.renameTo(f)) name else { tmp.delete(); null }
+    }.getOrNull()
+
     /**
      * A picture that came with a message: the notification carries it as a
      * content address the system lets a listener read while the
@@ -168,8 +224,7 @@ class InboxService : NotificationListenerService() {
      * kept file's name, or null when it could not be read.
      */
     private fun keepPicture(store: Store, pkg: String, key: String, m: Incoming): String? = runCatching {
-        val name = java.security.MessageDigest.getInstance("SHA-1").digest("$pkg|$key|${m.time}|${m.sender}".toByteArray())
-            .joinToString("") { "%02x".format(it) }
+        val name = pictureName(pkg, key, m)
         val f = java.io.File(store.mediaDir, name)
         if (f.exists()) return@runCatching name
         val tmp = java.io.File(store.mediaDir, "$name.tmp")
@@ -196,6 +251,10 @@ class InboxService : NotificationListenerService() {
         private val io = Executors.newSingleThreadExecutor()
         private val live = ConcurrentHashMap<String, Live>()
         private val bySbn = ConcurrentHashMap<String, Pair<String, String>>()
+        /** The messages each notification that is up listed when it was last posted (its key → the list). */
+        private val posted = ConcurrentHashMap<String, List<Rules.Sig>>()
+        /** Group summaries that went: the group's key → (why, when). */
+        private val summaryGone = ConcurrentHashMap<String, Pair<Int, Long>>()
         private fun liveKey(pkg: String, key: String) = "$pkg\u0000$key"
 
         /** Whether the system currently has the listener bound. */
@@ -296,6 +355,11 @@ class InboxService : NotificationListenerService() {
          * With nothing to hand over, just opens the conversation.
          */
         fun handOff(context: Context, pkg: String, key: String, text: String): Boolean {
+            // A conversation started here (under New) that its app has not yet named: the app's own link to that number's chat.
+            if (key.startsWith("t:")) {
+                val addr = runCatching { Store.get(context).convByKey(pkg, key)?.addr }.getOrNull().orEmpty()
+                if (addr.isNotEmpty() && startChat(context, pkg, addr, text)) return true
+            }
             if (text.isBlank()) return open(context, pkg, key)
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).setPackage(pkg)
             if (!key.startsWith("t:")) send.putExtra(Intent.EXTRA_SHORTCUT_ID, key)
@@ -324,39 +388,29 @@ class InboxService : NotificationListenerService() {
             val plainTitle = x.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
             val shortcut = NotificationCompat.getShortcutId(n)
             val subText = x.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
-            // The notification's own description of itself, kept so the person can see (and copy) how an app
-            // names a community, a channel, an account. Names of fields only; the messages are not repeated here.
-            val described = buildString {
-                fun line(k: String, v: Any?) { val t = v?.toString()?.trim(); if (!t.isNullOrEmpty()) append(k).append(": ").append(t).append('\n') }
-                line("title", x.getCharSequence(Notification.EXTRA_TITLE))
-                line("conversation title", x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE))
-                line("is group", if (x.containsKey(Notification.EXTRA_IS_GROUP_CONVERSATION)) x.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION) else null)
-                line("sub text", subText)
-                line("summary text", x.getCharSequence(Notification.EXTRA_SUMMARY_TEXT))
-                line("info text", x.getCharSequence(Notification.EXTRA_INFO_TEXT))
-                line("shortcut id", shortcut)
-                line("group", n.group)
-                line("category", n.category)
-                line("channel", n.channelId)
-                line("tag", sbn.tag)
-                line("layout", x.getString(Notification.EXTRA_TEMPLATE)?.substringAfterLast('$'))
-            }
+            val kind = Rules.kind(sbn.packageName, n.category)
             val style = runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }.getOrNull()
 
             if (style != null) {
-                val me = style.user.name?.toString()
+                val user = sender(style.user)
                 val convTitle = style.conversationTitle?.toString()?.trim()?.replace(countSuffix, "")?.takeIf { it.isNotEmpty() }
                 val raw = style.historicMessages + style.messages
-                val other = raw.lastOrNull { it.person?.name != null && it.person?.name?.toString() != me }?.person?.name?.toString()
-                val title = convTitle ?: other ?: plainTitle.replace(countSuffix, "")
+                val senders = raw.map { sender(it.person) }
+                // Whose each message is. In a one-to-one chat anyone speaking who is not the other side is the person
+                // themselves, whatever name the app gave them there.
+                val named = senders.filter { it.hasPerson && !Rules.isSelf(it, user) }.mapNotNull { it.name }
+                val with = Rules.oneToOneWith(style.isGroupConversation, convTitle, plainTitle.replace(countSuffix, ""), named)
+                val self = senders.map { Rules.isSelf(it, user, with) }
+                val others = raw.indices.filter { !self[it] }.mapNotNull { senders[it].name }
+                val title = convTitle ?: others.lastOrNull() ?: plainTitle.replace(countSuffix, "")
                 if (title.isEmpty()) return null
                 // A group when the app says so, or when more than one other person speaks in it. (A conversation
                 // title alone does not make a group: some apps title one-to-one chats too.)
-                val group = style.isGroupConversation || raw.mapNotNull { it.person?.name?.toString() }.filter { it != me }.distinct().size > 1
+                val group = style.isGroupConversation || others.distinct().size > 1
                 // The other side's address, where the notification gives it away: WhatsApp names a one-to-one
                 // chat by its number, and a sender may carry a tel: or mailto: address.
                 val addr = if (group) "" else waNumber.matchEntire(shortcut.orEmpty())?.let { "+" + it.groupValues[1] }
-                    ?: raw.lastOrNull { it.person?.name?.toString() != me && it.person?.uri != null }?.person?.uri?.let { u ->
+                    ?: raw.indices.lastOrNull { !self[it] && raw[it].person?.uri != null }?.let { raw[it].person?.uri }?.let { u ->
                         when {
                             u.startsWith("tel:") -> u.removePrefix("tel:").filter { it.isDigit() || it == '+' }
                             u.startsWith("mailto:") -> u.removePrefix("mailto:")
@@ -366,22 +420,21 @@ class InboxService : NotificationListenerService() {
                     // a text-message app names an unsaved sender by the number itself
                     ?: title.takeIf { t -> phoneLike.matches(t) && t.count { it.isDigit() } >= 6 }?.filter { it.isDigit() || it == '+' }
                     ?: ""
-                val messages = raw.mapNotNull { m ->
-                    val who = m.person?.name?.toString()
-                    val out = m.person == null || (me != null && who == me)
+                val messages = raw.mapIndexedNotNull { i, m ->
+                    val out = self[i]
                     val picture = m.dataUri?.takeIf { m.dataMimeType?.startsWith("image/") == true }?.toString()
                     val text = m.text?.toString()?.takeIf { it.isNotBlank() } ?: when {
                         m.dataMimeType?.startsWith("image/") == true -> "[picture]"
                         m.dataMimeType?.startsWith("audio/") == true -> "[audio]"
                         m.dataMimeType?.startsWith("video/") == true -> "[video]"
                         m.dataMimeType != null -> "[attachment]"
-                        else -> return@mapNotNull null
+                        else -> return@mapIndexedNotNull null
                     }
                     // [media] leaves here as the picture's content address; the listener swaps it for the kept file's name
-                    Incoming(sender = if (out) "" else who ?: title, text = text, time = m.timestamp, out = out, media = picture)
+                    Incoming(sender = if (out) "" else senders[i].name ?: title, text = text, time = m.timestamp, out = out, media = picture)
                 }
                 if (messages.isEmpty()) return null
-                return Parsed(key = shortcut ?: "t:$title", title = title, group = group, styled = true, messages = messages, addr = addr, context = subText, raw = described)
+                return Parsed(key = shortcut ?: "t:$title", title = title, group = group, styled = true, messages = messages, addr = addr, context = subText, raw = describe(sbn), kind = kind)
             }
 
             if (n.category != Notification.CATEGORY_MESSAGE && n.category != Notification.CATEGORY_EMAIL) return null
@@ -390,7 +443,65 @@ class InboxService : NotificationListenerService() {
             if (appLabel.isNotEmpty() && plainTitle.equals(appLabel, ignoreCase = true)) return null     // "WhatsApp: 1 new message" — nobody's words
             val time = if (n.`when` > 0) n.`when` else sbn.postTime
             return Parsed(key = shortcut ?: "t:$plainTitle", title = plainTitle, group = false, styled = false,
-                messages = listOf(Incoming(sender = plainTitle, text = text, time = time, out = false)), context = subText, raw = described)
+                messages = listOf(Incoming(sender = plainTitle, text = text, time = time, out = false)), context = subText, raw = describe(sbn), kind = kind)
+        }
+
+        private fun sender(p: androidx.core.app.Person?) = Rules.Sender(p != null, p?.name?.toString(), p?.key, p?.uri)
+
+        /**
+         * The notification's own description of itself, kept so the person
+         * can see (and copy) how an app names a community, a channel, an
+         * account, and who it says is speaking. Names of fields and people
+         * only; the messages are not repeated here.
+         */
+        fun describe(sbn: StatusBarNotification): String = buildString {
+            val n = sbn.notification ?: return@buildString
+            val x = n.extras ?: return@buildString
+            fun line(k: String, v: Any?) { val t = v?.toString()?.trim(); if (!t.isNullOrEmpty()) append(k).append(": ").append(t).append('\n') }
+            line("title", x.getCharSequence(Notification.EXTRA_TITLE))
+            line("conversation title", x.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE))
+            line("is group", if (x.containsKey(Notification.EXTRA_IS_GROUP_CONVERSATION)) x.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION) else null)
+            line("sub text", x.getCharSequence(Notification.EXTRA_SUB_TEXT))
+            line("summary text", x.getCharSequence(Notification.EXTRA_SUMMARY_TEXT))
+            line("info text", x.getCharSequence(Notification.EXTRA_INFO_TEXT))
+            line("shortcut id", NotificationCompat.getShortcutId(n))
+            line("group", n.group)
+            line("category", n.category)
+            line("channel", n.channelId)
+            line("tag", sbn.tag)
+            line("layout", x.getString(Notification.EXTRA_TEMPLATE)?.substringAfterLast('$'))
+            if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) line("group summary", true)
+            runCatching { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }.getOrNull()?.let { style ->
+                line("user (you)", style.user.name ?: "(no name)")
+                val all = style.historicMessages + style.messages
+                line("speakers", all.map { it.person?.name?.toString() ?: "(nobody: you)" }.distinct().joinToString(" | "))
+                line("messages listed", all.size)
+            }
+        }
+
+        /** Apps that are certainly for messages: one of their notifications that is not taken as a message is worth a look. */
+        private val chatApps = setOf("com.whatsapp", "com.whatsapp.w4b", "org.thoughtcrime.securesms", "org.telegram.messenger", "com.google.android.apps.messaging")
+
+        /**
+         * Why a notification that looked like a message was not taken as
+         * one, or null when it plainly is not a message (a call, a sync, a
+         * group's "5 new messages" summary).
+         */
+        fun passedOver(sbn: StatusBarNotification, appLabel: String): String? {
+            val n = sbn.notification ?: return null
+            if (sbn.isOngoing || n.flags and Notification.FLAG_GROUP_SUMMARY != 0 || n.category in skipCategories) return null
+            val x = n.extras ?: return null
+            val styled = x.getString(Notification.EXTRA_TEMPLATE)?.endsWith("MessagingStyle") == true
+            val filed = n.category == Notification.CATEGORY_MESSAGE || n.category == Notification.CATEGORY_EMAIL
+            if (!styled && !filed && sbn.packageName !in chatApps) return null
+            val title = x.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+            return when {
+                styled -> "It uses the messaging layout, but lists no message with words or a title to file it under."
+                !filed -> "It is not in the messaging layout and does not file itself under “message”."
+                title.isEmpty() -> "It has no title."
+                appLabel.isNotEmpty() && title.equals(appLabel, ignoreCase = true) -> "Its title is the app's own name: nobody's words."
+                else -> "It carries no text."
+            }
         }
     }
 }

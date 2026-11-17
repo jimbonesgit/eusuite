@@ -1,19 +1,18 @@
 package com.eumeter.keys
 
-import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
-import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
+import android.provider.DocumentsContract
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
@@ -23,8 +22,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Button
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.documentfile.provider.DocumentFile
@@ -33,7 +34,10 @@ import com.eumeter.keys.core.FileFolder
 import com.eumeter.keys.core.Layout
 import com.eumeter.keys.core.VaultFolder
 import com.eumeter.keys.fill.AutofillSettings
+import com.eumeter.keys.ui.IconLabel
+import com.eumeter.keys.ui.Label
 import com.eumeter.keys.ui.LockPlatform
+import com.eumeter.keys.ui.WeighedButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -55,11 +59,20 @@ import kotlin.coroutines.resume
  *   files/device.json      this phone's record
  *   files/vault-local/     this phone's private copy of the vault
  *
- * Quick unlock: the phrase's 32 bytes sealed by an Android keystore AES key
- * that needs the fingerprint or the screen lock for EVERY use (timeout 0),
- * through the system's own prompt. The key never leaves the keystore; losing
- * it (eulock uninstalled, screen lock removed) loses nothing — the 24 words
- * still open the vault.
+ * Fingerprint unlock: the phrase's 32 bytes sealed by an Android keystore AES
+ * key that needs a strong biometric (class 3: the fingerprint) for EVERY use
+ * (timeout 0), through the system's own prompt. The key never leaves the
+ * keystore, and the phone destroys it when a fingerprint is ADDED or the
+ * screen lock is removed — so a finger enrolled by someone who learned the
+ * PIN opens nothing; the 24 words are asked again and it can be turned on
+ * afresh. Losing the key loses nothing: the words still open the vault.
+ *
+ * The screen lock (PIN/pattern) is deliberately NOT accepted in the
+ * fingerprint's place. A key that takes the screen lock is not destroyed by a
+ * new fingerprint, so accepting it would make the phone's PIN a second key to
+ * the vault; the fallback for a finger that won't read is the 24 words.
+ * (Until 2026-11-17 the key took either; such a key, if one exists, still
+ * opens with the fingerprint and is replaced the next time it is turned on.)
  */
 class AndroidPlatform(appContext: Context) : LockPlatform {
     private val ctx: Context = appContext.applicationContext
@@ -74,13 +87,17 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
     constructor(activity: ComponentActivity) : this(activity.applicationContext) { this.activity = activity }
 
     override val deviceWord = "phone"
-    override val quickName = "fingerprint or screen lock"
+    override val quickName = "fingerprint"
+    override val quickSwitchLabel = "Unlock with fingerprint"
+    override val quickRevealsPhrase = false
+    override val quickNote = "If a fingerprint is added to this phone later, the phone switches this off and eulock asks for the 24 words once more."
     override val quickNeedsSecret = false
 
+    /** Set by the screen's owner: eulock is sending the person out for something it waits on. */
+    var errand: () -> Unit = {}
+
     override fun quickAvailable(): Boolean =
-        ctx.getSystemService(KeyguardManager::class.java).isDeviceSecure &&
-            ctx.getSystemService(BiometricManager::class.java).canAuthenticate(BIOMETRIC_STRONG or DEVICE_CREDENTIAL) ==
-            BiometricManager.BIOMETRIC_SUCCESS
+        ctx.getSystemService(BiometricManager::class.java).canAuthenticate(BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
 
     private val recordFile get() = AtomicFile(File(ctx.filesDir, "device.json"))
     private val localDir get() = File(ctx.filesDir, "vault-local")
@@ -130,13 +147,14 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setKeySize(256)
                     .setUserAuthenticationRequired(true)
-                    .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
+                    .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
+                    .setInvalidatedByBiometricEnrollment(true)
                     .build())
                 generateKey()
             }
         }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
-        val ok = authenticate(cipher, "Turn on quick unlock") ?: run { dropAlias(alias); return null }
+        val ok = authenticate(cipher, "Unlock eulock with fingerprint", "Not now") ?: run { dropAlias(alias); return null }
         val blob = ok.doFinal(entropy)
         val b64 = Base64.getEncoder()
         return JSONObject().put("type", TYPE).put("alias", alias)
@@ -146,20 +164,38 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
     override suspend fun unlockQuick(quick: JSONObject, deviceId: String, secret: CharArray?): ByteArray? {
         if (quick.optString("type") != TYPE) return null
         val b64 = Base64.getDecoder()
-        val cipher = try {
-            val key = withContext(Dispatchers.IO) { keystore().getKey(quick.getString("alias"), null) as? SecretKey } ?: run {
-                toast("Quick unlock is gone from this phone. Use the 24 words, then turn it on again in Settings.")
-                return null
-            }
-            Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, b64.decode(quick.getString("iv"))))
-            }
-        } catch (_: KeyPermanentlyInvalidatedException) {
-            toast("The phone reset quick unlock (its screen lock changed). Use the 24 words, then turn it on again in Settings.")
-            return null
-        }
-        val ok = authenticate(cipher, "Unlock eulock") ?: return null
+        val cipher = withContext(Dispatchers.IO) { decryptCipher(quick) } ?: return null
+        val ok = authenticate(cipher, "eulock", "Use the 24 words") ?: return null
         return runCatching { ok.doFinal(b64.decode(quick.getString("blob"))) }.getOrNull()
+    }
+
+    /** The cipher that opens [quick] once the fingerprint is given; null when the phone no longer has its key. */
+    private fun decryptCipher(quick: JSONObject): Cipher? = try {
+        (keystore().getKey(quick.getString("alias"), null) as? SecretKey)?.let { key ->
+            Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, Base64.getDecoder().decode(quick.getString("iv"))))
+            }
+        }
+    } catch (_: KeyPermanentlyInvalidatedException) {
+        null
+    }
+
+    /**
+     * False only when the key is certainly gone (deleted, or invalidated by a
+     * new fingerprint / a removed screen lock). Any other trouble reading the
+     * keystore leaves quick unlock as it is: it is not switched off on a doubt.
+     */
+    override fun quickUsable(quick: JSONObject): Boolean {
+        if (quick.optString("type") != TYPE) return true
+        return try {
+            val key = keystore().getKey(quick.getString("alias"), null) as? SecretKey ?: return false
+            Cipher.getInstance("AES/GCM/NoPadding").init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, Base64.getDecoder().decode(quick.getString("iv"))))
+            true
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            false
+        } catch (_: Exception) {
+            true
+        }
     }
 
     override fun dropQuick(quick: JSONObject?) {
@@ -168,14 +204,19 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
 
     private fun dropAlias(alias: String) { runCatching { keystore().deleteEntry(alias) } }
 
-    /** The system's own prompt (fingerprint, face or screen lock); null if cancelled. */
-    private suspend fun authenticate(cipher: Cipher, title: String): Cipher? = withContext(Dispatchers.Main) {
+    /**
+     * The system's own fingerprint prompt, bound to [cipher]: the key answers
+     * only to a fingerprint the phone itself has just checked. Null if
+     * cancelled ([leave] is the prompt's way out) or failed.
+     */
+    private suspend fun authenticate(cipher: Cipher, title: String, leave: String): Cipher? = withContext(Dispatchers.Main) {
         val activity = activity ?: return@withContext null
         suspendCancellableCoroutine { cont ->
             val cancel = CancellationSignal()
             val prompt = BiometricPrompt.Builder(activity)
                 .setTitle(title)
-                .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
+                .setAllowedAuthenticators(BIOMETRIC_STRONG)
+                .setNegativeButton(leave, activity.mainExecutor) { _, _ -> if (cont.isActive) cont.resume(null) }
                 .build()
             prompt.authenticate(BiometricPrompt.CryptoObject(cipher), cancel, activity.mainExecutor,
                 object : BiometricPrompt.AuthenticationCallback() {
@@ -194,30 +235,62 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
 
     private val handler = Handler(Looper.getMainLooper())
 
-    override fun copy(text: String, sensitive: Boolean) {
+    /**
+     * Clears the clipboard if it still holds eulock's copy. In the foreground
+     * that is known (the clip's label). In the background Android (10+) shows
+     * no app the clipboard, so it can't be known — and then it IS cleared: a
+     * password left there is the worse mistake. Runs in this process; if
+     * Android ends eulock before the time is up, nothing clears the clipboard.
+     */
+    private val clearClip = Runnable {
+        runCatching {
+            val cm = ctx.getSystemService(ClipboardManager::class.java)
+            val d = cm.primaryClipDescription
+            if (d == null || d.label == CLIP_LABEL) cm.clearPrimaryClip()
+        }
+    }
+
+    override fun copy(text: String, sensitive: Boolean, clearSeconds: Int) {
         val cm = ctx.getSystemService(ClipboardManager::class.java)
-        val clip = ClipData.newPlainText(CLIP_LABEL, text)
+        val clip = ClipData.newPlainText(if (sensitive) CLIP_LABEL else "text", text)
         // Keeps the system's copy preview from showing it (Android 13+ honours this).
         if (sensitive) clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
         cm.setPrimaryClip(clip)
-        handler.postDelayed({
-            runCatching {
-                val d = cm.primaryClipDescription
-                if (d == null || d.label == CLIP_LABEL) cm.clearPrimaryClip()
-            }
-        }, LockPlatform.CLEAR_SECONDS * 1000L)
+        // One clearing, counted from the newest copy; a plain copy (a username) replaces a secret one and needs none.
+        handler.removeCallbacks(clearClip)
+        if (sensitive) handler.postDelayed(clearClip, clearSeconds * 1000L)
+    }
+
+    private val prefs get() = ctx.getSharedPreferences("eulock-screen", Context.MODE_PRIVATE)
+
+    /**
+     * Where the folder chooser opens (EXTRA_INITIAL_URI): the folder asked
+     * for, else the one last chosen on this phone, else Documents — never the
+     * storage root every time. A hint only: the chooser falls back by itself
+     * where the folder is gone or its provider doesn't take hints.
+     */
+    private fun chooserStart(startAt: String): Uri? {
+        val tree = startAt.ifEmpty { prefs.getString(LAST_FOLDER, "").orEmpty() }
+        if (tree.isNotEmpty()) runCatching {
+            val u = Uri.parse(tree)
+            return DocumentsContract.buildDocumentUriUsingTree(u, DocumentsContract.getTreeDocumentId(u))
+        }
+        return runCatching { DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents") }.getOrNull()
     }
 
     @Composable
-    override fun FolderButton(text: String, onPicked: (ref: String, label: String) -> Unit) {
+    override fun FolderButton(text: String, startAt: String, weighty: Boolean, onPicked: (ref: String, label: String) -> Unit) {
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) {
                 ctx.contentResolver.takePersistableUriPermission(uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                prefs.edit().putString(LAST_FOLDER, uri.toString()).apply()
                 onPicked(uri.toString(), DocumentFile.fromTreeUri(ctx, uri)?.name ?: "your folder")
             }
         }
-        Button(onClick = { launcher.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text(text) }
+        WeighedButton(weighty, onClick = { errand(); launcher.launch(chooserStart(startAt)) }, modifier = Modifier.fillMaxWidth()) {
+            IconLabel(Icons.Outlined.Folder, text)
+        }
     }
 
     @Composable
@@ -228,8 +301,11 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
                 onPicked(name) { ctx.contentResolver.openInputStream(uri) ?: throw IOException("can't open $name") }
             }
         }
-        Button(onClick = { launcher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text(text) }
+        FilledTonalButton(onClick = { errand(); launcher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Label(text) }
     }
+
+    @Composable
+    override fun codeScanner(onScanned: (String) -> Unit): (() -> Unit)? = rememberCodeScanner(ctx, errand, { toast(it) }, onScanned)
 
     @Composable
     override fun ExtraSettings(model: com.eumeter.keys.ui.LockModel) { activity?.let { AutofillSettings(it) } }
@@ -239,6 +315,7 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
     companion object {
         const val TYPE = "android-keystore"
         const val CLIP_LABEL = "eulock"
+        const val LAST_FOLDER = "lastFolder"
     }
 }
 

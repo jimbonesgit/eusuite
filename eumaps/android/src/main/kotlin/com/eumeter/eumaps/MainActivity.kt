@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -52,17 +53,28 @@ class MainActivity : Activity() {
         }
         setContentView(root)
         web = newWebView()
-        // Back where you were: the page keeps everything (query, chips, map view,
-        // the open place) in its URL, so the URL is the whole state to restore.
         // Opened from a geo: link (the family's map tiles, an address tapped in another app):
-        // start there. Otherwise, back where you were.
-        web.loadUrl(geoUrl(intent) ?: lastUrl())
+        // start there. Otherwise see [startUrl]: a fresh start opens clean, a return resumes.
+        web.loadUrl(geoUrl(intent) ?: openNowUrl(intent) ?: startUrl(savedInstanceState))
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        geoUrl(intent)?.let { web.loadUrl(it) } // the same page with a new #state: the page follows it without a reload
+        (geoUrl(intent) ?: openNowUrl(intent))?.let { web.loadUrl(it) } // the same page with a new #state: the page follows it without a reload
+    }
+
+    /**
+     * The home-screen widget's door (Widget.kt): the page where the map last
+     * was, with its own Open now filter on and the nearest first — set
+     * through the URL as any link would (state.js: f=open, s=nearest).
+     * Whatever was searched or open before is not carried in.
+     */
+    private fun openNowUrl(intent: Intent?): String? {
+        if (intent?.action != ACTION_OPEN_NOW) return null
+        val parts = mutableListOf("f=open", "s=nearest")
+        lastUrl().substringAfter('#', "").split('&').firstOrNull { it.startsWith("v=") }?.let { parts += it }
+        return "$ORIGIN/index.html#" + parts.joinToString("&")
     }
 
     /**
@@ -93,11 +105,30 @@ class MainActivity : Activity() {
         return "$ORIGIN/index.html#" + parts.joinToString("&")
     }
 
+    /**
+     * What a start opens with. The page keeps everything (query, chips, map view, the open
+     * place) in its URL, and that URL is remembered — but a search is something a person
+     * makes, never something the app opens with (Jim, 2026-11-17: "always opens with a
+     * search for Nepali" — the last query, restored on every launch).
+     *
+     *  - A RETURN — Android rebuilt the activity it had put away (savedInstanceState is
+     *    there) and the app was in use within the last half hour, e.g. coming back from the
+     *    Google Maps hand-off: exactly where it was.
+     *  - A FRESH START — anything else: the map where it last was, and nothing more. The URL
+     *    is marked `start=cold`; the page (state.js) keeps only the view from it.
+     */
+    private fun startUrl(saved: Bundle?): String {
+        val last = lastUrl()
+        val recent = System.currentTimeMillis() - getPreferences(MODE_PRIVATE).getLong(KEY_URL_AT, 0L) < RESUME_WINDOW_MS
+        if (saved != null && recent) return last
+        return if ('#' in last && "start=cold" !in last) "$last&start=cold" else last
+    }
+
     private fun lastUrl(): String =
         getPreferences(MODE_PRIVATE).getString(KEY_URL, null)?.takeIf { it.startsWith(ORIGIN) } ?: "$ORIGIN/index.html"
 
     private fun rememberUrl() {
-        web.url?.takeIf { it.startsWith(ORIGIN) }?.let { getPreferences(MODE_PRIVATE).edit().putString(KEY_URL, it).apply() }
+        web.url?.takeIf { it.startsWith(ORIGIN) }?.let { getPreferences(MODE_PRIVATE).edit().putString(KEY_URL, it).putLong(KEY_URL_AT, System.currentTimeMillis()).apply() }
     }
 
     private fun newWebView(): WebView {
@@ -220,6 +251,14 @@ class MainActivity : Activity() {
 
     private fun openOutside(uri: Uri) {
         val view = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // A geo: link is "this spot, in any map app": the phone's chooser, without eumaps
+        // itself (it answers geo: links too, and would only open the place it came from).
+        if (uri.scheme == "geo") {
+            val chooser = Intent.createChooser(view, null)
+                .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this, MainActivity::class.java)))
+            try { startActivity(chooser) } catch (_: ActivityNotFoundException) { }
+            return
+        }
         // A Google Maps link goes to the Google Maps app when it is installed (the place card,
         // its reviews and hours), never to whichever browser the system picks for google.com.
         val host = uri.host ?: ""
@@ -259,7 +298,7 @@ class MainActivity : Activity() {
         /** The page's whole state is its URL; it hands it over on every change. */
         @JavascriptInterface
         fun remember(url: String) {
-            if (url.startsWith(ORIGIN)) getPreferences(MODE_PRIVATE).edit().putString(KEY_URL, url).apply()
+            if (url.startsWith(ORIGIN)) getPreferences(MODE_PRIVATE).edit().putString(KEY_URL, url).putLong(KEY_URL_AT, System.currentTimeMillis()).apply()
         }
 
         /** An outside link (Google Maps, a website, a phone number): the phone's apps open it. */
@@ -291,10 +330,15 @@ class MainActivity : Activity() {
     private object BuildInfo { const val VERSION = "1" }
 
     companion object {
+        /** "Food open now": what the home-screen widget opens (see [openNowUrl]). */
+        const val ACTION_OPEN_NOW = "com.eumeter.eumaps.action.OPEN_NOW"
         private const val GOOGLE_MAPS = "com.google.android.apps.maps"
         private const val HOST = "appassets.androidplatform.net"
         private const val ORIGIN = "https://$HOST"
         private const val KEY_URL = "last_url"
+        private const val KEY_URL_AT = "last_url_at"
+        /** How long after its last use a rebuilt activity still counts as a return (see [startUrl]). */
+        private const val RESUME_WINDOW_MS = 30 * 60 * 1000L
         private const val REQ_LOCATION = 7
     }
 }

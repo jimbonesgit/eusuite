@@ -36,8 +36,12 @@ Privacy Control; no trending rows; no Add-ons recommendations pane; AI
 features off by default with Translation kept; real URL on search pages;
 find highlights all; middle-click autoscroll. APPLIED in `carry_over.py`:
 a once-only "Make eubrowser your default browser?" after the carry-over.
-APPLIED in `layer/chrome/`: the one-colour family theme (accent only).
-Android: usage data, sponsored content and remote switches off (`apply.py`).
+APPLIED in `layer/chrome/`: the one-colour family theme (accent only; since
+2026-11-17 the family's interactive amber `#D4860A` dark / `#8A5500` light,
+per `docs/FAMILY_UI.md` — the logo's orange → amber is for the mark only).
+Android: usage data, sponsored content and remote switches off (`apply.py`);
+the home page's dark ground is the family's warm dark instead of navy
+(2026-11-17, colours only, `apply.py` "home ground, dark: …").
 
 SWITCHES, NOT DEFAULTS (Jim, same day: "custom is king, and familiar to
 Firefox users is the starting point"):
@@ -79,6 +83,19 @@ separate from the address bar, tab unloading when memory is short,
 smooth-scroll off, new-tab shortcuts rows.
 
 The tables below are the original candidate lists, kept for the names.
+
+
+**Warm reading view: links in the family accent (2026-11-17).** Unvisited
+links were logo amber (`#fbb82e`), which the family look keeps for the mark
+only; they are now the accent `#d4860a`, and visited links (which had that
+colour) the muted text colour `#9a8878`. The view is always the dark ground
+(`#14110e`), so the dark accent is the one used; the light accent `#8a5500`
+stays as the selection colour. A switch may now list its earlier values
+under `"was"` in `options.json`, and the options window reads those as ON
+too (`is_on` in `eubrowser_options.py`): someone who had the switch on
+still sees it on and keeps the old colours until it is turned off and on
+again — nothing is rewritten for them. Checked by hand against `is_on`
+(new values, old values, a mix, none); not through a real start.
 
 ## Filling logins from eulock (Jim, 2026-11-15)
 

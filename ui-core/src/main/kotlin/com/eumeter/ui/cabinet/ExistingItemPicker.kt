@@ -1,5 +1,7 @@
 package com.eumeter.ui.cabinet
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -9,7 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
-import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -111,8 +113,8 @@ fun ArchiveAsk(item: PickItem, onConfirm: () -> Unit, onDismiss: () -> Unit) {
                 else "Its history is kept, and Manage › Archived brings it back.",
             )
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Archive") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onConfirm) { EuLabel("Archive") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -136,8 +138,8 @@ fun DeleteAsk(item: PickItem, onConfirm: () -> Unit, onDismiss: () -> Unit) {
                 },
             )
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -251,7 +253,7 @@ fun NoPanelList(
                 // room, which has its own settings for that.
                 if (onDelete != null && !item.isRoom) com.eumeter.ui.note.LabelTooltip("Delete") {
                     IconButton(onClick = { askDelete = item }) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete")
+                        Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -292,7 +294,7 @@ fun RemovedPanelsList(
                 detail = "$what \u00b7 ${fmt.format(java.util.Date(item.removedAt))}",
                 onClick = { onRestore(item) },
             ) {
-                TextButton(onClick = { onRestore(item) }) { Text("Restore") }
+                TextButton(onClick = { onRestore(item) }) { EuLabel("Restore") }
             }
         }
     }

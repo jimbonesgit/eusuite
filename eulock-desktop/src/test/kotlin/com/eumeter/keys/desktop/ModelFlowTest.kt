@@ -136,6 +136,10 @@ class ModelFlowTest {
         waitFor("welcome") { a.screen == LockModel.Screen.Welcome }
         shot(a, "1-welcome")
 
+        // The door "Keep passwords": first why there are words, then the words.
+        a.begin("login")
+        assertEquals(LockModel.Screen.Intro, a.screen)
+        shot(a, "1b-why-words")
         a.beginNew()
         val phrase = (a.screen as LockModel.Screen.NewPhrase).phrase
         val words = phrase.words()
@@ -145,8 +149,13 @@ class ModelFlowTest {
         a.confirmed(phrase)
         a.establish(phrase, sync.path, "~/Sync")
         waitFor("quick") { a.screen is LockModel.Screen.Quick }
+        shot(a, "3b-passphrase")
         a.enrolQuick(phrase, "this computer!".toCharArray())
         waitFor("open") { a.screen == LockModel.Screen.Open }
+        // Set-up ends at the door it began from — told once.
+        assertEquals("login", a.takeStartDoor())
+        assertEquals(null, a.takeStartDoor())
+        shot(a, "3c-home-empty")
         assertTrue(File(sync, "eulock/${Layout.HEADER}").isFile)
         assertTrue(File(sync, "eulock/${Layout.README}").isFile)
 
@@ -183,6 +192,7 @@ class ModelFlowTest {
         waitFor("quick b") { b.screen is LockModel.Screen.Quick }
         b.skipQuick((b.screen as LockModel.Screen.Quick).phrase)
         waitFor("open b") { b.screen == LockModel.Screen.Open }
+        assertEquals("a recovered vault opens at home", null, b.takeStartDoor())
         assertEquals(setOf("Bank", "Locker"), b.vault.live.map { it.current.title }.toSet())
         assertEquals("s3cret", b.vault.live.first { it.current.title == "Bank" }.current.password)
 

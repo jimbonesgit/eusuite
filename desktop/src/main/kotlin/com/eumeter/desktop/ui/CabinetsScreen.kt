@@ -1,5 +1,7 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -123,9 +125,9 @@ fun CabinetsScreen(
                     })
             },
             confirmButton = {
-                TextButton(onClick = { CabinetOps.renameDrawer(store, uidOf(item), name); renameItem = null }) { Text("Rename") }
+                TextButton(onClick = { CabinetOps.renameDrawer(store, uidOf(item), name); renameItem = null }) { EuLabel("Rename") }
             },
-            dismissButton = { TextButton(onClick = { renameItem = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { renameItem = null }) { EuLabel("Cancel") } },
         )
     }
     deleteItem?.let { item ->
@@ -139,10 +141,10 @@ fun CabinetsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { CabinetOps.deleteDrawer(store, uidOf(item)); deleteItem = null }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             },
-            dismissButton = { TextButton(onClick = { deleteItem = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { deleteItem = null }) { EuLabel("Cancel") } },
         )
     }
 }

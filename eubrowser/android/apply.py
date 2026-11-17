@@ -21,6 +21,7 @@ a Firefox clone that I can customise as I find changes desired"):
   - the name "eubrowser" — in the system AND in every text the app shows
   - the family mark (eubrowser/art/mark.xml) wherever Firefox's logo stood:
     launcher, home wordmark, About, menu, notifications, splash, widget
+  - the home page's dark ground in the family's warm dark instead of navy
   - a quiet first run: no Firefox onboarding, no default-browser asks,
     nothing sent and nothing switched remotely unless the person turns it on
 """
@@ -114,6 +115,25 @@ def main(src):
          '<string name="app_name" translatable="false">Firefox</string>', '<string name="app_name" translatable="false">eubrowser</string>')
     edit("src/release/res/values/colors.xml", "icon ground",
          '<color name="ic_launcher_background">@color/photonInk80</color>', f'<color name="ic_launcher_background">{GROUND}</color>')
+
+    # THE HOME PAGE'S GROUND IN THE DARK (first run on a phone, 2026-11-16: "the
+    # home page's blue ground" still looked like Firefox). Firefox's home with
+    # no wallpaper chosen is a navy gradient; here it is the family's warm dark
+    # (docs/FAMILY_UI.md: background #14110E → surface #1C1815), and the tab
+    # strip's tabs over it (tablets) take the two warm surfaces above those.
+    # Colours only — the light ground is already a warm paper and is left, and
+    # a wallpaper the person picks in Settings still replaces it as before.
+    night = "src/main/res/values-night/colors.xml"
+    edit(night, "home ground, dark: top",
+         '<color name="homepage_edge_to_edge_gradient_start">#FF0A1A3B</color>', '<color name="homepage_edge_to_edge_gradient_start">#FF14110E</color>')
+    edit(night, "home ground, dark: bottom",
+         '<color name="homepage_edge_to_edge_gradient_end">#FF293564</color>', '<color name="homepage_edge_to_edge_gradient_end">#FF1C1815</color>')
+    edit(night, "home ground, dark: tab on it",
+         '<color name="homepage_tab_edge_to_edge_tab_strip_item_background_active">#213B6F</color>',
+         '<color name="homepage_tab_edge_to_edge_tab_strip_item_background_active">#2E2820</color>')
+    edit(night, "home ground, dark: other tabs on it",
+         '<color name="homepage_tab_edge_to_edge_tab_strip_item_background_inactive">#0E1A40</color>',
+         '<color name="homepage_tab_edge_to_edge_tab_strip_item_background_inactive">#262119</color>')
 
     # Invisible improvements, the same spirit as desktop/layer/eubrowser.cfg
     # (eubrowser/docs/improvements.md): changed DEFAULTS only — each is still

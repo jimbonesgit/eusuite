@@ -74,11 +74,17 @@
         "reader.color_scheme": "custom",
         "reader.custom_colors.background": "#14110e",
         "reader.custom_colors.foreground": "#e4dacd",
-        "reader.custom_colors.unvisited-links": "#fbb82e",
-        "reader.custom_colors.visited-links": "#d4860a",
+        "reader.custom_colors.unvisited-links": "#d4860a",
+        "reader.custom_colors.visited-links": "#9a8878",
         "reader.custom_colors.selection-highlight": "#8a5500",
         "reader.line_height": 5
-      }
+      },
+      "was": [
+        {
+          "reader.custom_colors.unvisited-links": "#fbb82e",
+          "reader.custom_colors.visited-links": "#d4860a"
+        }
+      ]
     },
     {
       "key": "keep-window",

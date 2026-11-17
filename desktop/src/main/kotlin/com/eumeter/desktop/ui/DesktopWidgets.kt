@@ -735,7 +735,11 @@ private fun NewWidgetRow(
             Text(title, style = if (sub) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = cs.primary)
             Text(blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
         }
-        if (fold != null) Text(if (fold) "▾" else "▸", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+        // a fold: Down while closed, Up while open (docs/FAMILY_UI.md §4) — an icon, not a text glyph
+        if (fold != null) Icon(
+            if (fold) com.eumeter.ui.files.EuIcons.Previous else com.eumeter.ui.files.EuIcons.Next,
+            contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp),
+        )
     }
 }
 

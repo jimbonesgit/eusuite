@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -190,11 +191,11 @@ internal fun BackfillDialog(
                     OutlinedButton(
                         onClick = { showDatePicker = true },
                         modifier = Modifier.weight(1.5f).handCursor(),
-                    ) { Text(dayFmt.format(Date(timestampMs))) }
+                    ) { EuLabel(dayFmt.format(Date(timestampMs))) }
                     OutlinedButton(
                         onClick = { showTimePicker = true },
                         modifier = Modifier.weight(1f).handCursor(),
-                    ) { Text(timeFmt.format(Date(timestampMs))) }
+                    ) { EuLabel(timeFmt.format(Date(timestampMs))) }
                 }
                 if (inFuture) {
                     Text(
@@ -215,11 +216,11 @@ internal fun BackfillDialog(
                     "BOOLEAN" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = boolValue == true, onClick = { boolValue = true },
-                            label = { Text("Yes") }, modifier = Modifier.handCursor(),
+                            label = { EuLabel("Yes") }, modifier = Modifier.handCursor(),
                         )
                         FilterChip(
                             selected = boolValue == false, onClick = { boolValue = false },
-                            label = { Text("No") }, modifier = Modifier.handCursor(),
+                            label = { EuLabel("No") }, modifier = Modifier.handCursor(),
                         )
                     }
                     "NUMERIC", "INTEGER" -> OutlinedTextField(
@@ -241,7 +242,7 @@ internal fun BackfillDialog(
                             FilterChip(
                                 selected = choice == option,
                                 onClick = { choice = option; textValue = "" },
-                                label = { Text(option) },
+                                label = { EuLabel(option) },
                                 modifier = Modifier.handCursor(),
                             )
                         }
@@ -277,10 +278,10 @@ internal fun BackfillDialog(
                     }
                 },
                 modifier = Modifier.handCursor(),
-            ) { Text("Save entry") }
+            ) { EuLabel("Save entry") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.handCursor()) { Text("Cancel") }
+            TextButton(onClick = onDismiss, modifier = Modifier.handCursor()) { EuLabel("Cancel") }
         },
     )
 
@@ -305,10 +306,10 @@ internal fun BackfillDialog(
                         }.timeInMillis
                     }
                     showDatePicker = false
-                }) { Text("OK") }
+                }) { EuLabel("OK") }
             },
             dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showDatePicker = false }) { EuLabel("Cancel") }
             },
         ) { DatePicker(state = dpState) }
     }
@@ -324,10 +325,10 @@ internal fun BackfillDialog(
                     hour = tpState.hour
                     minute = tpState.minute
                     showTimePicker = false
-                }) { Text("OK") }
+                }) { EuLabel("OK") }
             },
             dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showTimePicker = false }) { EuLabel("Cancel") }
             },
         )
     }

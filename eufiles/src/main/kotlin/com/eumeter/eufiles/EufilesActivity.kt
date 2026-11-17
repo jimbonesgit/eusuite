@@ -50,6 +50,10 @@ class EufilesActivity : ComponentActivity() {
     private val askStorage = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { full = PhoneStorage.hasFullAccess(this) }
     private val linkLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { t -> lib.link(t) } }
     private val recordLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { t -> lib.setRecord(t) } }
+    /** eumeter is installed on this phone: its folder can be connected in one step (looked at again on every return). */
+    private var eumeterInstalled by androidx.compose.runtime.mutableStateOf(false)
+    /** With All-files access: the path eumeter named, waiting on the one "Connect". */
+    private var askConnectPath by androidx.compose.runtime.mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -57,6 +61,7 @@ class EufilesActivity : ComponentActivity() {
         lib = Library(applicationContext, lifecycleScope)
         storage = PhoneStorage(applicationContext, lib)
         full = PhoneStorage.hasFullAccess(this)
+        eumeterInstalled = isEumeterInstalled()
         picking = intent?.action == Intent.ACTION_GET_CONTENT
         val host = AndroidHost()
         val start = startLoc(intent)
@@ -76,17 +81,73 @@ class EufilesActivity : ComponentActivity() {
             com.eumeter.ui.files.EuFamily(isSystemInDarkTheme()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.safeDrawingPadding()) { FilesManager(host, start = start) }
+                    // THE ONE CONSENT, when eufiles can already reach the folder by path
+                    askConnectPath?.let { path ->
+                        com.eumeter.ui.files.EuConfirm(
+                            title = "Connect eumeter's folder?",
+                            text = "eumeter keeps its folder at\n$path\n\neufiles will write its lists of folders there (names and sizes, never contents) so your other devices see what's where, and show eumeter's cabinets and rooms. It changes nothing of eumeter's.",
+                            confirm = "Connect",
+                            onConfirm = { askConnectPath = null; lib.setRecordPath(path) },
+                            onDismiss = { askConnectPath = null },
+                        )
+                    }
                 }
             }
         }
     }
 
+    // Leaving: the home-screen widget shows the bookmarks as they are now.
+    override fun onStop() { super.onStop(); FilesWidget.refresh(applicationContext) }
+
     override fun onResume() {
         super.onResume()
         full = PhoneStorage.hasFullAccess(this)
+        eumeterInstalled = isEumeterInstalled()
         lib.refresh()
         lifecycleScope.launch(Dispatchers.IO) { storage.purgeOldTrash() }
     }
+
+    private fun isEumeterInstalled(): Boolean = runCatching { packageManager.getPackageInfo(EUMETER, 0) }.isSuccess
+
+    /**
+     * CONNECT EUMETER'S FOLDER (Jim, 2026-11-17: "recognise it and just need
+     * to be given permission"). eumeter says where its folder is — the
+     * location only, over the family's signature seam — and then ONE consent:
+     * with All-files access our own "Connect"; without it the system folder
+     * picker, opened already on that folder, where "Use this folder" is the
+     * consent. Nothing inside the folder is looked at to do this.
+     */
+    private fun connectEumeter() {
+        lifecycleScope.launch {
+            val asked = withContext(Dispatchers.IO) {
+                runCatching { contentResolver.call(Uri.parse("content://$EUMETER.folder"), "where", null, null) }
+            }
+            val answer = asked.getOrNull()
+            if (answer == null) {
+                // an eumeter from before the seam, or one signed differently: the ordinary picker still works
+                lib.lastNote = "Couldn't ask eumeter where its folder is — choose it here."
+                recordLauncher.launch(null)
+                return@launch
+            }
+            val primary = android.os.Environment.getExternalStorageDirectory().absolutePath
+            when (val plan = com.eumeter.ui.files.core.EumeterLink.plan(answer.getString("tree"), full, primary) { java.io.File(it).isDirectory }) {
+                com.eumeter.ui.files.core.EumeterLink.Plan.NoFolderYet ->
+                    lib.problem = "eumeter hasn't been given a folder yet. Choose one in eumeter (Settings), then connect it here."
+                is com.eumeter.ui.files.core.EumeterLink.Plan.UsePath -> askConnectPath = plan.path
+                is com.eumeter.ui.files.core.EumeterLink.Plan.PickAt -> {
+                    lib.lastNote = "Tap “Use this folder” to connect it."
+                    runCatching { recordLauncher.launch(DocumentsContract.buildDocumentUri(plan.spot.authority, plan.spot.docId)) }
+                        .onFailure { recordLauncher.launch(null) }
+                }
+                com.eumeter.ui.files.core.EumeterLink.Plan.PickAnywhere -> recordLauncher.launch(null)
+            }
+        }
+    }
+
+    /** A URI another app can be handed for a document of a tree — a plain-path tree goes through eufiles' own FileProvider. */
+    private fun handOver(tree: Uri, docId: String): Uri? = if (Saf.isPath(tree))
+        runCatching { androidx.core.content.FileProvider.getUriForFile(this, "com.eumeter.eufiles.files", java.io.File(docId)) }.getOrNull()
+    else DocumentsContract.buildDocumentUriUsingTree(tree, docId)
 
     /** "Open folder" from another app: a file:// path, or a storage document id; or eumeter's OPEN_PLACE. */
     private fun startLoc(i: Intent?): com.eumeter.ui.filesmanager.Loc? {
@@ -160,6 +221,8 @@ class EufilesActivity : ComponentActivity() {
             linkLauncher.launch(place?.let { DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", it.id) })
         }
         override fun connectRecord() { recordLauncher.launch(null) }
+        override val eumeterHere: Boolean get() = eumeterInstalled
+        override fun connectEumeter() = this@EufilesActivity.connectEumeter()
         override fun unlink(uid: String) { lib.unlink(uid) }
         override fun editFolder(uid: String, change: (FolderInfo) -> FolderInfo) = lib.editFolder(uid) { lf ->
             val n = change(lf.info())
@@ -183,7 +246,7 @@ class EufilesActivity : ComponentActivity() {
             lifecycleScope.launch {
                 val doc = withContext(Dispatchers.IO) { lib.backupDoc(deviceId, uid, entry.path) }
                 if (doc == null) lib.problem = "The backup copy isn't in your eumeter folder on this phone yet — eusync may still be carrying it."
-                else openUri(DocumentsContract.buildDocumentUriUsingTree(doc.first, doc.second), entry.mime)
+                else handOver(doc.first, doc.second)?.let { openUri(it, entry.mime) } ?: run { lib.problem = "Can't open ${entry.name}." }
             }
         }
 
@@ -347,7 +410,7 @@ class EufilesActivity : ComponentActivity() {
                 val uri = withContext(Dispatchers.IO) {
                     val tree = lib.store.recordTree ?: return@withContext null
                     val saf = Saf(contentResolver)
-                    saf.find(tree, saf.rootDocId(tree), rel)?.let { saf.docUri(tree, it) }
+                    saf.find(tree, saf.rootDocId(tree), rel)?.let { handOver(tree, it) }
                 } ?: run { lib.problem = "That note's copy isn't in the eumeter folder."; return@launch }
                 val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime ?: "text/markdown").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 val viaEuview = Intent(view).setPackage("com.eumeter.euview")
@@ -366,7 +429,10 @@ class EufilesActivity : ComponentActivity() {
         override fun cancelPick() { setResult(RESULT_CANCELED); finish() }
     }
 
-    companion object { const val OPEN_PLACE = "com.eumeter.eufiles.action.OPEN_PLACE" }
+    companion object {
+        const val OPEN_PLACE = "com.eumeter.eufiles.action.OPEN_PLACE"
+        private const val EUMETER = "com.eumeter.app"
+    }
 
     private fun LinkedFolder.info() = FolderInfo(uid, name, provider, cloud, backup, backedUpAt, showHidden, excluded)
 }

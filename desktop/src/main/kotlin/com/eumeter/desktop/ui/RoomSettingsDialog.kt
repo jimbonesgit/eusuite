@@ -1,5 +1,7 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -90,7 +92,7 @@ private fun CaptureScopeSelector(
                 )
             }
             TextButton(onClick = { expanded = !expanded }) {
-                Text(if (expanded) "Done" else "Change")
+                EuLabel(if (expanded) "Done" else "Change")
             }
         }
         if (!expanded) return@Column
@@ -112,7 +114,7 @@ private fun CaptureScopeSelector(
                 FilterChip(
                     selected = everyKindSame == value,
                     onClick  = { CAPTURE_KINDS.forEach { (kind, _) -> onChange(kind, value) } },
-                    label    = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) },
+                    label    = { Text(chipLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.padding(start = 4.dp),
                 )
             }
@@ -129,7 +131,7 @@ private fun CaptureScopeSelector(
                     FilterChip(
                         selected = (scopes[kind] ?: "general") == value,
                         onClick  = { onChange(kind, value) },
-                        label    = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) },
+                        label    = { Text(chipLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                         modifier = Modifier.padding(start = 4.dp),
                     )
                 }
@@ -295,11 +297,11 @@ internal fun RoomSettingsDialog(
                             )
                         }
                         if (roomPicture != null) {
-                            TextButton(onClick = { com.eumeter.desktop.store.BackgroundFiles.set(roomStore, null) }) { Text("Remove") }
+                            TextButton(onClick = { com.eumeter.desktop.store.BackgroundFiles.set(roomStore, null) }) { EuLabel("Remove") }
                         }
                         TextButton(onClick = {
                             pickPictureFile()?.let { com.eumeter.desktop.store.BackgroundFiles.set(roomStore, it) }
-                        }) { Text(if (roomPicture == null) "Choose\u2026" else "Change\u2026") }
+                        }) { EuLabel(if (roomPicture == null) "Choose\u2026" else "Change\u2026") }
                     }
                 }
                 // HOW THIS ROOM IS ARRANGED — the phone's section, same
@@ -361,6 +363,7 @@ internal fun RoomSettingsDialog(
                                     else if (isOwnDevice) (if (named) "Match your ${store.displayNameFor(wid)}" else "Match the newest arrangement") + " ($panelCount panels)"
                                     else "Use ${if (named) store.displayNameFor(wid) else "another participant"}'s arrangement ($panelCount panels)",
                                     style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -385,11 +388,11 @@ internal fun RoomSettingsDialog(
                             ),
                             modifier = Modifier.handCursor(),
                         ) {
-                            Text("Repaint now — every metric in this room", style = MaterialTheme.typography.labelMedium)
+                            Text("Repaint now — every metric in this room", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     } else {
                         TextButton(onClick = { confirmRepaint = true }, modifier = Modifier.handCursor()) {
-                            Text("Repaint room contents to match", style = MaterialTheme.typography.labelMedium)
+                            Text("Repaint room contents to match", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -456,7 +459,7 @@ internal fun RoomSettingsDialog(
                 // sessions it is not shown at all (the phone's rule).
                 if (requireSession) {
                 if (!showSurvey && startSurveyId == null) {
-                    TextButton(onClick = { showSurvey = true }) { Text("Add a start survey…") }
+                    TextButton(onClick = { showSurvey = true }) { EuLabel("Add a start survey…") }
                 } else {
                 Text(
                     text  = "Start survey — asked when a session begins",
@@ -470,13 +473,13 @@ internal fun RoomSettingsDialog(
                     FilterChip(
                         selected = startSurveyId == null,
                         onClick  = { startSurveyId = null },
-                        label    = { Text("None") },
+                        label    = { EuLabel("None") },
                     )
                     availableSurveys.forEach { (id, title) ->
                         FilterChip(
                             selected = startSurveyId == id,
                             onClick  = { startSurveyId = id },
-                            label    = { Text(title) },
+                            label    = { EuLabel(title) },
                         )
                     }
                     if (onCreateSurvey != null && room != null) {
@@ -485,7 +488,7 @@ internal fun RoomSettingsDialog(
                             // Save the draft FIRST — building a survey must
                             // never discard the room being configured.
                             onClick  = { save(); onCreateSurvey() },
-                            label    = { Text("+ New survey") },
+                            label    = { EuLabel("+ New survey") },
                         )
                     }
                 }
@@ -523,7 +526,7 @@ internal fun RoomSettingsDialog(
                 }
                 Spacer(Modifier.height(8.dp))
                 if (!showTags && roomTags.isNullOrBlank()) {
-                    TextButton(onClick = { showTags = true }) { Text("Add tags…") }
+                    TextButton(onClick = { showTags = true }) { EuLabel("Add tags…") }
                 } else {
                     TagField(
                         value = roomTags.orEmpty(),
@@ -564,12 +567,12 @@ internal fun RoomSettingsDialog(
                                 else "eusync isn't running and couldn't be started \u2014 open it from Settings."
                             }
                         }, modifier = Modifier.handCursor()) {
-                            Text(if (carried != null) "Open in eusync" else "Share with eusync\u2026")
+                            EuLabel(if (carried != null) "Open in eusync" else "Share with eusync\u2026")
                         }
                         Spacer(Modifier.weight(1f))
-                        if (onArchive != null) TextButton(onClick = { onArchive(); onDismiss() }) { Text("Archive") }
+                        if (onArchive != null) TextButton(onClick = { onArchive(); onDismiss() }) { EuLabel("Archive") }
                         if (onDelete != null) TextButton(onClick = { showDeleteConfirm = true }) {
-                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                            Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     if (showDeleteConfirm) {
@@ -579,7 +582,7 @@ internal fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.error,
                         )
                         TextButton(onClick = { onDelete?.invoke(); onDismiss() }) {
-                            Text("Delete room permanently", color = MaterialTheme.colorScheme.error)
+                            Text("Delete room permanently", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -587,10 +590,10 @@ internal fun RoomSettingsDialog(
         },
         confirmButton = {
             FilledTonalButton(onClick = { save() }, enabled = room != null || name.isNotBlank(), modifier = Modifier.handCursor()) {
-                Text(if (room == null) "Create & enter" else "Save")
+                EuLabel(if (room == null) "Create & enter" else "Save")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 

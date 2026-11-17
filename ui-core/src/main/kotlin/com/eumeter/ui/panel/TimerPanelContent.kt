@@ -1,5 +1,6 @@
 package com.eumeter.ui.panel
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -296,7 +297,7 @@ fun TimerPanelContent(
                                              else ButtonDefaults.ContentPadding,
                             modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 28.dp else 40.dp),
                         ) {
-                            Text("OFF", style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall)
+                            Text("OFF", style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 } else if (!compact) {
@@ -408,10 +409,10 @@ private fun TimerSheet(
                                     contentDescription = null, modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.size(6.dp))
-                                Text(if (run.isRunning) "Pause" else "Resume")
+                                EuLabel(if (run.isRunning) "Pause" else "Resume")
                             }
                             if (run.isCountdown) OutlinedButton(onClick = { host.extend(metric.id, 60_000L) }) {
-                                Text("+1 min")
+                                EuLabel("+1 min")
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -426,6 +427,7 @@ private fun TimerSheet(
                                 run.isCountdown -> "Stop and record"
                                 else -> "Stop and record ${formatTimerClock(secs)}"
                             },
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Spacer(Modifier.height(4.dp))
@@ -459,7 +461,7 @@ private fun TimerSheet(
                                             host.start(metric.id, p * 1000L, if (everyTime) null else (link ?: ""))
                                             onDismiss()
                                         },
-                                        label = { Text(formatTimerWords(p)) },
+                                        label = { EuLabel(formatTimerWords(p)) },
                                         trailingIcon = {
                                             Icon(
                                                 Icons.Outlined.Close,
@@ -487,7 +489,7 @@ private fun TimerSheet(
                                                 configWithTimer(config, mode, lengthSecs), presets + lengthSecs,
                                             ),
                                         )
-                                    }) { Text("Keep ${formatTimerWords(lengthSecs)}") }
+                                    }) { EuLabel("Keep ${formatTimerWords(lengthSecs)}") }
                                 }
                             }
                         }
@@ -501,7 +503,7 @@ private fun TimerSheet(
                     Spacer(Modifier.height(4.dp))
                     if (!more && permanent == null && mode == TIMER_MODE_COUNTDOWN) {
                         TextButton(onClick = { more = true }, modifier = Modifier.align(Alignment.Start)) {
-                            Text("More")
+                            EuLabel("More")
                         }
                     } else {
                         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -511,7 +513,7 @@ private fun TimerSheet(
                                         selected = mode == v,
                                         onClick  = { mode = v },
                                         shape    = SegmentedButtonDefaults.itemShape(index = i, count = 2),
-                                        label    = { Text(lbl) },
+                                        label    = { EuLabel(lbl) },
                                     )
                                 }
                         }
@@ -549,15 +551,15 @@ private fun TimerSheet(
                     )
                     onDismiss()
                 },
-            ) { Text("Start") }
-            else TextButton(onClick = onDismiss) { Text("Close") }
+            ) { EuLabel("Start") }
+            else TextButton(onClick = onDismiss) { EuLabel("Close") }
         },
         dismissButton = {
             if (run == null) TextButton(
                 enabled = mode == TIMER_MODE_STOPWATCH || lengthSecs != null,
                 onClick = { save(); onDismiss() },
-            ) { Text("Set") }
-            else TextButton(onClick = { host.discard(metric.id); onDismiss() }) { Text("Discard") }
+            ) { EuLabel("Set") }
+            else TextButton(onClick = { host.discard(metric.id); onDismiss() }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) }
         },
     )
 }
@@ -586,9 +588,9 @@ private fun LinkRow(
                 Text(name ?: "Nothing", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                DropdownMenuItem(text = { Text("Nothing") }, onClick = { open = false; onPick(null) })
+                DropdownMenuItem(text = { EuLabel("Nothing") }, onClick = { open = false; onPick(null) })
                 host.linkTargets.forEach { t ->
-                    DropdownMenuItem(text = { Text(t.name) }, onClick = { open = false; onPick(t.key) })
+                    DropdownMenuItem(text = { EuLabel(t.name) }, onClick = { open = false; onPick(t.key) })
                 }
             }
         }

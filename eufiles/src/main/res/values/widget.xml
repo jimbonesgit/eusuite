@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget's name in a launcher's list, and the words its preview shows (:eu-widget-kit). -->
+<resources>
+    <string name="widget_label">Bookmarked folders</string>
+    <string name="widget_description">Your bookmarked folders, one tap away.</string>
+    <string name="eu_preview_title">eufiles</string>
+    <string name="eu_preview_value"></string>
+    <string name="eu_preview_side">3 bookmarks</string>
+    <string name="eu_preview_detail">Documents</string>
+</resources>

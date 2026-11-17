@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.components.panel
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -507,7 +509,7 @@ fun PanelEditSheet(
                                 FilterChip(
                                     selected = frontStyle == key,
                                     onClick  = { frontStyle = key; pushDisplayConfig() },
-                                    label    = { Text(label) },
+                                    label    = { EuLabel(label) },
                                 )
                             }
                     }
@@ -524,7 +526,7 @@ fun PanelEditSheet(
                                     FilterChip(
                                         selected = frontNumericMode == key,
                                         onClick  = { frontNumericMode = key; pushDisplayConfig() },
-                                        label    = { Text(label) },
+                                        label    = { EuLabel(label) },
                                     )
                                 }
                         }
@@ -549,7 +551,7 @@ fun PanelEditSheet(
                                     }
                                     pushDisplayConfig()
                                 },
-                                label    = { Text(label) },
+                                label    = { EuLabel(label) },
                             )
                         }
                     }
@@ -638,7 +640,7 @@ fun PanelEditSheet(
                                 satisfactionMode = if (key == "all") "all" else key
                                 pushDisplayConfig()
                             },
-                            label    = { Text(label) },
+                            label    = { EuLabel(label) },
                         )
                     }
                 }
@@ -679,8 +681,8 @@ fun PanelEditSheet(
                                 .clickable { colorHex = hex; pushDisplayConfig() },
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (hex == null) Text("✕", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (hex == null) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Close, contentDescription = "No colour",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                             if (isSelected && hex != null) Icon(
                                 Icons.Outlined.Check, contentDescription = null,
                                 modifier = Modifier.size(16.dp), tint = Color.White)
@@ -820,7 +822,7 @@ fun PanelEditSheet(
             // ── Delete ────────────────────────────────────────────────────────
             if (onDuplicate != null) {
                 TextButton(onClick = { onDuplicate(); onDismiss() }) {
-                    Text("Duplicate panel — same metric, another spot")
+                    EuLabel("Duplicate panel")
                 }
             }
             TextButton(
@@ -837,6 +839,7 @@ fun PanelEditSheet(
                     if (panel.drawerUid != null) "Take off this shelf — the note stays filed"
                     else "Remove panel",
                     color = MaterialTheme.colorScheme.error,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -844,7 +847,7 @@ fun PanelEditSheet(
             androidx.compose.material3.FilledTonalButton(
                 onClick  = onDismiss,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            ) { Text("Done") }
+            ) { EuLabel("Done") }
         }
 
         // ── Hue arc overlay — same HueFieldCanvas as PulseOverlay ─────────────────
@@ -1046,12 +1049,12 @@ private fun StepperRow(
         TextButton(
             onClick  = { if (value - step >= min) onValueChange(value - step) },
             enabled  = value > min,
-        ) { Text("−") }
+        ) { EuLabel("−") }
         Text(value.toString(), style = MaterialTheme.typography.titleMedium)
         TextButton(
             onClick  = { if (value + step <= max) onValueChange(value + step) },
             enabled  = value < max,
-        ) { Text("+") }
+        ) { EuLabel("+") }
     }
 }
 
@@ -1083,18 +1086,18 @@ private fun RuleGroupEditor(
                     shape    = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                     selected = group.isAnd,
                     onClick  = { onUpdate(group.copy(isAnd = true)) },
-                    label    = { Text("AND") },
+                    label    = { EuLabel("AND") },
                 )
                 SegmentedButton(
                     shape    = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                     selected = !group.isAnd,
                     onClick  = { onUpdate(group.copy(isAnd = false)) },
-                    label    = { Text("OR") },
+                    label    = { EuLabel("OR") },
                 )
             }
             if (onRemove != null) {
                 IconButton(onClick = onRemove) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "Remove group")
+                    Icon(Icons.Outlined.Delete, contentDescription = "Remove group", tint = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -1118,7 +1121,7 @@ private fun RuleGroupEditor(
                         IconButton(onClick = {
                             onUpdate(group.copy(children = group.children.toMutableList().also { it.removeAt(idx) }))
                         }) {
-                            Icon(Icons.Outlined.Delete, contentDescription = "Remove metric")
+                            Icon(Icons.Outlined.Delete, contentDescription = "Remove metric", tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -1143,7 +1146,7 @@ private fun RuleGroupEditor(
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Box {
                 var showPicker by remember { mutableStateOf(false) }
-                TextButton(onClick = { showPicker = true }) { Text("+ Metric") }
+                TextButton(onClick = { showPicker = true }) { EuLabel("+ Metric") }
                 DropdownMenu(
                     expanded         = showPicker,
                     onDismissRequest = { showPicker = false },
@@ -1154,6 +1157,7 @@ private fun RuleGroupEditor(
                                 Text(
                                     text  = m.label(),
                                     color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 )
                             },
                             onClick = {
@@ -1167,7 +1171,7 @@ private fun RuleGroupEditor(
             TextButton(onClick = {
                 val newGroup = SatRule.Group(isAnd = true, children = emptyList())
                 onUpdate(group.copy(children = group.children + newGroup))
-            }) { Text("+ Group") }
+            }) { EuLabel("+ Group") }
         }
     }
 }

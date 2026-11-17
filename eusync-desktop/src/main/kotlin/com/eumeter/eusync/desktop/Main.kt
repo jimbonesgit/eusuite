@@ -3,6 +3,7 @@
 package com.eumeter.eusync.desktop
 
 import com.eumeter.eusync.core.FileState
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Image
@@ -23,15 +24,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import com.eumeter.ui.files.EuFamily
+import com.eumeter.ui.files.EuIcons
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -75,16 +82,28 @@ import java.io.File
 // eusync desktop — the tray courier. Same invite codes as the phone; the
 // recipes and the sync algorithm live once in :eusync-core.
 
+// The family's roles (docs/FAMILY_UI.md) by name, for the places that colour
+// something by hand. The theme itself is ui-core's EuFamilyTheme, taken in
+// at build time, so these can only repeat it.
 internal object Eu {
-    val BackgroundDeep = Color(0xFF0D0A08)
-    val SurfaceDark = Color(0xFF161210)
-    val SurfaceElevated = Color(0xFF1E1916)
+    val BackgroundDeep = Color(0xFF14110E)
+    val SurfaceDark = Color(0xFF1C1815)
+    val SurfaceElevated = Color(0xFF262119)
     val AmberGlow = Color(0xFFD4860A)
-    val GoldBright = Color(0xFFE8B84B)
-    val OnSurfaceWarm = Color(0xFFF2E8DC)
+    val OnSurfaceWarm = Color(0xFFE4DACD)
     val OnSurfaceMuted = Color(0xFF9A8878)
-    val OutlineSubtle = Color(0xFF2A2420)
+    val OutlineSubtle = Color(0xFF332C26)
     val WarmError = Color(0xFFCF4A35)
+}
+
+/** A label that folds a section open and shut: the words, then the family's
+ *  expand / collapse arrow (never a text glyph). */
+@Composable
+internal fun FoldLabel(text: String, open: Boolean, color: Color = Eu.OnSurfaceMuted) {
+    EuLabel(text, color = color)
+    Spacer(Modifier.width(6.dp2p()))
+    Icon(if (open) EuIcons.Previous else EuIcons.Next, contentDescription = if (open) "Collapse" else "Expand",
+        modifier = Modifier.size(18.dp2p()), tint = color)
 }
 
 /** IDLE, SYNCING, ERROR — and OFFLINE: no connection, so nothing is tried.
@@ -1914,20 +1933,8 @@ private fun runApp(args: Array<String>) = application {
                 window.requestFocus()
             }
         }
-        MaterialTheme(
-            colorScheme = darkColorScheme(
-                primary = Eu.AmberGlow,
-                onPrimary = Color(0xFF1A1206),
-                background = Eu.BackgroundDeep,
-                surface = Eu.SurfaceDark,
-                surfaceVariant = Eu.SurfaceElevated,
-                onBackground = Eu.OnSurfaceWarm,
-                onSurface = Eu.OnSurfaceWarm,
-                onSurfaceVariant = Eu.OnSurfaceMuted,
-                outline = Eu.OutlineSubtle,
-                error = Eu.WarmError,
-            ),
-        ) {
+        // The family's theme (docs/FAMILY_UI.md), shared from ui-core.
+        EuFamily(dark = true) {
             // NO SNAP ON CLICK. A clickable row takes the focus, and the
             // scrollable then "brings it into view" — the list jumped the
             // moment a selection drag began (Jim). The rows are all on
@@ -2036,7 +2043,7 @@ private fun EusyncWindow(manager: SyncManager) {
             Spacer(Modifier.height(20.dp2p()))
             Image(painterResource("eusync-icon.png"), null, Modifier.size(64.dp2p()))
             Text("eusync", style = MaterialTheme.typography.headlineMedium,
-                color = Eu.GoldBright)
+                color = Eu.OnSurfaceWarm)
             Text(
                 "all of eumeter's backup and sync — your record across devices, " +
                     "shared rooms across people. eumeter itself never touches " +
@@ -2116,10 +2123,10 @@ private fun EusyncWindow(manager: SyncManager) {
                     newHomePath = null
                     skippedWelcome = true
                     runCatching { ProcessBuilder("/opt/eumeter/bin/eumeter").start() }
-                }) { Text("Open eumeter") }
+                }) { EuLabel("Open eumeter") }
             },
             dismissButton = {
-                TextButton(onClick = { newHomePath = null; skippedWelcome = true }) { Text("Done") }
+                TextButton(onClick = { newHomePath = null; skippedWelcome = true }) { EuLabel("Done") }
             },
         )
     }
@@ -2143,12 +2150,12 @@ private fun EusyncWindow(manager: SyncManager) {
                             "record meets itself here. First device? Either works.",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    Button(
+                    FilledTonalButton(
                         onClick = {
                             if (driveReady()) setupDriveRecord() else showConnectDrive = true
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Google Drive") }
+                    ) { EuLabel("Google Drive") }
                     // Say what actually happens next, because the honest
                     // answer is "nothing you have to do": no folder to pick,
                     // no link to paste — eusync finds the "eumeter" folder
@@ -2166,13 +2173,13 @@ private fun EusyncWindow(manager: SyncManager) {
                         },
                         style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                     )
-                    Button(
+                    FilledTonalButton(
                         onClick = { showDavForm = true },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("My own server (WebDAV)") }
+                    ) { EuLabel("My own server (WebDAV)") }
                     var notSure by remember { mutableStateOf(false) }
                     TextButton(onClick = { notSure = !notSure }) {
-                        Text("Not sure?", color = Eu.OnSurfaceMuted)
+                        EuLabel("Not sure?", color = Eu.OnSurfaceMuted)
                     }
                     if (notSure) {
                         Text(
@@ -2187,7 +2194,7 @@ private fun EusyncWindow(manager: SyncManager) {
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { recordWizard = 0 }) { Text("Cancel") }
+                TextButton(onClick = { recordWizard = 0 }) { EuLabel("Cancel") }
             },
         )
     }
@@ -2333,9 +2340,11 @@ private fun EusyncWindow(manager: SyncManager) {
                             davYourName = yourName.trim()
                             showServerForm = true
                         }) {
-                            Text("On a server instead (WebDAV — no accounts for joiners)",
+                            EuLabel("On a server instead (WebDAV)",
                                 style = MaterialTheme.typography.labelSmall)
                         }
+                        Text("A server needs no accounts for joiners.",
+                            style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
                     } else {
                         if (leavesPersonal) {
                             Text(
@@ -2371,7 +2380,7 @@ private fun EusyncWindow(manager: SyncManager) {
                             )
                         }
                         OutlinedTextField(yourName, { yourName = it },
-                            label = { Text("Your name in this room") },
+                            label = { EuLabel("Your name in this room") },
                             singleLine = true, modifier = Modifier.fillMaxWidth())
                         Text(
                             if (hadDefault) {
@@ -2426,11 +2435,11 @@ private fun EusyncWindow(manager: SyncManager) {
                             showServerForm = true
                         }
                     }) {
-                        Text(
+                        EuLabel(
                             if (leavesPersonal) "Share — take it out of personal"
                             else "Share this room",
                             color = if (leavesPersonal) MaterialTheme.colorScheme.error
-                            else Eu.GoldBright,
+                            else Eu.AmberGlow,
                         )
                     }
                 }
@@ -2438,7 +2447,7 @@ private fun EusyncWindow(manager: SyncManager) {
             dismissButton = {
                 TextButton(onClick = {
                     if (picked != null) picked = null else showHost = false
-                }) { Text(if (picked != null) "Back" else "Cancel") }
+                }) { EuLabel(if (picked != null) "Back" else "Cancel") }
             },
         )
     }
@@ -2467,7 +2476,7 @@ private fun EusyncWindow(manager: SyncManager) {
                     verticalArrangement = Arrangement.spacedBy(8.dp2p()),
                 ) {
                     OutlinedTextField(draft, { draft = it },
-                        label = { Text("Your name here") },
+                        label = { EuLabel("Your name here") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                     Text(
                         "Stamped on what you record in THIS room only — every " +
@@ -2486,7 +2495,7 @@ private fun EusyncWindow(manager: SyncManager) {
                     )
                     manager.refresh()
                     nameFor = null
-                }) { Text("Save") }
+                }) { EuLabel("Save") }
             },
             dismissButton = { TextButton(onClick = { nameFor = null }) { Text("Cancel") } },
         )
@@ -2533,7 +2542,7 @@ private fun EusyncWindow(manager: SyncManager) {
                     OutlinedTextField(
                         message, {}, readOnly = true,
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Send this") },
+                        label = { EuLabel("Send this") },
                     )
                     TextButton(onClick = {
                         runCatching {
@@ -2541,7 +2550,7 @@ private fun EusyncWindow(manager: SyncManager) {
                                 java.awt.datatransfer.StringSelection(message), null,
                             )
                         }
-                    }) { Text("Copy invite") }
+                    }) { EuLabel("Copy invite") }
                 }
             },
             confirmButton = { TextButton(onClick = { inviteFor = null }) { Text("Done") } },
@@ -2721,7 +2730,7 @@ private fun MainView(
             Image(painterResource("eusync-icon.png"), null, Modifier.size(34.dp2p()))
             Spacer(Modifier.width(10.dp2p()))
             Column {
-                Text("eusync", style = MaterialTheme.typography.titleLarge, color = Eu.GoldBright)
+                Text("eusync", style = MaterialTheme.typography.titleLarge, color = Eu.OnSurfaceWarm)
                 Text("all of eumeter's sync and backup",
                     style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
             }
@@ -2736,7 +2745,7 @@ private fun MainView(
             // only "stop" before this was "stop carrying", far too strong.
             if (kind == TrayKind.SYNCING) {
                 TextButton(onClick = { com.eumeter.eusync.core.SyncInterrupt.request() }) {
-                    Text(
+                    EuLabel(
                         if (com.eumeter.eusync.core.SyncInterrupt.isRequested) "Stopping\u2026" else "Stop",
                         style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                     )
@@ -2766,39 +2775,39 @@ private fun MainView(
         }
 
         Text("Your record", style = MaterialTheme.typography.titleMedium,
-            color = Eu.GoldBright)
+            color = Eu.OnSurfaceWarm)
         if (mainEntry == null) {
             Text(
                 "Your record stays on this computer until it's carried — set up " +
                     "where it syncs and eusync keeps it flowing in the background.",
                 style = MaterialTheme.typography.bodySmall, color = Eu.OnSurfaceMuted,
             )
-            TextButton(onClick = onSetupRecord) { Text("Set up record sync…") }
+            TextButton(onClick = onSetupRecord) { EuLabel("Set up record sync…") }
         } else {
             RoomCard(manager, mainEntry, job, onInvite, onChangeCarrier, onSetYourName)
         }
 
         Text("Shared rooms", style = MaterialTheme.typography.titleMedium,
-            color = Eu.GoldBright)
+            color = Eu.OnSurfaceWarm)
         roomEntries.forEach { RoomCard(manager, it, job, onInvite, onChangeCarrier, onSetYourName) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp2p())) {
-            Button(onClick = onJoin, Modifier.weight(1f)) { Text("Join a room") }
-            Button(onClick = onHost, Modifier.weight(1f)) { Text("Share a room") }
-            Button(
+            FilledTonalButton(onClick = onJoin, Modifier.weight(1f)) { EuLabel("Join a room") }
+            FilledTonalButton(onClick = onHost, Modifier.weight(1f)) { EuLabel("Share a room") }
+            FilledTonalButton(
                 onClick = { job("sync all…") { manager.syncAll() } },
                 Modifier.weight(1f),
-            ) { Text("Sync all") }
+            ) { EuLabel("Sync all") }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp2p())) {
+        // Whole buttons move to the next line when the window is narrow;
+        // a label is never squeezed or broken (docs/FAMILY_UI.md §3).
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp2p())) {
             TextButton(onClick = { settingsOpen = !settingsOpen }) {
-                Text(if (settingsOpen) "Settings ▾" else "Settings ▸", color = Eu.OnSurfaceMuted)
+                FoldLabel("Settings", settingsOpen)
             }
             TextButton(onClick = { historyOpen = !historyOpen }) {
-                Text(
-                    if (historyOpen) "Sync history ▾" else "Sync history ▸",
-                    color = Eu.OnSurfaceMuted,
-                )
+                FoldLabel("Sync history", historyOpen)
             }
             // Conflicts SAYS ITS COUNT in the label. A collapsed section
             // called "Conflicts" looks equally empty whether there are none
@@ -2811,9 +2820,9 @@ private fun MainView(
                 // not start work. "Check again" is there for the re-check.
                 conflictsOpen = !conflictsOpen
             }) {
-                Text(
-                    (if (conflictsOpen) "Conflicts ▾" else "Conflicts ▸") +
-                        if (toDecide > 0) "  ($toDecide)" else "",
+                FoldLabel(
+                    "Conflicts" + if (toDecide > 0) " ($toDecide)" else "",
+                    conflictsOpen,
                     color = if (toDecide > 0) Eu.AmberGlow else Eu.OnSurfaceMuted,
                 )
             }
@@ -2821,10 +2830,7 @@ private fun MainView(
                 devicesOpen = !devicesOpen
                 if (devicesOpen) rescanDevices()
             }) {
-                Text(
-                    if (devicesOpen) "Devices ▾" else "Devices ▸",
-                    color = Eu.OnSurfaceMuted,
-                )
+                FoldLabel("Devices", devicesOpen)
             }
         }
         if (devicesOpen) {
@@ -2893,7 +2899,7 @@ private fun MainView(
                         Text(
                             surface,
                             style = MaterialTheme.typography.labelMedium,
-                            color = Eu.GoldBright,
+                            color = Eu.OnSurfaceMuted,
                         )
                         rows.firstOrNull()?.let { newest ->
                             Text(
@@ -2965,7 +2971,7 @@ private fun MainView(
                                         Text(
                                             "Changes",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Eu.GoldBright,
+                                            color = Eu.OnSurfaceMuted,
                                         )
                                         Text(
                                             d,
@@ -2985,7 +2991,7 @@ private fun MainView(
                                         Text(
                                             "$label ($shown)",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Eu.GoldBright,
+                                            color = Eu.OnSurfaceMuted,
                                         )
                                         paths.take(60).forEach { p ->
                                             Text(
@@ -3157,7 +3163,9 @@ private fun RoomCard(
                     color = Eu.AmberGlow,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp2p())) {
+            // Whole buttons wrap to the next line; none is squeezed.
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp2p())) {
                 // TWO SPEEDS, the same pair as the tray and the phone:
                 // "get my change across" and "compare everything". The
                 // window only offering a nameless "Sync now" while the
@@ -3168,18 +3176,18 @@ private fun RoomCard(
                 if (room.localDir.isNotBlank() || room.kind != "main") {
                     TextButton(onClick = {
                         job("quick sync ${room.name}…") { manager.syncSharedRoom(room, thorough = false) }
-                    }) { Text("Quick sync") }
+                    }) { EuLabel("Quick sync") }
                     TextButton(onClick = {
                         job("full check ${room.name}…") {
                             manager.syncSharedRoom(room, thorough = true)
                         }
-                    }) { Text("Full check") }
+                    }) { EuLabel("Full check") }
                 }
                 if (room.kind != "main" && (room.recipe == "webdav" || room.hosting)) {
-                    TextButton(onClick = { onInvite(room) }) { Text("Invite") }
+                    TextButton(onClick = { onInvite(room) }) { EuLabel("Invite") }
                 }
                 if (room.kind != "main") {
-                    TextButton(onClick = { onSetYourName(room) }) { Text("Your name…") }
+                    TextButton(onClick = { onSetYourName(room) }) { EuLabel("Your name…") }
                 }
                 // The way back from an accidental share — yours to un-share
                 // only if you host it (a joined room is left, not un-shared).
@@ -3192,7 +3200,7 @@ private fun RoomCard(
                             confirmStopShare = true
                         }
                     }) {
-                        Text(
+                        EuLabel(
                             if (confirmStopShare) "Sure? Room becomes private again"
                             else "Stop sharing…",
                             color = MaterialTheme.colorScheme.error,
@@ -3200,7 +3208,7 @@ private fun RoomCard(
                     }
                 }
                 if (room.kind == "main") {
-                    TextButton(onClick = { onChangeCarrier(room) }) { Text("Change carrier…") }
+                    TextButton(onClick = { onChangeCarrier(room) }) { EuLabel("Change carrier…") }
                 }
                 TextButton(onClick = {
                     if (confirmRemove) {
@@ -3211,7 +3219,7 @@ private fun RoomCard(
                         confirmRemove = true
                     }
                 }) {
-                    Text(
+                    EuLabel(
                         when {
                             confirmRemove && room.kind == "main" ->
                                 "Sure? Stops syncing only — your record stays"
@@ -3245,13 +3253,13 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                 var userDraft by remember { mutableStateOf(DeskPrefs.defaultUserName ?: "") }
                 var deviceDraft by remember { mutableStateOf(DeskPrefs.userDeviceName ?: "") }
                 OutlinedTextField(userDraft, { userDraft = it },
-                    label = { Text("Your name (default for rooms)") },
+                    label = { EuLabel("Your name (default for rooms)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(deviceDraft, { deviceDraft = it },
-                    label = { Text("Device name (shown on your other devices)") },
+                    label = { EuLabel("Device name (shown on your other devices)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 TextButton(onClick = { DeskPrefs.setIdentity(userDraft, deviceDraft) }) {
-                    Text("Save names")
+                    EuLabel("Save names")
                 }
             }
         }
@@ -3268,7 +3276,7 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                 var testSaid by remember { mutableStateOf<String?>(null) }
                 if (connected) {
                     OutlinedTextField(testId, { testId = it },
-                        label = { Text("Drive sharing test: a file id picked on the phone") },
+                        label = { EuLabel("Drive sharing test: a file id picked on the phone") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                     TextButton(onClick = {
                         val id = testId.trim()
@@ -3280,7 +3288,7 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                                 "Failed: ${it.message} \u2192 FACT 4: NO \u2014 each device must pick for itself"
                             }
                         }
-                    }) { Text("Read it here") }
+                    }) { EuLabel("Read it here") }
                     testSaid?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.labelSmall) } }
                 }
                 Text(
@@ -3311,12 +3319,12 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                     var showReconnect by remember { mutableStateOf(false) }
                     Row {
                         TextButton(onClick = { showReconnect = true }) {
-                            Text("Sign in again")
+                            EuLabel("Sign in again")
                         }
                         TextButton(onClick = {
                             DeskPrefs.driveRefreshToken = null
                             DriveAuth.invalidate()
-                        }) { Text("Disconnect") }
+                        }) { EuLabel("Disconnect") }
                     }
                     if (showReconnect) {
                         ConnectDriveDialog(
@@ -3340,7 +3348,7 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                 OutlinedTextField(interval, {
                     interval = it
                     it.toIntOrNull()?.let { v -> DeskPrefs.syncIntervalMin = v }
-                }, label = { Text("Background full check every (minutes)") },
+                }, label = { EuLabel("Background full check every (minutes)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 var autostart by remember { mutableStateOf(Autostart.isEnabled()) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3450,8 +3458,8 @@ private fun ConnectDriveDialog(
                         style = MaterialTheme.typography.bodySmall, color = Eu.OnSurfaceMuted,
                     )
                     TextButton(onClick = { showSetup = !showSetup }) {
-                        Text(
-                            if (showSetup) "Hide setup key" else "I package eusync — let me paste the key",
+                        EuLabel(
+                            if (showSetup) "Hide setup key" else "I package eusync: paste the key",
                             color = Eu.OnSurfaceMuted,
                         )
                     }
@@ -3484,12 +3492,12 @@ private fun ConnectDriveDialog(
                 (clientId.isNotBlank() && clientSecret.isNotBlank())
             if (canConnect) {
                 TextButton(onClick = { connect() }) {
-                    Text(if (baked) "Open browser and sign in" else "Connect")
+                    EuLabel(if (baked) "Open browser and sign in" else "Connect")
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(if (baked) "Cancel" else "Go back") }
+            TextButton(onClick = onDismiss) { EuLabel(if (baked) "Cancel" else "Go back") }
         },
     )
 }
@@ -3528,13 +3536,17 @@ private fun DriveFolderBrowser(
                     style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                 )
                 if (stack.size > 1) {
-                    TextButton(onClick = { stack = stack.dropLast(1) }) { Text("← Back") }
+                    TextButton(onClick = { stack = stack.dropLast(1) }) {
+                        Icon(EuIcons.Back, contentDescription = null, modifier = Modifier.size(18.dp2p()))
+                        Spacer(Modifier.width(6.dp2p()))
+                        EuLabel("Back")
+                    }
                 }
                 when (val list = entries) {
                     null -> Text("…", color = Eu.OnSurfaceMuted)
                     else -> list.forEach { f ->
                         TextButton(onClick = { stack = stack + (f.id to f.name) }) {
-                            Text(f.name)
+                            EuLabel(f.name)
                         }
                     }
                 }
@@ -3552,12 +3564,12 @@ private fun DriveFolderBrowser(
                                 stack = stack + (id to n)
                             }
                         }
-                    }) { Text("Create") }
+                    }) { EuLabel("Create") }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSelect(stack.last().first) }) { Text("Use this folder") }
+            TextButton(onClick = { onSelect(stack.last().first) }) { EuLabel("Use this folder") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -3584,7 +3596,7 @@ private fun WebDavFormDialog(
                 OutlinedTextField(url, { url = it },
                     label = { Text("Folder URL (https://…/eumeter)") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(user, { user = it }, label = { Text("Username (optional)") },
+                OutlinedTextField(user, { user = it }, label = { EuLabel("Username (optional)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(secret, { secret = it },
                     label = { Text("Password / token (optional)") }, singleLine = true,
@@ -3593,11 +3605,11 @@ private fun WebDavFormDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            Button(onClick = {
                 if (url.isNotBlank()) onConfirm(url.trim(), user.trim(), secret.trim())
-            }) { Text("Use this server") }
+            }) { EuLabel("Use this server") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -3672,10 +3684,10 @@ private fun JoinDialog(
                         "server URL all work.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                OutlinedTextField(text, { text = it }, label = { Text("Invite") },
+                OutlinedTextField(text, { text = it }, label = { EuLabel("Invite") },
                     modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(yourName, { yourName = it },
-                    label = { Text("Your name in this room") },
+                    label = { EuLabel("Your name in this room") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text(
                     "Pseudonym here, full name there — this room keeps its own " +
@@ -3685,7 +3697,7 @@ private fun JoinDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onJoin(text, yourName.trim()) }) { Text("Join") }
+            Button(onClick = { onJoin(text, yourName.trim()) }) { EuLabel("Join") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -3730,19 +3742,17 @@ private fun HostDialog(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                     ) {
                         existing.forEach { rn ->
-                            TextButton(onClick = { name = rn }) {
-                                Text(if (name == rn) "● $rn" else rn)
-                            }
+                            FilterChip(selected = name == rn, onClick = { name = rn }, label = { EuLabel(rn) })
                         }
                     }
                 } else {
-                    OutlinedTextField(name, { name = it }, label = { Text("Room name") },
+                    OutlinedTextField(name, { name = it }, label = { EuLabel("Room name") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 OutlinedTextField(url, { url = it },
-                    label = { Text("Folder URL (https://…/rooms/my-room)") },
+                    label = { EuLabel("Folder URL (https://…/rooms/my-room)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(user, { user = it }, label = { Text("Username (optional)") },
+                OutlinedTextField(user, { user = it }, label = { EuLabel("Username (optional)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(secret, { secret = it },
                     label = { Text("Password / token (optional)") }, singleLine = true,
@@ -3753,7 +3763,7 @@ private fun HostDialog(
         confirmButton = {
             TextButton(onClick = {
                 if (url.isNotBlank()) onConfirm(name.trim(), url.trim(), user.trim(), secret.trim())
-            }) { Text("Set up") }
+            }) { EuLabel("Set up") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

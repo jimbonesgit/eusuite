@@ -1,5 +1,6 @@
 package com.eumeter.keys
 
+import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
@@ -31,12 +32,30 @@ class MainActivity : ComponentActivity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         model = Held.attach(this)
+        takeCode(intent)
         setContent {
             // Back on a page with a "‹ Back" goes back a page; on the list it leaves eulock.
             CompositionLocalProvider(LocalBackKey provides { onBack -> BackHandler(onBack = onBack) }) {
                 Box(Modifier.safeDrawingPadding()) { EulockApp(model) }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); takeCode(intent) }
+
+    /**
+     * A one-time-code link (otpauth://…) opened with eulock — from the
+     * phone's QR scanner, a camera, or a link tapped on a page. It is only
+     * held, in memory, until the vault is open and the person says which
+     * login it belongs to; nothing is saved by arriving. Taken once: the
+     * intent is emptied so a later re-creation doesn't bring it back.
+     */
+    private fun takeCode(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (intent.action != Intent.ACTION_VIEW || !data.scheme.orEmpty().startsWith("otpauth", ignoreCase = true)) return
+        model.offerCode(data.toString())
+        intent.data = null
+        setIntent(Intent(this, MainActivity::class.java))
     }
 
     override fun onStart() { super.onStart(); model.shown() }
@@ -65,7 +84,9 @@ object Held {
     fun attach(activity: MainActivity): LockModel {
         val p = platform ?: AndroidPlatform(activity.applicationContext).also { platform = it }
         p.activity = activity
-        return model ?: LockModel(p, MainScope(), clock = SystemClock::elapsedRealtime).also { model = it; it.start() }
+        val m = model ?: LockModel(p, MainScope(), clock = SystemClock::elapsedRealtime).also { model = it; it.start() }
+        p.errand = { m.expectBack() }
+        return m
     }
 
     fun isShowing(activity: MainActivity): Boolean = platform?.activity === activity

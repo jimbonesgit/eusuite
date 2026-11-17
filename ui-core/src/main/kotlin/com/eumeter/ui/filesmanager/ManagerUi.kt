@@ -1,5 +1,8 @@
 package com.eumeter.ui.filesmanager
 
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.heightIn
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -138,17 +141,18 @@ private sealed interface Screen {
     data object Starred : Screen
 }
 
-/** One pane's history: a stack (Back pops it) and what Back left behind (Forward). */
-private class Pane(start: List<Screen>) {
+/**
+ * One pane's visit history ([NavStack]: every move is a step, Back undoes
+ * the last one), and where each screen in it was scrolled to, so returning
+ * to a folder finds it as it was left.
+ */
+private class Pane(start: List<Screen>) : NavStack<Screen>(start) {
     val id = nextPane++
-    var stack by mutableStateOf(start)
-    var ahead by mutableStateOf(emptyList<Screen>())
-    val top: Screen get() = stack.last()
-    fun go(s: Screen) { if (stack.last() != s) { stack = stack + s; ahead = emptyList() } }
-    fun back() { if (stack.size > 1) { ahead = listOf(stack.last()) + ahead; stack = stack.dropLast(1) } }
-    fun forward() { ahead.firstOrNull()?.let { stack = stack + it; ahead = ahead.drop(1) } }
-    fun replace(s: Screen) { stack = stack.dropLast(1) + s; ahead = emptyList() }
-    fun home() { if (stack.size > 1) { ahead = emptyList(); stack = listOf(Screen.Home) } }
+    private val memory = HashMap<Screen, IntArray>()
+    /** Where [s] was scrolled to (list index, offset, grid index, offset); zeros for a screen entered afresh. */
+    fun memoryOf(s: Screen): IntArray = memory.getOrPut(s) { IntArray(4) }
+    override fun forget(s: Screen) { memory.remove(s) }
+    fun home() = go(Screen.Home)
     /** A fresh pane at the same place (a new tab, the other half of a split). */
     fun twin() = Pane(if (top == Screen.Home) listOf(Screen.Home) else listOf(Screen.Home, top))
     companion object { var nextPane = 0 }
@@ -179,16 +183,25 @@ private data class Op(val move: Boolean, val fromUid: String, val entry: InvEntr
 @Composable
 fun FilesManager(lib: FilesHost, start: Loc? = null) {
     val prefs = remember(lib) { UiPrefs(lib) }
-    val tabs = remember { androidx.compose.runtime.mutableStateListOf(Tab(Pane(listOfNotNull(Screen.Home, start?.let { Screen.Browse(it) })))) }
+    // Opened ON a place (another app's "open folder", eumeter's "show this file"): that place is the first screen,
+    // so Back returns to the app that asked; the bar's arrow still leads up, and from the top to Home.
+    val tabs = remember { androidx.compose.runtime.mutableStateListOf(Tab(Pane(listOf(start?.let { Screen.Browse(it) } ?: Screen.Home)))) }
     var current by remember { mutableStateOf(0) }
     val tab = tabs[current.coerceIn(0, tabs.lastIndex)]
     val pane = tab.pane
     // THE CLIPBOARD: what Copy / Cut picked up, carried between folders, panes and tabs until pasted.
     var clip by remember { mutableStateOf<Clip?>(null) }
-    lib.BackHandler(enabled = pane.stack.size > 1) { pane.back() }
     fun newTab(from: Pane = pane) { tabs.add(current + 1, Tab(from.twin())); current += 1 }
     fun newTabAt(loc: Loc) { tabs.add(current + 1, Tab(Pane(listOf(Screen.Home, Screen.Browse(loc))))) }
     fun closeTab(i: Int) { if (tabs.size < 2) return; tabs.removeAt(i); if (i < current) current--; current = current.coerceIn(0, tabs.lastIndex) }
+    // BACK (the rule in NavStack.kt). A screen settles its own steps first — its handlers are composed after this
+    // one, so they win while they have something to put away; what is left is the history, then a second tab.
+    val step = backStep(canPop = pane.canBack, extraTab = tabs.size > 1)
+    lib.BackHandler(enabled = step != BackStep.LEAVE_APP) {
+        if (step == BackStep.PREVIOUS_SCREEN) pane.back()
+        // a tab at its first screen: close it and return to the tab it was opened from (the one before it)
+        else { val i = current.coerceIn(0, tabs.lastIndex); closeTab(i); current = (i - 1).coerceIn(0, tabs.lastIndex) }
+    }
     fun openRoot(r: BrowseRoot, p: Pane) { if (r.mounted) p.go(Screen.Browse(r.loc)) else lib.mount(r) { p.go(Screen.Browse(it)) } }
     val rootFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
@@ -232,14 +245,15 @@ fun FilesManager(lib: FilesHost, start: Loc? = null) {
         if (lib.picking) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text("Choose a file to send back", color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
-            TextButton(onClick = { lib.cancelPick() }) { Text("Cancel") }
+            TextButton(onClick = { lib.cancelPick() }) { EuLabel("Cancel") }
         }
         lib.massChange?.let { m ->
             AlertDialog(onDismissRequest = { lib.skipMassChange() },
                 title = { Text("Lots changed in “${m.name}”") },
                 text = { Text("%,d files changed at once — that usually means a restore, a big re-sync or a branch switch. Back them all up (keeping the earlier copies as versions), or skip it this time?".format(m.count)) },
-                confirmButton = { TextButton(onClick = { lib.allowMassChange(m.uid) }) { Text("Back them up") } },
-                dismissButton = { TextButton(onClick = { lib.skipMassChange() }) { Text("Skip this time") } })
+                // filled (FAMILY_UI §10): the last press before a whole batch of files is copied
+                confirmButton = { Button(onClick = { lib.allowMassChange(m.uid) }) { EuLabel("Back them up") } },
+                dismissButton = { TextButton(onClick = { lib.skipMassChange() }) { EuLabel("Skip this time") } })
         }
         // TABS — the strip shows only once there are two
         if (tabs.size > 1) TabStrip(tabs.map { t -> screenTitle(lib, t.pane.top) }, current, onPick = { current = it }, onClose = ::closeTab, onNew = { newTab() })
@@ -261,7 +275,7 @@ fun FilesManager(lib: FilesHost, start: Loc? = null) {
                 }) {
                     androidx.compose.runtime.key(p.id) {
                         PaneView(lib, prefs, p, wide, clip, onClip = { clip = it }, onNewTab = ::newTabAt, openRoot = { openRoot(it, p) },
-                            split = if (wide) ::toggleSplit else null, splitOn = tab.panes.size > 1)
+                            split = if (wide) ::toggleSplit else null, splitOn = tab.panes.size > 1, active = i == tab.active || tab.panes.size == 1)
                     }
                     if (tab.panes.size > 1 && i == tab.active) Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.primary))
                 }
@@ -313,7 +327,7 @@ private fun StatusBars(lib: FilesHost, prefs: UiPrefs, modifier: Modifier = Modi
         if (u != null && u === newest) bar(MaterialTheme.colorScheme.surfaceContainerHigh) {
             Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(u.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = { shownUndo = null; prefs.undoLast() }) { Text("Undo") }
+                TextButton(onClick = { shownUndo = null; prefs.undoLast() }) { EuLabel("Undo") }
             }
         } else lib.lastNote?.let { note ->
             LaunchedEffect(note) { kotlinx.coroutines.delay(3000); if (lib.lastNote == note) lib.lastNote = null }
@@ -359,16 +373,21 @@ private fun TabStrip(titles: List<String>, current: Int, onPick: (Int) -> Unit, 
 /** One pane: whatever screen is on top of its stack. */
 @Composable
 private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, clip: Clip?, onClip: (Clip?) -> Unit, onNewTab: (Loc) -> Unit,
-                     openRoot: (BrowseRoot) -> Unit, split: (() -> Unit)?, splitOn: Boolean) {
+                     openRoot: (BrowseRoot) -> Unit, split: (() -> Unit)?, splitOn: Boolean, active: Boolean = true) {
+    val back: () -> Unit = { p.back() }
     when (val s = p.top) {
-        is Screen.Browse -> BrowseScreen(lib, prefs, s.loc, clip, onClip = onClip, onBack = p::back,
-            onOpen = { p.go(Screen.Browse(it)) }, onJump = { p.replace(Screen.Browse(it)) }, onArchive = { p.go(Screen.Archive(it)) },
-            onNewTab = onNewTab, split = split, splitOn = splitOn)
-        is Screen.Archive -> ArchiveScreen(lib, s.item, onBack = p::back)
-        Screen.Duplicates -> DuplicatesScreen(lib, onBack = p::back, onFolder = { p.go(Screen.Browse(it)) })
-        Screen.Trash -> TrashScreen(lib, onBack = p::back)
-        Screen.Recent -> RecentScreen(lib, onBack = p::back, onFolder = { p.go(Screen.Browse(it)) })
-        Screen.Starred -> StarredScreen(lib, prefs, onBack = p::back, onFolder = { p.go(Screen.Browse(it)) })
+        // keyed by the place: each folder is its own screen, with its own selection, search and scroll
+        is Screen.Browse -> androidx.compose.runtime.key(s) {
+            BrowseScreen(lib, prefs, s.loc, clip, onClip = onClip,
+                onUp = { above -> p.up(above?.let { Screen.Browse(it) } ?: Screen.Home) },
+                onOpen = { p.go(Screen.Browse(it)) }, onArchive = { p.go(Screen.Archive(it)) },
+                onNewTab = onNewTab, split = split, splitOn = splitOn, memory = p.memoryOf(s), active = active)
+        }
+        is Screen.Archive -> ArchiveScreen(lib, s.item, onBack = back)
+        Screen.Duplicates -> DuplicatesScreen(lib, onBack = back, onFolder = { p.go(Screen.Browse(it)) })
+        Screen.Trash -> TrashScreen(lib, onBack = back)
+        Screen.Recent -> RecentScreen(lib, onBack = back, onFolder = { p.go(Screen.Browse(it)) })
+        Screen.Starred -> StarredScreen(lib, prefs, onBack = back, onFolder = { p.go(Screen.Browse(it)) })
         Screen.Home -> HomeScreen(lib, prefs, wide, onRecent = { p.go(Screen.Recent) }, onOpenFolder = { d, u ->
                 val live = if (d == lib.deviceId) lib.locOfTracked(u) else null
                 p.go(if (live != null) Screen.Browse(live) else Screen.Folder(d, u, "")) },
@@ -376,33 +395,40 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
             onMarks = { p.go(Screen.Marks) },
             onPlace = { pl -> p.go(Screen.Folder(pl.source.deviceId, pl.source.uid, if (pl.entry.isDir) pl.entry.path else pl.entry.parent)) },
             onReport = { p.go(Screen.Report(it)) }, onSettings = { p.go(Screen.Settings) },
-            onLink = { lib.link(null) }, onConnectRecord = { lib.connectRecord() },
+            onLink = { lib.link(null) }, onConnectRecord = { lib.connectRecordEasily() },
             onPhone = { p.go(Screen.Phone) }, onRoot = openRoot, onStarred = { p.go(Screen.Starred) })
-        is Screen.Folder -> FolderScreen(lib, s, onBack = p::back, onDir = { p.replace(s.copy(dir = it)) },
+        is Screen.Folder -> androidx.compose.runtime.key(s) { FolderScreen(lib, s, onBack = back, onDir = { p.go(s.copy(dir = it)) },
+            onUp = { p.up(s.copy(dir = it)) }, memory = p.memoryOf(s),
             onCopyMove = { op -> p.go(Screen.Pick(op)) }, onRecover = { p.go(Screen.Recover(s.deviceId, s.uid)) },
-            onConnectRecord = { lib.connectRecord() })
-        Screen.Phone -> PhoneScreen(lib, onBack = p::back)
-        is Screen.Recover -> RecoverScreen(lib, s, onBack = p::back, onRestore = { op -> p.go(Screen.Pick(op)) })
-        Screen.Marks -> MarksScreen(onBack = p::back)
-        is Screen.Report -> ReportScreen(lib, s.deviceId, onBack = p::back,
+            onConnectRecord = { lib.connectRecordEasily() }) }
+        Screen.Phone -> PhoneScreen(lib, onBack = back)
+        is Screen.Recover -> RecoverScreen(lib, s, onBack = back, onRestore = { op -> p.go(Screen.Pick(op)) })
+        Screen.Marks -> MarksScreen(onBack = back)
+        is Screen.Report -> ReportScreen(lib, s.deviceId, onBack = back,
             onFile = { inv, e -> p.go(Screen.Folder(inv.source.deviceId, inv.source.uid, e.parent)) })
-        Screen.Settings -> SettingsScreen(lib, onBack = p::back, onConnectRecord = { lib.connectRecord() },
+        Screen.Settings -> SettingsScreen(lib, prefs, onBack = back, onConnectRecord = { lib.connectRecord() },
             onLink = { lib.link(null) }, onMarks = { p.go(Screen.Marks) })
-        is Screen.Pick -> PickScreen(lib, s, onBack = p::back, onNavigate = { p.replace(it) },
-            onDone = { p.stack = p.stack.dropLast(1) })
+        is Screen.Pick -> PickScreen(lib, s, onBack = back, onNavigate = { p.go(it) }, onUp = { p.up(it) },
+            onDone = { p.finish { it is Screen.Pick } })
     }
 }
 
 @Composable
-internal fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-        else Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+internal fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, up: Boolean = false, actions: @Composable () -> Unit = {}) {
+    // The family's bar (docs/FAMILY_UI.md, EuTopBar) with a quiet second line under the title: no band, a hairline below.
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onBack != null) 0.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // one icon per meaning (FAMILY_UI §4): [up] = the arrow leads to the parent folder, otherwise it is Back
+            if (onBack != null) IconButton(onClick = onBack) {
+                if (up) Icon(com.eumeter.ui.files.EuIcons.Up, "Up to the folder above") else Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+            }
+            actions()
         }
-        actions()
+        HorizontalDivider()
     }
 }
 
@@ -427,8 +453,8 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean, onRecent: 
     val me = lib.deviceId
     lib.BackHandler(enabled = searching) { searching = false; query = "" }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("eufiles", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("eufiles", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, softWrap = false)
             val tint = MaterialTheme.colorScheme.onSurfaceVariant
             IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
                 Icon(if (searching) Icons.Outlined.Close else Icons.Outlined.Search, if (searching) "Close search" else "Find a file", tint = tint)
@@ -441,8 +467,14 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean, onRecent: 
                     if (lib.trash != null) DropdownMenuItem(text = { Text("Trash") }, onClick = { more = false; onTrash() })
                     DropdownMenuItem(text = { Text("If this ${lib.deviceNoun} were lost…") }, onClick = { more = false; onReport(me) })
                     DropdownMenuItem(text = { Text("What the marks mean") }, onClick = { more = false; onMarks() })
-                    DropdownMenuItem(text = { Text("Settings") }, onClick = { more = false; onSettings() })
                 }
+            }
+            // The family's gear, last in the bar: how folders are shown, then the full settings.
+            com.eumeter.ui.files.EuGearMenu(onOpenSettings = onSettings, tint = tint) {
+                Switch("Show hidden files", prefs.showHidden) { prefs.chooseHidden(it) }
+                Choice("View", listOf("List", "Grid"), if (prefs.grid) 1 else 0) { prefs.chooseGrid(it == 1) }
+                val sort = runCatching { SortBy.valueOf(prefs.sort) }.getOrDefault(SortBy.NAME)
+                Choice("Sort by", SortBy.entries.map { it.label }, sort.ordinal) { i -> SortBy.entries[i].let { prefs.sortBy(it.name, it == SortBy.DATE || it == SortBy.SIZE) } }
             }
         }
         if (searching) {
@@ -474,7 +506,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean, onRecent: 
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { Section("Recent") }
-                        TextButton(onClick = onRecent, modifier = Modifier.padding(top = 12.dp, end = 8.dp)) { Text("See all") }
+                        TextButton(onClick = onRecent, modifier = Modifier.padding(top = 12.dp, end = 8.dp)) { EuLabel("See all") }
                     }
                 }
                 item { RecentStrip(lib, recent) { lib.openItem(it) } }
@@ -535,7 +567,10 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean, onRecent: 
             }
             if (!lib.recordConnected) item {
                 Section("Your other devices")
-                NavRow(Icons.Outlined.Devices, "Connect your eumeter folder",
+                // eumeter on this device: one row, one consent (it says where its folder is). Otherwise: find the folder by hand.
+                if (lib.eumeterHere) NavRow(Icons.Outlined.Devices, "Connect eumeter's folder",
+                    "eumeter is on this ${lib.deviceNoun} — allow once, and each device lists its folders there", accent = true, onClick = onConnectRecord)
+                else NavRow(Icons.Outlined.Devices, "Connect your eumeter folder",
                     "Each device lists its folders there (names and sizes, never contents), so you see what's where", accent = true, onClick = onConnectRecord)
             }
             item { Spacer(Modifier.height(32.dp)) }
@@ -546,7 +581,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean, onRecent: 
 /** One row of a list that goes somewhere: icon, title, a quiet second line. */
 @Composable
 internal fun NavRow(icon: ImageVector, title: String, sub: String?, accent: Boolean = false, trailing: @Composable () -> Unit = {}, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
@@ -566,16 +601,16 @@ internal fun Card(content: @Composable () -> Unit) {
 
 @Composable
 internal fun Quiet(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
 
 @Composable
 private fun DeviceHeader(name: String, sub: String?, onReport: () -> Unit) {
     // A device is a section like any other — its name as the head — with "if lost" a quiet word beside it.
     Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(name + (sub?.let { "  ·  $it" } ?: ""), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            TextButton(onClick = onReport) { Text("If lost…", style = MaterialTheme.typography.labelMedium) }
+            TextButton(onClick = onReport) { EuLabel("If lost…", style = MaterialTheme.typography.labelMedium) }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
     }
@@ -584,7 +619,7 @@ private fun DeviceHeader(name: String, sub: String?, onReport: () -> Unit) {
 @Composable
 private fun SourceRow(inv: Inventory, onClick: () -> Unit) {
     val s = inv.source
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(if (s.cloudBacked) Icons.Outlined.Cloud else Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
@@ -629,7 +664,7 @@ internal fun Mark(kind: MarkKind, label: String?) {
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, onDir: (String) -> Unit,
+private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, onDir: (String) -> Unit, onUp: (String) -> Unit, memory: IntArray,
                          onCopyMove: (Op) -> Unit, onRecover: () -> Unit, onConnectRecord: () -> Unit) {
     val local = if (s.deviceId == lib.deviceId) lib.localInventory(s.uid) else null
     val inv = local ?: lib.catalog.inventories.firstOrNull { it.source.deviceId == s.deviceId && it.source.uid == s.uid }
@@ -647,17 +682,22 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
     }
     fun openBackup(e: InvEntry) = lib.openBackup(s.deviceId, s.uid, e)
     Column(Modifier.fillMaxSize()) {
-        TopBar(inv.source.name, "${inv.source.deviceName} · ${inv.source.provider}" + if (local == null) " · as of ${ago(inv.source.indexedAt)}" else "", onBack = onBack)
+        // the bar's arrow: up a folder; from the folder's top, back to where it was opened from
+        TopBar(inv.source.name, "${inv.source.deviceName} · ${inv.source.provider}" + if (local == null) " · as of ${ago(inv.source.indexedAt)}" else "",
+            onBack = { if (s.dir.isEmpty()) onBack() else onUp(s.dir.substringBeforeLast('/', "")) }, up = s.dir.isNotEmpty())
         KeptStrip(inv.source, isLocal = local != null) { if (local != null) backupSheet = true }
         if (removed.isNotEmpty()) Text(counted(removed.size, "deleted file") + (if (removed.size == 1) " is" else " are") + " still in the backup — recover…",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onRecover).padding(horizontal = 20.dp, vertical = 8.dp))
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onRecover).padding(horizontal = 16.dp, vertical = 8.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { onDir("") }) { Text(inv.source.name) }
-            for ((name, path) in Tree.crumbs(s.dir)) { Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant); TextButton(onClick = { onDir(path) }) { Text(name) } }
+            TextButton(onClick = { if (s.dir.isNotEmpty()) onUp("") }) { EuLabel(inv.source.name) }
+            for ((name, path) in Tree.crumbs(s.dir)) { Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant); TextButton(onClick = { if (path != s.dir) onUp(path) }) { EuLabel(name) } }
         }
         HorizontalDivider()
-        LazyColumn(Modifier.fillMaxSize()) {
+        // returning to this folder finds it where it was left
+        val list = remember { androidx.compose.foundation.lazy.LazyListState(memory[0], memory[1]) }
+        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { memory[0] = list.firstVisibleItemIndex; memory[1] = list.firstVisibleItemScrollOffset } }
+        LazyColumn(Modifier.fillMaxSize(), state = list) {
             if (nodes.isEmpty() && inv.entries.isEmpty() && local != null) item { Quiet("Still reading this folder…") }
             items(nodes, key = { it.entry.path }) { n ->
                 val e = n.entry
@@ -727,8 +767,8 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
             confirmButton = { TextButton(enabled = name.isNotBlank() && name != e.name, onClick = {
                 renaming = null
                 lib.rename(s.uid, e, name.trim())
-            }) { Text("Rename") } },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } })
+            }) { EuLabel("Rename") } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { EuLabel("Cancel") } })
     }
     deleting?.let { e ->
         val count = if (e.isDir) inv.entries.count { !it.isDir && it.path.startsWith(e.path + "/") } else 0
@@ -747,15 +787,15 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
             confirmButton = { TextButton(onClick = {
                 deleting = null
                 lib.delete(s.uid, e)
-            }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
+            }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { EuLabel("Cancel") } })
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EntryRow(e: InvEntry, sub: String, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, marks: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 20.dp, vertical = 10.dp),
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(iconFor(e), null, tint = if (e.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(16.dp))
@@ -793,7 +833,7 @@ private fun KeptStrip(s: com.eumeter.ui.files.core.InvSource, isLocal: Boolean, 
         if (s.backup) add(if (s.backedUpAt > 0) "backed up with eusync ${ago(s.backedUpAt)}" else "backup starting")
         if (isEmpty()) add(if (isLocal) "only on this device — not backed up" else "only on ${s.deviceName} — not backed up")
     }
-    Row(Modifier.fillMaxWidth().clickable(enabled = isLocal, onClick = onTap).padding(horizontal = 20.dp, vertical = 6.dp),
+    Row(Modifier.fillMaxWidth().clickable(enabled = isLocal, onClick = onTap).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         FolderMarks(s)
         Spacer(Modifier.width(8.dp))
@@ -829,7 +869,7 @@ private fun BackupSheet(lib: FilesHost, l: Inventory, onConnectRecord: () -> Uni
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!lib.recordConnected) {
                 Text("Connect your eumeter folder first — that's where the copy goes.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { onDismiss(); onConnectRecord() }) { Text("Connect eumeter folder") }
+                FilledTonalButton(onClick = { onDismiss(); onConnectRecord() }) { EuLabel("Connect eumeter folder") }
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Back up with eusync", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Switch(checked = f.backup, onCheckedChange = { on -> if (on) confirming = true else lib.setBackup(f.uid, false) })
@@ -837,7 +877,7 @@ private fun BackupSheet(lib: FilesHost, l: Inventory, onConnectRecord: () -> Uni
             if (f.backup) {
                 Text("New and changed files are copied each time eufiles looks. A changed file keeps its previous copy; a deleted file's copy is never removed, so you can recover it.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { onDismiss(); lib.refresh() }) { Text("Back up now") }
+                FilledTonalButton(onClick = { onDismiss(); lib.refresh() }) { EuLabel("Back up now") }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -845,8 +885,9 @@ private fun BackupSheet(lib: FilesHost, l: Inventory, onConnectRecord: () -> Uni
     if (confirming) AlertDialog(onDismissRequest = { confirming = false },
         title = { Text("Back up %s?".format(humanSize(l.totalBytes))) },
         text = { Text("eufiles copies ${counted(l.fileCount, "file")} into your eumeter folder. ${if (l.fileCount == 1) "It takes" else "They take"} that much space there, in your eusync storage, and on each device eusync carries the eumeter folder to. Turning it off later keeps what was already copied.") },
-        confirmButton = { TextButton(onClick = { confirming = false; lib.setBackup(f.uid, true) }) { Text("Back up") } },
-        dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } })
+        // filled (FAMILY_UI §10): the last press before a whole folder is copied into the eumeter folder
+        confirmButton = { Button(onClick = { confirming = false; lib.setBackup(f.uid, true) }) { EuLabel("Back up") } },
+        dismissButton = { TextButton(onClick = { confirming = false }) { EuLabel("Cancel") } })
 }
 
 private fun iconFor(e: InvEntry): ImageVector = if (e.isDir) Icons.Outlined.Folder else when (FileKinds.of(e.name, e.mime)) {
@@ -892,7 +933,7 @@ private fun InfoDialog(lib: FilesHost, inv: Inventory, e: InvEntry, onDismiss: (
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
+    }, confirmButton = { TextButton(onClick = onDismiss) { EuLabel("Done") } })
 }
 
 // ── if this device were lost ────────────────────────────────────────────────
@@ -917,7 +958,7 @@ private fun ReportScreen(lib: FilesHost, deviceId: String, onBack: () -> Unit, o
         for (sr in r.sources) {
             item {
                 val s = sr.inventory.source
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     Text(s.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(buildList {
                         if (sr.inCloudFiles > 0) add("%,d in %s".format(sr.inCloudFiles, s.provider))
@@ -939,12 +980,12 @@ private fun ReportScreen(lib: FilesHost, deviceId: String, onBack: () -> Unit, o
 // ── copy / move: choose where ───────────────────────────────────────────────
 
 @Composable
-private fun PickScreen(lib: FilesHost, s: Screen.Pick, onBack: () -> Unit, onNavigate: (Screen.Pick) -> Unit, onDone: () -> Unit) {
+private fun PickScreen(lib: FilesHost, s: Screen.Pick, onBack: () -> Unit, onNavigate: (Screen.Pick) -> Unit, onUp: (Screen.Pick) -> Unit, onDone: () -> Unit) {
     val verb = if (s.op.move) "Move" else if (s.op.fromBackup) "Restore" else "Copy"
     Column(Modifier.fillMaxSize()) {
         TopBar("$verb “${s.op.entry.name}”", if (s.uid == null) "Choose a folder on this device" else lib.folders.firstOrNull { it.uid == s.uid }?.name, onBack = {
-            if (s.uid == null) onBack() else if (s.dir.isEmpty()) onNavigate(s.copy(uid = null)) else onNavigate(s.copy(dir = s.dir.substringBeforeLast('/', "")))
-        })
+            if (s.uid == null) onBack() else if (s.dir.isEmpty()) onUp(s.copy(uid = null)) else onUp(s.copy(dir = s.dir.substringBeforeLast('/', "")))
+        }, up = s.uid != null && s.dir.isNotEmpty())
         if (s.uid == null) {
             LazyColumn(Modifier.weight(1f)) {
                 items(lib.folders.mapNotNull { lib.localInventory(it.uid) }, key = { it.source.uid }) { l -> SourceRow(l) { onNavigate(s.copy(uid = l.source.uid, dir = "")) } }
@@ -954,7 +995,7 @@ private fun PickScreen(lib: FilesHost, s: Screen.Pick, onBack: () -> Unit, onNav
         val target = lib.localInventory(s.uid) ?: return@Column
         val dirs = remember(target, s.dir) { Tree.children(target, s.dir).filter { it.entry.isDir } }
         if (s.dir.isNotEmpty()) Text(s.dir.replace("/", " › "), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
         LazyColumn(Modifier.weight(1f)) {
             if (dirs.isEmpty()) item { Quiet("No folders inside — this is the place, or go back.") }
             items(dirs, key = { it.entry.path }) { n -> EntryRow(n.entry, counted(n.fileCount, "file"), onClick = { onNavigate(s.copy(dir = n.entry.path)) }) }
@@ -969,14 +1010,14 @@ private fun PickScreen(lib: FilesHost, s: Screen.Pick, onBack: () -> Unit, onNav
                 lib.transfer(src.fromDevice, src.fromUid, src.entry, s.uid, s.dir, src.move)
             },
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-        ) { Text(when { intoItself -> "Can't put a folder inside itself"; src.move && sameSpot -> "It's already here"; else -> "$verb here" }) }
+        ) { EuLabel(when { intoItself -> "Can't put a folder inside itself"; src.move && sameSpot -> "It's already here"; else -> "$verb here" }) }
     }
 }
 
 // ── settings ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun SettingsScreen(lib: FilesHost, onBack: () -> Unit, onConnectRecord: () -> Unit, onLink: () -> Unit, onMarks: () -> Unit) {
+private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, onConnectRecord: () -> Unit, onLink: () -> Unit, onMarks: () -> Unit) {
     var name by remember { mutableStateOf(lib.deviceName) }
     var removing by remember { mutableStateOf<FolderInfo?>(null) }
     var renaming by remember { mutableStateOf<FolderInfo?>(null) }
@@ -984,29 +1025,53 @@ private fun SettingsScreen(lib: FilesHost, onBack: () -> Unit, onConnectRecord: 
         item { TopBar("Settings", onBack = onBack) }
         item { Section("This device") }
         item {
-            Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Shown on your other devices as") }, modifier = Modifier.weight(1f))
-                TextButton(enabled = name.isNotBlank() && name != lib.deviceName, onClick = { lib.renameDevice(name) }) { Text("Save") }
+                TextButton(enabled = name.isNotBlank() && name != lib.deviceName, onClick = { lib.renameDevice(name) }) { EuLabel("Save") }
+            }
+        }
+        // HOW FOLDERS ARE SHOWN — the same choices the gear on Home and a folder's own strip change
+        item { Section("Browsing") }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                com.eumeter.ui.files.EuSwitchRow("Show hidden files", prefs.showHidden, { prefs.chooseHidden(it) }, about = "Names that start with a dot")
+                val chips: @Composable (String, List<String>, Int, (Int) -> Unit) -> Unit = { label, options, chosen, pick ->
+                    Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        options.forEachIndexed { i, o -> androidx.compose.material3.FilterChip(selected = i == chosen, onClick = { pick(i) }, label = { EuLabel(o) }) }
+                    }
+                }
+                chips("View", listOf("List", "Grid"), if (prefs.grid) 1 else 0) { prefs.chooseGrid(it == 1) }
+                val sort = runCatching { SortBy.valueOf(prefs.sort) }.getOrDefault(SortBy.NAME)
+                chips("Sort by", SortBy.entries.map { it.label }, sort.ordinal) { i -> SortBy.entries[i].let { prefs.sortBy(it.name, it == SortBy.DATE || it == SortBy.SIZE) } }
+                chips("Order", listOf("Ascending", "Descending"), if (prefs.descending) 1 else 0) { prefs.sortBy(prefs.sort, it == 1) }
             }
         }
         item { Section("eumeter folder") }
         item {
-            Column(Modifier.padding(horizontal = 20.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
                 Text(if (!lib.recordConnected) "Not connected — this device's folders are listed only here."
                     else "Connected — each device lists its folders there, and eusync carries the lists.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onConnectRecord) { Text(if (!lib.recordConnected) "Connect" else "Change") }
+                // eumeter on this device: its own folder in one step; any other folder stays possible
+                // the section's act while nothing is connected (tonal); once connected, changing it is the lesser act (FAMILY_UI §10)
+                if (lib.eumeterHere) {
+                    if (!lib.recordConnected) FilledTonalButton(onClick = { lib.connectEumeter() }) { EuLabel("Connect eumeter's folder") }
+                    else TextButton(onClick = { lib.connectEumeter() }) { EuLabel("Connect eumeter's folder again") }
+                    TextButton(onClick = onConnectRecord) { EuLabel("Choose another folder…") }
+                } else if (!lib.recordConnected) FilledTonalButton(onClick = onConnectRecord) { EuLabel("Connect") }
+                else TextButton(onClick = onConnectRecord) { EuLabel("Change") }
             }
         }
         item { Section("Linked folders") }
         items(lib.folders, key = { it.uid }) { f ->
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).clickable { renaming = f }) {
                         Text(f.name, style = MaterialTheme.typography.bodyLarge)
                         Text(f.provider, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    TextButton(onClick = { removing = f }) { Text("Unlink") }
+                    TextButton(onClick = { removing = f }) { EuLabel("Unlink") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Kept in the cloud by its app", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -1022,26 +1087,26 @@ private fun SettingsScreen(lib: FilesHost, onBack: () -> Unit, onConnectRecord: 
                 }
             }
         }
-        item { TextButton(onClick = onLink, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Link a folder") } }
-        item { TextButton(onClick = onMarks, modifier = Modifier.padding(horizontal = 12.dp)) { Text("What the marks mean") } }
+        item { FilledTonalButton(onClick = onLink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { EuLabel("Link a folder") } }
+        item { TextButton(onClick = onMarks, modifier = Modifier.padding(horizontal = 12.dp)) { EuLabel("What the marks mean") } }
         item {
             Text("eufiles has no internet access. Dropbox, Drive and servers reach it as folders their own apps keep in sync; " +
                 "the lists of what's where travel with your eumeter folder through eusync. Files themselves never leave their folder unless you copy or move them.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp))
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
         }
     }
     removing?.let { f ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text("Unlink “${f.name}”?") },
             text = { Text("eufiles stops listing it, here and on your other devices. The folder and its files stay exactly where they are.") },
-            confirmButton = { TextButton(onClick = { removing = null; lib.unlink(f.uid) }) { Text("Unlink") } },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } })
+            confirmButton = { TextButton(onClick = { removing = null; lib.unlink(f.uid) }) { EuLabel("Unlink") } },
+            dismissButton = { TextButton(onClick = { removing = null }) { EuLabel("Cancel") } })
     }
     renaming?.let { f ->
         var n by remember(f) { mutableStateOf(f.name) }
         AlertDialog(onDismissRequest = { renaming = null }, title = { Text("Name this folder") },
             text = { OutlinedTextField(value = n, onValueChange = { n = it }, singleLine = true) },
-            confirmButton = { TextButton(enabled = n.isNotBlank(), onClick = { renaming = null; lib.editFolder(f.uid) { it.copy(name = n.trim()) } }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } })
+            confirmButton = { TextButton(enabled = n.isNotBlank(), onClick = { renaming = null; lib.editFolder(f.uid) { it.copy(name = n.trim()) } }) { EuLabel("Save") } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { EuLabel("Cancel") } })
     }
 }
 
@@ -1049,7 +1114,7 @@ private fun SettingsScreen(lib: FilesHost, onBack: () -> Unit, onConnectRecord: 
 internal fun Section(title: String) = Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
     // eumeter's section head: small, bold, muted, over a hairline (CabinetSearchView.SectionHead)
     Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp))
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 }
 
@@ -1102,7 +1167,7 @@ private fun PhoneScreen(lib: FilesHost, onBack: () -> Unit) {
         item { Quiet("Each opens the folder picker right on that folder — choose it and allow access. Only what you link is listed; hidden technical files are left out.") }
         items(lib.usualPlaces, key = { it.id }) { p ->
             val done = lib.isPlaceLinked(p)
-            Row(Modifier.fillMaxWidth().clickable(enabled = !done) { lib.link(p) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable(enabled = !done) { lib.link(p) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Folder, null, tint = if (done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
@@ -1114,7 +1179,7 @@ private fun PhoneScreen(lib: FilesHost, onBack: () -> Unit) {
             }
         }
         item {
-            Row(Modifier.fillMaxWidth().clickable { lib.link(null) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable { lib.link(null) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
@@ -1139,7 +1204,7 @@ private fun RecoverScreen(lib: FilesHost, s: Screen.Recover, onBack: () -> Unit,
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("Deleted from $name", "Their last copies are still in the eumeter backup", onBack = onBack) }
         val list = removed
-        if (list == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp)) }
+        if (list == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
         else if (list.isEmpty()) item { Quiet("Nothing deleted is waiting here.") }
         else items(list, key = { it.path }) { k ->
             val e = InvEntry(k.path, false, k.size, k.modified)
@@ -1149,13 +1214,13 @@ private fun RecoverScreen(lib: FilesHost, s: Screen.Recover, onBack: () -> Unit,
         item { Quiet("Tap a file to restore a copy into any folder on this device.") }
         if (!list.isNullOrEmpty()) item {
             var asking by remember { mutableStateOf(false) }
-            TextButton(onClick = { asking = true }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Clear these from the backup…", color = MaterialTheme.colorScheme.error) }
+            TextButton(onClick = { asking = true }, modifier = Modifier.padding(horizontal = 12.dp)) { EuLabel("Clear these from the backup…", color = MaterialTheme.colorScheme.error) }
             if (asking) AlertDialog(onDismissRequest = { asking = false },
                 title = { Text("Clear ${counted(list.size, "deleted file")}?") },
                 text = { Text(if (list.size == 1) "Its last copy is removed from the eumeter backup on every device. It can't be recovered after this."
                     else "Their last copies are removed from the eumeter backup on every device. They can't be recovered after this.") },
-                confirmButton = { TextButton(onClick = { asking = false; lib.clearRemoved(s.deviceId, s.uid); onBack() }) { Text("Clear", color = MaterialTheme.colorScheme.error) } },
-                dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep them") } })
+                confirmButton = { TextButton(onClick = { asking = false; lib.clearRemoved(s.deviceId, s.uid); onBack() }) { EuLabel("Clear", color = MaterialTheme.colorScheme.error) } },
+                dismissButton = { TextButton(onClick = { asking = false }) { EuLabel("Keep them") } })
         }
     }
 }
@@ -1164,7 +1229,7 @@ private fun RecoverScreen(lib: FilesHost, s: Screen.Recover, onBack: () -> Unit,
 
 @Composable
 private fun MarksScreen(onBack: () -> Unit) {
-    @Composable fun line(kind: MarkKind, title: String, body: String) = Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+    @Composable fun line(kind: MarkKind, title: String, body: String) = Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
         Box(Modifier.padding(top = 2.dp)) { Mark(kind, null) }
         Spacer(Modifier.width(14.dp))
         Column { Text(title, style = MaterialTheme.typography.bodyLarge); Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

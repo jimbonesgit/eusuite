@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.log
 
+import androidx.compose.ui.text.style.TextOverflow
+import com.eumeter.ui.files.euBarBleed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -167,7 +169,7 @@ fun SessionDetailScreen(
             .padding(horizontal = 16.dp)
             .padding(bottom = 112.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed().fillMaxWidth()) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
@@ -248,9 +250,16 @@ fun SessionDetailScreen(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text  = "full view ›",
+                    text  = "Full view",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                // leads somewhere (docs/FAMILY_UI.md §4): the icon, not a text glyph
+                androidx.compose.material3.Icon(
+                    com.eumeter.ui.files.EuIcons.Into,
+                    contentDescription = null,
+                    tint     = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp).size(12.dp),
                 )
             }
             if (metric.inputType.isNoteLike) {
@@ -313,6 +322,7 @@ fun SessionDetailScreen(
                             text  = if (showAllEdits) "Hide edits"
                                     else "${entries.size} save${if (entries.size == 1) "" else "s"} this session — show all edits",
                             style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

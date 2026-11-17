@@ -1,5 +1,8 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.euBarBleed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -165,7 +168,7 @@ private fun newTitleFor(lockedType: PanelInputType?): String = when (lockedType)
     PanelInputType.TIMER    -> "New timer"
     PanelInputType.REMINDER -> "New reminder"
     PanelInputType.SPACER   -> "New spacer"
-    else                    -> "New Metric"
+    else                    -> "New metric"
 }
 
 /**
@@ -236,13 +239,13 @@ fun MetricEditorScreen(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.euBarBleed().fillMaxWidth(),
             ) {
                 IconButton(onClick = onCancel) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
                 }
                 Text(
-                    text = if (isNew) newTitleFor(lockedType) else "Edit Metric",
+                    text = if (isNew) newTitleFor(lockedType) else "Edit metric",
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
                 )
@@ -273,7 +276,7 @@ fun MetricEditorScreen(
             if (!isNew && hasEntries && onViewData != null) {
                 // Jump straight to this metric's entries — the quickest route
                 // from a home panel's edit view to its data.
-                TextButton(onClick = onViewData) { Text("View data →") }
+                TextButton(onClick = onViewData) { EuLabel("View data"); Spacer(Modifier.width(6.dp)); Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, contentDescription = null, modifier = Modifier.size(14.dp)) }
                 Spacer(Modifier.height(4.dp))
             }
 
@@ -307,7 +310,7 @@ fun MetricEditorScreen(
                                     // reapply switch-defaults over explicit settings.
                                     if (form.inputType != type) onFormChange(form.copy(inputType = type).withTypeDefaults())
                                 },
-                                label    = { Text(typeLabel(type)) },
+                                label    = { EuLabel(typeLabel(type)) },
                             )
                         }
                     }
@@ -347,7 +350,7 @@ fun MetricEditorScreen(
                         ) {
                             textFamily.forEach { type ->
                                 DropdownMenuItem(
-                                    text    = { Text(typeLabel(type)) },
+                                    text    = { EuLabel(typeLabel(type)) },
                                     onClick = {
                                         if (form.inputType != type) onFormChange(form.copy(inputType = type).withTypeDefaults())
                                         typeSwitchExpanded = false
@@ -390,7 +393,7 @@ fun MetricEditorScreen(
                                 .filter { it != PanelInputType.INTEGER && it != PanelInputType.ROOM }
                                 .forEach { type ->
                                     DropdownMenuItem(
-                                        text    = { Text(typeLabel(type)) },
+                                        text    = { EuLabel(typeLabel(type)) },
                                         onClick = {
                                             if (form.inputType != type) onFormChange(form.copy(inputType = type).withTypeDefaults())
                                             typeMenuExpanded = false
@@ -446,9 +449,10 @@ fun MetricEditorScreen(
                 modifier = Modifier.fillMaxWidth().handCursor(),
             ) {
                 Text(
-                    if (!isNew) "Save Changes"
-                    else if (intoCompound) "Add to Compound Panel"
-                    else "Create Metric & Panel",
+                    if (!isNew) "Save changes"
+                    else if (intoCompound) "Add to compound panel"
+                    else "Create metric & panel",
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.height(32.dp))
@@ -581,6 +585,7 @@ private fun MetricTypeFields(
                                 text  = if (form.sliderScale == "log") "Log" else "Linear",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             )
                         }
                         DropdownMenu(
@@ -588,11 +593,11 @@ private fun MetricTypeFields(
                             onDismissRequest = { sliderScaleMenuOpen = false },
                         ) {
                             DropdownMenuItem(
-                                text    = { Text("Linear") },
+                                text    = { EuLabel("Linear") },
                                 onClick = { up { copy(sliderScale = "linear") }; sliderScaleMenuOpen = false },
                             )
                             DropdownMenuItem(
-                                text    = { Text("Log") },
+                                text    = { EuLabel("Log") },
                                 onClick = { up { copy(sliderScale = "log") }; sliderScaleMenuOpen = false },
                             )
                         }
@@ -840,13 +845,13 @@ private fun MetricTypeFields(
                     },
                     enabled = newOption.isNotBlank(),
                     modifier = Modifier.align(Alignment.CenterVertically),
-                ) { Text("Add") }
+                ) { EuLabel("Add") }
             }
             Spacer(Modifier.height(8.dp))
             FilterChip(
                 selected = form.allowFreeEntry,
                 onClick  = { up { copy(allowFreeEntry = !allowFreeEntry) } },
-                label    = { Text("Allow free-text entry") },
+                label    = { EuLabel("Allow free-text entry") },
             )
             Spacer(Modifier.height(8.dp))
             SegmentedSelector(
@@ -942,7 +947,7 @@ private fun MetricTypeFields(
                     ) {
                         surveys.forEach { (id, title) ->
                             DropdownMenuItem(
-                                text    = { Text(title) },
+                                text    = { EuLabel(title) },
                                 onClick = {
                                     up { copy(surveyId = id, name = name.ifBlank { title }) }
                                     surveyMenuExpanded = false
@@ -951,7 +956,7 @@ private fun MetricTypeFields(
                         }
                     }
                 }
-                TextButton(onClick = onCreateSurvey) { Text("+ Create new survey") }
+                TextButton(onClick = onCreateSurvey) { EuLabel("+ Create new survey") }
             } else {
                 // Edit mode: the questionnaire link is fixed at creation and
                 // edited in the survey builder, not here.
@@ -1009,7 +1014,7 @@ private fun MetricTypeFields(
                     FilterChip(
                         selected = form.noteColourMode == key,
                         onClick  = { up { copy(noteColourMode = key) } },
-                        label    = { Text(chipLabel) },
+                        label    = { EuLabel(chipLabel) },
                     )
                 }
             }
@@ -1085,7 +1090,7 @@ private fun MetricTypeFields(
                         FilterChip(
                             selected = form.todoCleanup == key,
                             onClick  = { up { copy(todoCleanup = key) } },
-                            label    = { Text(chipLabel) },
+                            label    = { EuLabel(chipLabel) },
                         )
                     }
                 }
@@ -1164,7 +1169,7 @@ private fun MetricTypeFields(
     Spacer(Modifier.height(4.dp))
     if (!showMoreOptions) {
         TextButton(onClick = { showMoreOptions = true }) {
-            Text("More options — label, colours, tags, edit locking…")
+            EuLabel("More: label, colours, tags, locking…")
         }
     }
     if (showMoreOptions) {
@@ -1173,7 +1178,7 @@ private fun MetricTypeFields(
         if (form.displayName.isNotBlank()) showDisplayName = true
     }
     if (!showDisplayName) {
-        TextButton(onClick = { showDisplayName = true }) { Text("+ Home screen label (if different from name)") }
+        TextButton(onClick = { showDisplayName = true }) { EuLabel("+ Home screen label") }
     } else {
         OutlinedTextField(
             value         = form.displayName,
@@ -1187,7 +1192,7 @@ private fun MetricTypeFields(
 
     var showDescription by remember { mutableStateOf(form.description.isNotBlank()) }
     if (!showDescription) {
-        TextButton(onClick = { showDescription = true }) { Text("+ Description") }
+        TextButton(onClick = { showDescription = true }) { EuLabel("+ Description") }
     } else {
         OutlinedTextField(
             value         = form.description,
@@ -1202,7 +1207,7 @@ private fun MetricTypeFields(
 
     var showTags by remember { mutableStateOf(form.tags.isNotBlank()) }
     if (!showTags) {
-        TextButton(onClick = { showTags = true }) { Text("+ Tags") }
+        TextButton(onClick = { showTags = true }) { EuLabel("+ Tags") }
     } else {
         // Keyed on the store revision so a tag created from the "+ tag"
         // field is offered as a chip immediately.
@@ -1229,7 +1234,7 @@ private fun MetricTypeFields(
     // ── Incomplete colour (opt-in — defaults to warm grey) ───────────────
     var showIncompleteColour by remember { mutableStateOf(form.incompleteColorHex.isNotBlank()) }
     if (!showIncompleteColour) {
-        TextButton(onClick = { showIncompleteColour = true }) { Text("+ add custom incomplete colour") }
+        TextButton(onClick = { showIncompleteColour = true }) { EuLabel("+ add custom incomplete colour") }
     } else {
         Row(
             verticalAlignment     = Alignment.CenterVertically,
@@ -1239,7 +1244,7 @@ private fun MetricTypeFields(
             Text("Incomplete colour", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { up { copy(incompleteColorHex = "") }; showIncompleteColour = false }) {
-                Text("Remove")
+                EuLabel("Remove")
             }
         }
         ColourPickerRow(
@@ -1306,6 +1311,7 @@ private fun AddGoalButton(onClick: () -> Unit) {
             text  = "+ Add goal",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -1685,15 +1691,16 @@ private fun PeriodResetFields(
                                 text  = if (form.resetValue == "true") "Yes" else "No",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             )
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
-                                text    = { Text("No (default)") },
+                                text    = { EuLabel("No (default)") },
                                 onClick = { up { copy(resetValue = "false") }; menuOpen = false },
                             )
                             DropdownMenuItem(
-                                text    = { Text("Yes") },
+                                text    = { EuLabel("Yes") },
                                 onClick = { up { copy(resetValue = "true") }; menuOpen = false },
                             )
                         }
@@ -1744,7 +1751,7 @@ private fun PeriodResetSubFields(form: MetricForm, on: (MetricForm) -> Unit) {
                         selected = form.periodUnit == v,
                         onClick  = { up { copy(periodUnit = v) } },
                         shape    = SegmentedButtonDefaults.itemShape(index = i, count = 3),
-                        label    = { Text(lbl) },
+                        label    = { EuLabel(lbl) },
                     )
                 }
         }
@@ -1795,7 +1802,7 @@ private fun PeriodResetSubFields(form: MetricForm, on: (MetricForm) -> Unit) {
                         },
                         shape = SegmentedButtonDefaults.itemShape(index = i, count = weekDays.size),
                         icon  = {},
-                        label = { Text(lbl) },
+                        label = { EuLabel(lbl) },
                     )
                 }
             }
@@ -1822,7 +1829,7 @@ private fun PeriodResetSubFields(form: MetricForm, on: (MetricForm) -> Unit) {
                                 copy(fixedPeriodDaysOfMonth = newDays)
                             }
                         },
-                        label    = { Text(day.toString()) },
+                        label    = { EuLabel(day.toString()) },
                     )
                 }
             }
@@ -1858,7 +1865,7 @@ private fun PeriodGoalFields(form: MetricForm, on: (MetricForm) -> Unit) {
                         selected = form.goalPeriodUnit == v,
                         onClick  = { up { copy(goalPeriodUnit = v) } },
                         shape    = SegmentedButtonDefaults.itemShape(index = i, count = 3),
-                        label    = { Text(lbl) },
+                        label    = { EuLabel(lbl) },
                     )
                 }
         }
@@ -1898,7 +1905,7 @@ private fun PeriodGoalFields(form: MetricForm, on: (MetricForm) -> Unit) {
                         },
                         shape = SegmentedButtonDefaults.itemShape(index = i, count = weekDays.size),
                         icon  = {},
-                        label = { Text(lbl) },
+                        label = { EuLabel(lbl) },
                     )
                 }
             }
@@ -1925,7 +1932,7 @@ private fun PeriodGoalFields(form: MetricForm, on: (MetricForm) -> Unit) {
                                 copy(goalPeriodFixedDaysOfMonth = newDays)
                             }
                         },
-                        label    = { Text(day.toString()) },
+                        label    = { EuLabel(day.toString()) },
                     )
                 }
             }
@@ -1946,7 +1953,7 @@ private fun GoalPeriodExpander(form: MetricForm, on: (MetricForm) -> Unit, isEve
             up { copy(goalPeriodMode = "rolling") }
             showGoalPeriod = true
         }) {
-            Text("+ separate goal schedule (currently same as $periodWord)")
+            EuLabel("+ goal schedule (now same as $periodWord)")
         }
     } else {
         Spacer(Modifier.height(4.dp))
@@ -1972,7 +1979,7 @@ private fun GoalPeriodExpander(form: MetricForm, on: (MetricForm) -> Unit, isEve
                 TextButton(onClick = {
                     up { copy(goalPeriodMode = "same") }
                     showGoalPeriod = false
-                }) { Text("Same as $periodWord") }
+                }) { EuLabel("Same as $periodWord") }
             }
             Spacer(Modifier.height(4.dp))
             Text(
@@ -2014,7 +2021,7 @@ internal fun HexField(initial: String?, onCommit: (String) -> Unit) {
                 if (parsed == null) error = true else onCommit(parsed)
             },
             modifier = Modifier.handCursor(),
-        ) { Text("Use") }
+        ) { EuLabel("Use") }
     }
     if (error) Text(
         "Use 3 or 6 hex digits (0-9, A-F)",
@@ -2098,8 +2105,8 @@ internal fun ColourPickerRow(
                         .handCursor(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (hex == null) Text("✕", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (hex == null) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Close, contentDescription = "No colour",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                     if (isSelected && hex != null) Icon(
                         Icons.Outlined.Check, contentDescription = null,
                         modifier = Modifier.size(16.dp), tint = Color.White)
@@ -2171,9 +2178,9 @@ internal fun ColourPickerRow(
                     }
                 },
                 confirmButton = {
-                    if (isCustom) TextButton(onClick = { onSelectHex(null); wheelOpen = false }) { Text("Clear") }
+                    if (isCustom) TextButton(onClick = { onSelectHex(null); wheelOpen = false }) { EuLabel("Clear") }
                 },
-                dismissButton = { TextButton(onClick = { wheelOpen = false }) { Text("Cancel") } },
+                dismissButton = { TextButton(onClick = { wheelOpen = false }) { EuLabel("Cancel") } },
             )
         }
     }

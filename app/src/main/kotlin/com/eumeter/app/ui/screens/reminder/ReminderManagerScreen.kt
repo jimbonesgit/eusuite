@@ -18,6 +18,8 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.ui.reminder.ReminderFiring
 import com.eumeter.ui.reminder.ReminderManagerContent
+import com.eumeter.ui.reminder.reminderNoteText
+import com.eumeter.ui.reminder.reminderNoteWithText
 import com.eumeter.ui.util.ReminderEditItem
 import com.eumeter.ui.util.parseReminderEditItems
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 /**
@@ -56,6 +59,7 @@ fun ReminderManagerScreen(
             onRestore     = { uid -> viewModel.restore(uid) },
             onBack        = onBack,
             onOpenSettings = { onOpenMetricSettings(viewModel.metricId) },
+            onHistoryNote = { uid, text -> viewModel.setHistoryNote(uid, text) },
             history       = history.map { it.copy(restorable = it.uid in restorable) },
             draftKey      = "m:" + viewModel.metricId,
             modifier      = Modifier
@@ -70,7 +74,7 @@ fun ReminderManagerScreen(
 @HiltViewModel
 class ReminderManagerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    metricRepository: MetricRepository,
+    private val metricRepository: MetricRepository,
     private val reminderEngine: ReminderEngine,
 ) : ViewModel() {
     val metricId: Long = checkNotNull(savedStateHandle["metricId"])
@@ -87,7 +91,7 @@ class ReminderManagerViewModel @Inject constructor(
             rows.filter { !it.isReset && !it.isSummary }
                 .sortedByDescending { it.timestamp }
                 .take(40)
-                .map { ReminderFiring(it.timestamp, it.valueText.orEmpty(), it.valueInt != null, uid = it.uid.orEmpty()) }
+                .map { ReminderFiring(it.timestamp, it.valueText.orEmpty(), it.valueInt != null, uid = it.uid.orEmpty(), note = reminderNoteText(it.note)) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -97,6 +101,23 @@ class ReminderManagerViewModel @Inject constructor(
         val uid = com.eumeter.app.domain.sync.SyncStamp.newUid()
         viewModelScope.launch { reminderEngine.markDone(metricId, index, uid) }
         return uid
+    }
+
+    /** The person's note on a past firing. The row is read FRESH at the
+     *  write and only its words change — the engine's stamp ("seen", put
+     *  there from the notification meanwhile) stays. One write at a time,
+     *  in the order typed; outliving the screen, so the last words typed
+     *  before leaving are still written. */
+    private val noteWrites = kotlinx.coroutines.sync.Mutex()
+    fun setHistoryNote(entryUid: String, text: String) {
+        viewModelScope.launch(kotlinx.coroutines.NonCancellable) {
+            noteWrites.withLock {
+                val row = metricRepository.getEntryByUid(entryUid) ?: return@withLock
+                if (row.metricId != metricId) return@withLock
+                val next = reminderNoteWithText(row.note, text)
+                if (next != row.note) metricRepository.updateEntry(row.copy(note = next))
+            }
+        }
     }
 
     fun restore(entryUid: String) {

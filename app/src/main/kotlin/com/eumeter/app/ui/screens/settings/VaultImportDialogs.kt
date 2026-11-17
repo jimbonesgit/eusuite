@@ -1,9 +1,11 @@
 package com.eumeter.app.ui.screens.settings
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -101,7 +103,7 @@ internal fun VaultImportDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = planned != null && (choice == 0 || name.isNotBlank()),
                 onClick = {
                     val dest = when (choice) {
@@ -111,9 +113,9 @@ internal fun VaultImportDialog(
                     }
                     onStart(dest)
                 },
-            ) { Text("Import") }
+            ) { EuLabel("Import") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -154,7 +156,7 @@ internal fun VaultImportProgressDialog(
         },
         confirmButton = {
             TextButton(onClick = onClear, enabled = prog.finished) {
-                Text(if (prog.finished) "Done" else "Working…")
+                EuLabel(if (prog.finished) "Done" else "Working…")
             }
         },
     )

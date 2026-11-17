@@ -1,5 +1,6 @@
 package com.eumeter.eumessages
 
+import com.eumeter.ui.files.EuLabel
 import android.app.TimePickerDialog
 import android.content.Context
 import android.graphics.Bitmap
@@ -58,7 +59,7 @@ fun ColourRow(selected: String?, onSelect: (String?) -> Unit) {
             val on = (selected ?: "").equals(hex ?: "", ignoreCase = true)
             Box(
                 Modifier.size(38.dp).clip(CircleShape)
-                    .then(if (hex == null) Modifier.background(BrandBrush) else Modifier.background(parseColor(hex) ?: MaterialTheme.colorScheme.primary))
+                    .background(if (hex == null) FamilyAmber else parseColor(hex) ?: MaterialTheme.colorScheme.primary)
                     .then(if (on) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
                     .clickable { onSelect(hex) },
             )
@@ -113,21 +114,21 @@ fun AppearanceSettings() {
         Heading("Appearance")
         Choice(listOf("As the phone" to 0, "Dark" to 1, "Light" to 2), look.mode) { v -> set { it.copy(mode = v) } }
         Label("Theme colour")
-        Sub("The family's orange to amber, or your own. A conversation can also have a colour of its own, from its menu.")
+        Sub("The family's amber, or your own. A conversation can also have a colour of its own, from its menu.")
         ColourRow(look.accent) { hex -> set { it.copy(accent = hex) } }
         Label("Text size")
         Choice(listOf("Small" to 0.9f, "Standard" to 1f, "Large" to 1.15f, "Larger" to 1.3f), look.textScale) { v -> set { it.copy(textScale = v) } }
         Label("Rows")
         Choice(listOf("Roomy" to false, "Close" to true), look.compact) { v -> set { it.copy(compact = v) } }
         Label("Messages")
-        Choice(listOf("Round bubbles" to 0, "Squarer" to 1, "Plain lines" to 2), look.bubbles) { v -> set { it.copy(bubbles = v) } }
+        Choice(listOf("Bubbles" to 0, "Squarer" to 1, "Plain lines" to 2), look.bubbles) { v -> set { it.copy(bubbles = v) } }
         Label("Picture behind")
         Sub(if (look.wallpaperAt == 0L) "None: the theme's plain background." else "A picture of yours, behind the inbox and every conversation.")
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { pick.launch(arrayOf("image/*")) }, contentPadding = PaddingValues(0.dp)) { Text(if (look.wallpaperAt == 0L) "Choose…" else "Change…") }
+            TextButton(onClick = { pick.launch(arrayOf("image/*")) }, contentPadding = PaddingValues(0.dp)) { EuLabel(if (look.wallpaperAt == 0L) "Choose…" else "Change…") }
             if (look.wallpaperAt != 0L) {
                 Spacer(Modifier.width(16.dp))
-                TextButton(onClick = { Look.wallpaper(context).delete(); set { it.copy(wallpaperAt = 0) } }) { Text("Remove") }
+                TextButton(onClick = { Look.wallpaper(context).delete(); set { it.copy(wallpaperAt = 0) } }) { EuLabel("Remove") }
             }
         }
         if (look.wallpaperAt != 0L) {
@@ -148,7 +149,7 @@ fun SendingSettings() {
     val look = LocalLook.current
     Column {
         Heading("Sending")
-        Sub("Hold every message a few seconds before it goes, with Undo. To send one at a chosen time instead, hold the send button.")
+        Sub("Hold every message a few seconds before it goes, with Undo. To send one at a chosen time instead, use the clock beside Send.")
         Choice(listOf("At once" to 0, "5 s" to 5, "10 s" to 10, "30 s" to 30), look.holdSeconds) { v -> Look.set(context) { it.copy(holdSeconds = v) } }
     }
 }
@@ -244,8 +245,8 @@ fun LaterDialog(store: Store, c: Conv, close: () -> Unit) {
                 Row(Modifier.fillMaxWidth().clickable { pickTime(context) { set(it) } }.padding(vertical = 11.dp)) { Text("Pick a time…", style = MaterialTheme.typography.bodyLarge) }
             }
         },
-        confirmButton = { TextButton(close) { Text("Cancel") } },
-        dismissButton = { if (c.remindAt > 0) TextButton({ set(0) }) { Text("Dealt with") } },
+        confirmButton = { TextButton(close) { EuLabel("Cancel") } },
+        dismissButton = { if (c.remindAt > 0) TextButton({ set(0) }) { EuLabel("Dealt with") } },
     )
 }
 
@@ -261,6 +262,6 @@ fun ColourDialog(store: Store, c: Conv, close: () -> Unit) {
                 ColourRow(c.color.ifEmpty { null }) { hex -> close(); scope.launch(Dispatchers.IO) { store.setColor(c.id, hex ?: "") } }
             }
         },
-        confirmButton = { TextButton(close) { Text("Close") } },
+        confirmButton = { TextButton(close) { EuLabel("Close") } },
     )
 }

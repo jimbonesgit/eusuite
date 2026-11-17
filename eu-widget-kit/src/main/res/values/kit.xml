@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Rounded like a eumeter panel; Android 12+ uses the launcher's own radius (values-v31). -->
+    <dimen name="eu_widget_radius">18dp</dimen>
+    <string name="eu_widget_colours">Widget colours</string>
+    <!-- The preview's words; each app names its own. -->
+    <string name="eu_preview_title">Title</string>
+    <string name="eu_preview_value">12</string>
+    <string name="eu_preview_side">What it says</string>
+    <string name="eu_preview_detail">A quieter line</string>
+    <style name="Theme.EuWidgetKit.Config" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/eu_widget_ground</item>
+        <item name="android:statusBarColor">@color/eu_widget_ground</item>
+        <item name="android:navigationBarColor">@color/eu_widget_ground</item>
+    </style>
+    <style name="EuWidgetRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">3dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:visibility">gone</item>
+    </style>
+    <color name="eu_widget_ground">#0D0A08</color>
+    <color name="eu_widget_surface">#1C1815</color>
+    <color name="eu_widget_text">#E4DACD</color>
+    <color name="eu_widget_muted">#B8AC9F</color>
+    <color name="eu_widget_accent">#D4860A</color>
+</resources>

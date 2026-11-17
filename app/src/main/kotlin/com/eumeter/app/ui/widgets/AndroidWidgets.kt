@@ -1034,7 +1034,22 @@ private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (installed && !on && spec.kind !in setOf(WidgetKind.RESTART, WidgetKind.SHUTDOWN)) {
-                androidx.compose.material3.TextButton(onClick = { euhome.open(context) }) { Text("Open euhome\u2026") }
+                androidx.compose.material3.TextButton(onClick = { euhome.open(context) }) { Text("Open euhome\u2026", maxLines = 1, softWrap = false) }
+            }
+        }
+        // ANOTHER APP'S LIVE WIDGET: what it shows is its own business — its
+        // own set-up screen (the family's: colours, with eumeter's favourites)
+        // opens through euhome, its host.
+        spec.kind == WidgetKind.HOSTED -> {
+            Text(
+                "Another app's own widget, live, hosted by euhome.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (spec.hostedId != 0 && com.eumeter.app.data.launcher.Euhome.installed(context)) {
+                androidx.compose.material3.TextButton(onClick = {
+                    runCatching { context.startActivity(com.eumeter.app.data.launcher.Euhome.widgetConfigureIntent(spec.hostedId)) }
+                        .onFailure { Toast.makeText(context, "euhome needs updating for widgets", Toast.LENGTH_SHORT).show() }
+                }) { Text("The widget's own settings\u2026", maxLines = 1, softWrap = false) }
             }
         }
         // A BASIC: the phone's default app for its kind, or one chosen here
@@ -1054,10 +1069,10 @@ private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange
             )
             Row {
                 androidx.compose.material3.TextButton(onClick = { picking = !picking }) {
-                    Text(if (picking) "Hide apps" else if (chosen != null) "Change app" else "Choose an app")
+                    Text(if (picking) "Hide apps" else if (chosen != null) "Change app" else "Choose an app", maxLines = 1, softWrap = false)
                 }
                 if (chosen != null) androidx.compose.material3.TextButton(onClick = { onChange(spec.copy(packageName = "")) }) {
-                    Text("Use the phone's default")
+                    Text("Use the phone's default", maxLines = 1, softWrap = false)
                 }
             }
             if (picking) AppGrid(host = host, compact = true, onPick = { app -> onChange(spec.copy(packageName = app.packageName)); picking = false })
@@ -1074,7 +1089,7 @@ private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange
             }
             if (spec.kind != WidgetKind.WEB) {
                 androidx.compose.material3.TextButton(onClick = { picking = !picking }) {
-                    Text(if (appName != null) "Opens $appName — change" else "Pick an app")
+                    Text(if (appName != null) "Opens $appName — change" else "Pick an app", maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 if (picking) AppGrid(host = host, compact = true, onPick = { app -> onChange(spec.copy(packageName = app.packageName)); picking = false })
             }
@@ -1421,7 +1436,7 @@ fun AppGrid(
                 }
             }) { Text("Uninstall", maxLines = 1) }
         }
-            if (h.putOnHome != null) androidx.compose.material3.Button(modifier = Modifier.fillMaxWidth(), onClick = {
+            if (h.putOnHome != null) androidx.compose.material3.FilledTonalButton(modifier = Modifier.fillMaxWidth(), onClick = {
                 val items = picked.values.map { it.label to WidgetSpec(WidgetKind.APP, packageName = it.packageName) }
                 picked = emptyMap()
                 h.putOnHome?.invoke(items)
@@ -1431,7 +1446,7 @@ fun AppGrid(
                     if (items.size == 1) "${items.first().first} is on your home" else "${items.size} apps are on your home",
                     Toast.LENGTH_SHORT,
                 ).show()
-            }) { Text(if (picked.size == 1) "Put on home" else "Put ${picked.size} on home", maxLines = 1) }
+            }) { Text(if (picked.size == 1) "Put on home" else "Put ${picked.size} on home", maxLines = 1, softWrap = false) }
         }
     }
 }
@@ -1504,15 +1519,23 @@ fun NewWidgetDialog(
                         ) { r ->
                             val data = r.data
                             val id = data?.getIntExtra(com.eumeter.app.data.launcher.Euhome.EXTRA_WIDGET_ID, 0) ?: 0
-                            if (r.resultCode == android.app.Activity.RESULT_OK && id != 0) onCreate(
-                                data!!.getStringExtra(com.eumeter.app.data.launcher.Euhome.EXTRA_WIDGET_LABEL) ?: "Widget",
-                                WidgetSpec(
+                            if (r.resultCode == android.app.Activity.RESULT_OK && id != 0) {
+                                val name = data!!.getStringExtra(com.eumeter.app.data.launcher.Euhome.EXTRA_WIDGET_LABEL) ?: "Widget"
+                                val hosted = WidgetSpec(
                                     WidgetKind.HOSTED,
                                     packageName = data.getStringExtra(com.eumeter.app.data.launcher.Euhome.EXTRA_WIDGET_PACKAGE) ?: "",
                                     hostedId = id,
                                     hostedProvider = data.getStringExtra(com.eumeter.app.data.launcher.Euhome.EXTRA_WIDGET_PROVIDER) ?: "",
-                                ),
-                            )
+                                )
+                                // A widget that states its size lands at that size (the home
+                                // places what waits in PinInbox); otherwise the old full-width default.
+                                val span = com.eumeter.app.widget.hostedSpan(
+                                    data.getIntExtra(com.eumeter.app.data.launcher.Euhome.EXTRA_WIDGET_CELLS_W, 0),
+                                    data.getIntExtra(com.eumeter.app.data.launcher.Euhome.EXTRA_WIDGET_CELLS_H, 0),
+                                )
+                                if (span == null) onCreate(name, hosted)
+                                else { com.eumeter.app.widget.PinInbox.offer(com.eumeter.app.widget.PinInbox.Pending(name, hosted, span)); onDismiss() }
+                            }
                         }
                         NewWidgetRow(widgetKindIcon(WidgetKind.HOSTED), WidgetKind.HOSTED.title, WidgetKind.HOSTED.blurb) {
                             when {
@@ -1580,7 +1603,7 @@ fun NewWidgetDialog(
                 onClick = {
                     onCreateMany(picked.value.values.map { it.label to WidgetSpec(WidgetKind.APP, packageName = it.packageName) })
                 },
-            ) { Text("Add ${picked.value.size}") }
+            ) { Text("Add ${picked.value.size}", maxLines = 1, softWrap = false) }
             if (kind == WidgetKind.WEB) androidx.compose.material3.TextButton(
                 enabled = url.isNotBlank(),
                 onClick = {
@@ -1589,11 +1612,11 @@ fun NewWidgetDialog(
                     }
                     onCreate(name, WidgetSpec(WidgetKind.WEB, url = normalisedUrl(url)))
                 },
-            ) { Text("Add") }
+            ) { Text("Add", maxLines = 1, softWrap = false) }
         },
         dismissButton = {
             androidx.compose.material3.TextButton(onClick = { if (worldClock) worldClock = false else if (kind != null) kind = null else onDismiss() }) {
-                Text(if (kind != null || worldClock) "Back" else "Cancel")
+                Text(if (kind != null || worldClock) "Back" else "Cancel", maxLines = 1, softWrap = false)
             }
         },
     )
@@ -1637,7 +1660,11 @@ private fun NewWidgetRow(
             Text(title, style = if (sub) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = cs.primary)
             Text(blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
         }
-        if (fold != null) Text(if (fold) "▾" else "▸", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+        // a fold: Down while closed, Up while open (docs/FAMILY_UI.md §4) — an icon, not a text glyph
+        if (fold != null) Icon(
+            if (fold) com.eumeter.ui.files.EuIcons.Previous else com.eumeter.ui.files.EuIcons.Next,
+            contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -1694,7 +1721,7 @@ private fun BrightnessSheet(onDismiss: () -> Unit) {
                         "Allow euhome to modify system settings, and the slider works.",
                         style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.weight(1f),
                     )
-                    androidx.compose.material3.TextButton(onClick = { euhome.askQuickGrant(ctx, n); onDismiss() }) { Text("Allow…") }
+                    androidx.compose.material3.TextButton(onClick = { euhome.askQuickGrant(ctx, n); onDismiss() }) { Text("Allow…", maxLines = 1, softWrap = false) }
                 }
             }
         }

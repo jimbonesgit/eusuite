@@ -21,6 +21,7 @@ dependencies {
     implementation(libs.org.json)
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
     implementation(libs.coroutines.swing)
     testImplementation(libs.junit)
 }

@@ -33,6 +33,32 @@ class TotpGeneratorTest {
         assertEquals("94287082", Totp.code(s, 59))
     }
 
+    @Test fun scannedCodesAreTakenOrRefusedInWords() {
+        val ok = OtpScan.read("  otpauth://totp/Example:alice%40example.org?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Example&period=30\n")
+        ok as OtpScan.Result.Key
+        assertEquals("Example", ok.title)
+        assertEquals("alice@example.org", ok.account)
+        assertTrue(ok.text.startsWith("otpauth://totp/") && ok.text == ok.text.trim())
+        // What is stored reads back as the same key.
+        assertEquals(Totp.code(ok.spec, 59), Totp.code(Totp.parse(ok.text)!!, 59))
+
+        // No issuer anywhere: the account names it. Scheme and type in any case.
+        val bare = OtpScan.read("OTPAUTH://TOTP/bob?secret=GEZDGNBVGY3TQOJQ") as OtpScan.Result.Key
+        assertEquals("bob", bare.title)
+        // The issuer only in the label.
+        assertEquals("Site", (OtpScan.read("otpauth://totp/Site:bob?secret=GEZDGNBVGY3TQOJQ") as OtpScan.Result.Key).title)
+
+        fun no(s: String) = (OtpScan.read(s) as OtpScan.Result.No).why
+        assertTrue(no("otpauth://hotp/Example:alice?secret=GEZDGNBVGY3TQOJQ&counter=1").contains("counter"))
+        assertTrue(no("otpauth-migration://offline?data=CjEKCkhlbGxv").contains("export"))
+        assertTrue(no("otpauth://totp/Example:alice?issuer=Example").contains("damaged"))
+        assertTrue(no("otpauth://totp/Example?secret=not!base32").contains("damaged"))
+        assertTrue(no("otpauth://totp/Example?secret=GEZDGNBVGY3TQOJQ&digits=12").contains("damaged"))
+        assertTrue(no("https://example.org/").contains("isn't"))
+        assertTrue(no("GEZDGNBVGY3TQOJQ").contains("isn't"))   // a scan is a link; bare keys are typed
+        assertTrue(no("   ").contains("empty"))
+    }
+
     @Test fun readsBareSecretsLeniently() {
         val s = Totp.parse("gezd gnbv gy3t qojq gezd gnbv gy3t qojq")!!
         assertEquals("12345678901234567890", String(s.secret))

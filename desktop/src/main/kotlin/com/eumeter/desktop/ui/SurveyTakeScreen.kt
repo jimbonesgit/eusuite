@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -12,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -105,10 +106,10 @@ fun SurveyTakeScreen(
             Spacer(Modifier.height(8.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+            FilledTonalButton(
                 onClick = {
-                    if (problem != null) { showProblems = true; return@Button }
-                    val surveyRow = SurveyAdapter(store).rowOf(survey) ?: return@Button
+                    if (problem != null) { showProblems = true; return@FilledTonalButton }
+                    val surveyRow = SurveyAdapter(store).rowOf(survey) ?: return@FilledTonalButton
                     // Answers name their question by uid: a question's numeric
                     // id is local to this record, and an answer that survives a
                     // sync has to say which question it answered portably.
@@ -126,8 +127,8 @@ fun SurveyTakeScreen(
                 },
                 enabled = survey.questions.isNotEmpty(),
                 modifier = Modifier.handCursor(),
-            ) { Text("Submit") }
-            TextButton(onClick = onDone, modifier = Modifier.handCursor()) { Text("Cancel") }
+            ) { EuLabel("Submit") }
+            TextButton(onClick = onDone, modifier = Modifier.handCursor()) { EuLabel("Cancel") }
         }
     }
 }
@@ -168,7 +169,7 @@ private fun QuestionField(
                         FilterChip(
                             selected = draft.scalePoint == point,
                             onClick = { onChange { it.copy(scalePoint = point) } },
-                            label = { Text(question.labelForPoint(point)) },
+                            label = { EuLabel(question.labelForPoint(point)) },
                             modifier = Modifier.handCursor(),
                         )
                     }

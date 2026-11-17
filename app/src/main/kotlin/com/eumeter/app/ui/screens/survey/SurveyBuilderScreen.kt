@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.eumeter.app.ui.screens.survey
 
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.euBarBleed
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -85,12 +87,12 @@ fun SurveyBuilderScreen(
             .padding(horizontal = 16.dp),
     ) {
         // ── Top bar ──────────────────────────────────────────────────────────
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
             Text(
-                text     = if (title.isBlank()) "New Survey" else title,
+                text     = if (title.isBlank()) "New survey" else title,
                 style    = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
@@ -105,10 +107,10 @@ fun SurveyBuilderScreen(
             FilledTonalButton(
                 onClick = { viewModel.save { onBack() } },
                 enabled = viewModel.canSave,
-            ) { Text("Save") }
+            ) { EuLabel("Save") }
         }
 
-        HorizontalDivider()
+        HorizontalDivider(Modifier.euBarBleed(16.dp, 16.dp))
         if (viewModel.isEditing) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -121,7 +123,7 @@ fun SurveyBuilderScreen(
                 TextButton(
                     onClick = { viewModel.saveAsCopy { onBack() } },
                     enabled = viewModel.canSave,
-                ) { Text("Save as copy") }
+                ) { EuLabel("Save as copy") }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -173,7 +175,7 @@ fun SurveyBuilderScreen(
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Add question")
+                    EuLabel("Add question")
                 }
             }
 
@@ -242,7 +244,7 @@ private fun QuestionCard(
                     Icon(Icons.Outlined.Edit, contentDescription = "Edit question")
                 }
                 IconButton(onClick = onDelete) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "Delete question")
+                    Icon(Icons.Outlined.Delete, contentDescription = "Delete question", tint = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -318,7 +320,7 @@ private fun QuestionEditorDialog(
                         FilterChip(
                             selected = type == t,
                             onClick  = { type = t },
-                            label    = { Text(t.displayName) },
+                            label    = { EuLabel(t.displayName) },
                         )
                     }
                 }
@@ -409,10 +411,10 @@ private fun QuestionEditorDialog(
             FilledTonalButton(
                 enabled = buildQuestion() != null,
                 onClick = { buildQuestion()?.let(onConfirm) },
-            ) { Text(if (existing == null) "Add" else "Done") }
+            ) { EuLabel(if (existing == null) "Add" else "Done") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { EuLabel("Cancel") }
         },
     )
 }

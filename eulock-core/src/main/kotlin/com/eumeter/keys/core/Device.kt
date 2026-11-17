@@ -22,6 +22,13 @@ import javax.crypto.spec.SecretKeySpec
  *    tree uri on the phone, a path on the desktop); empty = none chosen.
  *  - [quick]: the phrase's bytes wrapped for quick unlock (fingerprint/screen
  *    lock on the phone, a passphrase on the desktop); null = phrase only.
+ *  - [quickOffered]: quick unlock has been offered here once (accepted or
+ *    not), so it is never offered unasked again.
+ *  - [clipTold]: the person has been told once that copies are cleared.
+ *  - [clipSeconds]: how long a copied secret stays on the clipboard.
+ *  - [recent]: the entries last opened on this device, newest first (their
+ *    random ids only — nothing of their content), so home can lead with
+ *    what is used. Never synced.
  */
 data class DeviceRecord(
     val deviceId: String,
@@ -30,11 +37,17 @@ data class DeviceRecord(
     val folderLabel: String = "",
     val quick: JSONObject? = null,
     val lockMinutes: Int = 5,
+    val quickOffered: Boolean = false,
+    val clipTold: Boolean = false,
+    val clipSeconds: Int = DEFAULT_CLIP_SECONDS,
+    val recent: List<String> = emptyList(),
 ) {
     fun toJson(): String = JSONObject()
         .put("deviceId", deviceId).put("keyId", keyId)
         .put("folderRef", folderRef).put("folderLabel", folderLabel)
         .put("quick", quick ?: JSONObject.NULL).put("lockMinutes", lockMinutes)
+        .put("quickOffered", quickOffered).put("clipTold", clipTold)
+        .put("clipSeconds", clipSeconds).put("recent", org.json.JSONArray(recent))
         .toString(2) + "\n"
 
     companion object {
@@ -44,8 +57,17 @@ data class DeviceRecord(
                 o.getString("deviceId"), o.getString("keyId"),
                 o.optString("folderRef"), o.optString("folderLabel"),
                 o.optJSONObject("quick"), o.optInt("lockMinutes", 5),
+                // An older record with quick unlock on was offered it, by definition.
+                o.optBoolean("quickOffered", o.optJSONObject("quick") != null), o.optBoolean("clipTold", false),
+                o.optInt("clipSeconds", DEFAULT_CLIP_SECONDS).takeIf { it in CLIP_CHOICES } ?: DEFAULT_CLIP_SECONDS,
+                o.optJSONArray("recent")?.let { a -> List(a.length()) { a.optString(it) }.filter { it.isNotEmpty() }.take(RECENT_KEPT) }.orEmpty(),
             )
         }.getOrNull()
+
+        const val DEFAULT_CLIP_SECONDS = 45
+        /** The clearing times offered. There is no "never": a password left on the clipboard is the worse mistake. */
+        val CLIP_CHOICES = listOf(20, 45, 120)
+        const val RECENT_KEPT = 40
 
         fun newDeviceId(random: SecureRandom = SecureRandom()): String =
             ByteArray(8).also { random.nextBytes(it) }.toHex()

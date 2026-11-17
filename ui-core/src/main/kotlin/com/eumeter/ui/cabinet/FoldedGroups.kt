@@ -1,5 +1,8 @@
 package com.eumeter.ui.cabinet
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -143,10 +146,14 @@ fun <T> FoldedGroups(
                             modifier = Modifier.weight(1f),
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
-                        if (folding) Text(
-                            "${g.totalCount}  " + (if (isOpen) "▾" else "▸"),
-                            style = MaterialTheme.typography.labelSmall, color = muted,
-                        )
+                        if (folding) {
+                            Text("${g.totalCount}", style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1, softWrap = false)
+                            androidx.compose.material3.Icon(
+                                if (isOpen) androidx.compose.material.icons.Icons.Outlined.KeyboardArrowUp else androidx.compose.material.icons.Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = if (isOpen) "Collapse" else "Expand", tint = muted,
+                                modifier = Modifier.padding(start = 4.dp).size(16.dp),
+                            )
+                        }
                     }
                 }
                 if (!isOpen) return

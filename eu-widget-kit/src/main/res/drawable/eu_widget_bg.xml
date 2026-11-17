@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WHITE on purpose: the widget's background tone is laid over it as a
+     colour filter (EuFace), which is the one way RemoteViews can colour a
+     rounded shape on every Android this family runs on. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#FFFFFFFF" />
+    <corners android:radius="@dimen/eu_widget_radius" />
+</shape>

@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.log
 
+import androidx.compose.foundation.layout.size
+import com.eumeter.ui.files.euBarBleed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -182,7 +184,7 @@ fun RoomDetailScreen(
             .padding(horizontal = 16.dp)
             .padding(bottom = 112.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed().fillMaxWidth()) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
@@ -239,10 +241,12 @@ fun RoomDetailScreen(
                     color    = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text  = "›",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // a row that leads somewhere (docs/FAMILY_UI.md §4): the icon, not a text glyph
+                androidx.compose.material3.Icon(
+                    com.eumeter.ui.files.EuIcons.Into,
+                    contentDescription = null,
+                    tint     = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }

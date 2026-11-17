@@ -2,16 +2,16 @@
    person's own chrome/userContent.css (the launcher adds it).
 
    Only Firefox's OWN pages (Settings, Add-ons, new tab…) take the family
-   accent, so they match the interface around them. Web pages are never
+   accent (amber #D4860A dark, #8A5500 light — docs/FAMILY_UI.md §1), so they match the interface around them. Web pages are never
    touched: a site looks exactly as its author made it. */
 @-moz-document url-prefix("about:") {
   @media not (forced-colors) {
     :root {
-      --color-accent-primary: light-dark(#B9452A, #FBB82E) !important;
-      --color-accent-primary-hover: light-dark(#9E3A22, #FCC658) !important;
-      --color-accent-primary-active: light-dark(#84301C, #FDD47F) !important;
-      --color-accent-primary-selected: light-dark(#B9452A, #FBB82E) !important;
-      --focus-outline-color: light-dark(#B9452A, #FBB82E) !important;
+      --color-accent-primary: light-dark(#8A5500, #D4860A) !important;
+      --color-accent-primary-hover: light-dark(#744700, #E09A2B) !important;
+      --color-accent-primary-active: light-dark(#5E3A00, #EBAF55) !important;
+      --color-accent-primary-selected: light-dark(#8A5500, #D4860A) !important;
+      --focus-outline-color: light-dark(#8A5500, #D4860A) !important;
     }
   }
 }

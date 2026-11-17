@@ -58,6 +58,25 @@ class FileKindsTest {
         assertTrue(FileKind.MARKDOWN.isTextLike)
         assertFalse(FileKind.PDF.isTextLike)
         assertEquals("V6", FileKind.PDF.viewer)
-        assertNull(FileKind.ARCHIVE.viewer)
+        assertEquals("V15", FileKind.ARCHIVE.viewer)
+        assertTrue("every kind opens in some viewer now", FileKind.entries.all { it.viewer != null })
+    }
+
+    @Test fun theNewKinds() {
+        assertEquals(FileKind.WEB, FileKinds.of("index.html"))
+        assertEquals(FileKind.WEB, FileKinds.of("page", "application/xhtml+xml"))
+        assertEquals(FileKind.WEB, FileKinds.of("saved.htm", "text/plain"))
+        assertEquals(FileKind.MAIL, FileKinds.of("letter.eml"))
+        assertEquals(FileKind.MAIL, FileKinds.of("letter.eml", "text/plain"))
+        assertEquals(FileKind.MAIL, FileKinds.of("x", "message/rfc822"))
+        assertEquals(FileKind.CALENDAR, FileKinds.of("invite.ics", "text/calendar"))
+        assertEquals(FileKind.CONTACT, FileKinds.of("ann.vcf", "text/x-vcard"))
+        assertEquals(FileKind.DOCUMENT, FileKinds.of("a.rtf", "text/rtf"))
+        assertEquals(FileKind.DOCUMENT, FileKinds.of("a.rtf", "text/plain"))
+        assertEquals(FileKind.DOCUMENT, FileKinds.of("book.epub"))
+        assertEquals(FileKind.ARCHIVE, FileKinds.of("b", "application/x-compressed-tar"))
+        assertEquals(FileKind.CODE, FileKinds.of("deploy.ps1"))
+        assertEquals(FileKind.IMAGE, FileKinds.of("logo.svg"))
+        assertTrue(FileKind.WEB.isTextLike && FileKind.CALENDAR.isTextLike && !FileKind.MAIL.isTextLike)
     }
 }

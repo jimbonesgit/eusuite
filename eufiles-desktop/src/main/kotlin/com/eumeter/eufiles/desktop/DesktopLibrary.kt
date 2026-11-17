@@ -53,7 +53,13 @@ data class DeskFolder(
 /** ~/.config/eufiles/desktop.properties — this computer's identity, its links, the eumeter folder. */
 class DeskConfig(private val file: File = File(System.getProperty("user.home"), ".config/eufiles/desktop.properties")) {
     private val p = Properties().apply { if (file.exists()) file.inputStream().use { load(it) } }
-    private fun save() { file.parentFile.mkdirs(); file.outputStream().use { p.store(it, "eufiles desktop") } }
+    /** Temp file + atomic move: a crash mid-write must never tear this device's identity and links. */
+    private fun save() {
+        file.parentFile.mkdirs()
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.outputStream().use { p.store(it, "eufiles desktop"); it.fd.sync() }
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    }
 
     val deviceId: String = p.getProperty("deviceId") ?: UUID.randomUUID().toString().take(12).also { p.setProperty("deviceId", it); save() }
     var deviceName: String

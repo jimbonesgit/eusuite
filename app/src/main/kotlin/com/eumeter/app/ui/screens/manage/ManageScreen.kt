@@ -1,5 +1,8 @@
 package com.eumeter.app.ui.screens.manage
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.euBarBleed
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -137,7 +140,7 @@ fun ManageScreen(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
@@ -159,7 +162,7 @@ fun ManageScreen(
                 Tab(
                     selected = section == key,
                     onClick  = { section = key },
-                    text     = { Text(label) },
+                    text     = { EuLabel(label) },
                 )
             }
         }
@@ -191,7 +194,7 @@ fun ManageScreen(
                 Tab(
                     selected = selectedTab == index,
                     onClick  = { selectedTab = index },
-                    text     = { Text(label) },
+                    text     = { EuLabel(label) },
                 )
             }
         }
@@ -256,10 +259,10 @@ fun ManageScreen(
                         viewModel.deleteMetricPermanently(metric)
                         pendingDeleteMetric = null
                     },
-                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                ) { Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteMetric = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingDeleteMetric = null }) { EuLabel("Cancel") }
             },
         )
     }
@@ -304,9 +307,9 @@ private fun MetricListItem(
                 )
             }
         }
-        TextButton(onClick = onEdit) { Text("Edit") }
+        TextButton(onClick = onEdit) { EuLabel("Edit") }
         TextButton(onClick = onToggleArchive) {
-            Text(if (metric.isArchived) "Unarchive" else "Archive")
+            EuLabel(if (metric.isArchived) "Unarchive" else "Archive")
         }
         if (metric.isArchived) {
             IconButton(onClick = onDeleteRequest) {
@@ -437,11 +440,11 @@ fun MetricDetailScreen(
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
-            Text("Edit Metric", style = MaterialTheme.typography.titleLarge)
+            Text("Edit metric", style = MaterialTheme.typography.titleLarge)
         }
 
         Spacer(Modifier.height(16.dp))
@@ -477,7 +480,7 @@ fun MetricDetailScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { viewModel.openFileIn() }) { Text("Change\u2026") }
+                TextButton(onClick = { viewModel.openFileIn() }) { EuLabel("Change\u2026") }
             }
             fileDests?.let { dests ->
                 com.eumeter.ui.cabinet.WindowDestinationDialog(
@@ -497,7 +500,7 @@ fun MetricDetailScreen(
         // route from a home panel's edit view to its data.
         if (hasEntries) {
             TextButton(onClick = { onViewLog(metricId) }) {
-                Text("View data →")
+                EuLabel("View data"); Spacer(Modifier.width(6.dp)); Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, contentDescription = null, modifier = Modifier.size(14.dp))
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -534,7 +537,7 @@ fun MetricDetailScreen(
                 ) {
                     textFamily.forEach { type ->
                         DropdownMenuItem(
-                            text    = { Text(type.displayName) },
+                            text    = { EuLabel(type.displayName) },
                             onClick = {
                                 viewModel.update {
                                     if (inputType == type) this
@@ -578,7 +581,7 @@ fun MetricDetailScreen(
                         .filter { it != Metric.InputType.INTEGER }
                         .forEach { type ->
                             DropdownMenuItem(
-                                text    = { Text(type.displayName) },
+                                text    = { EuLabel(type.displayName) },
                                 onClick = {
                                     viewModel.update {
                                         if (inputType == type) this
@@ -643,7 +646,7 @@ fun MetricDetailScreen(
             enabled  = !state.isSaving,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(if (state.isSaving) "Saving…" else "Save Changes")
+            EuLabel(if (state.isSaving) "Saving…" else "Save changes")
         }
         Spacer(Modifier.height(96.dp))
     }
@@ -678,6 +681,7 @@ internal fun AddGoalButton(onClick: () -> Unit) {
             text  = "+ Add goal",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -891,7 +895,7 @@ internal fun RingSoundRow(
         )
         Spacer(Modifier.weight(1f))
         Box {
-            TextButton(onClick = { soundMenuOpen = true }) { Text(currentSoundName) }
+            TextButton(onClick = { soundMenuOpen = true }) { EuLabel(currentSoundName) }
             DropdownMenu(
                 expanded         = soundMenuOpen,
                 onDismissRequest = {
@@ -902,14 +906,14 @@ internal fun RingSoundRow(
                 // RANDOM FIRST — the default: a different alarm sound every
                 // ring. The preview plays one of them.
                 DropdownMenuItem(
-                    text    = { Text("Random") },
+                    text    = { EuLabel("Random") },
                     onClick = {
                         onPick(com.eumeter.app.data.time.AlarmSounds.RANDOM)
                         com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, systemSounds.randomOrNull()?.second)
                     },
                 )
                 DropdownMenuItem(
-                    text    = { Text("Phone's default alarm") },
+                    text    = { EuLabel("Phone's default alarm") },
                     onClick = {
                         onPick(com.eumeter.app.data.time.AlarmSounds.SYSTEM)
                         // Preview exactly what the ring will do — alarm stream and all.
@@ -918,7 +922,7 @@ internal fun RingSoundRow(
                 )
                 systemSounds.forEach { (title, uri) ->
                     DropdownMenuItem(
-                        text    = { Text(title) },
+                        text    = { EuLabel(title) },
                         onClick = {
                             onPick(uri)
                             com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, uri)
@@ -926,7 +930,7 @@ internal fun RingSoundRow(
                     )
                 }
                 DropdownMenuItem(
-                    text    = { Text("Custom file…") },
+                    text    = { EuLabel("Custom file…") },
                     onClick = {
                         soundMenuOpen = false
                         customSoundPicker.launch(arrayOf("audio/*"))
@@ -1135,7 +1139,7 @@ internal fun PeriodResetFields(
                         selected = state.periodUnit == v,
                         onClick  = { onUpdate { copy(periodUnit = v) } },
                         shape    = SegmentedButtonDefaults.itemShape(index = i, count = 3),
-                        label    = { Text(lbl) },
+                        label    = { EuLabel(lbl) },
                     )
                 }
         }
@@ -1188,7 +1192,7 @@ internal fun PeriodResetFields(
                         },
                         shape = SegmentedButtonDefaults.itemShape(index = i, count = weekDays.size),
                         icon  = {},
-                        label = { Text(lbl) },
+                        label = { EuLabel(lbl) },
                     )
                 }
             }
@@ -1215,7 +1219,7 @@ internal fun PeriodResetFields(
                                 copy(fixedPeriodDaysOfMonth = newDays)
                             }
                         },
-                        label    = { Text(day.toString()) },
+                        label    = { EuLabel(day.toString()) },
                     )
                 }
             }
@@ -1247,15 +1251,16 @@ internal fun PeriodResetFields(
                                 text  = if (state.resetValue == "true") "Yes" else "No",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             )
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
-                                text    = { Text("No (default)") },
+                                text    = { EuLabel("No (default)") },
                                 onClick = { onUpdate { copy(resetValue = "false") }; menuOpen = false },
                             )
                             DropdownMenuItem(
-                                text    = { Text("Yes") },
+                                text    = { EuLabel("Yes") },
                                 onClick = { onUpdate { copy(resetValue = "true") }; menuOpen = false },
                             )
                         }
@@ -1312,7 +1317,7 @@ internal fun PeriodResetSubFields(
                         selected = state.periodUnit == v,
                         onClick  = { onUpdate { copy(periodUnit = v) } },
                         shape    = SegmentedButtonDefaults.itemShape(index = i, count = 3),
-                        label    = { Text(lbl) },
+                        label    = { EuLabel(lbl) },
                     )
                 }
         }
@@ -1365,7 +1370,7 @@ internal fun PeriodResetSubFields(
                         },
                         shape = SegmentedButtonDefaults.itemShape(index = i, count = weekDays.size),
                         icon  = {},
-                        label = { Text(lbl) },
+                        label = { EuLabel(lbl) },
                     )
                 }
             }
@@ -1392,7 +1397,7 @@ internal fun PeriodResetSubFields(
                                 copy(fixedPeriodDaysOfMonth = newDays)
                             }
                         },
-                        label    = { Text(day.toString()) },
+                        label    = { EuLabel(day.toString()) },
                     )
                 }
             }
@@ -1428,7 +1433,7 @@ internal fun PeriodGoalFields(
                         selected = state.goalPeriodUnit == v,
                         onClick  = { onUpdate { copy(goalPeriodUnit = v) } },
                         shape    = SegmentedButtonDefaults.itemShape(index = i, count = 3),
-                        label    = { Text(lbl) },
+                        label    = { EuLabel(lbl) },
                     )
                 }
         }
@@ -1468,7 +1473,7 @@ internal fun PeriodGoalFields(
                         },
                         shape = SegmentedButtonDefaults.itemShape(index = i, count = weekDays.size),
                         icon  = {},
-                        label = { Text(lbl) },
+                        label = { EuLabel(lbl) },
                     )
                 }
             }
@@ -1495,7 +1500,7 @@ internal fun PeriodGoalFields(
                                 copy(goalPeriodFixedDaysOfMonth = newDays)
                             }
                         },
-                        label    = { Text(day.toString()) },
+                        label    = { EuLabel(day.toString()) },
                     )
                 }
             }
@@ -1519,7 +1524,7 @@ internal fun GoalPeriodExpander(
             onUpdate { copy(goalPeriodMode = "rolling") }
             showGoalPeriod = true
         }) {
-            Text("+ separate goal schedule (currently same as $periodWord)")
+            EuLabel("+ goal schedule (now same as $periodWord)")
         }
     } else {
         Spacer(Modifier.height(4.dp))
@@ -1545,7 +1550,7 @@ internal fun GoalPeriodExpander(
                 TextButton(onClick = {
                     onUpdate { copy(goalPeriodMode = "same") }
                     showGoalPeriod = false
-                }) { Text("Same as $periodWord") }
+                }) { EuLabel("Same as $periodWord") }
             }
             Spacer(Modifier.height(4.dp))
             Text(
@@ -1685,6 +1690,7 @@ internal fun MetricTypeFields(
                                 text  = if (state.sliderScale == "log") "Log" else "Linear",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             )
                         }
                         DropdownMenu(
@@ -1692,11 +1698,11 @@ internal fun MetricTypeFields(
                             onDismissRequest = { sliderScaleMenuOpen = false },
                         ) {
                             DropdownMenuItem(
-                                text    = { Text("Linear") },
+                                text    = { EuLabel("Linear") },
                                 onClick = { onUpdate { copy(sliderScale = "linear") }; sliderScaleMenuOpen = false },
                             )
                             DropdownMenuItem(
-                                text    = { Text("Log") },
+                                text    = { EuLabel("Log") },
                                 onClick = { onUpdate { copy(sliderScale = "log") }; sliderScaleMenuOpen = false },
                             )
                         }
@@ -1947,13 +1953,13 @@ internal fun MetricTypeFields(
                     },
                     enabled = newOption.isNotBlank(),
                     modifier = Modifier.align(Alignment.CenterVertically),
-                ) { Text("Add") }
+                ) { EuLabel("Add") }
             }
             Spacer(Modifier.height(8.dp))
             FilterChip(
                 selected = state.allowFreeEntry,
                 onClick  = { onUpdate { copy(allowFreeEntry = !allowFreeEntry) } },
-                label    = { Text("Allow free-text entry") },
+                label    = { EuLabel("Allow free-text entry") },
             )
             Spacer(Modifier.height(8.dp))
             SegmentedSelector(
@@ -2051,7 +2057,7 @@ internal fun MetricTypeFields(
                     ) {
                         availableSurveys.forEach { survey ->
                             DropdownMenuItem(
-                                text    = { Text(survey.title) },
+                                text    = { EuLabel(survey.title) },
                                 onClick = {
                                     onUpdate { copy(surveyId = survey.id, name = name.ifBlank { survey.title }) }
                                     surveyMenuExpanded = false
@@ -2060,7 +2066,7 @@ internal fun MetricTypeFields(
                         }
                     }
                 }
-                TextButton(onClick = onCreateSurvey) { Text("+ Create new survey") }
+                TextButton(onClick = onCreateSurvey) { EuLabel("+ Create new survey") }
             } else {
                 // Edit mode: the questionnaire link is fixed at creation and
                 // edited in the survey builder, not here.
@@ -2129,7 +2135,7 @@ internal fun MetricTypeFields(
                     FilterChip(
                         selected = state.noteColourMode == key,
                         onClick  = { onUpdate { copy(noteColourMode = key) } },
-                        label    = { Text(chipLabel) },
+                        label    = { EuLabel(chipLabel) },
                     )
                 }
             }
@@ -2212,7 +2218,7 @@ internal fun MetricTypeFields(
                         FilterChip(
                             selected = state.todoCleanup == key,
                             onClick  = { onUpdate { copy(todoCleanup = key) } },
-                            label    = { Text(chipLabel) },
+                            label    = { EuLabel(chipLabel) },
                         )
                     }
                 }
@@ -2354,7 +2360,7 @@ internal fun MetricTypeFields(
         var showSurvey by remember { mutableStateOf(false) }
         var showTags by remember { mutableStateOf(false) }
         if (state.roomRequireSession && !showSurvey && state.surveyId <= 0L) {
-            TextButton(onClick = { showSurvey = true }) { Text("Add a start survey…") }
+            TextButton(onClick = { showSurvey = true }) { EuLabel("Add a start survey…") }
         }
         if (state.roomRequireSession && (showSurvey || state.surveyId > 0L)) {
         Text(
@@ -2369,13 +2375,13 @@ internal fun MetricTypeFields(
             FilterChip(
                 selected = state.surveyId <= 0L,
                 onClick  = { onUpdate { copy(surveyId = -1L) } },
-                label    = { Text("None") },
+                label    = { EuLabel("None") },
             )
             availableSurveys.forEach { sv ->
                 FilterChip(
                     selected = state.surveyId == sv.id,
                     onClick  = { onUpdate { copy(surveyId = sv.id) } },
-                    label    = { Text(sv.title) },
+                    label    = { EuLabel(sv.title) },
                 )
             }
             // Rooms shouldn't require a detour through the surveys hub —
@@ -2386,7 +2392,7 @@ internal fun MetricTypeFields(
                 FilterChip(
                     selected = false,
                     onClick  = roomSurveyPath,
-                    label    = { Text("+ New survey") },
+                    label    = { EuLabel("+ New survey") },
                 )
             }
         }
@@ -2400,7 +2406,7 @@ internal fun MetricTypeFields(
         // Tags go anywhere, on anything — rooms included; asked for, not
         // presented.
         if (!showTags && state.tags.isBlank()) {
-            TextButton(onClick = { showTags = true }) { Text("Add tags…") }
+            TextButton(onClick = { showTags = true }) { EuLabel("Add tags…") }
         } else {
             TagPickerSection(
                 onCreateTag   = onCreateTag,
@@ -2428,7 +2434,7 @@ internal fun MetricTypeFields(
         }
         if (importedRoom == null) {
             TextButton(onClick = { roomFilePicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) {
-                Text("Import a shared room file…")
+                EuLabel("Import a shared room file…")
             }
             if (state.roomImportCode.isNotBlank()) {
                 Text(
@@ -2447,7 +2453,7 @@ internal fun MetricTypeFields(
                     color    = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { onUpdate { copy(roomImportCode = "") } }) { Text("Clear") }
+                TextButton(onClick = { onUpdate { copy(roomImportCode = "") } }) { EuLabel("Clear") }
             }
         }
         return
@@ -2514,7 +2520,7 @@ internal fun MetricTypeFields(
     Spacer(Modifier.height(4.dp))
     if (!showMoreOptions) {
         TextButton(onClick = { showMoreOptions = true }) {
-            Text("More options — label, colours, tags, edit locking…")
+            EuLabel("More: label, colours, tags, locking…")
         }
     }
     if (showMoreOptions) {
@@ -2526,7 +2532,7 @@ internal fun MetricTypeFields(
         if (state.displayName.isNotBlank()) showDisplayName = true
     }
     if (!showDisplayName) {
-        TextButton(onClick = { showDisplayName = true }) { Text("+ Home screen label (if different from name)") }
+        TextButton(onClick = { showDisplayName = true }) { EuLabel("+ Home screen label") }
     } else {
         OutlinedTextField(
             value         = state.displayName,
@@ -2541,7 +2547,7 @@ internal fun MetricTypeFields(
     // Description (collapsed by default)
     var showDescription by remember { mutableStateOf(state.description.isNotBlank()) }
     if (!showDescription) {
-        TextButton(onClick = { showDescription = true }) { Text("+ Description") }
+        TextButton(onClick = { showDescription = true }) { EuLabel("+ Description") }
     } else {
         OutlinedTextField(
             value         = state.description,
@@ -2557,7 +2563,7 @@ internal fun MetricTypeFields(
     // Tags (collapsed by default)
     var showTags by remember { mutableStateOf(state.tags.isNotBlank()) }
     if (!showTags) {
-        TextButton(onClick = { showTags = true }) { Text("+ Tags") }
+        TextButton(onClick = { showTags = true }) { EuLabel("+ Tags") }
     } else {
         TagPickerSection(
             onCreateTag   = onCreateTag,
@@ -2586,7 +2592,7 @@ internal fun MetricTypeFields(
     // there is a goal and it is not yet met.
     var showIncompleteColour by remember { mutableStateOf(state.incompleteColorHex.isNotBlank()) }
     if (!showIncompleteColour) {
-        TextButton(onClick = { showIncompleteColour = true }) { Text("+ add custom incomplete colour") }
+        TextButton(onClick = { showIncompleteColour = true }) { EuLabel("+ add custom incomplete colour") }
     } else {
         Row(
             verticalAlignment     = Alignment.CenterVertically,
@@ -2596,7 +2602,7 @@ internal fun MetricTypeFields(
             Text("Incomplete colour", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { onUpdate { copy(incompleteColorHex = "") }; showIncompleteColour = false }) {
-                Text("Remove")
+                EuLabel("Remove")
             }
         }
         ColourPickerRow(
@@ -2720,8 +2726,8 @@ internal fun ColourPickerRow(
                         .clickable { onSelectHex(hex) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (hex == null) Text("✕", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (hex == null) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Close, contentDescription = "No colour",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                     if (isSelected && hex != null) Icon(
                         Icons.Outlined.Check, contentDescription = null,
                         modifier = Modifier.size(16.dp), tint = Color.White)

@@ -46,6 +46,15 @@
         <intent>
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
         </intent>
+        <!-- The family's own widgets, by name: their receivers are not
+             exported (only Android speaks to them), which the intent above
+             does not see. -->
+        <package android:name="com.eumeter.app" />
+        <package android:name="com.eumeter.euweather" />
+        <package android:name="com.eumeter.eumessages" />
+        <package android:name="com.eumeter.eufiles" />
+        <package android:name="com.eumeter.eumaps" />
+        <package android:name="com.eumeter.eusync" />
     </queries>
 
     <application

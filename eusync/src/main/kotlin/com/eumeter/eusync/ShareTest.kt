@@ -1,6 +1,7 @@
 package com.eumeter.eusync
 
 import androidx.compose.foundation.layout.Column
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -245,13 +246,13 @@ internal fun ShareTestDialog(
                         "Keep this screen open on both until it finishes (up to a few minutes).",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Text("Host phone", style = MaterialTheme.typography.titleSmall, color = EuColors.GoldBright)
-                OutlinedTextField(email, { email = it }, label = { Text("Joiner's Google address") },
+                Text("Host phone", style = MaterialTheme.typography.titleSmall, color = EuColors.OnSurfaceWarm)
+                OutlinedTextField(email, { email = it }, label = { EuLabel("Joiner's Google address") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
-                TextButton(onClick = { onRunHost(email) }) { Text("Run as host") }
-                Text("Joiner phone", style = MaterialTheme.typography.titleSmall, color = EuColors.GoldBright)
-                TextButton(onClick = onRunJoiner) { Text("Run as joiner (opens the chooser)") }
-                TextButton(onClick = onCleanup) { Text("Clean up (host: deletes the test folder)") }
+                TextButton(onClick = { onRunHost(email) }) { EuLabel("Run as host") }
+                Text("Joiner phone", style = MaterialTheme.typography.titleSmall, color = EuColors.OnSurfaceWarm)
+                TextButton(onClick = onRunJoiner) { EuLabel("Run as joiner (opens the chooser)") }
+                TextButton(onClick = onCleanup) { EuLabel("Clean up (host: deletes the test folder)") }
                 busy?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = EuColors.OnSurfaceMuted) }
                 report?.let {
                     SelectionContainer {

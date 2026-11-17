@@ -75,4 +75,6 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.material.icons.ext)
     implementation(libs.coroutines.android)
+    // The family's widget face and tone picker (the home-screen widget, Widget.kt).
+    implementation(project(":eu-widget-kit"))
 }

@@ -1,5 +1,12 @@
 package com.eumeter.eumessages
 
+import com.eumeter.ui.files.EuDeleteIcon
+import com.eumeter.ui.files.EuGearMenu
+import com.eumeter.ui.files.EuNavRow
+import com.eumeter.ui.files.EuSection
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.EuSwitchRow
+import com.eumeter.ui.files.EuTopBar
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -46,6 +53,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -59,7 +67,11 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Bookmark
-import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Schedule
@@ -67,6 +79,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -99,6 +112,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -286,7 +300,7 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
         onDismissRequest = { setShared(null) },
         title = { Text("Not a chat export") },
         text = { Text("eumessages can take shared text, or the chat file an app's own “Export chat” writes.") },
-        confirmButton = { TextButton({ setShared(null) }) { Text("OK") } },
+        confirmButton = { TextButton({ setShared(null) }) { EuLabel("OK") } },
     )
 }
 
@@ -314,9 +328,11 @@ private fun Inbox(
     var later by rememberSaveable { mutableStateOf(false) }
     var space by rememberSaveable { mutableStateOf<String?>(null) }
     var content by rememberSaveable { mutableStateOf<String?>(null) }
+    /** Messages or emails only ([Rules.MESSAGES] / [Rules.EMAILS]); null = both. */
+    var kind by rememberSaveable { mutableStateOf<Int?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(showUnread) { if (showUnread > 0) { unreadOnly = true; archived = false; later = false; space = null; source = null; content = null } }
+    LaunchedEffect(showUnread) { if (showUnread > 0) { unreadOnly = true; archived = false; later = false; space = null; source = null; content = null; kind = null } }
     val spaces = loaded(store, initial = emptyList()) { store.spaces() }
     val allSources = loaded(store, initial = emptyList()) { store.sources() }
     val sources = allSources.filter { it.lastTime > 0 }
@@ -328,9 +344,16 @@ private fun Inbox(
     val carried = loaded(store, initial = emptyMap()) { store.contentCounts() }
     val held = loaded(store, initial = 0) { if (Later.holding(store)) store.held else 0 }
     val nextRound = loaded(store, initial = null as Long?) { if (Later.holding(store)) Later.nextRound(store.rounds, System.currentTimeMillis()) else null }
-    val hits = loaded(store, source, query, archived, unreadOnly, space, later, initial = null as List<Hit>?) { store.conversations(source, query, archived, unreadOnly, space, later) }
-    val filtered = source != null || archived || unreadOnly || later || space != null || content != null
-    fun clear() { source = null; archived = false; unreadOnly = false; later = false; space = null; content = null }
+    val hits = loaded(store, source, query, archived, unreadOnly, space, later, kind, initial = null as List<Hit>?) { store.conversations(source, query, archived, unreadOnly, space, later, kind) }
+    // the two categories: which are in the inbox at all (settings, the gear), and how many conversations of each are held
+    val showMessages = loaded(store, initial = true) { store.showMessages }
+    val showEmails = loaded(store, initial = true) { store.showEmails }
+    val kinds = loaded(store, initial = 0 to 0) { store.kindCounts() }
+    val bothKinds = kinds.first > 0 && kinds.second > 0 && showMessages && showEmails
+    val deliver = loaded(store, initial = false) { store.deliver }
+    val roundsOn = loaded(store, initial = false) { store.roundsOn && store.roundTimes.isNotBlank() }
+    val filtered = source != null || archived || unreadOnly || later || space != null || content != null || kind != null
+    fun clear() { source = null; archived = false; unreadOnly = false; later = false; space = null; content = null; kind = null }
     BackHandler(picking != null || searching || filtered) {
         when { picking != null && !searching -> picking(); searching -> { searching = false; query = "" }; else -> clear() }
     }
@@ -338,10 +361,11 @@ private fun Inbox(
     if (unreadOnly && unreadCount == 0 && hits?.isEmpty() == true) unreadOnly = false
     if (later && laterCount == 0 && hits?.isEmpty() == true) later = false
     if (space != null && space !in spaces && hits?.isEmpty() == true) space = null
+    if (kind != null && !bothKinds && hits?.isEmpty() == true) kind = null
     val grid = look.home == 1 && picking == null && !filtered && !searching
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 6.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (searching) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true, shape = RoundedCornerShape(26.dp),
@@ -349,17 +373,32 @@ private fun Inbox(
                 )
                 IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.Outlined.Close, "Close search") }
             } else {
-                EuMark(30.dp)
+                EuMark(28.dp)
                 Spacer(Modifier.width(10.dp))
                 Text(
                     when { picking != null -> "Send to…"; archived -> "Archived"; later -> "To answer"; space != null -> space!!; else -> "eumessages" },
-                    style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
                 IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search") }
                 if (picking != null) IconButton(onClick = picking) { Icon(Icons.Outlined.Close, "Cancel") }
                 else {
-                    IconButton(onClick = compose) { Icon(Icons.Outlined.Edit, "New message") }
-                    IconButton(onClick = openSettings) { Icon(Icons.Outlined.Settings, "Settings") }
+                    IconButton(onClick = compose) { Icon(Icons.Outlined.Add, "New") }
+                    // the gear: the few things flipped often, then the way to everything else
+                    EuGearMenu(onOpenSettings = openSettings) {
+                        Switch("Messages", showMessages) { store.showMessages = it }
+                        Switch("Emails", showEmails) { store.showEmails = it }
+                        Divider()
+                        Choice("Home", listOf("List", "Grid"), look.home.coerceIn(0, 1)) { i -> Look.set(context) { it.copy(home = i) }; clear() }
+                        Divider()
+                        Switch("eumessages notifies", deliver) { on ->
+                            // switching it on may need Android's own permission, which is asked on the settings page
+                            if (!on) store.deliver = false else if (Notifier.allowed(context)) store.deliver = true else openSettings()
+                        }
+                        Switch("Rounds", roundsOn, enabled = deliver) { on ->
+                            if (on && store.roundTimes.isBlank()) store.rounds = "08:30,13:00,18:30" else store.roundsOn = on
+                            Later.arm(context)
+                        }
+                    }
                 }
             }
         }
@@ -368,7 +407,7 @@ private fun Inbox(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("$held held for ${clock(context, nextRound)}", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { scope.launch(Dispatchers.IO) { Later.bringRound(context, store) }; unreadOnly = true }) { Text("Open now") }
+            TextButton(onClick = { scope.launch(Dispatchers.IO) { Later.bringRound(context, store) }; unreadOnly = true }) { EuLabel("Open now") }
         }
         if (hits?.isNotEmpty() == true || filtered) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 5.dp),
@@ -379,12 +418,16 @@ private fun Inbox(
                 for ((i, icon) in listOf(Icons.AutoMirrored.Outlined.ViewList to "List", Icons.Outlined.GridView to "Grid").withIndex()) {
                     val on = look.home == i
                     Box(
-                        Modifier.clip(RoundedCornerShape(50)).then(if (on) Modifier.background(accentBrush()) else Modifier)
+                        Modifier.clip(RoundedCornerShape(50)).then(if (on) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)) else Modifier)
                             .clickable { Look.set(context) { it.copy(home = i) }; clear() }.padding(horizontal = 11.dp, vertical = 6.dp),
-                    ) { Icon(icon.first, icon.second, Modifier.size(19.dp), tint = if (on) onAccent() else MaterialTheme.colorScheme.onSurfaceVariant) }
+                    ) { Icon(icon.first, icon.second, Modifier.size(19.dp), tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
             if (filtered) Chip("All", null, false) { clear() }
+            if (bothKinds || kind != null) {
+                Chip("Messages", null, kind == Rules.MESSAGES) { val v = if (kind == Rules.MESSAGES) null else Rules.MESSAGES; clear(); kind = v }
+                Chip("Emails", null, kind == Rules.EMAILS) { val v = if (kind == Rules.EMAILS) null else Rules.EMAILS; clear(); kind = v }
+            }
             if (unreadCount > 0 || unreadOnly) Chip("Unread $unreadCount", null, unreadOnly) { val v = !unreadOnly; clear(); unreadOnly = v }
             if (laterCount > 0 || later) Chip("To answer $laterCount", null, later) { val v = !later; clear(); later = v }
             for (sp in spaces) Chip(sp, null, space == sp) { val v = if (space == sp) null else sp; clear(); space = v }
@@ -392,11 +435,11 @@ private fun Inbox(
             if (archivedCount > 0) Chip("Archived", null, archived) { val v = !archived; clear(); archived = v }
         }
         // by what messages carry: only the kinds there are any of
-        val kinds = contentKinds.filter { (carried[it.first] ?: 0) > 0 || content == it.first }
-        if (kinds.isNotEmpty() && picking == null && !searching) Row(
+        val carriedKinds = contentKinds.filter { (carried[it.first] ?: 0) > 0 || content == it.first }
+        if (carriedKinds.isNotEmpty() && picking == null && !searching) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) { for ((k, label) in kinds) Chip(label, null, content == k, small = true) { val v = if (content == k) null else k; clear(); content = v } }
+        ) { for ((k, label) in carriedKinds) Chip(label, null, content == k, small = true) { val v = if (content == k) null else k; clear(); content = v } }
         when {
             content != null -> FoundList(store, content!!, open)
             grid -> GridHome(store, open) { sp -> space = sp }
@@ -432,7 +475,7 @@ internal fun Chip(label: String, pkg: String?, on: Boolean, small: Boolean = fal
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (pkg != null) { AppIcon(pkg, 18); Spacer(Modifier.width(6.dp)) }
-        Text(label, style = if (small) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge, color = if (small && !on) c.onSurfaceVariant else c.onSurface)
+        EuLabel(label, style = if (small) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge, color = if (small && !on) c.onSurfaceVariant else c.onSurface)
     }
 }
 
@@ -458,7 +501,7 @@ private fun ConvRow(store: Store, h: Hit, showSource: Boolean, onOpen: () -> Uni
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.titleMedium, fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal,
+                        style = MaterialTheme.typography.titleMedium, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
                     )
                     if (c.pinned) { Spacer(Modifier.width(6.dp)); Icon(Icons.Outlined.PushPin, "Pinned", Modifier.size(14.dp), tint = colors.onSurfaceVariant) }
                     if (c.quiet) { Spacer(Modifier.width(6.dp)); Icon(Icons.Outlined.NotificationsOff, "Quiet", Modifier.size(14.dp), tint = colors.onSurfaceVariant) }
@@ -549,7 +592,7 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
             }
         })
         if (more) DropdownMenuItem({ Text(if (c.archived) "Unarchive" else "Archive") }, { io { store.setArchived(c.id, !c.archived) }; if (!c.archived) onGone() })
-        if (more) DropdownMenuItem({ Text("Delete") }, { dismiss(); askDelete = true })
+        if (more) { HorizontalDivider(); DropdownMenuItem({ Text("Delete…", color = MaterialTheme.colorScheme.error) }, { dismiss(); askDelete = true }) }
     }
     if (grouping) GroupDialog(store, c) { grouping = false }
     if (laterOpen) LaterDialog(store, c) { laterOpen = false }
@@ -569,7 +612,7 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
                 }
             }
         },
-        confirmButton = { TextButton({ notifying = false }) { Text("Close") } },
+        confirmButton = { TextButton({ notifying = false }) { EuLabel("Close") } },
     )
     details?.let { raw ->
         AlertDialog(
@@ -584,15 +627,15 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
                     )
                 }
             },
-            confirmButton = { TextButton({ details = null }) { Text("Close") } },
+            confirmButton = { TextButton({ details = null }) { EuLabel("Close") } },
         )
     }
     if (askDelete) AlertDialog(
         onDismissRequest = { askDelete = false },
         title = { Text("Delete this conversation?") },
         text = { Text("Removes what eumessages kept of “${c.title}”. Nothing changes in ${appLabel(context, c.pkg)}.") },
-        confirmButton = { TextButton({ askDelete = false; onGone(); scope.launch(Dispatchers.IO) { store.deleteConv(c.id) } }) { Text("Delete") } },
-        dismissButton = { TextButton({ askDelete = false }) { Text("Cancel") } },
+        confirmButton = { TextButton({ askDelete = false; onGone(); scope.launch(Dispatchers.IO) { store.deleteConv(c.id) } }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ askDelete = false }) { EuLabel("Cancel") } },
     )
 }
 
@@ -619,15 +662,15 @@ private fun GroupDialog(store: Store, c: Conv, close: () -> Unit) {
                 OutlinedTextField(name, { name = it }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(top = 6.dp), placeholder = { Text("A new group's name") })
             }
         },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { put(name) }) { Text("Add") } },
-        dismissButton = { if (c.space.isNotEmpty()) TextButton({ put("") }) { Text("Take out of ${c.space}") } else TextButton(close) { Text("Cancel") } },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { put(name) }) { EuLabel("Add") } },
+        dismissButton = { if (c.space.isNotEmpty()) TextButton({ put("") }) { EuLabel("Take out of ${c.space}") } else TextButton(close) { EuLabel("Cancel") } },
     )
 }
 
 @Composable
 private fun Welcome(askAccess: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        EuMark(96.dp, typing = true)
+        EuMark(96.dp)
         Spacer(Modifier.height(20.dp))
         Text("All your messages, one place", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
@@ -637,7 +680,7 @@ private fun Welcome(askAccess: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(20.dp))
-        FilledTonalButton(onClick = askAccess) { Text("Allow notification access") }
+        FilledTonalButton(onClick = askAccess) { EuLabel("Allow notification access") }
     }
 }
 
@@ -652,7 +695,7 @@ private fun AccessLost(askAccess: () -> Unit) {
 @Composable
 internal fun Quiet(text: String, waiting: Boolean) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (waiting) { EuMark(72.dp, typing = true); Spacer(Modifier.height(16.dp)) }
+        if (waiting) { EuMark(72.dp); Spacer(Modifier.height(16.dp)) }
         Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -663,6 +706,7 @@ private sealed interface Line {
     data class Day(val label: String) : Line
     /** [first]/[last] of a run from one sender: the name sits over the first, the clock under the last. */
     data class Bubble(val m: Msg, val showSender: Boolean, val first: Boolean, val last: Boolean) : Line
+    val key: Any get() = when (this) { is Day -> "d$label"; is Bubble -> m.id }
 }
 
 private val linkPattern = Regex("""(https?://\S+|www\.\S+)""")
@@ -734,6 +778,20 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
     var shown by remember { mutableStateOf<File?>(null) }
     var picked by remember { mutableStateOf(-1L) }
     var laterOpen by remember { mutableStateOf(false) }
+    // THE CHAT STAYS AT ITS END: after sending, and when a message arrives while the end was in view. (Newest is
+    // item 0 of a reversed list; a new item put in front of the one in view would otherwise leave the view where it
+    // was, one message short of the end.) Reading further up is left alone.
+    val listState = rememberLazyListState()
+    var newestSeen by remember(id) { mutableStateOf<Any?>(null) }
+    LaunchedEffect(lines.firstOrNull()?.key) {
+        val newest = lines.firstOrNull() ?: return@LaunchedEffect
+        val before = newestSeen
+        newestSeen = newest.key
+        if (before == null || before == newest.key) return@LaunchedEffect
+        val added = lines.indexOfFirst { it.key == before }.let { if (it < 0) lines.size else it }
+        val mine = (newest as? Line.Bubble)?.m?.out == true
+        if (mine || listState.firstVisibleItemIndex <= added) listState.scrollToItem(0)
+    }
     // Typed text is kept as it is typed (quietly), and the inbox is told when the thread is left.
     LaunchedEffect(draft) { delay(400); withContext(Dispatchers.IO) { store.setDraft(id, draft) } }
     val latestDraft by rememberUpdatedState(draft)
@@ -757,9 +815,9 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
     fun send(text: String) { if (look.holdSeconds > 0) goAt(text, System.currentTimeMillis() + look.holdSeconds * 1000L) else goNow(text) }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-            Face(store, conv, 38, badge = true)
+            Face(store, conv, 36, badge = true)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(conv.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -782,17 +840,15 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
         // read here, not there: said plainly, with the one button that changes it
         if (unreadThere) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Still unread in $app: reading here tells nobody.", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { InboxService.markReadThere(context, conv.pkg, conv.key); store.bump() }) { Text("Mark read there") }
+            TextButton(onClick = { InboxService.markReadThere(context, conv.pkg, conv.key); store.bump() }) { EuLabel("Mark read there") }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-            items(lines.size, key = { i -> when (val l = lines[i]) { is Line.Day -> "d" + l.label; is Line.Bubble -> l.m.id } }) { i ->
+        HorizontalDivider()
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, reverseLayout = true, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+            items(lines.size, key = { i -> lines[i].key }) { i ->
                 when (val l = lines[i]) {
                     is Line.Day -> Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            l.label, Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 10.dp, vertical = 3.dp),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        // the day, said quietly between its messages
+                        Text(l.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     is Line.Bubble -> BubbleRow(store, l, picked == l.m.id, { picked = if (picked == l.m.id) -1 else l.m.id }) { shown = it }
                 }
@@ -801,7 +857,7 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
         // written and waiting: for its time, or for the seconds in which it can still be taken back
         for (p in pending) Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalAlignment = Alignment.End) {
             Text(
-                p.text, Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, accentBrush(), RoundedCornerShape(18.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
+                p.text, Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
                 style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -810,13 +866,13 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
                     when { p.waiting -> "Its time came, and it could not go from here"; left < 90 -> "Goes in $left s"; else -> "Goes ${momentLabel(context, p.due)}" },
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (p.waiting) TextButton(onClick = { if (InboxService.handOff(context, conv.pkg, conv.key, p.text)) scope.launch(Dispatchers.IO) { store.removePending(p.id) } }) { Text("Send in $app") }
-                else if (left >= 90) TextButton(onClick = { scope.launch(Dispatchers.IO) { store.removePending(p.id); Later.arm(context) }; goNow(p.text) }) { Text("Send now") }
+                if (p.waiting) TextButton(onClick = { if (InboxService.handOff(context, conv.pkg, conv.key, p.text)) scope.launch(Dispatchers.IO) { store.removePending(p.id) } }) { EuLabel("Send in $app") }
+                else if (left >= 90) TextButton(onClick = { scope.launch(Dispatchers.IO) { store.removePending(p.id); Later.arm(context) }; goNow(p.text) }) { EuLabel("Send now") }
                 TextButton(onClick = {
                     // taken back: the words return to the composer if it is empty, and are never lost otherwise
                     if (draft.isBlank()) draft = p.text
                     scope.launch(Dispatchers.IO) { store.removePending(p.id); Later.arm(context) }
-                }) { Text(if (!p.waiting && left < 90) "Undo" else "Take back") }
+                }) { EuLabel(if (!p.waiting && left < 90) "Undo" else "Take back") }
             }
         }
         if (conv.remindAt > 0) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -825,7 +881,7 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
                 listOf("To answer " + momentLabel(context, conv.remindAt), conv.remindNote).filter { it.isNotBlank() }.joinToString(": "),
                 Modifier.weight(1f).clickable { laterOpen = true }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
             )
-            TextButton(onClick = { scope.launch(Dispatchers.IO) { store.setRemind(id, 0); Later.arm(context) } }) { Text("Dealt with") }
+            TextButton(onClick = { scope.launch(Dispatchers.IO) { store.setRemind(id, 0); Later.arm(context) } }) { EuLabel("Dealt with") }
         }
         if (failed) Text(
             "That didn't go from here: the reply path for this conversation has closed. Your words are kept.",
@@ -840,35 +896,43 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.Bottom) {
             OutlinedTextField(
                 value = draft, onValueChange = { draft = it; failed = false }, modifier = Modifier.weight(1f), maxLines = 5,
-                shape = RoundedCornerShape(26.dp), placeholder = { Text(if (canReply) "Reply through $app" else "Write here, send in $app") },
+                shape = RoundedCornerShape(20.dp), placeholder = { Text(if (canReply) "Reply through $app" else "Write here, send in $app") },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
-            Spacer(Modifier.width(8.dp))
             val ready = draft.isNotBlank()
+            val c = MaterialTheme.colorScheme
+            // SEND LATER, in plain sight: the clock beside Send (ghosted until there is something to send).
             Box {
-                Box(
-                    Modifier.padding(bottom = 4.dp).size(48.dp).clip(CircleShape)
-                        .then(if (ready) Modifier.background(accentBrush()) else Modifier.background(MaterialTheme.colorScheme.surfaceVariant))
-                        .combinedClickable(
-                            enabled = ready || !canReply,
-                            onClick = {
-                                if (canReply) send(draft.trim())
-                                else if (InboxService.handOff(context, conv.pkg, conv.key, draft.trim())) draft = ""
-                            },
-                            onLongClick = { if (ready) sendMenu = true },      // held: choose when it goes
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (canReply) Icons.AutoMirrored.Outlined.Send else Icons.AutoMirrored.Outlined.OpenInNew, if (canReply) "Send (hold to send later)" else "Send in $app",
-                        tint = if (ready) onAccent() else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                IconButton(onClick = { sendMenu = true }, enabled = ready, modifier = Modifier.padding(bottom = 4.dp)) {
+                    Icon(Icons.Outlined.Schedule, "Send later", tint = if (ready) c.onSurfaceVariant else c.onSurfaceVariant.copy(alpha = 0.38f))
                 }
                 DropdownMenu(expanded = sendMenu, onDismissRequest = { sendMenu = false }) {
-                    Text("Send later", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    for ((label, t) in laterMoments()) DropdownMenuItem({ Text("$label · ${momentLabel(context, t)}") }, { sendMenu = false; goAt(draft.trim(), t) })
-                    DropdownMenuItem({ Text("Pick a time…") }, { sendMenu = false; val text = draft.trim(); pickTime(context) { t -> goAt(text, t) } })
+                    Text("Send later", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+                    for ((label, t) in laterMoments()) DropdownMenuItem({ EuLabel("$label · ${momentLabel(context, t)}", style = MaterialTheme.typography.bodyLarge) }, { sendMenu = false; goAt(draft.trim(), t) })
+                    DropdownMenuItem({ EuLabel("Pick a time…", style = MaterialTheme.typography.bodyLarge) }, { sendMenu = false; val text = draft.trim(); pickTime(context) { t -> goAt(text, t) } })
+                    if (!canReply) Text(
+                        "At its time it is brought back to you to send in $app: it cannot go by itself until this chat has a message to answer.",
+                        Modifier.widthIn(max = 260.dp).padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+                    )
                 }
+            }
+            Box(
+                Modifier.padding(bottom = 4.dp).size(48.dp).clip(CircleShape)
+                    .background(if (ready) c.primary.copy(alpha = 0.20f) else c.surfaceVariant)
+                    .combinedClickable(
+                        enabled = ready || !canReply,
+                        onClick = {
+                            if (canReply) send(draft.trim())
+                            else if (InboxService.handOff(context, conv.pkg, conv.key, draft.trim())) draft = ""
+                        },
+                        onLongClick = { if (ready) sendMenu = true },      // held: the same choice of when it goes
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (canReply) Icons.AutoMirrored.Outlined.Send else Icons.AutoMirrored.Outlined.OpenInNew, if (canReply) "Send" else "Send in $app",
+                    tint = if (ready) c.primary else c.onSurfaceVariant,
+                )
             }
         }
         if (canReply) Spacer(Modifier.height(8.dp)) else Text(
@@ -889,15 +953,19 @@ private fun BubbleRow(store: Store, l: Line.Bubble, picked: Boolean, pick: () ->
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val plain = look.bubbles == 2
-    val big = if (look.bubbles == 1) 9.dp else 18.dp; val small = if (look.bubbles == 1) 3.dp else 5.dp
+    // the family's corners: 12 dp for a card, 4 dp where two bubbles of one run meet ("squarer": 8 and 2)
+    val big = if (look.bubbles == 1) 8.dp else 12.dp; val small = if (look.bubbles == 1) 2.dp else 4.dp
     // a run from one sender reads as one block: the corners between its bubbles are tight
     val shape = if (m.out) RoundedCornerShape(big, if (l.first) big else small, if (l.last) big else small, big)
     else RoundedCornerShape(if (l.first) big else small, big, big, if (l.last) big else small)
+    // Surface steps, not fills: theirs one step up from the page, the person's own the same step with a breath of the accent.
+    val fill = if (m.out) lerp(c.surfaceVariant, c.primary, 0.14f) else c.surfaceVariant
+    var showWas by remember(m.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(top = if (l.first) (if (look.compact) 4.dp else 6.dp) else 2.dp), horizontalAlignment = if (m.out) Alignment.End else Alignment.Start) {
-        if (l.showSender) Text(m.sender, Modifier.padding(start = if (plain) 2.dp else 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelMedium, color = c.secondary)
+        if (l.showSender) Text(m.sender, Modifier.padding(start = if (plain) 2.dp else 12.dp, bottom = 2.dp), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         Column(
             Modifier.widthIn(max = 320.dp).clip(shape)
-                .then(if (plain) Modifier else Modifier.background(if (m.out) c.primary.copy(alpha = 0.24f) else c.surfaceVariant))
+                .then(if (plain) Modifier else Modifier.background(fill))
                 .clickable(onClick = pick)
                 .padding(horizontal = if (plain) 2.dp else 12.dp, vertical = if (look.compact) 4.dp else 7.dp),
         ) {
@@ -905,29 +973,40 @@ private fun BubbleRow(store: Store, l: Line.Bubble, picked: Boolean, pick: () ->
             if (file != null) {
                 val bmp by produceState<ImageBitmap?>(null, file) { value = withContext(Dispatchers.IO) { decode(file, 1024) } }
                 bmp?.let {
-                    Image(it, "Picture", Modifier.padding(bottom = 4.dp).widthIn(max = 296.dp).heightIn(max = 360.dp).clip(RoundedCornerShape(10.dp)).clickable { show(file) }, contentScale = ContentScale.Fit)
+                    Image(it, "Picture", Modifier.padding(bottom = 4.dp).widthIn(max = 296.dp).heightIn(max = 360.dp).clip(RoundedCornerShape(8.dp)).clickable { show(file) }, contentScale = ContentScale.Fit)
                 }
             }
-            // all shown text is selectable; web addresses in it open
+            // all shown text is selectable; web addresses in it open. A message its sender deleted keeps its words, greyed.
             if (file == null || m.text != "[picture]") SelectionContainer {
-                Text(linked(m.text, c.primary), style = MaterialTheme.typography.bodyLarge, color = if (plain && m.out) c.primary else c.onSurface)
+                Text(linked(m.text, c.primary), style = MaterialTheme.typography.bodyLarge, color = if (m.gone) c.onSurfaceVariant else c.onSurface)
             }
-            if (l.last || m.star) Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            if (showWas && m.was != null) SelectionContainer {
+                Text("Before: " + m.was, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            }
+            // under EVERY message: when it came, and what became of it — small and muted
+            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 if (m.star) { Icon(Icons.Outlined.Bookmark, "Kept", Modifier.size(12.dp), tint = c.primary); Spacer(Modifier.width(4.dp)) }
-                if (l.last) Text(clock(context, m.time), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+                val marks = listOfNotNull("Deleted by sender".takeIf { m.gone }, "Edited".takeIf { m.was != null }, clock(context, m.time))
+                Text(
+                    marks.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant.copy(alpha = 0.8f), maxLines = 1,
+                    modifier = if (m.was != null) Modifier.clickable { showWas = !showWas } else Modifier,
+                )
             }
         }
         // a tapped message offers what can be done with it
-        if (picked) Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            TextButton(onClick = { pick(); scope.launch(Dispatchers.IO) { store.setStar(m.id, !m.star) } }) { Text(if (m.star) "Unkeep" else "Keep") }
-            TextButton(onClick = {
+        if (picked) Row(verticalAlignment = Alignment.CenterVertically) {
+            val tint = c.onSurfaceVariant
+            IconButton(onClick = { pick(); scope.launch(Dispatchers.IO) { store.setStar(m.id, !m.star) } }) {
+                Icon(if (m.star) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder, if (m.star) "Unkeep" else "Keep", tint = if (m.star) c.primary else tint)
+            }
+            IconButton(onClick = {
                 pick()
                 context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("message", m.text))
-            }) { Text("Copy") }
-            TextButton(onClick = {
+            }) { Icon(Icons.Outlined.ContentCopy, "Copy", tint = tint) }
+            IconButton(onClick = {
                 pick()
                 runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m.text), null)) }
-            }) { Text("Share") }
+            }) { Icon(Icons.Outlined.Share, "Share", tint = tint) }
         }
     }
 }
@@ -953,7 +1032,11 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
     val readThere = loaded(store, initial = false) { store.markReadThere }
     val deliver = loaded(store, initial = false) { store.deliver }
     val takeOver = loaded(store, initial = false) { store.takeOver }
-    val rounds = loaded(store, initial = "") { store.rounds }
+    val rounds = loaded(store, initial = "") { store.roundTimes }
+    val showMessages = loaded(store, initial = true) { store.showMessages }
+    val showEmails = loaded(store, initial = true) { store.showEmails }
+    var seeing by remember { mutableStateOf(false) }
+    var passedOver by remember { mutableStateOf<List<Skipped>?>(null) }
     var contactsOn by remember { mutableStateOf(Contacts.allowed(context)) }
     val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { contactsOn = it }
     val homeApp by produceState(false) { value = withContext(Dispatchers.IO) { Launcher.available(context) } }
@@ -975,11 +1058,8 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-            Text("Settings", style = MaterialTheme.typography.titleLarge)
-        }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+        EuTopBar("Settings", back)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
             item {
                 Text("Notification access", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
@@ -988,51 +1068,37 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                     else "Off. Nothing new arrives until it is allowed.",
                     style = MaterialTheme.typography.bodyMedium, color = muted,
                 )
-                TextButton(onClick = askAccess, contentPadding = PaddingValues(0.dp)) { Text(if (access) "Open system setting" else "Allow notification access") }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "It cannot see messages from before it was allowed, muted conversations, apps that hide notification content, or what you send from the other app.",
-                    style = MaterialTheme.typography.bodySmall, color = muted,
+                TextButton(onClick = askAccess, contentPadding = PaddingValues(0.dp)) { EuLabel(if (access) "Open system setting" else "Allow notification access") }
+                EuNavRow("What eumessages can and cannot see", { seeing = true }, about = "Read receipts, reactions, edits, deleted messages, pictures: what a notification carries and what it does not.")
+                EuNavRow("Notifications passed over", { scope.launch { passedOver = withContext(Dispatchers.IO) { store.skipped() } } }, about = "Ones that looked like a message and were not taken as one, with how the app described them.")
+                Spacer(Modifier.height(20.dp))
+                EuSwitchRow(
+                    "Reading here marks it read there", readThere, { store.markReadThere = it },
+                    about = "Opening a conversation presses its app's own “mark as read”. The other side may see it as read, and the app's notification goes.",
                 )
-                Spacer(Modifier.height(20.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Reading here marks it read there", style = MaterialTheme.typography.titleMedium)
-                        Text("Opening a conversation presses its app's own “mark as read”. The other side may see it as read, and the app's notification goes.", style = MaterialTheme.typography.bodySmall, color = muted)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(checked = readThere, onCheckedChange = { store.markReadThere = it })
-                }
-                Spacer(Modifier.height(20.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("eumessages delivers the notifications", style = MaterialTheme.typography.titleMedium)
-                        Text("Each new message gets one notification from eumessages. A tap opens it here; its Reply goes out through the app the message came from.", style = MaterialTheme.typography.bodySmall, color = muted)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(checked = deliver, onCheckedChange = { on ->
+                Spacer(Modifier.height(12.dp))
+                EuSwitchRow(
+                    "eumessages delivers the notifications", deliver,
+                    { on ->
                         if (!on) store.deliver = false
                         else if (Build.VERSION.SDK_INT >= 33 && !Notifier.allowed(context)) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                         else store.deliver = true
-                    })
-                }
+                    },
+                    about = "Each new message gets one notification from eumessages. A tap opens it here; its Reply goes out through the app the message came from.",
+                )
                 if (deliver) {
                     Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Take the apps' own notifications down", style = MaterialTheme.typography.titleMedium)
-                            Text("So a message ends up showing once, from eumessages. The app's own notification stands for a few seconds first, with its sound; “Notifications” beside each app below opens its own setting, where it can be made silent.", style = MaterialTheme.typography.bodySmall, color = muted)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(checked = takeOver, onCheckedChange = { store.takeOver = it })
-                    }
+                    EuSwitchRow(
+                        "Take the apps' own notifications down", takeOver, { store.takeOver = it },
+                        about = "So a message ends up showing once, from eumessages. The app's own notification stands for a few seconds first, with its sound; the bell beside each app below opens its own setting, where it can be made silent.",
+                    )
                 }
                 Spacer(Modifier.height(20.dp))
             }
             item {
                 Text("Mirror", style = MaterialTheme.typography.titleMedium)
                 Text("When messages reach you, and through which apps: counted here, from what arrived here.", style = MaterialTheme.typography.bodySmall, color = muted)
-                TextButton(onClick = openMirror, contentPadding = PaddingValues(0.dp)) { Text("Open the mirror") }
+                TextButton(onClick = openMirror, contentPadding = PaddingValues(0.dp)) { EuLabel("Open the mirror") }
                 Spacer(Modifier.height(16.dp))
                 RoundsSettings(store, rounds, deliver)
                 Spacer(Modifier.height(20.dp))
@@ -1049,7 +1115,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                     else "Off. With it, people can be found by name, calls and chats open in WhatsApp or Signal from a conversation's menu, and the same person is linked across apps.",
                     style = MaterialTheme.typography.bodySmall, color = muted,
                 )
-                if (!contactsOn) TextButton(onClick = { askContacts.launch(android.Manifest.permission.READ_CONTACTS) }, contentPadding = PaddingValues(0.dp)) { Text("Allow contacts") }
+                if (!contactsOn) TextButton(onClick = { askContacts.launch(android.Manifest.permission.READ_CONTACTS) }, contentPadding = PaddingValues(0.dp)) { EuLabel("Allow contacts") }
                 if (homeApp) {
                     Spacer(Modifier.height(16.dp))
                     Text("eumeter is the home app", style = MaterialTheme.typography.titleMedium)
@@ -1057,18 +1123,24 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 }
                 Spacer(Modifier.height(20.dp))
             }
+            item {
+                EuSection("Messages and emails", "Two categories. One that is off stays out of the inbox and raises nothing; it is still written down, and is all there when switched back on.")
+                EuSwitchRow("Messages", showMessages, { store.showMessages = it }, about = "Chats and texts.")
+                EuSwitchRow("Emails", showEmails, { store.showEmails = it }, about = "Mail, as mail apps announce it.")
+                Spacer(Modifier.height(20.dp))
+            }
             if (sources.isNotEmpty()) item {
-                Text("Apps", style = MaterialTheme.typography.titleMedium)
-                Text("Switch one off and eumessages stops taking its messages. What is already here stays.", style = MaterialTheme.typography.bodySmall, color = muted)
+                EuSection("Apps", "Switch one off and eumessages stops taking anything from it. What is already here stays.")
                 Spacer(Modifier.height(6.dp))
             }
-            items(sources, key = { it.pkg }) { s ->
+            // message apps first, then mail apps; within each, the most recently heard from first
+            items(sources.sortedBy { it.kind }, key = { it.pkg }) { s ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     AppIcon(s.pkg, 30); Spacer(Modifier.width(12.dp))
                     Text(appLabel(context, s.pkg), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (deliver) TextButton(onClick = {
+                    if (deliver) IconButton(onClick = {
                         runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, s.pkg)) }
-                    }) { Text("Notifications") }
+                    }) { Icon(Icons.Outlined.Notifications, "${appLabel(context, s.pkg)}'s own notification setting", tint = muted) }
                     Switch(checked = s.included, onCheckedChange = { on -> scope.launch(Dispatchers.IO) { store.setIncluded(s.pkg, on) } })
                 }
             }
@@ -1082,25 +1154,69 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                         "Signal, everything: Settings › Chats › Export chat history, then choose the main.jsonl file it wrote.",
                     style = MaterialTheme.typography.bodySmall, color = muted,
                 )
-                TextButton(enabled = !importing, onClick = { pickSignal.launch(arrayOf("*/*")) }, contentPadding = PaddingValues(0.dp)) {
-                    Text(if (importing) "Reading Signal's export…" else "Choose Signal's main.jsonl")
+                Button(enabled = !importing, onClick = { pickSignal.launch(arrayOf("*/*")) }) {
+                    EuLabel(if (importing) "Reading Signal's export…" else "Choose Signal's main.jsonl")
                 }
                 imported?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
             }
             item {
                 Spacer(Modifier.height(20.dp))
-                TextButton(onClick = { askWipe = true }, contentPadding = PaddingValues(0.dp)) { Text("Delete everything kept here", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { askWipe = true }, contentPadding = PaddingValues(0.dp)) { EuDeleteIcon(null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); EuLabel("Delete everything kept here", color = MaterialTheme.colorScheme.error) }
             }
         }
+    }
+    if (seeing) AlertDialog(
+        onDismissRequest = { seeing = false },
+        title = { Text("What eumessages can and cannot see") },
+        text = { SelectionContainer { Text(CAN_AND_CANNOT, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium) } },
+        confirmButton = { TextButton({ seeing = false }) { EuLabel("Close") } },
+    )
+    passedOver?.let { list ->
+        AlertDialog(
+            onDismissRequest = { passedOver = null },
+            title = { Text("Passed over") },
+            text = {
+                // newest first; field names and titles only, no message text — all of it can be selected and copied
+                SelectionContainer {
+                    Text(
+                        if (list.isEmpty()) "Nothing yet. When an app eumessages listens to posts a notification that looks like a message and is not taken as one (a community's announcements, say), it is listed here with how the app described it."
+                        else list.joinToString("\n\n") { k -> "${appLabel(context, k.pkg)} · ${DateFormat.format("d MMM HH:mm", k.time)}\n${k.why}\n${k.what.trim()}" },
+                        Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = { TextButton({ passedOver = null }) { EuLabel("Close") } },
+        )
     }
     if (askWipe) AlertDialog(
         onDismissRequest = { askWipe = false },
         title = { Text("Delete everything?") },
         text = { Text("Removes every conversation and picture eumessages has kept. Nothing changes in the apps the messages came from.") },
-        confirmButton = { TextButton({ askWipe = false; scope.launch(Dispatchers.IO) { store.deleteAll() } }) { Text("Delete") } },
-        dismissButton = { TextButton({ askWipe = false }) { Text("Cancel") } },
+        confirmButton = { TextButton({ askWipe = false; scope.launch(Dispatchers.IO) { store.deleteAll() } }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ askWipe = false }) { EuLabel("Cancel") } },
     )
 }
+
+/** Said once, plainly: everything eumessages knows is what an app put in a notification. */
+private const val CAN_AND_CANNOT =
+    "Everything here comes from the notifications other apps show. eumessages has no internet access and does not open those apps' own stores.\n\n" +
+    "IT CAN SEE\n" +
+    "· Each message an app shows in a notification: who, the words, when, in which chat or group.\n" +
+    "· A picture, when the notification carries it. It is copied the moment it arrives; afterwards it cannot be fetched.\n" +
+    "· That you answered or read somewhere else: the app takes its notification down, or lists your own message in it. The conversation is then marked read here.\n" +
+    "· That a sender deleted or edited a message, while its notification is still up and the app changes it. What arrived is kept and marked “Deleted by sender”; an edited message keeps its earlier words (tap “Edited”).\n" +
+    "· A reaction to one of YOUR messages, in apps that notify you of it: it arrives as a line of text in the chat.\n\n" +
+    "IT CANNOT SEE\n" +
+    "· Whether others received or read what you sent. Ticks and read receipts are never in a notification.\n" +
+    "· Reactions to other people's messages, or anything in a muted chat, a locked chat, or an app set to hide content.\n" +
+    "· Messages from before access was allowed, and what you write inside the other app.\n" +
+    "· The sound of a voice message, a video, a document: the notification only says there is one.\n" +
+    "· Which of two things happened when a chat's only shown message vanishes with its notification: it was read elsewhere, or deleted. It is taken as read, and the message is kept.\n" +
+    "· Which community a group belongs to, unless its title says so (“Community: Group”).\n\n" +
+    "IT CANNOT DO\n" +
+    "· React to a message, edit one, or unsend one. A notification offers two doors only: reply, and mark as read.\n" +
+    "· Send the first message of a new chat by itself: it hands your words to the app.\n\n" +
+    "With “Take the apps' own notifications down” on, the app's notification is gone after a few seconds, and with it the signs of read elsewhere, deleted and edited."
 
 // ── small parts ─────────────────────────────────────────────────────────────
 
@@ -1113,8 +1229,8 @@ internal fun Face(store: Store, c: Conv, sizeDp: Int, badge: Boolean) {
     Box(Modifier.size(sizeDp.dp)) {
         val face = bmp
         if (face != null) Image(face, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-        else Box(Modifier.fillMaxSize().clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-            Text(c.title.trim().take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        else Box(Modifier.fillMaxSize().clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            Text(c.title.trim().take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (badge) Box(Modifier.align(Alignment.BottomEnd).size((sizeDp * 0.42f).dp).clip(CircleShape).background(MaterialTheme.colorScheme.background).padding(1.5.dp)) {
             AppIcon(c.pkg, 0, Modifier.fillMaxSize())

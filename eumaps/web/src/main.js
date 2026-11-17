@@ -2,7 +2,7 @@
 
 import { Knowledge } from './knowledge.js';
 import { OverpassClient, tilesForBounds, MAX_TILES_PER_VIEW } from './overpass.js';
-import { placeFromOsm, placeFromTile, KINDS, KIND_GROUPS, fmtDistance, distanceM, googleMapsUrl } from './places.js';
+import { placeFromOsm, placeFromTile, KINDS, KIND_GROUPS, distanceM, googleMapsUrl, streetAddress } from './places.js';
 import { parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, TIER } from './search.js';
 import { readState, writeState, forgetWritten } from './state.js';
 import { nowAt, nowIn } from './hours.js';
@@ -10,8 +10,9 @@ import { lonToX, latToY, TILE_ZOOM } from './overpass.js';
 import { Proxy, linkGoogleResults, restoreLinks, RatingsLoader, CapReached } from './google.js';
 import { db, settings } from './db.js';
 import { FoodLayer } from './foodlayer.js';
-import { SHOP_KINDS } from './kinds.js';
-import { renderChips, renderRow, renderSheet, renderSettings, el } from './ui.js';
+import { SearchSession, paddedArea, inArea } from './area.js';
+import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines } from './markers.js';
+import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, el } from './ui.js';
 
 const STYLE_URLS = {
   dark: 'https://tiles.openfreemap.org/styles/dark',
@@ -25,6 +26,7 @@ const MIN_ZOOM_FOR_PLACES = 12;
 // markers: a DOM marker is moved by CSS on every frame and visibly trails a pan or a pinch.
 const PLACES_SRC = 'eumaps-places';
 const PLACES_HIT = 'eumaps-places-hit';
+const LABEL_LAYERS = ['eumaps-places-label', 'eumaps-places-label-lead', 'eumaps-places-label-active'];
 const ME_SRC = 'eumaps-me';
 /** A plain ground for when no tile style can load: the dots still mean something. */
 const EMPTY_STYLE = { version: 8, sources: {}, layers: [{ id: 'eumaps-ground', type: 'background', paint: { 'background-color': '#1C1815' } }] };
@@ -68,8 +70,11 @@ const app = {
   openKey: null,
   openPlaceRef: null,     // the Place object the sheet was drawn from (redrawn when details replace it)
   pendingPlace: null,     // a place named in the URL, opened once it has loaded
-  searchArea: null,       // the bounds the list answers for; follows the map, except when the app itself moves it to show a place
-  quietMove: false,
+  session: new SearchSession(), // the area the list answers for: set by an explicit search, never by the map moving (area.js)
+  areaSettled: false,     // everything for that area has loaded
+  searchOnArrive: false,  // the app is taking the map somewhere to search there (location, a link)
+  cardFull: false,        // the place card is pulled up to its details
+  meUsed: null,           // the location the listed distances were measured from
   listLimit: 300,
   listSig: '',
   listQuery: null,
@@ -113,6 +118,8 @@ async function boot() {
   if (app.proxy.enabled) app.proxy.learnedLexicon().then((r) => { if (r?.entries?.length) { app.knowledge.addLearned(r.entries); scheduleSearch(); } }).catch(() => {});
   app.pendingPlace = app.state.place;       // reopen the place that was open, once it has loaded
   app.restoreScroll = app.state.scroll || 0; // and the list where it was scrolled to
+  // A start with nothing in the URL: the map where it last was — and no search (state.js, start=cold).
+  if (!app.state.view) app.state.view = lastView();
   initMap();
   initControls();
   applyStateToControls();
@@ -121,23 +128,29 @@ async function boot() {
   if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !IN_ANDROID_APP) navigator.serviceWorker.register('./sw.js').catch(() => {});
   // The Android app's Back: close what is open first; false = let Android step back.
   window.__eumapsBack = () => {
-    if (!$('#sheet').hidden || !$('#settings').hidden || !$('#filters').hidden) { closeOverlays(); return true; }
+    if (!$('#settings').hidden || !$('#filters').hidden || !$('#gear-menu').hidden || !$('#legend').hidden) { closeModals(); return true; }
+    if (!$('#sheet').hidden) { if (app.cardFull) setCardFull(false); else closePlace(); return true; } // details → strip → gone
     return false;
   };
   // A hook for the UI smoke test (tests/app.test.html): inject an Overpass fixture and read results.
-  window.__eumaps = { app, absorbElements, runSearch, setStatus };
+  window.__eumaps = { app, absorbElements, runSearch, setStatus, searchHere, loadView };
   window.addEventListener('hashchange', () => {
     forgetWritten();
     app.state = readState();
     app.pendingPlace = app.state.place;
     app.restoreScroll = app.state.scroll || 0;
-    if (!app.state.place && app.openKey) closeOverlays();
+    if (!app.state.place && app.openKey) closePlace();
     applyStateToControls();
     scheduleSearch();
-    if (app.state.view) app.map.jumpTo({ center: [app.state.view.lon, app.state.view.lat], zoom: app.state.view.zoom });
+    // A link to somewhere else is a search there; the same view again (Back through searches) keeps the area.
+    const c = app.map.getCenter(), v = app.state.view;
+    if (v && (Math.abs(v.lat - c.lat) > 1e-5 || Math.abs(v.lon - c.lng) > 1e-5 || Math.abs(v.zoom - app.map.getZoom()) > 0.01)) { app.searchOnArrive = true; app.map.jumpTo({ center: [v.lon, v.lat], zoom: v.zoom }); }
   });
   // A turned phone or a resized window: the map never keeps more height than the screen now has.
-  window.addEventListener('resize', () => { const w = $('#map-wrap'); const max = Math.max(120, $('.main').clientHeight - $('#divider').offsetHeight - 88); if (w.style.height && parseFloat(w.style.height) > max) { w.style.height = `${max}px`; app.map.resize(); } });
+  window.addEventListener('resize', () => { const w = $('#map-wrap'); const max = Math.max(120, $('.main').clientHeight - $('#divider').offsetHeight - 88); if (w.style.height && parseFloat(w.style.height) > max) w.style.height = `${max}px`; });
+  // Any other change of the map's box (the keyboard, a turned phone, a resized window).
+  let sizing = 0;
+  new ResizeObserver(() => { if (!sizing) sizing = requestAnimationFrame(() => { sizing = 0; if (!$('#map-wrap').classList.contains('is-dragging')) resizeMap(); }); }).observe($('#map'));
 }
 
 function initMap() {
@@ -149,28 +162,36 @@ function initMap() {
     zoom: v.zoom,
     attributionControl: { compact: true },
     cooperativeGestures: false,
-    // Flat and north-up: a stray two-finger drag never tilts or turns the map, so dots sit on their streets.
+    // Sized by resizeMap() alone: left to itself MapLibre re-measures a map folded to nothing,
+    // and a map 0 px tall loses the spot it was looking at.
+    trackResize: false,
+    // Flat: the map never tilts. It can be TURNED (two fingers; right-drag with a mouse) — the north
+    // button shows while it is, points north, and puts it back on a tap. Let go within 7° of north
+    // and it settles north by itself, so a stray twist does not leave it crooked.
     pitchWithRotate: false,
     touchPitch: false,
-    dragRotate: false,
     maxPitch: 0,
+    bearingSnap: 7,
   });
-  app.map.touchZoomRotate.disableRotation();
+  app.map.on('rotate', syncNorth);
   app.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   // The attribution starts folded to its ⓘ (it opens on a tap); unfolded it hid a strip of the map.
   app.map.once('load', () => { const a = document.querySelector('.maplibregl-ctrl-attrib'); a?.classList.remove('maplibregl-compact-show'); a?.querySelector('button')?.setAttribute('aria-expanded', 'false'); });
   app.map.on('style.load', ensureLayers);
   app.map.on('moveend', onMoveEnd);
   // The map's own tiles hold every food place by name and type; take them as soon as they draw.
-  app.map.on('idle', () => { if (absorbMapPlaces()) scheduleSearch(); });
+  // Only for the area being searched, and only until its own places have loaded: after that
+  // nothing the map draws while it is moved around may add to (or reorder) the results.
+  app.map.on('idle', () => { if (app.session.area && !app.areaSettled && absorbMapPlaces()) scheduleSearch(); });
   app.map.on('click', PLACES_HIT, onMapTap);
+  for (const id of LABEL_LAYERS) app.map.on('click', id, onMapTap); // a name is as good a target as its dot
   app.map.on('mouseenter', PLACES_HIT, () => { app.map.getCanvas().style.cursor = 'pointer'; });
   app.map.on('mouseleave', PLACES_HIT, () => { app.map.getCanvas().style.cursor = ''; });
   // Places load from the view straight away — never wait on the map style, which may be
   // slow or fail (tiles are a nicety; the list is the product).
   setStatus('');
   if (app.state.view) setTimeout(onMoveEnd, 0);
-  else setStatus('Zoom in to a city, or tap ◎ for where you are.');
+  else setStatus('Zoom in to a city, or tap the location button for where you are.');
   app.map.on('error', (e) => {
     // No style could load at all (offline, tile server down): draw the dots on a plain ground.
     if (!app.map.getStyle() && !app.blankStyle) { app.blankStyle = true; app.map.setStyle(EMPTY_STYLE); }
@@ -180,6 +201,21 @@ function initMap() {
   window.addEventListener('online', () => { if (app.blankStyle) { app.blankStyle = false; app.map.setStyle(STYLE_URLS[app.prefs.mapStyle] || STYLE_URLS.dark, { diff: false }); } });
 }
 
+/**
+ * The map's box changed (the bar between map and list, the list pulled down, the keyboard, a
+ * turned phone): redraw at the new size, looking at the same spot. A map folded away is left
+ * as it was — it comes back looking where it looked. Never a search (onMoveEnd).
+ */
+function resizeMap() {
+  if (!app.map) return;
+  const r = $('#map').getBoundingClientRect();
+  if (r.height < 24 || r.width < 24) return;
+  const c = app.map.getCenter();
+  app.map.resize();
+  const now = app.map.getCenter();
+  if (Math.abs(now.lat - c.lat) > 1e-7 || Math.abs(now.lng - c.lng) > 1e-7) app.map.jumpTo({ center: c });
+}
+
 /** The dots' sources and layers, added to every style as it loads (a style change wipes them). */
 function ensureLayers() {
   const m = app.map;
@@ -187,29 +223,59 @@ function ensureLayers() {
   if (!m.getSource(ME_SRC)) m.addSource(ME_SRC, { type: 'geojson', data: meFeatures() });
   // A wide invisible disc under each dot: a finger lands on it.
   if (!m.getLayer(PLACES_HIT)) m.addLayer({ id: PLACES_HIT, type: 'circle', source: PLACES_SRC, paint: { 'circle-radius': 16, 'circle-color': '#000000', 'circle-opacity': 0 } });
-  if (!m.getLayer('eumaps-places-glow')) m.addLayer({ id: 'eumaps-places-glow', type: 'circle', source: PLACES_SRC, filter: ['==', ['get', 'rank'], 'top'], paint: { 'circle-radius': 13, 'circle-color': '#FD5F3A', 'circle-opacity': 0.3, 'circle-blur': 0.7 } });
+  if (!m.getLayer('eumaps-places-glow')) m.addLayer({ id: 'eumaps-places-glow', type: 'circle', source: PLACES_SRC, filter: ['==', ['get', 'rank'], 'top'], paint: { 'circle-radius': 13, 'circle-color': DOT.top.color, 'circle-opacity': 0.3, 'circle-blur': 0.7 } });
+  // Size, colour and opacity all come from markers.js — the legend reads the same numbers.
+  const byRank = (prop) => ['match', ['get', 'rank'], ...Object.entries(DOT).filter(([k]) => k !== 'plain').flatMap(([k, v]) => [k, v[prop]]), DOT.plain[prop]];
   if (!m.getLayer('eumaps-places-dot')) {
     m.addLayer({
       id: 'eumaps-places-dot', type: 'circle', source: PLACES_SRC,
       layout: { 'circle-sort-key': ['get', 'sort'] },
       paint: {
-        'circle-radius': ['match', ['get', 'rank'], 'active', 8, 'top', 7, 'shop', 4, 5],
-        'circle-color': ['case',
-          ['==', ['get', 'rank'], 'active'], '#E8B84B',
-          ['==', ['get', 'src'], 'google'], '#C39BE0',
-          ['==', ['get', 'rank'], 'top'], '#FD5F3A',
-          ['==', ['get', 'rank'], 'dim'], '#8A5500',
-          ['==', ['get', 'rank'], 'shop'], '#8A5500', // shops sit back; places to eat and drink lead
-          '#D4860A'],
-        'circle-opacity': ['match', ['get', 'rank'], 'dim', 0.6, 1],
+        'circle-radius': byRank('radius'),
+        'circle-color': ['case', ['==', ['get', 'rank'], 'active'], DOT.active.color, ['==', ['get', 'src'], 'google'], GOOGLE_ONLY_COLOR, byRank('color')],
+        'circle-opacity': byRank('opacity'),
         'circle-stroke-color': '#14110E',
         'circle-stroke-width': 1.5,
-        'circle-stroke-opacity': ['match', ['get', 'rank'], 'dim', 0.6, 1],
+        'circle-stroke-opacity': byRank('opacity'),
       },
     });
   }
+  ensureLabels();
   if (!m.getLayer('eumaps-me-halo')) m.addLayer({ id: 'eumaps-me-halo', type: 'circle', source: ME_SRC, paint: { 'circle-radius': 18, 'circle-color': '#E8B84B', 'circle-opacity': 0.2 } });
   if (!m.getLayer('eumaps-me')) m.addLayer({ id: 'eumaps-me', type: 'circle', source: ME_SRC, paint: { 'circle-radius': 7, 'circle-color': '#E4DACD', 'circle-stroke-color': '#D4860A', 'circle-stroke-width': 3 } });
+}
+
+/**
+ * Names beside the dots, so a place can be told without opening it. The map's own label
+ * placement keeps them from piling up: a name is drawn only where it has room, the list's
+ * leaders are placed first (and at any zoom), every other result from LABEL_ALL_ZOOM. The
+ * open place's name always shows. Needs the style's fonts: on the plain ground used when
+ * no map style can load there are none, and the dots stay unnamed.
+ */
+function ensureLabels() {
+  const m = app.map;
+  const style = m.getStyle();
+  if (!style?.glyphs) return;
+  const own = style.layers.find((l) => l.type === 'symbol' && Array.isArray(l.layout?.['text-font']) && l.layout['text-font'].every((f) => typeof f === 'string'));
+  const layout = {
+    'text-field': ['get', 'name'], 'text-font': own ? own.layout['text-font'] : ['Noto Sans Regular'], 'text-size': 12, 'text-max-width': 9,
+    'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.9, 'text-justify': 'auto', 'text-padding': 3,
+    'symbol-sort-key': ['get', 'order'],
+  };
+  const paint = (color) => ({ 'text-color': color, 'text-halo-color': '#14110E', 'text-halo-width': 1.6 });
+  const named = ['!=', ['get', 'name'], ''];
+  const add = (layer) => { if (!m.getLayer(layer.id)) { try { m.addLayer(layer); } catch { /* a style without usable fonts: dots only */ } } };
+  add({ id: LABEL_LAYERS[0], type: 'symbol', source: PLACES_SRC, minzoom: LABEL_ALL_ZOOM, filter: ['all', named, ['!=', ['get', 'lead'], 1], ['!=', ['get', 'rank'], 'active']], layout, paint: paint('#CDBFAE') });
+  add({ id: LABEL_LAYERS[1], type: 'symbol', source: PLACES_SRC, filter: ['all', named, ['==', ['get', 'lead'], 1], ['!=', ['get', 'rank'], 'active']], layout, paint: paint('#F3E9DC') });
+  add({ id: LABEL_LAYERS[2], type: 'symbol', source: PLACES_SRC, filter: ['all', named, ['==', ['get', 'rank'], 'active']], layout: { ...layout, 'text-size': 13, 'text-allow-overlap': true }, paint: paint(DOT.active.color) });
+}
+
+/** The north button: on show only while the map is turned, pointing where north is. */
+function syncNorth() {
+  const b = app.map.getBearing();
+  const n = $('#north');
+  n.hidden = Math.abs(b) < 0.5;
+  n.querySelector('.ic').style.transform = `rotate(${-b}deg)`;
 }
 
 /** A tap on the map: the dot nearest the finger among those under it. */
@@ -234,14 +300,23 @@ function initControls() {
   q.addEventListener('input', () => { $('#clear-q').hidden = !q.value; clearTimeout(typing); typing = setTimeout(() => setQuery(q.value, { push: false }), 350); });
   $('#clear-q').addEventListener('click', () => { q.value = ''; $('#clear-q').hidden = true; setQuery('', { push: true }); q.focus(); });
   $('#locate').addEventListener('click', locate);
+  $('#north').addEventListener('click', () => app.map.easeTo({ bearing: 0, duration: 300 }));
+  $('#search-area').addEventListener('click', () => { if (searchHere('rigid')) { $('#list-wrap').scrollTop = 0; scheduleGoogle(); } });
+  $('#legend-btn').addEventListener('click', toggleLegend);
+  $('#ranked-btn').addEventListener('click', toggleLegend);
   $('#brand').addEventListener('click', openSettings);
+  initGearMenu();
   initDivider();
-  initSheetSwipe($('#sheet'));
+  initListPull();
+  initCardGestures($('#sheet'));
   initSheetSwipe($('#settings'));
-  $('#filters-btn').addEventListener('click', () => { const f = $('#filters'); const open = f.hidden; closeOverlays(); if (open) { f.hidden = false; $('#scrim').hidden = false; $('#filters-btn').setAttribute('aria-expanded', 'true'); } });
-  $('#filters-close').addEventListener('click', closeOverlays);
+  $('#filters-btn').addEventListener('click', () => { const f = $('#filters'); const open = f.hidden; closeModals(); if (open) { f.hidden = false; $('#scrim').hidden = false; $('#filters-btn').setAttribute('aria-expanded', 'true'); } });
+  $('#filters-close').addEventListener('click', closeModals);
   initSheetSwipe($('#filters'));
-  for (const b of document.querySelectorAll('.sort-btn')) b.addEventListener('click', () => { app.state.sort = b.dataset.sort; persist(); applyStateToControls(); runSearch(); });
+  // Filter and sort live in the list's own header. They narrow and reorder the SAME search: the area stays.
+  const reorder = () => { app.state.scroll = 0; persist(); applyStateToControls(); runSearch(); $('#list-wrap').scrollTop = 0; };
+  for (const b of document.querySelectorAll('.sort-btn')) b.addEventListener('click', () => { app.state.sort = b.dataset.sort; reorder(); });
+  $('#open-now').addEventListener('click', () => { app.state.filters.openNow = !app.state.filters.openNow; reorder(); });
   const kf = $('#kind-filters');
   for (const g of KIND_GROUPS) {
     const row = el('div', { class: 'filter-row' }, el('span', { class: 'filter-label' }, g.label));
@@ -256,8 +331,9 @@ function initControls() {
     persist(); applyStateToControls(); runSearch();
   });
   $('#list-wrap').addEventListener('scroll', () => { clearTimeout(app.scrollTimer); app.scrollTimer = setTimeout(() => { app.state.scroll = $('#list-wrap').scrollTop; persist(); }, 250); }, { passive: true });
-  $('#scrim').addEventListener('click', closeOverlays);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOverlays(); });
+  $('#scrim').addEventListener('click', closeModals);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.__eumapsBack(); });
+  document.addEventListener('pointerdown', (e) => { if (!$('#legend').hidden && !e.target.closest('#legend, #legend-btn, #ranked-btn')) closeLegend(); });
   // In the Android app every outside link (Google Maps, a website, a phone number) is the phone's to open.
   document.addEventListener('click', (e) => {
     const a = e.target.closest?.('a[href]');
@@ -284,12 +360,23 @@ function applyStateToControls() {
   for (const i of document.querySelectorAll('#filters input[data-filter]')) i.checked = !!s.filters[i.dataset.filter];
   for (const i of document.querySelectorAll('#filters input[data-diet]')) i.checked = s.filters.diets.includes(i.dataset.diet);
   for (const i of document.querySelectorAll('#filters input[data-kind]')) i.checked = s.filters.kinds.includes(i.dataset.kind);
-  const n = Object.values(s.filters).reduce((acc, v) => acc + (Array.isArray(v) ? v.length : v ? 1 : 0), 0);
+  const on = $('#open-now');
+  on.classList.toggle('is-on', !!s.filters.openNow); on.setAttribute('aria-pressed', String(!!s.filters.openNow));
+  // The Filters pill counts what is set inside it; Open now has its own pill beside it.
+  const n = Object.entries(s.filters).reduce((acc, [k, v]) => acc + (k === 'openNow' ? 0 : Array.isArray(v) ? v.length : v ? 1 : 0), 0);
   const fb = $('#filters-btn');
   fb.classList.toggle('is-on', n > 0); fb.classList.toggle('has-count', n > 0); fb.dataset.count = n;
 }
 
-function persist(opts) { writeState(app.state, opts); }
+function persist(opts) {
+  writeState(app.state, opts);
+  // The map's last view, kept apart from the URL: a start with a bare URL returns to it.
+  if (app.state.view) { try { localStorage.setItem(LAST_VIEW_KEY, JSON.stringify(app.state.view)); } catch { /* storage may be blocked */ } }
+}
+const LAST_VIEW_KEY = 'eumaps.lastView';
+function lastView() {
+  try { const v = JSON.parse(localStorage.getItem(LAST_VIEW_KEY) || 'null'); return v && isFinite(v.lat) && isFinite(v.lon) && isFinite(v.zoom) ? { lat: v.lat, lon: v.lon, zoom: v.zoom } : null; } catch { return null; }
+}
 
 // ── the bar between map and list: drag to size the map, tap to hide or show it ────
 const MAP_HEIGHT_KEY = 'eumaps.mapHeight';
@@ -297,14 +384,14 @@ const MAP_OPEN_KEY = 'eumaps.mapHeightOpen';
 function initDivider() {
   const d = $('#divider'), w = $('#map-wrap'), main = $('.main');
   let startY = 0, startH = 0, moved = false, raf = 0, pointer = null;
-  // The whole height is the map's to take: all list, all map, or anywhere between.
-  const maxH = () => Math.max(0, main.clientHeight - d.offsetHeight);
+  // The whole height is the map's to take, bar the list's one header (its filters and count stay in reach).
+  const maxH = () => Math.max(0, main.clientHeight - d.offsetHeight - $('#list-head').offsetHeight);
   const read = (k) => { try { const v = localStorage.getItem(k); return v == null ? null : +v; } catch { return null; } };
   const keep = (k, v) => { try { localStorage.setItem(k, String(Math.round(v))); } catch { /* storage may be blocked */ } };
   const setH = (h) => {
     w.style.height = `${h}px`;
     w.classList.toggle('is-collapsed', h < 8);
-    if (!raf) raf = requestAnimationFrame(() => { raf = 0; app.map.resize(); });
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; resizeMap(); });
   };
   // Released near an end, it goes to the end; anywhere else it stays exactly where it was let go.
   const settle = (h) => {
@@ -313,7 +400,7 @@ function initDivider() {
     setH(snapped);
     keep(MAP_HEIGHT_KEY, snapped);
     if (snapped > 0 && snapped < maxH()) keep(MAP_OPEN_KEY, snapped);
-    setTimeout(() => app.map.resize(), 230); // after the ease to the end
+    setTimeout(resizeMap, 230); // after the ease to the end
   };
   d.addEventListener('pointerdown', (e) => { pointer = e.pointerId; try { d.setPointerCapture(pointer); } catch { /* a pointer the browser does not track */ } startY = e.clientY; startH = w.getBoundingClientRect().height; moved = false; w.classList.add('is-dragging'); e.preventDefault(); });
   d.addEventListener('pointermove', (e) => {
@@ -333,6 +420,114 @@ function initDivider() {
   d.addEventListener('pointercancel', end);
   const saved = read(MAP_HEIGHT_KEY);
   if (saved != null && matchMedia('(max-width: 899px)').matches) setH(Math.min(saved, maxH()));
+  app.divider = { setH, settle, maxH, height: () => w.getBoundingClientRect().height, wrap: w };
+}
+
+/**
+ * At the top of the list, a pull down brings the LIST down (the map grows under the finger),
+ * exactly as dragging the bar above it would; a flick sends it all the way. Further down the
+ * list, the same gesture scrolls it as ever. Nothing is searched again: only the sizes change.
+ */
+function initListPull() {
+  const wrap = $('#list-wrap');
+  let startY = 0, startH = 0, pointer = null, captured = false, samples = [];
+  // At its top the downward pull is ours and the browser keeps the upward scroll (see initSheetSwipe).
+  const arm = () => { wrap.style.touchAction = wrap.scrollTop <= 0 ? 'pan-down' : 'pan-y'; };
+  wrap.addEventListener('scroll', arm, { passive: true });
+  arm();
+  const stacked = () => matchMedia('(max-width: 899px)').matches; // side by side there is no "down"
+  wrap.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || !stacked() || wrap.scrollTop > 0) return;
+    pointer = e.pointerId; startY = e.clientY; startH = app.divider.height(); captured = false; samples = [[performance.now(), e.clientY]];
+  });
+  wrap.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== pointer) return;
+    const d = e.clientY - startY;
+    if (!captured) {
+      if (Math.abs(d) < 8) return;
+      if (d < 0 || wrap.scrollTop > 0) { pointer = null; return; } // that is the list scrolling
+      captured = true;
+      try { wrap.setPointerCapture(pointer); } catch { /* a pointer the browser does not track */ }
+      app.divider.wrap.classList.add('is-dragging');
+    }
+    samples.push([performance.now(), e.clientY]);
+    if (samples.length > 6) samples.shift();
+    app.divider.setH(Math.max(startH, Math.min(app.divider.maxH(), startH + d)));
+  });
+  const end = (e) => {
+    if (e.pointerId !== pointer) return;
+    pointer = null;
+    if (!captured) return;
+    captured = false;
+    try { wrap.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+    const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); }; // the pull must not also open the row under it
+    wrap.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => wrap.removeEventListener('click', swallow, { capture: true }), 60);
+    const [t0, y0] = samples[0], [t1, y1] = samples[samples.length - 1];
+    const speed = (y1 - y0) / Math.max(1, t1 - t0);
+    app.divider.settle(e.type !== 'pointercancel' && speed > 0.6 ? app.divider.maxH() : app.divider.height());
+  };
+  wrap.addEventListener('pointerup', end);
+  wrap.addEventListener('pointercancel', end);
+}
+
+/**
+ * The place card's gestures. It starts as a low strip; a pull up (or a tap on its name, or
+ * "More") opens the details; a pull down takes the details away again, and from the strip
+ * puts the card away. The details scroll as a list does once they are open.
+ */
+function initCardGestures(card) {
+  let startY = 0, dy = 0, pointer = null, captured = false, scroller = null, samples = [];
+  const arm = () => { for (const b of card.querySelectorAll('.sheet-body')) b.style.touchAction = b.scrollTop <= 0 ? 'pan-down' : 'pan-y'; };
+  card.addEventListener('scroll', arm, { capture: true, passive: true });
+  new MutationObserver(arm).observe(card, { childList: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+  const place = (y) => { card.style.transform = y ? `translateY(${y}px)` : ''; };
+  card.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.target.closest('.sheet-body')) return; // a mouse selects text in the details
+    pointer = e.pointerId; startY = e.clientY; dy = 0; captured = false; samples = [[performance.now(), e.clientY]];
+    scroller = e.target.closest('.sheet-body');
+    card.classList.remove('is-settling');
+  });
+  card.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== pointer) return;
+    const d = e.clientY - startY;
+    if (!captured) {
+      if (Math.abs(d) < 6) return;
+      if (scroller && (d < 0 || scroller.scrollTop > 0)) { pointer = null; return; } // the details scrolling
+      captured = true;
+      try { card.setPointerCapture(pointer); } catch { /* a pointer the browser does not track */ }
+      card.classList.add('is-held');
+    }
+    samples.push([performance.now(), e.clientY]);
+    if (samples.length > 6) samples.shift();
+    dy = d;
+    place(d >= 0 ? d : -Math.min(24, Math.sqrt(-d) * 2)); // down: it follows; up: a short give, then it opens on release
+  });
+  const end = (e) => {
+    if (e.pointerId !== pointer) return;
+    pointer = null;
+    if (!captured) return;
+    captured = false;
+    try { card.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+    card.classList.remove('is-held');
+    const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+    card.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => card.removeEventListener('click', swallow, { capture: true }), 60);
+    const [t0, y0] = samples[0], [t1, y1] = samples[samples.length - 1];
+    const speed = (y1 - y0) / Math.max(1, t1 - t0); // px per ms, downward positive
+    const h = card.getBoundingClientRect().height;
+    card.classList.add('is-settling');
+    const settled = () => setTimeout(() => card.classList.remove('is-settling'), 200);
+    if (e.type === 'pointercancel') { place(0); settled(); return; }
+    if (dy < -28 || speed < -0.45) { place(0); if (!app.cardFull) setCardFull(true); settled(); }
+    else if (dy > 0 && app.cardFull && (dy > 60 || speed > 0.45)) { place(0); setCardFull(false); settled(); }
+    else if (dy > 0 && !app.cardFull && (dy > h * 0.35 || speed > 0.45)) { place(h); setTimeout(() => { closePlace(); place(0); card.classList.remove('is-settling'); }, 180); }
+    else { place(0); settled(); }
+  };
+  card.addEventListener('pointerup', end);
+  card.addEventListener('pointercancel', end);
+  // A tap on the name or the line under it opens and closes the details (not while selecting text).
+  card.addEventListener('click', (e) => { if (e.target.closest('.card-text') && !window.getSelection()?.toString()) setCardFull(!app.cardFull); });
 }
 
 /**
@@ -395,7 +590,7 @@ function initSheetSwipe(panel) {
     scrim.classList.add('is-settling');
     if (e.type !== 'pointercancel' && dy > 0 && (dy > h * 0.25 || speed > 0.45)) {
       place(h);
-      setTimeout(() => { closeOverlays(); place(0); panel.classList.remove('is-settling'); scrim.classList.remove('is-settling'); }, 180);
+      setTimeout(() => { closeModals(); place(0); panel.classList.remove('is-settling'); scrim.classList.remove('is-settling'); }, 180);
     } else {
       place(0);
       setTimeout(() => { panel.classList.remove('is-settling'); scrim.classList.remove('is-settling'); }, 200);
@@ -411,42 +606,55 @@ function currentBounds() {
   return { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() };
 }
 
+function currentView() { return { bounds: currentBounds(), zoom: app.map.getZoom() }; }
+
+/** The area the list answers for: the one searched; before any search, around the view (area.js). */
+function searchBounds() { return app.session.area || paddedArea(currentBounds()); }
+
 /**
- * "Around here": the map's view, widened to at least a short walk each way. At street
- * zoom the view is one block — the list would name three places and call "pizza" absent
- * while the pizzeria sat a street beyond the edge; with the map folded away there is no
- * view at all. Everything loaded around the centre counts; Nearest says how far.
+ * AN EXPLICIT SEARCH where the map is now — the only thing that sets (or moves) the area
+ * the results come from. 'around' is the ordinary, generous search: the view and a margin
+ * beyond it. 'rigid' is "Search this area": the view exactly. Returns false when the map is
+ * too far out to search.
  */
-// 2.5 km each way: a city's worth, now that a baked food layer makes tiles free (docs/DECISIONS.md).
-const MIN_HALF_SPAN_M = 2500;
-function searchBounds() { return app.searchArea || viewSearchBounds(); }
-function viewSearchBounds() {
-  const b = currentBounds();
-  const cLat = (b.north + b.south) / 2, cLon = (b.east + b.west) / 2;
-  const dLat = MIN_HALF_SPAN_M / 111320;
-  const dLon = MIN_HALF_SPAN_M / (111320 * Math.max(0.2, Math.cos((cLat * Math.PI) / 180)));
-  return { south: Math.min(b.south, cLat - dLat), north: Math.max(b.north, cLat + dLat), west: Math.min(b.west, cLon - dLon), east: Math.max(b.east, cLon + dLon) };
+function searchHere(mode = 'around') {
+  if (!app.map) return false;
+  if (app.map.getZoom() < MIN_ZOOM_FOR_PLACES) { setStatus('Zoom in to search (city level).'); return false; }
+  app.session.searchAt(currentView(), mode);
+  app.areaSettled = false;
+  syncOffer();
+  absorbMapPlaces();
+  runSearch();
+  clearTimeout(app.loadTimer);
+  app.loadTimer = setTimeout(loadView, LOAD_QUIET_MS);
+  return true;
+}
+
+/** "Search this area" is on show only while the map stands away from where the results were searched. */
+function syncOffer() {
+  $('#search-area').hidden = !(app.session.offer && app.map.getZoom() >= MIN_ZOOM_FOR_PLACES);
 }
 
 /**
- * The map moved: the view is remembered and the list answers for it at once; Overpass is
- * asked only once the map has been still for a moment, and any load still running for the
- * previous view is cancelled first. Overpass allows two requests in flight per connection
- * and rate-limits (429) beyond that — a few pans used to stack several loads at once.
+ * The map moved, was zoomed, turned or RESIZED (the list raised or lowered, the keyboard —
+ * MapLibre reports those as a move too). The view is remembered. The results are NOT
+ * touched: no search, no re-rank, no load — looking around must never cost the list. All a
+ * move can do is raise the offer to search where the map now is. The two exceptions are a
+ * start (there are no results yet to protect) and the app itself taking the map somewhere
+ * to search there (the location button, a link).
  */
-const LOAD_QUIET_MS = 600;
+const LOAD_QUIET_MS = 150;
 function onMoveEnd() {
   const c = app.map.getCenter();
   app.state.view = { lat: c.lat, lon: c.lng, zoom: app.map.getZoom() };
   persist();
-  // The app moved the map itself, to show the place that was tapped in the list: the list
-  // stays the list it was (re-centring it under the finger would shuffle every row).
-  if (app.quietMove) { app.quietMove = false; return; }
-  app.searchArea = viewSearchBounds();
-  runSearch(); // the list speaks for the new view at once, not the old one
-  absorbMapPlaces();
-  clearTimeout(app.loadTimer);
-  app.loadTimer = setTimeout(loadView, LOAD_QUIET_MS);
+  if (app.searchOnArrive || !app.session.area) {
+    if (app.map.getZoom() >= MIN_ZOOM_FOR_PLACES) { app.searchOnArrive = false; searchHere('around'); scheduleGoogle(); }
+    else if (!app.places.size) setStatus('Zoom in to a city, or tap the location button for where you are.');
+    return;
+  }
+  app.session.viewChanged(currentView());
+  syncOffer();
 }
 
 /** Baked places say their age only once it matters (the date is always in Settings). */
@@ -456,11 +664,12 @@ function bakedNote(baked) {
   return days > 60 ? `Places as of ${baked} — newer openings may be missing` : '';
 }
 
+/** Load the places of the searched area (never of wherever the map has wandered since). */
 async function loadView() {
-  const c = app.map.getCenter();
   app.loadCtrl?.abort();
-  if (app.map.getZoom() < MIN_ZOOM_FOR_PLACES) { setStatus('Zoom in to load places (city level).'); return; }
-  const bounds = searchBounds();
+  if (!app.session.area) return;
+  const bounds = app.session.area;
+  const c = { lat: (bounds.north + bounds.south) / 2, lng: (bounds.east + bounds.west) / 2 };
   const tiles = tilesForBounds(bounds);
   const token = ++app.loadToken;
   const ctrl = new AbortController();
@@ -482,6 +691,7 @@ async function loadView() {
     const age = res.oldest ? Math.round((Date.now() - res.oldest) / 3600000) : null;
     setStatus(res.truncated ? `Showing the nearest ${MAX_TILES_PER_VIEW} tiles — zoom in to see everything.` : bakedNote(res.baked) || (age != null && age > 24 ? `From cache (${Math.round(age / 24)} d old)` : ''));
     app.baked = res.baked || null;
+    app.areaSettled = true; // from here the results change only when a person asks
     runSearch();
     app.pendingPlace = null; // everything for this view is here: a place from the URL that is not among it is gone
     scheduleGoogle();
@@ -542,7 +752,11 @@ function setQuery(text, { push }) {
   app.state.chipOverrides = {};
   app.state.scroll = 0;
   persist({ push });
-  runSearch();
+  applyStateToControls(); // Best match is offered only with a query
+  // A new search looks where the map is NOW (generously) when it has been moved since the
+  // last one; otherwise it asks the same area a new question.
+  if (!(app.session.offer || !app.session.area) || !searchHere('around')) runSearch();
+  $('#list-wrap').scrollTop = 0;
   scheduleGoogle();
 }
 
@@ -584,6 +798,8 @@ function runSearch() {
   // Distances are from you when you are on the map being looked at, else from its centre.
   const meHere = app.me && b && app.me.lat >= b.south - (b.north - b.south) && app.me.lat <= b.north + (b.north - b.south) && app.me.lon >= b.west - (b.east - b.west) && app.me.lon <= b.east + (b.east - b.west);
   const center = meHere ? { lat: app.me.lat, lon: app.me.lon } : b && app.state.view ? { lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2 } : null;
+  app.meUsed = meHere ? { lat: app.me.lat, lon: app.me.lon } : null;
+  app.meAtRun = app.me ? { lat: app.me.lat, lon: app.me.lon } : null;
   const ctx = {
     knowledge: app.knowledge,
     now: placesNow(center), // the places' clock, not the phone's
@@ -596,7 +812,7 @@ function runSearch() {
     terms: app.parsed.terms,
     match: app.state.match,
   };
-  const inView = oneOfEach([...app.places.values()].filter((p) => !b || (p.lat >= b.south && p.lat <= b.north && p.lon >= b.west && p.lon <= b.east)));
+  const inView = oneOfEach([...app.places.values()].filter((p) => !b || inArea(b, p.lat, p.lon)));
   const filters = { ...DEFAULT_FILTERS, ...app.state.filters };
   app.results = searchPlaces(inView, chips, filters, app.state.sort, ctx);
   renderChips($('#chips'), app.parsed.chips, app.state.chipOverrides, (key, weight) => {
@@ -612,9 +828,9 @@ function runSearch() {
     const r = app.results.find((x) => x.place.key === app.pendingPlace);
     if (r) { app.pendingPlace = null; openPlace(r, { reveal: false }); }
   } else if (app.openKey && !$('#sheet').hidden) {
-    // Details arrived for the open place (map-only → full OSM, or Google fields): redraw its sheet.
+    // Details arrived for the open place (map-only → full OSM, or Google fields): redraw its card.
     const r = app.results.find((x) => x.place.key === app.openKey);
-    if (r && r.place !== app.openPlaceRef) showSheet(r);
+    if (r && r.place !== app.openPlaceRef) showCard(r);
   }
 }
 
@@ -722,28 +938,28 @@ function renderList() {
   }
   if (app.results.length > shown.length) {
     const more = Math.min(300, app.results.length - shown.length);
-    frag.append(el('li', { class: 'more-rows' }, el('button', { type: 'button', class: 'btn', onClick: () => { app.listLimit += 300; app.listSig = ''; renderList(); renderMarkers(); } }, `Show ${more} more`)));
+    frag.append(el('li', { class: 'more-rows' }, el('button', { type: 'button', class: 'btn text', onClick: () => { app.listLimit += 300; app.listSig = ''; renderList(); renderMarkers(); } }, `Show ${more} more`)));
   }
   list.append(frag);
   document.querySelector('[data-sort="google"]').hidden = !(app.googleRanks.size && app.googleKey === googleKey());
   const total = app.results.length;
-  $('#count').textContent = total ? `${app.state.query ? `${answers} answer${answers === 1 ? '' : 's'}` : `${total} place${total === 1 ? '' : 's'}`}` : '';
+  $('#count').textContent = total ? `${app.state.query ? `${answers} answer${answers === 1 ? '' : 's'}` : `${total} place${total === 1 ? '' : 's'}`}${app.session.mode === 'rigid' ? ' in this view' : ''}` : '';
   if (!total) {
     empty.hidden = false;
     empty.replaceChildren();
     // The DOM's own append() writes null as the word "null": absent lines (thinNote) are dropped here.
     const say = (...nodes) => empty.append(...nodes.filter((n) => n != null && n !== false));
     if (!app.places.size) {
-      if (!app.state.view || (app.map && app.map.getZoom() < MIN_ZOOM_FOR_PLACES)) say(el('div', { class: 'big' }, 'Where are you eating?'), el('div', {}, 'Zoom the map into a city, or use your location.'), el('button', { type: 'button', class: 'btn primary', onClick: locate }, 'Use my location'));
+      if (!app.state.view || (app.map && app.map.getZoom() < MIN_ZOOM_FOR_PLACES)) say(el('div', { class: 'big' }, 'Where are you eating?'), el('div', {}, 'Zoom the map into a city, or use your location.'), el('button', { type: 'button', class: 'btn tonal', onClick: locate }, 'Use my location'));
       else say(el('div', { class: 'big' }, 'No food places here yet'), el('div', {}, 'Waiting for the map and OpenStreetMap…'));
     } else if (!app.state.query) {
-      say(el('div', { class: 'big' }, 'No food places around here'), el('div', {}, 'Drag the map somewhere busier, or zoom out.'));
+      say(el('div', { class: 'big' }, 'No food places around here'), el('div', {}, 'Move the map somewhere busier and tap “Search this area”.'));
     } else if (app.parsed.terms.length > 1 && app.state.match === 'all') {
       say(el('div', { class: 'big' }, 'Nothing here matches all of them'), el('div', {}, `“${app.parsed.terms.map((t) => t.raw).join('”, “')}”`), thinNote(),
-        el('button', { type: 'button', class: 'btn small', onClick: () => { app.state.match = 'any'; persist(); runSearch(); scheduleGoogle(); } }, 'Show places matching any'));
+        el('button', { type: 'button', class: 'btn tonal small', onClick: () => { app.state.match = 'any'; persist(); runSearch(); scheduleGoogle(); } }, 'Show places matching any'));
     } else {
       say(el('div', { class: 'big' }, `No matches for “${app.state.query}” here`), thinNote(), el('div', {}, app.parsed.unknown.length ? `“${app.parsed.unknown.join('”, “')}” isn’t a word eumaps knows yet. ` : '', 'Try a cuisine, a dish, or a vibe like “late night”, or zoom out.'));
-      if (app.parsed.unknown.length && app.proxy?.enabled) say(el('button', { type: 'button', class: 'btn small', onClick: openSettings }, 'Teach eumaps this word'));
+      if (app.parsed.unknown.length && app.proxy?.enabled) say(el('button', { type: 'button', class: 'btn tonal small', onClick: openSettings }, 'Teach eumaps this word'));
     }
   } else empty.hidden = true;
   // Where the list was: the place saved in the URL on the first full draw, else where the finger left it.
@@ -751,16 +967,17 @@ function renderList() {
 }
 
 function renderMarkers() {
-  const top = new Set(app.results.slice(0, 10).map((r) => r.place.key));
   // Every result gets its dot (they cost the GPU nothing), not just the rows listed so far:
   // a map with dots only around its centre reads as places missing.
+  const hasQuery = !!app.state.query;
   app.placeFeatures = app.results.slice(0, 3000).map((r, i) => {
     const p = r.place;
-    const rank = p.key === app.openKey ? 'active' : !app.state.query ? 'plain' : top.has(p.key) ? 'top' : 'dim';
+    const rank = rankOf(i, p, { hasQuery, openKey: app.openKey }); // size, colour, opacity: markers.js
     return {
       type: 'Feature', id: i,
       geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-      properties: { key: p.key, name: p.name || '', rank: rank === 'plain' && SHOP_KINDS.has(p.kind) ? 'shop' : rank, src: p.source, sort: { active: 3, top: 2, plain: 1, dim: 0 }[rank] },
+      // order: the list's order — names are placed in it, so the leaders get the room. lead: named at any zoom.
+      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, shop: 0, dim: 0 }[rank], order: i, lead: i < LABEL_TOP_N ? 1 : 0 },
     };
   });
   app.map?.getSource(PLACES_SRC)?.setData({ type: 'FeatureCollection', features: app.placeFeatures });
@@ -796,8 +1013,8 @@ async function googleIds(terms, bounds) {
 async function runGoogle() {
   const terms = splitTerms(app.state.query);
   const key = googleKey();
-  if (!terms.length || !app.map || app.map.getZoom() < MIN_ZOOM_FOR_PLACES) return;
-  const bounds = currentBounds();
+  if (!terms.length || !app.map || !app.session.area) return;
+  const bounds = app.session.area; // the searched area, like everything else — not wherever the map is now
   try {
     const ids = await googleIds(terms, bounds);
     if (key !== googleKey()) return;
@@ -817,62 +1034,146 @@ async function runGoogle() {
 
 function onRatings(places, err) {
   if (err) { setStatus(`Ratings paused: ${err.message}`); return; }
-  if (places.length) { runSearch(); if (app.openKey) { const r = app.results.find((x) => x.place.key === app.openKey); if (r) showSheet(r); } }
+  if (places.length) { runSearch(); if (app.openKey) { const r = app.results.find((x) => x.place.key === app.openKey); if (r) showCard(r); } }
 }
 
 // ── overlays ──────────────────────────────────────────────────────────────
+/**
+ * A place was tapped — on the map or in the list. Its card comes up as the low strip; a card
+ * already up simply shows the new place (no closing step). The results are not touched.
+ */
 function openPlace(result, { reveal = true } = {}) {
+  if (app.openKey !== result.place.key) app.cardFull = false; // every place starts in the same low profile
   app.openKey = result.place.key;
   app.state.place = result.place.key;
   persist();
-  showSheet(result);
+  showCard(result);
   if (reveal) revealOnMap(result.place);
   for (const li of document.querySelectorAll('.row')) li.classList.toggle('is-active', li.dataset.key === app.openKey);
   renderMarkers();
   if (result.place.google?.id) app.ratings.want(result.place);
 }
 
-function canShare() { return !!(window.EumapsAndroid?.share || navigator.share); }
-
 /** A place as a few plain lines: its name, what it is, its address when OSM has one, and a map link. */
 function sharePlace(place) {
-  const t = place.tags || {};
-  const street = [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' ');
-  const address = [street, [t['addr:postcode'], t['addr:city']].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const what = [KINDS[place.kind] || place.kind, ...place.cuisines.slice(0, 3).map((c) => c.replace(/_/g, ' '))].join(' · ');
-  const text = [place.name || what, place.name ? what : null, address || null, googleMapsUrl(place)].filter(Boolean).join('\n');
+  const text = [place.name || what, place.name ? what : null, streetAddress(place).line || null, googleMapsUrl(place)].filter(Boolean).join('\n');
   if (window.EumapsAndroid?.share) { window.EumapsAndroid.share(text); return; }
-  navigator.share({ title: place.name || 'eumaps', text }).catch(() => {});
+  if (navigator.share) { navigator.share({ title: place.name || 'eumaps', text }).catch(() => {}); return; }
+  // Nothing here shares: the same lines go to the clipboard, and the app says so.
+  copyText(text).then(() => setStatus('Copied — paste it where you want to share it.'), () => setStatus('This browser cannot share or copy here.', true));
 }
 
-/** Bring a place into the map's view when it is outside it (a row tapped for somewhere streets away). */
+/**
+ * Bring a place into the map's view when it is outside it (a row tapped for somewhere streets
+ * away). Only the camera moves: the results stay exactly as they were (onMoveEnd).
+ */
 function revealOnMap(place) {
   if (!app.map || $('#map-wrap').getBoundingClientRect().height < 40) return;
   const b = currentBounds();
   const mLat = (b.north - b.south) * 0.12, mLon = (b.east - b.west) * 0.12;
   if (place.lat > b.south + mLat && place.lat < b.north - mLat && place.lon > b.west + mLon && place.lon < b.east - mLon) return;
-  app.quietMove = true;
   app.map.easeTo({ center: [place.lon, place.lat], duration: 350 });
 }
 
-function showSheet(result) {
+function showCard(result) {
   app.openPlaceRef = result.place;
-  const sheet = $('#sheet');
-  renderSheet(sheet, result, {
+  app.openResult = result;
+  const card = $('#sheet');
+  const body = card.querySelector('.sheet-body');
+  const keep = body && card.dataset.key === result.place.key ? body.scrollTop : 0;
+  renderPlaceCard(card, result, {
     // The words to look for in reviews: the terms this place matched, or all of them.
     query: (result.termsMatched || splitTerms(app.state.query)).join(' '),
     units: units(),
     areaName: app.area.subdivisionName || app.area.countryName,
-    knowledge: app.knowledge,
-    onClose: closeOverlays,
-    onShare: canShare() ? sharePlace : null,
+    full: app.cardFull,
+    geoLinks: IN_ANDROID_APP,
+    onClose: closePlace,
+    onToggle: () => setCardFull(!app.cardFull),
+    onShare: sharePlace,
+    onOpenUrl: openExternal,
     onCopyAndOpen: async (place, q) => {
       try { await copyText(q); setStatus(`Copied “${q}” — paste it into the review search in Google Maps.`); } catch { /* clipboard may be blocked */ }
       openExternal(googleMapsUrl(place));
     },
   });
-  sheet.hidden = false;
-  $('#scrim').hidden = false;
+  card.hidden = false;
+  if (keep) card.querySelector('.sheet-body').scrollTop = keep;
+  // The list keeps its last rows reachable above the strip.
+  const strip = card.querySelector('.card-head').offsetHeight + card.querySelector('.card-actions').offsetHeight + card.querySelector('.grab').offsetHeight;
+  $('#app').style.setProperty('--card-h', `${strip}px`);
+  $('#app').classList.add('has-card');
+}
+
+/** The card between its two heights: the strip, and the strip with its details under it. */
+function setCardFull(full) {
+  app.cardFull = !!full;
+  if (app.openResult && !$('#sheet').hidden) showCard(app.openResult);
+}
+
+function closePlace() {
+  $('#sheet').hidden = true;
+  $('#app').classList.remove('has-card');
+  app.pendingPlace = null;
+  app.cardFull = false;
+  app.openResult = null;
+  if (app.openKey) {
+    app.openKey = null;
+    app.openPlaceRef = null;
+    app.state.place = null;
+    persist();
+    for (const li of document.querySelectorAll('.row.is-active')) li.classList.remove('is-active');
+    renderMarkers();
+  }
+}
+
+// ── the legend: what size and opacity mean, said from the rule itself (markers.js) ──
+function closeLegend() {
+  $('#legend').hidden = true;
+  $('#legend-btn').setAttribute('aria-expanded', 'false');
+}
+function toggleLegend() {
+  const box = $('#legend');
+  if (!box.hidden) { closeLegend(); return; }
+  closeModals();
+  const sort = !app.state.query ? 'nearest' : app.state.sort;
+  renderLegend(box, legendLines({ hasQuery: !!app.state.query, sort, mode: app.session.mode, fromMe: !!app.meUsed }), { onClose: closeLegend });
+  box.hidden = false;
+  $('#legend-btn').setAttribute('aria-expanded', 'true');
+}
+
+/** One preference changed — in Settings or in the gear's menu: kept, and what it governs brought into line. */
+async function applyPref(k, v) {
+  app.prefs[k] = v;
+  await settings.set('prefs', app.prefs);
+  if (k === 'mapStyle') { app.blankStyle = false; app.map.setStyle(STYLE_URLS[v] || STYLE_URLS.dark, { diff: false }); }
+  if (k === 'foodLayerUrl') { setFoodLayer(); loadView(); }
+  if (k === 'lazyRatings') app.ratings.enabled = v;
+  if (k === 'googleSearch') scheduleGoogle();
+}
+
+// THE GEAR (docs/FAMILY_UI.md §6): a tap drops down the quick settings; "Open settings" under them is the
+// same Settings the mark opens. A tap anywhere else, Escape or Back puts the menu away.
+function closeGearMenu() {
+  $('#gear-menu').hidden = true;
+  $('#gear').setAttribute('aria-expanded', 'false');
+}
+function initGearMenu() {
+  const gear = $('#gear'), menu = $('#gear-menu');
+  gear.addEventListener('click', () => {
+    if (!menu.hidden) { closeGearMenu(); return; }
+    closeModals();
+    renderGearMenu(menu, {
+      prefs: app.prefs,
+      onChange: async (k, v) => { await applyPref(k, v); runSearch(); },
+      onOpenSettings: () => { closeGearMenu(); openSettings(); },
+    });
+    menu.hidden = false;
+    gear.setAttribute('aria-expanded', 'true');
+  });
+  document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !e.target.closest('.gear-wrap')) closeGearMenu(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { closeGearMenu(); gear.focus(); } });
 }
 
 async function openSettings() {
@@ -884,15 +1185,10 @@ async function openSettings() {
       prefs: app.prefs, usage, usageError, proxyConfigured: !!app.prefs.proxyUrl,
       cacheInfo: `${app.baked ? `Places here come from the food layer baked ${app.baked}. ` : ''}${tiles} map tiles and ${google} Google records cached here.`,
       unknownTerms: app.parsed.unknown,
-      onClose: closeOverlays,
+      onClose: closeModals,
       onChange: async (k, v) => {
-        app.prefs[k] = v;
-        await settings.set('prefs', app.prefs);
-        if (k === 'mapStyle') { app.blankStyle = false; app.map.setStyle(STYLE_URLS[v] || STYLE_URLS.dark, { diff: false }); }
-        if (k === 'foodLayerUrl') { setFoodLayer(); loadView(); }
+        await applyPref(k, v);
         if (k === 'proxyUrl' || k === 'proxyKey') { app.proxy = new Proxy({ baseUrl: app.prefs.proxyUrl, key: app.prefs.proxyKey }); app.ratings = new RatingsLoader(app.proxy, { enabled: app.prefs.lazyRatings !== false, onUpdate: onRatings }); usage = null; usageError = null; loadUsage(); }
-        if (k === 'lazyRatings') app.ratings.enabled = v;
-        if (k === 'googleSearch') scheduleGoogle();
         draw(); runSearch();
       },
       onClearCache: async () => { await db.clear('tiles'); await db.clear('areas'); app.places.clear(); draw(); loadView(); },
@@ -903,7 +1199,7 @@ async function openSettings() {
           if (r?.entries?.length) { app.knowledge.addLearned(r.entries); setStatus(`Learned ${r.entries.length} new meaning${r.entries.length > 1 ? 's' : ''} for “${terms.join(' ')}”.`); runSearch(); }
           else setStatus(`Nothing learned for “${terms.join(' ')}”.`);
         } catch (e) { setStatus(`Could not learn: ${e.message}`, true); }
-        closeOverlays();
+        closeModals();
       },
     });
   };
@@ -918,33 +1214,30 @@ async function openSettings() {
   $('#scrim').hidden = false;
 }
 
-function closeOverlays() {
-  $('#sheet').hidden = true;
+/** Put away what sits OVER the app (settings, filters, the gear's menu, the legend). The place card is not one of them. */
+function closeModals() {
+  closeGearMenu();
+  closeLegend();
   $('#settings').hidden = true;
   $('#filters').hidden = true;
   $('#filters-btn').setAttribute('aria-expanded', 'false');
   $('#scrim').hidden = true;
-  app.pendingPlace = null;
-  if (app.openKey) {
-    app.openKey = null;
-    app.openPlaceRef = null;
-    app.state.place = null;
-    persist();
-    for (const li of document.querySelectorAll('.row.is-active')) li.classList.remove('is-active');
-    renderMarkers();
-  }
 }
 
 function meFeatures() {
   return { type: 'FeatureCollection', features: app.me ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: [app.me.lon, app.me.lat] }, properties: {} }] : [] };
 }
 
-/** A new fix: move the dot; re-sort distances once it has moved a street, not every metre. */
+/**
+ * A new fix: the dot moves. The list is left alone until you are a good block (100 m) from
+ * where its distances were measured — a walk should update them; GPS jitter should not
+ * shuffle rows under a finger.
+ */
+const ME_RESORT_M = 100;
 function setMe(pos) {
-  const prev = app.me;
   app.me = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, at: Date.now() };
   app.map?.getSource(ME_SRC)?.setData(meFeatures());
-  if (!prev || distanceM(prev.lat, prev.lon, app.me.lat, app.me.lon) > 25) scheduleSearch();
+  if (!app.meAtRun || distanceM(app.meAtRun.lat, app.meAtRun.lon, app.me.lat, app.me.lon) > ME_RESORT_M) scheduleSearch();
 }
 
 function locate() {
@@ -954,7 +1247,10 @@ function locate() {
     (pos) => {
       setMe(pos);
       setStatus('');
+      // Going to where you are is a search there (around you, generously) once the map arrives.
+      app.searchOnArrive = true;
       app.map.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: Math.max(app.map.getZoom(), 15), duration: 800 });
+      setTimeout(() => { if (app.searchOnArrive && !app.map.isMoving()) { app.searchOnArrive = false; searchHere('around'); } }, 1500);
       // Permission was given on this tap: from here the dot follows while the app is open.
       app.watching = true;
       if (app.watchId == null) app.watchId = navigator.geolocation.watchPosition(setMe, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });

@@ -1,0 +1,328 @@
+package com.eumeter.ui.files
+
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * THE FAMILY'S COMMON PARTS (docs/FAMILY_UI.md) — the pieces every eu app
+ * draws the same way, with eumeter's own screens as the model: the bar at
+ * the top of a page, a settings section and its rows, the ask before
+ * something goes, a label that never breaks a word. Beside the theme and,
+ * like it, free of anything but Compose and Material's CORE icons (which
+ * material3 itself brings), so an app outside ui-core compiles these files
+ * alone (euview takes the whole package, eumessages copies the two files).
+ */
+
+/**
+ * ONE ICON PER MEANING. The Outlined set, as eumeter uses it. These are the
+ * meanings every app has; an app with the extended icon library uses the
+ * same set for the rest (the table in docs/FAMILY_UI.md).
+ */
+object EuIcons {
+    val Back: ImageVector get() = Icons.AutoMirrored.Outlined.ArrowBack
+    /** Up to the parent (a folder's bar in a file browser). Back is the way you came; this is the place above. */
+    val Up: ImageVector get() = EuGlyphs.Up
+    val Close: ImageVector get() = Icons.Outlined.Close
+    val Search: ImageVector get() = Icons.Outlined.Search
+    val Settings: ImageVector get() = Icons.Outlined.Settings
+    val Edit: ImageVector get() = Icons.Outlined.Edit
+    /** Always drawn in the error colour (see [EuDeleteIcon]). */
+    val Delete: ImageVector get() = Icons.Outlined.Delete
+    val Share: ImageVector get() = Icons.Outlined.Share
+    val More: ImageVector get() = Icons.Outlined.MoreVert
+    val Add: ImageVector get() = Icons.Outlined.Add
+    val Done: ImageVector get() = Icons.Outlined.Check
+    val Previous: ImageVector get() = Icons.Outlined.KeyboardArrowUp
+    val Next: ImageVector get() = Icons.Outlined.KeyboardArrowDown
+    /** A row that leads somewhere. */
+    val Into: ImageVector get() = EuGlyphs.Into
+    /** Open in another app. */
+    val OpenWith: ImageVector get() = EuGlyphs.OpenWith
+}
+
+/**
+ * A label that stays on ONE line: every button, chip and tab in the family.
+ * A label too long for its place is shortened to an ellipsis, never wrapped
+ * and never a word broken in half — and the fix for one that does not fit is
+ * a shorter label or an icon, not a second line.
+ */
+@Composable
+fun EuLabel(text: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified, style: TextStyle = LocalTextStyle.current) {
+    Text(text, modifier, color = color, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+}
+
+/** The trash, in the error colour — the only place red is spent besides the word on a destructive button. */
+@Composable
+fun EuDeleteIcon(description: String?, modifier: Modifier = Modifier) {
+    Icon(EuIcons.Delete, description, modifier, tint = MaterialTheme.colorScheme.error)
+}
+
+/**
+ * The bar at the top of a page, as eumeter draws it: the back arrow (48 dp
+ * touch, 24 dp icon), the title in titleLarge on one line, icon actions at
+ * the end, and a divider under it. No coloured band, no elevation.
+ */
+@Composable
+fun EuTopBar(
+    title: String,
+    onBack: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    divider: Boolean = true,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onBack != null) 0.dp else 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onBack != null) IconButton(onClick = onBack) { Icon(EuIcons.Back, contentDescription = "Back") }
+            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            actions()
+        }
+        if (divider) HorizontalDivider()
+    }
+}
+
+/**
+ * A BAR INSIDE A PADDED PAGE reaches the screen's edges all the same. Most
+ * of eumeter's pages are one column in the 16 dp gutter with the bar as its
+ * first row, which left the back arrow 16 dp further in than on the pages
+ * whose bar sits outside the gutter. With this on the bar's row the arrow
+ * is at the start edge and the last action 4 dp from the end, wherever the
+ * row lives ([end] = [gutter] takes a divider to both edges).
+ */
+fun Modifier.euBarBleed(gutter: Dp = 16.dp, end: Dp = gutter - 4.dp): Modifier = layout { measurable, constraints ->
+    val s = gutter.roundToPx()
+    val extra = s + end.roundToPx()
+    val wide = if (constraints.hasBoundedWidth) constraints.copy(
+        minWidth = if (constraints.minWidth == 0) 0 else constraints.minWidth + extra,
+        maxWidth = constraints.maxWidth + extra,
+    ) else constraints
+    val p = measurable.measure(wide)
+    layout((p.width - extra).coerceAtLeast(0), p.height) { p.placeRelative(-s, 0) }
+}
+
+/** A settings section's heading: the name in titleMedium, and what it is in bodySmall, muted. */
+@Composable
+fun EuSection(title: String, about: String? = null, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        if (about != null) Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A settings switch: the label (and what it does, muted) on the left, the switch at the end. The whole row flips it. */
+@Composable
+fun EuSwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, about: String? = null, enabled: Boolean = true) {
+    Row(modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            if (about != null) Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+/** A settings row that leads to another page: the label, and the arrow at the end. */
+@Composable
+fun EuNavRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, about: String? = null) {
+    Row(modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            if (about != null) Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(EuIcons.Into, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * The ask before something happens: the action on the right, Cancel on its
+ * left, both plain text buttons. A [destructive] action's word is in the
+ * error colour (eumeter's "Delete").
+ */
+@Composable
+fun EuConfirm(
+    title: String,
+    confirm: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    text: String? = null,
+    destructive: Boolean = false,
+    dismiss: String = "Cancel",
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = text?.let { { Text(it) } },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { EuLabel(confirm, color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel(dismiss) } },
+    )
+}
+
+/**
+ * THE GEAR AT THE TOP RIGHT OF AN APP'S HOME. Tapping it drops down the few
+ * settings worth changing without leaving the page; the last item, under a
+ * divider, is always "Open settings", which leads to full control.
+ *
+ * The quick items are written in the [EuGearMenuScope]: [EuGearMenuScope.Switch]
+ * (flips in place, the menu stays open), [EuGearMenuScope.Choice] (one of
+ * several: the row shows the chosen one, a tap unfolds the others — with two
+ * it just flips), [EuGearMenuScope.Action] (does it and closes) and
+ * [EuGearMenuScope.Divider] between groups. Only settings that also live on
+ * the settings page belong here; order by use, never alphabetically.
+ */
+@Composable
+fun EuGearMenu(
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = Color.Unspecified,
+    items: @Composable EuGearMenuScope.() -> Unit = {},
+) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        IconButton(onClick = { open = true }) {
+            if (tint == Color.Unspecified) Icon(EuIcons.Settings, contentDescription = "Quick settings")
+            else Icon(EuIcons.Settings, contentDescription = "Quick settings", tint = tint)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            EuGearMenuItems(close = { open = false }, onOpenSettings = onOpenSettings, items = items)
+        }
+    }
+}
+
+/**
+ * THE GEAR'S CONTENTS, for a home that draws its own gear button and its own
+ * `DropdownMenu` (eumeter: a 34 dp button in a tight row on the phone; on the
+ * desktop the button is in the window's strip and the menu is anchored in the
+ * page). Called inside that menu: the quick items, then the divider and
+ * "Open settings" — the same order and words as [EuGearMenu]. [style] is the
+ * menu's text style where the app's other menus use a different one.
+ */
+@Composable
+fun EuGearMenuItems(
+    close: () -> Unit,
+    onOpenSettings: () -> Unit,
+    style: TextStyle = MaterialTheme.typography.bodyLarge,
+    items: @Composable EuGearMenuScope.() -> Unit,
+) {
+    val closeNow by rememberUpdatedState(close)
+    val scope = remember(style) { EuGearMenuScope(style) { closeNow() } }
+    scope.items()
+    HorizontalDivider()
+    DropdownMenuItem(text = { EuLabel("Open settings", style = style) }, onClick = { close(); onOpenSettings() })
+}
+
+/** What goes in an [EuGearMenu] above "Open settings". */
+class EuGearMenuScope internal constructor(private val style: TextStyle, private val close: () -> Unit) {
+    /** On or off, flipped where it stands; the menu stays open so several can be set in one visit. */
+    @Composable
+    fun Switch(label: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+        DropdownMenuItem(
+            text = { EuLabel(label, style = style) },
+            onClick = { onChange(!checked) },
+            enabled = enabled,
+            trailingIcon = {
+                // The menu's row is 48 dp; the switch is drawn a little smaller so the row keeps its height.
+                androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange, enabled = enabled, modifier = Modifier.graphicsLayer(scaleX = 0.8f, scaleY = 0.8f))
+            },
+        )
+    }
+
+    /**
+     * One of several. The row reads "label   chosen"; a tap unfolds the
+     * options under it (the chosen one in the accent) and a pick folds them
+     * again. With two options the tap simply takes the other.
+     */
+    @Composable
+    fun Choice(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+        var unfolded by remember { mutableStateOf(false) }
+        DropdownMenuItem(
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    EuLabel(label, style = style)
+                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width(24.dp))
+                    EuLabel(options.getOrElse(selected) { "" }, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+            onClick = {
+                if (options.size == 2) onSelect(if (selected == 0) 1 else 0) else unfolded = !unfolded
+            },
+            trailingIcon = if (options.size > 2) {
+                { Icon(if (unfolded) EuIcons.Previous else EuIcons.Next, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            } else null,
+        )
+        if (unfolded) options.forEachIndexed { i, name ->
+            DropdownMenuItem(
+                text = {
+                    EuLabel(name, color = if (i == selected) MaterialTheme.colorScheme.primary else Color.Unspecified, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 16.dp))
+                },
+                onClick = { onSelect(i); unfolded = false },
+                trailingIcon = if (i == selected) {
+                    { Icon(EuIcons.Done, contentDescription = "Chosen", tint = MaterialTheme.colorScheme.primary) }
+                } else null,
+            )
+        }
+    }
+
+    /** A plain act: does it and closes the menu. */
+    @Composable
+    fun Action(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+        DropdownMenuItem(text = { EuLabel(label, style = style) }, onClick = { close(); onClick() }, enabled = enabled)
+    }
+
+    /** Between groups of quick items. */
+    @Composable
+    fun Divider() { HorizontalDivider() }
+}

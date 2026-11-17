@@ -1,0 +1,279 @@
+package com.eumeter.euweather
+
+import com.eumeter.euweather.core.Glyph
+import com.eumeter.euweather.core.GlyphIcon
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.eumeter.euweather.core.DayDetail
+import com.eumeter.euweather.core.Forecast
+import com.eumeter.euweather.core.GraphColors
+import com.eumeter.euweather.core.Meteogram
+import com.eumeter.euweather.core.ModelLine
+import com.eumeter.euweather.core.ModelRun
+import com.eumeter.euweather.core.SkyGlyph
+import com.eumeter.euweather.core.WET_MM
+import com.eumeter.euweather.core.WindArrow
+import com.eumeter.euweather.core.codeWord
+import com.eumeter.euweather.core.compass
+import com.eumeter.euweather.core.dayDetail
+import com.eumeter.euweather.core.daySky
+import com.eumeter.euweather.core.percent
+import com.eumeter.euweather.core.rangeOf
+import com.eumeter.euweather.core.slot
+import java.time.LocalDate
+import kotlin.math.max
+
+/**
+ * THE DAYS (Jim, 2026-11-17). Today is always the first row. A tap opens
+ * a day INTO ITS DETAIL, in place — that day's hours as the same graph,
+ * its rain, wind and sun, and what each model makes of it — and a tap
+ * closes it again; any number may be open.
+ *
+ * The coloured bars explain themselves: the row above them is their scale
+ * (the temperature at the track's left and right edge, the unit between),
+ * and a tap on it says the rest.
+ */
+@Composable
+internal fun DayList(
+    f: Forecast, st: PlaceState, store: Store, colors: GraphColors, words: Wording,
+    nowF: Float, nowIdx: Int, today: LocalDate?, modelLines: List<ModelLine>, drawn: List<ModelRun>,
+    usualOf: ((LocalDate) -> Pair<Float, Float>?)?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val units = store.units
+    val usual = st.usual
+    val h = f.hourly
+    val conditions = store.conditions
+    val known = f.days.filter { !it.min.isNaN() && !it.max.isNaN() }
+    // The bars share one scale: the week's own range, widened to hold what is usual for those dates.
+    val usualLows = if (usual == null) emptyList() else f.days.map { usual.lowQ[2][slot(it.date)] }.filter { !it.isNaN() }
+    val usualHighs = if (usual == null) emptyList() else f.days.map { usual.highQ[2][slot(it.date)] }.filter { !it.isNaN() }
+    val weekLo = (known.map { it.min } + usualLows).minOrNull() ?: 0f
+    val weekHi = (known.map { it.max } + usualHighs).maxOrNull() ?: 1f
+    // Each day's mark, from its hours: what it is mostly like, not its worst hour.
+    val skies = remember(f) { f.days.associate { it.date to daySky(f, it) } }
+
+    // ── What the columns are: the bars' own scale, and the units. A tap says it in full. ──
+    var explain by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { explain = !explain }.padding(horizontal = 8.dp).semantics { contentDescription = "What the day bars show" }) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 30.dp), verticalAlignment = Alignment.CenterVertically) {
+            val small = MaterialTheme.typography.labelSmall
+            Box(Modifier.width(84.dp)) { GlyphIcon(Glyph.INFO, scheme.onSurfaceVariant.copy(alpha = 0.8f), Modifier.size(15.dp)) }
+            Text("rain, ${units.rain.label}", Modifier.width(72.dp), style = small, color = colors.rain, textAlign = TextAlign.End, maxLines = 1, softWrap = false)
+            Text("low", Modifier.width(44.dp), style = small, color = scheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1)
+            // The track's two ends, as temperatures: where a bar lies along it can be read off.
+            Row(Modifier.weight(1f).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(units.temp(weekLo), style = small, color = scheme.onSurfaceVariant, maxLines = 1)
+                Text(units.temp.label, Modifier.weight(1f), style = small, color = scheme.onSurfaceVariant.copy(alpha = 0.7f), textAlign = TextAlign.Center, maxLines = 1)
+                Text(units.temp(weekHi), style = small, color = scheme.onSurfaceVariant, maxLines = 1)
+            }
+            Text("high", Modifier.width(44.dp), style = small, color = scheme.onSurfaceVariant, textAlign = TextAlign.Start, maxLines = 1)
+        }
+        AnimatedVisibility(explain) {
+            SelectionContainer {
+                Text(
+                    "Each bar runs from the day's lowest temperature to its highest, all on one scale: its left edge is ${units.temp(weekLo)}, its right edge ${units.temp(weekHi)} " +
+                        "(the range of these days" + (if (usual != null) " and of what is usual for them" else "") + "). A bar further right is a warmer day, a longer bar a wider swing between night and afternoon; " +
+                        "its colour runs from gold at the cold end of the scale to orange at the warm end." +
+                        (if (usual != null) " The thin grey line under a bar is the usual low to the usual high for that date (the medians of ${usual.firstYear}–${usual.lastYear})." else "") +
+                        " The blue figure is the day's rain in ${units.rain.label}; the mark is what most of the daylight hours are like. Tap a day for its hours.",
+                    Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    for (d in f.days) {
+        if (f.indexOfDay(d.date) < 0) continue
+        val isToday = d.date == today
+        val open = d.date in st.openDays
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 1.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (open) scheme.surfaceVariant.copy(alpha = 0.45f) else Color.Transparent),
+        ) {
+            Column(Modifier.fillMaxWidth().clickable { st.openDays = if (open) st.openDays - d.date else st.openDays + d.date }.padding(horizontal = 8.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (isToday) "Today" else words.weekday(d.date), Modifier.width(56.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
+                    val sky = skies.getValue(d.date)
+                    SkyGlyph(sky.sky, colors.warmA, colors.warmB, colors.rain, Modifier.size(28.dp).semantics { contentDescription = sky.word }, trace = sky.trace)
+                    Text(
+                        if (!d.rain.isNaN() && d.rain >= WET_MM) units.rain(d.rain).substringBefore(' ') else "",
+                        Modifier.width(72.dp), style = MaterialTheme.typography.bodySmall, color = colors.rain, textAlign = TextAlign.End, maxLines = 1,
+                    )
+                    Text(units.temp(d.min), Modifier.width(44.dp), color = scheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1)
+                    Canvas(Modifier.weight(1f).padding(horizontal = 10.dp).height(13.dp)) {
+                        val bar = 6.dp.toPx()
+                        val r = CornerRadius(bar / 2)
+                        drawRoundRect(scheme.surfaceVariant, size = Size(size.width, bar), cornerRadius = r)
+                        if (!d.min.isNaN() && !d.max.isNaN() && weekHi > weekLo) {
+                            val a = (d.min - weekLo) / (weekHi - weekLo) * size.width
+                            val b = (d.max - weekLo) / (weekHi - weekLo) * size.width
+                            // Coloured by WHERE on the scale: gold at its cold end, orange at its warm end.
+                            drawRoundRect(
+                                Brush.horizontalGradient(listOf(colors.warmB, colors.warmA), 0f, size.width),
+                                Offset(a, 0f), Size(max(b - a, bar), bar), r,
+                            )
+                        }
+                        // Under it, thin: the usual low to high for this date (the medians) — the forecast against the climate, at a glance.
+                        if (usual != null && weekHi > weekLo) {
+                            val k = slot(d.date)
+                            val ul = usual.lowQ[2][k]; val uh = usual.highQ[2][k]
+                            if (!ul.isNaN() && !uh.isNaN()) drawLine(
+                                scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                Offset((ul - weekLo) / (weekHi - weekLo) * size.width, size.height - 1.5.dp.toPx()),
+                                Offset((uh - weekLo) / (weekHi - weekLo) * size.width, size.height - 1.5.dp.toPx()), 2.dp.toPx(), StrokeCap.Round,
+                            )
+                        }
+                    }
+                    Text(units.temp(d.max), Modifier.width(44.dp), textAlign = TextAlign.Start, maxLines = 1)
+                }
+                // Your conditions' windows that open this day, ALL of them and only those still
+                // to come (the graph's bars, in words) — said only when there are any.
+                val windows = remember(f, conditions, nowIdx, d.date, words.h24) {
+                    conditions.mapNotNull { c -> c.dayText(h, d.date, nowIdx, words::clock, words::weekday)?.let { "${c.name} $it" } }
+                }
+                if (windows.isNotEmpty()) Text(
+                    windows.joinToString(" · "), Modifier.padding(start = 56.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodySmall, color = colors.good,
+                )
+            }
+            AnimatedVisibility(open) {
+                val detail = remember(f, d.date, drawn) { dayDetail(f, d.date, drawn) }
+                if (detail != null) DayDetailView(f, d, detail, st, store, colors, words, nowF, modelLines, usualOf)
+            }
+        }
+    }
+}
+
+/** A day, opened: its hours as the graph (the same cursor as the main one), then its figures. */
+@Composable
+private fun DayDetailView(
+    f: Forecast, day: com.eumeter.euweather.core.Day, d: DayDetail, st: PlaceState, store: Store, colors: GraphColors, words: Wording,
+    nowF: Float, modelLines: List<ModelLine>, usualOf: ((LocalDate) -> Pair<Float, Float>?)?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val units = store.units
+    val h = f.hourly
+    val look = st.cursor?.takeIf { it in d.first until d.first + d.count }
+    Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 10.dp)) {
+        // The hour under the finger, said here too: the page's head may be far above.
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SelectionContainer(Modifier.weight(1f)) {
+                Text(
+                    if (look == null) "Touch the graph for an hour"
+                    else listOfNotNull(
+                        words.clock(h.time[look]), units.temp(h.temp[look]), codeWord(h.code[look]).lowercase().takeIf { it.isNotBlank() },
+                        h.rain.getOrNull(look + 1)?.takeIf { !it.isNaN() && it >= WET_MM }?.let { units.rain(it) },
+                        h.wind[look].takeIf { !it.isNaN() }?.let { "wind ${units.wind(it)} ${compass(h.windDir[look])}".trim() },
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium, color = if (look == null) scheme.onSurfaceVariant else scheme.onSurface,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (st.cursor != null) Pill("Now", onClick = { st.cursor = null }, glyph = Glyph.NOW, modifier = Modifier.padding(start = 8.dp))
+        }
+        if (d.count >= 2) Meteogram(
+            f, d.first, d.count, nowF, st.cursor, onCursor = { st.cursor = it }, lines = store.lines, units = units,
+            hourTick = { hourTickText(it, words.h24) }, dayLabel = { words.weekday(it.toLocalDate()) }, colors = colors,
+            conditions = store.conditions, models = modelLines, usual = usualOf,
+            spread = st.spread, air = st.air?.aqi, clock = words::clock,
+        )
+        SelectionContainer {
+            Column(Modifier.padding(top = 6.dp)) {
+                Figure("Rain") {
+                    Text(
+                        when {
+                            d.rain.isNaN() -> "–"
+                            d.wetHours == 0 -> "None" + (d.chanceMax.takeIf { !it.isNaN() }?.let { " · chance up to ${percent(it)}" } ?: "")
+                            else -> "${units.rain(d.rain)} over ${d.wetHours} ${if (d.wetHours == 1) "hour" else "hours"}" +
+                                (d.rainPeakFrom?.let { " · most from ${words.clock(it)}: ${units.rain(d.rainPeak)} in the hour" } ?: "") +
+                                (d.chanceMax.takeIf { !it.isNaN() }?.let { " · chance up to ${percent(it)}" } ?: "")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                if (!d.windMax.isNaN()) Figure("Wind") {
+                    Text(
+                        "up to ${units.wind(d.windMax)}" + (if (d.gustMax.isNaN()) "" else ", gusts ${units.wind(d.gustMax)}") + (if (d.windFrom.isNaN()) "" else " · from ${compass(d.windFrom)}"),
+                        Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
+                    )
+                    // The arrow flies with the wind: it points where the air is going.
+                    if (!d.windFrom.isNaN()) WindArrow(d.windFrom, scheme.onSurface, Modifier.padding(start = 8.dp).size(18.dp).semantics { contentDescription = "blowing from ${compass(d.windFrom)}" })
+                }
+                if (day.sunrise != null && day.sunset != null) Figure("Sun") {
+                    SunTime(true, words.clock(day.sunrise), colors.warmB)
+                    Box(Modifier.width(12.dp))
+                    SunTime(false, words.clock(day.sunset), colors.warmB)
+                    Text("  ${words.length(day.sunrise, day.sunset)}", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1)
+                }
+                usualOf?.invoke(d.date)?.takeIf { !it.first.isNaN() && !it.second.isNaN() }?.let { (lo, hi) ->
+                    Figure("Usual") { Text("low ${units.temp(lo)}, high ${units.temp(hi)} (the medians for the date)", style = MaterialTheme.typography.bodyMedium) }
+                }
+                // What each model makes of the day — the spread first, then every model's own figures.
+                if (d.models.size >= 2) {
+                    val highs = rangeOf(d.models.map { it.high }); val lows = rangeOf(d.models.map { it.low }); val rains = rangeOf(d.models.map { it.rain })
+                    Figure("Models") {
+                        Text(
+                            listOfNotNull(
+                                highs?.let { "highs ${units.temp(it.first)} to ${units.temp(it.second)}" },
+                                lows?.let { "lows ${units.temp(it.first)} to ${units.temp(it.second)}" },
+                                rains?.let { "rain ${units.rain(it.first).substringBefore(' ')} to ${units.rain(it.second)}" },
+                            ).joinToString(", ") + " — across ${d.models.size}",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                if (d.models.isNotEmpty()) {
+                    NumberRow(listOf("", "High", "Low", "Rain"), first = 110, head = true)
+                    NumberRow(listOf(store.source?.title ?: "Forecast", units.temp(day.max), units.temp(day.min), units.rain(day.rain)), first = 110, strong = true)
+                    for (m in d.models) NumberRow(listOf(m.model.title, units.temp(m.high), units.temp(m.low), units.rain(m.rain)), first = 110, tint = modelColor(m.model))
+                    Note("A model's high and low here are its warmest and coldest HOUR of the day; the forecast's own are the service's daily figures, which can lie a little outside the hours.")
+                }
+            }
+        }
+    }
+}
+
+/** One labelled figure of a day's detail: the label in its own narrow column, the value after it. */
+@Composable
+private fun Figure(label: String, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 28.dp).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.width(60.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        content()
+    }
+}

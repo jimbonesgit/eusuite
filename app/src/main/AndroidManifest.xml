@@ -58,6 +58,18 @@
     <permission
         android:name="com.eumeter.permission.MESSAGES_SEAM"
         android:protectionLevel="signature" />
+    <!-- The seam the family's home-screen widgets share favourite colours
+         over (ColourSeamProvider): signature-level, our own apps only; no
+         Android access comes with it. -->
+    <permission
+        android:name="com.eumeter.permission.COLOUR_SEAM"
+        android:protectionLevel="signature" />
+    <!-- The seam eufiles asks over where the eumeter folder is
+         (FolderSeamProvider): signature-level, our own apps only. It hands
+         out a location, never access; no Android access comes with it. -->
+    <permission
+        android:name="com.eumeter.permission.FOLDER_SEAM"
+        android:protectionLevel="signature" />
 
     <!-- PHONE USE (opt-in, Settings → Phone use) is read by euhome, which
          holds Android's usage access; eumeter asks it over the seam and
@@ -206,6 +218,21 @@
             </intent-filter>
         </activity>
 
+        <!-- "ADD TO THE HOME SCREEN" from another app (2026-11-17): Android
+             hands a pin-widget request to the home app's activity for this
+             action, and calls pinning unsupported when there is none. No
+             permission comes with it; the binding itself happens in euhome. -->
+        <activity
+            android:name=".widget.PinWidgetActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_APPWIDGET" />
+            </intent-filter>
+        </activity>
+
         <!-- Home-screen Metric widget (Glance): one metric, 1×1 up -->
         <receiver
             android:name=".widget.MetricWidgetReceiver"
@@ -283,6 +310,8 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <!-- Sent only to this app, by the system, when it is updated. -->
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 
@@ -298,6 +327,22 @@
 
         <!-- eumessages asks here for other apps' conversation shortcuts, which
              Android shows only to the home app. Signature seam only. -->
+        <!-- The family's widgets read and keep the SAME favourite colours as
+             eumeter's own pickers (ColourSeamProvider). Signature seam only. -->
+        <provider
+            android:name=".widget.ColourSeamProvider"
+            android:authorities="com.eumeter.app.colours"
+            android:exported="true"
+            android:permission="com.eumeter.permission.COLOUR_SEAM" />
+
+        <!-- eufiles asks here where the eumeter folder is, to connect it in
+             one step. Location only. Signature seam only. -->
+        <provider
+            android:name=".FolderSeamProvider"
+            android:authorities="com.eumeter.app.folder"
+            android:exported="true"
+            android:permission="com.eumeter.permission.FOLDER_SEAM" />
+
         <provider
             android:name=".MessagesSeamProvider"
             android:authorities="com.eumeter.app.messages"

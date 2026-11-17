@@ -1,6 +1,7 @@
 package com.eumeter.eusync.desktop
 
 import androidx.compose.foundation.clickable
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -75,7 +76,7 @@ internal fun DevicesSection(
                     Text(
                         "${devices.size} ${if (devices.size == 1) "device" else "devices"}",
                         style = MaterialTheme.typography.titleSmall,
-                        color = Eu.GoldBright,
+                        color = Eu.OnSurfaceWarm,
                     )
                     DeviceHint(
                         "Everything that has written to your record. Read from the " +
@@ -83,7 +84,7 @@ internal fun DevicesSection(
                     )
                 }
             }
-            TextButton(onClick = onRescan) { Text("Check again") }
+            TextButton(onClick = onRescan) { EuLabel("Check again") }
         }
 
         devices.forEach { d ->
@@ -93,7 +94,7 @@ internal fun DevicesSection(
                         Text(
                             d.label,
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (d.isSelf) Eu.GoldBright else Eu.OnSurfaceWarm,
+                            color = if (d.isSelf) Eu.AmberGlow else Eu.OnSurfaceWarm,
                         )
                         DeviceHint(
                             buildString {
@@ -123,7 +124,7 @@ internal fun DevicesSection(
                     // someone else's phone, and pretending otherwise would put
                     // a control here that silently does nothing.
                     if (d.isSelf) {
-                        TextButton(onClick = onRename) { Text("Rename") }
+                        TextButton(onClick = onRename) { EuLabel("Rename") }
                     }
                 }
             }
@@ -149,7 +150,7 @@ internal fun DevicesSection(
                         "way until you ask.",
                 )
                 TextButton(onClick = { showDangerous = true }) {
-                    Text("Show removal options")
+                    EuLabel("Show removal options")
                 }
             }
         }
@@ -186,7 +187,7 @@ internal fun DevicesSection(
                             color = Eu.OnSurfaceWarm,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { confirmRevoke = d }) { Text("Remove") }
+                        TextButton(onClick = { confirmRevoke = d }) { EuLabel("Remove…", color = Eu.WarmError) }
                     }
                 }
             }
@@ -221,7 +222,7 @@ internal fun DevicesSection(
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = { confirmPurge = d }) {
-                            Text("Remove entries", color = Eu.WarmError)
+                            EuLabel("Remove entries", color = Eu.WarmError)
                         }
                     }
                 }
@@ -260,11 +261,11 @@ internal fun DevicesSection(
             },
             confirmButton = {
                 TextButton(onClick = { onRevoke(d, alsoWipe); confirmRevoke = null }) {
-                    Text("Remove", color = Eu.WarmError)
+                    EuLabel("Remove", color = Eu.WarmError)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmRevoke = null }) { Text("Cancel") }
+                TextButton(onClick = { confirmRevoke = null }) { EuLabel("Cancel") }
             },
         )
     }
@@ -288,11 +289,11 @@ internal fun DevicesSection(
             },
             confirmButton = {
                 TextButton(onClick = { onPurge(d); confirmPurge = null }) {
-                    Text("Remove everything", color = Eu.WarmError)
+                    EuLabel("Remove everything", color = Eu.WarmError)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmPurge = null }) { Text("Cancel") }
+                TextButton(onClick = { confirmPurge = null }) { EuLabel("Cancel") }
             },
         )
     }

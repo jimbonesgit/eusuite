@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widgets' names in a launcher's list, and the words their preview shows (:eu-widget-kit). -->
+<resources>
+    <string name="widget_label">Weather now</string>
+    <string name="widget_graph_label">Weather graph</string>
+    <string name="widget_graph_description">Now, the next 24 hours as a graph, and the coming days.</string>
+    <string name="eu_preview_title">Lisbon</string>
+    <string name="eu_preview_value">21°</string>
+    <string name="eu_preview_side">Clear, rain from 21:00</string>
+    <string name="eu_preview_detail">Next 6 h: dry</string>
+</resources>

@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.survey
 
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.euBarBleed
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
@@ -23,7 +25,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -64,7 +66,7 @@ fun SurveysScreen(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.euBarBleed()) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
@@ -74,7 +76,7 @@ fun SurveysScreen(
                 modifier = Modifier.weight(1f),
             )
         }
-        HorizontalDivider()
+        HorizontalDivider(Modifier.euBarBleed(16.dp, 16.dp))
         SurveysManageContent(
             onCreateSurvey = onCreateSurvey,
             onEditSurvey   = onEditSurvey,
@@ -112,7 +114,7 @@ fun SurveysManageContent(
             FilledTonalButton(onClick = onCreateSurvey) {
                 Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("New survey")
+                EuLabel("New survey")
             }
             // Survey definitions travel as small files — questions only,
             // never anyone's responses.
@@ -132,9 +134,9 @@ fun SurveysManageContent(
             }) {
                 Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Import file")
+                EuLabel("Import file")
             }
-            TextButton(onClick = { showImportDialog = true }) { Text("Paste") }
+            TextButton(onClick = { showImportDialog = true }) { EuLabel("Paste") }
         }
         importError?.let {
             Text(
@@ -243,13 +245,13 @@ fun SurveysManageContent(
                             onEditSurvey(newId)
                         }
                     },
-                ) { Text("Import") }
+                ) { EuLabel("Import") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     showImportDialog = false
                     viewModel.clearImportError()
-                }) { Text("Cancel") }
+                }) { EuLabel("Cancel") }
             },
         )
     }
@@ -264,10 +266,10 @@ fun SurveysManageContent(
                 TextButton(onClick = {
                     viewModel.deleteSurvey(survey.id)
                     pendingDelete = null
-                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
             },
             dismissButton    = {
-                FilledTonalButton(onClick = { pendingDelete = null }) { Text("Keep") }
+                TextButton(onClick = { pendingDelete = null }) { EuLabel("Keep") }
             },
         )
     }
@@ -311,13 +313,13 @@ private fun SurveyRow(
                 )
             }
             IconButton(onClick = onTake) {
-                Icon(Icons.Outlined.PlayArrow, contentDescription = "Take survey")
+                Icon(Icons.Filled.PlayArrow, contentDescription = "Take survey")
             }
             IconButton(onClick = onDelete) {
                 Icon(
                     imageVector        = Icons.Outlined.Delete,
                     contentDescription = "Delete survey",
-                    tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint               = MaterialTheme.colorScheme.error,
                 )
             }
         }

@@ -1,5 +1,6 @@
 package com.eumeter.ui.filesmanager
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -90,8 +91,8 @@ fun FolderLinkPicker(catalog: Catalog, current: FolderLink?, onPick: (FolderLink
                 }
             }
         }
-    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        dismissButton = { if (current != null) TextButton(onClick = { onPick(null) }) { Text("No folder") } })
+    }, confirmButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
+        dismissButton = { if (current != null) TextButton(onClick = { onPick(null) }) { EuLabel("No folder") } })
 }
 
 /** Under the cabinet's bar: the folder it shows, with its keeping marks. */
@@ -123,20 +124,20 @@ fun LinkedFolderPanel(catalog: Catalog, link: FolderLink, onOpenFile: (Inventory
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { if (dir.isEmpty()) onDismiss() else dir = dir.substringBeforeLast('/', "") }) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                        if (dir.isEmpty()) Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") else Icon(com.eumeter.ui.files.EuIcons.Up, "Up to the folder above")
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(link.name.ifEmpty { "Folder" }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(link.name.ifEmpty { "Folder" }, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         inv?.let { Text("${it.source.deviceName} · ${it.source.provider} · as of ${ago(it.source.indexedAt)}",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                     IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Close") }
                 }
                 if (dir.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-                    TextButton(onClick = { dir = "" }) { Text(link.name.ifEmpty { "Folder" }) }
-                    Tree.crumbs(dir).forEach { (n, p) -> Text("›", modifier = Modifier.align(Alignment.CenterVertically)); TextButton(onClick = { dir = p }) { Text(n) } }
+                    TextButton(onClick = { dir = "" }) { EuLabel(link.name.ifEmpty { "Folder" }) }
+                    Tree.crumbs(dir).forEach { (n, p) -> Text("›", modifier = Modifier.align(Alignment.CenterVertically)); TextButton(onClick = { dir = p }) { EuLabel(n) } }
                 }
                 HorizontalDivider()
                 if (inv == null) { Quiet("This folder isn't listed on this device yet — eusync may still be carrying its list."); return@Column }
@@ -145,7 +146,7 @@ fun LinkedFolderPanel(catalog: Catalog, link: FolderLink, onOpenFile: (Inventory
                     items(nodes, key = { it.entry.path }) { n ->
                         val e = n.entry
                         Row(Modifier.fillMaxWidth().clickable { if (e.isDir) dir = e.path else onOpenFile(inv, e) }
-                            .padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(itemIcon(Item(Loc("", ""), e.name, e.isDir, mime = e.mime)), null,
                                 tint = if (e.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(16.dp))

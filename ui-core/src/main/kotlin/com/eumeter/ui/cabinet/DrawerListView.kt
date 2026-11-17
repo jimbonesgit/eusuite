@@ -1,5 +1,6 @@
 package com.eumeter.ui.cabinet
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -263,6 +264,7 @@ internal fun RowMenu(expanded: Boolean, actions: List<RowAction>, onDismiss: () 
                     Text(
                         a.label,
                         color = if (a.destructive) MaterialTheme.colorScheme.error else Color.Unspecified,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                     )
                 },
                 onClick = { onDismiss(); a.onPick() },
@@ -270,7 +272,7 @@ internal fun RowMenu(expanded: Boolean, actions: List<RowAction>, onDismiss: () 
         }
         if (copyText != null) {
             DropdownMenuItem(
-                text = { Text("Copy name") },
+                text = { EuLabel("Copy name") },
                 onClick = { onDismiss(); clipboard.setText(AnnotatedString(copyText)) },
             )
         }
@@ -350,7 +352,7 @@ private fun SortChips(sort: DrawerSort, ascending: Boolean, onPick: (DrawerSort)
             FilterChip(
                 selected = active,
                 onClick = { onPick(column) },
-                label = { Text(column.label + if (active) (if (ascending) " ▲" else " ▼") else "") },
+                label = { EuLabel(column.label + if (active) (if (ascending) " ▲" else " ▼") else "") },
             )
         }
     }

@@ -270,7 +270,7 @@ class ReminderEngine @Inject constructor(
             // record — it rang. Restoring the reminder un-answers it; only
             // the manager's own completion row (✓) is removed.
             if (row.note?.startsWith("🔔") == true) {
-                metricRepository.updateEntry(row.copy(valueInt = null, note = row.note.substringBefore(" · seen")))
+                metricRepository.updateEntry(row.copy(valueInt = null, note = com.eumeter.ui.reminder.reminderNoteUnseen(row.note)))
             } else metricRepository.deleteEntry(row)
         }
         rescheduleOneLocked(metricId, next)
@@ -321,7 +321,9 @@ class ReminderEngine @Inject constructor(
         metricRepository.updateEntry(
             entry.copy(
                 valueInt = latencySecs,
-                note     = (entry.note ?: "🔔") + " · seen $seenAt",
+                // Into the stamp line only: the person's own note on this
+                // firing (the history's editor) sits below it, untouched.
+                note     = com.eumeter.ui.reminder.reminderNoteSeen(entry.note, seenAt),
             ),
         )
         // DONE MEANS DONE, from the notification too. A reminder with

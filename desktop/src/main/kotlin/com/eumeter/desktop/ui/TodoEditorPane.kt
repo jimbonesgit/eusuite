@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -431,6 +432,7 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
                 "Edit as text — full markdown, everything",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -456,9 +458,9 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
                 Column {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = showCompleted, onClick = { showCompleted = true },
-                            label = { Text("Completed") })
+                            label = { EuLabel("Completed") })
                         FilterChip(selected = !showCompleted, onClick = { showCompleted = false },
-                            label = { Text("All edits") })
+                            label = { EuLabel("All edits") })
                     }
                     Spacer(Modifier.height(6.dp))
                     if (showCompleted) {
@@ -516,7 +518,7 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showHistory = false }) { EuLabel("Close") } },
         )
         openVersion?.let { v ->
             AlertDialog(
@@ -534,7 +536,7 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
                         }
                     }
                 },
-                confirmButton = { TextButton(onClick = { openVersion = null }) { Text("Close") } },
+                confirmButton = { TextButton(onClick = { openVersion = null }) { EuLabel("Close") } },
             )
         }
     }

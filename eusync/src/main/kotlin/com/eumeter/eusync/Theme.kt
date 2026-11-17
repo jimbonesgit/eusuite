@@ -11,47 +11,35 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
+import com.eumeter.ui.files.EuFamily
+import com.eumeter.ui.files.EuFamilyTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * eusync wears eumeter's exact skin — same warm bioluminescent dark
- * palette (mirrored from app ui/theme/Color.kt) so the two apps read as one
- * family, with eusync deliberately plainer: it is a utility.
+ * eusync wears the family's look (docs/FAMILY_UI.md) — the theme itself is
+ * ui-core's [EuFamilyTheme], taken in at build time, so the palette, type
+ * and shapes cannot drift from eumeter's. These names are the same roles
+ * for the places that colour something by hand; eusync stays deliberately
+ * plainer: it is a utility.
  */
 object EuColors {
-    val BackgroundDeep = Color(0xFF0D0A08)
-    val SurfaceDark = Color(0xFF161210)
-    val SurfaceElevated = Color(0xFF1E1916)
+    val BackgroundDeep = Color(0xFF14110E)
+    val SurfaceDark = Color(0xFF1C1815)
+    val SurfaceElevated = Color(0xFF262119)
     val AmberGlow = Color(0xFFD4860A)
     val GoldBright = Color(0xFFE8B84B)
-    val OnSurfaceWarm = Color(0xFFF2E8DC)
+    val OnSurfaceWarm = Color(0xFFE4DACD)
     val OnSurfaceMuted = Color(0xFF9A8878)
-    val OutlineSubtle = Color(0xFF2A2420)
+    val OutlineSubtle = Color(0xFF332C26)
     val WarmError = Color(0xFFCF4A35)
 }
 
 @Composable
 fun EusyncTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = EuColors.AmberGlow,
-            onPrimary = Color(0xFF1A1206),
-            secondary = EuColors.GoldBright,
-            background = EuColors.BackgroundDeep,
-            surface = EuColors.SurfaceDark,
-            surfaceVariant = EuColors.SurfaceElevated,
-            onBackground = EuColors.OnSurfaceWarm,
-            onSurface = EuColors.OnSurfaceWarm,
-            onSurfaceVariant = EuColors.OnSurfaceMuted,
-            outline = EuColors.OutlineSubtle,
-            error = EuColors.WarmError,
-        ),
-        content = content,
-    )
+    EuFamily(dark = true, content = content)
 }
 
 /** The one card shape everything uses — consistency by having no options. */
@@ -62,7 +50,7 @@ fun SectionCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = EuColors.SurfaceDark,
     ) {
         Column(

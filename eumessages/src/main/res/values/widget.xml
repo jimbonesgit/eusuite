@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget's name in a launcher's list, and the words its preview shows (:eu-widget-kit). -->
+<resources>
+    <string name="widget_label">Unread messages</string>
+    <string name="widget_description">How many conversations are unread, and who is waiting. Names only.</string>
+    <string name="eu_preview_title">eumessages</string>
+    <string name="eu_preview_value">3</string>
+    <string name="eu_preview_side">unread conversations</string>
+    <string name="eu_preview_detail">Names only, never the words</string>
+</resources>

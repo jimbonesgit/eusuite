@@ -14,9 +14,22 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
+    <!-- THE SEAM TO EUMETER (its FolderSeamProvider): eufiles asks eumeter
+         where its folder is, so connecting it is one consent instead of a
+         walk through the folder picker. Signature-level: our own apps only;
+         not an Android permission, and it gives eufiles no access by itself.
+         Declared here too (same definition as eumeter's) so the order the
+         two apps are installed in doesn't matter. -->
+    <permission
+        android:name="com.eumeter.permission.FOLDER_SEAM"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.eumeter.permission.FOLDER_SEAM" />
+
     <queries>
         <!-- to prefer euview when opening a file, if it is installed -->
         <package android:name="com.eumeter.euview" />
+        <!-- to see that eumeter is on this phone and ask it where its folder is -->
+        <package android:name="com.eumeter.app" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="*/*" />
@@ -66,5 +79,17 @@
                 <data android:mimeType="vnd.android.document/directory" />
             </intent-filter>
         </activity>
+        <!-- The home-screen widget (Widget.kt): bookmarked folders, read from what eufiles keeps. -->
+        <receiver
+            android:name=".FilesWidget"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
     </application>
 </manifest>

@@ -409,6 +409,8 @@ const STYLE = `
 #eubrowser-eulock-panel .eulock-row { display: flex; flex-direction: column; align-items: flex-start; text-align: start;
   border: 0; border-radius: 6px; padding: 6px 8px; background: transparent; color: inherit; font: inherit; }
 #eubrowser-eulock-panel .eulock-row:hover, #eubrowser-eulock-panel .eulock-row:focus-visible { background: color-mix(in srgb, currentColor 12%, transparent); }
+#eubrowser-eulock-panel .eulock-row { box-sizing: border-box; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#eubrowser-eulock-panel .eulock-name, #eubrowser-eulock-panel .eulock-user { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #eubrowser-eulock-panel .eulock-user { opacity: .7; font-size: .9em; }
 #eubrowser-eulock-panel .eulock-search { margin: 6px 4px 2px; padding: 5px 7px; font: inherit; }
 `;

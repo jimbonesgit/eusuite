@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.eumeter.ui.panel
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -953,7 +954,7 @@ private fun NumericOrIntegerContent(
                                     manualEntryMode = false
                                 }
                             }) {
-                                Text("Cancel")
+                                EuLabel("Cancel")
                             }
                             TextButton(onClick = {
                                 val parsed = if (isInteger)
@@ -967,7 +968,7 @@ private fun NumericOrIntegerContent(
                                     manualOpenedViaDrag = false
                                 }
                             }) {
-                                Text("Save")
+                                EuLabel("Save")
                             }
                         }
                     }

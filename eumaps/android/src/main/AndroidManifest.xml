@@ -47,5 +47,17 @@
                 <category android:name="android.intent.category.APP_MAPS" />
             </intent-filter>
         </activity>
+        <!-- The home-screen widget (Widget.kt): a door to "food open now"; nothing runs behind it. -->
+        <receiver
+            android:name=".FoodWidget"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
     </application>
 </manifest>

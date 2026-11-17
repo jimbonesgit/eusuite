@@ -1,5 +1,7 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -565,7 +567,7 @@ private fun HexEntryDialog(onDismiss: () -> Unit, onPick: (Color) -> Unit) {
         onDismiss = onDismiss,
         confirm = {
             TextButton(enabled = parsed != null, onClick = { parsed?.let(onPick) }) {
-                Text("Use it")
+                EuLabel("Use it")
             }
         },
     ) {
@@ -617,7 +619,7 @@ private fun TextCaptureDialog(
             TextButton(
                 enabled = text.isNotBlank(),
                 onClick = { onSave(text.trim(), tags.ifBlank { null }) },
-            ) { Text(confirm) }
+            ) { EuLabel(confirm) }
         },
     ) {
         Column {
@@ -885,6 +887,7 @@ private fun AudioDialog(
                         "Discard",
                         color = if (hasRecordedContent) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 TextButton(
@@ -892,7 +895,7 @@ private fun AudioDialog(
                     enabled = hasRecordedContent,
                     modifier = Modifier.weight(1f).handCursor(),
                 ) {
-                    Text("Done", color = MaterialTheme.colorScheme.primary)
+                    Text("Done", color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -999,7 +1002,7 @@ private fun CaptureSheet(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TextButton(onClick = onDismiss) { Text("Cancel") }
+                        TextButton(onClick = onDismiss) { EuLabel("Cancel") }
                         Spacer(Modifier.width(8.dp))
                         confirm()
                     }

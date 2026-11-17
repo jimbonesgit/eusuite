@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -210,7 +211,7 @@ fun RoomModeHeader(
         ) {
             if (session == null) {
                 FilledTonalButton(onClick = { Ops.startSession(store, store.roomUid) }) {
-                    Text("Start session")
+                    EuLabel("Start session")
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(
@@ -221,32 +222,39 @@ fun RoomModeHeader(
             } else {
                 TextButton(onClick = {
                     if (paused) Ops.resumeSession(store, session) else Ops.pauseSession(store, session)
-                }) { Text(if (paused) "Resume" else "Pause") }
+                }) { EuLabel(if (paused) "Resume" else "Pause") }
                 TextButton(onClick = { Ops.endSession(store, session); onExit() }) {
-                    Text("Save & end")
+                    EuLabel("Save & end")
                 }
-                TextButton(onClick = { confirmDiscard = !confirmDiscard }) {
-                    Text("Discard", color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { confirmDiscard = true }) {
+                    Text("Discard", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
+        // Throwing a sitting away is a HOLD in its own dialog, as on the phone
+        // (Jim, 2026-11-17: "extra super sure") — never a second click
+        // beside the first.
         if (confirmDiscard && session != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Throw this session away — not a data point?",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = {
+            val elapsedMs = run {
+                val pausedMs = session.optLong("pausedAccumMs") +
+                    (session.lngOrNull("pauseStartedAt")?.let { now - it } ?: 0L)
+                (now - session.optLong("startedAt") - pausedMs).coerceAtLeast(0L)
+            }
+            com.eumeter.ui.util.HoldToDiscardDialog(
+                title     = "Throw this session away?",
+                lost      = "This session has run for " +
+                    com.eumeter.ui.util.HoldToDiscard.length(elapsedMs) +
+                    ". Discarding ends it and throws the whole sitting away: it is not a data " +
+                    "point and never shows in the log, the files or the counts. " +
+                    "There is no undo.",
+                keepLabel = "Keep session",
+                onKeep    = { confirmDiscard = false },
+                onDiscard = {
                     Ops.discardSession(store, session)
                     confirmDiscard = false
                     onExit()
-                }) { Text("Discard session", color = MaterialTheme.colorScheme.error) }
-            }
+                },
+            )
         }
     }
 }

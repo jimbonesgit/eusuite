@@ -85,7 +85,12 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
         fresh.keys.retainAll(store.folders.map { it.uid }.toSet())
         locals = fresh
         rebuild()
-        store.recordTree?.let { tree ->
+        store.recordTree?.takeIf { tree ->
+            // the eumeter folder reached by path needs All-files access; said once, plainly, when that was taken away
+            (!Saf.isPath(tree) || PhoneStorage.hasFullAccess(ctx)).also { ok ->
+                if (!ok) problem = "eufiles no longer has all-files access, so it can't reach the eumeter folder — connect it again in Settings."
+            }
+        }?.let { tree ->
             // BACK UP WITH EUSYNC: copy what changed into the eumeter folder first,
             // so the inventories published next already say it's kept.
             for (f in store.folders.filter { it.backup }) {
@@ -344,6 +349,14 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
         }
         store.recordTree = tree
         recordConnected = true
+        refresh()
+    }
+
+    /** The eumeter folder by plain path (All-files access; eumeter said where it is). */
+    fun setRecordPath(path: String) {
+        store.recordTree = Saf.pathTree(path)
+        recordConnected = true
+        lastNote = "Connected eumeter's folder"
         refresh()
     }
 

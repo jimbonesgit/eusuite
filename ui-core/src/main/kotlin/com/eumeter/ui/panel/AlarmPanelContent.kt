@@ -368,7 +368,7 @@ fun AlarmPanelContent(
                                              else ButtonDefaults.ContentPadding,
                             modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 28.dp else 40.dp),
                         ) {
-                            Text("OFF", style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall)
+                            Text("OFF", style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 } else if (!compact) {

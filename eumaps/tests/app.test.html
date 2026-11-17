@@ -11,8 +11,9 @@
 </head>
 <body>
   <pre id="out">running…</pre>
-  <!-- No map view in the URL: the app then makes no Overpass request, and the fixture is the only data. -->
-  <iframe id="f" src="/web/index.html#q=late%20night%20pizza"></iframe>
+  <!-- No map view in the URL: the app then makes no Overpass request, and the fixture is the only data.
+       ?base=/web-offline/ (tests/run_offline_app_test.sh) runs the same checks with no network at all. -->
+  <iframe id="f"></iframe>
   <script type="module">
     // Drives the real app in an iframe: waits for boot, injects the Leipzig Overpass
     // fixture (so no network is needed for places), then checks what the UI shows.
@@ -21,12 +22,43 @@
     const ok = (c, m) => { if (c) { pass++; out.push(`  ok  ${m}`); } else { fail++; out.push(`FAIL  ${m}`); } document.getElementById('out').textContent = out.join('\n') + '\n…'; document.title = `RUNNING ${pass + fail}: ${m}`; };
     const finish = () => { out.push(`\n${pass} passed, ${fail} failed`); document.getElementById('out').textContent = out.join('\n'); document.title = `${fail ? 'FAIL' : 'PASS'} ${pass} passed, ${fail} failed${fail ? ' :: ' + out.filter((l) => /^(FAIL|CRASH)/.test(l)).join(' || ') : ''}`; };
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m} — got ${JSON.stringify(a)}`);
+    const BASE = new URLSearchParams(location.search).get('base') || '/web/';
+    /** Load the app afresh at a hash and wait for it to boot. */
+    const boot = async (hash) => {
+      const old = document.getElementById('f');
+      const f = document.createElement('iframe'); f.id = 'f';
+      old.replaceWith(f);
+      f.src = `${BASE}index.html${hash}`;
+      for (let i = 0; i < 300 && !f.contentWindow?.__eumaps; i++) await sleep(100);
+      return f.contentWindow;
+    };
     try {
-      const f = document.getElementById('f');
-      const w = f.contentWindow;
-      for (let i = 0; i < 300 && !w.__eumaps; i++) await sleep(100);
+      localStorage.removeItem('eumaps.lastView');
+      // ── a fresh start opens with NO search ───────────────────────────────
+      // What eumaps for Android loads on a cold start: the URL it remembered (a search, filters, an open
+      // place) marked start=cold. Only the map's view may come back.
+      {
+        const c = await boot('#q=nepali&f=open,veg&s=nearest&p=osm:n1&sc=400&v=51.34000,12.37500,15.50&start=cold');
+        ok(!!c.__eumaps, 'cold start: app booted');
+        const st = c.__eumaps.app.state;
+        ok(c.document.querySelector('#q').value === '' && st.query === '', `cold start: the search box is empty (was “nepali”) — “${c.document.querySelector('#q').value}”`);
+        ok(c.document.querySelector('#chips').hidden, 'cold start: no chips');
+        ok(!st.filters.openNow && !st.filters.diets.length && st.sort === 'evidence' && !st.place && !st.scroll, 'cold start: no filters, sort, open place or scroll carried in');
+        ok(Math.abs(st.view.lat - 51.34) < 1e-4 && Math.abs(st.view.lon - 12.375) < 1e-4, 'cold start: the map is where it last was');
+        for (let i = 0; i < 40 && !/v=/.test(c.location.hash); i++) await sleep(50);
+        ok(/v=51\.34/.test(c.location.hash) && !/q=|start=|f=|p=/.test(c.location.hash), `cold start: the URL it goes on with holds the view only: ${c.location.hash}`);
+        // …and a start with a bare URL (the web app from its icon) returns the map to its last view, again with no search.
+        const b = await boot('');
+        const bs = b.__eumaps.app.state;
+        ok(bs.view && Math.abs(bs.view.lat - 51.34) < 1e-3 && bs.query === '' && b.document.querySelector('#q').value === '', `bare URL: last view restored, no query (${JSON.stringify(bs.view)})`);
+        localStorage.removeItem('eumaps.lastView');
+      }
+      const w = await boot('#q=late%20night%20pizza');
       ok(!!w.__eumaps, 'app booted (hook present)');
       const d = w.document;
+      const A = w.__eumaps.app;
+      const keys = () => A.results.map((r) => r.place.key).join(' ');
       ok(d.querySelector('#q').value === 'late night pizza', 'query restored from the URL into the box');
       const chipLabels = [...d.querySelectorAll('#chips .chip .label')].map((n) => n.textContent);
       ok(chipLabels.includes('Late night') && chipLabels.includes('Pizza'), `chips rendered before places: ${chipLabels.join(', ')}`);
@@ -34,14 +66,24 @@
       // Stand in for Overpass with the fixture, then move the map: the app's own load path runs, offline.
       const fx = await (await fetch('/tests/fixtures/leipzig-overpass.json')).json();
       const ov = w.__eumaps.app.overpass;
-      ov.loadBounds = async (_b, { onPartial } = {}) => { onPartial?.({ elements: fx.elements, pending: 0, oldest: null }); return { elements: fx.elements, tiles: 4, truncated: false, fromCache: 0, fetched: 4, oldest: null }; };
+      let loads = 0;
+      ov.loadBounds = async (_b, { onPartial } = {}) => { loads++; onPartial?.({ elements: fx.elements, pending: 0, oldest: null }); return { elements: fx.elements, tiles: 4, truncated: false, fromCache: 0, fetched: 4, oldest: null }; };
       ov.areaCodes = async () => ({ country: 'DE', subdivision: 'DE-SN', countryName: 'Germany', subdivisionName: 'Sachsen' });
       // The live map tiles would add their own places as they draw (this harness has network): the fixture is the only data.
       w.__eumaps.app.map.querySourceFeatures = () => [];
       w.__eumaps.app.map.jumpTo({ center: [12.375, 51.34], zoom: 15.5 });
       for (let i = 0; i < 100 && !d.querySelector('#list .row'); i++) await sleep(50);
+      for (let i = 0; i < 60 && !A.areaSettled; i++) await sleep(50);
       const rows = [...d.querySelectorAll('#list .row')];
       ok(rows.length > 5, `${rows.length} result rows for "late night pizza"`);
+      // ── the search reaches beyond the picture ────────────────────────────
+      {
+        const vb = A.map.getBounds();
+        const outside = A.results.filter((r) => r.place.lat > vb.getNorth() || r.place.lat < vb.getSouth() || r.place.lon > vb.getEast() || r.place.lon < vb.getWest()).length;
+        ok(A.session.mode === 'around' && outside > 0, `the ordinary search looks beyond the map's edges: ${outside} of ${A.results.length} results lie outside the view`);
+        ok(A.session.searches === 1 && loads === 1, `one search, one load so far (${A.session.searches}, ${loads})`);
+        ok(d.querySelector('#search-area').hidden, '“Search this area” is not offered while the map stands where it was searched');
+      }
       const first = rows[0];
       ok(first.querySelector('.name')?.textContent.trim().length > 0, `first row named: ${first.querySelector('.name')?.textContent.trim()}`);
       const badges = [...first.querySelectorAll('.badge')];
@@ -61,40 +103,72 @@
       ok(w.location.hash.includes('cuisine:italian=0'), `URL carries the override: ${decodeURIComponent(w.location.hash)}`);
       const after = d.querySelectorAll('#list .row').length;
       ok(after <= before, `results after removing Italian: ${after} (was ${before})`);
-      // Open the first row → sheet with Google Maps link and evidence list.
-      d.querySelector('#list .row').click();
-      await sleep(30);
+      // ── the place card: a low strip, one shape, no closing step ──────────
       const sheet = d.querySelector('#sheet');
-      ok(!sheet.hidden, 'place sheet opens on tap');
-      ok(/^https:\/\/www\.google\.com\/maps\/search\/.+\/@-?\d+\.\d+,-?\d+\.\d+,18z$/.test(sheet.querySelector('.btn.primary')?.href || ''), `Google Maps hand-off searches the name around the spot: ${sheet.querySelector('.btn.primary')?.href}`);
-      ok(!!sheet.querySelector('details.more'), 'details sit behind More');
-      ok(sheet.textContent.includes('Check reviews for'), 'review-term copy button present when a query is set');
+      const shape = () => [...sheet.children].map((n) => n.className).join(' | ') + ' :: ' + [...sheet.querySelectorAll('.card-actions > *')].map((n) => n.dataset.act).join(',') + ' :: ' + [...sheet.querySelector('.card-line').children].map((n) => n.className).join(',');
+      const stripH = () => Math.round(sheet.getBoundingClientRect().height);
+      d.querySelectorAll('#list .row')[0].click();
+      await sleep(30);
+      ok(!sheet.hidden && !sheet.classList.contains('is-full'), 'a tapped place comes up as the low strip');
+      ok(d.querySelector('#scrim').hidden, 'nothing is dimmed or blocked behind it (no scrim)');
+      ok(stripH() < 170, `the strip is low: ${stripH()} px of ${w.innerHeight}`);
+      ok(getComputedStyle(sheet.querySelector('.card-details')).display === 'none', 'its details wait behind More');
+      eq([...sheet.querySelectorAll('.card-actions > *')].map((n) => n.textContent), ['Google Maps', 'Share', 'More'], 'the same three actions, in the same order');
+      ok(sheet.querySelector('.card-state').textContent.trim().length > 0, `the open/closed slot is never blank: “${sheet.querySelector('.card-state').textContent}”`);
+      const maps = sheet.querySelector('[data-act="maps"]');
+      ok({ near: /^https:\/\/www\.google\.com\/maps\/search\/.+\/@-?\d+\.\d+,-?\d+\.\d+,18z$/, pin: /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=-?\d+\.\d+,-?\d+\.\d+$/, id: /query_place_id=/ }[maps.dataset.how].test(maps.href), `Google Maps hand-off (${maps.dataset.how}): ${maps.href}`);
       ok(w.location.hash.includes('p=osm:'), 'open place recorded in the URL');
-      // Gestures (synthetic pointers): the sheet follows a drag, springs back from a short one, leaves on a long one.
+      const shape0 = shape(), h0 = stripH(), key0 = sheet.dataset.key, before1 = keys();
+      // Every place in the list: the same shape and the same height, however much is known about it.
+      let sameShape = true, sameH = true, swaps = 0;
+      for (const row of [...d.querySelectorAll('#list .row')].slice(1, 25)) {
+        row.click(); await sleep(5);
+        if (sheet.hidden || sheet.dataset.key === key0) continue;
+        swaps++;
+        if (shape() !== shape0) sameShape = false;
+        if (stripH() !== h0) sameH = false;
+      }
+      ok(swaps > 5 && !sheet.hidden, `tapping the next place swaps the card, no closing step (${swaps} swaps)`);
+      ok(sameShape, `every place's card has the same parts in the same order: ${shape0}`);
+      ok(sameH, `…and the same height (${h0} px)`);
+      ok(keys() === before1, 'looking at places leaves the results as they were');
+      // More → the details, under the same strip.
+      sheet.querySelector('[data-act="more"]').click(); await sleep(20);
+      ok(sheet.classList.contains('is-full') && getComputedStyle(sheet.querySelector('.card-details')).display !== 'none', 'More opens the details');
+      eq([...sheet.querySelectorAll('.card-actions > *')].map((n) => n.textContent), ['Google Maps', 'Share', 'Less'], 'the actions stay where they were');
+      ok(sheet.textContent.includes('Check reviews for') && sheet.textContent.includes('Fix in OSM') && !!sheet.querySelector('.handoff-note'), 'details hold reviews, the OSM fix and how exact the hand-off is');
+      ok(!!sheet.querySelector('details.more'), 'the raw record sits behind a further fold');
+      sheet.querySelector('[data-act="more"]').click(); await sleep(20);
+      ok(!sheet.classList.contains('is-full'), 'Less returns to the strip');
+      // Gestures (synthetic pointers).
       const drag = async (target, y0, y1, steps = 6, type = 'touch') => {
         const ev = (name, y) => target.dispatchEvent(new w.PointerEvent(name, { bubbles: true, pointerId: 7, pointerType: type, clientX: 100, clientY: y, isPrimary: true }));
         ev('pointerdown', y0);
         for (let i = 1; i <= steps; i++) { ev('pointermove', y0 + ((y1 - y0) * i) / steps); await sleep(16); }
         ev('pointerup', y1);
       };
-      const head = sheet.querySelector('.sheet-head');
-      await drag(head, 400, 430);
-      await sleep(260);
-      ok(!sheet.hidden && !sheet.style.transform, 'a short pull on the sheet springs back');
+      await drag(sheet.querySelector('.card-head'), 760, 600); await sleep(260);
+      ok(sheet.classList.contains('is-full') && !sheet.hidden, 'a pull up on the strip opens the details');
       const body = sheet.querySelector('.sheet-body');
-      ok(body.style.touchAction === 'pan-down', `the body at its top hands downward pulls to the sheet (touch-action ${body.style.touchAction})`);
-      await drag(body, 400, 700);
-      await sleep(260);
-      ok(sheet.hidden && !w.location.hash.includes('p=osm:'), 'dragging the body down from its top closes the sheet');
-      d.querySelector('#list .row').click(); await sleep(30);
-      await drag(sheet.querySelector('.sheet-actions'), 600, 300);
-      await sleep(260);
-      ok(!sheet.hidden, 'pulling up stretches and lets go, the sheet stays');
-      await drag(sheet.querySelector('.grab'), 400, 700);
-      await sleep(260);
-      ok(sheet.hidden, 'a long pull on the grabber closes the sheet');
+      ok(body.style.touchAction === 'pan-down', `the details at their top hand downward pulls to the card (touch-action ${body.style.touchAction})`);
+      await drag(sheet.querySelector('.sheet-body'), 400, 560); await sleep(260);
+      ok(!sheet.hidden && !sheet.classList.contains('is-full'), 'a pull down on the details returns to the strip');
+      await drag(sheet.querySelector('.card-head'), 760, 770); await sleep(260);
+      ok(!sheet.hidden && !sheet.style.transform, 'a short pull springs back');
+      await drag(sheet.querySelector('.card-actions'), 760, 840); await sleep(260);
+      ok(sheet.hidden && !w.location.hash.includes('p=osm:'), 'a pull down on the strip puts the card away');
+      // Back (the Android app's): details → strip → gone.
+      d.querySelector('#list .row').click(); await sleep(20);
+      sheet.querySelector('[data-act="more"]').click(); await sleep(20);
+      ok(w.__eumapsBack() === true && !sheet.hidden && !sheet.classList.contains('is-full'), 'Back closes the details first');
+      ok(w.__eumapsBack() === true && sheet.hidden, 'then the card');
+      ok(w.__eumapsBack() === false, 'then it is Android\'s');
       // The divider: the whole height is the map's to take, and a tap hides and shows it.
       const div = d.querySelector('#divider'), mw = d.querySelector('#map-wrap');
+      // (The rows tapped above eased the map to their places: let that finish, and put the map back where it was searched.)
+      await sleep(500); A.map.jumpTo({ center: [12.375, 51.34], zoom: 15.5 }); await sleep(100);
+      const stable = { keys: keys(), searches: A.session.searches, loads, centre: JSON.stringify(A.map.getCenter()) };
+      let moveEnds = 0; A.map.on('moveend', () => { moveEnds++; });
       const dy0 = div.getBoundingClientRect().top + 10;
       await drag(div, dy0, 2000); await sleep(300);
       ok(d.querySelector('#list-wrap').getBoundingClientRect().height < 4, `dragged to the bottom the map takes the whole height (list ${Math.round(d.querySelector('#list-wrap').getBoundingClientRect().height)} px)`);
@@ -105,14 +179,118 @@
       ok(mw.getBoundingClientRect().height < 4, 'dragged to the top the map folds away');
       await drag(div, div.getBoundingClientRect().top + 10, div.getBoundingClientRect().top + 10, 1); await sleep(300);
       ok(Math.abs(mw.getBoundingClientRect().height - mid) < 3, 'a tap brings the map back at the height it last had');
-      d.querySelector('#list .row').click(); await sleep(30);
-      // Filters: open now reduces; independent hides brands.
-      const openNow = d.querySelector('#filters input[data-filter="openNow"]');
+      // ── raising and lowering the list is NOT a search ────────────────────
+      ok(moveEnds > 0, `resizing the map did reach the map as moves (${moveEnds} moveend) — the very thing that used to search again`);
+      ok(A.session.searches === stable.searches && loads === stable.loads, `…and nothing was searched or loaded again (${A.session.searches} searches, ${loads} loads)`);
+      ok(keys() === stable.keys, 'the results and their order are untouched');
+      { const c = A.map.getCenter(), c0 = JSON.parse(stable.centre); ok(Math.abs(c.lat - c0.lat) < 1e-6 && Math.abs(c.lng - c0.lng) < 1e-6, `the map still looks at the same spot (${JSON.stringify(c)} was ${stable.centre})`); }
+      ok(d.querySelector('#search-area').hidden, 'no “Search this area” for a map that only changed size');
+      // At the top of the list, a pull down lowers the list (the map grows); nothing is searched.
+      {
+        const lw = d.querySelector('#list-wrap');
+        lw.scrollTop = 0; await sleep(30);
+        ok(lw.style.touchAction === 'pan-down', `at its top the list hands downward pulls over (touch-action ${lw.style.touchAction})`);
+        const hBefore = mw.getBoundingClientRect().height, y = lw.getBoundingClientRect().top + 30;
+        await drag(lw.querySelector('.row'), y, y + 120, 24); await sleep(320);
+        const grew = Math.round(mw.getBoundingClientRect().height - hBefore);
+        ok(grew > 90 && grew < 140, `pulling down at the top of the list brings the list down (map +${grew} px)`);
+        ok(d.querySelector('#sheet').hidden, 'the pull did not also open the row under the finger');
+        const y2 = lw.getBoundingClientRect().top + 30;
+        await drag(lw.querySelector('.row'), y2, y2 + 260, 3); await sleep(400);
+        ok(lw.getBoundingClientRect().height < 4 && d.querySelector('#list-head').getBoundingClientRect().bottom <= w.innerHeight + 1, 'a flick down sends the list all the way down; its header stays in reach');
+        await drag(div, div.getBoundingClientRect().top + 10, hBefore + mw.getBoundingClientRect().top + 14, 12); await sleep(320);
+        lw.scrollTop = 200; await sleep(60);
+        const hMid = mw.getBoundingClientRect().height;
+        await drag(lw.querySelector('.row'), y + 120, y + 240, 8); await sleep(320);
+        ok(Math.abs(mw.getBoundingClientRect().height - hMid) < 2 && lw.style.touchAction === 'pan-y', 'further down the list the same pull is left to scrolling');
+        lw.scrollTop = 0;
+        d.querySelector('#sheet').hidden || w.__eumapsBack();
+        ok(A.session.searches === stable.searches && loads === stable.loads && keys() === stable.keys, 'still the same results');
+      }
+      // ── moving the map never changes the results ─────────────────────────
+      {
+        const c0 = A.map.getCenter();
+        A.map.jumpTo({ center: [c0.lng + 0.0004, c0.lat + 0.0002] }); await sleep(250);
+        ok(keys() === stable.keys && d.querySelector('#search-area').hidden, 'a small accidental move: same results, nothing offered');
+        A.map.jumpTo({ center: [c0.lng + 0.012, c0.lat + 0.006] }); await sleep(250);
+        ok(keys() === stable.keys && A.session.searches === stable.searches && loads === stable.loads, 'a long pan: the same results in the same order, no search, no load');
+        ok(!d.querySelector('#search-area').hidden, 'a long pan raises “Search this area”');
+        A.map.jumpTo({ center: [c0.lng, c0.lat] }); await sleep(250);
+        ok(d.querySelector('#search-area').hidden, 'back where it was searched, the offer goes');
+        A.map.jumpTo({ zoom: 17 }); await sleep(250);
+        ok(keys() === stable.keys && !d.querySelector('#search-area').hidden, 'zooming in: same results, and the offer');
+        // Choosing a place far off moves the camera to it — and still not the results.
+        const vb = A.map.getBounds();
+        const far = A.results.find((r) => r.place.lat > vb.getNorth() || r.place.lat < vb.getSouth() || r.place.lon > vb.getEast() || r.place.lon < vb.getWest());
+        const farRow = [...d.querySelectorAll('#list .row')].find((n) => n.dataset.key === far.place.key);
+        farRow.click(); await sleep(700);
+        const c1 = A.map.getCenter();
+        ok(Math.abs(c1.lat - far.place.lat) < 1e-4 && Math.abs(c1.lng - far.place.lon) < 1e-4, 'a place picked from the list is brought into the map');
+        ok(keys() === stable.keys && A.session.searches === stable.searches && loads === stable.loads, '…and the list stays as it was');
+        w.__eumapsBack();
+        // "Search this area": the strict search — what the map shows, nothing beyond.
+        d.querySelector('#search-area').click(); await sleep(400);
+        const nb = A.map.getBounds();
+        ok(A.session.searches === stable.searches + 1 && A.session.mode === 'rigid' && loads === stable.loads + 1, 'tapping it is one new search (and one load)');
+        ok(A.results.length > 0 && A.results.length < stable.keys.split(' ').length && A.results.every((r) => r.place.lat <= nb.getNorth() && r.place.lat >= nb.getSouth() && r.place.lon <= nb.getEast() && r.place.lon >= nb.getWest()), `its results are inside the view, all ${A.results.length} of them`);
+        ok(/in this view$/.test(d.querySelector('#count').textContent) && d.querySelector('#search-area').hidden, `the count says so (“${d.querySelector('#count').textContent}”) and the offer is gone`);
+        // A new query after the map was moved looks around where the map is now (the generous search again).
+        A.map.jumpTo({ center: [c0.lng, c0.lat], zoom: 15.5 }); await sleep(250);
+        const q0 = d.querySelector('#q'); q0.value = 'late night pizza '; q0.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(700);
+        ok(A.session.mode === 'around' && A.session.searches === stable.searches + 2, 'typing a search after moving the map searches around the new view');
+        q0.value = 'late night pizza'; q0.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(700);
+        ok(A.session.searches === stable.searches + 2, 'typing again without moving the map asks the same area');
+      }
+      // ── filter and sort live in the list's own header ────────────────────
+      const head = d.querySelector('#list-head');
+      ok(head.contains(d.querySelector('#open-now')) && head.contains(d.querySelector('[data-sort="nearest"]')) && head.contains(d.querySelector('#filters-btn')) && !d.querySelector('.top').contains(d.querySelector('#open-now')), 'Open now, the sorts and Filters are in the list header, not the top bar');
+      ok(getComputedStyle(head.querySelector('.list-tools')).flexWrap === 'nowrap' && getComputedStyle(head.querySelector('.list-tools')).overflowX === 'auto' && [...head.querySelectorAll('.pill')].every((n) => getComputedStyle(n).whiteSpace === 'nowrap'), 'one line of one-line pills that scrolls sideways');
+      const searchesF = A.session.searches;
+      const openNow = d.querySelector('#open-now');
+      const all = d.querySelectorAll('#list .row').length;
       openNow.click(); await sleep(30);
       const withOpen = d.querySelectorAll('#list .row').length;
-      ok(withOpen < after, `open-now filter reduces rows (${after} → ${withOpen})`);
+      ok(withOpen < all && openNow.getAttribute('aria-pressed') === 'true', `Open now narrows the list (${all} → ${withOpen})`);
       ok(w.location.hash.includes('f=open'), 'filter in URL');
       openNow.click(); await sleep(30);
+      ok(d.querySelectorAll('#list .row').length === all && openNow.getAttribute('aria-pressed') === 'false', 'tapped again it is off (“not now”)');
+      d.querySelector('[data-sort="nearest"]').click(); await sleep(30);
+      const tiers = A.results.map((r) => r.tier), dists = A.results.map((r) => r.distance);
+      ok(A.results.every((r, i) => !i || tiers[i - 1] < tiers[i] || (tiers[i - 1] === tiers[i] && (r.steps !== A.results[i - 1].steps || dists[i - 1] <= dists[i]))) && d.querySelector('[data-sort="nearest"]').classList.contains('is-on'), 'Nearest: closest first within each group');
+      d.querySelector('[data-sort="evidence"]').click(); await sleep(30);
+      ok(d.querySelector('[data-sort="evidence"]').classList.contains('is-on') && !w.location.hash.includes('s=nearest'), 'Best match again');
+      ok(A.session.searches === searchesF, 'filtering and sorting ask the same area');
+      // ── on the map: north, my location, the legend ───────────────────────
+      ok(mw.contains(d.querySelector('#locate')) && mw.contains(d.querySelector('#north')) && d.querySelector('#north').hidden, 'my location is on the map; north hides while the map is north up');
+      A.map.jumpTo({ bearing: 40 }); await sleep(100);
+      ok(!d.querySelector('#north').hidden && /rotate\(-40deg\)/.test(d.querySelector('#north .ic').style.transform), `a turned map shows the north button, pointing north (${d.querySelector('#north .ic').style.transform})`);
+      d.querySelector('#north').click(); await sleep(700);
+      ok(Math.abs(A.map.getBearing()) < 0.01 && d.querySelector('#north').hidden, 'a tap turns the map north up and the button goes');
+      ok(keys().length > 0 && A.session.searches === searchesF, 'turning the map searched nothing');
+      // ── names beside the dots ────────────────────────────────────────────
+      // Every result carries its name and its place in the list for the map's label layers.
+      ok(A.placeFeatures.every((f, i) => f.properties.order === i && f.properties.lead === (i < 12 ? 1 : 0) && typeof f.properties.name === 'string'), 'each dot carries its name, its list position, and whether it leads (named at any zoom)');
+      // The label layers need a style with fonts. (This machine has none to draw with — the test only
+      // checks that, given such a style, the three layers are accepted by the map as written.)
+      {
+        ok(!A.map.getLayer('eumaps-places-label'), 'on the plain ground (no fonts) there are no label layers, only dots');
+        const errors = []; const onErr = (e) => errors.push(String(e?.error?.message || e)); A.map.on('error', onErr);
+        A.blankStyle = true; // keep the app's own "no style" recovery out of the way
+        A.map.setStyle({ version: 8, glyphs: `${w.location.origin}/no-fonts/{fontstack}/{range}.pbf`, sources: {}, layers: [{ id: 'g', type: 'background', paint: { 'background-color': '#1C1815' } }, { id: 'own', type: 'symbol', source: 'none', layout: { 'text-font': ['Some Font'] } }].slice(0, 1) }, { diff: false });
+        for (let i = 0; i < 60 && !A.map.getLayer('eumaps-places-label-active'); i++) await sleep(50);
+        const ids = ['eumaps-places-label', 'eumaps-places-label-lead', 'eumaps-places-label-active'];
+        ok(ids.every((id) => A.map.getLayer(id)), 'with a style that has fonts, the three name layers are added');
+        ok(!errors.some((m) => /layers\.|text-|symbol|filter/i.test(m)), `and the map accepts them as written (${errors.filter((m) => /layers\.|text-|symbol|filter/i.test(m)).join(' ; ') || 'no style errors'})`);
+        ok(A.map.getLayer('eumaps-places-label').minzoom === 15 && A.map.getLayoutProperty('eumaps-places-label-active', 'text-allow-overlap') === true && !A.map.getLayoutProperty('eumaps-places-label-lead', 'text-allow-overlap'), 'all names from zoom 15; the leaders at any zoom; only the open place may overlap');
+        A.map.off('error', onErr);
+      }
+      d.querySelector('#legend-btn').click(); await sleep(20);
+      const legend = d.querySelector('#legend');
+      ok(!legend.hidden && /10 results/.test(legend.querySelector('[data-line="size"]').textContent) && /60%/.test(legend.querySelector('[data-line="opacity"]').textContent), `the legend says what size and opacity mean: ${legend.querySelector('[data-line="size"]').textContent} / ${legend.querySelector('[data-line="opacity"]').textContent}`);
+      ok(w.__eumapsBack() === true && legend.hidden, 'Back closes it');
+      d.querySelector('#ranked-btn').click(); await sleep(20);
+      ok(!legend.hidden && /Best match/.test(legend.querySelector('[data-line="order"]').textContent), '“How these are ranked” by the list opens the same explanation');
+      legend.querySelector('.icon-btn').click();
       // Settings opens from the brand mark.
       d.querySelector('#brand').click();
       const t0 = performance.now();
@@ -121,11 +299,20 @@
       ok(d.querySelector('#settings').textContent.includes('eumaps'), 'lowercase eumaps in settings');
       d.querySelector('#scrim').click(); await sleep(20);
       ok(d.querySelector('#settings').hidden, 'scrim closes settings');
+      // The gear, last in the top bar: a small menu whose last item opens the same settings.
+      ok(d.querySelector('.top').lastElementChild.contains(d.querySelector('#gear')), 'the gear is the last thing in the top bar');
+      d.querySelector('#gear').click(); await sleep(20);
+      ok(!d.querySelector('#gear-menu').hidden && d.querySelector('#gear-menu').lastElementChild.textContent === 'Open settings', 'the gear drops a menu down, Open settings last');
+      d.querySelector('#gear-menu').lastElementChild.click();
+      for (let i = 0; i < 80 && d.querySelector('#settings').hidden; i++) await sleep(50);
+      ok(d.querySelector('#gear-menu').hidden && !d.querySelector('#settings').hidden, 'Open settings closes the menu and opens settings');
+      d.querySelector('#scrim').click(); await sleep(20);
       // Empty-query: everything listed, no badges.
       const q = d.querySelector('#q'); q.value = ''; q.dispatchEvent(new w.Event('input', { bubbles: true }));
       await sleep(450);
       const allRows = d.querySelectorAll('#list .row').length;
-      ok(allRows > before && allRows >= 50, `empty query lists everything in view (${allRows}, was ${before} with the query)`);
+      ok(allRows > before && allRows >= 50, `empty query lists everything in the searched area (${allRows}, was ${before} with the query)`);
+      ok(d.querySelector('[data-sort="evidence"]').hidden, 'without a query there is no Best match to offer');
       ok(d.querySelectorAll('#list .badge').length === 0, 'no evidence badges without a query');
       // Several terms: the All / Any switch appears; Any widens the list and says what each row matched.
       q.value = 'pizza, late night'; q.dispatchEvent(new w.Event('input', { bubbles: true }));

@@ -1,5 +1,13 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuSwitchRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.Icons
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,9 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -117,11 +123,11 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         Row {
-            OutlinedButton(onClick = onRelink) { Text("Change folder") }
+            TextButton(onClick = onRelink) { EuLabel("Change folder") }
             Spacer(Modifier.width(12.dp))
-            Button(onClick = {
+            FilledTonalButton(onClick = {
                 scope.launch { withContext(Dispatchers.IO) { store.load() } }
-            }) { Text("Refresh now") }
+            }) { EuLabel("Refresh now") }
         }
 
         Spacer(Modifier.height(24.dp))
@@ -178,7 +184,8 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             onClick = { shortcutsOpen = !shortcutsOpen },
             modifier = Modifier.handCursor(),
         ) {
-            Text(if (shortcutsOpen) "Keyboard shortcuts \u25be" else "Keyboard shortcuts \u25b8")
+            EuLabel("Keyboard shortcuts"); Spacer(Modifier.width(6.dp))
+            Icon(if (shortcutsOpen) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
         }
         if (shortcutsOpen) {
             ShortcutRow("Ctrl+T / Ctrl+W", "new tab / close tab")
@@ -202,7 +209,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         // other is one click away. Same pair eusync itself offers.
         var syncSaid by remember { mutableStateOf<String?>(null) }
         Row {
-            OutlinedButton(onClick = {
+            FilledTonalButton(onClick = {
                 scope.launch {
                     syncSaid = withContext(Dispatchers.IO) {
                         runCatching { store.save() }
@@ -213,9 +220,9 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                         } else "eusync isn't installed — nothing was carried"
                     }
                 }
-            }) { Text("Quick sync now") }
+            }) { EuLabel("Quick sync now") }
             Spacer(Modifier.width(12.dp))
-            OutlinedButton(onClick = {
+            FilledTonalButton(onClick = {
                 scope.launch {
                     syncSaid = withContext(Dispatchers.IO) {
                         runCatching { store.save() }
@@ -226,7 +233,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                         } else "eusync isn't installed — nothing was carried"
                     }
                 }
-            }) { Text("Full check now") }
+            }) { EuLabel("Full check now") }
         }
         Spacer(Modifier.height(12.dp))
         // IS EUSYNC ACTUALLY THERE? Say so plainly.
@@ -279,7 +286,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         // on its socket to raise the window) or not running at all (launch
         // it).
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Button(
+            FilledTonalButton(
                 onClick = {
                     scope.launch {
                         syncSaid = withContext(Dispatchers.IO) {
@@ -289,7 +296,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                     }
                 },
                 modifier = Modifier.handCursor(),
-            ) { Text("Open eusync") }
+            ) { EuLabel("Open eusync") }
             Spacer(Modifier.width(12.dp))
             Text(
                 "Carriers, shared rooms, devices, conflicts and the sync " +
@@ -337,7 +344,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                         store.deviceName = name
                         store.deviceNameStamp = stamp
                         store.save()
-                    }) { Text("Save") }
+                    }) { EuLabel("Save") }
                 }
             },
         )
@@ -359,7 +366,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                         store.userName = name
                         store.userNameStamp = stamp
                         store.save()
-                    }) { Text("Save") }
+                    }) { EuLabel("Save") }
                 }
             },
         )
@@ -385,7 +392,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                         com.eumeter.desktop.store.RecordSettings.set(
                             store, com.eumeter.desktop.store.RecordSettings.DAY_CHANGE_TIME, dayChangeDraft.trim(),
                         )
-                    }) { Text("Save") }
+                    }) { EuLabel("Save") }
                 }
             },
         )
@@ -415,7 +422,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                             store, com.eumeter.desktop.store.RecordSettings.WEEK_START_DAY, day,
                         )
                     },
-                    label = { Text(day.lowercase().replaceFirstChar { it.uppercase() }) },
+                    label = { EuLabel(day.lowercase().replaceFirstChar { it.uppercase() }) },
                     modifier = Modifier.handCursor(),
                 )
             }
@@ -434,41 +441,27 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         Text("Startup", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)
         var openAtLogin by remember { mutableStateOf(com.eumeter.desktop.EumeterAutostart.isEnabled()) }
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Open eumeter at login", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    if (com.eumeter.desktop.EumeterAutostart.installed())
-                        "Opens this app when you log in."
-                    else "Takes effect once eumeter is installed (the deb).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            androidx.compose.material3.Switch(
-                checked = openAtLogin,
-                onCheckedChange = { on ->
+        EuSwitchRow(
+            "Open eumeter at login",
+            openAtLogin,
+            onChange = { on ->
                     com.eumeter.desktop.EumeterAutostart.set(on)
                     openAtLogin = com.eumeter.desktop.EumeterAutostart.isEnabled()
                 },
-            )
-        }
+            modifier = Modifier.handCursor(),
+            about = if (com.eumeter.desktop.EumeterAutostart.installed())
+                        "Opens this app when you log in."
+                    else "Takes effect once eumeter is installed (the deb).",
+        )
         var launchEusync by remember { mutableStateOf(Prefs.launchEusync()) }
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Start eusync alongside eumeter", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Brings the eusync tray up (hidden) whenever eumeter starts — " +
+        EuSwitchRow(
+            "Start eusync alongside eumeter",
+            launchEusync,
+            onChange = { on -> Prefs.setLaunchEusync(on); launchEusync = on },
+            modifier = Modifier.handCursor(),
+            about = "Brings the eusync tray up (hidden) whenever eumeter starts — " +
                         "shared rooms stay carried without thinking about it.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            androidx.compose.material3.Switch(
-                checked = launchEusync,
-                onCheckedChange = { on -> Prefs.setLaunchEusync(on); launchEusync = on },
-            )
-        }
+        )
         Spacer(Modifier.height(8.dp))
         // WHAT IS RUNNING — so "did the new build go in?" has an answer
         // on screen, not a guess (Jim, 2026-09-23).
@@ -507,62 +500,41 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                 )
             }
             if (backgroundFile != null) {
-                TextButton(onClick = { com.eumeter.desktop.store.BackgroundFiles.set(store, null) }) { Text("Remove") }
+                TextButton(onClick = { com.eumeter.desktop.store.BackgroundFiles.set(store, null) }) { EuLabel("Remove") }
             }
             TextButton(onClick = {
                 pickPictureFile()?.let { com.eumeter.desktop.store.BackgroundFiles.set(store, it) }
-            }) { Text(if (backgroundFile == null) "Choose\u2026" else "Change\u2026") }
+            }) { EuLabel(if (backgroundFile == null) "Choose\u2026" else "Change\u2026") }
         }
         Spacer(Modifier.height(12.dp))
         var followLayouts by remember { mutableStateOf(Prefs.followLayouts()) }
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Sync the home layout across my devices", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "On: the latest arrangement from any of your devices wins everywhere, both ways. " +
+        EuSwitchRow(
+            "Sync the home layout across my devices",
+            followLayouts,
+            onChange = { on -> Prefs.setFollowLayouts(on); followLayouts = on },
+            modifier = Modifier.handCursor(),
+            about = "On: the latest arrangement from any of your devices wins everywhere, both ways. " +
                         "Off: this device keeps its own layout.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            androidx.compose.material3.Switch(
-                checked = followLayouts,
-                onCheckedChange = { on -> Prefs.setFollowLayouts(on); followLayouts = on },
-            )
-        }
+        )
         // SHOW UNLINKED APPS — per device, flipped on to link, off again after.
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Show unlinked apps", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Apps from your other devices that this computer can't open yet. Off hides them; edit mode still shows them.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            androidx.compose.material3.Switch(
-                checked = UnlinkedApps.show,
-                onCheckedChange = { on -> UnlinkedApps.set(on) },
-            )
-        }
+        EuSwitchRow(
+            "Show unlinked apps",
+            UnlinkedApps.show,
+            onChange = { on -> UnlinkedApps.set(on) },
+            modifier = Modifier.handCursor(),
+            about = "Apps from your other devices that this computer can't open yet. Off hides them; edit mode still shows them.",
+        )
         Spacer(Modifier.height(16.dp))
         Text("Notes", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)
         var saveReturns by remember { mutableStateOf(Prefs.saveReturnsBack()) }
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Saving a note goes back to where you were", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "The phone always does this. Off, Save just saves and you stay in the note.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            androidx.compose.material3.Switch(
-                checked = saveReturns,
-                onCheckedChange = { on -> Prefs.setSaveReturnsBack(on); saveReturns = on },
-            )
-        }
+        EuSwitchRow(
+            "Saving a note goes back to where you were",
+            saveReturns,
+            onChange = { on -> Prefs.setSaveReturnsBack(on); saveReturns = on },
+            modifier = Modifier.handCursor(),
+            about = "The phone always does this. Off, Save just saves and you stay in the note.",
+        )
         // ── Text size of the note editor's body.
         var noteSize by remember { mutableStateOf(Prefs.noteTextSize()) }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -577,12 +549,12 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             androidx.compose.material3.TextButton(
                 enabled = noteSize > 12,
                 onClick = { noteSize -= 1; Prefs.setNoteTextSize(noteSize) },
-            ) { Text("A\u2212") }
+            ) { EuLabel("A\u2212") }
             Text("$noteSize", style = MaterialTheme.typography.bodyMedium)
             androidx.compose.material3.TextButton(
                 enabled = noteSize < 22,
                 onClick = { noteSize += 1; Prefs.setNoteTextSize(noteSize) },
-            ) { Text("A+") }
+            ) { EuLabel("A+") }
         }
         // ── New notes go to (FILING_CABINET_SPEC.md §16) — the phone's row.
         var newNotesKey by remember { mutableStateOf(Prefs.newNotesGoTo()) }
@@ -641,7 +613,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         // vault is not adding a panel.
         var importNote by remember { mutableStateOf<String?>(null) }
         Spacer(Modifier.height(8.dp))
-        androidx.compose.material3.OutlinedButton(
+        androidx.compose.material3.Button(
             onClick = {
                 scope.launch {
                     val path = withContext(Dispatchers.IO) { pickFolderNative() } ?: return@launch
@@ -659,7 +631,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                 }
             },
             modifier = Modifier.handCursor(),
-        ) { Text("Import a folder of notes…") }
+        ) { EuLabel("Import a folder of notes…") }
         Text(
             "Copy a vault or folder of markdown in as a new cabinet — every note filed where its folder was. " +
                 "One-time; the source is never touched.",
@@ -681,7 +653,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         var habitsFailed by remember { mutableStateOf(false) }
         var habitsDone by remember { mutableStateOf<com.eumeter.ui.importing.HabitsImportProgress?>(null) }
         Spacer(Modifier.height(12.dp))
-        androidx.compose.material3.OutlinedButton(
+        androidx.compose.material3.FilledTonalButton(
             onClick = {
                 scope.launch {
                     val path = withContext(Dispatchers.IO) {
@@ -694,7 +666,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                 }
             },
             modifier = Modifier.handCursor(),
-        ) { Text("Import from Habits…") }
+        ) { EuLabel("Import from Habits…") }
         Text(
             "A Loop Habit Tracker export (.zip): each habit becomes an archived metric, " +
                 "each checked day an entry. Kept off home; the file is never touched.",
@@ -724,7 +696,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         var voicePicked by remember { mutableStateOf<List<com.eumeter.desktop.store.ImportOps.Picked>?>(null) }
         var voiceNote by remember { mutableStateOf<String?>(null) }
         Spacer(Modifier.height(12.dp))
-        androidx.compose.material3.OutlinedButton(
+        androidx.compose.material3.FilledTonalButton(
             onClick = {
                 scope.launch {
                     val paths = withContext(Dispatchers.IO) {
@@ -737,7 +709,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                 }
             },
             modifier = Modifier.handCursor(),
-        ) { Text("Import voice notes…") }
+        ) { EuLabel("Import voice notes…") }
         Text(
             "Recordings from another app. Each one is shown with its time and length to " +
                 "confirm or correct, with a note and tags if you like, before it joins the record.",
@@ -897,7 +869,7 @@ private fun VoiceImportDialog(
             }
         },
         confirmButton = {
-            androidx.compose.material3.TextButton(
+            androidx.compose.material3.Button(
                 enabled = chosen.isNotEmpty() && allTimed,
                 onClick = {
                     onStart(chosen.map { r ->
@@ -907,8 +879,8 @@ private fun VoiceImportDialog(
                         )
                     })
                 },
-            ) { Text("Import ${chosen.size}") }
+            ) { EuLabel("Import ${chosen.size}") }
         },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }

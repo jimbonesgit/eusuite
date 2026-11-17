@@ -47,7 +47,8 @@ fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, 
     val wetHours = remember(f, now) { if (now < 0) emptyList() else (now + 1..minOf(h.size - 1, now + 24)).filter { !h.rain[it].isNaN() && h.rain[it] >= WET_MM } }
     val known = runs.filter { it.known }
 
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+    // The gutter is the list's CONTENT padding, so the bar (its first row) can reach the screen's edges.
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
         item { Header("Source and numbers", onDone) }
         item {
             Fold("Where this forecast comes from", "${source?.title ?: "Best match of models"} via Open-Meteo · fetched ${stamp(f.fetchedAt)}", initiallyOpen = true, key = "source-where") {
@@ -65,7 +66,7 @@ fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, 
                 )
             }
         }
-        if (store.models.isNotEmpty()) item {
+        item {
             Fold("Models compared", store.models.joinToString(", ") { it.title }, key = "source-models") {
                 Facts(
                     store.models.map { m ->
@@ -126,7 +127,7 @@ internal fun ForecastFacts(store: Store, place: Place, f: Forecast) {
     }
     Facts(
         listOf(
-            "Model" to (source?.let { "${it.title} — ${it.about}" } ?: "Best match — $BEST_MATCH_ABOUT The service does not say which model each hour came from; choose one under More › Forecast from to know exactly."),
+            "Model" to (source?.let { "${it.title} — ${it.about}" } ?: "Best match — $BEST_MATCH_ABOUT The service does not say which model each hour came from; choose one under Settings › Forecast from to know exactly."),
             "Served by" to "${OpenMeteo.ATTRIBUTION} (CC BY 4.0), from the open data of the national weather services. No account, no key.",
             "Model grid point" to "${coords(f.gridLat, f.gridLon)}${if (f.elevation.isNaN()) "" else ", ${f.elevation.roundToInt()} m above sea level"} — the forecast is for this cell of the model, the nearest to the place.",
             "Place asked" to "${coords(place.lat, place.lon)} (${place.name}; rounded to two decimals, about a kilometre, before sending)",

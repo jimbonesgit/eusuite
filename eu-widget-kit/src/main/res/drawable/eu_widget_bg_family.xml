@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The family surface as it is before a widget's first draw, and in previews. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/eu_widget_surface" />
+    <corners android:radius="@dimen/eu_widget_radius" />
+</shape>

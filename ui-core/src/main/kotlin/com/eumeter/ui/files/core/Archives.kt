@@ -54,7 +54,7 @@ object Archives {
     }
 
     /** Archives often omit folder entries; add the implied ones so browsing works. */
-    private fun withFolders(entries: List<Entry>): List<Entry> {
+    internal fun withFolders(entries: List<Entry>): List<Entry> {
         val have = entries.mapTo(HashSet()) { it.path }
         val implied = LinkedHashSet<String>()
         for (e in entries) {
@@ -202,7 +202,7 @@ object Tar {
                 val data = java.io.ByteArrayOutputStream()
                 val rec = TarEntry("", size, 0, '0', input); rec.copyTo(data)
                 skipFully(input, (512 - size % 512) % 512)
-                val text = data.toString(Charsets.UTF_8)
+                val text = String(data.toByteArray(), Charsets.UTF_8)     // (ByteArrayOutputStream.toString(Charset) is Android 13+)
                 if (type == 'L') longName = text.trimEnd('\u0000')
                 else if (type == 'x') Regex("\\d+ path=([^\n]*)\n").find(text)?.let { longName = it.groupValues[1] }
                 continue

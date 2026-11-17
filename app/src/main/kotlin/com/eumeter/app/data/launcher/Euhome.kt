@@ -181,6 +181,16 @@ object Euhome {
     const val EXTRA_WIDGET_PROVIDER = "com.eumeter.euhome.widget.PROVIDER"
     const val EXTRA_WIDGET_PACKAGE = "com.eumeter.euhome.widget.PACKAGE"
     const val EXTRA_WIDGET_LABEL = "com.eumeter.euhome.widget.LABEL"
+    /** The widget's size in launcher cells (a four-column home); 0 when euhome is older or it is unknown. */
+    const val EXTRA_WIDGET_CELLS_W = "com.eumeter.euhome.widget.CELLS_W"
+    const val EXTRA_WIDGET_CELLS_H = "com.eumeter.euhome.widget.CELLS_H"
+
+    /** euhome binding ONE named provider ("pkg/.Cls") with no list: an app's
+     *  own "Add to the home screen" (PinWidgetActivity). Same result as a pick. */
+    fun widgetPinIntent(provider: String): Intent = widgetPickIntent().putExtra("com.eumeter.euhome.widget.DIRECT", provider)
+
+    /** A hosted widget's OWN set-up screen (its colours, what it shows), opened again through its host. */
+    fun widgetConfigureIntent(id: Int): Intent = widgetPickIntent().putExtra("com.eumeter.euhome.widget.CONFIGURE", id)
 
     /** Asks euhome for widget [id]'s live surface at [w]×[h] px, embedded
      *  under [hostToken] on [displayId]. Off the main thread. Null + reason

@@ -8,6 +8,15 @@
          person switches it on in Android's settings when they want it. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- Scanning a one-time-code key (eulock/…/Scan.kt): eulock only ASKS
+         apps the phone already has — a scanner app, or the camera app for
+         one picture. It holds no camera permission. These lines let it see
+         whether such an app exists (Android 11+ hides other apps otherwise). -->
+    <queries>
+        <intent><action android:name="com.google.zxing.client.android.SCAN" /></intent>
+        <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
+    </queries>
+
     <!-- No cloud backup and no device-to-device copy: the vault travels only
          through the folder the person chooses, and quick unlock is bound to
          this phone's keystore anyway. -->
@@ -29,7 +38,27 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A one-time-code key as a link (what a 2FA QR code holds): the
+                 phone's scanner, a camera or a browser can hand it to eulock.
+                 Arriving saves nothing — see MainActivity.takeCode. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="otpauth" />
+            </intent-filter>
         </activity>
+
+        <!-- The one file the camera app may write: a picture of a QR code,
+             into eulock's private cache, lent per shot and deleted as soon as
+             it is read. Not exported; nothing else is reachable through it. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.scan"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/scan_paths" />
+        </provider>
 
         <!-- FILLING IN OTHER APPS (Jim, 2026-11-15: password-manager
              permissions may be included, asked for only when used). Android's

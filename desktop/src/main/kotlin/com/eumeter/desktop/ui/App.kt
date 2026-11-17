@@ -1,5 +1,7 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.material.icons.outlined.Close
+import com.eumeter.ui.files.EuLabel
 import com.eumeter.desktop.model.renderId
 
 import androidx.compose.ui.input.key.isShiftPressed
@@ -14,6 +16,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,8 +55,6 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StickyNote2
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -338,7 +339,7 @@ fun FolderPicker(onPicked: (String) -> Unit) {
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Spacer(Modifier.padding(8.dp))
-                Button(onClick = { onPicked(eusyncDir) }) { Text("Use it") }
+                FilledTonalButton(onClick = { onPicked(eusyncDir) }) { EuLabel("Use it") }
                 Spacer(Modifier.padding(16.dp))
                 Text(
                     "Somewhere else instead? Choose a folder below.",
@@ -357,11 +358,11 @@ fun FolderPicker(onPicked: (String) -> Unit) {
                 Spacer(Modifier.padding(8.dp))
                 if (com.eumeter.desktop.store.EusyncCall.installed()) {
                     val openScope = rememberCoroutineScope()
-                    Button(onClick = {
+                    FilledTonalButton(onClick = {
                         openScope.launch(Dispatchers.IO) {
                             runCatching { com.eumeter.desktop.store.EusyncCall.open() }
                         }
-                    }) { Text("Open eusync") }
+                    }) { EuLabel("Open eusync") }
                     Spacer(Modifier.padding(8.dp))
                 }
             }
@@ -374,12 +375,12 @@ fun FolderPicker(onPicked: (String) -> Unit) {
             )
             Spacer(Modifier.padding(8.dp))
             val pickScope = rememberCoroutineScope()
-            OutlinedButton(onClick = {
+            FilledTonalButton(onClick = {
                 pickScope.launch {
                     val picked = withContext(Dispatchers.IO) { pickFolderNative() }
                     if (picked != null) onPicked(picked)
                 }
-            }) { Text("Choose folder") }
+            }) { EuLabel("Choose folder") }
         }
     }
 }
@@ -1327,14 +1328,14 @@ IconButton(
                     // reaches for it. Opens the grid's own menu (layout
                     // import, then Settings), which is anchored under here.
                     if (tab == Tab.HOME) {
-                        LabelTooltip("Settings") {
+                        LabelTooltip("Quick settings") {
 IconButton(
                             onClick = { openLayoutMenu = true },
                             modifier = Modifier.size(32.dp).handCursor(),
                         ) {
                             Icon(
                                 Icons.Outlined.Settings,
-                                contentDescription = "Settings",
+                                contentDescription = "Quick settings",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -1550,12 +1551,13 @@ IconButton(
                             )
                             if (workspaces.size > 1) {
                                 LabelTooltip("Close tab (Ctrl+W)") {
-Text(
-                                    "\u2715",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tabFg,
+androidx.compose.material3.Icon(
+                                    androidx.compose.material.icons.Icons.Outlined.Close,
+                                    contentDescription = "Close tab",
+                                    tint = tabFg,
                                     modifier = Modifier
                                         .padding(start = 6.dp)
+                                        .size(12.dp)
                                         .handCursor()
                                         .clickable { closeWorkspace(id) },
                                 )
@@ -1564,15 +1566,16 @@ Text(
                         }
                     } }
                     LabelTooltip("New tab (Ctrl+T)") {
-Text(
-                        "+",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.Outlined.Add,
+                        contentDescription = "New tab",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .padding(start = 2.dp)
                             .handCursor()
                             .clickable { newWorkspace() }
-                            .padding(horizontal = 6.dp),
+                            .padding(horizontal = 6.dp)
+                            .size(18.dp),
                     )
 }
                 }

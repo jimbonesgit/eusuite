@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.docs
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +20,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -217,8 +219,8 @@ fun TutorialScreen(
                 }
                 if (pageIdx == FOLDER_PAGE) {
                     Spacer(Modifier.height(6.dp))
-                    Button(onClick = { folderPicker.launch(null) }) {
-                        Text(if (folderUri == null) "Choose a folder" else "Choose a different folder")
+                    FilledTonalButton(onClick = { folderPicker.launch(null) }) {
+                        EuLabel(if (folderUri == null) "Choose a folder" else "Choose a different folder")
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -259,15 +261,15 @@ fun TutorialScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = finish) {
-                Text("Skip", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Skip", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.weight(1f))
             val last = pagerState.currentPage == PAGES.size - 1
-            Button(onClick = {
+            FilledTonalButton(onClick = {
                 if (last) finish()
                 else scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
             }) {
-                Text(if (last) "Begin" else "Next")
+                EuLabel(if (last) "Begin" else "Next")
             }
         }
         Spacer(Modifier.height(8.dp))

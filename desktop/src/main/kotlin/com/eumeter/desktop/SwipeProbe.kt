@@ -1,5 +1,6 @@
 package com.eumeter.desktop
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -14,7 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
@@ -119,7 +120,7 @@ private fun Probe() {
                     Text("pages turned: $flips", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
                     Text("in about $pushes push${if (pushes == 1) "" else "es"}", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(12.dp))
-                    Button(onClick = { flips = 0; pushes = 0; log.clear(); note("---- reset ----") }) { Text("Reset") }
+                    FilledTonalButton(onClick = { flips = 0; pushes = 0; log.clear(); note("---- reset ----") }) { EuLabel("Reset") }
                 }
             }
             Spacer(Modifier.width(12.dp))

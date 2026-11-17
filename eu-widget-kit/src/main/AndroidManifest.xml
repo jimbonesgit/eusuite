@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged into every family app that has a widget. No Android permission:
+     COLOUR_SEAM is our own signature seam to eumeter's favourite colours
+     (the same definition as eumeter's; apps signed alike only). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <permission
+        android:name="com.eumeter.permission.COLOUR_SEAM"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.eumeter.permission.COLOUR_SEAM" />
+
+    <!-- eumeter's favourite colours, when eumeter is installed. -->
+    <queries>
+        <package android:name="com.eumeter.app" />
+    </queries>
+
+    <application>
+        <!-- A widget's colours. Launchers open it for a widget of this app
+             (exported, as every widget set-up screen is); it changes nothing
+             but the tones of a widget id that belongs to this app. -->
+        <activity
+            android:name="com.eumeter.widgetkit.EuWidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.EuWidgetKit.Config">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

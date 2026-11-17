@@ -1,5 +1,6 @@
 package com.eumeter.eumessages
 
+import com.eumeter.ui.files.EuTopBar
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -17,10 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,13 +63,10 @@ fun Mirror(store: Store, back: () -> Unit) {
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-            Text("Mirror", style = MaterialTheme.typography.titleLarge)
-        }
+        EuTopBar("Mirror", back)
         if (r == null) return@Column
         SelectionContainer {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
                 item {
                     Text("${r.total} messages reached you in the last $WEEKS weeks, in ${r.conversations} conversations.", style = MaterialTheme.typography.bodyLarge)
                     Text("Counted on this phone from what arrived here. What you sent from the other apps is not in it.", style = MaterialTheme.typography.bodySmall, color = muted)

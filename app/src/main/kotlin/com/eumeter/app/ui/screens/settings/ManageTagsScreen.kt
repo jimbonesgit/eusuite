@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.settings
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -62,7 +64,7 @@ fun ManageTagsScreen(onBack: () -> Unit) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
             Text(
-                text     = "Manage Tags",
+                text     = "Manage tags",
                 style    = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f),
             )
@@ -99,7 +101,7 @@ fun TagsManageContent(viewModel: ManageTagsViewModel = hiltViewModel()) {
                 FilledTonalButton(onClick = { showAddRow = true; newTagText = "" }) {
                     Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("New tag")
+                    EuLabel("New tag")
                 }
             }
         } else {
@@ -161,11 +163,11 @@ fun TagsManageContent(viewModel: ManageTagsViewModel = hiltViewModel()) {
             text             = { Text("This tag will be removed from the tag list. Existing notes and metrics that use it will retain the tag text.") },
             confirmButton    = {
                 TextButton(onClick = { viewModel.deleteTag(tag); pendingDelete = null }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             },
             dismissButton    = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingDelete = null }) { EuLabel("Cancel") }
             },
         )
     }

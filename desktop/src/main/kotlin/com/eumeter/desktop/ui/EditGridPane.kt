@@ -1,5 +1,10 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.Icons
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -591,7 +596,7 @@ internal fun EditGridPane(
                                 TextButton(
                                     onClick = { folderId = null; onEditMetric(m.id) },
                                     modifier = Modifier.handCursor(),
-                                ) { Text("\u2699") }
+                                ) { Icon(Icons.Outlined.Settings, contentDescription = "Settings", modifier = Modifier.size(18.dp)) }
                                 // The phone refuses to empty a panel: the
                                 // last metric stays unless children remain.
                                 if (fpwm.metrics.size > 1) {
@@ -600,7 +605,7 @@ internal fun EditGridPane(
                                             onExtractMetric(fpwm.panel.id, m.id)
                                         },
                                         modifier = Modifier.handCursor(),
-                                    ) { Text("Pull out \u2197") }
+                                    ) { EuLabel("Pull out \u2197") }
                                 }
                             }
                         }
@@ -630,11 +635,11 @@ internal fun EditGridPane(
                                 TextButton(
                                     onClick = { folderId = null; onEditChildPanel(c.panel.id) },
                                     modifier = Modifier.handCursor(),
-                                ) { Text("\u2699") }
+                                ) { Icon(Icons.Outlined.Settings, contentDescription = "Settings", modifier = Modifier.size(18.dp)) }
                                 TextButton(
                                     onClick = { onDetachChild(c.panel.id) },
                                     modifier = Modifier.handCursor(),
-                                ) { Text("Pull out \u2197") }
+                                ) { EuLabel("Pull out \u2197") }
                             }
                         }
                     }
@@ -643,14 +648,14 @@ internal fun EditGridPane(
                     TextButton(
                         onClick = { folderId = null },
                         modifier = Modifier.handCursor(),
-                    ) { Text("Close") }
+                    ) { EuLabel("Close") }
                 },
                 dismissButton = {
                     // The phone's footer: a new metric made straight into this compound.
                     TextButton(
                         onClick = { val pid = fpwm.panel.id; folderId = null; onAddMetric(pid) },
                         modifier = Modifier.handCursor(),
-                    ) { Text("+ Add metric") }
+                    ) { EuLabel("+ Add metric") }
                 },
             )
         }

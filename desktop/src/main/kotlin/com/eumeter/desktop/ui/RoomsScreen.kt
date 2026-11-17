@@ -1,5 +1,7 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.files.EuLabel
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -162,7 +165,7 @@ fun RoomsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.padding(2.dp))
-            Button(onClick = { showCreate = true }) { Text("New room\u2026") }
+            FilledTonalButton(onClick = { showCreate = true }) { EuLabel("New room\u2026") }
             Spacer(Modifier.padding(4.dp))
         }
         if (ownRooms.isEmpty()) {
@@ -221,7 +224,7 @@ fun RoomsScreen(
                         linkedDirs = Prefs.linkedRoomDirs()
                     }
                 }
-            }) { Text("Link a shared room folder…") }
+            }) { EuLabel("Link a shared room folder…") }
             linkError?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error)
@@ -271,13 +274,13 @@ fun RoomsScreen(
                 }
             },
             confirmButton = {
-                Button(
+                FilledTonalButton(
                     onClick = { renameRoom(dir, uid, name); renaming = null },
                     enabled = name.isNotBlank() && name.trim() != current,
-                ) { Text("Rename") }
+                ) { EuLabel("Rename") }
             },
             dismissButton = {
-                TextButton(onClick = { renaming = null }) { Text("Cancel") }
+                TextButton(onClick = { renaming = null }) { EuLabel("Cancel") }
             },
         )
     }
@@ -339,12 +342,12 @@ private fun RoomRow(
                 Spacer(Modifier.width(8.dp))
             }
             onRename?.let {
-                TextButton(onClick = it) { Text("Rename") }
+                TextButton(onClick = it) { EuLabel("Rename") }
             }
-            TextButton(onClick = onOpen) { Text(if (isOpen) "Re-enter" else "Enter") }
+            TextButton(onClick = onOpen) { EuLabel(if (isOpen) "Re-enter" else "Enter") }
             onUnlink?.let {
                 TextButton(onClick = it) {
-                    Text("Unlink", color = MaterialTheme.colorScheme.error)
+                    Text("Unlink", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

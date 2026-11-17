@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.manage
 
+import com.eumeter.ui.files.EuLabel
+import com.eumeter.ui.files.euBarBleed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -150,8 +152,8 @@ fun CreateMetricScreen(
             onDismissRequest = { confirmDiscard = false },
             title = { Text("Discard this new $what?") },
             text  = { Text("What you have filled in so far will be lost.") },
-            confirmButton = { TextButton(onClick = { confirmDiscard = false; onBack() }) { Text("Discard") } },
-            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },
+            confirmButton = { TextButton(onClick = { confirmDiscard = false; onBack() }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { EuLabel("Keep editing") } },
         )
     }
 
@@ -220,7 +222,7 @@ fun CreateMetricScreen(
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.euBarBleed().fillMaxWidth()
             ) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -234,7 +236,7 @@ fun CreateMetricScreen(
                         Metric.InputType.TIMER  -> "New timer"
                         Metric.InputType.REMINDER -> "New reminder"
                         Metric.InputType.SPACER -> "New spacer"
-                        else                    -> "New Metric"
+                        else                    -> "New metric"
                     },
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
@@ -297,7 +299,7 @@ fun CreateMetricScreen(
                                     else copy(inputType = type).withTypeDefaults()
                                 }
                             },
-                            label    = { Text(type.displayName) },
+                            label    = { EuLabel(type.displayName) },
                         )
                     }
                 }
@@ -364,7 +366,7 @@ fun CreateMetricScreen(
                 enabled  = !state.isSaving,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (state.isSaving) "Saving…" else if (state.targetPanelId > 0L) "Add to Compound Panel" else "Create Metric & Panel")
+                EuLabel(if (state.isSaving) "Saving…" else if (state.targetPanelId > 0L) "Add to compound panel" else "Create metric & panel")
             }
             Spacer(Modifier.height(32.dp))
         }

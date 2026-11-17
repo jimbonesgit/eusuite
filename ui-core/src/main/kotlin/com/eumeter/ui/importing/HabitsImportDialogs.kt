@@ -1,11 +1,13 @@
 package com.eumeter.ui.importing
 
+import com.eumeter.ui.files.EuLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -128,12 +130,12 @@ fun HabitsImportDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = plan != null && !failed && !plan.nothingNew,
                 onClick = { plan?.let(onImport) },
-            ) { Text("Import") }
+            ) { EuLabel("Import") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }
 
@@ -163,7 +165,7 @@ fun HabitsImportProgressDialog(prog: HabitsImportProgress, onClear: () -> Unit) 
         },
         confirmButton = {
             TextButton(onClick = onClear, enabled = prog.finished) {
-                Text(if (prog.finished) "Done" else "Working…")
+                EuLabel(if (prog.finished) "Done" else "Working…")
             }
         },
     )
