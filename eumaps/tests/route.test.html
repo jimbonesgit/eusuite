@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RUNNING eumaps getting there</title>
+  <style>body{background:#14110E;color:#E4DACD;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:16px}pre{white-space:pre-wrap}iframe{width:420px;height:760px;border:1px solid #333}</style>
+</head>
+<body>
+  <pre id="out">running…</pre>
+  <iframe id="f"></iframe>
+  <!-- GETTING THERE in the real app, with every outside answer scripted here (and every outside host
+       unresolvable besides: tests/run_offline_app_test.sh). Two grounds:
+         1. Lima — nothing baked: estimates ("about"), then a routing server and a transit server asked
+            only on a tap, only after the ask;
+         2. the made-up town of tests/test_bake_graph.py — a baked street network: minutes measured on
+            the device (in the Web Worker), the way drawn from it, nobody asked.
+       Run: tests/run_offline_app_test.sh tests/route.test.html -->
+  <script type="module">
+    const out = [];
+    let pass = 0, fail = 0;
+    const ok = (c, m) => { if (c) { pass++; out.push(`  ok  ${m}`); } else { fail++; out.push(`FAIL  ${m}`); } document.getElementById('out').textContent = out.join('\n') + '\n…'; document.title = `RUNNING ${pass + fail}: ${m}`; };
+    const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m} — got ${JSON.stringify(a)}`);
+    const finish = () => { out.push(`\n${pass} passed, ${fail} failed`); document.getElementById('out').textContent = out.join('\n'); document.title = `${fail ? 'FAIL' : 'PASS'} ${pass} passed, ${fail} failed${fail ? ' :: ' + out.filter((l) => /^(FAIL|CRASH)/.test(l)).join(' || ') : ''}`; };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const until = async (cond, ms = 8000) => { for (let i = 0; i < ms / 50 && !cond(); i++) await sleep(50); return cond(); };
+    const BASE = new URLSearchParams(location.search).get('base') || '/web/';
+
+    async function main() {
+      const town = await (await fetch('/tests/fixtures/route/town.json')).json();
+      const f = document.getElementById('f');
+      f.src = `${BASE}index.html`;
+      for (let i = 0; i < 300 && !f.contentWindow?.__eumaps; i++) await sleep(100);
+      const w = f.contentWindow, d = w.document, E = w.__eumaps, A = E.app, ov = A.overpass;
+      const $ = (s) => d.querySelector(s), $$ = (s) => [...d.querySelectorAll(s)];
+      w.localStorage.removeItem('eumaps.from');
+      A.prefs.units = 'metric'; // whatever this browser's locale says
+
+      // The live place servers are ours (as in livepath.test.html) …
+      const mem = { tiles: new Map(), areas: new Map(), kv: new Map() };
+      ov.db = { get: async (s, k) => mem[s].get(k), set: async (s, k, v) => { mem[s].set(k, v); }, delete: async (s, k) => { mem[s].delete(k); }, getMany: async (s, keys) => new Map(keys.filter((k) => mem[s].has(k)).map((k) => [k, mem[s].get(k)])), setMany: async (s, entries) => { for (const [k, v] of entries) mem[s].set(k, v); }, keys: async (s) => [...mem[s].keys()] };
+      ov.cfg.minGapMs = 0; ov.online = () => true; ov.forgive();
+      const answer = (status, body) => ({ status, ok: status >= 200 && status < 300, headers: { get: () => null }, text: async () => JSON.stringify(body), json: async () => body });
+      let placesFor = (s, wst, n, e) => Array.from({ length: 40 }, (_, i) => ({ type: 'node', id: 5000 + i, lat: s + ((n - s) * (i + 1)) / 42, lon: wst + ((e - wst) * ((i * 7) % 40 + 1)) / 42, timestamp: '2026-05-01T00:00:00Z', tags: { amenity: 'restaurant', name: `Sitio ${i + 1}`, cuisine: 'peruvian', ...(i % 2 ? { opening_hours: '24/7' } : {}) } }));
+      ov.fetch = async (url, init) => {
+        if (String(url).includes('nominatim')) return answer(200, { address: { country_code: 'pe', country: 'Peru' } });
+        const a = A.session.area; // the places are put inside the searched area, so all of them list
+        return answer(200, { elements: placesFor(a.south, a.west, a.north, a.east) });
+      };
+      A.map.querySourceFeatures = () => [];
+      // … and so are the routing and transit servers: every request they would get lands in `asked`.
+      const asked = [];
+      let transitPlan = null;
+      A.services.sleep = async () => {};
+      A.services.online = () => true;
+      A.services.fetch = async (url) => {
+        url = String(url); asked.push(url);
+        if (url.includes('/table/')) { const n = url.split('/table/v1/driving/')[1].split('?')[0].split(';').length; return answer(200, { code: 'Ok', durations: [Array.from({ length: n }, (_, i) => 777 + i * 60)], distances: [Array.from({ length: n }, (_, i) => 900 + i * 80)] }); }
+        if (url.includes('/route/')) { const [a, b] = url.split('/route/v1/driving/')[1].split('?')[0].split(';').map((c) => c.split(',').map(Number)); return answer(200, { code: 'Ok', routes: [{ distance: 1234, duration: 930, geometry: { type: 'LineString', coordinates: [a, [a[0], b[1]], b] }, legs: [{ steps: [{ distance: 800, duration: 600, name: 'Avenida Tacna', maneuver: { type: 'depart' } }, { distance: 434, duration: 330, name: 'Jirón Ica', maneuver: { type: 'turn', modifier: 'left' } }, { distance: 0, duration: 0, name: '', maneuver: { type: 'arrive' } }] }] }] }); }
+        return answer(200, transitPlan);
+      };
+      const status = () => $('#status').textContent;
+      const rows = () => $$('#list .row');
+      const dists = () => rows().map((r) => r.querySelector('.dist').textContent);
+      const minOf = (t) => +(/(\d+) min/.exec(t) || [0, NaN])[1];
+      const setField = async (sel, value) => { const i = $(sel); if (i.type === 'checkbox') { i.checked = value; } else i.value = value; i.dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(250); };
+      const openSettings = async () => { $('#brand').click(); await until(() => !$('#settings').hidden); };
+      const closeSettings = async () => { $('#scrim').click(); await sleep(40); };
+
+      // ═══ 1. Lima: nothing baked ═══════════════════════════════════════════
+      A.map.jumpTo({ center: [-77.04, -12.05], zoom: 15 });
+      ok(await until(() => A.areaSettled && rows().length === 40), `Lima loads: ${rows().length} rows`);
+      ok(dists().every((t) => /^about \d+ min · [\d.]+ k?m$/.test(t)), `with no street network here every row has an estimate, marked "about": ${dists().slice(0, 3).join(' | ')}`);
+      ok(!A.travel.onDevice && asked.length === 0, 'nothing was asked of any routing server to show them');
+      eq([$('#mode-seg [data-mode="walk"]').classList.contains('is-on'), $('#mode-seg [data-mode="bike"]').classList.contains('is-on'), $('#within').value, $('#open-arrive').getAttribute('aria-pressed'), $('#from-pill').hidden], [true, false, '0', 'false', true], 'the list header: on foot, any distance, not "open on arrival", no chosen starting point');
+      ok([...$('.list-tools').children].every((n) => n.hidden || n.offsetHeight <= 34) && $('.list-tools').scrollHeight <= 40, 'the header is still one line');
+
+      // Sorted by time; the mode changes the minutes; "within" narrows.
+      $('[data-sort="nearest"]').click(); await sleep(150);
+      const walkMins = dists().map(minOf);
+      ok(walkMins.every((m, i) => i === 0 || m >= walkMins[i - 1]), 'Nearest lists by minutes, fewest first');
+      $('#mode-seg [data-mode="bike"]').click();
+      ok(await until(() => minOf(dists()[dists().length - 1]) < walkMins[walkMins.length - 1]), `by bike the same places are fewer minutes away: ${dists()[dists().length - 1]} (on foot ${walkMins[walkMins.length - 1]} min)`);
+      ok(A.prefs.travelMode === 'bike' && $('#mode-seg [data-mode="bike"]').getAttribute('aria-pressed') === 'true', 'the choice is a setting (it stays)');
+      $('#gear').click(); await sleep(40);
+      ok(/MinutesBy bike/.test($('#gear-menu').textContent), 'and the gear\'s menu shows it');
+      $('#gear').click(); await sleep(40);
+      $('#mode-seg [data-mode="walk"]').click(); await until(() => minOf(dists()[dists().length - 1]) === walkMins[walkMins.length - 1]);
+      await setField('#within', '10');
+      const within = dists().map(minOf);
+      ok(within.length > 0 && within.length < 40 && within.every((m) => m <= 10) && /w:10/.test(w.location.hash) && $('#within').classList.contains('is-on'), `"Within 10 min": ${within.length} of 40 rows, all ≤ 10 min, and it is in the link`);
+      await setField('#within', '0');
+      $('#open-arrive').click(); await sleep(150);
+      ok(rows().length === 20 && /arrive/.test(w.location.hash), `"Open on arrival" keeps the ${rows().length} places with hours that will be open (those without hours are not vouched for)`);
+      $('#open-arrive').click(); await sleep(150);
+      eq(rows().length, 40, 'and off again: all 40');
+
+      // The legend says these are estimates.
+      $('#ranked-btn').click(); await sleep(40);
+      const legendSays = $('#legend [data-line="minutes"]')?.textContent || '';
+      ok(/estimate/.test(legendSays) && /× 1\.3/.test(legendSays) && /4\.8 km\/h/.test(legendSays) && /no street network on this device/.test(legendSays), `"How these are ranked" says the minutes are estimates, and how they are made: ${legendSays.slice(0, 90)}…`);
+      $('#ranked-btn').click(); await sleep(40);
+
+      // ── "Get real times": the ask first, then ONE request ──────────────────
+      const real = $('#real-times');
+      ok(!real.hidden && real.textContent === 'Get real times', '"Get real times" is offered where the minutes are estimates');
+      real.click(); await sleep(60);
+      const askText = $('#ask').textContent;
+      ok(!$('#ask').hidden && asked.length === 0, 'the first tap asks the person, not the server');
+      ok(/Ask routing\.openstreetmap\.de\?/.test($('#ask-title').textContent) && /starting point/.test(askText) && /25 places/.test(askText) && /FOSSGIS/.test(askText) && /network address/.test(askText) && /never in the background/.test(askText) && /Settings/.test(askText), 'it says what is sent, to which named server, when, and where to withdraw');
+      eq([$('#ask-no').textContent, $('#ask-yes').textContent, $('#ask-yes').className], ['Not now', 'Ask routing.openstreetmap.de', 'btn text'], 'two text buttons: the way out, and the act by its name');
+      $('#ask-no').click(); await sleep(100);
+      ok($('#ask').hidden && asked.length === 0 && !A.prefs.routeConsent?.['routing.openstreetmap.de'], '"Not now": nothing sent, nothing remembered');
+      real.click(); await sleep(60); $('#ask-yes').click();
+      ok(await until(() => asked.length === 1 && /measured 25 places/.test(status())), `one request, and the status says what came of it: ${status()}`);
+      ok(asked[0].startsWith('https://routing.openstreetmap.de/routed-foot/table/v1/driving/') && asked[0].split(';').length === 26, 'the table request: the starting point and the 25 at the head of the list');
+      await sleep(200);
+      const after = dists();
+      eq([after.filter((t) => /^\d+ min/.test(t)).length, after.filter((t) => /^about/.test(t)).length], [25, 15], 'the 25 asked for lose their "about"; the other 15 keep it');
+      ok(/routing server/.test((($('#ranked-btn').click(), $('#legend [data-line="minutes"]')) || {}).textContent || ''), 'the legend now says some were measured by the routing server asked');
+      $('#ranked-btn').click();
+      for (const [lon, lat, z] of [[-77.03, -12.05, 15], [-77.02, -12.06, 16.5], [-77.05, -12.04, 14]]) { A.map.jumpTo({ center: [lon, lat], zoom: z }); await sleep(260); }
+      A.map.jumpTo({ center: [-77.04, -12.05], zoom: 15 }); await sleep(260);
+      eq(asked.length, 1, 'looking around the map asks no routing server anything');
+
+      // ── the place card: Getting there ─────────────────────────────────────
+      rows()[0].click(); await sleep(150);
+      eq($$('#sheet .card-actions > *').map((n) => n.dataset.act), ['maps', 'share', 'more'], 'the card\'s strip is unchanged: Google Maps, Share, More');
+      ok(/^\d+ min · /.test($('#sheet .card-dist').textContent), `its second line carries the minutes: ${$('#sheet .card-dist').textContent}`);
+      $('#sheet [data-act="more"]').click(); await sleep(150);
+      ok($('#sheet .card-details h3').textContent === 'Getting there', 'the details open with "Getting there"');
+      eq([!!$('#sheet [data-act="route-walk"]'), !!$('#sheet [data-act="route-bike"]'), !!$('#sheet [data-act="transit"]'), $('#sheet [data-act="route-walk"]').classList.contains('tonal'), $('#sheet [data-act="route-bike"]').classList.contains('text')], [true, true, false, true, true], 'Walk and Bike, each with its minutes (the list\'s way tonal, the other text); no transit button while no transit server is set');
+      ok(/about \d+ min/.test($('#sheet [data-act="route-bike"]').textContent), `the other way shows its own estimate: ${$('#sheet [data-act="route-bike"]').textContent}`);
+      eq($$('#sheet .go-handoff a').map((a) => [a.textContent, /travelmode=(\w+)/.exec(a.href)?.[1], a.href.startsWith('https://www.google.com/maps/dir/?api=1&destination=')]), [['Walk', 'walking', true], ['Bike', 'bicycling', true], ['Transit', 'transit', true]], 'In Google Maps: Walk, Bike, Transit — the documented directions link, with its travel mode');
+      ok(/asks routing\.openstreetmap\.de for that one route/.test($('#sheet .go-hint').textContent), `what a tap would do is said before the tap: ${$('#sheet .go-hint').textContent}`);
+      $('#sheet [data-act="route-walk"]').click();
+      ok(await until(() => A.route?.coords && $('#sheet .go-route')), 'a tap on Walk shows the way (this server was already agreed to: no second ask)');
+      eq([asked.length, asked[1].includes('/routed-foot/route/v1/driving/'), A.route.src, $$('#sheet .go-steps li').map((li) => li.textContent)], [2, true, 'server', ['Start on Avenida Tacna · 800 m', 'Left onto Jirón Ica · 430 m']], 'one request; the steps as lines');
+      ok(/OpenStreetMap/.test($('#sheet .go-credit').textContent) && /16 min · 1\.2 km/.test($('#sheet .go-route').textContent) && $('#sheet [data-act="route-walk"]').getAttribute('aria-pressed') === 'true', 'time, length and the credit are shown');
+      ok(A.map.getSource('eumaps-route') ? A.map.getSource('eumaps-route')._data.features.length === 1 : true, 'the line is on the map');
+      $('#sheet [data-act="clear-route"]').click(); await sleep(100);
+      ok(!A.route && !$('#sheet .go-route'), '"Clear route" takes it away');
+
+      // ── transit: no server by default; with one, one request per tap after its own ask ──
+      await openSettings();
+      ok($('#settings [data-pref="transitUrl"]').value === '' && $('#settings [data-act="use-transitous"]') && /open source/.test($('#settings').textContent), 'Settings: no transit server is built in; Transitous is offered with its conditions');
+      ok($$('#settings [data-consent]').map((n) => n.dataset.consent).join() === 'routing.openstreetmap.de' && /Withdraw/.test($('#settings [data-consent]').textContent), 'the server agreed to is listed, with "Withdraw"');
+      const leaves = $('#settings .leaves').textContent;
+      ok(/What leaves this phone/.test($('#settings').textContent) && /routing\.openstreetmap\.de/.test(leaves) && /You have agreed/.test(leaves) && /no server is set/.test(leaves) && /Nominatim/.test(leaves), '"What leaves this phone" names every party, as things stand on this device');
+      await setField('#settings [data-pref="transitUrl"]', 'https://transit.test/api/v6/plan');
+      await closeSettings();
+      ok(await until(() => $('#sheet [data-act="transit"]')), 'with a transit server set the card offers "Transit times"');
+      const now = Date.now(), iso = (m) => new Date(now + m * 60000).toISOString();
+      const leg = (mode, s, e, x = {}) => ({ mode, from: { name: x.from || 'A', lat: 0, lon: 0 }, to: { name: 'B', lat: 0, lon: 0 }, duration: (e - s) * 60, startTime: iso(s), endTime: iso(e), scheduledStartTime: iso(s), scheduledEndTime: iso(e), realTime: !!x.live, scheduled: true, legGeometry: { points: '', precision: 6, length: 0 }, ...(x.name ? { routeShortName: x.name } : {}) });
+      transitPlan = { from: {}, to: {}, direct: [], itineraries: [{ duration: 1080, startTime: iso(6.2), endTime: iso(24.2), transfers: 1, id: 'a', legs: [leg('WALK', 6.2, 9), leg('BUS', 9, 15, { live: true, from: 'Plaza San Martín', name: '301' }), leg('SUBWAY', 17, 22, { name: '1' }), leg('WALK', 22, 24.2)] }] };
+      $('#sheet [data-act="transit"]').click(); await sleep(80);
+      ok(!$('#ask').hidden && /Ask transit\.test\?/.test($('#ask-title').textContent) && asked.length === 2, 'a different server: its own ask, before anything is sent');
+      $('#ask-yes').click();
+      ok(await until(() => $('#sheet .journey')), 'then the departures');
+      eq([asked.length, /^https:\/\/transit\.test\/api\/v6\/plan\?fromPlace=-?[\d.]+,-?[\d.]+&toPlace=/.test(asked[2]), $('#sheet .journey .line').textContent.replace(/live$/, ' [live]')], [3, true, 'Leave in 6 min · Bus 301 → Metro 1 · 18 min · 1 change [live]'], 'one request; "Leave in 6 min · Bus 301 → Metro 1 · 18 min · 1 change", realtime marked');
+      ok(/from Plaza San Martín · arrive \d\d:\d\d/.test($('#sheet .journey .sub').textContent), 'with the first stop and the arrival time');
+      transitPlan = { from: {}, to: {}, direct: [], itineraries: [] };
+      rows()[1].click(); await sleep(120); // another place (the card stays open at its details)
+      $('#sheet [data-act="transit"]').click();
+      ok(await until(() => /No transit data here/.test($('#sheet').textContent)) && asked.length === 4, 'no journeys: "No transit data here", said plainly');
+
+      // ── servers switched off: nothing is sent, and nothing pretends ───────
+      await openSettings();
+      await setField('#settings [data-pref="routeAsk"]', false);
+      await setField('#settings [data-pref="transitAsk"]', false);
+      $$('#settings [data-consent] button')[0].click(); await sleep(250);
+      ok(!$('#settings [data-consent="routing.openstreetmap.de"]') && !A.prefs.routeConsent['routing.openstreetmap.de'], '"Withdraw" forgets the agreement');
+      await closeSettings();
+      A.map.jumpTo({ center: [-77.10, -12.10], zoom: 15 }); await sleep(260); $('#search-area').click();
+      await until(() => A.areaSettled && rows().length > 0); await sleep(200);
+      ok($('#real-times').hidden && dists().every((t) => /^about/.test(t)), 'on new ground with servers off: estimates, and no "Get real times"');
+      rows()[0].click(); await sleep(120);
+      if (!$('#sheet').classList.contains('is-full')) { $('#sheet [data-act="more"]').click(); await sleep(120); }
+      ok(!$('#sheet [data-act="transit"]') && /minutes are estimates/.test($('#sheet .go-hint').textContent), 'the card: no transit button; the hint says the minutes are estimates');
+      const before = asked.length;
+      $('#sheet [data-act="route-walk"]').click();
+      ok(await until(() => /Google Maps buttons below/.test($('#sheet .go-error')?.textContent || '')) && asked.length === before && $('#ask').hidden, 'a tap on Walk says there is no way to draw here and points to the hand-off — nothing sent, nothing asked');
+      await openSettings(); await setField('#settings [data-pref="routeAsk"]', true); await closeSettings();
+
+      // ── a marked spot, and "Minutes from here" ───────────────────────────
+      E.openSpot({ lat: -12.1, lng: -77.1 }); await sleep(150);
+      eq([$('#sheet .card-name').textContent, $('#sheet .card-kind').textContent, $('#sheet .card-state').textContent, $$('#sheet .card-actions > *').map((n) => n.dataset.act).join()], ['Marked spot', '-12.10000, -77.10000', '', 'maps,share,more'], 'a long press marks a spot: the same card, its position for a line, no opening hours to speak of');
+      if (!$('#sheet').classList.contains('is-full')) { $('#sheet [data-act="more"]').click(); await sleep(120); }
+      const firstBefore = dists()[0];
+      $('#sheet [data-act="origin"]').click(); await sleep(250);
+      ok(!$('#from-pill').hidden && $('#from-name').textContent === 'From marked spot' && /from marked spot/.test(status()) && A.originName === 'marked spot', `"Minutes from here": the list is measured from the spot, and says so (${status()})`);
+      ok(w.localStorage.getItem('eumaps.from') && $('#sheet [data-act="origin"]').textContent === 'Stop measuring from here', 'it is kept, and the same button lets it go');
+      $('#from-pill').click(); await sleep(250);
+      ok($('#from-pill').hidden && !A.from && !w.localStorage.getItem('eumaps.from') && dists()[0] === firstBefore, 'a tap on the pill returns to the middle of the search');
+      $('#sheet .icon-btn').click(); await sleep(60);
+      ok(!A.spot && $('#sheet').hidden, 'closing the card lets the spot go');
+
+      // ═══ 2. the baked town: measured on the device ═══════════════════════
+      const at = (r, c) => { const [lon, lat] = town.corners[`${r},${c}`]; return { lon, lat }; };
+      placesFor = () => [[2, 0, 'Across'], [4, 4, 'Far corner'], [0, 1, 'Next door'], [3, 4, 'One-way end']].map(([r, c, name], i) => ({ type: 'node', id: 9000 + i, ...at(r, c), timestamp: '2026-05-01T00:00:00Z', tags: { amenity: 'cafe', name } }))
+        .concat([{ type: 'node', id: 9100, lat: town.lat0 + 0.02, lon: town.lonEdge, timestamp: '2026-05-01T00:00:00Z', tags: { amenity: 'cafe', name: 'Off the map' } }]);
+      await openSettings();
+      const layer = [...$$('#settings input[type=url]')].find((i) => i.placeholder.includes('example.org/food'));
+      layer.value = '/tests/fixtures/route/food/'; layer.dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(400);
+      await closeSettings();
+      ok(await until(() => A.travel.graph?.index?.tiles.length === 2), 'a graph beside the food layer is found');
+      const mid = at(2, 2);
+      A.map.jumpTo({ center: [mid.lon, mid.lat], zoom: 16 }); await sleep(260);
+      E.searchHere('around');
+      ok(await until(() => A.areaSettled && rows().length === 5), `the town loads: ${rows().length} places (${status()})`);
+      // Measure from the corner (0,0): mark it, "Minutes from here".
+      const c00 = at(0, 0);
+      E.openSpot({ lat: c00.lat, lng: c00.lon }); await sleep(150);
+      if (!$('#sheet').classList.contains('is-full')) { $('#sheet [data-act="more"]').click(); await sleep(120); }
+      $('#sheet [data-act="origin"]').click();
+      const row = (name) => rows().find((r) => r.querySelector('.name').textContent.startsWith(name))?.querySelector('.dist').textContent;
+      ok(await until(() => row('Across') === '6 min · 200 m'), `across the river: 200 m as the crow flies, 6 min on foot by the steps — measured, no "about": ${row('Across')}`);
+      eq([row('Far corner'), row('Next door'), /^about \d+ min/.test(row('Off the map'))], ['10 min · 570 m', '1 min · 100 m', true], 'every place from one sweep; the one beyond the network keeps an estimate');
+      ok(A.travel.onDevice && !!A.travel.sweeper.worker, 'the sweep ran in a Web Worker');
+      ok($('#real-times').hidden, 'no "Get real times" where the device has the streets');
+      $('[data-sort="nearest"]').click(); await sleep(150);
+      eq(rows().slice(0, 3).map((r) => r.querySelector('.name').textContent), ['Next door', 'Across', 'One-way end'], 'nearest by minutes');
+      $('#ranked-btn').click(); await sleep(40);
+      ok(/measured on this device/.test($('#legend [data-line="minutes"]').textContent) && /from marked spot/.test($('#legend [data-line="minutes"]').textContent), 'the legend: measured on this device, from the marked spot');
+      $('#ranked-btn').click();
+      const sentBefore = asked.length;
+      rows().find((r) => r.querySelector('.name').textContent.startsWith('Across')).click(); await sleep(150);
+      if (!$('#sheet').classList.contains('is-full')) { $('#sheet [data-act="more"]').click(); await sleep(120); }
+      ok(/street map on this device/.test($('#sheet .go-hint').textContent), 'the card says the way comes from this device');
+      ok(await until(() => /^4 min/.test($('#sheet [data-act="route-bike"]').textContent)), `the bike's minutes are measured too: ${$('#sheet [data-act="route-bike"]').textContent}`);
+      $('#sheet [data-act="route-walk"]').click();
+      ok(await until(() => A.route?.coords && $('#sheet .go-route')), 'the way is drawn');
+      eq([A.route.src, asked.length - sentBefore, $('#ask').hidden, $('#sheet .go-route').dataset.src], ['graph', 0, true, 'graph'], 'from the device\'s own streets: no ask, no request');
+      const steps = $$('#sheet .go-steps li').map((li) => li.textContent);
+      ok(steps.length === 4 && steps.some((t) => /the steps · 100 m/.test(t)) && /^Start on /.test(steps[0]) && /Row 2 · 100 m$/.test(steps[3]), `its steps: ${steps.join(' / ')}`);
+      ok(/6 min · 400 m/.test($('#sheet .go-route').textContent) && /worked out on this device/.test($('#sheet .go-credit').textContent), 'time and length; and it says where it was worked out');
+      $('#sheet [data-act="route-bike"]').click();
+      ok(await until(() => A.route?.mode === 'bike' && /By bike: 4 min · 400 m/.test($('#sheet .go-route')?.textContent || '')), 'a tap on Bike redraws it for a bike');
+      $('#from-pill').click(); await sleep(200);
+      ok(!A.route && !$('#sheet .go-route'), 'a new starting point puts the old way away');
+      finish();
+    }
+    main().catch((e) => { out.push(`CRASH ${e.stack || e}`); fail++; finish(); });
+  </script>
+</body>
+</html>

@@ -61,10 +61,48 @@ been exercised against the live API yet.
   common as "Kiosk" — a pin on the exact spot; `mapsHandoff` in
   `web/src/places.js`), and **Check reviews for "pho"** copies your term so
   you can paste it into Maps' review search.
+- **How long it takes, on every row.** "6 min · 450 m", on foot or by bike
+  (the pair in the list's header). In a baked region the minutes are
+  *measured* along OpenStreetMap's streets and paths on the device — one
+  sweep outward from where you are answers the whole list, nobody is asked;
+  anywhere else they are an honest *estimate* ("about 6 min": the straight
+  line × 1.3). **Within N min**, **Open on arrival** (the hours read at now +
+  the minutes) and Nearest-by-minutes sit in the same header.
+- **The way there.** A card's details start with *Getting there*: Walk · Bike
+  (· Transit) each with its minutes — a tap draws the way on the map and
+  lists its steps — and the same three ways handed to Google Maps. Where the
+  device has no street network, a route, "Get real times" (one request for
+  the 25 places at the head of the list) or transit departures are asked of
+  a server **only on that tap, only after the app has said what is sent to
+  whom** (`docs/ROUTING.md`). A long press on the map marks any spot;
+  "Minutes from here" measures the list from a hotel or a meeting point.
 - **A search stays put.** Results are computed once per explicit search (a
   query, a chip, "Search this area", the location button) over the view plus
   a margin; moving, zooming or resizing the map never changes them — it only
   offers **Search this area**, which is strict (`web/src/area.js`).
+- **Not only food.** Food is what eumaps is for and what leads every screen;
+  beside it, it is a map that finds places. Kinds: `pharmacy`, `Apotheke`,
+  `cash machine`, `Bahnhof`, `museum`, `bike shop`, `playground`, `hotel` —
+  160 kinds in nine groups behind one **More kinds** (everyday needs first).
+  **Things**: `batteries`, `sunscreen`, `stamps`, `somewhere to sit`,
+  `charge my phone` → the kinds of place that plausibly have it, each row
+  saying how surely and why ("Drugstore: usually sells sunscreen"), drawn
+  weaker than a place whose tags state it, never listed as fact. **Names**:
+  `Thomaskirche`, a street, a town. Sights and stations lead with the
+  prominent ones; a pharmacy with the nearest. English and German to start;
+  all of it data (`docs/KNOWLEDGE.md`), and a word nobody knows can be
+  taught on the phone.
+- **A place you are not looking at.** "Dresden Hauptbahnhof" from Leipzig, a
+  town, a street: inside a baked region the gazetteer baked beside the
+  places answers on the device ("Go there" moves the map; *Search this
+  area* then searches there). Elsewhere **Search place names** asks a
+  place-name server — on that tap only, after the ask that says what is
+  sent (the words typed, nothing about where you are).
+- **A map by itself.** Any name the map draws can be tapped for the same
+  card. A long press marks a spot: what is there (the street the map shows,
+  the nearest known place, the town — from the device), its coordinates to
+  copy or share, the way there. Places can be saved (the gear › Saved
+  places) and measured from.
 - **Returns where you left it — but never opens with a search.** Query,
   chips, map view, filters, sort, open place and scroll position live in the
   URL (a reload, Back, or a return from Google Maps lands where it was). A
@@ -83,12 +121,15 @@ eumaps/
 ├── web/                     the app — a static site, no build step
 │   ├── index.html, styles.css, manifest.webmanifest, sw.js
 │   ├── src/                 knowledge · hours · overpass · places · search · state · google · db · ui · main
+│   │                        getting there: graph (the baked street network, the sweep) · routeworker · route (estimates, servers) · travel
+│   │                        by name: names (the baked gazetteer; the place-name server is route.js `names`)
 │   ├── data/                the knowledge layer (data, not code — see below)
 │   └── icons/
 ├── android/                 eumaps for Android: bundles web/ as its assets (Gradle module :eumaps)
 ├── worker/                  the Cloudflare Worker proxy (holds the Google key, caps, shared cache)
-├── tests/                   validate_data.py (schemas) · engine.test.js (headless Chrome)
-└── docs/                    decisions and notes
+├── bake/                    bake.py (food layer, every other kind of place, the gazetteer) · bake_graph.py (walk/bike graph) from OpenStreetMap extracts
+├── tests/                   validate_data.py (schemas) · engine.test.js + routing.test.js + general.test.js (headless Chrome) · test_bake_graph.py
+└── docs/                    decisions and notes · KNOWLEDGE.md (how to add a word, a thing, an inference, a language)
 ```
 
 ## Run it
@@ -99,8 +140,11 @@ The web app is plain ES modules; any static server works:
     # then open http://localhost:8080/ — not the http://0.0.0.0:8080/ address
     # Python prints; Chrome refuses to load pages from 0.0.0.0
 
-Zoom into a city (or tap the location button). Overpass's public mirrors are sometimes at
-capacity; the app rotates mirrors with backoff and shows what it has cached.
+Zoom into a city (or tap the location button). Outside a baked food layer
+places are asked of public Overpass servers: one request per search, one
+server at a time, the status line saying exactly what a server did when it
+does not answer (`docs/LIVE_DATA.md`). Gear › **Keep this area** holds a
+searched area's places on the device for use with no connection.
 Places and the location dot are map layers (not DOM markers). The bar between
 map and list drags to size the map and taps to hide it (a pull down at the top
 of the list does the same); the Filters and Settings sheets swipe down to
@@ -115,15 +159,23 @@ beyond each edge, and at least 2.5 km each way.
 ### Tests
 
     python3 tests/validate_data.py        # knowledge files: shapes, ranges, every reference resolves
-    tests/run_browser_tests.sh            # 331 engine tests in headless Chrome (needs google-chrome or chromium)
+    tests/run_browser_tests.sh            # 761 engine tests in headless Chrome (needs google-chrome or chromium)
+    bake/.venv/bin/python tests/test_bake_graph.py   # the graph baker on a made-up town; rewrites tests/fixtures/route/
     tests/harness.sh start 'web/index.html#v=51.34,12.375,15'   # the real app on the baked layer, headless
     CDP_PORT=9340 tests/cdp.py 'window.__eumaps.app.results.length'   # ask it anything; --shot out.png for a picture
     tests/harness.sh stop
     tests/battery.sh 43.6532,-79.3832,14 jerk momo 'banh mi' 'butter tart'   # a list of searches in one city: answers, first rows, chips
     tests/run_offline_app_test.sh         # UI test (115 checks) driving the real app on the Leipzig fixture with NO network:
                                           #   the bundled MapLibre, every outside host unresolvable (SHOW=1 prints each check)
-    tests/run_app_test.sh                 # the same page with the network on (MapLibre from unpkg, live map tiles)
-    # tests/live.html?q=pizza&v=51.34,12.375,15.5 — loads the real app against live Overpass and waits for places
+    tests/run_offline_app_test.sh tests/livepath.test.html   # the LIVE path in the real app, every server answer scripted (30 checks)
+    tests/run_offline_app_test.sh tests/route.test.html      # getting there in the real app: estimates, the ask, scripted routing and
+                                                             #   transit servers, and the made-up town measured on the device (69 checks)
+    tests/run_offline_app_test.sh tests/general.test.html    # beyond food in the real app: kinds, things, names, the place-name
+                                                             #   server behind its ask, teaching a word, a marked spot (45 checks)
+    EUMAPS_OFFLINE_FOOD=1 tests/run_offline_app_test.sh tests/generalbaked.test.html   # the same on the baked layer (needs bake/out):
+                                                             #   Leipzig, Dresden, Toronto, nobody asked (20 checks)
+    tests/run_app_test.sh                 # the same page with the network on (MapLibre from unpkg, live map tiles) — not from the dev machine
+    # tests/live.html?q=pizza&v=51.34,12.375,15.5 — the real app against live Overpass: by hand only, never automated
 
 ### The baked food layer (recommended)
 
@@ -134,13 +186,15 @@ from a folder you bake once from OpenStreetMap extracts:
     curl -LO https://download.geofabrik.de/europe/germany/sachsen-latest.osm.pbf   # or a country
     curl -LO https://download.geofabrik.de/europe/germany/sachsen.poly                # its boundary: exact coverage at the edges
     bake/.venv/bin/python bake/bake.py sachsen-latest.osm.pbf -o bake/out
-    # → bake/out/food/index.json + 12/<x>/<y>.json  (Saxony: 18,765 places, 9 MB, about a minute)
+    # → bake/out/food/index.json + 12/<x>/<y>.json  (Saxony: 18,765 food places, 8 MB)
+    #   + places/12/<x>/<y>.json (every other kind, web/data/kinds.json) + names/ (the gazetteer); --food-only for the food layer alone.
+    #   Saxony takes about seven minutes; sizes in docs/HOSTING.md §1b.
 
 Host `bake/out/food/` on any static server and put its address in eumaps →
 Settings → "Food layer address", or leave it empty: the Android build carries
 `bake/out` as `./food/` whenever it has been baked. Where the layer covers,
 a whole district loads in one download and Overpass is never asked; outside
-it, Overpass works as before. Re-bake monthly; `index.json` carries the date
+it, the live path answers (`docs/LIVE_DATA.md`). Re-bake monthly; `index.json` carries the date
 the app shows ("places baked 2026-11-07").
 
 ### Android
@@ -185,6 +239,13 @@ Plain JSON, validated by `tests/validate_data.py`. Grow it freely.
 
 `index.json` lists the files; add a dish file there and it loads.
 
+Beyond food the same layer holds `kinds.json` (160 kinds of place),
+`things.json` (81 things and needs → where they are to be had, with
+strengths), `inferences.json` (what a kind of place usually has inside;
+hours by kind) and `words/en.json`, `words/de.json` (4,029 words). Their
+schema, and how to add a word, a thing, an inference or a language, is
+`docs/KNOWLEDGE.md`.
+
 An alias means the cuisine: "döner" is Kebab, "jerk" is Jamaican, and their
 places answer the search. Mark a cuisine `"umbrella": true` only when it is a
 style gathering unrelated dishes (Dumplings: momo, gyoza, pierogi); a dish
@@ -202,9 +263,40 @@ unambiguous in a food place's name (no "nice", "lima", "georgia", "lao").
 
 ## Privacy, like the rest of the family
 
-- The browser talks to: OpenStreetMap's Overpass mirrors, OpenFreeMap tiles,
+- The browser talks to: public Overpass servers (the list in Settings) and
+  Nominatim (one region lookup per area), OpenFreeMap tiles,
   unpkg (the pinned MapLibre library, with integrity hashes), and — only if
-  you configure it — your own proxy. Nothing else.
+  you configure it — your own proxy. Nothing else by itself.
+- **A search beyond food** sends an Overpass server the same thing a food
+  search does — the searched rectangle — plus *which kinds of place* were
+  asked for, as OpenStreetMap tags, or the one word of a name search. Never
+  the words as typed, and only on an explicit search (Enter, a kind, "Search
+  this area"): typing sends nothing. Inside a baked region nothing is sent
+  at all.
+- **Finding a place by name** tells nobody anything inside a baked region
+  (the gazetteer is on the device). Elsewhere, *Search place names* sends
+  the words you typed and your phone's language — not where you are, not
+  where the map is — to the place-name server: Nominatim
+  (`nominatim.openstreetmap.org`, run by the OpenStreetMap Foundation)
+  unless changed or switched off in Settings › Getting there. Only on that
+  tap, only after the ask, one request, the answer kept on the device.
+- **Saved places, words you taught, "what is here"** stay on the device.
+- **Getting there** tells nobody anything where a street network is on the
+  device (the baked regions) and for estimates. Elsewhere, three things can
+  ask a server, each only on its own tap and only after an ask that names
+  the server and what it is sent: *Get real times* (your starting point to
+  within ~55 m and the positions of up to 25 listed places → the routing
+  server), a *route* (starting point and the place → the routing server),
+  *Transit times* (starting point and the place → the transit server). The
+  routing server is the OpenStreetMap community's (`routing.openstreetmap.de`,
+  run by FOSSGIS) unless changed in Settings; there is **no** transit server
+  until you set one. One yes per server, remembered, listed with "Withdraw"
+  in Settings › Getting there; both kinds can be switched off there, and
+  then nothing is sent. Answers are kept on the device and reused. Never in
+  the background, never for the whole list by itself. The same list, as it
+  stands on your device, is in the app: Settings › **What leaves this phone**.
+- A Google Maps button (the place, or directions on foot / by bike / by
+  transit) opens Google Maps; what happens there is Google's.
 - Location is requested only when you tap the location button, never on load.
 - Everything cached stays in your browser's IndexedDB; the shared cache in the
   proxy holds Google fields with timestamps and the OSM↔Google links.

@@ -53,5 +53,36 @@ where the spec left them open.
   `web/data/index.json`.
 - Every search result must carry its evidence list with sources (OSM / Ours /
   Google); the UI depends on it.
-- Respect Overpass mirror rate limits; cache by tile (zoom 14, 7 days, ≤4
-  tiles per request, mirrors rotated with backoff).
+- Respect the public Overpass servers (`docs/LIVE_DATA.md`): ONE request per
+  explicit search, never on pan, one in flight, no parallel "hedging";
+  cache by tile (zoom 14, 7 days, ≤36 tiles per request); fail-over only on
+  failure with a doubling set-aside. All of it is the `LIVE` object in
+  `web/src/overpass.js`. Never run anything from the dev machine against a
+  public server (`tests/run_app_test.sh`, `tests/live.html`): the offline
+  suites stub every answer.
+- Getting there (`docs/ROUTING.md`): minutes come from the baked walk/bike
+  graph where there is one (`bake/bake_graph.py` → `web/src/graph.js`, swept
+  in a Web Worker), else they are estimates and must say "about". A routing
+  or transit server is asked ONLY from a tap, once, after the ask that says
+  what is sent to whom (`ensureConsent` in main.js) — never from a search,
+  a pan or a timer. Everything about those servers is the `ROUTE` object in
+  `web/src/route.js`. The place card keeps its strip (Google Maps · Share ·
+  More); routing lives in its details. Tests: the made-up town of
+  `tests/test_bake_graph.py` (run it with `bake/.venv/bin/python` after any
+  change to the baker — it rewrites `tests/fixtures/route/`), the "routing"
+  sections of the engine suite, and `tests/route.test.html`.
+- Beyond food (`docs/KNOWLEDGE.md`, Jim 2026-11-17): eumaps also finds
+  pharmacies, stations, museums, shops, and things ("batteries") — ONE
+  engine, food first in every screen. The knowledge is data: `kinds.json`,
+  `things.json`, `inferences.json`, `words/<lang>.json`; a new word, thing,
+  inference or language needs no code, and `bake/bake.py` reads the same
+  `kinds.json` (a new kind needs a re-bake to be in a baked layer). Binding:
+  a food search must not change — `tests/general.test.js` "food ranking is
+  unchanged" compares against the engine without these files; a likely
+  match (what a kind of place usually offers) is never shown as fact and is
+  drawn weaker than a tagged one; other kinds are asked of a live server
+  only on an explicit search, inside that search's one request, as that
+  kind's tags (`buildQuery`) — typing sends nothing. A place by name:
+  the baked gazetteer (`names.js`) on the device, else the place-name
+  server (`ROUTE.services.names`) on its own tap after `ensureConsent` —
+  never auto-complete (its policy forbids it).

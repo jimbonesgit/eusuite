@@ -2,7 +2,7 @@
 // of reasons it matched and where each reason came from (OSM / Ours / Google);
 // the UI shows those, never a bare score.
 
-import { normalize, words } from './knowledge.js';
+import { normalize, words, tagMatch, STRENGTHS } from './knowledge.js';
 import { evaluate, opensAfter, opensBefore, hoursStaleness } from './hours.js';
 import { KINDS, distanceM } from './places.js';
 
@@ -196,8 +196,21 @@ export function parseQuery(text, knowledge) {
           const [t, ref] = k.split(':');
           if (t === 'cuisine' && knowledge.cuisine(ref)) addChip(chips, { type: 'cuisine', ref, label: knowledge.cuisine(ref).label, weight: w, origin: 'lexicon' });
           if (t === 'vibe' && knowledge.vibe(ref)) addChip(chips, { type: 'vibe', ref, label: knowledge.vibe(ref).label, weight: w, origin: 'lexicon' });
-          if (t === 'kind' && KINDS[ref]) addChip(chips, { type: 'kind', ref, label: KINDS[ref], weight: w, origin: 'lexicon' });
+          if (t === 'kind' && knowledge.gkinds?.has(ref)) addGeneralKind(chips, knowledge, ref, w); // a taught word for a kind beyond food
+          else if (t === 'kind' && KINDS[ref]) addChip(chips, { type: 'kind', ref, label: KINDS[ref], weight: w, origin: 'lexicon' });
+          if (t === 'thing') addThing(chips, knowledge, ref, w);
         }
+      }
+      // Beyond food (words/*.json): a kind of place ("Apotheke", "cash machine") or a thing
+      // ("batteries", "somewhere to sit"). A word the food knowledge already understands
+      // ("wifi" the vibe, "playground" for eating out with children) keeps that meaning in
+      // full: the general one is added beside it, `mixed` — it speaks for places that are not
+      // food and leaves every food place exactly as the food meaning judged it.
+      const gen = knowledge.generalWords?.get(phrase);
+      if (gen) {
+        const mixed = hit;
+        hit = true;
+        for (const g of gen) { if (g.type === 'kind') addGeneralKind(chips, knowledge, g.ref, g.weight, mixed); else addThing(chips, knowledge, g.ref, g.weight, mixed); }
       }
       if (hit) for (let j = i; j < i + n; j++) used[j] = true;
     }
@@ -228,7 +241,13 @@ export function parseQuery(text, knowledge) {
       used.fill(true);
     }
   }
-  for (let i = 0; i < ws.length; i++) if (!used[i]) unknown.push(ws[i]);
+  // Words of a question ("where can I buy …") are not names to look for.
+  for (let i = 0; i < ws.length; i++) if (!used[i] && !knowledge.filler?.has(ws[i])) unknown.push(ws[i]);
+  // Food first: "bubble tea shop" asks for bubble tea, not for every shop. A catch-all kind
+  // (kinds.json: its rule is key=*) steps back when the same words named food.
+  if ([...chips.values()].some((c) => c.origin === 'typed' && !c.general && c.type !== 'text')) {
+    for (const [key, c] of chips) if (c.general && c.type === 'kind' && knowledge.gkinds.get(c.ref)?.tags.every((t) => t.endsWith('=*'))) chips.delete(key);
+  }
 
   // Graph fan-out: neighbours and parents of every cuisine chip so far (one hop).
   const seed = [...chips.values()].filter((c) => c.type === 'cuisine' && c.weight >= 0.5);
@@ -254,6 +273,24 @@ export function parseQuery(text, knowledge) {
 }
 
 function round(x) { return Math.round(x * 100) / 100; }
+
+/** A kind of place beyond food, as a chip — and, when that kind is also found inside other places (a cash machine in a bank), the likely hosts with it. */
+function addGeneralKind(chips, knowledge, ref, weight, mixed = false) {
+  const more = mixed ? { general: true, mixed: true } : { general: true };
+  if (!knowledge.gkinds.has(ref)) { if (KINDS[ref] && !mixed) addChip(chips, { type: 'kind', ref, label: KINDS[ref], weight, origin: 'typed' }); return; }
+  addChip(chips, { type: 'kind', ref, label: KINDS[ref], weight, origin: 'typed', ...more });
+  const inside = knowledge.offerOfKind.get(ref);
+  if (inside) addChip(chips, { type: 'thing', ref: inside.id, label: inside.label, weight, origin: 'typed', ...more });
+}
+
+/** A thing to find ("batteries") or a need ("somewhere to sit"), as a chip; a facility that is a kind of its own brings that kind. */
+function addThing(chips, knowledge, ref, weight, mixed = false) {
+  const offer = knowledge.offers.get(ref);
+  if (!offer) return;
+  const more = mixed ? { general: true, mixed: true } : { general: true };
+  addChip(chips, { type: 'thing', ref, label: offer.label, weight, origin: 'typed', ...more });
+  if (offer.kind && knowledge.gkinds.has(offer.kind)) addChip(chips, { type: 'kind', ref: offer.kind, label: KINDS[offer.kind], weight, origin: 'typed', ...more });
+}
 
 /** What a name link adds to its evidence: answers carry nothing extra. */
 function tierExtra(link) {
@@ -520,6 +557,22 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
       break;
     }
     case 'kind': if (place.kind === chip.ref) push(SOURCES.OSM, `${KINDS[chip.ref]}`, chip.weight, 0.95, { group: 'OSM|kind' }); break;
+    case 'thing': {
+      // Where a thing is to be had. A tag that states it is OSM's word and counts in full
+      // ("toilets=yes"); otherwise it is what this KIND of place usually offers — likely,
+      // never fact, and said with its reasoning ("Drugstore: usually sells sunscreen").
+      const offer = knowledge.offers.get(chip.ref);
+      if (!offer || (offer.kind && place.kind === offer.kind)) break; // a place that IS it answers through its kind
+      if (offer.denied.some((d) => tagMatch(d, place.tags))) break;
+      const tag = offer.tagged.map((t) => tagMatch(t, place.tags)).find(Boolean);
+      if (tag) { push(SOURCES.OSM, tag, chip.weight, 0.9, { group: `OSM|tag:${tag}`, tagged: true }); break; }
+      const how = knowledge.strengthAt(offer, place.kind, ctx.country);
+      if (!how) break;
+      const st = STRENGTHS[how];
+      const text = `${KINDS[place.kind] || place.kind}: ${how === 'definition' ? `${offer.phrase} — what it is for` : `${st.word}${offer.phrase}`}${offer.note ? ` (${offer.note})` : ''}`;
+      push(SOURCES.OURS, text, chip.weight * st.weight, st.confidence, { tier: 'possible', likely: how, hops: st.steps, group: `Ours|likely:${offer.id}` });
+      break;
+    }
     case 'vibe': {
       const vibe = knowledge.vibe(chip.ref);
       if (!vibe) break;
@@ -558,7 +611,7 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
   return out;
 }
 
-export const DEFAULT_FILTERS = { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [] };
+export const DEFAULT_FILTERS = { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [], withinMin: 0, openArrive: false };
 
 function passesFilters(place, a, f, ctx) {
   if (place.google?.businessStatus === 'CLOSED_PERMANENTLY') return false;
@@ -584,7 +637,7 @@ function passesFilters(place, a, f, ctx) {
 /**
  * Score and rank. Returns results sorted per `sort`: 'evidence' | 'nearest' | 'google'.
  * ctx: { knowledge, now, center: {lat, lon}, localCuisines: Map<id, ISO code>, areaName, areaNames: { code: name }, googleRanks: Map<placeKey, rank>, googleQuery,
- *        terms?: [{ raw }], match?: 'all' | 'any' }
+ *        terms?: [{ raw }], match?: 'all' | 'any', country?: ISO code (what a kind sells differs by country), named?: the query holds a name (an unknown word) }
  * In 'any' mode places matching more of the terms come first; each result names the terms it matched.
  */
 export function searchPlaces(places, chips, filters, sort, ctx) {
@@ -605,11 +658,27 @@ export function searchPlaces(places, chips, filters, sort, ctx) {
   const topDish = Math.max(0, ...dishCuisines.map((c) => c.weight));
   const likelyKeys = new Set(dishCuisines.filter((c) => c.weight >= 0.5 || c.weight === topDish).map((c) => c.key));
   const chipByKey = new Map(chips.map((c) => [c.key, c]));
-  const areaKey = Object.keys(ctx.areaNames || {}).join(',');
+  const areaKey = `${Object.keys(ctx.areaNames || {}).join(',')}|${ctx.country || ''}`; // what is local, and what a kind sells, go by where the map is
+  // A search beyond food: some chip names a kind of place or a thing from kinds.json / things.json.
+  // (A word that ALSO means food — `mixed` — leaves the search a food search with other places beside.)
+  const generalSearch = chips.some((c) => c.general && !c.mixed);
+  const others = hasQuery && (chips.some((c) => c.general) || !!ctx.named);
   const results = [];
   for (const place of places) {
+    // A pharmacy or a bus stop is not a food place: it is listed only when a search asks —
+    // by a kind or a thing beyond food, or by a name (ctx.named: a word nobody knows). A food
+    // search never lists one, whatever earlier searches left loaded.
+    if (place.general && !others) continue;
     const a = analyse(place, knowledge, ctx);
     if (!passesFilters(place, a, filters, ctx)) continue;
+    // How long it takes to get there (route.js): measured where a street network is on the
+    // device, otherwise an estimate. ctx.travel(place, straight-line metres) → { min, m, src }.
+    const distance = ctx.center ? distanceM(ctx.center.lat, ctx.center.lon, place.lat, place.lon) : null;
+    const travel = ctx.travel ? ctx.travel(place, distance) : null;
+    if (filters.withinMin > 0 && travel && travel.min > filters.withinMin) continue;
+    // Open when I arrive: the hours read at now + the minutes it takes (a place with no known hours is not vouched for).
+    const arrive = travel && place.hours ? evaluate(place.hours, new Date(ctx.now.getTime() + travel.min * 60000)) : null;
+    if (filters.openArrive && !(arrive ? arrive.state === 'open' : place.google?.currentOpeningHours?.openNow)) continue;
     // Several chips can surface the same fact (five Asian cuisines all seeing cuisine=asian);
     // one badge per distinct reason, keeping the strongest.
     // Every piece counts toward the score; the badges show one reason per thing looked at
@@ -619,6 +688,8 @@ export function searchPlaces(places, chips, filters, sort, ctx) {
     // "says only something broader" is for what was asked (or a dish's own cuisine).
     const all = [];
     for (const chip of chips) {
+      // …and then it answers kinds, things and names — never a cuisine or a vibe.
+      if (place.general ? !(chip.general || chip.type === 'text' || chip.type === 'kind') : chip.mixed) continue;
       const guessOk = directKeys.has(chip.key) || likelyKeys.has(chip.key);
       for (const e of evidenceFor(chip, place, a, knowledge, ctx, areaKey)) if (guessOk || e.tier !== 'possible') all.push(e);
     }
@@ -672,23 +743,41 @@ export function searchPlaces(places, chips, filters, sort, ctx) {
     // (kept from the stronger Neapolitan suggestion) but it also answers a typed "pizza".
     if (rank && hasQuery) tier = TIER.ANSWER;
     const direct = tier === TIER.ANSWER;
-    const distance = ctx.center ? distanceM(ctx.center.lat, ctx.center.lon, place.lat, place.lon) : null;
     evidence.sort((x, y) => y.weight * y.confidence - x.weight * x.confidence);
+    // Beyond food: how prominent the place is (knowledge.prominence) — shown, and used to order
+    // sights; and how strong its single best reason is (a kind, a tag, "usually", "sometimes").
+    const prom = place.general && hasQuery ? knowledge.prominence(place) : null;
+    if (prom?.says.length) evidence.push({ source: SOURCES.OSM, text: `well known: ${prom.says.join(', ')}`, weight: prom.score, confidence: 1, chip: 'prominence', info: true, group: 'OSM|prominence' });
+    let strength = 0;
+    for (const e of all) if (e.weight * e.confidence > strength) strength = e.weight * e.confidence;
     results.push({
-      place, score: round(score), evidence, distance, direct, tier, steps: tier === TIER.ANSWER ? 0 : steps, hours: a.hoursEval, stale: a.stale, googleRank: rank || null, local: [...a.cuisineIds].some((id) => ctx.localCuisines.has(id)), localArea: localArea(a, ctx),
+      // It IS what was asked (its kind, or a tag that states it) — as against a name that merely holds the word.
+      isIt: all.some((e) => e.tagged || (e.group === 'OSM|kind' && chipByKey.get(e.chip)?.general)),
+      prominence: prom ? prom.score : 0, strength: round(strength), likely: tier !== TIER.ANSWER && all.some((e) => e.likely) ? all.filter((e) => e.likely).sort((x, y) => x.hops - y.hops)[0].likely : null,
+      place, score: round(score), evidence, distance, travel, arrive, direct, tier, steps: tier === TIER.ANSWER ? 0 : steps, hours: a.hoursEval, stale: a.stale, googleRank: rank || null, local: [...a.cuisineIds].some((id) => ctx.localCuisines.has(id)), localArea: localArea(a, ctx),
       termsMatched: termHits ? terms.filter((_, i) => termHits[i]).map((t) => t.raw) : null,
     });
   }
-  const byDist = (x, y) => (x.distance ?? 1e12) - (y.distance ?? 1e12);
+  // Nearest is by the minutes it takes when they are known (a river in the way counts), else by metres.
+  const byDist = (x, y) => (x.travel && y.travel ? x.travel.min - y.travel.min : 0) || (x.distance ?? 1e12) - (y.distance ?? 1e12);
   const tier = (x, y) => x.tier - y.tier || (x.tier < TIER.RELATED ? x.steps - y.steps : 0); // answers first, whatever the sort
   if (sort === 'nearest') results.sort((x, y) => tier(x, y) || byDist(x, y));
   else if (sort === 'google') results.sort((x, y) => tier(x, y) || (x.googleRank || 999) - (y.googleRank || 999) || y.score - x.score || byDist(x, y));
   else if (terms.length > 1 && match === 'any') results.sort((x, y) => tier(x, y) || y.termsMatched.length - x.termsMatched.length || y.score - x.score || byDist(x, y));
-  else {
+  else if (generalSearch) {
+    // Beyond food: how strong the match is (it IS one, a tag says so, usually, sometimes), then —
+    // for kinds people visit (museums, stations: kinds.json `rank`) — how prominent the place is,
+    // then how near. For everyday needs (a pharmacy, a cash machine) nearness decides at once.
+    const byProm = (r) => (knowledge.gkinds.get(r.place.kind)?.rank === 'prominence' ? Math.round(r.prominence * 5) : 0);
+    const str = (r) => Math.round(r.strength * 10);
+    // (A pharmacy stands before a bar that is only CALLED "Apotheke".)
+    results.sort((x, y) => tier(x, y) || y.isIt - x.isIt || str(y) - str(x) || byProm(y) - byProm(x) || byDist(x, y));
+  } else {
     // Best match: the evidence, eased by distance — the search reaches a few kilometres, and
     // an equal pizzeria at the corner should not list under one across town. Close costs
     // nothing; the far edge of the area gives up a quarter.
-    const eased = (r) => r.score * (1 - 0.25 * Math.min(1, (r.distance ?? 0) / 2500));
+    // (A place that is not food, found here by its name, also counts for how prominent it is: 0 for every food place.)
+    const eased = (r) => (r.score + 0.5 * r.prominence) * (1 - 0.25 * Math.min(1, (r.distance ?? 0) / 2500));
     results.sort((x, y) => tier(x, y) || eased(y) - eased(x) || byDist(x, y));
   }
   return results;

@@ -11,7 +11,10 @@ import { hoursLabel, renderGearMenu, renderPlaceCard, renderLegend } from '../we
 import { SearchSession, paddedArea, rigidArea, movedAway, inArea, MIN_HALF_SPAN_M, AREA_PAD } from '../web/src/area.js';
 import { DOT, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines } from '../web/src/markers.js';
 import { nameSimilarity } from '../web/src/google.js';
-import { tilesForBounds, buildFoodQuery, tileBounds } from '../web/src/overpass.js';
+import { tilesForBounds, buildFoodQuery, tileBounds, OverpassClient, LiveError, LIVE, tileRects, planRequest, rectBounds, liveMessage, retryAfterSeconds, cleanEndpoints, waitWords, tileKey, lonToX, latToY } from '../web/src/overpass.js';
+import { keepArea, keptAreas, removeKept, clearUnkept } from '../web/src/keep.js';
+import { routingTests } from './routing.test.js';
+import { generalTests } from './general.test.js';
 
 const out = [];
 let pass = 0, fail = 0;
@@ -448,6 +451,10 @@ async function main() {
   const query = buildFoodQuery(tiles.slice(0, 1));
   ok(/out center tags meta/.test(query) && /amenity/.test(query) && /shop/.test(query), 'query asks for food amenities and shops with meta');
 
+  await liveTests();
+  await routingTests({ ok, eq, section, K });
+  await generalTests({ ok, eq, section, K, foodPlaces: places, WED_NOON });
+
   section('the gear\'s menu');
   {
     const box = document.createElement('div');
@@ -455,14 +462,14 @@ async function main() {
     const changes = []; let opened = 0;
     renderGearMenu(box, { prefs, onChange: (k, v) => { prefs[k] = v; changes.push([k, v]); }, onOpenSettings: () => { opened++; } });
     const items = () => [...box.querySelectorAll('.menu-item')];
-    eq(items().map((b) => b.textContent), ['Map styleDark', 'DistancesMy locale', 'Open settings'], 'closed: each choice with what is chosen, Open settings last');
+    eq(items().map((b) => b.textContent), ['Map styleDark', 'DistancesMy locale', 'MinutesOn foot', 'Open settings'], 'closed: each choice with what is chosen, Open settings last');
     ok(box.lastElementChild.dataset.open === 'settings' && box.lastElementChild.previousElementSibling.tagName === 'HR', 'Open settings sits under a divider');
     box.querySelector('[data-pref="mapStyle"]').click();
-    eq(items().map((b) => b.textContent), ['Map styleDark', 'Dark', 'Liberty', 'Light', 'Bright', 'DistancesMy locale', 'Open settings'], 'a tap unfolds the options under the choice');
+    eq(items().map((b) => b.textContent), ['Map styleDark', 'Dark', 'Liberty', 'Light', 'Bright', 'DistancesMy locale', 'MinutesOn foot', 'Open settings'], 'a tap unfolds the options under the choice');
     ok(box.querySelector('.sub.is-on').textContent === 'Dark' && box.querySelector('.sub.is-on').getAttribute('aria-checked') === 'true', 'the chosen option is marked');
     box.querySelector('[data-value="positron"]').click();
     eq(changes, [['mapStyle', 'positron']], 'picking an option changes that preference');
-    eq(items().map((b) => b.textContent), ['Map styleLight', 'DistancesMy locale', 'Open settings'], 'and folds the choice again, showing the new one');
+    eq(items().map((b) => b.textContent), ['Map styleLight', 'DistancesMy locale', 'MinutesOn foot', 'Open settings'], 'and folds the choice again, showing the new one');
     box.querySelector('[data-pref="units"]').click(); box.querySelector('[data-value="imperial"]').click();
     eq(changes[1], ['units', 'imperial'], 'distances likewise');
     box.querySelector('[data-open="settings"]').click();
@@ -471,6 +478,15 @@ async function main() {
     renderGearMenu(box, { prefs: { mapStyle: 'gone' }, onChange() {}, onOpenSettings() {} });
     eq(items()[0].textContent, 'Map styleDark', 'an unknown value falls back to the first option');
     ok(items().every((b) => !/[A-Z][a-z]+ [A-Z]/.test(b.querySelector('.menu-label')?.textContent || b.textContent)), 'labels are sentence case');
+    // "Keep this area": ghosted where nothing live is loaded, live where there is.
+    let keptTaps = 0;
+    renderGearMenu(box, { prefs, onChange() {}, onOpenSettings() {}, keep: { enabled: false, onKeep: () => keptTaps++ } });
+    const ghost = box.querySelector('[data-act="keep"]');
+    ghost.click();
+    ok(ghost.textContent === 'Keep this area' && ghost.disabled && keptTaps === 0 && box.lastElementChild.dataset.open === 'settings', 'Keep this area is shown ghosted (not hidden) with nothing live to keep; Open settings stays last');
+    renderGearMenu(box, { prefs, onChange() {}, onOpenSettings() {}, keep: { enabled: true, onKeep: () => keptTaps++ } });
+    box.querySelector('[data-act="keep"]').click();
+    eq(keptTaps, 1, 'and keeps when there is');
   }
 
   // ── the 2026-11-17 round: a search is made once, over an area that stays put ──
@@ -553,7 +569,7 @@ async function main() {
     eq([back.query, back.match, back.sort, back.place, back.scroll, back.filters.openNow], ['nepali', 'any', 'nearest', 'osm:n123', 840, true], 'a return (no marker) restores everything, as before');
     const cold = parseState(`${remembered}&start=cold`);
     eq([cold.query, cold.match, cold.sort, cold.place, cold.scroll], ['', 'all', 'evidence', null, 0], 'a cold start: no query, no match mode, no sort, no open place, no scroll');
-    eq([cold.filters, cold.chipOverrides], [{ openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [] }, {}], 'no filters and no chip overrides either');
+    eq([cold.filters, cold.chipOverrides], [{ openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [], withinMin: 0, openArrive: false }, {}], 'no filters and no chip overrides either');
     eq(cold.view, { lat: 51.34, lon: 12.375, zoom: 15.2 }, 'only the map’s view comes back');
     eq(encodeState(cold), 'v=51.34000,12.37500,15.20', 'and the URL it goes on with says so (no q, no marker)');
     eq(parseState('#start=cold').view, null, 'a cold start with no view remembered: the world, and still no query');
@@ -642,6 +658,257 @@ async function main() {
   }
 
   finish();
+}
+
+// ── the live path (overpass.js, keep.js): a stubbed fetch, a clock of our own, no network ──
+async function liveTests() {
+  const A = 'https://a.example/api/interpreter', B = 'https://b.example/api/interpreter', C = 'https://c.example/api/interpreter';
+  const el1 = (id, lat, lon, extra = {}) => ({ type: 'node', id, lat, lon, tags: { amenity: 'restaurant', name: `P${id}` }, ...extra });
+  const answer = (status, body, headers = {}) => ({ status, ok: status >= 200 && status < 300, headers: { get: (k) => headers[k] ?? null }, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
+  // The tile store, in memory (db.js's shape): the tests do not depend on this browser's IndexedDB.
+  const mem = { tiles: new Map(), areas: new Map(), kv: new Map() };
+  const db = {
+    get: async (s, k) => mem[s].get(k), set: async (s, k, v) => { mem[s].set(k, v); }, delete: async (s, k) => { mem[s].delete(k); },
+    getMany: async (s, keys) => new Map(keys.filter((k) => mem[s].has(k)).map((k) => [k, mem[s].get(k)])),
+    setMany: async (s, entries) => { for (const [k, v] of entries) mem[s].set(k, v); }, keys: async (s) => [...mem[s].keys()],
+  };
+  // A client with its own clock, storage and sleep: nothing waits, nothing leaves the page.
+  const make = (script, opts = {}) => {
+    const t = { now: opts.at ?? 1_000_000_000_000, calls: [], slept: [], online: true, store: opts.store || {} };
+    const fetchImpl = async (url, init) => {
+      t.calls.push({ url: String(url), at: t.now, body: init?.body || '' });
+      if (!String(url).includes('/api/interpreter')) throw new TypeError('not an Overpass address in this test');
+      const r = script(String(url), t.calls.length, init);
+      if (r instanceof Error) throw r;
+      return r;
+    };
+    t.client = new OverpassClient({
+      endpoints: opts.endpoints || [A, B, C], fetchImpl, config: { minGapMs: 0, ...(opts.config || {}) }, store: db,
+      now: () => t.now, sleep: async (ms) => { t.slept.push(ms); t.now += ms; }, online: () => t.online,
+      storage: { getItem: (k) => t.store[k] ?? null, setItem: (k, v) => { t.store[k] = v; } },
+    });
+    t.asked = () => t.calls.filter((c) => c.url.includes('/api/interpreter')).map((c) => new URL(c.url).host[0].toUpperCase());
+    return t;
+  };
+  const fails = async (p) => { try { await p; return null; } catch (e) { return e; } };
+  // Ground nobody else uses: tiles near 10°N 20°E (Chad). Each test takes its own patch of it.
+  let patch = 0;
+  const ground = (cols = 2, rows = 2) => {
+    const x0 = lonToX(20, 14) + 40 * ++patch, y0 = latToY(10, 14);
+    const nw = tileBounds(x0, y0, 14), se = tileBounds(x0 + cols - 1, y0 + rows - 1, 14);
+    const eps = 1e-5;
+    return { x0, y0, bounds: { south: se.south + eps, west: nw.west + eps, north: nw.north - eps, east: se.east - eps }, mid: (dx, dy) => { const b = tileBounds(x0 + dx, y0 + dy, 14); return { lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2 }; } };
+  };
+
+  section('live: the query is small and says who asks');
+  {
+    const g = ground(3, 2);
+    const ts = tilesForBounds(g.bounds);
+    eq(ts.length, 6, 'six tiles of ground');
+    eq(tileRects(ts).length, 1, 'a solid block of tiles is ONE rectangle');
+    const ring = ts.filter((t) => !(t.x === g.x0 + 1 && t.y === g.y0));
+    ok(tileRects(ring).length <= 3 && planRequest(ring).tiles.length === 5, `a block with a hole stays exact: ${tileRects(ring).length} rectangles, 5 tiles`);
+    const scattered = [0, 2, 4, 6, 8, 10, 12, 14].map((i) => ({ x: g.x0 + i, y: g.y0 + (i % 4), z: 14, key: tileKey(g.x0 + i, g.y0 + (i % 4)) }));
+    const plan = planRequest(scattered, { maxRects: 6 });
+    ok(plan.rects.length === 1 && plan.tiles.length === 15 * 3, `tiles too scattered for ${LIVE.maxRects} rectangles become their bounding box (${plan.tiles.length} tiles answered for)`);
+    const q = buildFoodQuery(planRequest(ts).rects);
+    ok(q.startsWith(`[out:json][timeout:${LIVE.serverTimeoutS}][maxsize:${LIVE.maxSizeBytes}];`), `declares a short timeout and a small size: ${q.slice(0, 48)}`);
+    ok(LIVE.serverTimeoutS <= 30 && LIVE.maxSizeBytes <= 128 * 1024 * 1024 && LIVE.clientTimeoutMs > LIVE.serverTimeoutS * 1000, 'the limits are modest, and this side waits longer than the server may run');
+    eq((q.match(/nwr\[/g) || []).length, 2, 'six tiles → two statements (amenity, shop), not twelve');
+    ok(/out center tags meta;/.test(q) && !/out geom|out body;|>;/.test(q), 'one point per place with its tags — no geometry, no member recursion');
+    ok(q.includes('eumaps') && /\/\*.*\*\/$/.test(q), 'the query carries a comment naming eumaps');
+    const rb = rectBounds(planRequest(ts).rects[0]);
+    ok(rb.south <= g.bounds.south && rb.north >= g.bounds.north && rb.west <= g.bounds.west && rb.east >= g.bounds.east, 'the rectangle covers the ground asked for');
+  }
+
+  section('live: one request per search, cache reuse, overlapping areas');
+  {
+    const g = ground(3, 2);
+    const t = make(() => answer(200, { elements: [el1(1, g.mid(0, 0).lat, g.mid(0, 0).lon), el1(2, g.mid(2, 1).lat, g.mid(2, 1).lon)] }));
+    const r1 = await t.client.loadBounds(g.bounds);
+    eq([t.calls.length, r1.requests, r1.fetched, r1.elements.length, r1.live], [1, 1, 6, 2, true], 'six missing tiles: ONE request, six tiles filed');
+    ok(t.calls[0].body.startsWith('data=') && decodeURIComponent(t.calls[0].body.slice(5)).startsWith('[out:json]'), 'a plain form post (no preflight)');
+    const r2 = await t.client.loadBounds(g.bounds);
+    eq([t.calls.length, r2.requests, r2.fromCache, r2.elements.length], [1, 0, 6, 2], 'the same area again: nothing is sent');
+    // An overlapping area one tile further east: only the new column is asked for.
+    const wider = { ...g.bounds, east: tileBounds(g.x0 + 3, g.y0, 14).east - 1e-5 };
+    const r3 = await t.client.loadBounds(wider);
+    eq([t.calls.length, r3.fromCache, r3.fetched], [2, 6, 2], 'an overlapping area reuses its six tiles and asks for the two new ones');
+    const asked = decodeURIComponent(t.calls[1].body.slice(5));
+    const newCol = rectBounds({ x0: g.x0 + 3, y0: g.y0, x1: g.x0 + 3, y1: g.y0 + 1, z: 14 });
+    ok(asked.includes(`${newCol.south.toFixed(6)},${newCol.west.toFixed(6)},${newCol.north.toFixed(6)},${newCol.east.toFixed(6)}`) && (asked.match(/nwr\[/g) || []).length === 2, 'and the request names exactly that column');
+    // A week later: shown at once, refreshed in one request.
+    t.now += LIVE.tileTtlMs + 1000;
+    const partials = [];
+    const r4 = await t.client.loadBounds(g.bounds, { onPartial: (p) => partials.push(p.elements.length) });
+    eq([partials[0], t.calls.length, r4.fetched], [2, 3, 6], 'past its week a tile is SHOWN first and refreshed behind, in one request');
+    // …and when that refresh fails, what was shown stays.
+    t.now += LIVE.tileTtlMs + 1000;
+    const t2 = make(() => answer(504, 'Gateway Timeout'), { store: t.store, at: t.now });
+    const seen = []; const e = await fails(t2.client.loadBounds(g.bounds, { onPartial: (p) => seen.push(p.elements.length) }));
+    ok(e instanceof LiveError && seen[0] === 2, 'a failed refresh keeps the old places on show');
+  }
+
+  section('live: a place just outside what was asked never makes a tile look complete');
+  {
+    const g = ground(1, 1);
+    const out = g.mid(1, 0); // a way whose centre is in the next tile
+    const t = make(() => answer(200, { elements: [el1(5, g.mid(0, 0).lat, g.mid(0, 0).lon), { type: 'way', id: 6, center: out, tags: { amenity: 'cafe' } }] }));
+    const r = await t.client.loadBounds(g.bounds);
+    eq(r.elements.length, 2, 'it is shown');
+    const next = await db.get('tiles', tileKey(g.x0 + 1, g.y0));
+    ok(next === undefined, 'but the neighbouring tile is not filed as if it had been fetched');
+  }
+
+  section('live: identical requests join; a new one waits its turn');
+  {
+    const g = ground(2, 1), h = ground(2, 1);
+    let release; const gate = new Promise((r) => { release = r; });
+    const t = make(async () => { await gate; return answer(200, { elements: [] }); }, { config: { minGapMs: LIVE.minGapMs } });
+    const p1 = t.client.loadBounds(g.bounds), p2 = t.client.loadBounds(g.bounds), p3 = t.client.loadBounds(h.bounds);
+    await new Promise((r) => setTimeout(r, 30));
+    eq(t.calls.length, 1, 'three loads asked for, ONE request in flight');
+    release();
+    await Promise.all([p1, p2, p3]);
+    eq(t.calls.length, 2, 'the identical one joined it; the other area went after it — two requests in all');
+    ok(t.slept.length === 1 && t.slept[0] === LIVE.minGapMs, `and the second waited ${LIVE.minGapMs} ms after the first was sent`);
+    // A caller that leaves cancels only itself.
+    const k = ground(1, 1); const ctrl = new AbortController(); let aborts = 0;
+    const t3 = make((url, n, init) => new Promise((res, rej) => { init.signal.addEventListener('abort', () => { aborts++; rej(new DOMException('aborted', 'AbortError')); }); setTimeout(() => res(answer(200, { elements: [] })), 50); }));
+    const a = t3.client.loadBounds(k.bounds, { signal: ctrl.signal }), b = t3.client.loadBounds(k.bounds);
+    await new Promise((r) => setTimeout(r, 10)); ctrl.abort();
+    const ea = await fails(a); const rb = await b;
+    ok(ea?.name === 'AbortError' && rb.requests === 1 && aborts === 0 && t3.calls.length === 1 && t3.client.aside.size === 0, 'one of two waiters leaving does not cancel the request, and sets no server aside');
+  }
+
+  section('live: errors told apart');
+  {
+    const kindOf = async (script, cfg) => { const g = ground(1, 1); const t = make(script, { endpoints: [A], ...cfg }); const e = await fails(t.client.loadBounds(g.bounds)); return [e?.kind, e?.status ?? null, t]; };
+    eq((await kindOf(() => answer(429, '<html>rate_limited</html>'))).slice(0, 2), ['limit', 429], '429 → limit');
+    eq((await kindOf(() => answer(504, '<html>Gateway Timeout</html>'))).slice(0, 2), ['busy', 504], '504 → busy');
+    eq((await kindOf(() => answer(502, 'all workers busy'))).slice(0, 2), ['busy', 502], '502 → busy');
+    eq((await kindOf(() => answer(200, '<html><body>The server is probably too busy to handle your request. Dispatcher_Client::request_read_and_idx::timeout</body></html>')))[0], 'busy', 'an HTML error page with status 200 that speaks of load → busy');
+    eq((await kindOf(() => answer(200, '<html><body>Error: runtime error: open64: 0 Success /osm3s_osm_base Dispatcher_Client::request_read_and_idx::rate_limited. Please check /api/status for the quota of your IP address.</body></html>')))[0], 'limit', 'an HTML error page that says rate_limited → limit');
+    eq((await kindOf(() => answer(200, '<html><title>Sign in to Hotel WiFi</title></html>')))[0], 'bad', 'a sign-in page instead of data → bad');
+    eq((await kindOf(() => answer(200, { elements: [], remark: 'runtime error: Query timed out in "query" at line 1 after 26 seconds.' })))[0], 'busy', 'JSON whose remark says the run timed out → busy (never filed as an empty tile)');
+    eq((await kindOf(() => answer(400, 'parse error')))[0], 'bad', '400 → bad');
+    eq((await kindOf(() => new TypeError('Failed to fetch')))[0], 'unreachable', 'a request that never got an answer (refused, blocked, CORS) → unreachable');
+    const t = make(() => answer(200, { elements: [] }), { endpoints: [A] });
+    t.online = false; const off = await fails(t.client.loadBounds(ground(1, 1).bounds));
+    eq([off?.kind, t.calls.length, t.client.aside.size], ['offline', 0, 0], 'no network → offline: nothing is sent and no server is blamed');
+    // The network going away mid-request is the network's doing, not the server's.
+    const t7 = make(() => { t7.online = false; return new TypeError('Failed to fetch'); }, { endpoints: [A, B] });
+    eq([(await fails(t7.client.loadBounds(ground(1, 1).bounds)))?.kind, t7.calls.length, t7.client.aside.size], ['offline', 1, 0], 'a connection lost mid-request → offline, no fail-over, nobody set aside');
+    // Silence: the request is given up after clientTimeoutMs.
+    const g3 = ground(1, 1);
+    const slow = make((url, n, init) => new Promise((res, rej) => init.signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))), { endpoints: [A], config: { clientTimeoutMs: 40 } });
+    eq((await fails(slow.client.loadBounds(g3.bounds)))?.kind, 'timeout', 'no answer in time → timeout');
+    // A failure never leaves an empty tile behind.
+    eq(await db.get('tiles', tileKey(g3.x0, g3.y0)), undefined, 'a failed request files nothing');
+  }
+
+  section('live: fail-over order, backoff, Retry-After');
+  {
+    const g = ground(1, 1);
+    const t = make((url) => (url === A ? answer(429, 'rate_limited') : answer(200, { elements: [el1(9, g.mid(0, 0).lat, g.mid(0, 0).lon)] })));
+    const r = await t.client.loadBounds(g.bounds);
+    eq([t.asked().join(''), r.elements.length], ['AB', 1], 'A refuses → B is asked next, in order, and answers');
+    eq(t.client.endpoints[0], B, 'the server that answered goes first from now on');
+    ok(t.client.available().join() === [B, C].join(), 'A is set aside');
+    const wait1 = Math.round((t.client.aside.get(A).until - t.now) / 1000);
+    eq(wait1, LIVE.backoffS.limit[0], `first refusal: ${LIVE.backoffS.limit[0]} s`);
+
+    // Never more than endpointsPerSearch servers for one search, and never a loop.
+    const g2 = ground(1, 1);
+    const t2 = make(() => answer(504, 'busy'));
+    const e2 = await fails(t2.client.loadBounds(g2.bounds));
+    eq([t2.asked().join(''), e2.kind, e2.tried.length], ['AB', 'busy', 2], `every server failing: ${LIVE.endpointsPerSearch} asked, then it stops and says so`);
+    ok(liveMessage(e2, { another: t2.client.available().length > 0 }).another, 'a third server is still unasked: "Try another server" is offered');
+    const e3 = await fails(t2.client.loadBounds(g2.bounds));
+    eq([t2.asked().join(''), e3.kind], ['ABC', 'busy'], 'asking again (a person\'s tap) goes to the server not yet asked');
+    const e4 = await fails(t2.client.loadBounds(g2.bounds));
+    eq([t2.calls.length, e4.kind, e4.waitS], [3, 'wait', LIVE.backoffS.busy[0]], 'with all set aside NOTHING is sent: it says how long to wait');
+    ok(!liveMessage(e4).another && /next try in/.test(liveMessage(e4).text), `message: ${liveMessage(e4).text}`);
+
+    // Backoff doubles per refusal in a row, up to its ceiling, and a success clears it.
+    const g3 = ground(1, 1);
+    let good = false;
+    const t3 = make(() => (good ? answer(200, { elements: [] }) : answer(429, 'rate_limited')), { endpoints: [A] });
+    const waits = [];
+    for (let i = 0; i < 7; i++) { await fails(t3.client.loadBounds(g3.bounds)); waits.push(Math.round((t3.client.aside.get(A).until - t3.now) / 1000)); t3.now = t3.client.aside.get(A).until + 1; }
+    eq(waits, [120, 240, 480, 960, 1920, 3600, 3600], 'refused again and again: 2, 4, 8, 16, 32 minutes, then an hour at most');
+    eq(t3.calls.length, 7, 'and exactly one request per attempt a person made');
+    good = true; await t3.client.loadBounds(g3.bounds);
+    ok(!t3.client.aside.has(A), 'an answer clears the record');
+
+    // Retry-After, when the server lets a page read it, is obeyed (within bounds).
+    const g4 = ground(1, 1);
+    const t4 = make(() => answer(429, 'rate_limited', { 'Retry-After': '300' }), { endpoints: [A] });
+    const e5 = await fails(t4.client.loadBounds(g4.bounds));
+    eq([e5.kind, e5.waitS, t4.client.waitSeconds()], ['limit', 300, 300], 'Retry-After: 300 → set aside for 300 s');
+    ok(/limit reached, wait 5 min/.test(liveMessage(e5).text), `message: ${liveMessage(e5).text}`);
+    t4.now += 299_000; eq((await fails(t4.client.loadBounds(g4.bounds))).kind, 'wait', 'asked again at 299 s: nothing is sent');
+    eq(t4.calls.length, 1, 'one request so far');
+    t4.now += 2_000; await fails(t4.client.loadBounds(g4.bounds)); eq(t4.calls.length, 2, 'after 301 s it may be asked again');
+    eq([retryAfterSeconds('120'), retryAfterSeconds(new Date(5_000_000).toUTCString(), 4_000_000), retryAfterSeconds(null), retryAfterSeconds('soon')], [120, 1000, null, null], 'Retry-After as seconds or as a date');
+    const t5 = make(() => answer(429, 'x', { 'Retry-After': '999999' }), { endpoints: [A] });
+    eq((await fails(t5.client.loadBounds(ground(1, 1).bounds))).waitS, LIVE.retryAfterS[1], 'an absurd Retry-After is capped');
+
+    // Set-asides survive a restart.
+    const t6 = make(() => answer(200, { elements: [] }), { store: t4.store, at: t4.now, endpoints: [A] });
+    ok(t6.client.available().length === 0, 'a restarted app does not knock again on a server that asked for a pause');
+    eq([waitWords(45), waitWords(300), waitWords(7200)], ['45 s', '5 min', '2 h'], 'waits are worded plainly');
+  }
+
+  section('live: the server list is a setting');
+  {
+    eq(cleanEndpoints(' https://x.example/api/interpreter\nhttp://plain.example/api\nnot a url\nhttps://y.example/i \nhttps://x.example/api/interpreter'), ['https://x.example/api/interpreter', 'https://y.example/i'], 'one per line; https only; no doubles');
+    const t = make(() => answer(200, { elements: [] }));
+    t.client.setEndpoints('https://mine.example/api/interpreter\n' + A);
+    eq(t.client.endpoints, ['https://mine.example/api/interpreter', A], 'Settings replaces the list, in the order given');
+    t.client.setEndpoints('');
+    eq(t.client.endpoints, LIVE.endpoints, 'empty → the built-in list');
+    ok(LIVE.endpoints.length >= 3 && new Set(LIVE.endpoints.map((u) => new URL(u).host.split('.').slice(-2).join('.'))).size === LIVE.endpoints.length, 'the built-in servers are independent services (no two names of one)');
+    ok(LIVE.endpoints.every((u) => u.startsWith('https://')), 'all https');
+  }
+
+  section('live: the region lookup does not spend requests');
+  {
+    const t = make(() => answer(504, 'busy'), { endpoints: [A, B] });
+    const c1 = await t.client.areaCodes(10.11 + patch, 20.11);
+    eq([c1.country, t.calls.length], [null, 3], 'geocoder down and Overpass busy: one try each (two servers), no more');
+    await t.client.areaCodes(10.11 + patch, 20.11);
+    eq(t.calls.length, 3, 'the same cell again within ten minutes: nothing is sent');
+    patch++;
+    await t.client.areaCodes(10.11 + patch, 20.11);
+    eq(t.calls.length, 4, 'another cell while servers are set aside: the geocoder only, Overpass is left alone');
+    t.online = false; patch++; await t.client.areaCodes(10.11 + patch, 20.11);
+    eq(t.calls.length, 4, 'and with no network nothing at all');
+  }
+
+  section('kept areas: live places held like a small baked region');
+  {
+    const g = ground(2, 2);
+    const t = make(() => answer(200, { elements: [el1(21, g.mid(0, 0).lat, g.mid(0, 0).lon), el1(22, g.mid(1, 1).lat, g.mid(1, 1).lon)] }));
+    await t.client.loadBounds(g.bounds);
+    const before = (await keptAreas(db)).length;
+    const rec = await keepArea({ name: 'Test town', bounds: g.bounds, now: t.now }, db);
+    eq([rec.name, rec.places, rec.tiles.length, (await keptAreas(db)).length - before], ['Test town', 2, 4, 1], 'keeping marks the four tiles and lists the area — without a request');
+    eq(t.calls.length, 1, 'still one request');
+    t.now += 400 * 24 * 3600 * 1000; t.online = false;
+    const r = await t.client.loadBounds(g.bounds);
+    eq([r.elements.length, r.requests, t.calls.length], [2, 0, 1], 'a year later with no network: the kept places are there, nothing is sent');
+    t.online = true;
+    const other = ground(1, 1); await t.client.loadBounds(other.bounds);
+    const stayed = await clearUnkept(db);
+    ok(stayed >= 4 && (await db.get('tiles', tileKey(g.x0, g.y0)))?.kept === true && (await db.get('tiles', tileKey(other.x0, other.y0))) === undefined, '"Clear cached map data" spares kept areas and clears the rest');
+    const calls = t.calls.length;
+    const forced = await t.client.loadBounds(g.bounds, { force: true });
+    ok(forced.requests === 1 && t.calls.length === calls + 1 && (await db.get('tiles', tileKey(g.x0, g.y0))).kept === true, 'a refresh a person asks for fetches once and the area stays kept');
+    await removeKept(rec.id, db);
+    ok((await db.get('tiles', tileKey(g.x0, g.y0))).kept === undefined && !(await keptAreas(db)).some((k) => k.id === rec.id), 'removing it makes the tiles ordinary cache again');
+    await clearUnkept(db);
+  }
 }
 
 function finish() {

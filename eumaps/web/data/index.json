@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "_about": "What the knowledge layer loads. Dishes are split across files by region so each stays readable; add a file here and it is picked up. Paths are relative to this folder.",
+  "_about": "What the knowledge layer loads. Dishes are split across files by region so each stays readable; add a file here and it is picked up. Paths are relative to this folder. kinds / things / inferences / words: the knowledge beyond food (docs/KNOWLEDGE.md); a language is one more file under words.",
   "cuisines": "cuisines.json",
   "vibes": "vibes.json",
   "name_lexicon": "name_lexicon.json",
@@ -11,5 +11,12 @@
     "dishes/middle-east-africa.json",
     "dishes/europe.json",
     "dishes/americas.json"
+  ],
+  "kinds": "kinds.json",
+  "things": "things.json",
+  "inferences": "inferences.json",
+  "words": [
+    "words/en.json",
+    "words/de.json"
   ]
 }

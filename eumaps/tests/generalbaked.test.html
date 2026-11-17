@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RUNNING eumaps beyond food, baked</title>
+  <style>body{background:#14110E;color:#E4DACD;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:16px}pre{white-space:pre-wrap}iframe{width:420px;height:760px;border:1px solid #333}</style>
+</head>
+<body>
+  <pre id="out">running…</pre>
+  <iframe id="f"></iframe>
+  <!-- Beyond food on the BAKED layer (needs bake/out/food baked with the other kinds and the
+       gazetteer: Saxony and Ontario). Every kind, thing and name is answered on the device and
+       no server is ever asked.
+       Run: EUMAPS_OFFLINE_FOOD=1 tests/run_offline_app_test.sh tests/generalbaked.test.html -->
+  <script type="module">
+    const out = [];
+    let pass = 0, fail = 0;
+    const ok = (c, m) => { if (c) { pass++; out.push(`  ok  ${m}`); } else { fail++; out.push(`FAIL  ${m}`); } document.getElementById('out').textContent = out.join('\n') + '\n…'; document.title = `RUNNING ${pass + fail}: ${m}`; };
+    const finish = () => { out.push(`\n${pass} passed, ${fail} failed`); document.getElementById('out').textContent = out.join('\n'); document.title = `${fail ? 'FAIL' : 'PASS'} ${pass} passed, ${fail} failed${fail ? ' :: ' + out.filter((l) => /^(FAIL|CRASH)/.test(l)).join(' || ') : ''}`; };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const until = async (cond, ms = 15000) => { for (let i = 0; i < ms / 50 && !cond(); i++) await sleep(50); return cond(); };
+    const BASE = new URLSearchParams(location.search).get('base') || '/web/';
+
+    async function main() {
+      const f = document.getElementById('f');
+      f.src = `${BASE}index.html`;
+      for (let i = 0; i < 300 && !f.contentWindow?.__eumaps; i++) await sleep(100);
+      const w = f.contentWindow, d = w.document, E = w.__eumaps, A = E.app, ov = A.overpass;
+      const $ = (s) => d.querySelector(s), $$ = (s) => [...d.querySelectorAll(s)];
+      const sent = [];
+      ov.fetch = async (url) => { url = String(url); if (url.includes('nominatim')) return { status: 200, ok: true, json: async () => ({ address: { country_code: 'de', country: 'Germany', state: 'Saxony', 'ISO3166-2-lvl4': 'DE-SN' } }) }; sent.push(url); throw new TypeError('no server in this test'); };
+      A.map.querySourceFeatures = () => [];
+      const rows = () => $$('#list .row:not(.goto-row)');
+      const names = (n = 5) => rows().slice(0, n).map((r) => r.querySelector('.name').textContent);
+      const type = async (text) => { const q = $('#q'); q.value = text; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(900); };
+      const submit = async () => { $('#search-form').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await sleep(900); };
+      const idx = await ov.layer.load();
+      ok(idx?.general?.places > 50000 && idx.general.names.places > 1000, `the layer carries ${idx?.general?.places} other places and a gazetteer of ${idx?.general?.names?.places} towns, ${idx?.general?.names?.features} features, ${idx?.general?.names?.streets} streets`);
+
+      A.map.jumpTo({ center: [12.375, 51.34], zoom: 15 });
+      ok(await until(() => A.areaSettled && rows().length > 50), `Leipzig: ${rows().length} food places, as ever`);
+      ok(A.results.every((r) => !r.place.general), 'no search: food only');
+      await type('Apotheke');
+      ok(await until(() => A.results.filter((r) => r.place.kind === 'pharmacy').length >= 10) && A.results[0].place.kind === 'pharmacy', `typing “Apotheke”: ${A.results.filter((r) => r.place.kind === 'pharmacy').length} pharmacies from the device, the nearest first — ${names(3).join(', ')}`);
+      await type('museum');
+      ok(A.results.length >= 5 && A.results[0].prominence >= 0.7 && A.results.slice(0, 5).every((r, i, a) => i === 0 || Math.round(a[i - 1].prominence * 5) >= Math.round(r.prominence * 5)), `the prominent museums lead: ${A.results.slice(0, 5).map((r) => `${r.place.name} (${r.prominence})`).join(' · ')}`);
+      await type('Sonnencreme');
+      ok(rows().length > 5 && $('.likely-head') && rows().every((r) => r.querySelector('.badge.is-likely')), `Sonnencreme: ${rows().length} likely places, each saying why — ${rows()[0]?.querySelector('.badge')?.textContent}`);
+      await type('toilets'); await until(() => A.results.some((r) => r.place.kind === 'toilets'));
+      ok(A.results.some((r) => r.place.kind === 'toilets') && A.results.some((r) => r.likely), `toilets: ${A.results.filter((r) => r.place.kind === 'toilets').length} public ones, ${A.results.filter((r) => r.evidence.some((e) => e.tagged)).length} tagged, ${A.results.filter((r) => r.likely).length} likely`);
+      await type('Bahnhof'); await until(() => A.results.some((r) => r.place.kind === 'station'));
+      ok(/^Leipzig Hauptbahnhof/.test(A.results[0]?.place.name), `Bahnhof: the main station leads — ${names(3).join(' · ')}`);
+      await type('Thomaskirche'); await until(() => A.results.some((r) => r.place.kind === 'church'));
+      ok(names(1)[0].startsWith('Thomaskirche') && A.results[0].place.general, `a name: ${names(3).join(' · ')}`);
+      await type('Dresden Hauptbahnhof');
+      ok($('.goto-row') && /Dresden (Hauptbahnhof|Hbf)/.test($('.goto-row .name').textContent), `“Dresden Hauptbahnhof” from Leipzig: ${$('.goto-row')?.textContent}`);
+      $('.goto-row').click(); await sleep(700);
+      const c = A.map.getCenter();
+      ok(Math.abs(c.lat - 51.04) < 0.02 && Math.abs(c.lng - 13.732) < 0.02 && !$('#search-area').hidden && $('#q').value === 'Dresden Hauptbahnhof', 'Go there: the map is at the station in Dresden; “Search this area” is offered, the words kept');
+      $('#search-area').click();
+      ok(await until(() => A.areaSettled && A.results.some((r) => r.place.kind === 'station' && /Dresden H/.test(r.place.name))), `searching there finds the station in full: ${names(2).join(' · ')}`);
+      await type('Karl-Liebknecht-Straße Leipzig'); await submit();
+      ok(await until(() => $$('.goto-row').some((r) => /Karl-Liebknecht-Straße/.test(r.textContent) && /Street/.test(r.textContent))), `a street by name: ${$$('.goto-row').map((r) => r.querySelector('.name').textContent).slice(0, 3).join(' · ')}`);
+      await type('Görlitz');
+      ok(/Görlitz/.test($('.goto-row .name')?.textContent || '') && /Town|City/.test($('.goto-row')?.textContent || ''), `a town: ${$('.goto-row')?.textContent}`);
+
+      await type('');
+      A.map.jumpTo({ center: [-79.3832, 43.6532], zoom: 15 }); await sleep(400);
+      E.searchHere('around');
+      ok(await until(() => A.areaSettled && rows().length > 50), `Toronto: ${rows().length} food places`);
+      await type('pharmacy'); await until(() => A.results.filter((r) => r.place.kind === 'pharmacy').length >= 5);
+      ok(rows().length >= 5, `pharmacy in Toronto: ${rows().length} — ${names(3).join(', ')}`);
+      await type('subway');
+      ok(A.results.some((r) => r.place.kind === 'subway'), `subway: ${names(4).join(' · ')}`);
+      await type('batteries');
+      ok(rows().length > 5 && $('.likely-head'), `batteries: ${rows().length} likely places — ${rows()[0]?.querySelector('.badge')?.textContent}`);
+      await type('Union Station'); await until(() => A.results.some((r) => r.place.kind === 'station'));
+      ok(/Union Station/.test(names(1)[0]), `Union Station: ${names(3).join(' · ')}`);
+      ok(sent.length === 0, `through all of it no server was asked for places (${sent.length} requests)`);
+    }
+    main().catch((e) => { out.push(`CRASH ${e.stack || e}`); fail++; }).finally(finish);
+  </script>
+</body>
+</html>

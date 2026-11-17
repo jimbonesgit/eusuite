@@ -4,10 +4,13 @@
 //
 //   #q=pizza,late night&m=any  (several comma-separated terms; m=any = match any, default all)
 //   #q=pho&c=cuisine:thai=1,vibe:late_night=0&v=51.3400,12.3750,15.2&f=open,veg,k:cafe&s=nearest&p=osm:n123&sc=840
+//   f=…,arrive,w:10  = open when I arrive, within 10 minutes (route.js)
 
 import { weightToDots, dotsToWeight } from './search.js';
 
-const FILTER_FLAGS = { open: 'openNow', indie: 'independent', outdoor: 'outdoor', takeaway: 'takeaway', delivery: 'delivery', local: 'localFood' };
+const FILTER_FLAGS = { open: 'openNow', arrive: 'openArrive', indie: 'independent', outdoor: 'outdoor', takeaway: 'takeaway', delivery: 'delivery', local: 'localFood' };
+/** "Within N min" (f=w:10): the choices the list's header offers. */
+export const WITHIN_CHOICES = [5, 10, 15, 20, 30];
 const DIET_FLAGS = { veg: 'vegetarian', vegan: 'vegan', halal: 'halal', kosher: 'kosher', gf: 'gluten_free' };
 
 export function readState() { return parseState(location.hash); }
@@ -26,7 +29,7 @@ export function parseState(hash) {
     query: p.get('q') || '',
     chipOverrides: {},
     view: null,
-    filters: { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [] },
+    filters: { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [], withinMin: 0, openArrive: false },
     match: p.get('m') === 'any' ? 'any' : 'all',
     sort: p.get('s') || 'evidence',
     place: p.get('p') || null,
@@ -48,6 +51,7 @@ export function parseState(hash) {
       if (FILTER_FLAGS[flag]) state.filters[FILTER_FLAGS[flag]] = true;
       else if (DIET_FLAGS[flag]) state.filters.diets.push(DIET_FLAGS[flag]);
       else if (flag.startsWith('k:')) state.filters.kinds.push(flag.slice(2));
+      else if (flag.startsWith('w:') && WITHIN_CHOICES.includes(+flag.slice(2))) state.filters.withinMin = +flag.slice(2);
     }
   }
   return state;
@@ -64,6 +68,7 @@ export function encodeState(state) {
   for (const [flag, key] of Object.entries(FILTER_FLAGS)) if (state.filters?.[key]) f.push(flag);
   for (const [flag, diet] of Object.entries(DIET_FLAGS)) if (state.filters?.diets?.includes(diet)) f.push(flag);
   for (const k of state.filters?.kinds || []) f.push(`k:${k}`);
+  if (state.filters?.withinMin) f.push(`w:${state.filters.withinMin}`);
   if (f.length) p.set('f', f.join(','));
   if (state.sort && state.sort !== 'evidence') p.set('s', state.sort);
   if (state.place) p.set('p', state.place);

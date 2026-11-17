@@ -1,8 +1,10 @@
 // Wiring: knowledge + map + Overpass + search + Google, all driven by the URL.
 
-import { Knowledge } from './knowledge.js';
-import { OverpassClient, tilesForBounds, MAX_TILES_PER_VIEW } from './overpass.js';
-import { placeFromOsm, placeFromTile, KINDS, KIND_GROUPS, distanceM, googleMapsUrl, streetAddress } from './places.js';
+import { Knowledge, normalize } from './knowledge.js';
+import { OverpassClient, tilesForBounds, MAX_TILES_PER_VIEW, LiveError, liveMessage } from './overpass.js';
+import { keptAreas, keepArea, removeKept, clearUnkept } from './keep.js';
+import { placeFromOsm, placeFromTile, placeFromLabel, setGeneralKinds, KINDS, KIND_GROUPS, distanceM, fmtDistance, googleMapsUrl, streetAddress } from './places.js';
+import { Gazetteer } from './names.js';
 import { parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, TIER } from './search.js';
 import { readState, writeState, forgetWritten } from './state.js';
 import { nowAt, nowIn } from './hours.js';
@@ -12,7 +14,9 @@ import { db, settings } from './db.js';
 import { FoodLayer } from './foodlayer.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
 import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines } from './markers.js';
-import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, el } from './ui.js';
+import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderGotoRow, el } from './ui.js';
+import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend } from './route.js';
+import { Travel } from './travel.js';
 
 const STYLE_URLS = {
   dark: 'https://tiles.openfreemap.org/styles/dark',
@@ -28,6 +32,8 @@ const PLACES_SRC = 'eumaps-places';
 const PLACES_HIT = 'eumaps-places-hit';
 const LABEL_LAYERS = ['eumaps-places-label', 'eumaps-places-label-lead', 'eumaps-places-label-active'];
 const ME_SRC = 'eumaps-me';
+const ROUTE_SRC = 'eumaps-route'; // the way to one place, in the family's accent
+const SPOT_SRC = 'eumaps-spot';   // a spot marked by a long press, and the spot the minutes are measured from
 /** A plain ground for when no tile style can load: the dots still mean something. */
 const EMPTY_STYLE = { version: 8, sources: {}, layers: [{ id: 'eumaps-ground', type: 'background', paint: { 'background-color': '#1C1815' } }] };
 
@@ -54,7 +60,26 @@ const app = {
   overpass: new OverpassClient({ onStatus: (s) => { if (s.phase === 'request' && s.attempt > 1) setStatus(`${thinCount() ? 'Places from the map · ' : ''}OpenStreetMap details: trying ${s.mirror.replace('https://', '').split('/')[0]}…`); } }),
   proxy: null,
   ratings: null,
-  prefs: { mapStyle: 'dark', units: 'auto', proxyUrl: '', proxyKey: '', googleSearch: true, lazyRatings: true, foodLayerUrl: '' },
+  prefs: { mapStyle: 'dark', units: 'auto', proxyUrl: '', proxyKey: '', googleSearch: true, lazyRatings: true, foodLayerUrl: '', liveEndpoints: '',
+    // Getting there (route.js): whose minutes the rows show; whether servers may be asked at all (each still
+    // needs a tap and, the first time, a yes); their addresses ('' = built in); which servers were agreed to.
+    travelMode: 'walk', routeAsk: true, transitAsk: true, routeWalkUrl: '', routeBikeUrl: '', transitUrl: '', routeConsent: {},
+    // Finding a place by name where no gazetteer is baked: may a server be asked (on its own tap, after the ask), and which.
+    nameAsk: true, nameSearchUrl: '' },
+  names: null,            // the baked gazetteer: towns, streets and major features by name, on the device (names.js)
+  goto: [],               // places elsewhere that the query names ("Go there" rows)
+  streetHits: null,       // { q, hits }: streets by that name, looked up on an explicit search
+  remote: null,           // { q, hits, host, credit }: what the place-name server answered for a query
+  saved: [],              // places a person saved from a card: [{ key, name, what, kind, lat, lon }]
+  taught: [],             // words a person taught: [{ token, kind }]
+  travel: null,           // the minutes behind the list (travel.js)
+  services: null,         // routing and transit servers, asked on a tap only (route.js)
+  from: null,             // { lat, lon, name }: a spot a person chose to measure from ("Minutes from here")
+  originUsed: null,       // where the listed minutes and distances were measured from
+  originName: '',
+  spot: null,             // a spot marked by a long press: its card is up
+  route: null,            // the way shown on the map: { key, mode, coords, seconds, metres, steps, src }
+  transit: null,          // departures asked for the open place
   state: readState(),
   places: new Map(),      // key → Place (OSM + Google-only), for the current loaded area
   area: { country: null, subdivision: null, countryName: null, subdivisionName: null, subdivisions: [] },
@@ -92,12 +117,18 @@ function setFoodLayer() {
   const url = app.prefs.foodLayerUrl?.trim() || './food/';
   app.overpass.layer = new FoodLayer({ baseUrl: url });
   app.overpass.layer.load();
+  // The gazetteer baked beside the layer: read once, on the device (towns and major features; streets on an explicit search).
+  if (app.names) { app.names.setLayer(app.overpass.layer); app.names.load().then((d) => { if (d) scheduleSearch(); }); }
+  app.travel?.setLayer(url); // a walk/bike graph may sit beside the food layer (<layer>/graph/)
 }
 
-function setStatus(text, isError = false) {
+/** The line on the map. `actions` = [{ label, onClick }]: what a person can do about what it says. */
+function setStatus(text, isError = false, actions = []) {
   const s = $('#status');
   s.textContent = text || '';
   s.classList.toggle('is-error', !!isError);
+  s.classList.toggle('has-acts', !!(text && actions.length));
+  if (text) for (const a of actions) s.append(' ', el('button', { type: 'button', class: 'status-act', dataset: { act: a.act || '' }, onClick: a.onClick }, a.label));
 }
 
 function units() {
@@ -110,10 +141,22 @@ function units() {
 async function boot() {
   Object.assign(app.prefs, await settings.get('prefs', {}));
   app.proxy = new Proxy({ baseUrl: app.prefs.proxyUrl, key: app.prefs.proxyKey });
+  app.overpass.setEndpoints(app.prefs.liveEndpoints); // Settings › Live OpenStreetMap servers; empty = the built-in list
+  app.services = new RouteServices({ prefs: () => app.prefs, store: { get: (k) => db.get('kv', k), set: (k, v) => db.set('kv', k, v) } });
+  app.travel = new Travel({ onChange: onTravelChange });
+  app.from = readFrom();
   setFoodLayer();
   app.ratings = new RatingsLoader(app.proxy, { enabled: app.prefs.lazyRatings !== false, onUpdate: onRatings });
   setStatus('Loading knowledge…');
   app.knowledge = await Knowledge.load('./data/');
+  // Beyond food: the same knowledge tells every part what kind a place is (kinds.json).
+  setGeneralKinds(app.knowledge);
+  app.overpass.knowledge = app.knowledge;
+  app.names = new Gazetteer({ layer: app.overpass.layer, kindLabel: (k) => KINDS[k] || 'Place', abbr: app.knowledge.abbr });
+  app.names.load().then((d) => { if (d) scheduleSearch(); });
+  app.saved = await settings.get('saved', []);
+  app.taught = await settings.get('taught', []);
+  if (app.taught.length) app.knowledge.addLearned(app.taught.map(taughtEntry));
   fetch('./data/timezones.json').then((r) => r.json()).then((j) => { app.countryZones = j.country || {}; scheduleSearch(); }).catch(() => {});
   if (app.proxy.enabled) app.proxy.learnedLexicon().then((r) => { if (r?.entries?.length) { app.knowledge.addLearned(r.entries); scheduleSearch(); } }).catch(() => {});
   app.pendingPlace = app.state.place;       // reopen the place that was open, once it has loaded
@@ -128,12 +171,13 @@ async function boot() {
   if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !IN_ANDROID_APP) navigator.serviceWorker.register('./sw.js').catch(() => {});
   // The Android app's Back: close what is open first; false = let Android step back.
   window.__eumapsBack = () => {
-    if (!$('#settings').hidden || !$('#filters').hidden || !$('#gear-menu').hidden || !$('#legend').hidden) { closeModals(); return true; }
+    if (!$('#ask').hidden) { answerAsk(false); return true; }
+    if (!$('#settings').hidden || !$('#filters').hidden || !$('#kinds').hidden || !$('#gear-menu').hidden || !$('#legend').hidden) { closeModals(); return true; }
     if (!$('#sheet').hidden) { if (app.cardFull) setCardFull(false); else closePlace(); return true; } // details → strip → gone
     return false;
   };
   // A hook for the UI smoke test (tests/app.test.html): inject an Overpass fixture and read results.
-  window.__eumaps = { app, absorbElements, runSearch, setStatus, searchHere, loadView };
+  window.__eumaps = { app, absorbElements, runSearch, setStatus, searchHere, loadView, keepHere, openSpot, showRoute, showTransit, realTimes, setFrom, explicitSearch, goTo, searchNamesOnline, openLoose, openKinds, teachWord };
   window.addEventListener('hashchange', () => {
     forgetWritten();
     app.state = readState();
@@ -142,6 +186,7 @@ async function boot() {
     if (!app.state.place && app.openKey) closePlace();
     applyStateToControls();
     scheduleSearch();
+    setTimeout(quietGeneral, 120); // what this device already holds for the words (nothing is sent)
     // A link to somewhere else is a search there; the same view again (Back through searches) keeps the area.
     const c = app.map.getCenter(), v = app.state.view;
     if (v && (Math.abs(v.lat - c.lat) > 1e-5 || Math.abs(v.lon - c.lng) > 1e-5 || Math.abs(v.zoom - app.map.getZoom()) > 0.01)) { app.searchOnArrive = true; app.map.jumpTo({ center: [v.lon, v.lat], zoom: v.zoom }); }
@@ -175,6 +220,9 @@ function initMap() {
   });
   app.map.on('rotate', syncNorth);
   app.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+  // How far is that: the map's own scale bar, in the units chosen.
+  try { app.scale = new maplibregl.ScaleControl({ maxWidth: 90, unit: units() }); app.map.addControl(app.scale, 'bottom-left'); } catch { /* a map library without one */ }
+  initLongPress();
   // The attribution starts folded to its ⓘ (it opens on a tap); unfolded it hid a strip of the map.
   app.map.once('load', () => { const a = document.querySelector('.maplibregl-ctrl-attrib'); a?.classList.remove('maplibregl-compact-show'); a?.querySelector('button')?.setAttribute('aria-expanded', 'false'); });
   app.map.on('style.load', ensureLayers);
@@ -185,6 +233,7 @@ function initMap() {
   app.map.on('idle', () => { if (app.session.area && !app.areaSettled && absorbMapPlaces()) scheduleSearch(); });
   app.map.on('click', PLACES_HIT, onMapTap);
   for (const id of LABEL_LAYERS) app.map.on('click', id, onMapTap); // a name is as good a target as its dot
+  app.map.on('click', onMapLabelTap); // …and so is any other name the map draws: the same card for it
   app.map.on('mouseenter', PLACES_HIT, () => { app.map.getCanvas().style.cursor = 'pointer'; });
   app.map.on('mouseleave', PLACES_HIT, () => { app.map.getCanvas().style.cursor = ''; });
   // Places load from the view straight away — never wait on the map style, which may be
@@ -219,6 +268,10 @@ function resizeMap() {
 /** The dots' sources and layers, added to every style as it loads (a style change wipes them). */
 function ensureLayers() {
   const m = app.map;
+  // The route lies under the dots (added first): a dark edge so it reads on any map style, the accent on top.
+  if (!m.getSource(ROUTE_SRC)) m.addSource(ROUTE_SRC, { type: 'geojson', data: routeFeatures() });
+  if (!m.getLayer('eumaps-route-edge')) m.addLayer({ id: 'eumaps-route-edge', type: 'line', source: ROUTE_SRC, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#14110E', 'line-width': 7, 'line-opacity': 0.85 } });
+  if (!m.getLayer('eumaps-route')) m.addLayer({ id: 'eumaps-route', type: 'line', source: ROUTE_SRC, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#D4860A', 'line-width': 4 } });
   if (!m.getSource(PLACES_SRC)) m.addSource(PLACES_SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: app.placeFeatures } });
   if (!m.getSource(ME_SRC)) m.addSource(ME_SRC, { type: 'geojson', data: meFeatures() });
   // A wide invisible disc under each dot: a finger lands on it.
@@ -241,6 +294,9 @@ function ensureLayers() {
     });
   }
   ensureLabels();
+  // A marked spot is a ring (not a place's dot); the spot the minutes are measured from is a filled one.
+  if (!m.getSource(SPOT_SRC)) m.addSource(SPOT_SRC, { type: 'geojson', data: spotFeatures() });
+  if (!m.getLayer('eumaps-spot')) m.addLayer({ id: 'eumaps-spot', type: 'circle', source: SPOT_SRC, paint: { 'circle-radius': 8, 'circle-color': ['case', ['==', ['get', 'role'], 'from'], '#E4DACD', 'rgba(0,0,0,0)'], 'circle-stroke-color': ['case', ['==', ['get', 'role'], 'from'], '#14110E', '#E8B84B'], 'circle-stroke-width': 3 } });
   if (!m.getLayer('eumaps-me-halo')) m.addLayer({ id: 'eumaps-me-halo', type: 'circle', source: ME_SRC, paint: { 'circle-radius': 18, 'circle-color': '#E8B84B', 'circle-opacity': 0.2 } });
   if (!m.getLayer('eumaps-me')) m.addLayer({ id: 'eumaps-me', type: 'circle', source: ME_SRC, paint: { 'circle-radius': 7, 'circle-color': '#E4DACD', 'circle-stroke-color': '#D4860A', 'circle-stroke-width': 3 } });
 }
@@ -292,10 +348,33 @@ function onMapTap(e) {
   if (r) openPlace(r);
 }
 
+/**
+ * A tap on a name the MAP draws that is not one of the results (a museum's label on a pizza
+ * search, a station, a park): the same place card for it. The results are not touched.
+ */
+const MAP_LABEL_LAYERS = new Set(['poi', 'place', 'aerodrome_label', 'mountain_peak', 'park']);
+function onMapLabelTap(e) {
+  const m = app.map;
+  if (Date.now() - (app.spotAt || 0) < 900) return; // the finger lifting after a long press is not a tap on a label
+  let feats = [];
+  try {
+    const ours = [PLACES_HIT, ...LABEL_LAYERS].filter((id) => m.getLayer(id));
+    if (ours.length && m.queryRenderedFeatures(e.point, { layers: ours }).length) return; // a result: onMapTap has it
+    feats = m.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]]);
+  } catch { return; }
+  const own = new Set([PLACES_SRC, ME_SRC, ROUTE_SRC, SPOT_SRC]);
+  const f = feats.find((x) => !own.has(x.source) && x.layer?.type === 'symbol' && MAP_LABEL_LAYERS.has(x.sourceLayer) && (x.properties?.name || x.properties?.['name:latin']));
+  const place = f && placeFromLabel(f, e.lngLat);
+  if (!place) return;
+  const r = app.results.find((x) => x.place.key === place.key);
+  if (r) openPlace(r); else openLoose(app.places.get(place.key) || place);
+}
+
 function initControls() {
   const form = $('#search-form');
   const q = $('#q');
-  form.addEventListener('submit', (e) => { e.preventDefault(); q.blur(); setQuery(q.value, { push: true }); });
+  // Enter is an explicit search: what the words need beyond the food already here may be asked for now (once).
+  form.addEventListener('submit', (e) => { e.preventDefault(); q.blur(); setQuery(q.value, { push: true }); explicitSearch(); });
   let typing;
   q.addEventListener('input', () => { $('#clear-q').hidden = !q.value; clearTimeout(typing); typing = setTimeout(() => setQuery(q.value, { push: false }), 350); });
   $('#clear-q').addEventListener('click', () => { q.value = ''; $('#clear-q').hidden = true; setQuery('', { push: true }); q.focus(); });
@@ -310,6 +389,7 @@ function initControls() {
   initListPull();
   initCardGestures($('#sheet'));
   initSheetSwipe($('#settings'));
+  initSheetSwipe($('#kinds'));
   $('#filters-btn').addEventListener('click', () => { const f = $('#filters'); const open = f.hidden; closeModals(); if (open) { f.hidden = false; $('#scrim').hidden = false; $('#filters-btn').setAttribute('aria-expanded', 'true'); } });
   $('#filters-close').addEventListener('click', closeModals);
   initSheetSwipe($('#filters'));
@@ -317,6 +397,15 @@ function initControls() {
   const reorder = () => { app.state.scroll = 0; persist(); applyStateToControls(); runSearch(); $('#list-wrap').scrollTop = 0; };
   for (const b of document.querySelectorAll('.sort-btn')) b.addEventListener('click', () => { app.state.sort = b.dataset.sort; reorder(); });
   $('#open-now').addEventListener('click', () => { app.state.filters.openNow = !app.state.filters.openNow; reorder(); });
+  // Getting there: open when I arrive, whose minutes, how many of them, from where — and the one tap that asks a server.
+  $('#open-arrive').addEventListener('click', () => { app.state.filters.openArrive = !app.state.filters.openArrive; reorder(); });
+  $('#within').addEventListener('change', (e) => { app.state.filters.withinMin = +e.target.value || 0; reorder(); });
+  for (const b of document.querySelectorAll('#mode-seg .seg-btn')) b.addEventListener('click', async () => { if (travelMode() === b.dataset.mode) return; await applyPref('travelMode', b.dataset.mode); runSearch(); });
+  $('#from-pill').addEventListener('click', () => setFrom(null));
+  $('#real-times').addEventListener('click', realTimes);
+  $('#ask-yes').addEventListener('click', () => answerAsk(true));
+  $('#ask-no').addEventListener('click', () => answerAsk(false));
+  $('#ask').addEventListener('click', (e) => { if (e.target === $('#ask')) answerAsk(false); });
   const kf = $('#kind-filters');
   for (const g of KIND_GROUPS) {
     const row = el('div', { class: 'filter-row' }, el('span', { class: 'filter-label' }, g.label));
@@ -363,7 +452,15 @@ function applyStateToControls() {
   const on = $('#open-now');
   on.classList.toggle('is-on', !!s.filters.openNow); on.setAttribute('aria-pressed', String(!!s.filters.openNow));
   // The Filters pill counts what is set inside it; Open now has its own pill beside it.
-  const n = Object.entries(s.filters).reduce((acc, [k, v]) => acc + (k === 'openNow' ? 0 : Array.isArray(v) ? v.length : v ? 1 : 0), 0);
+  const oa = $('#open-arrive');
+  oa.classList.toggle('is-on', !!s.filters.openArrive); oa.setAttribute('aria-pressed', String(!!s.filters.openArrive));
+  const within = $('#within');
+  within.value = String(s.filters.withinMin || 0); within.classList.toggle('is-on', !!s.filters.withinMin);
+  for (const b of document.querySelectorAll('#mode-seg .seg-btn')) { const on = b.dataset.mode === travelMode(); b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); }
+  $('#from-pill').hidden = !app.from;
+  $('#from-name').textContent = app.from ? `From ${app.from.name}` : '';
+  const ownPill = new Set(['openNow', 'openArrive', 'withinMin']); // these have their own controls in the header
+  const n = Object.entries(s.filters).reduce((acc, [k, v]) => acc + (ownPill.has(k) ? 0 : Array.isArray(v) ? v.length : v ? 1 : 0), 0);
   const fb = $('#filters-btn');
   fb.classList.toggle('is-on', n > 0); fb.classList.toggle('has-count', n > 0); fb.dataset.count = n;
 }
@@ -679,27 +776,32 @@ async function loadView() {
   try {
     const res = await app.overpass.loadBounds(bounds, {
       signal: ctrl.signal,
-      onPartial: ({ elements, pending, oldest }) => {
+      // What this search needs beyond food — the kinds asked for, a name — rides in the same one request.
+      need: generalNeed(true),
+      onPartial: ({ elements, general, pending, oldest }) => {
         if (token !== app.loadToken) return;
-        absorbElements(elements);
+        absorbElements(general?.length ? [...elements, ...general] : elements);
         setStatus(pending ? `${app.places.size} places · loading details for ${pending} more tile${pending > 1 ? 's' : ''}…` : '');
         runSearch();
       },
     });
     if (token !== app.loadToken) return;
-    absorbElements(res.elements);
+    absorbElements(res.general?.length ? [...res.elements, ...res.general] : res.elements);
     const age = res.oldest ? Math.round((Date.now() - res.oldest) / 3600000) : null;
-    setStatus(res.truncated ? `Showing the nearest ${MAX_TILES_PER_VIEW} tiles — zoom in to see everything.` : bakedNote(res.baked) || (age != null && age > 24 ? `From cache (${Math.round(age / 24)} d old)` : ''));
+    setStatus(res.truncated ? 'Large area — the nearest part is loaded. Zoom in, or search again for more.' : bakedNote(res.baked) || (age != null && age > 24 ? `From cache (${Math.round(age / 24)} d old)` : ''));
     app.baked = res.baked || null;
+    app.liveHere = !!res.live; // some of this ground came live (not from a baked layer): it can be kept
     app.areaSettled = true; // from here the results change only when a person asks
     runSearch();
     app.pendingPlace = null; // everything for this view is here: a place from the URL that is not among it is gone
     scheduleGoogle();
   } catch (e) {
-    if (token !== app.loadToken) return;
+    if (token !== app.loadToken || e?.name === 'AbortError') return;
+    // Say exactly what happened (overpass.js LiveError): no network / a server's limit and how long
+    // it wants / busy / unreachable — and offer the next server while one has not been asked.
     // Not an error when the map already gave the places: only cuisines, hours and diets are missing.
-    if (thinCount()) setStatus('Places from the map · OpenStreetMap details not answering yet');
-    else setStatus(`OpenStreetMap is not answering right now (${e.message}). Showing what is cached.`, true);
+    const { text, another } = liveMessage(e, { another: e instanceof LiveError && e.kind !== 'offline' && app.overpass.available().length > 0, restS: app.overpass.waitSeconds() });
+    setStatus(`${thinCount() ? 'Places from the map · details: ' : ''}${text}`, !thinCount(), another ? [{ label: 'Try another server', act: 'another', onClick: loadView }] : []);
   }
 }
 
@@ -755,9 +857,162 @@ function setQuery(text, { push }) {
   applyStateToControls(); // Best match is offered only with a query
   // A new search looks where the map is NOW (generously) when it has been moved since the
   // last one; otherwise it asks the same area a new question.
-  if (!(app.session.offer || !app.session.area) || !searchHere('around')) runSearch();
+  if (!(app.session.offer || !app.session.area) || !searchHere('around')) { runSearch(); quietGeneral(); }
   $('#list-wrap').scrollTop = 0;
   scheduleGoogle();
+}
+
+// ── beyond food: what a search needs loaded, and when it may be asked for ──
+/**
+ * What the words need beyond the food places already here: the kinds of place they name
+ * (and the likely hosts of a thing), and — for words the knowledge layer does not know — a
+ * name to look for. null for a food search. `live` = an explicit act: a server may be asked.
+ */
+function generalNeed(live) {
+  if (!app.knowledge || !app.state.query.trim()) return null;
+  const chips = applyChipOverrides(app.parsed.chips, app.state.chipOverrides);
+  const kinds = app.knowledge.kindsNeeded(chips, app.area.country);
+  // A name search: the longest word nobody knows, as it was typed (accents and all).
+  const unknown = new Set(app.parsed.unknown);
+  const name = app.state.query.split(/[\s,;]+/).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter((w) => w.length >= 3 && unknown.has(normalize(w))).sort((a, b) => b.length - a.length)[0] || null;
+  return kinds.size || name ? { kinds, name, live } : null;
+}
+
+/**
+ * While typing: bring in what this device already holds for the words (the baked layer, tiles
+ * of earlier searches). Nothing is sent. Where only a server could answer, the status offers
+ * the explicit search.
+ */
+async function quietGeneral() {
+  const need = generalNeed(false);
+  if (!need || !app.session.area) return;
+  const token = app.loadToken, query = app.state.query;
+  const g = await app.overpass.generalKnown(app.session.area, need);
+  if (token !== app.loadToken || query !== app.state.query) return;
+  const fresh = g.elements.filter((e) => { const p = app.places.get(`osm:${e.type[0]}${e.id}`); return !p || p.thin; });
+  if (fresh.length) { await absorbElements(fresh); runSearch(); }
+  // (A name that already found something here — a restaurant typed by its name — needs no offer.)
+  if ((g.missTiles.length || (g.askName && !app.results.length)) && navigator.onLine !== false) setStatus('Not on this device yet — a search asks OpenStreetMap once.', false, [{ label: 'Search', act: 'explicit', onClick: explicitSearch }]);
+}
+
+/** Enter, a kind chip, the status line's "Search": an explicit search of the area for what the words need. */
+function explicitSearch() {
+  if (!app.map) return;
+  if (!app.session.area) { searchHere('around'); return; }
+  if (generalNeed(true)) { clearTimeout(app.loadTimer); app.loadTimer = setTimeout(loadView, LOAD_QUIET_MS); }
+  lookupStreets();
+}
+
+/** Streets by the query's name, from the baked gazetteer (an explicit search reads its shards). */
+async function lookupStreets() {
+  const q = app.state.query;
+  if (!q.trim() || !app.names || !app.parsed.unknown.length) return;
+  const hits = await app.names.streets(q, { filler: app.knowledge.filler, center: app.originUsed });
+  if (q !== app.state.query) return;
+  app.streetHits = { q, hits };
+  if (hits.length) { app.listSig = ''; renderList(); }
+}
+
+/**
+ * "Search place names": ONE request to the place-name server for the words typed — only from
+ * this tap, only after the ask that says what is sent to whom (the routing pattern, route.js).
+ */
+async function searchNamesOnline() {
+  const q = app.state.query.trim();
+  if (!q || !serviceOn(app.prefs, 'names')) return;
+  if (!(await ensureConsent('names', 'names', { q, about: ROUTE.services.names.about }))) return;
+  const host = serverHost(serviceUrl(app.prefs, 'names'));
+  setStatus(`Asking ${host} for “${q}”…`);
+  try {
+    const r = await app.services.names(q, (navigator.language || 'en').split('-')[0]);
+    const o = app.originUsed;
+    app.remote = { q: app.state.query, host: r.host, credit: r.credit, hits: r.hits.map((h) => ({ ...h, m: o ? distanceM(o.lat, o.lon, h.lat, h.lon) : null })) };
+    setStatus(r.hits.length ? `${r.asked ? host : 'Already on this device'}: ${r.hits.length} place${r.hits.length === 1 ? '' : 's'} by that name.` : `${host} knows no place called “${q}”.`);
+  } catch (e) { setStatus(routeMessage(e), true); }
+  app.listSig = ''; renderList();
+}
+
+/** The "Go there" rows for the current query: the baked gazetteer's, the streets', the server's. */
+function gotoHits() {
+  const q = app.state.query;
+  if (!q.trim()) return [];
+  const all = [...(app.remote?.q === q ? app.remote.hits : []), ...app.goto, ...(app.streetHits?.q === q ? app.streetHits.hits : [])];
+  const seen = new Set();
+  return all.filter((h) => { const k = `${h.name}|${h.lat.toFixed(3)},${h.lon.toFixed(3)}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8);
+}
+
+/**
+ * Go to a place found by name: the map moves there and its card comes up; "Search this area"
+ * then searches there. A town or a street starts afresh (the name is not a search for the
+ * places IN it); a named feature keeps the words, so searching there finds it in full.
+ */
+function goTo(hit) {
+  const known = hit.key && app.places.get(hit.key);
+  const place = known || { key: `goto:${hit.lat.toFixed(5)},${hit.lon.toFixed(5)}`, source: 'goto', osm: null, kind: hit.kind && KINDS[hit.kind] ? hit.kind : 'named_place', label: hit.what, name: hit.name, lat: hit.lat, lon: hit.lon, cuisines: [], diet: {}, names: {}, tags: {}, hours: null, hoursRaw: null, general: true };
+  if (!hit.kind && app.state.query) {
+    app.state.query = ''; app.state.chipOverrides = {}; app.state.scroll = 0;
+    persist({ push: true }); applyStateToControls(); runSearch();
+  }
+  app.map.jumpTo({ center: [hit.lon, hit.lat], zoom: Math.max(hit.zoom || 15, MIN_ZOOM_FOR_PLACES) });
+  openLoose(place);
+  setStatus(`${hit.name} — “Search this area” looks for places here.`);
+}
+
+// ── saved places, taught words (both on this device only) ─────────────────
+function isSaved(p) { return app.saved.some((x) => x.key === p.key); }
+async function toggleSaved(p) {
+  app.saved = isSaved(p) ? app.saved.filter((x) => x.key !== p.key) : [...app.saved, { key: p.key, name: p.name || p.label || `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`, what: p.kind === 'spot' ? 'Marked spot' : p.kind === 'named_place' ? p.label || 'Place' : KINDS[p.kind] || p.label || 'Place', kind: p.kind, lat: p.lat, lon: p.lon }];
+  await settings.set('saved', app.saved);
+  setStatus(isSaved(p) ? 'Saved on this device — the gear lists your saved places.' : 'Taken off your saved places.');
+  redrawCard();
+}
+
+function taughtEntry(t) { return { token: t.token, lang: 'mul', match: 'word', implies: { [`kind:${t.kind}`]: 1 } }; }
+
+/** "Teach eumaps this word": the word means this kind of place from now on, on this device. */
+async function teachWord(word, kind) {
+  const t = { token: word, kind };
+  app.taught = [...app.taught.filter((x) => x.token !== word), t];
+  await settings.set('taught', app.taught);
+  app.knowledge.forgetLearned(word);
+  app.knowledge.addLearned([taughtEntry(t)]);
+  setStatus(`Learned: “${word}” means ${KINDS[kind]}.`);
+  runSearch();
+  explicitSearch();
+}
+
+/**
+ * The sheet of kinds. Plain: every kind of place that is not food, by how often people need
+ * it — a tap searches for it. `teach` = a word nobody knows: the same list (food kinds first)
+ * as the answer to what it means. `saved` = the list of saved places instead.
+ */
+function openKinds({ teach = '', saved = false } = {}) {
+  closeModals();
+  const kn = app.knowledge;
+  const general = kn.groups.map((g) => ({ label: g.label, kinds: g.kinds.map((id) => ({ id, label: KINDS[id] })) }));
+  const food = KIND_GROUPS.map((g) => ({ label: g.label, kinds: g.kinds.map((id) => ({ id, label: KINDS[id] })) }));
+  renderKindsSheet($('#kinds'), saved ? {
+    title: 'Saved places', groups: [], onClose: closeModals,
+    note: 'Kept on this device only. A tap goes there; its card offers “Minutes from here”.',
+    saved: app.saved.map((p) => ({ ...p, onGo: () => { closeModals(); goTo({ name: p.name, what: p.what, kind: p.kind === 'spot' ? null : p.kind, key: p.key, lat: p.lat, lon: p.lon, zoom: 16.5 }); }, onRemove: async () => { app.saved = app.saved.filter((x) => x.key !== p.key); await settings.set('saved', app.saved); if (app.saved.length) openKinds({ saved: true }); else closeModals(); } })),
+  } : teach ? {
+    title: `What is “${teach}”?`, groups: [...food, ...general], onClose: closeModals,
+    note: 'Pick the kind of place it means. eumaps remembers it on this device; Settings lists what you taught.',
+    onPick: (k) => { closeModals(); teachWord(teach, k.id); },
+  } : {
+    title: 'More kinds', groups: general, onClose: closeModals,
+    onPick: (k) => { closeModals(); searchKind(k.label); },
+  });
+  $('#kinds').hidden = false;
+  $('#scrim').hidden = false;
+}
+
+/** A kind chosen from the chips or the sheet: its word goes into the search box, and it is an explicit search. */
+function searchKind(label) {
+  const text = label.toLowerCase();
+  $('#q').value = text;
+  setQuery(text, { push: true });
+  explicitSearch();
 }
 
 /**
@@ -798,12 +1053,19 @@ function runSearch() {
   // Distances are from you when you are on the map being looked at, else from its centre.
   const meHere = app.me && b && app.me.lat >= b.south - (b.north - b.south) && app.me.lat <= b.north + (b.north - b.south) && app.me.lon >= b.west - (b.east - b.west) && app.me.lon <= b.east + (b.east - b.west);
   const center = meHere ? { lat: app.me.lat, lon: app.me.lon } : b && app.state.view ? { lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2 } : null;
-  app.meUsed = meHere ? { lat: app.me.lat, lon: app.me.lon } : null;
+  app.meUsed = meHere && !app.from ? { lat: app.me.lat, lon: app.me.lon } : null;
   app.meAtRun = app.me ? { lat: app.me.lat, lon: app.me.lon } : null;
+  // Where minutes and metres are measured FROM: a spot a person chose, else you, else the middle of the search.
+  const origin = app.from ? { lat: app.from.lat, lon: app.from.lon } : center;
+  const originKey = origin ? `${travelMode()}|${origin.lat.toFixed(5)},${origin.lon.toFixed(5)}` : '';
+  app.originUsed = origin;
+  app.originName = app.from ? app.from.name : meHere ? 'you' : 'the middle of the searched area';
   const ctx = {
     knowledge: app.knowledge,
     now: placesNow(center), // the places' clock, not the phone's
-    center,
+    center: origin,
+    // Minutes to each place: measured on this device where a street network is baked, an estimate elsewhere (travel.js).
+    travel: origin && app.travel ? (place, d) => app.travel.lookup(place, d) : undefined,
     localCuisines: app.knowledge.localCuisines(areaCodeList()),
     areaName: app.area.subdivisionName || app.area.countryName || null,
     areaNames: areaNames(),
@@ -811,15 +1073,37 @@ function runSearch() {
     googleQuery: app.googleQuery,
     terms: app.parsed.terms,
     match: app.state.match,
+    country: app.area.country, // what a kind of place sells differs by country (things.json `where`)
+    named: app.parsed.unknown.length > 0, // a word nobody knows is a name: places that are not food may answer it
   };
+  // Places elsewhere that the words NAME (the baked gazetteer, on this device): rows that take the map there.
+  const hasWords = !!app.state.query.trim();
+  app.goto = hasWords && app.names?.ready
+    ? app.names.lookup(app.state.query, { filler: app.knowledge.filler, named: app.parsed.unknown.length > 0, center: origin })
+      .filter((h) => (h.key ? !(b && inArea(b, h.lat, h.lon)) : !(h.m != null && h.m < 1500)))
+    : [];
   const inView = oneOfEach([...app.places.values()].filter((p) => !b || inArea(b, p.lat, p.lon)));
   const filters = { ...DEFAULT_FILTERS, ...app.state.filters };
+  if (app.travel) {
+    app.travel.update({ origin, area: b, mode: travelMode(), places: inView });
+    if (originKey !== app.originKey) {
+      // A new starting point (or way of going): what was drawn and asked for the old one is put away,
+      // and times a server already gave for this one (kept on the device) come back without asking.
+      app.originKey = originKey;
+      if (app.route) { app.route = null; drawRoute(); }
+      app.transit = null;
+      if (origin) app.services?.knownTimes(travelMode(), origin).then((known) => { if (known.size && app.originKey === originKey) app.travel.setServerTimes(known); }).catch(() => {});
+    }
+  }
   app.results = searchPlaces(inView, chips, filters, app.state.sort, ctx);
   renderChips($('#chips'), app.parsed.chips, app.state.chipOverrides, (key, weight) => {
     if (key === null) app.state.chipOverrides = {};
     else for (const k of [].concat(key)) app.state.chipOverrides[k] = weight;
     persist(); runSearch();
   }, { terms: app.parsed.terms, match: app.state.match, counts: chipCounts(inView, filters, ctx), onMatch: (m) => { app.state.match = m; app.state.scroll = 0; persist(); runSearch(); scheduleGoogle(); } });
+  // Nothing searched: food kinds first, then one "More kinds" for everything else.
+  if (hasWords || !app.knowledge.quickFood.length) $('#quick').hidden = true;
+  else if ($('#quick').hidden || !$('#quick').childElementCount) renderQuickKinds($('#quick'), { food: app.knowledge.quickFood.map((k) => ({ kind: k, label: KINDS[k] })), onPick: (f) => searchKind(f.label), onMore: () => openKinds() });
   if (app.listQuery === app.state.query) $('#chips').scrollLeft = chipScroll; // a reload of the same search leaves the row where it was scrolled
   renderList();
   renderMarkers();
@@ -829,9 +1113,207 @@ function runSearch() {
     if (r) { app.pendingPlace = null; openPlace(r, { reveal: false }); }
   } else if (app.openKey && !$('#sheet').hidden) {
     // Details arrived for the open place (map-only → full OSM, or Google fields): redraw its card.
-    const r = app.results.find((x) => x.place.key === app.openKey);
-    if (r && r.place !== app.openPlaceRef) showCard(r);
+    const r = app.spot && app.openKey === app.spot.key ? spotResult() : app.results.find((x) => x.place.key === app.openKey);
+    if (r && (r.place !== app.openPlaceRef || app.cardDirty || r.travel?.min !== app.openResult?.travel?.min || r.travel?.src !== app.openResult?.travel?.src)) showCard(r);
   }
+  app.cardDirty = false;
+  syncTravelUi();
+}
+
+// ── getting there: minutes, the way to one place, transit for one place ───
+function travelMode() { return app.prefs.travelMode === 'bike' ? 'bike' : 'walk'; }
+
+/** Measured minutes landed (a sweep finished, a server answered, the graph's index arrived): the list takes them in. */
+function onTravelChange() { app.cardDirty = true; scheduleSearch(); }
+
+/** "Get real times" shows only where it would do something: estimates at the head of the list, no street network here, a server allowed. */
+function syncTravelUi() {
+  const top = app.results.slice(0, ROUTE.tableMax);
+  $('#real-times').hidden = !(app.originUsed && top.some((r) => r.travel?.src === 'estimate') && !app.travel?.onDevice && serviceOn(app.prefs, travelMode()));
+}
+
+const FROM_KEY = 'eumaps.from';
+function readFrom() {
+  try { const f = JSON.parse(localStorage.getItem(FROM_KEY) || 'null'); return f && isFinite(f.lat) && isFinite(f.lon) ? { lat: f.lat, lon: f.lon, name: String(f.name || 'a marked spot') } : null; } catch { return null; }
+}
+
+/** "Minutes from here": measure every listed place from this spot (a hotel, a meeting point) until it is let go. null = let it go. */
+function setFrom(place) {
+  app.from = place ? { lat: place.lat, lon: place.lon, name: place.name || place.label?.toLowerCase() || 'a marked spot', key: place.key } : null;
+  try { if (app.from) localStorage.setItem(FROM_KEY, JSON.stringify(app.from)); else localStorage.removeItem(FROM_KEY); } catch { /* storage may be blocked */ }
+  app.cardDirty = true;
+  drawSpots();
+  applyStateToControls();
+  runSearch();
+  setStatus(app.from ? `Minutes and distances are now from ${app.from.name}.` : '');
+}
+
+function routeFeatures() {
+  return { type: 'FeatureCollection', features: app.route?.coords ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: app.route.coords }, properties: {} }] : [] };
+}
+function drawRoute() { app.map?.getSource(ROUTE_SRC)?.setData(routeFeatures()); }
+
+function spotFeatures() {
+  const pt = (p, role) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { role } });
+  return { type: 'FeatureCollection', features: [app.spot ? pt(app.spot, 'spot') : null, app.from ? pt(app.from, 'from') : null].filter(Boolean) };
+}
+function drawSpots() { app.map?.getSource(SPOT_SRC)?.setData(spotFeatures()); }
+
+/** What is at a spot, from this device alone: the street the map draws there, the nearest known place, the town. Nobody is asked. */
+function whatsHere(lat, lon) {
+  const lines = [];
+  try {
+    const pt = app.map.project([lon, lat]);
+    const streets = [...new Set(app.map.queryRenderedFeatures([[pt.x - 30, pt.y - 30], [pt.x + 30, pt.y + 30]]).filter((f) => f.sourceLayer === 'transportation_name').map((f) => f.properties?.name || f.properties?.['name:latin']).filter(Boolean))].slice(0, 2);
+    if (streets.length) lines.push(`By ${streets.join(' and ')} — the street${streets.length > 1 ? 's' : ''} the map shows here.`);
+  } catch { /* a map with nothing drawn */ }
+  let best = null, bd = 80;
+  for (const p of app.places.values()) { if (!p.name && !p.tags?.['addr:street']) continue; const d = distanceM(lat, lon, p.lat, p.lon); if (d < bd) { bd = d; best = p; } }
+  if (best) { const a = streetAddress(best).line; lines.push(`${Math.max(1, Math.round(bd))} m from ${best.name || KINDS[best.kind]}${a ? ` (${a})` : ''}.`); }
+  const town = app.names?.nearest(lat, lon);
+  if (town) lines.push(`${town.what}: ${town.name}${town.m > 400 ? `, ${fmtDistance(town.m, units())} from its middle` : ''}.`);
+  return lines;
+}
+
+/** A place that is not among the results — a map label, a place gone to by name — on the one place card. */
+function openLoose(place) {
+  place.loose = true;
+  app.spot = place;
+  drawSpots();
+  openPlace(spotResult(), { reveal: false });
+}
+
+/** A marked spot as a result, so the one place card serves it too: where it is, how long to get there, the ways of going. */
+function spotResult() {
+  const p = app.spot, o = app.originUsed;
+  const distance = o ? distanceM(o.lat, o.lon, p.lat, p.lon) : null;
+  return { place: p, evidence: [], hours: { state: 'unknown' }, stale: null, distance, travel: o && app.travel ? app.travel.both(p, distance)[travelMode()] : null, arrive: null };
+}
+
+/** A long press (or a right click) on the map marks that spot: its card offers the minutes, the way there, and "Minutes from here". */
+function openSpot(lngLat) {
+  const lat = +lngLat.lat.toFixed(6), lon = +lngLat.lng.toFixed(6);
+  app.spot = { key: `spot:${lat.toFixed(5)},${lon.toFixed(5)}`, source: 'spot', kind: 'spot', name: '', label: 'Marked spot', lat, lon, cuisines: [], diet: {}, names: {}, tags: {}, hours: null, hoursRaw: null, loose: true, here: whatsHere(lat, lon) };
+  app.spotAt = Date.now();
+  drawSpots();
+  openPlace(spotResult(), { reveal: false });
+}
+
+function initLongPress() {
+  const m = app.map;
+  let timer = null, at = null, lastTouch = 0;
+  const stop = () => { clearTimeout(timer); timer = null; };
+  m.on('touchstart', (e) => {
+    stop();
+    if ((e.originalEvent?.touches?.length || 1) !== 1) return;
+    at = e.point;
+    const where = e.lngLat;
+    timer = setTimeout(() => { timer = null; lastTouch = Date.now(); openSpot(where); }, 600);
+  });
+  m.on('touchmove', (e) => { if (timer && at && Math.hypot(e.point.x - at.x, e.point.y - at.y) > 10) stop(); });
+  for (const ev of ['touchend', 'touchcancel', 'dragstart', 'zoomstart', 'rotatestart']) m.on(ev, stop);
+  // A mouse's right click; a phone also sends this after a long press — once is enough.
+  m.on('contextmenu', (e) => { e.preventDefault?.(); if (Date.now() - lastTouch > 1200) openSpot(e.lngLat); });
+}
+
+// The ask before something leaves the phone: what, to whom, when (route.js consentText). One at a time.
+let askDone = null;
+function ask({ title, lines, confirm }) {
+  answerAsk(false);
+  $('#ask-title').textContent = title;
+  $('#ask-body').replaceChildren(...lines.map((l) => el('p', {}, l)));
+  $('#ask-yes').textContent = confirm;
+  $('#ask').hidden = false;
+  return new Promise((resolve) => { askDone = resolve; });
+}
+function answerAsk(yes) {
+  $('#ask').hidden = true;
+  const done = askDone; askDone = null;
+  done?.(!!yes);
+}
+
+/**
+ * May this server be asked? Yes at once when the person already agreed to it; otherwise they
+ * are told exactly what would be sent to whom and choose. The yes is remembered per server
+ * (Settings › Getting there lists them, each with "Withdraw").
+ */
+async function ensureConsent(what, id, extra = {}) {
+  const url = serviceUrl(app.prefs, id);
+  const host = serverHost(url);
+  if (hasConsent(app.prefs, host)) return true;
+  const svc = ROUTE.services[id];
+  if (!(await ask(consentText(what, host, { ...extra, operator: url === svc.url ? svc.operator : '' })))) return false;
+  await applyPref('routeConsent', { ...(app.prefs.routeConsent || {}), [host]: new Date().toISOString().slice(0, 10) });
+  return true;
+}
+
+/** "Get real times": ONE request for the estimated places at the head of the list. Only ever from this tap. */
+async function realTimes() {
+  const mode = travelMode(), origin = app.originUsed;
+  if (!origin || !serviceOn(app.prefs, mode)) return;
+  const places = app.results.slice(0, ROUTE.tableMax).filter((r) => r.travel?.src === 'estimate').map((r) => ({ key: r.place.key, lat: r.place.lat, lon: r.place.lon }));
+  if (!places.length) return;
+  if (!(await ensureConsent('times', mode, { n: places.length }))) return;
+  const host = serverHost(serviceUrl(app.prefs, mode));
+  setStatus(`Asking ${host} for ${places.length} time${places.length === 1 ? '' : 's'}…`);
+  const key = app.originKey;
+  try {
+    const r = await app.services.times(mode, origin, places);
+    if (key !== app.originKey) return; // the starting point changed meanwhile: the answer is kept for when it returns
+    app.travel.setServerTimes(r.times);
+    const none = places.filter((p) => !r.times.has(p.key)).length;
+    setStatus(`${r.asked ? `${host} measured ${r.times.size} place${r.times.size === 1 ? '' : 's'}` : 'Already on this device — nothing was sent'}${none ? ` · ${none} it could not reach keep their estimate` : ''}.`);
+    runSearch();
+  } catch (e) { setStatus(routeMessage(e), true); }
+}
+
+function redrawCard() { if (app.openResult && !$('#sheet').hidden) showCard(app.openResult); }
+
+/**
+ * The way to the open place, by `mode`: from the street network on this device where there is
+ * one; otherwise ONE request to the routing server — after the ask, and only if servers are
+ * allowed. The line goes on the map, the steps into the card.
+ */
+async function showRoute(mode = travelMode()) {
+  const res = app.openResult, origin = app.originUsed;
+  if (!res || !origin) return;
+  const p = res.place, key = p.key, okey = app.originKey;
+  const fail = (error) => { app.route = { key, mode, error }; drawRoute(); redrawCard(); };
+  app.route = { key, mode, busy: true };
+  drawRoute(); redrawCard();
+  let route = await app.travel.routeLocal(p, mode);
+  if (!route) {
+    if (!serviceOn(app.prefs, mode)) return fail(app.travel.onDevice ? 'The street map on this device has no way there.' : 'No street map on this device here, and no routing server may be asked — the Google Maps buttons below give directions.');
+    if (!(await ensureConsent('route', mode))) { app.route = null; drawRoute(); redrawCard(); return; }
+    try { route = await app.services.route(mode, origin, { lat: p.lat, lon: p.lon }); } catch (e) { return fail(routeMessage(e)); }
+    if (!route) return fail('No way there was found.');
+  }
+  if (okey !== app.originKey) return; // measured from somewhere that is no longer the starting point
+  app.route = { key, ...route, mode };
+  drawRoute(); redrawCard();
+  // Bring the whole way into view when it is not (only the camera moves; the results stay).
+  try {
+    const b = currentBounds();
+    if (route.coords.some(([lon, lat]) => lon < b.west || lon > b.east || lat < b.south || lat > b.north) && $('#map-wrap').getBoundingClientRect().height >= 80) {
+      const lons = route.coords.map((c) => c[0]), lats = route.coords.map((c) => c[1]);
+      app.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 48, duration: 350, maxZoom: 17 });
+    }
+  } catch { /* a map with no size yet */ }
+}
+
+function clearRoute() { app.route = null; drawRoute(); redrawCard(); }
+
+/** Departures and journeys to the open place: ONE request to the transit server, on this tap, after the ask. */
+async function showTransit() {
+  const res = app.openResult, origin = app.originUsed;
+  if (!res || !origin || !serviceOn(app.prefs, 'transit')) return;
+  const p = res.place, key = p.key;
+  if (!(await ensureConsent('transit', 'transit'))) return;
+  app.transit = { key, busy: true };
+  redrawCard();
+  try { app.transit = { key, ...(await app.services.transit(origin, { lat: p.lat, lon: p.lon })) }; }
+  catch (e) { app.transit = { key, error: routeMessage(e) }; }
+  redrawCard();
 }
 
 /**
@@ -843,7 +1325,7 @@ function oneOfEach(places) {
   const out = [];
   for (const p of places) {
     if (!p.name) { out.push(p); continue; }
-    const k = p.name.toLowerCase().trim();
+    const k = `${p.name.toLowerCase().trim()}${p.general ? '|other' : ''}`; // a museum and the café of the same name inside it are two places
     const twins = byName.get(k);
     const i = twins ? twins.find((j) => Math.abs(out[j].lat - p.lat) < 0.00036 && Math.abs(out[j].lon - p.lon) < 0.00055) : undefined;
     if (i === undefined) { out.push(p); if (twins) twins.push(out.length - 1); else byName.set(k, [out.length - 1]); continue; }
@@ -892,6 +1374,10 @@ function relatedHeading(answers) {
  * when searching Korean), or are places of a dish's own cuisine (Korean for bibimbap).
  */
 function possibleHeading(answers) {
+  // Beyond food: places that only LIKELY have it — by their kind, no tag says so.
+  if (app.results.some((r) => r.tier !== TIER.ANSWER && r.tier < TIER.RELATED && r.likely)) {
+    return el('div', { class: 'related-head likely-head' }, `${answers ? 'Likely' : `Nothing here is tagged “${app.state.query}” · likely`} — not tagged: what these kinds of place usually offer, surest first`);
+  }
   const chips = new Map(app.parsed.chips.map((c) => [c.key, c]));
   const says = [], kinds = [];
   for (const r of app.results) {
@@ -920,7 +1406,9 @@ function renderList() {
   const answers = app.results.filter((r) => r.direct).length;
   // The list is rebuilt only when what it shows has changed: tiles and location fixes arrive
   // many times a minute, and a rebuild under a scrolling finger (or a text selection) is a jolt.
-  const sig = JSON.stringify([app.state.query, u, app.results.length, answers, shown.map((r) => [r.place.key, r.tier, r.score, Math.round((r.distance || 0) / 10), r.hours.state, r.hours.until, r.hours.opens, r.hours.opensDay, r.evidence.length, r.place.thin ? 1 : 0, r.place.google?.rating, r.termsMatched?.length])]);
+  const goto = gotoHits();
+  const canAskNames = !!app.state.query.trim() && app.parsed.unknown.length > 0 && serviceOn(app.prefs, 'names') && app.remote?.q !== app.state.query;
+  const sig = JSON.stringify([app.state.query, u, app.results.length, answers, goto.map((h) => h.name), canAskNames, app.remote?.q === app.state.query ? app.remote.host : '', shown.map((r) => [r.place.key, r.tier, r.score, Math.round((r.distance || 0) / 10), r.hours.state, r.hours.until, r.hours.opens, r.hours.opensDay, r.evidence.length, r.place.thin ? 1 : 0, r.place.google?.rating, r.termsMatched?.length, r.travel?.min, r.travel?.src, r.arrive?.state])]);
   const same = sig === app.listSig && app.listQuery === app.state.query;
   const keepTop = app.listQuery === app.state.query ? wrap.scrollTop : 0;
   app.listSig = sig;
@@ -928,6 +1416,12 @@ function renderList() {
   if (same) return;
   list.replaceChildren();
   const frag = document.createDocumentFragment();
+  // Places elsewhere by that name lead: whoever types "Dresden Hauptbahnhof" in Leipzig wants to go there.
+  if (goto.length) {
+    frag.append(el('li', { class: 'goto-head' }, 'By that name, elsewhere'));
+    for (const h of goto) frag.append(renderGotoRow(h, { units: u, onGo: goTo }));
+    if (app.remote?.q === app.state.query && app.remote.hits.length) frag.append(el('li', { class: 'goto-credit' }, app.remote.credit));
+  }
   for (const [i, r] of shown.entries()) {
     const prev = i ? shown[i - 1].tier : TIER.ANSWER;
     if (app.state.query && r.tier !== TIER.ANSWER && (i === 0 || prev === TIER.ANSWER) && r.tier < TIER.RELATED) frag.append(possibleHeading(answers));
@@ -940,6 +1434,9 @@ function renderList() {
     const more = Math.min(300, app.results.length - shown.length);
     frag.append(el('li', { class: 'more-rows' }, el('button', { type: 'button', class: 'btn text', onClick: () => { app.listLimit += 300; app.listSig = ''; renderList(); renderMarkers(); } }, `Show ${more} more`)));
   }
+  // A name nobody on this device knows: offer to ask the place-name server — on this tap only, after the ask.
+  const askNames = () => el('button', { type: 'button', class: 'btn text small', dataset: { act: 'ask-names' }, title: 'One request, after you agree: only the words you typed are sent', onClick: searchNamesOnline }, `Search place names on ${serverHost(serviceUrl(app.prefs, 'names'))}`);
+  if (canAskNames && app.results.length) frag.append(el('li', { class: 'goto-more' }, askNames()));
   list.append(frag);
   document.querySelector('[data-sort="google"]').hidden = !(app.googleRanks.size && app.googleKey === googleKey());
   const total = app.results.length;
@@ -958,9 +1455,12 @@ function renderList() {
       say(el('div', { class: 'big' }, 'Nothing here matches all of them'), el('div', {}, `“${app.parsed.terms.map((t) => t.raw).join('”, “')}”`), thinNote(),
         el('button', { type: 'button', class: 'btn tonal small', onClick: () => { app.state.match = 'any'; persist(); runSearch(); scheduleGoogle(); } }, 'Show places matching any'));
     } else {
-      say(el('div', { class: 'big' }, `No matches for “${app.state.query}” here`), thinNote(), el('div', {}, app.parsed.unknown.length ? `“${app.parsed.unknown.join('”, “')}” isn’t a word eumaps knows yet. ` : '', 'Try a cuisine, a dish, or a vibe like “late night”, or zoom out.'));
-      if (app.parsed.unknown.length && app.proxy?.enabled) say(el('button', { type: 'button', class: 'btn tonal small', onClick: openSettings }, 'Teach eumaps this word'));
+      say(el('div', { class: 'big' }, `No matches for “${app.state.query}” here`), thinNote(), el('div', {}, app.parsed.unknown.length ? `“${app.parsed.unknown.join('”, “')}” isn’t a word eumaps knows yet. ` : '', 'Try a cuisine, a dish, a kind of place or a thing you need, or zoom out.'));
+      // A word nobody knows: say what it means (kept on this device) — or, as a name, ask where it is.
+      if (app.parsed.unknown.length) say(el('button', { type: 'button', class: 'btn tonal small', dataset: { act: 'teach' }, onClick: () => openKinds({ teach: app.parsed.unknown[0] }) }, 'Teach eumaps this word'));
     }
+    // …wherever nothing is listed, a name can still be asked after (on this tap only).
+    if (canAskNames) say(askNames());
   } else empty.hidden = true;
   // Where the list was: the place saved in the URL on the first full draw, else where the finger left it.
   if (app.restoreScroll && shown.length) { wrap.scrollTop = app.restoreScroll; app.restoreScroll = 0; } else wrap.scrollTop = keepTop;
@@ -972,12 +1472,12 @@ function renderMarkers() {
   const hasQuery = !!app.state.query;
   app.placeFeatures = app.results.slice(0, 3000).map((r, i) => {
     const p = r.place;
-    const rank = rankOf(i, p, { hasQuery, openKey: app.openKey }); // size, colour, opacity: markers.js
+    const rank = rankOf(i, p, { hasQuery, openKey: app.openKey, likely: r.likely }); // size, colour, opacity: markers.js
     return {
       type: 'Feature', id: i,
       geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
       // order: the list's order — names are placed in it, so the leaders get the room. lead: named at any zoom.
-      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, shop: 0, dim: 0 }[rank], order: i, lead: i < LABEL_TOP_N ? 1 : 0 },
+      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, shop: 0, dim: 0, likely: 0 }[rank], order: i, lead: i < LABEL_TOP_N ? 1 : 0 },
     };
   });
   app.map?.getSource(PLACES_SRC)?.setData({ type: 'FeatureCollection', features: app.placeFeatures });
@@ -1045,7 +1545,8 @@ function onRatings(places, err) {
 function openPlace(result, { reveal = true } = {}) {
   if (app.openKey !== result.place.key) app.cardFull = false; // every place starts in the same low profile
   app.openKey = result.place.key;
-  app.state.place = result.place.key;
+  if (!result.place.loose && app.spot) { app.spot = null; drawSpots(); } // a marked spot (or a place off the list) lasts as long as its card
+  app.state.place = result.place.loose ? null : result.place.key; // …and is not something a link can reopen
   persist();
   showCard(result);
   if (reveal) revealOnMap(result.place);
@@ -1056,8 +1557,10 @@ function openPlace(result, { reveal = true } = {}) {
 
 /** A place as a few plain lines: its name, what it is, its address when OSM has one, and a map link. */
 function sharePlace(place) {
-  const what = [KINDS[place.kind] || place.kind, ...place.cuisines.slice(0, 3).map((c) => c.replace(/_/g, ' '))].join(' · ');
-  const text = [place.name || what, place.name ? what : null, streetAddress(place).line || null, googleMapsUrl(place)].filter(Boolean).join('\n');
+  const what = place.label || [KINDS[place.kind] || place.kind, ...place.cuisines.slice(0, 3).map((c) => c.replace(/_/g, ' '))].join(' · ');
+  // A spot or a place off the list is its coordinates: plain "lat,lng" and a geo: link any map app reads.
+  const at = `${place.lat.toFixed(6)},${place.lon.toFixed(6)}`;
+  const text = [place.name || what, place.name ? what : null, streetAddress(place).line || null, ...(place.loose ? [at, `geo:${at}`] : []), googleMapsUrl(place)].filter(Boolean).join('\n');
   if (window.EumapsAndroid?.share) { window.EumapsAndroid.share(text); return; }
   if (navigator.share) { navigator.share({ title: place.name || 'eumaps', text }).catch(() => {}); return; }
   // Nothing here shares: the same lines go to the clipboard, and the app says so.
@@ -1082,11 +1585,31 @@ function showCard(result) {
   const card = $('#sheet');
   const body = card.querySelector('.sheet-body');
   const keep = body && card.dataset.key === result.place.key ? body.scrollTop : 0;
+  const p = result.place, mode = travelMode();
+  const onDevice = !!app.travel?.onDevice, mayAsk = serviceOn(app.prefs, mode), canTransit = serviceOn(app.prefs, 'transit');
   renderPlaceCard(card, result, {
+    // Getting there: minutes both ways, what a tap on them will do (and whom it would ask), what was asked for.
+    go: app.originUsed && app.travel ? {
+      mode, tz: app.tz,
+      times: app.travel.both(p, result.distance),
+      route: app.route?.key === p.key ? app.route : null,
+      transit: app.transit?.key === p.key ? app.transit : null,
+      routeHint: onDevice ? 'A tap shows the way, from the street map on this device.' : mayAsk ? `No street map on this device here: a tap asks ${serverHost(serviceUrl(app.prefs, mode))} for that one route.` : 'No street map on this device here: the minutes are estimates.',
+      canTransit, transitHost: canTransit ? serverHost(serviceUrl(app.prefs, 'transit')) : '',
+      canOrigin: true, isOrigin: !!app.from && app.from.key === p.key,
+      onRoute: showRoute, onClearRoute: clearRoute, onTransit: showTransit,
+      onOrigin: () => setFrom(app.from && app.from.key === p.key ? null : p),
+    } : null,
     // The words to look for in reviews: the terms this place matched, or all of them.
     query: (result.termsMatched || splitTerms(app.state.query)).join(' '),
     units: units(),
     areaName: app.area.subdivisionName || app.area.countryName,
+    // Knowledge by kind: what a place like this likely has inside (not for food places: their card is as it was), and what is usually true of its hours.
+    likelyHere: p.general && p.kind !== 'named_place' ? app.knowledge.likelyHere(p, app.area.country) : [],
+    hoursNote: app.knowledge.kindHours.get(p.kind) || '',
+    here: p.here || [],
+    saved: isSaved(p), onSave: toggleSaved,
+    onCopyCoords: async (pl) => { const t = `${pl.lat.toFixed(6)}, ${pl.lon.toFixed(6)}`; try { await copyText(t); setStatus(`Copied ${t}`); } catch { setStatus('This browser cannot copy here.', true); } },
     full: app.cardFull,
     geoLinks: IN_ANDROID_APP,
     onClose: closePlace,
@@ -1118,6 +1641,7 @@ function closePlace() {
   app.pendingPlace = null;
   app.cardFull = false;
   app.openResult = null;
+  if (app.spot) { app.spot = null; drawSpots(); }
   if (app.openKey) {
     app.openKey = null;
     app.openPlaceRef = null;
@@ -1138,7 +1662,8 @@ function toggleLegend() {
   if (!box.hidden) { closeLegend(); return; }
   closeModals();
   const sort = !app.state.query ? 'nearest' : app.state.sort;
-  renderLegend(box, legendLines({ hasQuery: !!app.state.query, sort, mode: app.session.mode, fromMe: !!app.meUsed }), { onClose: closeLegend });
+  const minutes = app.originUsed && app.results.length ? minutesLegend({ mode: travelMode(), ...app.travel.stats(app.results), originName: app.originName }) : '';
+  renderLegend(box, legendLines({ hasQuery: !!app.state.query, sort, mode: app.session.mode, fromMe: !!app.meUsed, minutes, fromName: app.from ? app.from.name : '', general: app.parsed.chips.some((c) => c.general), likely: app.results.filter((r) => r.likely).length }), { onClose: closeLegend });
   box.hidden = false;
   $('#legend-btn').setAttribute('aria-expanded', 'true');
 }
@@ -1149,8 +1674,26 @@ async function applyPref(k, v) {
   await settings.set('prefs', app.prefs);
   if (k === 'mapStyle') { app.blankStyle = false; app.map.setStyle(STYLE_URLS[v] || STYLE_URLS.dark, { diff: false }); }
   if (k === 'foodLayerUrl') { setFoodLayer(); loadView(); }
+  if (k === 'liveEndpoints') { app.overpass.setEndpoints(v); app.overpass.forgive(); }
   if (k === 'lazyRatings') app.ratings.enabled = v;
   if (k === 'googleSearch') scheduleGoogle();
+  if (k === 'units') { try { app.scale?.setUnit(units()); } catch { /* no scale on this map */ } }
+  if (k === 'travelMode') applyStateToControls();
+  if (k === 'routeAsk' || k === 'transitAsk' || k === 'transitUrl' || k === 'routeWalkUrl' || k === 'routeBikeUrl' || k === 'routeConsent') app.cardDirty = true;
+  if (k === 'nameAsk' || k === 'nameSearchUrl') { app.remote = null; app.listSig = ''; }
+}
+
+/**
+ * "Keep this area": the places of the searched area, fetched live, stay on this device like a
+ * small baked region — never asked for again by themselves, there with no connection (keep.js).
+ * It costs no request: it marks what the search already brought.
+ */
+async function keepHere() {
+  if (!app.session.area) return;
+  const subs = app.area?.subdivisions || [];
+  const name = subs[subs.length - 1]?.name || app.area?.subdivisionName || app.area?.countryName || `${((app.session.area.north + app.session.area.south) / 2).toFixed(3)}, ${((app.session.area.east + app.session.area.west) / 2).toFixed(3)}`;
+  const rec = await keepArea({ name, bounds: app.session.area }, app.overpass.db);
+  setStatus(rec ? `Kept on this device: ${rec.name}, ${rec.places} place${rec.places === 1 ? '' : 's'} — listed in Settings.` : 'Nothing here to keep yet.');
 }
 
 // THE GEAR (docs/FAMILY_UI.md §6): a tap drops down the quick settings; "Open settings" under them is the
@@ -1167,6 +1710,8 @@ function initGearMenu() {
     renderGearMenu(menu, {
       prefs: app.prefs,
       onChange: async (k, v) => { await applyPref(k, v); runSearch(); },
+      keep: { enabled: !!(app.liveHere && app.session.area && app.areaSettled), onKeep: () => { closeGearMenu(); keepHere(); } },
+      saved: { count: app.saved.length, onOpen: () => { closeGearMenu(); openKinds({ saved: true }); } },
       onOpenSettings: () => { closeGearMenu(); openSettings(); },
     });
     menu.hidden = false;
@@ -1180,18 +1725,27 @@ async function openSettings() {
   const panel = $('#settings');
   let usage = null, usageError = null;
   const draw = async () => {
-    const [tiles, google] = await Promise.all([db.count('tiles'), db.count('google')]);
+    const [tiles, google, kept] = await Promise.all([db.count('tiles'), db.count('google'), keptAreas(app.overpass.db)]);
     renderSettings(panel, {
       prefs: app.prefs, usage, usageError, proxyConfigured: !!app.prefs.proxyUrl,
       cacheInfo: `${app.baked ? `Places here come from the food layer baked ${app.baked}. ` : ''}${tiles} map tiles and ${google} Google records cached here.`,
       unknownTerms: app.parsed.unknown,
+      kept, liveDefaults: app.overpass.cfg.endpoints,
+      graphInfo: app.travel?.graph?.index ? `A street network for walking and cycling is on this device where the food layer is baked (${app.travel.graph.index.tiles.length} map tiles, baked ${app.travel.graph.index.baked}): there, minutes and routes are worked out here and nobody is asked.` : 'No street network is on this device.',
+      taught: app.taught.map((t) => ({ token: t.token, label: KINDS[t.kind] || t.kind })),
+      onForget: async (token) => { app.taught = app.taught.filter((t) => t.token !== token); await settings.set('taught', app.taught); app.knowledge.forgetLearned(token); draw(); runSearch(); },
+      namesInfo: app.names?.ready ? `Towns, streets and major places of the baked regions are found by name on this device (${app.names.places.length} towns and villages, ${app.names.features.length} features): nobody is asked.` : 'No gazetteer is on this device.',
+      onWithdraw: async (host) => { const c = { ...(app.prefs.routeConsent || {}) }; delete c[host]; await applyPref('routeConsent', c); draw(); },
+      onRemoveKept: async (id) => { await removeKept(id, app.overpass.db); draw(); },
       onClose: closeModals,
       onChange: async (k, v) => {
         await applyPref(k, v);
         if (k === 'proxyUrl' || k === 'proxyKey') { app.proxy = new Proxy({ baseUrl: app.prefs.proxyUrl, key: app.prefs.proxyKey }); app.ratings = new RatingsLoader(app.proxy, { enabled: app.prefs.lazyRatings !== false, onUpdate: onRatings }); usage = null; usageError = null; loadUsage(); }
         draw(); runSearch();
       },
-      onClearCache: async () => { await db.clear('tiles'); await db.clear('areas'); app.places.clear(); draw(); loadView(); },
+      // Kept areas stay: they are what a person asked to hold on to. Nothing is fetched again
+      // by clearing — the next search does that.
+      onClearCache: async () => { await clearUnkept(app.overpass.db); await db.clear('areas'); draw(); },
       onRefreshUsage: () => { usage = null; usageError = null; draw(); loadUsage(); },
       onTeach: async (terms) => {
         try {
@@ -1219,6 +1773,7 @@ function closeModals() {
   closeGearMenu();
   closeLegend();
   $('#settings').hidden = true;
+  $('#kinds').hidden = true;
   $('#filters').hidden = true;
   $('#filters-btn').setAttribute('aria-expanded', 'false');
   $('#scrim').hidden = true;

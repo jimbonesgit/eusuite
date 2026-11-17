@@ -2,6 +2,39 @@
 // search uses. Everything here is plain lookups over data; nothing about a
 // place, a city or a language is hardcoded.
 
+import { KINDS } from './kinds.js';
+
+/** How surely a kind of place offers a thing (things.json, inferences.json): the weight, the confidence, how far from "it says so". */
+export const STRENGTHS = {
+  definition: { weight: 0.9, confidence: 0.8, steps: 1, word: '' },
+  usually: { weight: 0.7, confidence: 0.6, steps: 2, word: 'usually ' },
+  sometimes: { weight: 0.4, confidence: 0.45, steps: 3, word: 'sometimes ' },
+};
+
+/**
+ * Does a tag rule hold for these tags? 'key=value' (one of a ;-list counts), 'key=*' (any
+ * value), 'key~regex', and 'a&b' for both. The 'tag:' prefix of a signal is optional.
+ */
+export function tagMatch(spec, tags) {
+  if (!tags) return null;
+  let hit = null;
+  for (const part of spec.replace(/^tag:/, '').split('&')) {
+    const eq = part.indexOf('='), tilde = part.indexOf('~');
+    let key, ok;
+    if (tilde >= 0 && (eq < 0 || tilde < eq)) {
+      key = part.slice(0, tilde);
+      ok = tags[key] != null && new RegExp(part.slice(tilde + 1), 'i').test(tags[key]);
+    } else {
+      key = part.slice(0, eq);
+      const val = part.slice(eq + 1), v = tags[key];
+      ok = v != null && (val === '*' ? v !== 'no' : v === val || String(v).split(';').some((x) => x.trim() === val));
+    }
+    if (!ok) return null;
+    if (!hit) hit = `${key}=${tags[key]}`;
+  }
+  return hit;
+}
+
 /** Fold a string for matching: lowercase, strip accents, collapse punctuation. */
 export function normalize(s) {
   if (!s) return '';
@@ -46,27 +79,43 @@ export class Knowledge {
     this.memo = new Map();            // descendants / ancestors / lineage, computed once each
     this.nameHits = new WeakMap();    // place → { lexHits, dishHits }: a name means the same every search
     this.maxPhraseWords = 1;
+    // ── beyond food (kinds.json, things.json, inferences.json, words/*.json) ──
+    this.gkinds = new Map();          // general kind id → its entry in kinds.json
+    this.groups = [];                 // [{ id, label, rank, kinds: [id] }] in the order people need them
+    this.quickFood = [];              // food kinds offered as chips before any search
+    this.tagIndex = new Map();        // OSM key → [{ order, id, value | null, more: [[key, value]] }]
+    this.valueKind = new Map();       // a bare OSM value ("pharmacy") → kind id, for map-tile POIs
+    this.offers = new Map();          // thing or facility id → what offers it, how surely
+    this.offerOfKind = new Map();     // general kind id → the facility that is that kind (atm → "has a cash machine")
+    this.facilitiesAt = new Map();    // host kind id → [facility]
+    this.generalWords = new Map();    // folded word or phrase → [{ type: 'kind' | 'thing', ref, weight, lang }]
+    this.filler = new Set();          // words of a question that carry no meaning ("where can I buy")
+    this.abbr = new Map();            // abbreviations in names, folded: "hbf" → "hauptbahnhof" (words/*.json `abbreviations`)
+    this.kindHours = new Map();       // kind id → what is usually true of its hours
+    this.promSignals = [];            // [{ signal, add, says }]
+    this.languages = [];              // languages the general words are in
+    this.prom = new WeakMap();        // place → { score, says }
   }
 
   static async load(baseUrl = './data/') {
     const index = await (await fetch(baseUrl + 'index.json')).json();
-    const [cuisines, vibes, lexicon, ...dishFiles] = await Promise.all([
-      fetch(baseUrl + index.cuisines).then((r) => r.json()),
-      fetch(baseUrl + index.vibes).then((r) => r.json()),
-      fetch(baseUrl + index.name_lexicon).then((r) => r.json()),
-      ...index.dishes.map((f) => fetch(baseUrl + f).then((r) => r.json())),
-    ]);
+    const get = (f) => fetch(baseUrl + f).then((r) => r.json());
+    const [cuisines, vibes, lexicon, ...dishFiles] = await Promise.all([get(index.cuisines), get(index.vibes), get(index.name_lexicon), ...index.dishes.map(get)]);
+    // Beyond food: absent from an older index, the app is the food finder it was.
+    const optional = (f) => (f ? get(f).catch(() => null) : Promise.resolve(null));
+    const [kinds, things, inferences, ...words] = await Promise.all([optional(index.kinds), optional(index.things), optional(index.inferences), ...(index.words || []).map(optional)]);
     const k = new Knowledge();
     k.build({
       cuisines: cuisines.cuisines,
       vibes: vibes.vibes,
       tokens: lexicon.tokens,
       dishes: dishFiles.flatMap((d) => d.dishes),
+      general: kinds ? { kinds, things, inferences, words: words.filter(Boolean) } : null,
     });
     return k;
   }
 
-  build({ cuisines, vibes, tokens, dishes }) {
+  build({ cuisines, vibes, tokens, dishes, general = null }) {
     const add = (map, key, val) => {
       if (!key) return;
       if (!map.has(key)) map.set(key, new Set());
@@ -100,7 +149,154 @@ export class Knowledge {
       const n = key.split(' ').length;
       if (n > this.maxPhraseWords) this.maxPhraseWords = n;
     }
+    if (general) this.buildGeneral(general);
     this.maxPhraseWords = Math.min(this.maxPhraseWords, 5);
+  }
+
+  // ── beyond food ─────────────────────────────────────────────────────────
+  /**
+   * Kinds of place other than food, the things they offer, what they usually have inside,
+   * and the everyday words for all of it — every bit of it data (web/data, docs/KNOWLEDGE.md).
+   */
+  buildGeneral({ kinds, things, inferences, words = [] }) {
+    const groups = new Map((kinds.groups || []).map((g) => [g.id, { ...g, kinds: [] }]));
+    (kinds.kinds || []).forEach((k, order) => {
+      if (KINDS[k.id] && !this.gkinds.has(k.id)) return; // a food kind keeps its food meaning
+      this.gkinds.set(k.id, { ...k, order, rank: k.rank || groups.get(k.group)?.rank || 'near' });
+      KINDS[k.id] = k.label; // one table of labels for every kind, food or not
+      groups.get(k.group)?.kinds.push(k.id);
+      if (k.hours) this.kindHours.set(k.id, k.hours);
+      for (const spec of k.tags) {
+        const conds = spec.split('&').map((c) => { const i = c.indexOf('='); return [c.slice(0, i), c.slice(i + 1)]; });
+        const [key, value] = conds[0];
+        if (!this.tagIndex.has(key)) this.tagIndex.set(key, []);
+        this.tagIndex.get(key).push({ order, id: k.id, value: value === '*' ? null : value, more: conds.slice(1) });
+        if (value !== '*' && conds.length === 1 && !this.valueKind.has(value)) this.valueKind.set(value, k.id);
+      }
+    });
+    this.groups = [...groups.values()].filter((g) => g.kinds.length);
+    KINDS.named_place = 'Place'; // something found by its name alone (a street, a building)
+    this.quickFood = (kinds.quick_food || []).filter((k) => KINDS[k]);
+    this.promSignals = kinds.prominence || [];
+    const known = (id) => this.gkinds.has(id) || !!KINDS[id];
+    const addOffer = (o, facility) => {
+      const at = Object.fromEntries(Object.entries(o.at || {}).filter(([k, s]) => known(k) && STRENGTHS[s]));
+      const offer = { ...o, at, facility, tagged: o.tagged || [], denied: o.denied || [] };
+      this.offers.set(o.id, offer);
+      if (!facility) return;
+      if (o.kind && this.gkinds.has(o.kind)) this.offerOfKind.set(o.kind, offer);
+      for (const host of Object.keys(at)) { if (!this.facilitiesAt.has(host)) this.facilitiesAt.set(host, []); this.facilitiesAt.get(host).push(offer); }
+    };
+    for (const f of inferences?.facilities || []) addOffer(f, true);
+    for (const t of things?.things || []) addOffer(t, false);
+    for (const h of inferences?.hours || []) if (known(h.kind) && !this.kindHours.has(h.kind)) this.kindHours.set(h.kind, h.note);
+    const addWord = (entry, type, ref, lang) => {
+      const w = typeof entry === 'string' ? entry : entry.w;
+      const weight = typeof entry === 'string' ? 1 : entry.weight ?? 1;
+      // German ß is typed as ss as often as not: both find the word.
+      for (const key of new Set([normalize(w), normalize(w.replace(/ß/g, 'ss'))])) {
+        if (!key) continue;
+        if (!this.generalWords.has(key)) this.generalWords.set(key, []);
+        const list = this.generalWords.get(key);
+        const same = list.find((x) => x.type === type && x.ref === ref);
+        if (same) same.weight = Math.max(same.weight, weight); else list.push({ type, ref, weight, lang });
+        const n = key.split(' ').length;
+        if (n > this.maxPhraseWords) this.maxPhraseWords = n;
+      }
+    };
+    for (const file of words) {
+      if (!this.languages.includes(file.lang)) this.languages.push(file.lang);
+      for (const w of file.filler || []) this.filler.add(normalize(w));
+      for (const [short, long] of Object.entries(file.abbreviations || {})) this.abbr.set(normalize(short), normalize(long.replace(/ß/g, 'ss')));
+      for (const [id, list] of Object.entries(file.kinds || {})) if (known(id)) for (const w of list) addWord(w, 'kind', id, file.lang);
+      for (const [id, list] of Object.entries(file.things || {})) if (this.offers.has(id)) for (const w of list) addWord(w, 'thing', id, file.lang);
+    }
+    // A kind's and a thing's own label always finds it, whatever the language files hold.
+    for (const k of this.gkinds.values()) addWord(k.label, 'kind', k.id, 'en');
+    for (const o of this.offers.values()) if (!o.facility) addWord(o.label, 'thing', o.id, 'en');
+  }
+
+  isGeneral(kind) { return this.gkinds.has(kind); }
+
+  /** The general kind of a place with these tags (the first in kinds.json's order that fits), or null. */
+  kindOf(tags) {
+    if (!tags) return null;
+    let best = null;
+    for (const [key, specs] of this.tagIndex) {
+      const v = tags[key];
+      if (v == null) continue;
+      for (const s of specs) {
+        if (best && s.order >= best.order) continue;
+        if (s.value !== null && v !== s.value) continue;
+        if (s.more.some(([a, b]) => tags[a] !== b)) continue;
+        best = s;
+      }
+    }
+    return best ? best.id : null;
+  }
+
+  /** The kind a map tile's POI is: its subclass is the raw OSM value ("pharmacy", "museum", "bus_stop"). */
+  kindOfTile(subclass, cls) {
+    return this.valueKind.get(subclass) || this.valueKind.get(cls) || null;
+  }
+
+  /** What makes a place this kind, as tag rules ("amenity=pharmacy", "shop=*", "a=b&c=d"). */
+  tagSpecs(kind) { return this.gkinds.get(kind)?.tags || []; }
+
+  /** How surely `kind` offers `offer` where the map is (things.json `where`), or null. */
+  strengthAt(offer, kind, country) {
+    const local = country && offer.where?.[country];
+    if (local && kind in local) return local[kind] && STRENGTHS[local[kind]] ? local[kind] : null;
+    return offer.at[kind] || null;
+  }
+
+  /**
+   * How prominent a place is, from what it says about itself: its kind (a station is a hub),
+   * a Wikidata entry, a Wikipedia article, heritage listing … (kinds.json `prominence`).
+   * → { score (0 to about 1.5), says: [words] }. Food places are not weighed (their ranking is their own).
+   */
+  prominence(place) {
+    let p = this.prom.get(place);
+    if (!p) {
+      const k = this.gkinds.get(place.kind);
+      let score = k?.prom || 0;
+      const says = [];
+      for (const s of this.promSignals) if (tagMatch(s.signal, place.tags)) { score += s.add; if (s.add >= 0.1 && s.says !== 'named') says.push(s.says); }
+      p = { score: Math.round(score * 100) / 100, says }; // not capped: a main station outranks a halt that also has its Wikipedia article
+      this.prom.set(place, p);
+    }
+    return p;
+  }
+
+  /**
+   * What this place likely has inside it, by its kind — and what its tags state outright.
+   * → [{ id, label, how: 'tagged' | 'definition' | 'usually' | 'sometimes', tag? }], surest first.
+   */
+  likelyHere(place, country = null) {
+    const out = [];
+    for (const f of this.facilitiesAt.get(place.kind) || []) {
+      if (f.kind === place.kind || f.denied.some((d) => tagMatch(d, place.tags))) continue;
+      const tag = f.tagged.map((t) => tagMatch(t, place.tags)).find(Boolean);
+      const how = tag ? 'tagged' : this.strengthAt(f, place.kind, country);
+      if (how) out.push({ id: f.id, label: f.label, how, tag: tag || null });
+    }
+    const order = { tagged: 0, definition: 1, usually: 2, sometimes: 3 };
+    return out.sort((a, b) => order[a.how] - order[b.how]);
+  }
+
+  /** The kinds a search for these chips needs loaded beyond the food base: the kinds asked for and the likely hosts. */
+  kindsNeeded(chips, country = null) {
+    const out = new Set();
+    for (const c of chips) {
+      if (c.type === 'kind' && this.gkinds.has(c.ref)) out.add(c.ref);
+      if (c.type === 'thing') {
+        const o = this.offers.get(c.ref);
+        if (!o) continue;
+        for (const k of Object.keys(o.at)) if (this.gkinds.has(k) && this.strengthAt(o, k, country)) out.add(k);
+        for (const k of o.load || []) if (this.gkinds.has(k)) out.add(k); // kinds wanted only for what their tags state (a vending machine)
+      }
+    }
+    return out;
   }
 
   addToken(t) {
@@ -125,6 +321,15 @@ export class Knowledge {
       this.learned.push(t);
       this.addToken(t);
     }
+  }
+
+  /** Take back what was taught for a word (Settings › Words you taught): the word means nothing again. */
+  forgetLearned(token) {
+    const key = normalize(token);
+    const left = (this.wordTokens.get(key) || []).filter((t) => !t.learned);
+    if (left.length) this.wordTokens.set(key, left); else this.wordTokens.delete(key);
+    this.learned = this.learned.filter((t) => normalize(t.token) !== key);
+    this.nameHits = new WeakMap();
   }
 
   cuisine(id) { return this.cuisines.get(id); }

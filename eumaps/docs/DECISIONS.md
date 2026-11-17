@@ -4,6 +4,181 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2026-11-17 (night) — beyond food: a map that finds places, and a knowledge layer for all of it
+
+**Jim, 2026-11-17:** "We can have more non-food integration a bit better,
+like searching known big places and museums or shops for example. It's
+worth expanding out of food a bit to be generally useful as a maps app
+finding places. But of course the main use case / audience target is better
+food finding; it just should accomplish the other minimal requirements to
+be a functional maps app, self-standing, in addition to that dedicated
+work." And: "While at it, the knowledge layer can understand basics about
+non-food stuff too; the intelligence of the knowledge layer is valuable
+beyond food. Food is the most complex so took the most dedicated work, but
+synonyms and likely spots and the value of knowledge extends past and is
+worth building out across categories." On outside services: acceptable "if
+transparent, limited and intelligent."
+
+What was built, and the choices made (each small to overturn):
+
+- **One engine, not a second app.** The same search, list, card, strip,
+  minutes and routes. A place that is not food carries `general: true` and
+  is simply not listed until a search asks for it. Kinds, things, likely
+  spots, prominence and words are data (`docs/KNOWLEDGE.md`).
+- **Food stays first.** Before a search: a row of food kinds, then one
+  "More kinds" (plain case plain; depth behind one More). In the sheet the
+  groups run by how often they are needed — everyday needs, getting around,
+  shops, sights … — never alphabetically. *Overrule:* `kinds.json` `groups`
+  and `quick_food`.
+- **Food searches are untouched** — rows, order, scores, reasons — and a test
+  proves it against the engine without the new files. Where a word means
+  both (wifi, playground, opera — 17 are pinned in the test), the food meaning stays whole
+  and the other is added for places that are not food. A word that had only
+  *happened* to be one word of a dish's name ("post" → Texas barbecue,
+  "hotel" → Karnataka) now means the place.
+- **Likely is never fact.** A thing ("sunscreen") or a facility inside
+  another place ("toilets" in a station) is `Ours`, says its strength and
+  reasoning, lists under "Likely" after every real answer, is a dashed badge
+  and a small faint dot (4 px, 45 %) — the legend explains it. What a tag
+  states (`toilets=yes`) is `OSM` and an answer. What cannot be known is
+  said: a pharmacy's emergency service is not inferable.
+- **Order beyond food:** match strength, then prominence for kinds people
+  visit (Wikidata, Wikipedia, heritage, being a hub — coarse steps, so near
+  ties go by distance), then minutes. For everyday needs nearness comes
+  straight after strength: the pharmacy next door beats a famous one.
+  *Overrule:* `rank` per kind or group in `kinds.json`.
+- **Typing never asks a server for other kinds.** In a baked region typing
+  finds them at once (the layer is on the device). Live, the status line
+  says "Not on this device yet" with a **Search** button; Enter, a kind
+  chip or "Search this area" is the explicit act, and what the words need
+  rides in that search's ONE request (`docs/LIVE_DATA.md` §9).
+- **Names.** Baked: a gazetteer beside the layer — towns, suburbs,
+  villages, major named features, street names with their locality. Live:
+  the place-name server, on its own tap, behind the routing agent's ask.
+  **Default: Nominatim** (OpenStreetMap Foundation). Its usage policy (read
+  2026-11-17) allows requests a person triggers for a moderate number of
+  users, at most one a second, cached, no auto-complete — all kept. Two
+  points are **Jim's to weigh before distributing widely**: it wants an
+  app able to stop using it at the operator's request without an update
+  (here: the address and switch in Settings — the *person* can, the operator
+  cannot reach in), and it does not want its public API built into generic
+  geocoding by code-generating platforms (eumaps is a single app, asked
+  only on a tap). *To make it opt-in like Transitous:* set
+  `ROUTE.services.names.url` to `''` and add a `suggest`.
+- **"Go there" starts afresh for a town or a street** (the name is not a
+  search for the places in it) and keeps the words for a named feature (so
+  "Search this area" finds it in full).
+- **The baked layer carries the other kinds too, and the APK carries the
+  layer** — sizes in `docs/HOSTING.md` §1b. Not baked: benches, shelters,
+  bike stands, phone boxes (found live); only named or notable: parks,
+  memorials, artworks, historic sites.
+- **Teach eumaps this word** now works with no proxy: pick the kind, kept on
+  the device. The proxy's "Ask Claude" stays for food words.
+- **Left for later / not built:** kind names and labels in the interface
+  are English; opening-hours knowledge is shown, never used to filter;
+  Photon or another geocoder is one address away, untested; keeping a
+  searched area's other kinds works, keeping a *name* search does not.
+
+## 2026-11-17 (evening) — getting there: minutes, routes, transit
+
+Plan and what is built: `docs/ROUTING.md`. **Jim's four decisions**
+(answers to ROUTING.md §8, 2026-11-17):
+
+1. **On device or hosted for stage 1** — "either is fine, whatever makes
+   the most sense." → Built on device where a region is baked (a walk/bike
+   graph beside the food layer, swept in the page), and an estimate
+   everywhere else, with a hosted engine only on a tap.
+2. **Regions** — "Ontario and Saxony are tested cases and both used as
+   such, but remember these are test cases and the app shouldn't only work
+   in these two narrow subregions." → Every feature does something sensible
+   anywhere: minutes are *estimated* ("about 9 min") where no graph is on
+   the device; routes and real times can be asked of a server; the hand-off
+   to the phone's map apps works everywhere. The baked regions are simply
+   better (measured, offline, private).
+3. **Scope** — "food is the focus but no reason we can't make it more
+   general too… basic other map features and utilities, no reason not to
+   build in." → A long press marks any spot (the same card: minutes, route,
+   hand-off); any place or spot can be the point the list is measured from
+   ("Minutes from here"); the map has a distance scale. Food stays the
+   centre: nothing new is in the search or the strip of the card.
+4. **Sending origin and destination to a community service** — "can be
+   acceptable if transparent, limited and intelligent." → Only on an
+   explicit tap, for that one question; BEFORE the first request to a
+   server the app says exactly what is sent to which named server (one yes
+   per server, remembered, withdrawable in Settings › Getting there); the
+   starting point of a times request is rounded to a ~55 m grid and places
+   to ~11 m; answers are kept and reused; never in the background, never for
+   every row; addresses are settings (`ROUTE` in `web/src/route.js`);
+   failures are said plainly and the server is then left alone for a
+   doubling while. Switched off, the same controls give the estimate and
+   the hand-off.
+
+Chosen while building (each small to overturn):
+
+- **Minutes are a setting, shown on every row** (`prefs.travelMode`: on
+  foot by default; the walk | bike pair in the list's header, the gear's
+  menu and Settings all set it). The row reads "6 min · 450 m"; an estimate
+  reads "about 6 min · 450 m". "Nearest" orders by minutes when there are
+  minutes.
+- **Speeds are plain and stated**: 4.8 km/h on foot (stairs at half),
+  15 km/h by bike (10 on tracks and loose ground; pushed at walking pace
+  where cycling is not allowed or against a one-way). No hills, no waiting
+  at crossings. An estimate is the straight line × 1.3. All in `SPEEDS` /
+  `ROUTE`; the legend states them from the same numbers.
+- **The graph is baked only where food is**: the z12 tiles with a food
+  place and the ring around them (`bake_graph.py --all-tiles` for
+  everything). Northern Ontario's forest tracks would otherwise triple it.
+- **The graph rides in the APK** with the food layer (it is in `bake/out`),
+  which makes the APK larger by the graph's size (ROUTING.md §10). If that
+  is too much: delete `bake/out/food/graph` before a build and host it
+  instead — the app looks for `<food layer address>/graph/`.
+- **Routing server default: the OpenStreetMap community's OSRM at FOSSGIS**
+  (`routing.openstreetmap.de`, foot and bike). Its stated rules (one
+  request a second at most, no heavy use, attribution) are kept by the
+  client. **Transit server default: none.** Transitous asks apps that use
+  it to be open source, non-commercial and to name a contact; eumaps'
+  source is not published, so the app does not use it by itself. Settings
+  offers "Use Transitous" for the person who decides it applies to them.
+- **A place on a path that touches no street** (OSM has thousands: a
+  footpath across a square, an indoor passage) is reached from the nearest
+  way of the *connected* network; indoor corridors are left out of the bake.
+- **The card keeps its shape**: Google Maps · Share · More. "Getting there"
+  is the first part of the details: Walk · Bike · (Transit) as buttons
+  carrying their minutes — a tap shows the way — then the same three ways
+  handed to Google Maps.
+- Not run on a phone, and never against a real routing or transit server:
+  every server answer in the tests is scripted from the services' published
+  documentation (ROUTING.md §11 lists what is verified from documents and
+  what is not verified at all).
+
+## 2026-11-17 (later) — the live path, made polite; kept areas
+
+Jim: "it only seems to work with baked layer, not accessing real live
+data, refusing my connection". Diagnosis, wire table and his checklist:
+`docs/LIVE_DATA.md`. Chosen:
+
+- **One request per explicit search**, missing tiles merged into rectangles;
+  one in flight; identical requests join. This reverses 2026-10-30's
+  "Overpass is hedged": asking a second server because the first is slow is
+  what fills an address's slots. `lz4.` and `z.overpass-api.de` left the
+  defaults (names of the main instance, to verify); `overpass.openstreetmap.fr`
+  joined (to verify).
+- **Fail-over only on failure**, two servers per search at most, the rest on
+  a tap ("Try another server"); set-asides double (limit 2 min → 1 h) and
+  persist; with all set aside nothing is sent and the status says how long.
+- **The server list is a setting** (Settings › Live OpenStreetMap servers),
+  defaults in `LIVE` (`web/src/overpass.js`).
+- **Expired tiles are shown, then refreshed**; a tile is only ever filed for
+  ground that was asked for.
+- **Keep this area** (gear menu; `web/src/keep.js`): the searched area's
+  tiles never expire and survive "Clear cached map data". No request. The
+  map picture is not kept. Its place in the gear menu is provisional.
+- **No relay through the worker** for Overpass (LIVE_DATA.md §5.3).
+- `meta` stays in the query (the element date feeds the hours-staleness
+  hint); the exact `out` statement that is proven live was left as it is.
+- Not run against any real server or phone: every answer in the tests is
+  scripted.
+
 ## 2026-11-17 — a search stays put; one place card; the list's own header
 
 Jim, after using it on the phone (twelve points). What was chosen:

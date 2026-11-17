@@ -1,0 +1,1 @@
+{"format":1,"baked":"2026-11-17","zoom":12,"extracts":["town"],"speeds":{"walkKmh":4.8,"stepsKmh":2.4,"bikeKmh":15.0,"bikeUnpavedKmh":10.0},"bytes":424,"tiles":["2187/1365","2188/1365"],"note":"made by tests/test_bake_graph.py"}

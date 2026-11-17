@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RUNNING eumaps beyond food</title>
+  <style>body{background:#14110E;color:#E4DACD;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:16px}pre{white-space:pre-wrap}iframe{width:420px;height:760px;border:1px solid #333}</style>
+</head>
+<body>
+  <pre id="out">running…</pre>
+  <iframe id="f"></iframe>
+  <!-- Beyond food, in the REAL app, far from any baked layer (Lima): kinds, things, names, the
+       place-name server behind its ask, teaching a word, a marked spot. Every server answer is
+       scripted here; nothing is sent anywhere (tests/run_offline_app_test.sh makes every outside
+       host unresolvable besides).   Run: tests/run_offline_app_test.sh tests/general.test.html -->
+  <script type="module">
+    const out = [];
+    let pass = 0, fail = 0;
+    const ok = (c, m) => { if (c) { pass++; out.push(`  ok  ${m}`); } else { fail++; out.push(`FAIL  ${m}`); } document.getElementById('out').textContent = out.join('\n') + '\n…'; document.title = `RUNNING ${pass + fail}: ${m}`; };
+    const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m} — got ${JSON.stringify(a)}`);
+    const finish = () => { out.push(`\n${pass} passed, ${fail} failed`); document.getElementById('out').textContent = out.join('\n'); document.title = `${fail ? 'FAIL' : 'PASS'} ${pass} passed, ${fail} failed${fail ? ' :: ' + out.filter((l) => /^(FAIL|CRASH)/.test(l)).join(' || ') : ''}`; };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const until = async (cond, ms = 6000) => { for (let i = 0; i < ms / 50 && !cond(); i++) await sleep(50); return cond(); };
+    const BASE = new URLSearchParams(location.search).get('base') || '/web/';
+
+    async function main() {
+      const f = document.getElementById('f');
+      f.src = `${BASE}index.html`;
+      for (let i = 0; i < 300 && !f.contentWindow?.__eumaps; i++) await sleep(100);
+      const w = f.contentWindow, d = w.document, E = w.__eumaps, A = E.app, ov = A.overpass;
+      const $ = (s) => d.querySelector(s), $$ = (s) => [...d.querySelectorAll(s)];
+      const mem = { tiles: new Map(), areas: new Map(), kv: new Map() };
+      ov.db = {
+        get: async (s, k) => mem[s].get(k), set: async (s, k, v) => { mem[s].set(k, v); }, delete: async (s, k) => { mem[s].delete(k); },
+        getMany: async (s, keys) => new Map(keys.filter((k) => mem[s].has(k)).map((k) => [k, mem[s].get(k)])),
+        setMany: async (s, entries) => { for (const [k, v] of entries) mem[s].set(k, v); }, keys: async (s) => [...mem[s].keys()],
+      };
+      ov.cfg.minGapMs = 0; ov.online = () => true; ov.forgive();
+      const sent = [];   // every query the app sent to a live OpenStreetMap server
+      const names = [];  // every request to the place-name server
+      // A small Lima: what a server would hold. Each query gets back only what it asked for.
+      const at = (i) => ({ lat: -12.05 + 0.0012 * (i % 5) - 0.002, lon: -77.04 + 0.0012 * Math.floor(i / 5) - 0.002 });
+      const world = [
+        { tags: { amenity: 'restaurant', name: 'Comedor Uno', cuisine: 'peruvian' } }, { tags: { amenity: 'cafe', name: 'Café Dos' } }, { tags: { shop: 'supermarket', name: 'Mercado Tres' } },
+        { tags: { amenity: 'pharmacy', name: 'Farmacia Central' } }, { tags: { amenity: 'pharmacy', name: 'Botica Sur' } }, { tags: { shop: 'chemist', name: 'Perfumería Lima' } },
+        { tags: { tourism: 'museum', name: 'Museo Larco', wikidata: 'Q1', wikipedia: 'es:Museo Larco' } }, { tags: { highway: 'residential', name: 'Avenida Larco' } },
+        { tags: { amenity: 'toilets' } }, { tags: { shop: 'mall', name: 'Plaza Lima', toilets: 'yes' } },
+      ].map((e, i) => ({ type: 'node', id: 7000 + i, ...at(i), timestamp: '2026-05-01T00:00:00Z', ...e }));
+      const answer = (status, body) => ({ status, ok: status >= 200 && status < 300, headers: { get: () => null }, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)), json: async () => body });
+      ov.fetch = async (url, init) => {
+        url = String(url);
+        if (url.includes('nominatim')) return answer(200, { address: { country_code: 'pe', country: 'Peru', state: 'Lima', 'ISO3166-2-lvl4': 'PE-LMA' } });
+        const q = decodeURIComponent(init.body.slice(5)); sent.push(q);
+        const hit = (e) => {
+          const t = e.tags;
+          if (/"amenity"~"\^\(restaurant/.test(q) && (['restaurant', 'cafe'].includes(t.amenity) || t.shop === 'supermarket')) return true;
+          for (const m of q.matchAll(/nwr\["(\w+)"(?:="([^"]+)"|~"\^\(([^)]+)\)\$")?\]\(/g)) { const [, k, v, alt] = m; if (k === 'name') continue; if (t[k] && (!v && !alt || t[k] === v || (alt && alt.split('|').includes(t[k])))) { if (k === 'amenity' && /restaurant\|cafe/.test(alt || '')) continue; return true; } }
+          const nm = /nwr\["name"~"([^"]+)",i\]/.exec(q);
+          return !!nm && new RegExp(nm[1], 'i').test(t.name || '');
+        };
+        return answer(200, { elements: world.filter(hit) });
+      };
+      A.services.sleep = async () => {}; A.services.online = () => true;
+      A.services.fetch = async (url) => { names.push(String(url)); return { status: 200, json: async () => [{ lat: '-13.5320', lon: '-71.9675', name: 'Xanadu', display_name: 'Xanadu, Peru', category: 'place', type: 'city', place_rank: 16 }] }; };
+      A.map.querySourceFeatures = () => [];
+      const status = () => $('#status').textContent;
+      const rows = () => $$('#list .row:not(.goto-row)');
+      const type = async (text) => { const q = $('#q'); q.value = text; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(600); };
+      const submit = async () => { $('#search-form').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await sleep(400); };
+
+      // ── food first, before any search ─────────────────────────────────────
+      A.map.jumpTo({ center: [-77.04, -12.05], zoom: 15 });
+      ok(await until(() => A.areaSettled && rows().length > 0), `Lima loads: ${rows().length} food places`);
+      eq(sent.length, 1, 'arriving is ONE request');
+      ok(!/pharmacy|museum|"name"/.test(sent[0]), 'which asks for food only');
+      eq(rows().map((r) => r.querySelector('.name').textContent).sort(), ['Café Dos', 'Comedor Uno', 'Mercado Tres'], 'no search: food places only — no pharmacy, no museum');
+      const quick = $$('#quick button').map((b) => b.textContent);
+      ok(!$('#quick').hidden && quick[0] === 'Restaurant' && quick[quick.length - 1] === 'More kinds' && $('#chips').hidden, `before a search: food kinds, then one “More kinds” (${quick.join(' · ')})`);
+
+      // ── a kind from "More kinds": an explicit search, one request for that kind ──
+      $('#quick .more-kinds').click(); await sleep(60);
+      ok(!$('#kinds').hidden && $$('#kinds h3')[0].textContent === 'Everyday needs' && $('#kinds .kind-grid button').textContent === 'Pharmacy', 'More kinds: groups by how often they are needed, Pharmacy first');
+      $('#kinds [data-kind="pharmacy"]').click();
+      ok(await until(() => sent.length === 2 && rows().some((r) => /Farmacia Central/.test(r.textContent))), 'tapping Pharmacy searches for it');
+      ok($('#kinds').hidden && $('#q').value === 'pharmacy' && $('#quick').hidden && !$('#chips').hidden, 'the sheet closes; the word is in the search box, its chip under it');
+      ok(/nwr\["amenity"="pharmacy"\]/.test(sent[1]) && !/restaurant|supermarket/.test(sent[1]), `ONE request, for pharmacies alone: ${sent[1].slice(46, 120)}…`);
+      eq(rows().map((r) => r.querySelector('.name').textContent).sort(), ['Botica Sur', 'Farmacia Central'], 'the pharmacies — and not the food places');
+      ok(/Pharmacy/.test(rows()[0].querySelector('.meta').textContent) && rows()[0].querySelector('.badge.src-OSM'), 'each row says its kind and why it matched, with a source');
+      await submit();
+      eq(sent.length, 2, 'the same search again: nothing is sent');
+
+      // ── typing is not an explicit search: nothing is sent until one is made ──
+      await type('toilets');
+      eq(sent.length, 2, 'typing “toilets” sends nothing');
+      ok(/Not on this device yet/.test(status()) && $('#status .status-act')?.textContent === 'Search', `the status offers the search: ${status()}`);
+      $('#status .status-act').click();
+      ok(await until(() => sent.length === 3 && rows().length >= 2), 'the tap is the explicit search: one request');
+      ok(/"amenity"~"\^\(toilets\|/.test(sent[2]) && /mall/.test(sent[2]) && !/pharmacy/.test(sent[2]), 'for toilets and the kinds of place that likely have them');
+      const tl = rows().map((r) => r.querySelector('.name').textContent);
+      eq(tl.slice(0, 2), ['Toilets', 'Plaza Lima'], 'the public toilets, then the mall tagged toilets=yes');
+      ok(rows().some((r) => /Café Dos/.test(r.textContent) && r.querySelector('.badge.is-likely')) && $('.likely-head'), 'then, under “Likely”, a café — drawn weaker, saying why');
+      ok(A.placeFeatures.some((ft) => ft.properties.rank === 'likely') && A.placeFeatures.find((ft) => ft.properties.name === 'Plaza Lima').properties.rank !== 'likely', 'on the map a likely place is the small faint dot; a tagged one is not');
+      $('#ranked-btn').click(); await sleep(60);
+      ok(/Match strength first/.test($('#legend').textContent) && $('#legend [data-line="likely"]') && $('#legend .dot-likely'), '“How these are ranked” and the legend say what the weaker dot means');
+      $('#ranked-btn').click(); await sleep(30);
+
+      // ── a name: one name match within the searched area; a place elsewhere only after the ask ──
+      await type('Museo Larco'); await submit();
+      ok(await until(() => sent.length === 4 && rows().some((r) => /Museo Larco/.test(r.textContent))), 'a name search: one request');
+      ok(/nwr\["name"~"(Museo|Larco)",i\]/.test(sent[3]) && (sent[3].match(/nwr\[/g) || []).length === 1, `a single name match: ${sent[3].slice(46, 110)}…`);
+      eq(rows()[0].querySelector('.name').textContent, 'Museo Larco', 'the museum leads (it is the prominent one)');
+      await type('Xanadu'); await submit(); await sleep(300);
+      const askBtn = () => $('[data-act="ask-names"]');
+      ok(askBtn() && /nominatim\.openstreetmap\.org/.test(askBtn().textContent) && names.length === 0, 'a name nobody here knows: “Search place names on …” is offered; nothing was sent');
+      askBtn().click(); await sleep(80);
+      ok(!$('#ask').hidden && /the words you typed \(“Xanadu”\)/.test($('#ask-body').textContent) && /nominatim\.openstreetmap\.org/.test($('#ask-title').textContent) && /Not sent: where you are/.test($('#ask-body').textContent) && names.length === 0, 'first the ask: what is sent, to whom — and still nothing sent');
+      $('#ask-no').click(); await sleep(80);
+      eq([names.length, !!A.prefs.routeConsent['nominatim.openstreetmap.org']], [0, false], '“Not now”: nothing is sent, nothing is remembered');
+      askBtn().click(); await sleep(80); $('#ask-yes').click();
+      ok(await until(() => names.length === 1 && $('.goto-row')), 'a yes: ONE request to the place-name server');
+      ok(/\/search\?q=xanadu&format=jsonv2&limit=8&accept-language=/.test(names[0]) && !/lat|lon|viewbox/.test(names[0]), `only the words went: ${names[0]}`);
+      ok(/Xanadu/.test($('.goto-row .name').textContent) && /Go there/.test($('.goto-row').textContent) && /Nominatim/.test($('.goto-credit').textContent), 'its answer is a row that goes there, with its credit');
+      ok(A.prefs.routeConsent['nominatim.openstreetmap.org'], 'the yes is remembered (Settings › Getting there lists it, with Withdraw)');
+      const before = sent.length;
+      $('.goto-row').click(); await sleep(500);
+      const c = A.map.getCenter();
+      ok(Math.abs(c.lat + 13.532) < 0.01 && Math.abs(c.lng + 71.9675) < 0.01, 'Go there: the map is in Xanadu');
+      ok(!$('#search-area').hidden && sent.length === before && !$('#sheet').hidden && /Xanadu/.test($('#sheet .card-name').textContent), 'its card is up, “Search this area” is offered — and nothing was searched by itself');
+      eq($('#q').value, '', 'a town gone to starts afresh: the name is not a search for the places in it');
+      d.querySelector('#brand').click(); await until(() => !$('#settings').hidden);
+      ok($('#settings [data-consent="nominatim.openstreetmap.org"]') && /Place names elsewhere.*You have agreed/.test($('#settings .leaves').textContent) && $('#settings [data-pref="nameSearchUrl"]') && $('#settings [data-pref="nameAsk"]').checked, 'Settings: the agreement with Withdraw, the server’s address and switch, and “What leaves this phone” says it');
+      $('#settings .sheet-head button').click(); await sleep(60);
+
+      // ── teach eumaps a word ───────────────────────────────────────────────
+      A.map.jumpTo({ center: [-77.04, -12.05], zoom: 15 }); await sleep(300);
+      $('#search-area').click(); await until(() => A.areaSettled); await sleep(200);
+      await type('boticas'); await sleep(200);
+      ok(/isn’t a word eumaps knows yet/.test($('#empty').textContent) && $('#empty [data-act="teach"]'), 'a word nobody knows: “Teach eumaps this word”');
+      $('#empty [data-act="teach"]').click(); await sleep(60);
+      ok(!$('#kinds').hidden && /What is “boticas”\?/.test($('#kinds h2').textContent) && $$('#kinds h3')[0].textContent === 'Eat & drink', 'the kinds to choose from, food first');
+      $('#kinds [data-kind="pharmacy"]').click();
+      ok(await until(() => rows().some((r) => /Botica Sur/.test(r.textContent))), 'taught as Pharmacy, the word finds the pharmacies');
+      eq(A.taught.map((t) => [t.token, t.kind]), [['boticas', 'pharmacy']], 'and is remembered on this device');
+
+      // ── a marked spot: its coordinates copy; it can be saved and gone back to ──
+      let copied = '';
+      w.EumapsAndroid = { copy: (t) => { copied = t; } };
+      E.openSpot({ lat: -12.0508, lng: -77.0421 }); await sleep(150);
+      $('#sheet [data-act="more"]').click(); await sleep(80);
+      $('#sheet [data-act="coords"]').click(); await sleep(60);
+      eq(copied, '-12.050800, -77.042100', 'Copy coordinates: plain lat, lng');
+      ok($$('#sheet .here-line').some((n) => /m from /.test(n.textContent)), `what is here, from this device: ${$$('#sheet .here-line').map((n) => n.textContent).join(' ')}`);
+      $('#sheet [data-act="save"]').click(); await sleep(120);
+      eq(A.saved.length, 1, 'Save place keeps it on this device');
+      $('#gear').click(); await sleep(40);
+      ok($('#gear-menu [data-act="saved"]') && !$('#gear-menu [data-act="saved"]').disabled, 'the gear lists Saved places');
+      $('#gear-menu [data-act="saved"]').click(); await sleep(60);
+      ok(!$('#kinds').hidden && /Saved places/.test($('#kinds h2').textContent) && $('#kinds [data-saved]'), 'a sheet of them, each with Remove');
+      $('#kinds [data-saved] button:last-child').click(); await sleep(120);
+      eq(A.saved.length, 0, 'removed again');
+      delete w.EumapsAndroid;
+      eq(names.length, 1, 'through all of it the place-name server was asked exactly once');
+    }
+    main().catch((e) => { out.push(`CRASH ${e.stack || e}`); fail++; }).finally(finish);
+  </script>
+</body>
+</html>

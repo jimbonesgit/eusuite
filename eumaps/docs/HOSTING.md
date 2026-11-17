@@ -17,6 +17,8 @@ new regions · 7. the Google side.
 
     food/index.json           what is covered
     food/12/<x>/<y>.json      one bundle per zoom-12 map tile that has any food place
+    food/graph/index.json     (optional) which tiles have a walk/bike street network
+    food/graph/12/<x>/<y>.bin (optional) that network, one binary bundle per tile — §1a
 
 - A bundle is `{"elements":[…]}` in Overpass's own shape (nodes with
   `lat`/`lon`; ways and relations with a `center`; `tags`, `timestamp`,
@@ -44,6 +46,118 @@ centre). Rule of thumb: about 350 bytes per place raw, about a fifth of that
 over a host that compresses. DECISIONS.md estimates a country at roughly
 15× Saxony: about 120 MB and 8,000 files for Germany (**to verify** by
 baking it).
+
+### 1a. The walk/bike graph beside it (2026-11-17; `docs/ROUTING.md`)
+
+Written by `bake/bake_graph.py` (or `bake.py --graph`) into `food/graph/`:
+the street and path network of every z12 tile that has a food bundle, plus
+the ring of tiles around those. With it, the minutes on the list and the
+way to a place are worked out on the device; without it the app estimates
+and can ask a routing server on a tap. It is optional and independent: a
+layer without `graph/` works exactly as before.
+
+- A bundle is binary, already gzip-compressed inside the file (the app
+  unwraps it itself), so its size is the same on every host and in the APK.
+  Format: the head of `bake/bake_graph.py`.
+- `graph/index.json` (`format: 1`): `baked`, `extracts`, `tiles`, `bytes`,
+  and the speeds the minutes are made with.
+- The app asks for `<food layer address>/graph/index.json` once at start,
+  and for a bundle only when a search needs it (the tiles around where the
+  minutes are measured from: usually 2–6, at most 12).
+
+**Sizes, measured 2026-11-17** (Saxony + Ontario, graph for the food
+tiles and the ring around them):
+
+| | Saxony | Ontario | Together |
+|---|---|---|---|
+| Graph bundles | 601 | 3,703 | 4,304 |
+| Bytes | 14.1 MB | 26.2 MB | 40.3 MB |
+| Food layer beside it (§1) | 8.2 MB | 12.9 MB | 21.1 MB |
+| Layer + graph | | | **61 MB in 6,190 files** |
+
+One graph bundle: median 2.4 KB, 95 % under 39 KB, largest 369 KB. Rule of
+thumb: the graph is about **twice the food layer's bytes and files** (it
+has bundles in the ring of tiles where no food is), and compresses no
+further in transit. Germany whole would then be roughly 120 MB of food
+layer + 250 MB of graph (**to verify** by baking it): past GitHub Pages'
+comfort for one site sooner than §3 says — about three countries rather
+than eight to ten. A country's graph can also simply be left out: the app
+then estimates there.
+
+### 1b. Every other kind of place, and the gazetteer (2026-11-17, night; `docs/KNOWLEDGE.md`)
+
+`bake/bake.py` now writes two more folders beside the food bundles, in the
+same pass over the extract (`--food-only` leaves them out; `--no-streets`
+leaves out the street names):
+
+- `food/places/12/<x>/<y>.json` — every place of a kind in
+  `web/data/kinds.json` that is not food (pharmacies, stops and stations,
+  shops, museums, parks, doctors, hotels, public offices, churches …), as
+  compact rows `["n123", lat, lon, {tags}]` with only the tags the search
+  and the card read. Kinds marked `bake: none` (benches, shelters, bike
+  stands) are not in it; `named` / `notable` kinds only where named /
+  notable; `lean` kinds (bus stops, post boxes, playgrounds) carry their
+  name and little else.
+- `food/names/places.json` — the gazetteer: towns, suburbs, villages
+  (largest first) and major named features; `food/names/s/<letter>.json` —
+  street names, each once per locality, with the locality and town.
+- `index.json` gains `general: { places, tiles, bytes, names }`. A layer
+  without it works as before: other kinds are then asked live.
+
+The app reads a `places/` bundle only when a search asks for another kind
+there, `names/places.json` once at start (2 MB raw), a street shard only on
+an explicit search with a name in it.
+
+**Sizes, measured 2026-11-17** (the same two extracts, baked for real):
+
+| | Saxony | Ontario | Together |
+|---|---|---|---|
+| Other places | 124,492 | 207,795 | 332,287 |
+| `places/` bundles | 581 | 4,068 | 4,649 |
+| `places/` bytes | 20.8 MB | 27.0 MB | **47.8 MB** (11.1 MB as `.tar.gz`) |
+| Gazetteer: towns and villages · features | | | 7,943 · 24,464 — 1.95 MB |
+| Gazetteer: street names | | | 213,311 in 37 files — 9.8 MB |
+| `names/` in all | | | **11.7 MB** (3.9 MB as `.tar.gz`) |
+| Food bundles, for scale (§1) | 8.2 MB | 13.6 MB | 21.8 MB |
+| `index.json` | | | 119 KB (was 63 KB) |
+
+One `places/` bundle: median 0.6 KB, 95 % under 42 KB, the largest 1.56 MB
+(central Toronto). About 144 bytes per place raw — bus stops (61,268), post
+boxes (23,802) and playgrounds (21,415) are the bulk and the smallest
+records. So **the other kinds are 2.2× the food layer's bytes, and the
+gazetteer another half of it**: before this, layer + graph was 61 MB in
+6,190 files; now it is **122 MB in 10,880 files** (21.8 food + 47.8 other
+places + 11.7 names + 40.3 graph). Over a host that compresses, the JSON
+part travels as about 19 MB instead of 81.
+
+*(The same bake found 1,772 more food places in Ontario than the bake of
+2026-11-15 — all of them places mapped as buildings, e.g. supermarkets; none
+went missing, Saxony is identical at 18,765. Four food tiles are new; the
+graph of §1a was not re-baked for them, so minutes there are estimates until
+it is.)*
+
+**The Android app** carries all of it (`android/build.gradle.kts` bundles
+`bake/out`): the debug APK went from **70.4 MB to 90.2 MB** (+19.8 MB). Decided: keep
+it bundled — it is what makes "pharmacy", "Bahnhof" or "Dresden
+Hauptbahnhof" work with no connection in the baked regions, and there is no
+hosted layer yet to load it from. When the layer is hosted (§4), the lighter
+build is: bake the bundled copy with `--no-streets` (−9.8 MB raw) or
+`--food-only` plus the hosted address as the default (§5); other kinds are
+then asked of the hosted layer, and of live servers where that is out of
+reach.
+
+Scaling the rule of thumb: Germany whole ≈ 120 MB food + 310 MB other
+places + 75 MB names + 250 MB graph (**to verify** by baking it) — well
+past one GitHub Pages site; a country at a time, or object storage (§3).
+A bake takes longer now: Saxony about 7 minutes, Ontario about 25 (it
+reads every way for the street names and weighs every tagged thing against
+160 kinds).
+
+**What the host must do for the graph**: nothing new. Same https and CORS
+rule as the JSON; `.bin` may be served as `application/octet-stream`; a
+host that compresses or decompresses on the way is harmless (the app looks
+at the first two bytes). GitHub Pages' limits (§3) are reached sooner: the
+graph adds about twice the files and twice the bytes of the food layer.
 
 **How the app finds it** (`web/src/main.js` `setFoodLayer`,
 `web/src/foodlayer.js`, `web/src/overpass.js`):
@@ -106,11 +220,17 @@ All commands from `eumaps/`. Python only; no node.
    stop using them.
 
        rm -rf bake/out/food
-       bake/.venv/bin/python bake/bake.py \
+       bake/.venv/bin/python bake/bake.py --graph \
            bake/extracts/sachsen-latest.osm.pbf \
            bake/extracts/ontario-latest.osm.pbf \
            bake/extracts/berlin-latest.osm.pbf \
            -o bake/out
+
+   `--graph` also bakes the walk/bike street network (§1a) — a second read
+   of the extracts; leave it off for places only. The graph alone, for a
+   food layer already baked: `bake/.venv/bin/python bake/bake_graph.py
+   <the same extracts> -o bake/out`. It needs numpy (`pip install numpy`;
+   already in `bake/.venv`).
 
    Saxony took 65 s. For a large extract (a whole country) add
    `--idx sparse_file_array,/tmp/eumaps-nodes.idx` so node positions go to a

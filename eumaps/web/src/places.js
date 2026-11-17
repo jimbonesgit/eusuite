@@ -12,12 +12,38 @@ export const DIETS = {
   vegetarian: 'Vegetarian', vegan: 'Vegan', halal: 'Halal', kosher: 'Kosher', gluten_free: 'Gluten-free',
 };
 
+// Kinds beyond food come from the knowledge layer (web/data/kinds.json), handed in once it
+// has loaded. Without it this module knows food places only, as it always did.
+let general = null;
+/** The food kinds, fixed when this module loads (the knowledge layer later adds every other kind's label to KINDS). */
+const FOOD_KIND = new Set(Object.keys(KINDS));
+export function setGeneralKinds(knowledge) { general = knowledge && knowledge.gkinds?.size ? knowledge : null; }
+
+/** What a place found by its NAME alone is called when it is none of the kinds we know. */
+function namedLabel(t) {
+  if (t.highway) return 'Street';
+  if (t.place) return 'Locality';
+  if (t.building) return 'Building';
+  if (t.natural || t.waterway) return 'Natural feature';
+  return 'Place';
+}
+
+/** The second word of a general place's line: what a catch-all kind actually is, a denomination, a sport. */
+function generalDetail(kind, t) {
+  const wild = general.tagSpecs(kind).map((s) => s.split('=')).find(([k, v]) => v === '*' && t[k]);
+  const v = (wild && t[wild[0]] !== 'yes' ? t[wild[0]] : null) || t.denomination || t.sport || t['healthcare:speciality'] || (t.vending && `sells ${t.vending}`) || null;
+  return v ? String(v).split(';')[0].replace(/_/g, ' ') : null;
+}
+
 /** Build a Place from an Overpass element. Returns null for elements without a usable point or kind. */
 export function placeFromOsm(e) {
   const t = e.tags || {};
   const p = elementPoint(e);
   if (!p) return null;
-  const kind = t.amenity && KINDS[t.amenity] ? t.amenity : t.shop && KINDS[t.shop] ? t.shop : null;
+  const food = FOOD_KIND.has(t.amenity) ? t.amenity : FOOD_KIND.has(t.shop) ? t.shop : null;
+  // Not a food place: one of the other kinds, or — found by a name search — simply a named place.
+  const other = food ? null : general?.kindOf(t) || (e.named && t.name && general ? 'named_place' : null);
+  const kind = food || other;
   if (!kind) return null;
   const names = {};
   for (const [k, v] of Object.entries(t)) if (k.startsWith('name:') && v) names[k.slice(5)] = v;
@@ -45,6 +71,9 @@ export function placeFromOsm(e) {
     description: t.description || null,
     tags: t,
     google: null, // filled in when linked: { id, displayName, businessStatus, rating, ... , fetchedAt: {tier: ms} }
+    // Beyond food: `general` keeps it out of food searches; `detail` is the word after its kind;
+    // `label` stands in for a name it does not have ("Toilets", "Cash machine").
+    ...(other ? { general: true, detail: other === 'named_place' ? null : generalDetail(other, t), name: t.name || t['name:en'] || t.brand || t.operator || null, label: other === 'named_place' ? namedLabel(t) : KINDS[other] } : {}),
   };
 }
 
@@ -63,13 +92,40 @@ export function placeFromTile(f) {
   const kind = TILE_KINDS[p.subclass] || (p.class !== 'shop' && p.class !== 'grocery' ? TILE_KINDS[p.class] : null);
   const id = Number(f.id);
   const type = TILE_TYPES[id % 10];
-  if (!kind || !p.name || !Number.isFinite(id) || !type || f.geometry?.type !== 'Point') return null;
+  if (!p.name || !Number.isFinite(id) || !type || f.geometry?.type !== 'Point') return null;
   const [lon, lat] = f.geometry.coordinates;
+  if (!kind) {
+    // Not food: one of the other kinds, by the tile's subclass (the raw OSM value). The tags
+    // are rebuilt from the kind's own rule, so the full OSM record replaces it under the same key.
+    const gk = general?.kindOfTile(p.subclass, p.class);
+    const spec = gk && general.tagSpecs(gk).find((s) => s.includes(`=${p.subclass}`) || s.includes(`=${p.class}`));
+    if (!spec) return null;
+    const gtags = { name: p.name, ...Object.fromEntries(spec.split('&').map((c) => c.split('='))) };
+    for (const [k, v] of Object.entries(p)) if (k.startsWith('name:') && v && v !== p.name) gtags[k] = v;
+    const gp = placeFromOsm(type === 'node' ? { type, id: Math.floor(id / 10), lat, lon, tags: gtags } : { type, id: Math.floor(id / 10), center: { lat, lon }, tags: gtags });
+    if (gp) gp.thin = true;
+    return gp;
+  }
   const tags = { name: p.name, [SHOP_KINDS.has(kind) ? 'shop' : 'amenity']: kind };
   for (const [k, v] of Object.entries(p)) if (k.startsWith('name:') && v && v !== p.name) tags[k] = v;
   const place = placeFromOsm({ type, id: Math.floor(id / 10), lat, lon, tags });
   if (place) place.thin = true;
   return place;
+}
+
+/**
+ * ANY named thing the map draws (a tapped label that is not a result): a place of a kind we
+ * know when the tile says so, else a plain named place — enough for the one place card.
+ */
+export function placeFromLabel(f, lngLat) {
+  const known = placeFromTile(f);
+  if (known) return known;
+  const p = f.properties || {};
+  const name = p.name || p['name:latin'] || p['name:en'];
+  if (!name) return null;
+  const [lon, lat] = f.geometry?.type === 'Point' ? f.geometry.coordinates : [lngLat.lng, lngLat.lat];
+  const what = String(p.subclass || p.class || f.sourceLayer || 'place').replace(/_/g, ' ');
+  return { key: `label:${lat.toFixed(5)},${lon.toFixed(5)}`, source: 'label', osm: null, lat, lon, name, names: {}, kind: 'named_place', label: `${what[0].toUpperCase()}${what.slice(1)}`, cuisines: [], diet: {}, hoursRaw: null, hours: null, website: null, phone: null, brand: null, brandWikidata: null, description: null, tags: {}, google: null, general: true };
 }
 
 /** Build a Google-only Place (one Google found that OSM does not have). */

@@ -189,7 +189,145 @@ def main():
 
     print(f"{len(cuisines)} cuisines, {len(vibes)} vibes, {len(lexicon)} name tokens, "
           f"{total_dishes} dishes in {len(dish_files)} files")
+    check_general(index)
     return finish()
+
+
+STRENGTHS = {"definition", "usually", "sometimes"}
+TAG_RULE_RE = re.compile(r"^[A-Za-z0-9_:.-]+=([A-Za-z0-9_:.-]+|\*)(&[A-Za-z0-9_:.-]+=([A-Za-z0-9_:.-]+|\*))*$")
+TAG_SIGNAL_RE = re.compile(r"^tag:[A-Za-z0-9_:.-]+(=[^=&]*|~[^&]+)(&[A-Za-z0-9_:.-]+(=[^=&]*|~[^&]+))*$")
+
+
+def food_kinds():
+    """The food kinds of web/src/kinds.js (amenity= and shop= values): things may be offered there too."""
+    src = open(os.path.join(HERE, "..", "web", "src", "kinds.js"), encoding="utf-8").read()
+    out = set()
+    for name in ("FOOD_AMENITIES", "FOOD_SHOPS"):
+        m = re.search(name + r" = \[([^\]]*)\]", src)
+        out.update(re.findall(r"'([a-z_]+)'", m.group(1)) if m else [])
+    return out
+
+
+def check_general(index):
+    """The knowledge beyond food: kinds.json, things.json, inferences.json, words/*.json (docs/KNOWLEDGE.md)."""
+    if not index.get("kinds"):
+        return
+    kinds = load(index["kinds"])
+    things = load(index["things"]) if index.get("things") else {"things": []}
+    inf = load(index["inferences"]) if index.get("inferences") else {"facilities": [], "hours": []}
+    food = food_kinds()
+    groups = {}
+    for g in kinds.get("groups", []):
+        if not ID_RE.match(g.get("id", "")) or not g.get("label") or g.get("rank") not in ("near", "prominence"):
+            err(f"kinds.json/group {g.get('id')}", "needs id, label and rank near|prominence")
+        groups[g.get("id")] = g
+    kind_ids = set()
+    for k in kinds.get("kinds", []):
+        w = f"kinds.json/{k.get('id')}"
+        kid = k.get("id", "")
+        if not ID_RE.match(kid):
+            err(w, "id must be snake_case ascii")
+        if kid in kind_ids:
+            err(w, "duplicate kind id")
+        if kid in food:
+            err(w, "is a food kind (web/src/kinds.js): food kinds stay there")
+        kind_ids.add(kid)
+        if not k.get("label"):
+            err(w, "no label")
+        if k.get("group") not in groups:
+            err(w, f"unknown group {k.get('group')!r}")
+        if not k.get("tags"):
+            err(w, "no tags")
+        for t in k.get("tags", []):
+            if not TAG_RULE_RE.match(t):
+                err(w, f"tag rule {t!r} must be key=value, key=* or a=b&c=d")
+        if k.get("rank", "near") not in ("near", "prominence"):
+            err(w, "rank must be near or prominence")
+        if k.get("bake", "all") not in ("all", "named", "notable", "none"):
+            err(w, "bake must be all, named, notable or none")
+        if "prom" in k:
+            check_weight(w + "/prom", k["prom"], 0.0, 1.0)
+    for q in kinds.get("quick_food", []):
+        if q not in food:
+            err("kinds.json/quick_food", f"{q!r} is not a food kind")
+    for sgn in kinds.get("prominence", []):
+        if not TAG_SIGNAL_RE.match(sgn.get("signal", "")) or not sgn.get("says"):
+            err("kinds.json/prominence", f"{sgn!r} needs a tag: signal and the words it says")
+        check_weight("kinds.json/prominence/" + sgn.get("signal", "?"), sgn.get("add"), 0.0, 1.0)
+    known = kind_ids | food
+    offer_ids = set()
+    def check_offer(fname, o, facility):
+        w = f"{fname}/{o.get('id')}"
+        if not ID_RE.match(o.get("id", "")):
+            err(w, "id must be snake_case ascii")
+        if o.get("id") in offer_ids:
+            err(w, "duplicate id (things and facilities share one space)")
+        offer_ids.add(o.get("id"))
+        for f in ("label", "phrase", "at"):
+            if not o.get(f):
+                err(w, f"missing {f}")
+        for kind, strength in o.get("at", {}).items():
+            if kind not in known:
+                err(w, f"at: unknown kind {kind!r}")
+            if strength not in STRENGTHS:
+                err(w, f"at {kind}: strength must be definition, usually or sometimes")
+        for field in ("tagged", "denied"):
+            for t in o.get(field, []):
+                if not TAG_SIGNAL_RE.match(t):
+                    err(w, f"{field}: {t!r} is not a tag: signal")
+        for cc, local in o.get("where", {}).items():
+            if not re.match(r"^[A-Z]{2}$", cc):
+                err(w, f"where: {cc!r} is not an ISO 3166-1 code")
+            for kind, strength in local.items():
+                if kind not in known or (strength is not None and strength not in STRENGTHS):
+                    err(w, f"where {cc}: {kind!r} → {strength!r}")
+        for kind in o.get("load", []):
+            if kind not in kind_ids:
+                err(w, f"load: unknown kind {kind!r}")
+        if facility and o.get("kind") and o["kind"] not in kind_ids:
+            err(w, f"kind {o['kind']!r} is not a kind of kinds.json")
+    for f in inf.get("facilities", []):
+        check_offer("inferences.json", f, True)
+    for t in things.get("things", []):
+        check_offer("things.json", t, False)
+    for h in inf.get("hours", []):
+        if h.get("kind") not in known or not h.get("note"):
+            err("inferences.json/hours", f"{h.get('kind')!r} needs a known kind and a note")
+    n_words = 0
+    langs = []
+    for rel in index.get("words", []):
+        f = load(rel)
+        if not re.match(r"^[a-z]{2,3}$", f.get("lang", "")):
+            err(rel, "lang must be a language code")
+        langs.append(f.get("lang"))
+        for short, long in f.get("abbreviations", {}).items():
+            if not short or not long or " " in short:
+                err(rel, f"abbreviations: {short!r} → {long!r} must be one short word and what it stands for")
+        for section, ids in (("kinds", known), ("things", offer_ids)):
+            for ident, words in f.get(section, {}).items():
+                if ident not in ids:
+                    err(rel, f"{section}: unknown id {ident!r}")
+                seen = set()
+                for entry in words:
+                    word = entry if isinstance(entry, str) else entry.get("w") if isinstance(entry, dict) else None
+                    if not word or word != word.strip():
+                        err(rel, f"{section}/{ident}: bad word {entry!r}")
+                        continue
+                    if isinstance(entry, dict):
+                        check_weight(f"{rel}/{ident}/{word}", entry.get("weight"), 0.0, 1.0)
+                    if word.lower() in seen:
+                        err(rel, f"{section}/{ident}: {word!r} listed twice")
+                    seen.add(word.lower())
+                    n_words += 1
+    worded = set()
+    for rel in index.get("words", []):
+        worded.update(load(rel).get("things", {}).keys())
+    for t in things.get("things", []):
+        if t.get("id") not in worded:
+            err("things.json/" + t.get("id", "?"), "no words in any language file: nobody could search for it")
+    print(f"{len(kind_ids)} kinds beyond food in {len(groups)} groups, {len(things.get('things', []))} things, "
+          f"{len(inf.get('facilities', []))} facilities, {len(inf.get('hours', []))} hours notes, "
+          f"{n_words} words in {len(langs)} languages ({', '.join(langs)})")
 
 
 def finish():

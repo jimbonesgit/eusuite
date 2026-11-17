@@ -23,6 +23,9 @@ export class FoodLayer {
     this.index = null;
     this.bundles = new Map(); // "x/y" → promise of elements
     this.insideMemo = new Map(); // z14 tile key → inside a baked boundary?
+    this.general = new Map();    // "x/y" → promise of the bundle's other kinds of place
+    this.namesPromise = null;    // the gazetteer (names/places.json)
+    this.streets = new Map();    // first letter → promise of that shard of street names
   }
 
   /** The index, fetched once per session (null when the layer is unreachable). */
@@ -30,7 +33,7 @@ export class FoodLayer {
     if (!this.indexPromise) {
       this.indexPromise = this.fetch(`${this.baseUrl}index.json`, { cache: 'no-cache' })
         .then((r) => (r.ok ? r.json() : null))
-        .then((idx) => { this.index = idx && idx.format === 1 && Array.isArray(idx.tiles) ? { ...idx, tileSet: new Set(idx.tiles) } : null; return this.index; })
+        .then((idx) => { this.index = idx && idx.format === 1 && Array.isArray(idx.tiles) ? { ...idx, tileSet: new Set(idx.tiles), generalSet: Array.isArray(idx.general?.tiles) ? new Set(idx.general.tiles) : null } : null; return this.index; })
         .catch(() => { this.index = null; return null; });
     }
     return this.indexPromise;
@@ -88,6 +91,46 @@ export class FoodLayer {
     if (!idx.tzByTile) return null;
     const i = idx.tzByTile[FoodLayer.bundleOf(tile).key];
     return i === undefined ? null : idx.zones[i];
+  }
+
+  /**
+   * The bake's OTHER kinds of place (pharmacies, stations, museums … — web/data/kinds.json) for a
+   * tile: 'yes' = a bundle holds them, 'empty' = baked ground with none, 'no' = not baked here
+   * (or a bake from before there were any): ask live.
+   */
+  coversGeneral(tile) {
+    if (!this.index?.generalSet || this.covers(tile) === 'no') return 'no';
+    return this.index.generalSet.has(FoodLayer.bundleOf(tile).key) ? 'yes' : 'empty';
+  }
+
+  /** The other kinds of place in one bundle, in Overpass's element shape (the bake writes [key, lat, lon, tags]). */
+  generalBundle(key) {
+    if (!this.general.has(key)) {
+      this.general.set(key, this.fetch(`${this.baseUrl}places/${BUNDLE_ZOOM}/${key}.json`)
+        .then((r) => { if (r.status === 404) return []; if (!r.ok) throw new Error(`places layer ${r.status}`); return r.json(); })
+        .then((rows) => rows.map(([k, lat, lon, tags]) => {
+          const type = { n: 'node', w: 'way', r: 'relation' }[k[0]], id = +k.slice(1);
+          return type === 'node' ? { type, id, lat, lon, tags } : { type, id, center: { lat, lon }, tags };
+        }))
+        .catch((e) => { this.general.delete(key); throw e; }));
+    }
+    return this.general.get(key);
+  }
+
+  /** The gazetteer baked beside the layer: { places, features, streets: [letters] }, or null where there is none. */
+  names() {
+    if (!this.namesPromise) {
+      this.namesPromise = this.load().then((idx) => (idx?.general?.names ? this.fetch(`${this.baseUrl}names/places.json`).then((r) => (r.ok ? r.json() : null)) : null)).catch(() => null);
+    }
+    return this.namesPromise;
+  }
+
+  /** One shard of the baked street names ([[name, lat, lon, locality index, town index], …]); [] when absent. */
+  streetShard(letter) {
+    if (!this.streets.has(letter)) {
+      this.streets.set(letter, this.fetch(`${this.baseUrl}names/s/${letter}.json`).then((r) => (r.ok ? r.json() : [])).catch(() => { this.streets.delete(letter); return []; }));
+    }
+    return this.streets.get(letter);
   }
 
   /** Elements of one bundle (fetched once per session). */

@@ -1,9 +1,17 @@
-// OpenStreetMap via Overpass: the complete base list. The map view is cut
-// into fixed tiles (zoom 14 ≈ 2.4 × 1.5 km at mid latitudes); each tile is
-// fetched once, cached in IndexedDB for a week, and the view is assembled from
-// cached tiles. Several public mirrors are tried in turn with exponential
-// backoff, and at most a few tiles go into one request so a slow mirror never
-// blocks everything.
+// OpenStreetMap, live, through Overpass — for everywhere no baked food layer covers.
+// docs/LIVE_DATA.md is the account of what goes over the wire and why.
+//
+// The searched area is cut into fixed tiles (zoom 14 ≈ 2.4 × 1.5 km at mid latitudes);
+// each tile is fetched once and kept in IndexedDB. The rules, all of them in LIVE below:
+//   · ONE request per explicit search: the missing tiles are merged into a few rectangles
+//     and asked for in a single query. Nothing is ever asked because the map moved.
+//   · One request in flight at a time; an identical one joins it instead of being sent.
+//   · A tile is reused for a week; after that it is shown at once and refreshed behind.
+//     A tile of a KEPT area (keep.js) is never asked for again unless a person asks.
+//   · Servers are independent public instances, asked in order. One that fails is set
+//     aside (longer each time, or for as long as it says) and the next is asked — at
+//     most LIVE.endpointsPerSearch of them per search, never in a loop, never two at once.
+//   · Every failure is told apart (LiveError.kind) so the app can say what happened.
 
 import { db } from './db.js';
 import { FOOD_AMENITIES, FOOD_SHOPS } from './kinds.js';
@@ -11,23 +19,50 @@ import { FoodLayer } from './foodlayer.js';
 
 export { FOOD_AMENITIES, FOOD_SHOPS };
 
-export const DEFAULT_MIRRORS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://lz4.overpass-api.de/api/interpreter',
-  'https://z.overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
-];
+/**
+ * Everything about the live path that someone may want to change, in one place.
+ * `endpoints` is only the default: Settings › Live OpenStreetMap servers replaces it on
+ * a device without a rebuild (prefs.liveEndpoints). Addresses and their operators' usage
+ * policies are TO VERIFY before a release — see docs/LIVE_DATA.md.
+ */
+export const LIVE = {
+  endpoints: [
+    'https://overpass-api.de/api/interpreter',          // the main instance (FOSSGIS)
+    'https://overpass.private.coffee/api/interpreter',  // Private.coffee
+    'https://overpass.kumi.systems/api/interpreter',    // Kumi Systems
+    'https://overpass.openstreetmap.fr/api/interpreter', // OpenStreetMap France
+  ],
+  /** What the query declares to the server. Small declared needs are admitted sooner. */
+  serverTimeoutS: 25,
+  maxSizeBytes: 64 * 1024 * 1024,
+  /** How long this side waits for one server before calling it silent. */
+  clientTimeoutMs: 40000,
+  /** The most ground one request may ask for, in z14 tiles (nearest the middle first). */
+  maxTiles: 36,
+  /** Missing tiles are merged into at most this many rectangles; more than that → their bounding box. */
+  maxRects: 6,
+  /** How many cached tiles one search reads at most (a far-out view covers thousands). */
+  maxTilesRead: 400,
+  tileTtlMs: 7 * 24 * 60 * 60 * 1000,
+  /** Requests are at least this far apart, whoever they go to. */
+  minGapMs: 2000,
+  /** Servers asked for one search before it gives up and says so. */
+  endpointsPerSearch: 2,
+  /** Set-aside time per kind of failure: [first, longest] seconds, doubling in between. */
+  backoffS: { limit: [120, 3600], busy: [60, 1800], timeout: [120, 1800], unreachable: [60, 1800], bad: [300, 3600] },
+  /** A server's own "Retry-After" is honoured within these bounds (seconds). */
+  retryAfterS: [30, 3600],
+  /** Sent inside the query as a comment: a page cannot set its User-Agent, so this is how the operator learns who asks. */
+  ident: 'eumaps food finder: one request per search, kept on the device',
+};
 
+export const DEFAULT_MIRRORS = LIVE.endpoints; // the old name
 const GOOD_MIRROR_KEY = 'eumaps.overpass.good';
-const PENALTY_KEY = 'eumaps.overpass.penalty';
-/** How long a mirror may stay silent before the next one is asked alongside it. */
-const HEDGE_MS = 10000;
+const PENALTY_KEY = 'eumaps.live.aside';
 
 export const TILE_ZOOM = 14;
-export const TILE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-export const MAX_TILES_PER_VIEW = 20;
-const TILES_PER_REQUEST = 4;
+export const TILE_TTL_MS = LIVE.tileTtlMs;
+export const MAX_TILES_PER_VIEW = LIVE.maxTiles;
 
 // ── tile maths ────────────────────────────────────────────────────────────
 export function lonToX(lon, z) { return Math.floor(((lon + 180) / 360) * 2 ** z); }
@@ -59,170 +94,487 @@ export function tilesForBounds(b, z = TILE_ZOOM) {
 // ── query building ────────────────────────────────────────────────────────
 function bboxStr(b) { return `${b.south.toFixed(6)},${b.west.toFixed(6)},${b.north.toFixed(6)},${b.east.toFixed(6)}`; }
 
-export function buildFoodQuery(tiles) {
+/**
+ * Merge tiles into rectangles of whole tiles: runs along each row, then equal runs of
+ * neighbouring rows. A solid block becomes one rectangle; a ring around cached ground, four.
+ * Returns [{ x0, y0, x1, y1, z }] (inclusive).
+ */
+export function tileRects(tiles) {
+  if (!tiles.length) return [];
+  const z = tiles[0].z;
+  const rows = new Map();
+  for (const t of tiles) { if (!rows.has(t.y)) rows.set(t.y, []); rows.get(t.y).push(t.x); }
+  const rects = [];
+  let open = []; // rectangles still growing downwards
+  for (const y of [...rows.keys()].sort((a, b) => a - b)) {
+    const xs = [...new Set(rows.get(y))].sort((a, b) => a - b);
+    const runs = [];
+    for (const x of xs) { const last = runs[runs.length - 1]; if (last && last[1] === x - 1) last[1] = x; else runs.push([x, x]); }
+    const next = [];
+    for (const [x0, x1] of runs) {
+      const grow = open.find((r) => r.x0 === x0 && r.x1 === x1 && r.y1 === y - 1);
+      if (grow) { grow.y1 = y; next.push(grow); } else { const r = { x0, y0: y, x1, y1: y, z }; rects.push(r); next.push(r); }
+    }
+    open = next;
+  }
+  return rects;
+}
+
+/** The one rectangle around them all. */
+function hullRect(tiles) {
+  return { x0: Math.min(...tiles.map((t) => t.x)), y0: Math.min(...tiles.map((t) => t.y)), x1: Math.max(...tiles.map((t) => t.x)), y1: Math.max(...tiles.map((t) => t.y)), z: tiles[0].z };
+}
+
+export function rectBounds(r) {
+  const nw = tileBounds(r.x0, r.y0, r.z), se = tileBounds(r.x1, r.y1, r.z);
+  return { south: se.south, west: nw.west, north: nw.north, east: se.east };
+}
+
+function rectTiles(r) {
+  const out = [];
+  for (let x = r.x0; x <= r.x1; x++) for (let y = r.y0; y <= r.y1; y++) out.push({ x, y, z: r.z, key: tileKey(x, y, r.z) });
+  return out;
+}
+
+/**
+ * What to ask for a set of missing tiles: a few rectangles, or — when they are too
+ * scattered — the box around them. Returns { rects, tiles } where `tiles` is every tile
+ * the answer will be complete for.
+ */
+export function planRequest(missing, { maxRects = LIVE.maxRects } = {}) {
+  let rects = tileRects(missing);
+  if (rects.length > maxRects) rects = [hullRect(missing)];
+  const seen = new Map();
+  for (const r of rects) for (const t of rectTiles(r)) seen.set(t.key, t);
+  return { rects, tiles: [...seen.values()] };
+}
+
+/**
+ * The food query for rectangles of ground (or, as before, for a list of tiles): every
+ * place that serves or sells food, as one point each with its tags. `meta` is asked for
+ * because the element's date feeds the "hours may be old" hint. The limits it declares
+ * are small on purpose (LIVE): a public server admits a modest query sooner.
+ */
+export function buildFoodQuery(tilesOrRects, { timeoutS = LIVE.serverTimeoutS, maxSize = LIVE.maxSizeBytes, ident = LIVE.ident } = {}) {
   const am = `^(${FOOD_AMENITIES.join('|')})$`;
   const sh = `^(${FOOD_SHOPS.join('|')})$`;
-  const parts = tiles.map((t) => {
-    const bb = bboxStr(tileBounds(t.x, t.y, t.z));
+  const parts = tilesOrRects.map((t) => {
+    const bb = bboxStr('x0' in t ? rectBounds(t) : tileBounds(t.x, t.y, t.z));
     return `nwr["amenity"~"${am}"](${bb});nwr["shop"~"${sh}"](${bb});`;
   });
-  return `[out:json][timeout:60];(${parts.join('')});out center tags meta;`;
+  return `[out:json][timeout:${timeoutS}][maxsize:${maxSize}];(${parts.join('')});out center tags meta;${ident ? `/* ${ident.replace(/\*\//g, '')} */` : ''}`;
 }
+
+const FOOD_AM = new Set(FOOD_AMENITIES), FOOD_SH = new Set(FOOD_SHOPS);
+/** Is this a food place by its tags (the same two lists the food query asks for)? */
+export function isFoodTags(t) { return !!t && (FOOD_AM.has(t.amenity) || FOOD_SH.has(t.shop)); }
+
+const quoted = (v) => String(v).replace(/[\\"]/g, '');
+const reSafe = (v) => String(v).replace(/[.*+?^${}()|[\]\\"]/g, '');
+
+/**
+ * Overpass statements for KINDS of place over one box, from their tag rules (kinds.json:
+ * 'key=value', 'key=*', 'a=b&c=d'). Values of one key are asked for together, so ten kinds
+ * are a handful of statements, never one each.
+ */
+export function kindStatements(specs, bb) {
+  const byKey = new Map(); // key → Set of values, or null for "any value"
+  const compound = [];
+  for (const spec of specs) {
+    const conds = spec.split('&').map((c) => { const i = c.indexOf('='); return [c.slice(0, i), c.slice(i + 1)]; });
+    if (conds.length > 1) { compound.push(conds); continue; }
+    const [key, value] = conds[0];
+    if (value === '*') byKey.set(key, null);
+    else if (byKey.get(key) !== null) { if (!byKey.has(key)) byKey.set(key, new Set()); byKey.get(key).add(value); }
+  }
+  const out = [];
+  for (const [key, values] of byKey) out.push(values === null ? `nwr["${quoted(key)}"](${bb});` : values.size === 1 ? `nwr["${quoted(key)}"="${quoted([...values][0])}"](${bb});` : `nwr["${quoted(key)}"~"^(${[...values].map(reSafe).join('|')})$"](${bb});`);
+  // A rule of two tags whose first tag is asked for anyway (any station, when underground stations are wanted) is already covered.
+  for (const conds of compound) {
+    const [k0, v0] = conds[0];
+    const have = byKey.get(k0);
+    if (have === null || have?.has(v0)) continue;
+    out.push(`nwr${conds.map(([k, v]) => (v === '*' ? `["${quoted(k)}"]` : `["${quoted(k)}"="${quoted(v)}"]`)).join('')}(${bb});`);
+  }
+  return out.join('');
+}
+
+/** The statement of a NAME search: anything in the box whose name holds the word, whatever its case. */
+export function nameStatement(word, bb) {
+  const w = reSafe(String(word).replace(/[^\p{L}\p{N} '-]/gu, ' ').replace(/\s+/g, ' ').trim());
+  return w ? `nwr["name"~"${w}",i](${bb});` : '';
+}
+
+/**
+ * THE one query of a search: only what this search needs. Food places for the ground not yet
+ * on the device (`foodRects`, exactly buildFoodQuery's statements); the kinds a kind or thing
+ * search asked for (`specs` over `kindRects`); a name match for a name search (`name` within
+ * `nameBounds`). Never "everything". With food alone it is buildFoodQuery to the letter.
+ */
+export function buildQuery({ foodRects = [], kindRects = [], specs = [], name = null, nameBounds = null }, { timeoutS = LIVE.serverTimeoutS, maxSize = LIVE.maxSizeBytes, ident = LIVE.ident } = {}) {
+  const am = `^(${FOOD_AMENITIES.join('|')})$`;
+  const sh = `^(${FOOD_SHOPS.join('|')})$`;
+  const parts = foodRects.map((t) => { const bb = bboxStr('x0' in t ? rectBounds(t) : tileBounds(t.x, t.y, t.z)); return `nwr["amenity"~"${am}"](${bb});nwr["shop"~"${sh}"](${bb});`; });
+  if (specs.length) for (const r of kindRects) parts.push(kindStatements(specs, bboxStr(rectBounds(r))));
+  if (name && nameBounds) parts.push(nameStatement(name, bboxStr(nameBounds)));
+  return `[out:json][timeout:${timeoutS}][maxsize:${maxSize}];(${parts.join('')});out center tags meta;${ident ? `/* ${ident.replace(/\*\//g, '')} */` : ''}`;
+}
+
+/** Where the kinds of one tile are kept on the device ("g/pharmacy/14/8754/5484"), and a name search's answer. */
+export function generalKey(kind, tileK) { return `g/${kind}/${tileK}`; }
+export function nameKey(word) { return `gn/${String(word).toLowerCase()}`; }
 
 export function buildAreaQuery(lat, lon) {
-  return `[out:json][timeout:20];is_in(${lat.toFixed(5)},${lon.toFixed(5)})->.a;(area.a["ISO3166-1"]["admin_level"="2"];area.a["ISO3166-2"];);out tags;`;
+  return `[out:json][timeout:10];is_in(${lat.toFixed(5)},${lon.toFixed(5)})->.a;(area.a["ISO3166-1"]["admin_level"="2"];area.a["ISO3166-2"];);out tags;`;
 }
 
-// ── fetching with mirror rotation ─────────────────────────────────────────
+// ── what can go wrong, told apart ─────────────────────────────────────────
+/**
+ * kind: 'offline'     this device has no connection (nothing was sent)
+ *       'wait'        every server is set aside; `waitS` until the first may be asked (nothing was sent)
+ *       'limit'       the server refused: too many requests from this connection (429 / rate_limited)
+ *       'busy'        the server is overloaded or the query ran out of its time (502/503/504, "timed out")
+ *       'timeout'     no answer within LIVE.clientTimeoutMs
+ *       'unreachable' the request never got an answer: refused, blocked, no route, bad address
+ *       'bad'         it answered, but not with map data (a sign-in page, a 4xx/5xx of another kind)
+ * `tried` lists every server asked for this request: [{ endpoint, kind, status, waitS }].
+ */
+export class LiveError extends Error {
+  constructor(kind, { endpoint = null, status = null, waitS = null, detail = '' } = {}) {
+    super(`${kind}${status ? ` ${status}` : ''}${detail ? `: ${detail}` : ''}`);
+    this.name = 'LiveError';
+    this.kind = kind; this.endpoint = endpoint; this.status = status; this.waitS = waitS; this.detail = detail;
+    this.tried = [];
+  }
+}
+
+export function hostOf(endpoint) { try { return new URL(endpoint).host; } catch { return String(endpoint); } }
+
+export function waitWords(s) {
+  if (s == null) return '';
+  return s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
+}
+
+/** Seconds from a Retry-After value (a number of seconds, or a date), or null. */
+export function retryAfterSeconds(value, now = Date.now()) {
+  if (value == null || value === '') return null;
+  if (/^\s*\d+\s*$/.test(value)) return +value;
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, Math.round((at - now) / 1000)) : null;
+}
+
+/** Tell an answer that is not JSON apart by what the page says (Overpass answers errors as HTML). */
+function kindFromBody(text) {
+  if (/rate_limited|too many requests/i.test(text)) return 'limit';
+  if (/timeout|timed out|too busy|server load|out of memory|dispatcher/i.test(text)) return 'busy';
+  return 'bad';
+}
+
+/**
+ * One plain sentence for a failed live request, naming each server asked and what it did.
+ * `another` = a server that has not been asked is still available; `restS` = seconds until one is, when none.
+ */
+export function liveMessage(e, { another = false, restS = 0 } = {}) {
+  if (!(e instanceof LiveError)) return { text: `OpenStreetMap: ${e?.message || e}`, another };
+  if (e.kind === 'offline') return { text: 'No network — showing what is on this device.', another: false };
+  if (e.kind === 'wait') return { text: `Every OpenStreetMap server is resting after a refusal — next try in ${waitWords(e.waitS)}.`, another: false };
+  const say = (t) => {
+    const h = hostOf(t.endpoint);
+    switch (t.kind) {
+      case 'limit': return `${h}: limit reached, wait ${waitWords(t.waitS)}`;
+      case 'busy': return `${h}: busy${t.status ? ` (${t.status})` : ''}`;
+      case 'timeout': return `${h}: no answer in ${Math.round(LIVE.clientTimeoutMs / 1000)} s`;
+      case 'unreachable': return `${h}: unreachable (refused, blocked, or no connection)`;
+      default: return `${h}: no map data${t.status ? ` (${t.status})` : ''}`;
+    }
+  };
+  const tried = e.tried.length ? e.tried : [e];
+  // Nothing left to ask: say when the first of them may be asked again.
+  return { text: tried.map(say).join(' · ') + (!another && restS > 0 ? ` — next try in ${waitWords(restS)}` : ''), another };
+}
+
+// ── asking, one server at a time ──────────────────────────────────────────
 export class OverpassClient {
-  constructor({ mirrors = DEFAULT_MIRRORS, fetchImpl = globalThis.fetch, onStatus = () => {}, layer = null } = {}) {
-    this.layer = layer; // a FoodLayer (baked bundles) asked before any mirror, or null
-    this.mirrors = [...mirrors];
+  constructor({ mirrors, endpoints = mirrors, fetchImpl = globalThis.fetch, onStatus = () => {}, layer = null, knowledge = null, config = {}, store = db, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), online = () => (typeof navigator === 'undefined' || navigator.onLine !== false), storage = null } = {}) {
+    this.cfg = { ...LIVE, ...config };
+    this.layer = layer; // a FoodLayer (baked bundles) asked before any server, or null
+    this.knowledge = knowledge; // tells what kind a place is beyond food (kinds.json); null = food only
+    this.db = store;    // where tiles are kept (IndexedDB; tests bring their own)
     this.fetch = (...args) => fetchImpl.call(globalThis, ...args); // fetch must be called on window, never detached
     this.onStatus = onStatus;
-    this.penalty = new Map(); // mirror → until timestamp
-    // Mirrors set aside stay set aside across a restart: a rate limit (429) is per connection
-    // and renews with every request, so knocking again at each launch keeps the door shut.
-    try { for (const [m, until] of Object.entries(JSON.parse(localStorage.getItem(PENALTY_KEY) || '{}'))) if (until > Date.now()) this.penalty.set(m, until); } catch { /* storage may be blocked */ }
-    this.inflight = new Map(); // tile key → promise
-    // The mirror that last answered goes first next time: some networks are refused by
-    // one mirror and not another (overpass-api.de refused Jim's whole connection).
-    try { const good = localStorage.getItem(GOOD_MIRROR_KEY); if (good && this.mirrors.includes(good)) this.mirrors = [good, ...this.mirrors.filter((m) => m !== good)]; } catch { /* storage may be blocked */ }
+    this.now = now; this.sleep = sleep; this.online = online;
+    this.storage = storage || { getItem: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, setItem: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage may be blocked */ } } };
+    this.jobs = new Map();   // query → { promise, ctrl, waiters }: an identical request joins, never doubles
+    this.queue = Promise.resolve(); // one request in flight at a time
+    this.lastSentAt = 0;
+    this.requests = 0;       // how many requests left this device (tests and Settings read it)
+    this.lastFailAt = 0;
+    this.areaMiss = new Map(); // cell → when its lookup last failed
+    // Servers set aside stay set aside across a restart: a limit is per connection, and
+    // knocking again at each launch keeps the door shut.
+    this.aside = new Map(); // endpoint → { until, n }
+    try { for (const [m, v] of Object.entries(JSON.parse(this.storage.getItem(PENALTY_KEY) || '{}'))) if (v && v.until > this.now()) this.aside.set(m, v); } catch { /* unreadable: start clean */ }
+    this.setEndpoints(endpoints);
   }
 
-  remember(mirror) {
-    if (this.mirrors[0] !== mirror) this.mirrors = [mirror, ...this.mirrors.filter((m) => m !== mirror)];
-    try { localStorage.setItem(GOOD_MIRROR_KEY, mirror); } catch { /* storage may be blocked */ }
+  /** The servers to ask, in order (Settings). Empty or unusable → the defaults. */
+  setEndpoints(list) {
+    const clean = cleanEndpoints(list);
+    this.endpoints = clean.length ? clean : [...this.cfg.endpoints];
+    // The one that last answered goes first: some networks are refused by one server and not another.
+    const good = this.storage.getItem(GOOD_MIRROR_KEY);
+    if (good && this.endpoints.includes(good)) this.endpoints = [good, ...this.endpoints.filter((m) => m !== good)];
+  }
+  get mirrors() { return this.endpoints; }
+
+  remember(endpoint) {
+    this.aside.delete(endpoint);
+    this.saveAside();
+    if (this.endpoints[0] !== endpoint) this.endpoints = [endpoint, ...this.endpoints.filter((m) => m !== endpoint)];
+    this.storage.setItem(GOOD_MIRROR_KEY, endpoint);
   }
 
-  orderedMirrors() {
-    const now = Date.now();
-    return this.mirrors.filter((m) => (this.penalty.get(m) || 0) <= now).concat(this.mirrors.filter((m) => (this.penalty.get(m) || 0) > now));
+  /** Servers that may be asked now, in order. */
+  available() {
+    const now = this.now();
+    return this.endpoints.filter((m) => (this.aside.get(m)?.until || 0) <= now);
   }
+
+  /** Seconds until the first set-aside server may be asked again (0 = one is free now). */
+  waitSeconds() {
+    if (this.available().length) return 0;
+    const now = this.now();
+    return Math.ceil((Math.min(...this.endpoints.map((m) => this.aside.get(m).until)) - now) / 1000);
+  }
+
+  /** Set a server aside after a failure: for as long as it asked, else longer each time in a row. */
+  setAside(endpoint, kind, retryAfterS = null) {
+    const prev = this.aside.get(endpoint);
+    const n = (prev?.n || 0) + 1;
+    const [first, longest] = this.cfg.backoffS[kind] || this.cfg.backoffS.bad;
+    let s = Math.min(longest, first * 2 ** (n - 1));
+    if (retryAfterS != null) s = Math.min(this.cfg.retryAfterS[1], Math.max(this.cfg.retryAfterS[0], retryAfterS, kind === 'limit' ? 0 : s));
+    this.aside.set(endpoint, { until: this.now() + s * 1000, n });
+    this.saveAside();
+    return s;
+  }
+  saveAside() { this.storage.setItem(PENALTY_KEY, JSON.stringify(Object.fromEntries(this.aside))); }
+
+  /** A person changed the servers or asked to start over: forget who was set aside. */
+  forgive() { this.aside.clear(); this.saveAside(); }
 
   /**
-   * Run a query, hedged across mirrors: the best mirror first; one that fails asks the
-   * next at once; one still silent after HEDGE_MS gets the next asked alongside it. The
-   * first answer wins and the rest are cancelled. Overpass only adds details (cuisine,
-   * hours, diet) to places the map tiles already gave, so nothing waits on it.
+   * Run a query. An identical query already on its way is joined. Otherwise it waits its
+   * turn (one in flight, LIVE.minGapMs apart) and asks the available servers in order,
+   * moving to the next only when one FAILS — at most LIVE.endpointsPerSearch of them.
+   * Rejects with a LiveError saying what happened; never retries by itself.
    */
   run(query, { signal } = {}) {
-    const mirrors = this.orderedMirrors();
-    const controllers = [];
-    const cancelAll = () => { for (const c of controllers) c.abort(); };
+    if (signal?.aborted) return Promise.reject(new DOMException('aborted', 'AbortError'));
+    let job = this.jobs.get(query);
+    if (!job) {
+      const ctrl = new AbortController();
+      job = { ctrl, waiters: 0, promise: null };
+      const turn = this.queue.then(() => this.ask(query, ctrl));
+      this.queue = turn.then(() => {}, () => {});
+      job.promise = turn.finally(() => { if (this.jobs.get(query) === job) this.jobs.delete(query); });
+      job.promise.catch(() => {}); // each waiter hears of it; nobody else has to
+      this.jobs.set(query, job);
+    }
+    job.waiters++;
     return new Promise((resolve, reject) => {
-      let next = 0, pending = 0, done = false, lastErr = null, hedge = null;
-      const finish = (fn, v) => { if (done) return; done = true; clearTimeout(hedge); cancelAll(); fn(v); };
-      if (signal) signal.addEventListener('abort', () => finish(reject, new DOMException('aborted', 'AbortError')), { once: true });
-      const launch = () => {
-        if (done) return;
-        clearTimeout(hedge);
-        if (next >= mirrors.length) { if (!pending) finish(reject, lastErr || new Error('Overpass unavailable')); return; }
-        const mirror = mirrors[next++];
-        const ctrl = new AbortController();
-        controllers.push(ctrl);
-        pending++;
-        this.onStatus({ phase: 'request', mirror, attempt: next });
-        hedge = setTimeout(launch, HEDGE_MS);
-        this.attempt(mirror, query, ctrl).then(
-          (json) => { pending--; this.remember(mirror); finish(resolve, json); },
-          (e) => {
-            pending--;
-            if (done) return;
-            lastErr = e;
-            this.onStatus({ phase: 'retry', mirror, error: String(e.message || e) });
-            launch();
-          },
-        );
-      };
-      launch();
+      let left = false;
+      const leave = () => { if (left) return; left = true; if (--job.waiters === 0) { job.ctrl.abort(); if (this.jobs.get(query) === job) this.jobs.delete(query); } reject(new DOMException('aborted', 'AbortError')); };
+      signal?.addEventListener('abort', leave, { once: true });
+      job.promise.then((v) => { if (!left) { left = true; resolve(v); } }, (e) => { if (!left) { left = true; reject(e); } });
     });
   }
 
-  /** One request to one mirror. Failures set the mirror aside for a while. */
-  async attempt(mirror, query, ctrl) {
-    const started = Date.now();
-    const timer = setTimeout(() => ctrl.abort(), 60000);
-    try {
-      const res = await this.fetch(mirror, {
-        method: 'POST',
-        body: 'data=' + encodeURIComponent(query),
-        // A plain form post: any custom header would make the browser send a CORS
-        // preflight first, which some mirrors refuse.
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        signal: ctrl.signal,
-      });
-      if (res.status === 429 || res.status === 504 || res.status === 502) {
-        // 429 = this connection asked too often: leave that mirror alone for a good while.
-        this.setAside(mirror, res.status === 429 ? 10 * 60000 : 60000);
-        throw new Error(`mirror busy (${res.status})`);
+  async ask(query, ctrl) {
+    const aborted = () => new DOMException('aborted', 'AbortError');
+    if (ctrl.signal.aborted) throw aborted();
+    if (!this.online()) throw new LiveError('offline');
+    const candidates = this.available().slice(0, this.cfg.endpointsPerSearch);
+    if (!candidates.length) throw new LiveError('wait', { waitS: this.waitSeconds() });
+    const tried = [];
+    for (const endpoint of candidates) {
+      const gap = this.lastSentAt + this.cfg.minGapMs - this.now();
+      if (gap > 0) await this.sleep(gap);
+      if (ctrl.signal.aborted) throw aborted();
+      this.onStatus({ phase: 'request', endpoint, mirror: endpoint, attempt: tried.length + 1 });
+      try {
+        const json = await this.attempt(endpoint, query, ctrl);
+        this.remember(endpoint);
+        return json;
+      } catch (e) {
+        if (!(e instanceof LiveError)) throw e; // cancelled by whoever asked: nobody's fault
+        if (e.kind === 'offline') throw e;
+        e.waitS = this.setAside(endpoint, e.kind, e.waitS);
+        tried.push({ endpoint, kind: e.kind, status: e.status, waitS: e.waitS, detail: e.detail });
+        this.lastFailAt = this.now();
+        e.tried = tried;
+        this.onStatus({ phase: 'failed', endpoint, mirror: endpoint, kind: e.kind, error: e.message });
+        // A query the server calls wrong is wrong everywhere: do not carry it to the next one.
+        if (endpoint === candidates[candidates.length - 1] || (e.kind === 'bad' && e.status === 400)) throw e;
       }
-      if (!res.ok) throw new Error(`overpass ${res.status}`);
-      const json = await res.json();
-      if (json.remark && /timed out|runtime error/i.test(json.remark)) throw new Error(json.remark);
-      return json;
-    } catch (e) {
-      // Refused at once (blocked network, dead host) or hung to the timeout: set it aside
-      // rather than going back to it for the next tile. Cancelled because another won: not its fault.
-      const refused = e instanceof TypeError && Date.now() - started < 5000;
-      const hung = e.name === 'AbortError' && Date.now() - started >= 59000;
-      if (refused || hung) this.setAside(mirror, refused ? 15 * 60000 : 5 * 60000);
-      else if (e.name !== 'AbortError') this.setAside(mirror, 30000);
-      throw e;
-    } finally {
-      clearTimeout(timer);
     }
+    throw new LiveError('wait', { waitS: this.waitSeconds() }); // not reached
   }
 
-  setAside(mirror, ms) {
-    const until = Date.now() + ms;
-    if ((this.penalty.get(mirror) || 0) < until) this.penalty.set(mirror, until);
-    try { localStorage.setItem(PENALTY_KEY, JSON.stringify(Object.fromEntries(this.penalty))); } catch { /* storage may be blocked */ }
+  /** One request to one server; throws a LiveError that says which kind of failure it was. */
+  async attempt(endpoint, query, ctrl) {
+    let silent = false;
+    const inner = new AbortController();
+    const timer = setTimeout(() => { silent = true; inner.abort(); }, this.cfg.clientTimeoutMs);
+    const onOuter = () => inner.abort();
+    ctrl.signal.addEventListener('abort', onOuter, { once: true });
+    const lost = (e) => {
+      if (ctrl.signal.aborted && !silent) return e; // cancelled
+      if (silent) return new LiveError('timeout', { endpoint });
+      return this.online() ? new LiveError('unreachable', { endpoint, detail: String(e?.message || e) }) : new LiveError('offline');
+    };
+    try {
+      this.lastSentAt = this.now();
+      this.requests++;
+      let res, text;
+      try {
+        res = await this.fetch(endpoint, {
+          method: 'POST',
+          body: 'data=' + encodeURIComponent(query),
+          // A plain form post: any custom header would make the browser send a CORS
+          // preflight first, which some servers refuse.
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          signal: inner.signal,
+        });
+        text = await res.text();
+      } catch (e) { throw lost(e); }
+      const status = res.status;
+      // Readable only when the server exposes it to pages (Access-Control-Expose-Headers); else null.
+      const waitS = retryAfterSeconds(res.headers?.get?.('Retry-After'), this.now());
+      if (status === 429) throw new LiveError('limit', { endpoint, status, waitS });
+      if (status === 502 || status === 503 || status === 504) throw new LiveError('busy', { endpoint, status, waitS });
+      if (!res.ok) throw new LiveError(status === 400 ? 'bad' : kindFromBody(text), { endpoint, status, waitS, detail: status === 400 ? 'the server refused the query' : '' });
+      let json;
+      try { json = JSON.parse(text); } catch { throw new LiveError(kindFromBody(text), { endpoint, status, detail: 'the answer was a page, not data' }); }
+      if (!json || !Array.isArray(json.elements)) throw new LiveError('bad', { endpoint, status, detail: 'no elements in the answer' });
+      // Overpass says "200" and puts a failed run in `remark`; what it returned is then incomplete.
+      if (json.remark && /timed out|runtime error|out of memory/i.test(json.remark)) throw new LiveError('busy', { endpoint, status, detail: json.remark.slice(0, 120) });
+      return json;
+    } finally {
+      clearTimeout(timer);
+      ctrl.signal.removeEventListener('abort', onOuter);
+    }
   }
 
   /**
-   * Load every tile covering `bounds`. Resolves to { elements, tiles, truncated, fromCache, fetched }.
-   * Cached tiles come back immediately via `onPartial`, then missing ones are fetched in small batches.
+   * The OTHER kinds of place a search needs (need = { kinds: Set<kind id>, name: word | null }),
+   * as far as this device has them: from the baked layer's bundles where it covers, from tiles
+   * of earlier searches elsewhere. Sends nothing. → { elements, missTiles, missKinds, askName,
+   * liveTiles }: what is here, and what only a server could add (loadBounds asks for that in
+   * the search's one request — only when the search was an explicit act).
    */
-  async loadBounds(bounds, { onPartial = () => {}, force = false, signal } = {}) {
+  async generalKnown(bounds, need) {
+    const out = { elements: [], missTiles: [], missKinds: new Set(), askName: false, liveTiles: [] };
+    const kn = this.knowledge;
+    if (!kn || !need || (!need.kinds?.size && !need.name)) return out;
+    const all = tilesForBounds(bounds);
+    if (this.layer) await this.layer.load();
+    const baked = (t) => !!this.layer && this.layer.coversGeneral(t) !== 'no';
+    const byId = new Map();
+    const word = need.name ? need.name.toLowerCase() : null;
+    const named = (e) => !!word && [e.tags?.name, e.tags?.['name:en'], e.tags?.alt_name, e.tags?.official_name].some((n) => n && n.toLowerCase().includes(word));
+    const take = (e, kind = kn.kindOf(e.tags)) => {
+      if (isFoodTags(e.tags)) return;
+      if (kind && need.kinds?.has(kind)) byId.set(`${e.type[0]}${e.id}`, e);
+      else if (named(e)) byId.set(`${e.type[0]}${e.id}`, kind ? e : { ...e, named: true });
+    };
+    // The baked layer: whole bundles, read once per session, nothing kept twice.
+    const bundles = new Set(all.filter((t) => baked(t) && this.layer.coversGeneral(t) === 'yes').map((t) => FoodLayer.bundleOf(t).key));
+    const b = bounds, pad = 0.02;
+    for (const r of await Promise.allSettled([...bundles].map((k) => this.layer.generalBundle(k)))) {
+      if (r.status !== 'fulfilled') continue;
+      for (const e of r.value) { const p = elementPoint(e); if (p && p.lat >= b.south - pad && p.lat <= b.north + pad && p.lon >= b.west - pad && p.lon <= b.east + pad) take(e); }
+    }
+    // Everywhere else: what earlier searches brought, per kind and tile.
+    const live = all.filter((t) => !baked(t)).slice(0, this.cfg.maxTilesRead);
+    out.liveTiles = live;
+    const now = this.now();
+    const kinds = [...(need.kinds || [])];
+    if (live.length && kinds.length) {
+      const cached = await this.db.getMany('tiles', live.flatMap((t) => kinds.map((k) => generalKey(k, t.key))));
+      const missing = new Set();
+      for (const t of live) for (const k of kinds) {
+        const c = cached.get(generalKey(k, t.key));
+        if (c) for (const e of c.elements) take(e, k);
+        if (!c || !(c.kept || now - c.fetchedAt < this.cfg.tileTtlMs)) { missing.add(t.key); out.missKinds.add(k); }
+      }
+      out.missTiles = live.filter((t) => missing.has(t.key));
+    }
+    if (live.length && word) {
+      const c = await this.db.get('tiles', nameKey(word));
+      const hull = rectBounds(hullRect(live.slice(0, this.cfg.maxTiles)));
+      const covers = c && c.bounds && c.bounds.south <= hull.south + 1e-9 && c.bounds.north >= hull.north - 1e-9 && c.bounds.west <= hull.west + 1e-9 && c.bounds.east >= hull.east - 1e-9;
+      if (c) for (const e of c.elements) take(e);
+      out.askName = !(covers && (c.kept || now - c.fetchedAt < this.cfg.tileTtlMs));
+      out.nameBounds = hull;
+    }
+    out.elements = [...byId.values()];
+    return out;
+  }
+
+  /**
+   * Everything known for `bounds`. Resolves to { elements, tiles, truncated, fromCache,
+   * fetched, requests, live, oldest, baked }. What is on the device comes back at once via
+   * `onPartial` — tiles past their week included (they are refreshed, not withheld) — then
+   * the baked layer's bundles, then ONE live request for what is still missing.
+   * A failure rejects with a LiveError; what was shown stays shown.
+   *
+   * `need` = { kinds, name, live }: the other kinds of place this search asked for
+   * (generalKnown). What the device lacks of them rides in the SAME one request — and only
+   * when `need.live` says the search was an explicit act. They come back as `general`,
+   * apart from the food `elements`.
+   */
+  async loadBounds(bounds, { onPartial = () => {}, force = false, signal, need = null } = {}) {
     if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
     const all = tilesForBounds(bounds);
     const layerIdx = this.layer ? await this.layer.load() : null;
-    // Baked tiles are free; the cap is for what would have to be asked of Overpass.
-    const layered = layerIdx ? all.filter((t) => this.layer.covers(t) !== 'no') : [];
-    const askable = all.filter((t) => !layered.includes(t));
-    const truncated = askable.length > MAX_TILES_PER_VIEW;
-    const tiles = [...layered, ...(truncated ? askable.slice(0, MAX_TILES_PER_VIEW) : askable)];
-    const cached = await db.getMany('tiles', tiles.map((t) => t.key));
-    const now = Date.now();
-    const fresh = [], missing = [];
+    const inLayer = (t) => !!layerIdx && this.layer.covers(t) !== 'no';
+    // Baked tiles are free; the caps are for reading a far-out view and for what must be asked live.
+    const layered = all.filter(inLayer);
+    const askable = all.filter((t) => !inLayer(t));
+    const tiles = [...layered, ...askable.slice(0, this.cfg.maxTilesRead)];
+    const cached = await this.db.getMany('tiles', tiles.map((t) => t.key));
+    const now = this.now();
+    const fresh = [], missing = [], shown = [];
     for (const t of tiles) {
       const c = cached.get(t.key);
-      const inLayer = layerIdx && this.layer.covers(t) !== 'no';
-      // A tile from the layer is fresh while the bake it came from is the current one.
-      const ok = c && !force && (inLayer ? c.baked === layerIdx.baked : now - c.fetchedAt < TILE_TTL_MS);
-      if (ok) fresh.push({ tile: t, data: c });
+      // A tile from the layer is fresh while the bake it came from is the current one; a
+      // live tile for a week; a kept tile until a person refreshes it.
+      const ok = c && !force && (inLayer(t) ? c.baked === layerIdx.baked : c.kept || now - c.fetchedAt < this.cfg.tileTtlMs);
+      if (ok) fresh.push(t);
       else missing.push(t);
+      if (c) shown.push(c);
     }
     const byId = new Map();
     const absorb = (els) => { for (const e of els) byId.set(`${e.type[0]}${e.id}`, e); };
-    for (const f of fresh) absorb(f.data.elements);
-    let oldest = fresh.length ? Math.min(...fresh.map((f) => f.data.fetchedAt)) : null;
-    let baked = fresh.map((f) => f.data.baked).filter(Boolean).sort()[0] || null;
-    if (fresh.length) onPartial({ elements: [...byId.values()], pending: missing.length, oldest, baked });
+    for (const c of shown) absorb(c.elements);
+    let oldest = shown.length ? Math.min(...shown.map((c) => c.fetchedAt)) : null; // of what is on show now
+    let baked = shown.map((c) => c.baked).filter(Boolean).sort()[0] || null;
+    const keptFlag = (key) => (cached.get(key)?.kept ? { kept: true } : {});
+    if (shown.length) onPartial({ elements: [...byId.values()], pending: missing.length, oldest, baked });
     // The layer first: whole bundles, cut into tiles and cached like any other.
-    const fromLayer = layerIdx ? missing.filter((t) => this.layer.covers(t) !== 'no') : [];
+    const fromLayer = missing.filter(inLayer);
     if (fromLayer.length) {
       const bundles = new Map();
       for (const t of fromLayer) { const b = FoodLayer.bundleOf(t); if (!bundles.has(b.key)) bundles.set(b.key, []); bundles.get(b.key).push(t); }
       const settled = await Promise.allSettled([...bundles.keys()].map((k) => (this.layer.covers(bundles.get(k)[0]) === 'yes' ? this.layer.bundle(k) : Promise.resolve([]))));
       if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-      const fetchedAt = Date.now();
+      const fetchedAt = this.now();
       const perTile = new Map(fromLayer.map((t) => [t.key, []]));
       let gotAny = false;
       [...bundles.keys()].forEach((k, i) => {
         const r = settled[i];
-        if (r.status !== 'fulfilled') return; // unreachable right now: Overpass may still answer for these
+        if (r.status !== 'fulfilled') return; // unreachable right now
         gotAny = true;
         for (const e of r.value) {
           const p = elementPoint(e);
@@ -231,33 +583,76 @@ export class OverpassClient {
           if (perTile.has(tk)) perTile.get(tk).push(e);
         }
         for (const t of bundles.get(k)) { absorb(perTile.get(t.key)); }
-        db.setMany('tiles', bundles.get(k).map((t) => [t.key, { fetchedAt, baked: layerIdx.baked, elements: perTile.get(t.key) }])).catch(() => {});
+        this.db.setMany('tiles', bundles.get(k).map((t) => [t.key, { fetchedAt, baked: layerIdx.baked, elements: perTile.get(t.key), ...keptFlag(t.key) }])).catch(() => {});
       });
       const got = new Set([...bundles.keys()].filter((k, i) => settled[i].status === 'fulfilled').flatMap((k) => bundles.get(k).map((t) => t.key)));
-      for (let i = missing.length - 1; i >= 0; i--) if (got.has(missing[i].key)) missing.splice(i, 1);
+      // A layer tile whose bundle did not come but which is on the device from an earlier bake
+      // stays as it is: the layer's ground is never asked of a live server while a copy exists.
+      for (let i = missing.length - 1; i >= 0; i--) if (got.has(missing[i].key) || (inLayer(missing[i]) && cached.has(missing[i].key))) missing.splice(i, 1);
       if (gotAny) { baked = baked ? [baked, layerIdx.baked].sort()[0] : layerIdx.baked; onPartial({ elements: [...byId.values()], pending: missing.length, oldest, baked }); }
     }
-    let fetched = 0;
-    for (let i = 0; i < missing.length; i += TILES_PER_REQUEST) {
-      if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-      const batch = missing.slice(i, i + TILES_PER_REQUEST);
-      const json = await this.run(buildFoodQuery(batch), { signal });
-      const fetchedAt = Date.now();
-      // Assign each element to the tile its centre falls in, so each tile caches its own.
-      const perTile = new Map(batch.map((t) => [t.key, []]));
+    // The other kinds of place this search needs, as far as the device has them.
+    const gen = need ? await this.generalKnown(bounds, need) : null;
+    if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+    const general = new Map((gen?.elements || []).map((e) => [`${e.type[0]}${e.id}`, e]));
+    if (gen?.elements.length) onPartial({ elements: [...byId.values()], general: [...general.values()], pending: missing.length, oldest, baked });
+    const genAsk = !!gen && need.live !== false && (gen.missTiles.length > 0 || gen.askName);
+    // Then ONE live request: the nearest missing tiles, merged into a few rectangles.
+    const truncated = missing.length > this.cfg.maxTiles || askable.length > this.cfg.maxTilesRead;
+    let fetched = 0, requests = 0;
+    if (missing.length || genAsk) {
+      const opts = { timeoutS: this.cfg.serverTimeoutS, maxSize: this.cfg.maxSizeBytes, ident: this.cfg.ident };
+      const plan = missing.length ? planRequest(missing.slice(0, this.cfg.maxTiles), { maxRects: this.cfg.maxRects }) : { rects: [], tiles: [] };
+      const genPlan = genAsk && gen.missTiles.length ? planRequest(gen.missTiles.slice(0, this.cfg.maxTiles), { maxRects: this.cfg.maxRects }) : { rects: [], tiles: [] };
+      const askKinds = genPlan.tiles.length ? [...gen.missKinds] : [];
+      const query = genAsk
+        ? buildQuery({ foodRects: plan.rects, kindRects: genPlan.rects, specs: askKinds.flatMap((k) => this.knowledge.tagSpecs(k)), name: gen.askName ? need.name : null, nameBounds: gen.nameBounds }, opts)
+        : buildFoodQuery(plan.rects, opts);
+      const json = await this.run(query, { signal });
+      requests = 1;
+      const fetchedAt = this.now();
+      if (genAsk) {
+        // The same answer holds the other kinds: each goes to its kind and tile, so the next search for it asks nothing.
+        const word = gen.askName ? need.name.toLowerCase() : null;
+        const files = new Map(genPlan.tiles.flatMap((t) => askKinds.map((k) => [generalKey(k, t.key), []])));
+        const hits = [];
+        for (const e of json.elements || []) {
+          const p = elementPoint(e);
+          if (!p || isFoodTags(e.tags)) continue;
+          const kind = this.knowledge.kindOf(e.tags);
+          const isNamed = !!word && [e.tags?.name, e.tags?.['name:en'], e.tags?.alt_name, e.tags?.official_name].some((n) => n && n.toLowerCase().includes(word));
+          if (kind) files.get(generalKey(kind, tileKey(lonToX(p.lon, TILE_ZOOM), latToY(p.lat, TILE_ZOOM))))?.push(e);
+          if (isNamed) hits.push(kind ? e : { ...e, named: true });
+          if ((kind && need.kinds?.has(kind)) || isNamed) general.set(`${e.type[0]}${e.id}`, kind ? e : { ...e, named: true });
+        }
+        const was = files.size ? await this.db.getMany('tiles', [...files.keys()]) : new Map();
+        const rows = [...files].map(([k, els]) => [k, { fetchedAt, elements: els, ...(was.get(k)?.kept ? { kept: true } : {}) }]);
+        if (word) rows.push([nameKey(word), { fetchedAt, bounds: gen.nameBounds, elements: hits }]);
+        await this.db.setMany('tiles', rows);
+        json.elements = (json.elements || []).filter((e) => isFoodTags(e.tags)); // what follows files the food
+      }
+      // Each element goes to the tile its centre falls in. One whose centre lies outside what was
+      // asked (a building reaching over the edge) is shown but NOT filed: a tile that was never
+      // asked for must not come to look complete because one place of it is known.
+      const perTile = new Map(plan.tiles.map((t) => [t.key, []]));
       for (const e of json.elements || []) {
         const p = elementPoint(e);
         if (!p) continue;
-        const k = tileKey(lonToX(p.lon, TILE_ZOOM), latToY(p.lat, TILE_ZOOM));
-        if (perTile.has(k)) perTile.get(k).push(e);
-        else perTile.set(k, [e]); // ways whose centre is just outside: still keep under their own tile
+        perTile.get(tileKey(lonToX(p.lon, TILE_ZOOM), latToY(p.lat, TILE_ZOOM)))?.push(e);
       }
-      await db.setMany('tiles', [...perTile].map(([k, els]) => [k, { fetchedAt, elements: els }]));
+      // The box around scattered tiles can cover tiles that were not read above: keep their flag.
+      const unread = plan.tiles.filter((t) => !cached.has(t.key)).map((t) => t.key);
+      if (unread.length) for (const [k, v] of await this.db.getMany('tiles', unread)) cached.set(k, v);
+      await this.db.setMany('tiles', [...perTile].map(([k, els]) => [k, { fetchedAt, elements: els, ...keptFlag(k) }]));
       absorb(json.elements || []);
-      fetched += batch.length;
-      onPartial({ elements: [...byId.values()], pending: missing.length - fetched, oldest, baked });
+      fetched = plan.tiles.length;
+      onPartial({ elements: [...byId.values()], general: [...general.values()], pending: 0, oldest, baked });
     }
-    return { elements: [...byId.values()], tiles: tiles.length, truncated, fromCache: fresh.length, fetched, oldest, baked };
+    // The age to report is that of what was NOT just refreshed.
+    const kept = fresh.map((t) => cached.get(t.key)?.fetchedAt).filter(Boolean);
+    oldest = kept.length ? Math.min(...kept) : null;
+    const live = tiles.some((t) => !inLayer(t) && (cached.has(t.key) || fetched));
+    return { elements: [...byId.values()], general: [...general.values()], generalPending: !!gen && !genAsk && (gen.missTiles.length > 0 || gen.askName), tiles: tiles.length, truncated, fromCache: fresh.length, fetched, requests, live, oldest, baked };
   }
 
   /**
@@ -270,16 +665,21 @@ export class OverpassClient {
    */
   async areaCodes(lat, lon) {
     const key = `${(Math.floor(lat * 4) / 4).toFixed(2)},${(Math.floor(lon * 4) / 4).toFixed(2)}`;
-    const cached = await db.get('areas', key);
+    const cached = await this.db.get('areas', key);
     // Entries cached before every level was kept lack `subdivisions`; look again for those.
     if (cached && cached.codes?.subdivisions && Date.now() - cached.fetchedAt < 90 * 24 * 3600 * 1000) return cached.codes;
+    const none = cached?.codes || { country: null, subdivision: null, subdivisions: [] };
+    // A lookup that just failed is not repeated with every search (ten minutes), and nothing is sent with no network.
+    if (!this.online() || this.now() - (this.areaMiss.get(key) || -Infinity) < 10 * 60000) return none;
     let codes = null;
     try { codes = await nominatimArea(lat, lon, this.fetch); } catch { /* fall back to Overpass */ }
-    if (!codes?.country) {
+    // Overpass second — in the same single file as every other request, and not while its
+    // servers are refusing: a region name is not worth a slot the places need.
+    if (!codes?.country && this.available().length === this.endpoints.length && this.now() - this.lastFailAt > 10 * 60000) {
       try { codes = await this.overpassArea(lat, lon); } catch { codes = null; }
     }
-    if (!codes?.country) return cached?.codes || { country: null, subdivision: null, subdivisions: [] };
-    await db.set('areas', key, { fetchedAt: Date.now(), codes });
+    if (!codes?.country) { this.areaMiss.set(key, this.now()); return none; }
+    await this.db.set('areas', key, { fetchedAt: Date.now(), codes });
     return codes;
   }
 
@@ -296,6 +696,22 @@ export class OverpassClient {
     }
     return finishCodes(codes);
   }
+}
+
+/** Usable server addresses from a list or a text of one per line: https only (a page served over https may not ask http). */
+export function cleanEndpoints(list) {
+  const lines = Array.isArray(list) ? list : String(list || '').split(/[\s,]+/);
+  const out = [];
+  for (const raw of lines) {
+    const v = String(raw || '').trim();
+    if (!v) continue;
+    let u;
+    try { u = new URL(v); } catch { continue; }
+    const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+    if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) continue;
+    if (!out.includes(u.href)) out.push(u.href);
+  }
+  return out;
 }
 
 function finishCodes(codes) {

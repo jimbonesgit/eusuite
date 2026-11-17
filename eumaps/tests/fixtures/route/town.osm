@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="eumaps test">
+  <node id="100" version="1" lat="51.3400000" lon="12.3025281"/>
+  <node id="101" version="1" lat="51.3400000" lon="12.3039677"/>
+  <node id="102" version="1" lat="51.3400000" lon="12.3054073"/>
+  <node id="103" version="1" lat="51.3400000" lon="12.3068469"/>
+  <node id="104" version="1" lat="51.3400000" lon="12.3082865"/>
+  <node id="110" version="1" lat="51.3408993" lon="12.3025281"/>
+  <node id="111" version="1" lat="51.3408993" lon="12.3039677"/>
+  <node id="112" version="1" lat="51.3408993" lon="12.3054073"/>
+  <node id="113" version="1" lat="51.3408993" lon="12.3068469"/>
+  <node id="114" version="1" lat="51.3408993" lon="12.3082865"/>
+  <node id="120" version="1" lat="51.3417986" lon="12.3025281"/>
+  <node id="121" version="1" lat="51.3417986" lon="12.3039677"/>
+  <node id="122" version="1" lat="51.3417986" lon="12.3054073"/>
+  <node id="123" version="1" lat="51.3417986" lon="12.3068469"/>
+  <node id="124" version="1" lat="51.3417986" lon="12.3082865"/>
+  <node id="130" version="1" lat="51.3426980" lon="12.3025281"/>
+  <node id="131" version="1" lat="51.3426980" lon="12.3039677"/>
+  <node id="132" version="1" lat="51.3426980" lon="12.3054073"/>
+  <node id="133" version="1" lat="51.3426980" lon="12.3068469"/>
+  <node id="134" version="1" lat="51.3426980" lon="12.3082865"/>
+  <node id="140" version="1" lat="51.3435973" lon="12.3025281"/>
+  <node id="141" version="1" lat="51.3435973" lon="12.3039677"/>
+  <node id="142" version="1" lat="51.3435973" lon="12.3054073"/>
+  <node id="143" version="1" lat="51.3435973" lon="12.3068469"/>
+  <node id="144" version="1" lat="51.3435973" lon="12.3082865"/>
+  <node id="900" version="1" lat="51.3400000" lon="12.3032479"/>
+  <node id="901" version="1" lat="51.3438671" lon="12.3032479"/>
+  <node id="902" version="1" lat="51.3444966" lon="12.3025281"/>
+  <node id="903" version="1" lat="51.3400000" lon="12.3091503"/>
+  <node id="904" version="1" lat="51.3400899" lon="12.3023841"/>
+  <node id="905" version="1" lat="51.3400899" lon="12.3020962"/>
+  <way id="10" version="1">
+    <nd ref="100"/>
+    <nd ref="900"/>
+    <nd ref="101"/>
+    <nd ref="102"/>
+    <nd ref="103"/>
+    <nd ref="104"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Row 0"/>
+  </way>
+  <way id="11" version="1">
+    <nd ref="110"/>
+    <nd ref="111"/>
+    <nd ref="112"/>
+    <nd ref="113"/>
+    <nd ref="114"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Row 1"/>
+  </way>
+  <way id="12" version="1">
+    <nd ref="120"/>
+    <nd ref="121"/>
+    <nd ref="122"/>
+    <nd ref="123"/>
+    <nd ref="124"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Row 2"/>
+  </way>
+  <way id="13" version="1">
+    <nd ref="130"/>
+    <nd ref="131"/>
+    <nd ref="132"/>
+    <nd ref="133"/>
+    <nd ref="134"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Row 3"/>
+    <tag k="oneway" v="yes"/>
+  </way>
+  <way id="14" version="1">
+    <nd ref="140"/>
+    <nd ref="901"/>
+    <nd ref="141"/>
+    <nd ref="142"/>
+    <nd ref="143"/>
+    <nd ref="144"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Row 4"/>
+  </way>
+  <way id="20" version="1">
+    <nd ref="100"/>
+    <nd ref="110"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Col 0 South"/>
+  </way>
+  <way id="30" version="1">
+    <nd ref="120"/>
+    <nd ref="130"/>
+    <nd ref="140"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Col 0 North"/>
+  </way>
+  <way id="21" version="1">
+    <nd ref="101"/>
+    <nd ref="111"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Col 1 South"/>
+  </way>
+  <way id="31" version="1">
+    <nd ref="121"/>
+    <nd ref="131"/>
+    <nd ref="141"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Col 1 North"/>
+  </way>
+  <way id="22" version="1">
+    <nd ref="102"/>
+    <nd ref="112"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Col 2 South"/>
+  </way>
+  <way id="32" version="1">
+    <nd ref="122"/>
+    <nd ref="132"/>
+    <nd ref="142"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Col 2 North"/>
+  </way>
+  <way id="23" version="1">
+    <nd ref="103"/>
+    <nd ref="113"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Col 3 South"/>
+  </way>
+  <way id="33" version="1">
+    <nd ref="123"/>
+    <nd ref="133"/>
+    <nd ref="143"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Col 3 North"/>
+  </way>
+  <way id="40" version="1">
+    <nd ref="104"/>
+    <nd ref="114"/>
+    <nd ref="124"/>
+    <nd ref="134"/>
+    <nd ref="144"/>
+    <tag k="highway" v="tertiary"/>
+    <tag k="name" v="Bridge Street"/>
+  </way>
+  <way id="50" version="1">
+    <nd ref="111"/>
+    <nd ref="121"/>
+    <tag k="highway" v="steps"/>
+  </way>
+  <way id="51" version="1">
+    <nd ref="110"/>
+    <nd ref="120"/>
+    <tag k="highway" v="motorway"/>
+    <tag k="name" v="A 99"/>
+  </way>
+  <way id="52" version="1">
+    <nd ref="140"/>
+    <nd ref="902"/>
+    <tag k="highway" v="track"/>
+  </way>
+  <way id="53" version="1">
+    <nd ref="104"/>
+    <nd ref="903"/>
+    <tag k="highway" v="service"/>
+    <tag k="service" v="driveway"/>
+    <tag k="access" v="private"/>
+  </way>
+  <way id="54" version="1">
+    <nd ref="100"/>
+    <nd ref="101"/>
+    <tag k="building" v="yes"/>
+  </way>
+  <way id="55" version="1">
+    <nd ref="904"/>
+    <nd ref="905"/>
+    <tag k="highway" v="footway"/>
+  </way>
+  <way id="56" version="1">
+    <nd ref="103"/>
+    <nd ref="104"/>
+    <tag k="highway" v="corridor"/>
+  </way>
+</osm>
