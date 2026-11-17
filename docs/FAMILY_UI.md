@@ -143,7 +143,7 @@ One icon per meaning:
 | Drag | `DragHandle` | |
 | Expand / collapse, previous / next | `KeyboardArrowDown` / `KeyboardArrowUp` | a fold shows Down while closed, Up while open — in lists and trees alike |
 | Previous / next page, sideways | `AutoMirrored.KeyboardArrowLeft` / `KeyboardArrowRight` | month, home page, a drawer tile's pager |
-| Back to the front | `FirstPage` | a drawer tile showing an entry: back to its summary page, or its first entry. Drawn 14 dp in an 18 dp disc, muted, bottom corner; only on a tile big enough for its 48 dp target (`DrawerFront`), where a small one takes a double tap instead |
+| Back to the front | `FirstPage` | a drawer tile showing an entry: back to its summary page, or its first entry. Drawn 14 dp in an 18 dp disc, muted, bottom corner; only on a tile at least 2×2 in home-grid cells — the unit of the resize handle (`DrawerFront`); a tile one column wide or one row high takes a double tap instead, as does a 2×2 drawn smaller than 56 dp a side |
 | A row that leads somewhere | `AutoMirrored.ArrowForwardIos` | at the row's end, `onSurfaceVariant` |
 | Send | `AutoMirrored.Send` | |
 | Play / pause | `Filled.PlayArrow` / `Filled.Pause` | the one filled pair |
@@ -274,7 +274,7 @@ Tonal almost everywhere; filled is rare and means "stop and mean it"
 | **Filled** | `Button` (accent) | A weighty commit only — see the test. |
 | **Text** | `TextButton` | The way out (Cancel, Back, Not now, Later, Close, Skip); both buttons of an ordinary question (§7); the lesser act beside a tonal or filled one; an in-place settings action (§8). |
 | **Destructive** | `TextButton` in `error` / `EuDeleteIcon` / `HoldToDiscardDialog` | Anything that loses data (§6–8). Never a tonal or filled button. |
-| **Outlined** | `OutlinedButton` | Two things only: a **value field** — its label is the current value and a tap opens the picker (a date, a time); and the lesser controls of a **live alarm or timer** (below). Never an action's weight anywhere else. |
+| **Outlined** | `OutlinedButton` | Two things only: a **value field** — its label is the current value and a tap opens the picker (a date, a time); and the lesser controls of a **running timer** (below). Never an action's weight anywhere else. |
 
 `ElevatedButton` is not used.
 
@@ -319,12 +319,35 @@ offers; nothing of anyone else's arrives until they join).
 - A filled button's colours are the accent's. The one other colour allowed
   is a room's own colour on an act that paints with it ("Repaint now").
 
-**A live alarm or timer is its own case.** While one rings or runs, the
-control that stops it is a filled `Button` — in `error` while it rings
-("OFF"), accent while it only runs ("Stop and record") — because it must
-be found half-asleep; the lesser controls beside it (Snooze, Pause,
-+1 min) are `OutlinedButton` so they still read as buttons. This is the
-only place a filled button means urgency rather than weight.
+**A live alarm or timer is its own case.**
+
+- **While it rings, nothing is a button** (Jim, 2026-11-17, after a
+  half-asleep stray tap ended his alarm). The alarm screen has one piece
+  — the bell in a filled accent disc, 72 dp or more, resting in a drawn
+  seat — and one **hole** per choice that the piece visibly fits: "Off"
+  in `error` (ring, tint and word; the one place the stopping control may
+  be red), each "Snooze 10 min" in outline. Every hole is named in words
+  and by its icon, stands at least 120 dp from the seat, and Off is never
+  among the snoozes (upright: snoozes above the seat, Off below; on its
+  side: snoozes top left, Off alone top right). A choice is the bell
+  **let go inside a hole**; the hole lights while the bell is over it.
+  Let go anywhere else, the bell glides back and the alarm rings on. A
+  tap — on the bell, a hole, or nothing — does nothing to the alarm.
+  Back and the volume keys do nothing either, and the screen stays until
+  a choice is made. The hint ("Drag the bell onto Off or Snooze", a
+  ghost of the bell travelling to each hole, arrows) is quiet until a
+  tap, a drop outside a hole, Back, or six seconds without a drag; never
+  a dialog. With a screen reader or a switch the choices are the bell's
+  accessibility actions. The ring's notification has one button, which
+  opens this screen. Rules and geometry: `app/…/ui/alarm/RingChoice.kt`.
+- **Snoozed and silent**, the same screen keeps plain buttons: "OFF"
+  filled in `error`, "Log as no response" as text.
+- **While a timer only runs**, the control that stops it is a filled
+  `Button` in the accent ("Stop and record"); the lesser controls beside
+  it (Pause, +1 min) are `OutlinedButton` so they still read as buttons.
+
+These are the only places a filled button means urgency rather than
+weight.
 
 **A warning about harm is not a weighty commit.** Where the ask warns
 that going on may hurt the person (a look-alike page asking for a
@@ -393,7 +416,10 @@ widget kit):
 | Unlock / Open / Turn on / Turn off / Use fingerprint / Save | eulock | tonal | the main act of its page; one setting, one entry |
 | Remove | eulock "Remove from this phone?" | text in `error` | this device's vault goes: destructive, never amber |
 | Allow + Don't allow | eulock's browser pairing ask | text + text | an ordinary question |
-| OFF + Snooze 10m; Stop and record + Pause, +1 min | ringing alarm; running timer | filled + outlined | the live alarm/timer case |
+| Off + Snooze 10 min | ringing alarm or timer (the alarm screen) | **drag targets**, not buttons: Off's hole in `error`, snoozes in outline | the live alarm case: a choice is the bell let go in a hole |
+| Open to turn off or snooze | a ringing alarm's notification | notification action | opens the alarm screen; nothing on the notification ends a sounding alarm |
+| OFF + Log as no response | the alarm screen, snoozed and silent | filled in `error` + text | nothing is sounding |
+| Stop and record + Pause, +1 min | running timer | filled + outlined | the live timer case |
 | Open a file / Open with… (no viewer) / Try again | euview's empty page; a file with no viewer; euweather with no forecast | tonal | the one act of the page |
 | Save (+ Cancel / Done) | the text and .docx editors; euweather's condition editor and "name this spot" | tonal + text | one file, one item |
 | Paste here / Move here / Copy here | eufiles' clipboard strip and its place chooser | tonal | everyday in a file manager, and the Undo bar takes it back |

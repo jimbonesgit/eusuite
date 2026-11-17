@@ -7604,5 +7604,5 @@ private fun panelTint(pwm: PanelWithMetrics, roomDoorInfo: (Long) -> RoomDoorInf
         val spec = com.eumeter.ui.widget.WidgetSpec.parse(m.config)
         return m.widgetColor(glow = spec?.glow == true)
     }
-    return com.eumeter.ui.theme.BoolFalseDefault
+    return com.eumeter.ui.theme.TileGround.unlit
 }

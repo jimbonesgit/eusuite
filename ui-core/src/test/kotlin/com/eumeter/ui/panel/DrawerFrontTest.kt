@@ -8,47 +8,59 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The double tap on a CLOSED drawer tile: a small face goes back to its
- * front and opens nothing; a larger face keeps each page's own double tap
- * and wears the "back to the front" icon while away.
+ * The double tap on a CLOSED drawer tile: a tile one column wide or one row
+ * high goes back to its front and opens nothing; 2×2 and up keeps each
+ * page's own double tap and wears the "back to the front" icon while away.
+ * The span is the home grid's (eight columns), the unit of the resize handle.
  *
  * Faces below are the phone's (8 columns on a 360 dp screen: a 36 dp cell,
  * 8 dp gaps) less the stack's lean (5 dp off the width, 7 dp off the height).
  */
 class DrawerFrontTest {
-    private fun face(cols: Int, rows: Int): Pair<Float, Float> =
-        (cols * 36f + (cols - 1) * 8f - 5f) to (rows * 36f + (rows - 1) * 8f - 7f)
+    private fun face(cols: Int, rows: Int, cell: Float = 36f): Pair<Float, Float> =
+        (cols * cell + (cols - 1) * 8f - 5f) to (rows * cell + (rows - 1) * 8f - 7f)
+
+    private fun small(cols: Int, rows: Int, cell: Float = 36f): Boolean =
+        face(cols, rows, cell).let { (w, h) -> DrawerFront.isSmall(cols, rows, w, h) }
 
     private fun tap(cols: Int, rows: Int, page: Page, atFront: Boolean = false): DoubleTap =
-        face(cols, rows).let { (w, h) -> DrawerFront.doubleTap(w, h, page, atFront) }
+        face(cols, rows).let { (w, h) -> DrawerFront.doubleTap(cols, rows, w, h, page, atFront) }
 
-    @Test fun `one cell, one row, one column and two by two are small`() {
-        for ((c, r) in listOf(1 to 1, 2 to 1, 1 to 2, 4 to 1, 1 to 4, 8 to 1, 2 to 2, 3 to 2, 2 to 3)) {
-            val (w, h) = face(c, r)
-            assertTrue("$c×$r", DrawerFront.isSmall(w, h))
+    @Test fun `any dimension of one is small, however long the other`() {
+        for ((c, r) in listOf(1 to 1, 2 to 1, 1 to 2, 4 to 1, 1 to 4, 8 to 1, 1 to 8)) {
+            assertTrue("$c×$r", small(c, r))
         }
     }
 
-    @Test fun `four by two and three by three and up are large`() {
-        for ((c, r) in listOf(4 to 2, 2 to 4, 3 to 3, 4 to 4, 8 to 2)) {
-            val (w, h) = face(c, r)
-            assertFalse("$c×$r", DrawerFront.isSmall(w, h))
+    @Test fun `two by two and up is large`() {
+        for ((c, r) in listOf(2 to 2, 3 to 2, 2 to 3, 4 to 2, 2 to 4, 3 to 3, 4 to 4, 8 to 2)) {
+            assertFalse("$c×$r", small(c, r))
         }
     }
 
-    @Test fun `the icon's target is never more than a fifth of a large face`() {
-        val target = DrawerFront.ICON_TARGET_DP * DrawerFront.ICON_TARGET_DP
-        assertFalse(DrawerFront.isSmall(120f, 96f))
-        assertTrue(120f * 96f >= 5 * target)
-        assertTrue(DrawerFront.isSmall(119f, 96f))
-        // Wide enough in area, but too low for the target to leave the face alone.
-        assertTrue(DrawerFront.isSmall(400f, 71f))
+    @Test fun `the span decides, not the size drawn`() {
+        // A one-row tile drawn very large (a wide desktop page) is still small…
+        assertTrue(DrawerFront.isSmall(8, 1, 900f, 120f))
+        // …and a 2×2 drawn at the phone's 75 × 73 dp is large.
+        assertFalse(DrawerFront.isSmall(2, 2, 75f, 73f))
+    }
+
+    @Test fun `the floor - a two by two too small for the icon's target is small`() {
+        // The target and 8 dp of face beside it, each way.
+        assertFalse(DrawerFront.isSmall(2, 2, 56f, 56f))
+        assertTrue(DrawerFront.isSmall(2, 2, 55f, 80f))
+        assertTrue(DrawerFront.isSmall(2, 2, 80f, 55f))
+        // A 280 dp screen: 26 dp cells, a 2×2 face of 55 × 53.
+        assertTrue(small(2, 2, cell = 26f))
+        // A 320 dp screen: 31 dp cells, 65 × 63 — still large.
+        assertFalse(small(2, 2, cell = 31f))
     }
 
     @Test fun `a small drawer away from its front goes back to it, whatever the page`() {
         for (page in Page.values().filter { it != Page.FRONT }) {
             assertEquals(page.name, DoubleTap.TO_FRONT, tap(1, 1, page))
-            assertEquals(page.name, DoubleTap.TO_FRONT, tap(2, 2, page))
+            assertEquals(page.name, DoubleTap.TO_FRONT, tap(4, 1, page))
+            assertEquals(page.name, DoubleTap.TO_FRONT, tap(1, 3, page))
         }
     }
 
@@ -60,6 +72,8 @@ class DrawerFrontTest {
     }
 
     @Test fun `a large drawer keeps the page's own double tap`() {
+        assertEquals(DoubleTap.PAGE_OWN, tap(2, 2, Page.METRIC))
+        assertEquals(DoubleTap.PAGE_OWN, tap(3, 2, Page.METRIC))
         assertEquals(DoubleTap.PAGE_OWN, tap(4, 2, Page.METRIC))
         assertEquals(DoubleTap.PAGE_OWN, tap(4, 2, Page.METRIC, atFront = true))
         assertEquals(DoubleTap.PAGE_OWN, tap(4, 4, Page.APP))
@@ -73,13 +87,13 @@ class DrawerFrontTest {
     }
 
     @Test fun `the icon shows only on a large face away from the front, and never in edit mode`() {
-        val (w, h) = face(4, 2)
-        assertTrue(DrawerFront.showsIcon(w, h, atFront = false, inert = false, pageCount = 5))
-        assertFalse(DrawerFront.showsIcon(w, h, atFront = true, inert = false, pageCount = 5))
-        assertFalse(DrawerFront.showsIcon(w, h, atFront = false, inert = true, pageCount = 5))
-        assertFalse(DrawerFront.showsIcon(w, h, atFront = false, inert = false, pageCount = 1))
-        val (sw, sh) = face(1, 1)
-        assertFalse(DrawerFront.showsIcon(sw, sh, atFront = false, inert = false, pageCount = 5))
+        val (w, h) = face(2, 2)
+        assertTrue(DrawerFront.showsIcon(2, 2, w, h, atFront = false, inert = false, pageCount = 5))
+        assertFalse(DrawerFront.showsIcon(2, 2, w, h, atFront = true, inert = false, pageCount = 5))
+        assertFalse(DrawerFront.showsIcon(2, 2, w, h, atFront = false, inert = true, pageCount = 5))
+        assertFalse(DrawerFront.showsIcon(2, 2, w, h, atFront = false, inert = false, pageCount = 1))
+        val (sw, sh) = face(4, 1)
+        assertFalse(DrawerFront.showsIcon(4, 1, sw, sh, atFront = false, inert = false, pageCount = 5))
     }
 
     @Test fun `the nearest front of the carousel, back on a tie`() {

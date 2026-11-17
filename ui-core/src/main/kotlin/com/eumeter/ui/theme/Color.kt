@@ -1,5 +1,7 @@
 package com.eumeter.ui.theme
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 
 // ── Warm bioluminescent dark theme ──
@@ -35,6 +37,27 @@ val OnSurfaceMuted    = Color(0xFF9A8878)   // secondary warm muted
 // Boolean states
 val BoolFalseDefault  = Color(0xFF3A3530)   // warm grey
 val BoolTrueDefault   = AmberGlow
+
+/**
+ * THE GROUND OF A TILE WITH NO COLOUR OF ITS OWN (an unlit metric, a drawer
+ * not yet satisfied, a spacer or widget nobody coloured). In the dark theme
+ * — the app's own look, and the only one on the desktop — it is
+ * [BoolFalseDefault], as it always was. The phone's light theme sets it to
+ * a step of its warm paper, so the home is not dark tiles on a light page
+ * (Jim, 2026-11-17: dark first; light is kept coherent, not polished).
+ * A tile with a chosen colour never reads this; the text over any ground
+ * is picked by `contrastingContentColor`, which already turns dark on a
+ * light one.
+ *
+ * Snapshot state, set by the theme: the many plain (non-composable) colour
+ * helpers that fall back to it are read during composition, so tiles
+ * repaint when the theme is switched.
+ */
+object TileGround {
+    var unlit: Color by androidx.compose.runtime.mutableStateOf(BoolFalseDefault)
+    /** The light theme's step: the page is #F5EFE6, this is two steps down. */
+    val LightUnlit = Color(0xFFE6DCCB)
+}
 
 // Goal satisfied
 val GoalSatisfied     = Color(0xFF8FD46A)   // warm bioluminescent green

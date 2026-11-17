@@ -361,13 +361,13 @@ private fun CompoundSlidingPanel(
     val bgColor by animateColorAsState(
         targetValue   = when {
             partialIllumination -> when {
-                !panelWithMetrics.compoundSatisfied          -> BoolFalseDefault
+                !panelWithMetrics.compoundSatisfied          -> com.eumeter.ui.theme.TileGround.unlit
                 panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
-                else -> lerp(BoolFalseDefault, satisfiedColor, 0.30f)
+                else -> lerp(com.eumeter.ui.theme.TileGround.unlit, satisfiedColor, 0.30f)
             }
             else -> when {
                 panelWithMetrics.compoundActiveThisPeriod -> satisfiedColor
-                else                                      -> BoolFalseDefault
+                else                                      -> com.eumeter.ui.theme.TileGround.unlit
             }
         },
         animationSpec = tween(300),
@@ -458,10 +458,14 @@ private fun CompoundSlidingPanel(
         DrawerStack(stackTop, stackSide)
         val folderSlide = LocalDrawerFolderSlide.current
         // BACK TO THE FRONT (DrawerFront): the summary page, else the first
-        // entry. A small face takes it as its double tap; a larger one keeps
-        // each page's own double tap and wears an icon while away.
+        // entry. A tile one column wide or one row high takes it as its
+        // double tap; 2×2 and up keeps each page's own double tap and wears
+        // an icon while away. The span is the home grid's, the unit of the
+        // resize handle.
         val faceW = (maxWidth - stackSide).value
         val faceH = (maxHeight - stackTop).value
+        val spanC = panelWithMetrics.panel.gridColSpan
+        val spanR = panelWithMetrics.panel.gridRowSpan
         val inert = com.eumeter.ui.widget.LocalPanelInert.current
         val atFront by remember(totalItems) {
             androidx.compose.runtime.derivedStateOf { totalItems <= 0 || pagerState.currentPage % totalItems == 0 }
@@ -518,7 +522,7 @@ private fun CompoundSlidingPanel(
                     }
                 }
                 val doubleTapInstead: (() -> Unit)? = when (
-                    DrawerFront.doubleTap(faceW, faceH, pageKind, atFront = page % totalItems == 0)
+                    DrawerFront.doubleTap(spanC, spanR, faceW, faceH, pageKind, atFront = page % totalItems == 0)
                 ) {
                     DrawerFront.DoubleTap.TO_FRONT -> toFront
                     DrawerFront.DoubleTap.NOTHING  -> nothing
@@ -632,7 +636,7 @@ private fun CompoundSlidingPanel(
         // one corner no face keeps a control in); a finger gets a full 48 dp
         // target, a mouse the mark itself. Under the hover arrows, so those
         // keep their clicks.
-        if (DrawerFront.showsIcon(faceW, faceH, atFront, inert, totalItems)) {
+        if (DrawerFront.showsIcon(spanC, spanR, faceW, faceH, atFront, inert, totalItems)) {
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
@@ -1138,13 +1142,13 @@ internal fun CompoundFrontFace(
     val bgColor by animateColorAsState(
         targetValue   = when {
             partialIllumination -> when {
-                !panelWithMetrics.compoundSatisfied          -> BoolFalseDefault
+                !panelWithMetrics.compoundSatisfied          -> com.eumeter.ui.theme.TileGround.unlit
                 panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
-                else -> lerp(BoolFalseDefault, satisfiedColor, 0.30f)
+                else -> lerp(com.eumeter.ui.theme.TileGround.unlit, satisfiedColor, 0.30f)
             }
             else -> when {
                 panelWithMetrics.compoundActiveThisPeriod -> satisfiedColor
-                else                                      -> BoolFalseDefault
+                else                                      -> com.eumeter.ui.theme.TileGround.unlit
             }
         },
         animationSpec = tween(300),

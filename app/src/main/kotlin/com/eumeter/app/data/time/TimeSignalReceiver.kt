@@ -32,6 +32,21 @@ class TimeSignalReceiver : BroadcastReceiver() {
         if (action == ACTION_ALARM_FIRE || action == ACTION_ALARM_SNOOZE_FIRE ||
             action == ACTION_TIMER_DUE || action == ACTION_ALARM_SNOOZE_REQUEST || action == ACTION_ALARM_RESPOND
         ) AlarmLog.append(context, "signal: ${action.substringAfterLast('.')} metric $metricId")
+        // A SOUNDING ALARM IS NOT ANSWERED FROM A NOTIFICATION BUTTON (James,
+        // 2026-11-17: any choice on a ringing alarm must be intentional — a
+        // drag on the alarm screen). The ring's own notification no longer
+        // has such buttons; what can still arrive is the SNOOZED
+        // notification's "Off", pressed just as the snooze began to ring, or
+        // a button on a notification posted by an older build. While this
+        // process knows the alarm is sounding, that press does nothing.
+        // Snoozed and silent — or in a fresh process that cannot know — Off
+        // is Off, as before.
+        if ((action == ACTION_ALARM_RESPOND || action == ACTION_ALARM_SNOOZE_REQUEST) &&
+            metricId > 0 && AlarmRingService.playing(metricId)
+        ) {
+            AlarmLog.append(context, "signal ignored: a notification button while metric $metricId is sounding — a sounding alarm is answered on its screen")
+            return
+        }
         // OFF / SNOOZE SILENCE THE RING RIGHT HERE, synchronously, before
         // anything that could wait or fail (see AlarmRingService).
         if (action == ACTION_ALARM_RESPOND || action == ACTION_ALARM_SNOOZE_REQUEST) {

@@ -66,6 +66,36 @@ class AlarmRingService : Service() {
     private var volumeBefore: Int? = null
     private var vibrator: Vibrator? = null
 
+    /** The name of what is ringing, for the "still ringing" notice. */
+    private var ringName: String = "Alarm"
+    private var watchingScreen = false
+
+    /**
+     * THE ALARM SCREEN COMES BACK. Someone who left it while the alarm
+     * sounds (Home, another app, then the screen off) finds it again when
+     * the screen comes on: started directly where Android allows, and
+     * otherwise through a fresh full-screen notification (over the lock
+     * screen that opens it; in use it is a heads-up to tap). Nothing here
+     * touches the sound, this service's foreground state or the ring's own
+     * notification.
+     */
+    private val screenWatch = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_SCREEN_ON) return
+            if (playingMetricId == null || com.eumeter.app.AlarmRingActivity.inFront) return
+            com.eumeter.app.AlarmRingActivity.show(context)
+            // Left on top, the screen is back by itself within a moment;
+            // only if it is not does the notice go up.
+            handler.postDelayed({
+                val id = playingMetricId
+                if (id != null && !com.eumeter.app.AlarmRingActivity.inFront) {
+                    AlarmLog.append(this@AlarmRingService, "service: screen on with the alarm screen not in front — posting the way back")
+                    postRingReturnNotification(this@AlarmRingService, id, ringName)
+                }
+            }, 700L)
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -87,6 +117,16 @@ class AlarmRingService : Service() {
             intent.getStringExtra(EXTRA_MESSAGE),
             intent.getIntArrayExtra(EXTRA_SNOOZES)?.toList() ?: emptyList(),
         )
+        ringName = intent.getStringExtra(EXTRA_NAME) ?: "Alarm"
+        if (!watchingScreen) {
+            runCatching {
+                androidx.core.content.ContextCompat.registerReceiver(
+                    this, screenWatch, android.content.IntentFilter(Intent.ACTION_SCREEN_ON),
+                    androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                watchingScreen = true
+            }
+        }
         val id = notificationId(metricId, true)
         // The foreground promotion can be refused (Android 14+ types and
         // states). A refusal is logged and the ring goes on regardless —
@@ -238,6 +278,9 @@ class AlarmRingService : Service() {
     }
 
     override fun onDestroy() {
+        if (watchingScreen) { runCatching { unregisterReceiver(screenWatch) }; watchingScreen = false }
+        handler.removeCallbacksAndMessages(null)
+        cancelRingReturnNotification(this)
         stopSound()
         super.onDestroy()
     }

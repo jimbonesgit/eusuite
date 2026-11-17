@@ -129,6 +129,10 @@ fun EumeterTheme(
     content: @Composable () -> Unit,
 ) {
     val base = if (darkTheme) DarkColorScheme else LightColorScheme
+    // A tile with no colour of its own follows the theme (TileGround): the
+    // dark value is the one it always had; light takes a step of its paper.
+    val unlit = if (darkTheme) BoolFalseDefault else TileGround.LightUnlit
+    if (TileGround.unlit != unlit) TileGround.unlit = unlit
     MaterialTheme(
         colorScheme = accentRoles(com.eumeter.ui.theme.withAccent(base, accentHex), darkTheme),
         typography  = EumeterTypography,

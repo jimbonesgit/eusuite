@@ -38,11 +38,12 @@ fun SpacerPanelContent(
     onLongPress: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val baseColor = remember(displayConfig) {
+    val unlit = com.eumeter.ui.theme.TileGround.unlit
+    val baseColor = remember(displayConfig, unlit) {
         runCatching {
             val hex = JSONObject(displayConfig).optString("spacerColor", "")
-            parseColorOrDefault(hex, BoolFalseDefault)
-        }.getOrDefault(BoolFalseDefault)
+            parseColorOrDefault(hex, unlit)
+        }.getOrDefault(unlit)
     }
 
     // Easter-egg: tap flashes the panel to a lighter version then fades back.

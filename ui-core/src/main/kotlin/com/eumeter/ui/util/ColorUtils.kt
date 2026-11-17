@@ -87,7 +87,7 @@ fun parseColorOrDefault(hex: String?, default: Color): Color =
 fun PanelMetric.completeColor(): Color = parseColorOrDefault(completeColorHex, AmberGlow)
 
 /** Incomplete-slot colour for this metric, with the default warm-grey fallback. */
-fun PanelMetric.incompleteColor(): Color = parseColorOrDefault(incompleteColorHex, BoolFalseDefault)
+fun PanelMetric.incompleteColor(): Color = parseColorOrDefault(incompleteColorHex, com.eumeter.ui.theme.TileGround.unlit)
 
 /**
  * A WIDGET'S ONE COLOUR (Jim, 2026-10-28: "apps etc dont need
@@ -96,7 +96,7 @@ fun PanelMetric.incompleteColor(): Color = parseColorOrDefault(incompleteColorHe
  * default; it keeps that look until it is given a colour of its own.
  */
 fun PanelMetric.widgetColor(glow: Boolean = false): Color =
-    parseColorOrNull(completeColorHex) ?: (if (glow) AmberGlow else parseColorOrDefault(incompleteColorHex, BoolFalseDefault))
+    parseColorOrNull(completeColorHex) ?: (if (glow) AmberGlow else parseColorOrDefault(incompleteColorHex, com.eumeter.ui.theme.TileGround.unlit))
 
 /**
  * Active colour for the metric given a `goalMet` flag.

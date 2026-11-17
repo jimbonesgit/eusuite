@@ -396,7 +396,6 @@ fun buildAlarmNotification(
 ): android.app.Notification {
     ensureTimeChannel(context)
     val ringScreen = alarmScreenIntent(context, metricId)
-    val off = alarmOffIntent(context, metricId)
     val builder = NotificationCompat.Builder(context, ALARM_CHANNEL_ID)
         .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
         .setContentTitle(metricName)
@@ -410,22 +409,55 @@ fun buildAlarmNotification(
         .setPriority(NotificationCompat.PRIORITY_MAX)
         .setCategory(NotificationCompat.CATEGORY_ALARM)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-        .addAction(0, "Off", off)
+        // NO ONE-TAP OFF OR SNOOZE ON A SOUNDING ALARM (James, 2026-11-17).
+        // The buttons that used to sit here ("Off", "Snooze 10m") ended a
+        // ring on a single stray tap, exactly what the alarm screen no
+        // longer allows. The one button, like a tap on the notification
+        // itself, opens the alarm screen, where the choice is a drag.
+        // [snoozeMinutes] only says whether the label mentions snoozing.
+        .addAction(0, if (snoozeMinutes.isEmpty()) "Open to turn off" else "Open to turn off or snooze", ringScreen)
     message?.takeIf { it.isNotBlank() }?.let {
         builder.setStyle(NotificationCompat.BigTextStyle().bigText("$it\n\nRang $timeLabel"))
     }
-    snoozeMinutes.take(3).forEach { mins ->
-        val snoozePi = PendingIntent.getBroadcast(
-            context, (metricId * 1000L + mins).toInt() or 0x20000000,
-            Intent(context, TimeSignalReceiver::class.java)
-                .setAction(TimeSignalReceiver.ACTION_ALARM_SNOOZE_REQUEST)
-                .putExtra(TimeSignalReceiver.EXTRA_METRIC_ID, metricId)
-                .putExtra(TimeSignalReceiver.EXTRA_SNOOZE_MINUTES, mins),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        builder.addAction(0, "Snooze ${mins}m", snoozePi)
-    }
     return builder.build()
+}
+
+/** One at a time: the service plays one ring. Outside every [notificationId]
+ *  (those are odd or even small numbers shifted from a metric's id). */
+private const val RING_RETURN_NOTIFICATION_ID = 0x7E570001
+
+/**
+ * "STILL RINGING" — the way back to the alarm screen for someone who left
+ * it (Home, another app) while the alarm sounds, posted when the screen
+ * comes on again and the alarm screen is not what it shows. Posted NEW
+ * each time, with the same full-screen intent as the ring: over the lock
+ * screen Android opens the alarm screen itself; with the phone in use it
+ * is a heads-up to tap. It ends nothing and carries no button that does.
+ * Gone the moment the alarm screen is back in front or the ring ends.
+ */
+fun postRingReturnNotification(context: Context, metricId: Long, metricName: String) {
+    ensureTimeChannel(context)
+    val ringScreen = alarmScreenIntent(context, metricId)
+    val n = NotificationCompat.Builder(context, ALARM_CHANNEL_ID)
+        .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
+        .setContentTitle(metricName)
+        .setContentText("Still ringing. Open to turn off or snooze")
+        .setContentIntent(ringScreen)
+        .setFullScreenIntent(ringScreen, true)
+        .setAutoCancel(true)
+        .setPriority(NotificationCompat.PRIORITY_MAX)
+        .setCategory(NotificationCompat.CATEGORY_ALARM)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .build()
+    runCatching {
+        val mgr = NotificationManagerCompat.from(context)
+        mgr.cancel(RING_RETURN_NOTIFICATION_ID)
+        mgr.notify(RING_RETURN_NOTIFICATION_ID, n)
+    }
+}
+
+fun cancelRingReturnNotification(context: Context) {
+    runCatching { NotificationManagerCompat.from(context).cancel(RING_RETURN_NOTIFICATION_ID) }
 }
 
 /** THE ALARM SCREEN (AlarmRingActivity), not the home grid: full screen
@@ -439,7 +471,10 @@ private fun alarmScreenIntent(context: Context, metricId: Long): PendingIntent =
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-/** OFF right on the notification, like any alarm clock's. */
+/** OFF right on the SNOOZED notification only — the alarm is silent there.
+ *  A sounding ring's notification has no such button (see
+ *  [buildAlarmNotification]), and the receiver ignores this one if it is
+ *  pressed at the very moment the snooze has begun to ring. */
 private fun alarmOffIntent(context: Context, metricId: Long): PendingIntent =
     PendingIntent.getBroadcast(
         context, notificationId(metricId, true) or 0x08000000,
@@ -515,6 +550,7 @@ fun postAlarmFailedNotification(context: Context, metricId: Long, title: String,
 }
 
 fun cancelAlarmNotification(context: Context, metricId: Long) {
+    cancelRingReturnNotification(context)
     NotificationManagerCompat.from(context).cancel(notificationId(metricId, true))
 }
 

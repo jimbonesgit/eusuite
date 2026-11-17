@@ -429,6 +429,16 @@ open class MainActivity : ComponentActivity() {
         // The alarm safety net: a ring that was due and has not rung is
         // found the moment the app is next in front (AlarmEngine.auditOnOpen).
         alarmEngine.auditOnOpenAsync()
+        // A SOUNDING ALARM KEEPS ITS SCREEN (Jim, 2026-11-17: "don't
+        // close the alarm ringing screen until a choice is made"). Leaving
+        // it with Home lands here when eumeter is the home app, and opening
+        // eumeter mid-ring lands here too: the alarm screen comes straight
+        // back. Only while the ring is actually sounding — one that fell
+        // silent unanswered is still answered from its tile.
+        com.eumeter.app.data.time.AlarmRingService.playingMetricId?.let { id ->
+            val f = alarmEngine.pendingFires.value[id]
+            if (f != null && (f.snoozedUntil ?: 0L) <= System.currentTimeMillis()) AlarmRingActivity.show(this)
+        }
     }
 
     override fun onStop() {
