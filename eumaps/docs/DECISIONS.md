@@ -55,16 +55,30 @@ What was built, and the choices made (each small to overturn):
 - **Names.** Baked: a gazetteer beside the layer — towns, suburbs,
   villages, major named features, street names with their locality. Live:
   the place-name server, on its own tap, behind the routing agent's ask.
-  **Default: Nominatim** (OpenStreetMap Foundation). Its usage policy (read
-  2026-11-17) allows requests a person triggers for a moderate number of
-  users, at most one a second, cached, no auto-complete — all kept. Two
-  points are **Jim's to weigh before distributing widely**: it wants an
-  app able to stop using it at the operator's request without an update
-  (here: the address and switch in Settings — the *person* can, the operator
-  cannot reach in), and it does not want its public API built into generic
-  geocoding by code-generating platforms (eumaps is a single app, asked
-  only on a tap). *To make it opt-in like Transitous:* set
-  `ROUTE.services.names.url` to `''` and add a `suggest`.
+  **No default — opt-in, like Transitous** (Jim, 2026-11-17; for a few
+  hours that day Nominatim was the built-in default behind the ask).
+  `ROUTE.services.names.url` is `''` and Nominatim (OpenStreetMap
+  Foundation) is its `suggest`: Settings › Getting there shows **Use
+  OpenStreetMap's name search** under two lines stating its conditions, and
+  the address field takes any server that answers Nominatim's "search".
+  Until a person chooses one, a name the device does not know is answered
+  from the baked gazetteer only, "Search place names" is not offered, and
+  one quiet line under the list says where the online search is switched on
+  (not shown to someone who unticked "Allow asking a place-name server").
+  Why: Nominatim's usage policy (read 2026-11-17) allows requests a person
+  triggers for a moderate number of users, at most one a second, cached, no
+  auto-complete — all of which eumaps keeps — but it also wants an app able
+  to stop using it at the operator's request without an update (here only
+  the *person* can, in Settings; the operator cannot reach in), and it does
+  not want its public API built into generic geocoding. Jim has not
+  accepted those conditions for wider distribution, so the choice is each
+  person's for their own device. The ask before the first request stays.
+  An earlier "yes" to nominatim.openstreetmap.org (from the hours it was
+  the default) is still listed with Withdraw, but asks nothing: no address
+  is set. Pinned by `tests/general.test.js` ("the place-name server is asked
+  only after the ask") and `tests/general.test.html`. Not changed: the
+  region lookup (`area.js`, one Nominatim reverse request per area for
+  local-food codes) is a separate, older use — see `docs/LIVE_DATA.md`.
 - **"Go there" starts afresh for a town or a street** (the name is not a
   search for the places in it) and keeps the words for a named feature (so
   "Search this area" finds it in full).

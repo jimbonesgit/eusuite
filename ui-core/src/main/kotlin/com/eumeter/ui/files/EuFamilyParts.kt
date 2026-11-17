@@ -33,6 +33,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -159,6 +161,31 @@ fun EuSection(title: String, about: String? = null, modifier: Modifier = Modifie
     }
 }
 
+/**
+ * THE FAMILY'S SWITCH COLOURS. On stays the accent. OFF HAS TO BE SEEN:
+ * Material draws an off switch's thumb and border in `outline`, which in
+ * this palette is the divider colour (#332C26 on a #1C1815 surface, 1.3:1 —
+ * an off switch could hardly be found in the dark look, 2026-11-17). The off
+ * thumb and border take the muted text colour (`onSurfaceVariant`) and the
+ * track the top surface step: 4.3:1 thumb on track and 5.2:1 border on the
+ * surface in dark, 5.4:1 and 5.9:1 in light. `outline` itself is left alone:
+ * text-field, chip and segment borders read it too and stay as quiet as they were.
+ */
+@Composable
+fun euSwitchColors(): SwitchColors = MaterialTheme.colorScheme.let { c ->
+    SwitchDefaults.colors(
+        uncheckedThumbColor = c.onSurfaceVariant,
+        uncheckedBorderColor = c.onSurfaceVariant,
+        uncheckedTrackColor = c.surfaceContainerHighest,
+        uncheckedIconColor = c.surfaceContainerHighest,
+    )
+}
+
+/** Material's Switch in the family's colours ([euSwitchColors]). Every switch in the family is this one. */
+@Composable
+fun EuSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) =
+    Switch(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled, colors = euSwitchColors())
+
 /** A settings switch: the label (and what it does, muted) on the left, the switch at the end. The whole row flips it. */
 @Composable
 fun EuSwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, about: String? = null, enabled: Boolean = true) {
@@ -168,7 +195,7 @@ fun EuSwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, mo
             if (about != null) Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        EuSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 
@@ -274,7 +301,7 @@ class EuGearMenuScope internal constructor(private val style: TextStyle, private
             enabled = enabled,
             trailingIcon = {
                 // The menu's row is 48 dp; the switch is drawn a little smaller so the row keeps its height.
-                androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange, enabled = enabled, modifier = Modifier.graphicsLayer(scaleX = 0.8f, scaleY = 0.8f))
+                EuSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled, modifier = Modifier.graphicsLayer(scaleX = 0.8f, scaleY = 0.8f))
             },
         )
     }

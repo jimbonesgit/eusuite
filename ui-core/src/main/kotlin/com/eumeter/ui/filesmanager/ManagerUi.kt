@@ -89,7 +89,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -872,7 +872,7 @@ private fun BackupSheet(lib: FilesHost, l: Inventory, onConnectRecord: () -> Uni
                 FilledTonalButton(onClick = { onDismiss(); onConnectRecord() }) { EuLabel("Connect eumeter folder") }
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Back up with eusync", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                Switch(checked = f.backup, onCheckedChange = { on -> if (on) confirming = true else lib.setBackup(f.uid, false) })
+                EuSwitch(checked = f.backup, onCheckedChange = { on -> if (on) confirming = true else lib.setBackup(f.uid, false) })
             }
             if (f.backup) {
                 Text("New and changed files are copied each time eufiles looks. A changed file keeps its previous copy; a deleted file's copy is never removed, so you can recover it.",
@@ -1075,7 +1075,7 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Kept in the cloud by its app", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Switch(checked = f.cloud, onCheckedChange = { c -> lib.editFolder(f.uid) { it.copy(cloud = c) } })
+                    EuSwitch(checked = f.cloud, onCheckedChange = { c -> lib.editFolder(f.uid) { it.copy(cloud = c) } })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Back up with eusync", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -1083,7 +1083,7 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Show hidden files", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Switch(checked = f.showHidden, onCheckedChange = { c -> lib.editFolder(f.uid) { it.copy(showHidden = c) } })
+                    EuSwitch(checked = f.showHidden, onCheckedChange = { c -> lib.editFolder(f.uid) { it.copy(showHidden = c) } })
                 }
             }
         }

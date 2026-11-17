@@ -1308,7 +1308,9 @@ async function ensureConsent(what, id, extra = {}) {
   const host = serverHost(url);
   if (hasConsent(app.prefs, host)) return true;
   const svc = ROUTE.services[id];
-  if (!(await ask(consentText(what, host, { ...extra, operator: url === svc.url ? svc.operator : '' })))) return false;
+  // Who runs it is said only for an address we know: the built-in one, or the place-name search's suggested one.
+  const known = url === svc.url || (id === 'names' && url === svc.suggest);
+  if (!(await ask(consentText(what, host, { ...extra, operator: known ? svc.operator : '' })))) return false;
   await applyPref('routeConsent', { ...(app.prefs.routeConsent || {}), [host]: new Date().toISOString().slice(0, 10) });
   return true;
 }
@@ -1473,8 +1475,12 @@ function renderList() {
   // The list is rebuilt only when what it shows has changed: tiles and location fixes arrive
   // many times a minute, and a rebuild under a scrolling finger (or a text selection) is a jolt.
   const goto = gotoHits();
-  const canAskNames = !!app.state.query.trim() && app.parsed.unknown.length > 0 && serviceOn(app.prefs, 'names') && app.remote?.q !== app.state.query;
-  const sig = JSON.stringify([app.state.query, u, app.results.length, answers, goto.map((h) => h.name), canAskNames, app.remote?.q === app.state.query ? app.remote.host : '', shown.map((r) => [r.place.key, r.tier, r.score, Math.round((r.distance || 0) / 10), r.hours.state, r.hours.until, r.hours.opens, r.hours.opensDay, r.evidence.length, r.place.thin ? 1 : 0, r.place.google?.rating, r.termsMatched?.length, r.travel?.min, r.travel?.src, r.arrive?.state])]);
+  const aName = !!app.state.query.trim() && app.parsed.unknown.length > 0 && app.remote?.q !== app.state.query;
+  const canAskNames = aName && serviceOn(app.prefs, 'names');
+  // No place-name server chosen (there is none by default): the device's own list is all that answers —
+  // said quietly, with where the online search is switched on. Not said to someone who switched it off.
+  const namesHere = aName && !canAskNames && app.prefs.nameAsk !== false && !serviceUrl(app.prefs, 'names');
+  const sig = JSON.stringify([app.state.query, u, app.results.length, answers, goto.map((h) => h.name), canAskNames, namesHere, app.remote?.q === app.state.query ? app.remote.host : '', shown.map((r) => [r.place.key, r.tier, r.score, Math.round((r.distance || 0) / 10), r.hours.state, r.hours.until, r.hours.opens, r.hours.opensDay, r.evidence.length, r.place.thin ? 1 : 0, r.place.google?.rating, r.termsMatched?.length, r.travel?.min, r.travel?.src, r.arrive?.state])]);
   const same = sig === app.listSig && app.listQuery === app.state.query;
   const keepTop = app.listQuery === app.state.query ? wrap.scrollTop : 0;
   app.listSig = sig;
@@ -1502,7 +1508,9 @@ function renderList() {
   }
   // A name nobody on this device knows: offer to ask the place-name server — on this tap only, after the ask.
   const askNames = () => el('button', { type: 'button', class: 'btn text small', dataset: { act: 'ask-names' }, title: 'One request, after you agree: only the words you typed are sent', onClick: searchNamesOnline }, `Search place names on ${serverHost(serviceUrl(app.prefs, 'names'))}`);
+  const namesOnDevice = () => el('div', { class: 'names-here', dataset: { line: 'names-here' } }, 'Names are looked up on this device only. An online name search can be switched on in Settings › Getting there.');
   if (canAskNames && app.results.length) frag.append(el('li', { class: 'goto-more' }, askNames()));
+  else if (namesHere && app.results.length) frag.append(el('li', { class: 'goto-more' }, namesOnDevice()));
   list.append(frag);
   document.querySelector('[data-sort="google"]').hidden = !(app.googleRanks.size && app.googleKey === googleKey());
   const total = app.results.length;
@@ -1527,6 +1535,7 @@ function renderList() {
     }
     // …wherever nothing is listed, a name can still be asked after (on this tap only).
     if (canAskNames) say(askNames());
+    else if (namesHere) say(namesOnDevice());
   } else empty.hidden = true;
   // Where the list was: the place saved in the URL on the first full draw, else where the finger left it.
   if (app.restoreScroll && shown.length) { wrap.scrollTop = app.restoreScroll; app.restoreScroll = 0; } else wrap.scrollTop = keepTop;

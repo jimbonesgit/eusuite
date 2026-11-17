@@ -110,7 +110,15 @@
       eq(rows()[0].querySelector('.name').textContent, 'Museo Larco', 'the museum leads (it is the prominent one)');
       await type('Xanadu'); await submit(); await sleep(300);
       const askBtn = () => $('[data-act="ask-names"]');
-      ok(askBtn() && /nominatim\.openstreetmap\.org/.test(askBtn().textContent) && names.length === 0, 'a name nobody here knows: “Search place names on …” is offered; nothing was sent');
+      // OPT-IN: as installed there is no place-name server — nothing to tap, a quiet line saying where it is switched on.
+      ok(!askBtn() && /on this device only.*Settings › Getting there/.test($('[data-line="names-here"]')?.textContent || '') && names.length === 0, 'a name nobody here knows, no server chosen: no “Search place names”, a quiet line says where to switch it on; nothing was sent');
+      d.querySelector('#brand').click(); await until(() => !$('#settings').hidden);
+      ok($('#settings [data-pref="nameSearchUrl"]').value === '' && $('#settings [data-act="use-osm-names"]') && /one request a second, no auto-complete/.test($('#settings [data-line="osm-names-1"]').textContent) && /your call to make/.test($('#settings [data-line="osm-names-2"]').textContent)
+        && /Place names from a server: no server is set/.test($('#settings .leaves').textContent), 'Settings: no place-name server is built in; OpenStreetMap’s is offered with its conditions in two lines');
+      $('#settings [data-act="use-osm-names"]').click(); await until(() => A.prefs.nameSearchUrl === 'https://nominatim.openstreetmap.org/search');
+      ok(await until(() => !$('#settings [data-act="use-osm-names"]') && $('#settings [data-pref="nameSearchUrl"]').value === 'https://nominatim.openstreetmap.org/search') && names.length === 0, '“Use OpenStreetMap’s name search” sets the address — and sends nothing by itself');
+      $('#settings .sheet-head button').click(); await sleep(200);
+      ok(await until(() => askBtn()) && /nominatim\.openstreetmap\.org/.test(askBtn().textContent) && !$('[data-line="names-here"]') && names.length === 0, 'now “Search place names on …” is offered; still nothing was sent');
       askBtn().click(); await sleep(80);
       ok(!$('#ask').hidden && /the words you typed \(“Xanadu”\)/.test($('#ask-body').textContent) && /nominatim\.openstreetmap\.org/.test($('#ask-title').textContent) && /Not sent: where you are/.test($('#ask-body').textContent) && names.length === 0, 'first the ask: what is sent, to whom — and still nothing sent');
       $('#ask-no').click(); await sleep(80);

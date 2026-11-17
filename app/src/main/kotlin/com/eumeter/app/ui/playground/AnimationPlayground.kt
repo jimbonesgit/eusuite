@@ -39,7 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -189,7 +189,7 @@ private fun Playground() {
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Slow motion (×4)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Switch(checked = slow, onCheckedChange = { slow = it })
+                EuSwitch(checked = slow, onCheckedChange = { slow = it })
             }
             Text(
                 "App: Current, Instant, Fade, Grow and Clip reveal are Android's own (slow motion doesn't reach them); Slide, Door swing and Zoom are drawn by eumeter before the app shows.",

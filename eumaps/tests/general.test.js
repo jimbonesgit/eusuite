@@ -325,14 +325,26 @@ export async function generalTests({ ok, eq, section, K, foodPlaces, WED_NOON })
 
   section('beyond food: the place-name server is asked only after the ask');
   {
-    const prefs = { routeConsent: {} };
-    ok(serviceOn(prefs, 'names') && serviceUrl(prefs, 'names') === ROUTE.services.names.url && !hasConsent(prefs, 'nominatim.openstreetmap.org'), 'a server is set, allowed — and not yet agreed to');
-    ok(!serviceOn({ nameAsk: false }, 'names'), 'switched off in Settings, it is never asked');
+    // OPT-IN (2026-11-17): no address is built in; the public OpenStreetMap service is a suggestion a person accepts in Settings.
+    eq([ROUTE.services.names.url, ROUTE.services.names.suggest], ['', 'https://nominatim.openstreetmap.org/search'], 'no place-name server is built in; OpenStreetMap’s is only suggested');
+    ok(!serviceOn({ routeConsent: {} }, 'names') && serviceUrl({ routeConsent: {} }, 'names') === '' && !serviceOn({ routeConsent: { 'nominatim.openstreetmap.org': '2026-11-16' } }, 'names'), 'as installed nothing can be asked — an earlier yes to the old built-in server does not bring it back');
+    {
+      const none = [];
+      const idle = new RouteServices({ prefs: () => ({ routeConsent: {} }), now: () => 5e9, sleep: async () => {}, fetchImpl: async (url) => { none.push(String(url)); return { status: 200, json: async () => [] }; } });
+      let off = null; try { await idle.names('Xanadu'); } catch (e) { off = e; }
+      ok(off instanceof RouteError && off.kind === 'off' && none.length === 0 && (await idle.knownNames('Xanadu')) === null, 'asked anyway, it refuses: nothing is sent');
+      const quiet = whatLeaves({ routeConsent: {} }, []).join('\n');
+      ok(/Place names from a server: no server is set — nothing is sent/.test(quiet) && !/nominatim\.openstreetmap\.org/.test(quiet.split('\n').find((l) => /^Place names/.test(l))), '“What leaves this phone” says no server is set');
+    }
+    // …from here on: a person who tapped “Use OpenStreetMap’s name search”.
+    const prefs = { routeConsent: {}, nameSearchUrl: ROUTE.services.names.suggest };
+    ok(serviceOn(prefs, 'names') && serviceUrl(prefs, 'names') === ROUTE.services.names.suggest && !hasConsent(prefs, 'nominatim.openstreetmap.org'), 'chosen in Settings: a server is set, allowed — and not yet agreed to');
+    ok(!serviceOn({ nameAsk: false, nameSearchUrl: ROUTE.services.names.suggest }, 'names'), 'switched off in Settings, it is never asked');
     eq(serviceUrl({ nameSearchUrl: 'https://names.example/search' }, 'names'), 'https://names.example/search', 'its address is a setting');
     const text = consentText('names', 'nominatim.openstreetmap.org', { q: 'Museo Larco', operator: 'OpenStreetMap Foundation', about: ROUTE.services.names.about });
     ok(/the words you typed \(“Museo Larco”\)/.test(text.lines[0]) && /nominatim\.openstreetmap\.org — OpenStreetMap Foundation/.test(text.lines[1]) && text.lines[1].includes(ROUTE.services.names.about), 'the ask says what is sent, to whom, and names the server’s own rules');
     ok(/never while you type/.test(text.lines[2]) && /Not sent: where you are, where the map is/.test(text.lines[3]) && /withdraw/.test(text.lines[4]), 'when, what is not sent, and how to withdraw');
-    eq(nameSearchUrl(ROUTE.services.names.url, ' Museo  Larco ', 'es'), 'https://nominatim.openstreetmap.org/search?q=Museo%20%20Larco&format=jsonv2&limit=8&accept-language=es', 'the request: the words, a language, a small limit — no position');
+    eq(nameSearchUrl(ROUTE.services.names.suggest, ' Museo  Larco ', 'es'), 'https://nominatim.openstreetmap.org/search?q=Museo%20%20Larco&format=jsonv2&limit=8&accept-language=es', 'the request: the words, a language, a small limit — no position');
     ok(ROUTE.minGapMs >= 1000, 'requests are at least a second apart (the service’s limit)');
     const calls = [];
     const svc = new RouteServices({ prefs: () => prefs, now: () => 5e9, sleep: async () => {}, fetchImpl: async (url) => { calls.push(String(url)); return { status: 200, json: async () => [{ lat: '-12.0725', lon: '-77.0708', name: 'Museo Larco', display_name: 'Museo Larco, Pueblo Libre, Lima, Peru', category: 'tourism', type: 'museum', place_rank: 30 }, { lat: '-12.05', lon: '-77.04', name: 'Lima', display_name: 'Lima, Peru', category: 'place', type: 'city', place_rank: 16 }] }; } });
@@ -346,9 +358,9 @@ export async function generalTests({ ok, eq, section, K, foodPlaces, WED_NOON })
     ok(off instanceof RouteError && off.kind === 'off' && calls.length === 1, 'switched off: nothing is sent');
     let bad = null; try { parseNameSearch({ error: 'x' }, 'h'); } catch (e) { bad = e; }
     ok(bad instanceof RouteError && bad.kind === 'bad', 'an answer that is not a list is said to be wrong');
-    const leaves = whatLeaves({ routeConsent: {} }, ['https://overpass-api.de/api/interpreter']).join('\n');
+    const leaves = whatLeaves({ routeConsent: {}, nameSearchUrl: ROUTE.services.names.suggest }, ['https://overpass-api.de/api/interpreter']).join('\n');
     ok(/Place names elsewhere: only when you tap “Search place names”.*nominatim\.openstreetmap\.org.*You have not been asked yet/.test(leaves) && /WHICH kinds of place were asked for/.test(leaves) && /gazetteer is on this device/.test(leaves), '“What leaves this phone” lists it, the kinds a search names, and what stays');
-    ok(/switched off — nothing is sent/.test(whatLeaves({ nameAsk: false, routeConsent: {} }, []).join('\n')), '…and says so when it is off');
+    ok(/Place names from a server: switched off — nothing is sent/.test(whatLeaves({ nameAsk: false, nameSearchUrl: ROUTE.services.names.suggest, routeConsent: {} }, []).join('\n')), '…and says so when it is off');
   }
 
   section('food ranking is unchanged by any of it (regression pin)');

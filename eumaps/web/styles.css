@@ -367,6 +367,7 @@ details.more[open] > summary::before { content: '▾ '; }
 .row.goto-row .goto-go { color: var(--amber); }
 .goto-head { padding: 10px 16px 4px; font-size: 13px; color: var(--muted); user-select: text; }
 .goto-more { padding: 4px 8px 8px; list-style: none; }
+.names-here { padding: 2px 8px; font-size: 12px; color: var(--muted); user-select: text; }
 .goto-credit { padding: 0 16px 8px; font-size: 12px; color: var(--muted); user-select: text; list-style: none; }
 
 /* ── languages: the word on the sign, names in two scripts, readings ────────────── */

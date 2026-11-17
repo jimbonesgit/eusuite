@@ -150,6 +150,24 @@ fun GearMenu(onOpenSettings: () -> Unit, items: @Composable GearMenuScope.() -> 
 private fun MenuLabel(text: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified, style: TextStyle = MaterialTheme.typography.bodyLarge) =
     Text(text, modifier = modifier, color = color, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
 
+/**
+ * eulock's switch, in the family's switch colours (ui-core's `euSwitchColors`,
+ * kept in step by hand: eulock compiles none of ui-core). On is the accent;
+ * off is drawn in the muted text colour on the top surface step, so it can be
+ * seen — Material's own off thumb and border are `outline`, a border colour.
+ */
+@Composable
+fun LockSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val c = MaterialTheme.colorScheme
+    androidx.compose.material3.Switch(
+        checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled,
+        colors = androidx.compose.material3.SwitchDefaults.colors(
+            uncheckedThumbColor = c.onSurfaceVariant, uncheckedBorderColor = c.onSurfaceVariant,
+            uncheckedTrackColor = c.surfaceContainerHighest, uncheckedIconColor = c.surfaceContainerHighest,
+        ),
+    )
+}
+
 /** What goes in a [GearMenu] above "Open settings". */
 class GearMenuScope internal constructor(private val close: () -> Unit) {
     /** On or off. [onChange] decides what a tap does; [closes] when that leads somewhere (a switch that asks first). */
@@ -161,7 +179,7 @@ class GearMenuScope internal constructor(private val close: () -> Unit) {
             onClick = { flip(!checked) },
             enabled = enabled,
             trailingIcon = {
-                androidx.compose.material3.Switch(checked = checked, onCheckedChange = flip, enabled = enabled, modifier = Modifier.graphicsLayer(scaleX = 0.8f, scaleY = 0.8f))
+                LockSwitch(checked, flip, enabled = enabled, modifier = Modifier.graphicsLayer(scaleX = 0.8f, scaleY = 0.8f))
             },
         )
     }

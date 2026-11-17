@@ -44,7 +44,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -2414,7 +2414,7 @@ private fun HomeScreen(
                             } else "Every 15 minutes for recent changes; a proper check overnight.",
                         )
                     }
-                    Switch(checked = !paused, onCheckedChange = { onSetPaused(!it) })
+                    EuSwitch(checked = !paused, onCheckedChange = { onSetPaused(!it) })
                 }
                 Hint(
                     "Quick sync exchanges just what changed recently — a few " +
@@ -2702,7 +2702,7 @@ private fun HomeScreen(
                         // later room fills in by itself.
                         if (defaultYourName.isBlank() && yourName.isNotBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Switch(checked = saveAsDefault,
+                                EuSwitch(checked = saveAsDefault,
                                     onCheckedChange = { saveAsDefault = it })
                                 Spacer(Modifier.width(8.dp))
                                 Text(
@@ -3691,7 +3691,7 @@ private fun DriveAccessCard(
                         else "Closed — only listed members can reach the room.",
                     )
                 }
-                Switch(
+                EuSwitch(
                     checked = linkOn,
                     onCheckedChange = { on ->
                         withDrive(if (on) "Opening invite window…" else "Closing invite window…") {
@@ -3883,7 +3883,7 @@ private fun JoinDialog(
                 )
                 if (defaultYourName.isBlank() && yourName.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = saveAsDefault,
+                        EuSwitch(checked = saveAsDefault,
                             onCheckedChange = { saveAsDefault = it })
                         Spacer(Modifier.width(8.dp))
                         Text(

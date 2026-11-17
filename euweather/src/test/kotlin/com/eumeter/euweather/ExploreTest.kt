@@ -175,6 +175,31 @@ class ExploreTest {
         estimateMotion(rain(64, 64, 0, 0), rain(64, 64, 0, 0), 64, 64, 8)!!.let { assertEquals(0, it.dx); assertEquals(0, it.dy) }
     }
 
+    /** Widespread rain, predicted, was one sheet of stripes: the picture keeps the radar's colours now. */
+    @Test fun aPredictedFrameKeepsTheIntensityColours() {
+        val n = 64
+        val light = 0xFF88DDEE.toInt(); val heavy = 0xFFEE2211.toInt(); val faint = 0x10FFFFFF
+        // rain everywhere: light on the left half, heavy on the right, a strip of "no rain" along row 30
+        val src = IntArray(n * n) { i -> if (i / n == 30) faint else if (i % n < n / 2) light else heavy }
+        val out = com.eumeter.euweather.core.predictedPixels(src, n, 40)
+        val inner = (2 until n - 2).flatMap { y -> (2 until n - 2).map { x -> y * n + x } }.filter { it / n != 30 }
+        // off the hatch, a pixel is the radar's own, untouched — and that is nearly all of them
+        val kept = inner.count { out[it] == src[it] }
+        assertTrue("kept $kept of ${inner.size}", kept >= inner.size * 7 / 8 - n)
+        // on the hatch it is paler but still its own colour: light and heavy rain stay apart
+        val hatched = inner.filter { out[it] != src[it] }
+        assertTrue(hatched.isNotEmpty())
+        assertTrue(hatched.all { (it % n + it / n) % com.eumeter.euweather.core.PREDICT_HATCH == 0 && out[it] ushr 24 == 0xFF })
+        val l = hatched.filter { it % n < n / 2 }.map { out[it] }.toSet(); val h = hatched.filter { it % n >= n / 2 }.map { out[it] }.toSet()
+        assertEquals(1, l.size); assertEquals(1, h.size)
+        assertTrue("heavy stays red", (h.single() shr 16 and 0xff) > (h.single() and 0xff) + 60)
+        assertTrue("light stays blue", (l.single() and 0xff) > (l.single() shr 16 and 0xff) + 20)
+        // no rain stays empty, and the dashed frame is drawn at the edge with gaps in it
+        assertTrue((2 until n - 2).all { out[30 * n + it] == 0 })
+        val top = (0 until n).map { out[it] }
+        assertTrue(top.any { it ushr 24 == 0xC0 } && top.drop(2).dropLast(2).any { it == src[0] || it == heavy })
+    }
+
     @Test fun tooLittleRainIsNoMotion() {
         val dry = FloatArray(64 * 64)
         assertNull(estimateMotion(dry, rain(64, 64, 0, 0), 64, 64, 8))

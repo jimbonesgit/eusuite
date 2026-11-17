@@ -15,7 +15,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -163,6 +163,6 @@ private fun Line(title: String, says: String, on: Boolean, indent: Boolean = fal
             Text(title, style = MaterialTheme.typography.bodyMedium)
             Text(says, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = on, onCheckedChange = change)
+        EuSwitch(checked = on, onCheckedChange = change)
     }
 }

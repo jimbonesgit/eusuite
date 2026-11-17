@@ -32,6 +32,54 @@ import kotlin.math.tan
  * the map says so wherever it shows one of these frames.
  */
 
+/** A predicted frame's hatch: one line in this many pixels, along the diagonal. */
+const val PREDICT_HATCH = 8
+/** How far a hatch line's colour is taken toward the pale mark colour (0 = not at all, 1 = replaced). */
+const val PREDICT_HATCH_MIX = 0.5f
+/** The pale colour of the hatch and the frame (the family's off-white text colour). */
+const val PREDICT_MARK_RGB = 0xE4DACD
+
+/**
+ * THE PREDICTED FRAMES' PICTURE: the newest radar picture ([pixels], ARGB,
+ * [n]×[n]) WITH ITS OWN COLOURS — heavy rain still reads heavy, light still
+ * light — and marked as predicted in ways that cover almost none of it:
+ *
+ *  - a thin diagonal hatch: one pixel line in [PREDICT_HATCH], its colour
+ *    taken half-way to the pale mark colour (the rain under it still shows);
+ *  - a dashed frame round the patch the prediction covers (it travels with
+ *    the picture, so it also shows where the prediction ends);
+ *  - the map draws the whole picture fainter than a measured frame.
+ *
+ * It used to be ONE pale colour in broad stripes wherever there was rain:
+ * widespread rain became a sheet of stripes with no intensity in it (found
+ * on the emulator, 2026-11-17). Pixels fainter than [rainAlpha] are no rain
+ * and stay empty.
+ */
+fun predictedPixels(pixels: IntArray, n: Int, rainAlpha: Int): IntArray {
+    require(pixels.size == n * n)
+    fun toward(c: Int, shift: Int): Int {
+        val from = (c ushr shift) and 0xff; val to = (PREDICT_MARK_RGB ushr shift) and 0xff
+        return (from + (to - from) * PREDICT_HATCH_MIX).roundToInt() shl shift
+    }
+    val out = IntArray(n * n)
+    for (i in out.indices) {
+        val c = pixels[i]
+        if (c ushr 24 < rainAlpha) continue
+        out[i] = if ((i % n + i / n) % PREDICT_HATCH != 0) c
+                 else (c and (0xff shl 24)) or toward(c, 16) or toward(c, 8) or toward(c, 0)
+    }
+    // the dashed frame: two pixels wide, ten drawn and eight left open
+    val frame = (0xC0 shl 24) or PREDICT_MARK_RGB
+    for (k in 0 until n) {
+        if (k % 18 >= 10) continue
+        for (t in 0 until minOf(2, n)) {
+            out[t * n + k] = frame; out[(n - 1 - t) * n + k] = frame
+            out[k * n + t] = frame; out[k * n + n - 1 - t] = frame
+        }
+    }
+    return out
+}
+
 /** A patch of rain's motion between two pictures: [dx] cells east and [dy] cells south (may be negative). */
 class Motion(
     val dx: Int,

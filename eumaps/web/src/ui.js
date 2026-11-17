@@ -555,8 +555,14 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
         prefs.transitUrl ? null : el('button', { type: 'button', class: 'btn text small', dataset: { act: 'use-transitous' }, onClick: () => onChange('transitUrl', ROUTE.services.transit.suggest) }, 'Use Transitous'),
         // Finding a town, a street or a place by name where no gazetteer is on the device (names.js).
         el('label', { class: 'check', style: 'margin-top:10px' }, el('input', { type: 'checkbox', checked: prefs.nameAsk !== false, dataset: { pref: 'nameAsk' }, onChange: (e) => onChange('nameAsk', e.target.checked) }), ' Allow asking a place-name server'),
-        field('Place-name search server', el('input', { type: 'url', value: prefs.nameSearchUrl || '', placeholder: ROUTE.services.names.url, dataset: { pref: 'nameSearchUrl' }, onChange: (e) => onChange('nameSearchUrl', e.target.value.trim()) })),
-        el('p', { class: 'note' }, `${namesInfo} Elsewhere, “Search place names” under a search asks this server — only on that tap, only the words you typed, one request, the answer kept on this device; never while you type. Empty = the built-in one: Nominatim, run by the OpenStreetMap Foundation — at most one request a second, no heavy use, no auto-complete (${ROUTE.services.names.about}). Any server that answers Nominatim’s “search” works here.`),
+        field('Place-name search server', el('input', { type: 'url', value: prefs.nameSearchUrl || '', placeholder: 'none set', dataset: { pref: 'nameSearchUrl' }, onChange: (e) => onChange('nameSearchUrl', e.target.value.trim()) })),
+        el('p', { class: 'note' }, `${namesInfo} None is built in: until one is set here, names elsewhere are not searched. With one, “Search place names” under a search asks it — only on that tap, only the words you typed, one request, the answer kept on this device; never while you type. Any server that answers Nominatim’s “search” works here.`),
+        // Opt-in, like Transitous: the public service's conditions, in two short lines, then the button.
+        ...(prefs.nameSearchUrl ? [] : [
+          el('p', { class: 'note', dataset: { line: 'osm-names-1' } }, 'OpenStreetMap’s name search (Nominatim) is run by the OpenStreetMap Foundation for light use: at most one request a second, no auto-complete.'),
+          el('p', { class: 'note', dataset: { line: 'osm-names-2' } }, `It may ask apps to stop using it, and it is not for building into apps as a general lookup — your call to make for this device (${ROUTE.services.names.about}).`),
+          el('button', { type: 'button', class: 'btn text small', dataset: { act: 'use-osm-names' }, onClick: () => onChange('nameSearchUrl', ROUTE.services.names.suggest) }, 'Use OpenStreetMap’s name search'),
+        ]),
         ...Object.entries(prefs.routeConsent || {}).map(([host, when]) => el('div', { class: 'kept-row', dataset: { consent: host } },
           el('span', { class: 'kept-name' }, `You agreed to ask ${host} · ${when}`),
           el('button', { type: 'button', class: 'btn text small', onClick: () => onWithdraw(host) }, 'Withdraw'))),
@@ -612,7 +618,7 @@ export function whatLeaves(prefs = {}, liveDefaults = []) {
     'Nothing, for finding a town, a street or a place by name inside a baked region: the gazetteer is on this device. Nothing for “what is here”, saved places or taught words either.',
     names.length
       ? `Place names elsewhere: only when you tap “Search place names”, and only after you agreed — the words you typed and your phone’s language go to ${names.join(', ')}. One request per tap, never while typing; not your position. ${consent.some((h) => names.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
-      : 'Place names from a server: switched off — nothing is sent.',
+      : prefs.nameAsk === false ? 'Place names from a server: switched off — nothing is sent.' : 'Place names from a server: no server is set — nothing is sent.',
     routing.length
       ? `Routes and “real times”: only when you tap for them, and only after you agreed — your starting point and the destination(s) go to ${routing.join(', ')}. One request per tap. ${consent.some((h) => routing.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
       : 'Routes and “real times” from a server: switched off — nothing is sent.',

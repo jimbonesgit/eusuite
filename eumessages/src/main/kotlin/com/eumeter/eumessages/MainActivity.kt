@@ -90,7 +90,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -1141,7 +1141,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                     if (deliver) IconButton(onClick = {
                         runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, s.pkg)) }
                     }) { Icon(Icons.Outlined.Notifications, "${appLabel(context, s.pkg)}'s own notification setting", tint = muted) }
-                    Switch(checked = s.included, onCheckedChange = { on -> scope.launch(Dispatchers.IO) { store.setIncluded(s.pkg, on) } })
+                    EuSwitch(checked = s.included, onCheckedChange = { on -> scope.launch(Dispatchers.IO) { store.setIncluded(s.pkg, on) } })
                 }
             }
             item {
@@ -1308,7 +1308,7 @@ private fun ComputerSettings(store: Store) {
             Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = muted,
         )
         Spacer(Modifier.width(12.dp))
-        Switch(checked = on, onCheckedChange = { want ->
+        EuSwitch(checked = on, onCheckedChange = { want ->
             if (!want) { store.link = false; Link.stop() }
             else if (allowed) { store.link = true; Link.start(context) }
             else if (android.os.Build.VERSION.SDK_INT >= 31) ask.launch(android.Manifest.permission.BLUETOOTH_CONNECT)

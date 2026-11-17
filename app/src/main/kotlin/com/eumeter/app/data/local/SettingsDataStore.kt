@@ -32,7 +32,9 @@ class SettingsDataStore @Inject constructor(
     }
 
     // ── Default metric edit-lock mode ──────────────────────────────────────
-    // Values: "grace_window" | "always_editable" | "never_editable"
+    // Stored as written over the years: "grace_window" (this fallback),
+    // "GRACE_WINDOW" / "ALWAYS_EDITABLE" (the settings page), the retired
+    // "never_editable". Read it ONLY through Metric.EditLockMode.fromStored.
 
     private val defaultEditLockKey = stringPreferencesKey("default_edit_lock_mode")
 

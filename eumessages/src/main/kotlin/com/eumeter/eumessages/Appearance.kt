@@ -31,7 +31,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -137,7 +137,7 @@ fun AppearanceSettings() {
         }
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Text("Classic motion", style = MaterialTheme.typography.bodyMedium); Sub("Screens simply change, instead of sliding and fading into each other.") }
-            Switch(checked = !look.motion, onCheckedChange = { v -> set { it.copy(motion = !v) } })
+            EuSwitch(checked = !look.motion, onCheckedChange = { v -> set { it.copy(motion = !v) } })
         }
     }
 }

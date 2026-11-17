@@ -378,6 +378,34 @@ class EufilesActivity : ComponentActivity() {
             val f = storage.localFile(item)
             return try { com.eumeter.ui.files.core.Archives.list(f) } finally { if (item.loc.root != "fs") f.delete() }
         }
+        /**
+         * One entry, shown in the viewer. It is unpacked into this app's
+         * cache ("opened/", emptied before each one so it never grows) and
+         * handed over with READ permission only: what the viewer shows is a
+         * copy, and a change to it would go nowhere.
+         */
+        override fun openArchiveEntry(item: com.eumeter.ui.filesmanager.Item, entry: com.eumeter.ui.files.core.Archives.Entry) {
+            lifecycleScope.launch {
+                val r = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val zip = storage.localFile(item)
+                        try {
+                            val dir = java.io.File(cacheDir, "opened")
+                            dir.deleteRecursively(); dir.mkdirs()
+                            com.eumeter.ui.files.core.Archives.readEntry(zip, entry.path, java.io.File(dir, entry.name.ifEmpty { "file" }), com.eumeter.ui.files.FileLimits.INNER_BYTES.toLong())
+                        } finally { if (item.loc.root != "fs") zip.delete() }
+                    }
+                }
+                val f = r.getOrElse { lib.problem = it.message?.takeIf { m -> m.startsWith("“") } ?: "Couldn't open ${entry.name} — the archive may be damaged."; return@launch }
+                val uri = runCatching { androidx.core.content.FileProvider.getUriForFile(this@EufilesActivity, "com.eumeter.eufiles.files", f) }.getOrNull()
+                    ?: run { lib.problem = "Can't open ${entry.name}."; return@launch }
+                val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(entry.name.substringAfterLast('.', "").lowercase())
+                val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val viaEuview = Intent(view).setPackage("com.eumeter.euview")
+                try { startActivity(if (viaEuview.resolveActivity(packageManager) != null) viaEuview else view) }
+                catch (_: ActivityNotFoundException) { lib.problem = "No app here opens this kind of file." }
+            }
+        }
         override fun extract(item: com.eumeter.ui.filesmanager.Item, into: com.eumeter.ui.filesmanager.Loc, only: Set<String>?) =
             lib.operate("Extracting ${item.name}…") { "Extracted into " + storage.extract(item, into, only) { n, name -> lib.progress("Extracting %,d · %s".format(n, name)) } }.let {}
         override fun canCompress(items: List<com.eumeter.ui.filesmanager.Item>) = items.isNotEmpty() && items.all { it.loc.root == "fs" }

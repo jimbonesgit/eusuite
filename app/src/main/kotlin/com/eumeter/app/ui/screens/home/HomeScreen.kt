@@ -2091,8 +2091,9 @@ fun HomeScreen(
                 icon        = { Icon(Icons.Outlined.Check, contentDescription = null) },
                 onClick     = { viewModel.exitEditMode() },
                 elevation   = FloatingActionButtonDefaults.loweredElevation(),
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor   = MaterialTheme.colorScheme.onPrimaryContainer,
+                // tonal's colours, as the home bar's Done (FAMILY_UI §10)
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor   = MaterialTheme.colorScheme.onSecondaryContainer,
             )
         }
         // AFTER AN ALARM IS ARMED from its panel, "Rings at 07:30 · in 7 h
@@ -2462,12 +2463,11 @@ private fun HomeHeader(
         if (editMode) IconButton(onClick = onOrganise, modifier = Modifier.size(38.dp)) {
             Icon(Icons.Outlined.Category, contentDescription = "Organise")
         }
+        // TONAL, in tonal's own colours (FAMILY_UI §10): leaving edit mode is
+        // the mode's main act, not a weighty commit. It wore the accent's
+        // container, which read as a filled button.
         if (editMode) androidx.compose.material3.FilledTonalButton(
             onClick = onDone,
-            colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor   = MaterialTheme.colorScheme.onPrimaryContainer,
-            ),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 0.dp),
             modifier = Modifier.height(38.dp),
         ) {
@@ -6464,7 +6464,10 @@ private fun RoomModeHeader(
                 TextButton(onClick = if (paused) onResume else onPause) {
                     Text(if (paused) "Resume" else "Pause", maxLines = 1)
                 }
-                TextButton(onClick = onEnd) { Text("Save & end", maxLines = 1) }
+                // The banner's main act is tonal (FAMILY_UI §10: one sitting,
+                // put right by deleting it); pausing is the lesser act beside it
+                // and Discard the destructive word that opens the hold.
+                FilledTonalButton(onClick = onEnd) { Text("Save & end", maxLines = 1) }
                 TextButton(onClick = { confirmDiscard = true }) {
                     Text("Discard", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
@@ -6950,7 +6953,7 @@ private fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )
                     }
-                    androidx.compose.material3.Switch(
+                    com.eumeter.ui.files.EuSwitch(
                         checked         = followLayout,
                         onCheckedChange = { followLayout = it },
                     )
@@ -6979,7 +6982,7 @@ private fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )
                     }
-                    androidx.compose.material3.Switch(
+                    com.eumeter.ui.files.EuSwitch(
                         checked         = requireSession,
                         onCheckedChange = { checked -> requireSession = checked },
                     )
@@ -7024,7 +7027,7 @@ private fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )
                     }
-                    androidx.compose.material3.Switch(
+                    com.eumeter.ui.files.EuSwitch(
                         checked         = sessionCleanSlate,
                         onCheckedChange = { c -> sessionCleanSlate = c },
                     )
@@ -7103,7 +7106,7 @@ private fun RoomSettingsDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             )
                         }
-                        androidx.compose.material3.Switch(
+                        com.eumeter.ui.files.EuSwitch(
                             checked         = storeInPersonal,
                             onCheckedChange = { c -> storeInPersonal = c },
                         )

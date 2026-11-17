@@ -38,7 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -387,7 +387,7 @@ private fun QuestionEditorDialog(
                                 style    = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )
-                            Switch(checked = allowMultiple, onCheckedChange = { allowMultiple = it })
+                            EuSwitch(checked = allowMultiple, onCheckedChange = { allowMultiple = it })
                         }
                     }
 
@@ -403,7 +403,7 @@ private fun QuestionEditorDialog(
                         style    = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    Switch(checked = isRequired, onCheckedChange = { isRequired = it })
+                    EuSwitch(checked = isRequired, onCheckedChange = { isRequired = it })
                 }
             }
         },

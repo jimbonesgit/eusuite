@@ -25,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -690,7 +691,8 @@ internal fun EditGridBanner(onExit: () -> Unit, modifier: Modifier = Modifier) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            TextButton(onClick = onExit, modifier = Modifier.handCursor()) {
+            // edit mode's main act: tonal, as on the phone (FAMILY_UI §10)
+            FilledTonalButton(onClick = onExit, modifier = Modifier.padding(start = 8.dp).handCursor()) {
                 Text("Done", maxLines = 1, softWrap = false)
             }
         }

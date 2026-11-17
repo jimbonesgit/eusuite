@@ -18,7 +18,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -413,7 +413,7 @@ internal fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )
                     }
-                    Switch(checked = followLayout, onCheckedChange = { followLayout = it })
+                    EuSwitch(checked = followLayout, onCheckedChange = { followLayout = it })
                 }
                 Spacer(Modifier.height(8.dp))
                 CaptureScopeSelector(
@@ -435,7 +435,7 @@ internal fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )
                     }
-                    Switch(checked = requireSession, onCheckedChange = { requireSession = it })
+                    EuSwitch(checked = requireSession, onCheckedChange = { requireSession = it })
                 }
                 Spacer(Modifier.height(8.dp))
                 if (requireSession) Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -452,7 +452,7 @@ internal fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )
                     }
-                    Switch(checked = sessionCleanSlate, onCheckedChange = { sessionCleanSlate = it })
+                    EuSwitch(checked = sessionCleanSlate, onCheckedChange = { sessionCleanSlate = it })
                 }
                 // ── Start survey — BELOW the sessions switch, because it is a
                 // consequence of sessions: asked when one begins, so without
@@ -515,7 +515,7 @@ internal fun RoomSettingsDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             )
                         }
-                        Switch(checked = storeInPersonal, onCheckedChange = { storeInPersonal = it })
+                        EuSwitch(checked = storeInPersonal, onCheckedChange = { storeInPersonal = it })
                     }
                 } else {
                     Text(

@@ -76,8 +76,9 @@ the newest picture and one about half an hour older are compared over 3 × 3
 tiles round the middle of the map, the ONE shift that lays the older on the
 newer is taken as the rain's motion, and the newest picture is slid on by
 it ten minutes a step for an hour. Nothing grows, fades or forms; it is a
-ruler, not a model, and every predicted frame says so and is drawn pale and
-striped. Only on the "Next hour" chip (18 small tiles). Should the service
+ruler, not a model, and every predicted frame says so and is drawn in the
+radar's own intensity colours, fainter, under a fine hatch and inside a
+dashed frame. Only on the "Next hour" chip (18 small tiles). Should the service
 list forecast frames again they are used instead, drawn grey, and said to
 be its own.
 

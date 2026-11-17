@@ -51,7 +51,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -435,7 +435,7 @@ fun MetricEditorScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Switch(
+                    EuSwitch(
                         checked         = form.showValue,
                         onCheckedChange = { onFormChange(form.copy(showValue = it)) },
                     )
@@ -1293,7 +1293,7 @@ private fun MetricTypeFields(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(
+            EuSwitch(
                 checked         = form.exportAsFile,
                 onCheckedChange = { up { copy(exportAsFile = it) } },
             )
@@ -1447,7 +1447,7 @@ private fun ReminderTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
-            Switch(
+            EuSwitch(
                 checked = form.reminderClearWhenPassed,
                 onCheckedChange = { on -> up { copy(reminderClearWhenPassed = on) } },
             )
@@ -1601,7 +1601,7 @@ private fun AlarmTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.weight(1f))
-            Switch(
+            EuSwitch(
                 checked         = snoozeOn,
                 onCheckedChange = { on ->
                     snoozeOn = on

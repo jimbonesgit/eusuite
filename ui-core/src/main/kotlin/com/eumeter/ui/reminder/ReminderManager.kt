@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -625,7 +626,7 @@ fun ReminderManagerContent(
                                 }
                                 Row(Modifier.fillMaxWidth()) {
                                     Spacer(Modifier.weight(1f))
-                                    TextButton(onClick = {
+                                    FilledTonalButton(onClick = {
                                         flushText()
                                         tried = tried + index
                                         // Done on a row nothing was put in is not a
@@ -749,7 +750,8 @@ fun ReminderManagerContent(
                                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp).focusRequester(noteFocus),
                             )
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
-                                TextButton(onClick = { openNote(null) }) { EuLabel("Done") }
+                                // the small editor's one act: tonal (FAMILY_UI §10)
+                                FilledTonalButton(onClick = { openNote(null) }) { EuLabel("Done") }
                             }
                         }
                     } else if (f.note.isNotBlank()) {

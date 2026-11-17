@@ -68,6 +68,7 @@ import com.eumeter.euweather.core.motionBetween
 import com.eumeter.euweather.core.motionSpeed
 import com.eumeter.euweather.core.nearName
 import com.eumeter.euweather.core.parseForecast
+import com.eumeter.euweather.core.predictedPixels
 import com.eumeter.euweather.core.parseRadar
 import com.eumeter.euweather.core.roundCoord
 import com.eumeter.euweather.core.satelliteTiles
@@ -452,7 +453,7 @@ private fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Pl
         Note(
             listOfNotNull(
                 problem, predictNote,
-                if (pred != null && index < frames.size) "The slider now runs an hour past the newest radar picture: those six steps are predicted (pale and striped), not measured." else null,
+                if (pred != null && index < frames.size) "The slider now runs an hour past the newest radar picture: those six steps are predicted (fainter, finely hatched, in a dashed frame), not measured." else null,
                 // The prediction covers one patch of the map; looking elsewhere, say so and how to have it here.
                 if (pred != null && view?.let { (la, lo) -> !pred.patch.holds(la, lo) } == true) "The prediction was worked out for the part of the map looked at when it was asked for; switch Next hour off and on to have it here." else null,
                 if (pred == null || index < frames.size) "Radar: what was measured falling, every ten minutes over the last two hours. Hold a finger on the map to ask about a spot." else null,
@@ -495,7 +496,7 @@ private fun predictionText(p: Prediction, clock: (Long) -> String, store: Store)
     else "It moved at about ${store.units.wind(p.kmh)} towards the ${bearingWord(p.toward)}."
     val doubt = if ((m.dx != 0 || m.dy != 0) && m.miss > 0.85f * m.still) " The two pictures agree poorly on one motion (showers forming or fading, or moving different ways): take this as a rough guide." else ""
     return "The ${clock(p.base.time)} radar picture, slid along the motion found between it and the ${clock(p.older.time)} one. $moved$doubt " +
-        "Nothing grows, fades or forms in it. Drawn pale and striped to keep it apart from what was measured."
+        "Nothing grows, fades or forms in it. Drawn fainter and finely hatched, in a dashed frame, to keep it apart from what was measured; the colours are the radar's own."
 }
 
 /** The radar tiles of [patch] from the address pattern [tiles], as one picture's pixels (ARGB; a tile that can't be had stays empty). Blocking. */
@@ -518,16 +519,14 @@ private fun mosaic(tiles: String, patch: Patch): IntArray {
 }
 
 /**
- * The newest radar picture redrawn for the PREDICTED frames: one pale
- * colour wherever there was rain, in diagonal stripes — so that a predicted
- * frame can never be taken for a measured one. A PNG, as a data address the
- * map can show.
+ * The newest radar picture redrawn for the PREDICTED frames: its own
+ * intensity colours kept, under a thin hatch and inside a dashed frame
+ * (core/Nowcast.kt [predictedPixels]) — so that a predicted frame can never
+ * be taken for a measured one, and heavy rain can still be told from light.
+ * A PNG, as a data address the map can show.
  */
 private fun predictedPicture(pixels: IntArray, n: Int): String {
-    val out = IntArray(n * n) { i ->
-        if (pixels[i] ushr 24 < RAIN_ALPHA) 0
-        else ((if (((i % n) + (i / n)) / 3 % 2 == 0) 0xEB else 0x50) shl 24) or 0xE4DACD
-    }
+    val out = predictedPixels(pixels, n, RAIN_ALPHA)
     val bmp = Bitmap.createBitmap(out, n, n, Bitmap.Config.ARGB_8888)
     val bytes = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     return "data:image/png;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)

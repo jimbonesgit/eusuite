@@ -81,7 +81,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
@@ -1031,7 +1031,7 @@ private fun BoolEditField(entry: PanelEntry, noteText: String, viewModel: LogVie
     var checked by remember(entry.id) { mutableStateOf(entry.valueBool ?: false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Value:", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-        Switch(
+        EuSwitch(
             checked         = checked,
             onCheckedChange = { checked = it },
         )

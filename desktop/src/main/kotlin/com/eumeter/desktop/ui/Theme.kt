@@ -83,6 +83,9 @@ internal val EumeterColors = darkColorScheme(
     onSurfaceVariant = OnSurfaceMuted,
     surfaceContainer = SurfaceElevated,
     surfaceContainerHigh = SurfaceOverlay,
+    // The off switch's track and the slider's resting track: the palette's
+    // top step, as on the phone (left unset it was Material's cold #36343B).
+    surfaceContainerHighest = SurfaceOverlay,
     error = WarmError,
     onError = OnSurfaceWarm,
     outline = OutlineSubtle,

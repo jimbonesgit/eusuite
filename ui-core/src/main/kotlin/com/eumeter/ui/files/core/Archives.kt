@@ -117,6 +117,46 @@ object Archives {
         return out
     }
 
+    /**
+     * ONE ENTRY, to look at: the file at [path] inside [archive] written to
+     * [to] (overwritten), streamed — nothing but a buffer is held in memory.
+     * Stops, deleting what it wrote, past [max] bytes UNPACKED: the listed
+     * size is only what the archive claims, so the count is of what really
+     * comes out. The archive itself is never touched.
+     */
+    fun readEntry(archive: File, path: String, to: File, max: Long): File {
+        val name = path.substringAfterLast('/')
+        to.delete()                                    // whatever was opened before never stands in for this one
+        fun copy(input: InputStream) {
+            to.parentFile?.mkdirs()
+            var total = 0L
+            val buf = ByteArray(64 * 1024)
+            try {
+                to.outputStream().use { out ->
+                    while (true) {
+                        val n = input.read(buf); if (n < 0) break
+                        total += n
+                        if (total > max) error("“$name” is too large to open from inside the archive — extract it instead.")
+                        out.write(buf, 0, n)
+                    }
+                }
+            } catch (t: Throwable) { to.delete(); throw t }
+        }
+        when (kindOf(archive.name)) {
+            Kind.GZ -> java.util.zip.GZIPInputStream(archive.inputStream().buffered()).use(::copy)
+            Kind.TAR, Kind.TGZ -> tarStream(archive).use { t ->
+                val e = Tar.entries(t).firstOrNull { it.name == path && it.isFile } ?: error("“$name” isn't in this archive.")
+                if (e.size > max) error("“$name” is too large to open from inside the archive — extract it instead.")
+                copy(e.stream())
+            }
+            else -> ZipFile(archive).use { z ->
+                val e = z.getEntry(path)?.takeIf { !it.isDirectory } ?: error("“$name” isn't in this archive.")
+                z.getInputStream(e).use(::copy)
+            }
+        }
+        return to
+    }
+
     /** Packs [items] (files and folders) into [zip]; returns the number of files packed. */
     fun compress(items: List<File>, zip: File, onFile: (Int, String) -> Unit = { _, _ -> }): Int {
         var n = 0
@@ -158,6 +198,17 @@ object Tar {
             }
         }
         fun skip() = copyTo(Discard)
+        /** This entry's bytes as a stream that ends where the entry does (the archive's stream stays open). */
+        fun stream(): java.io.InputStream = object : java.io.InputStream() {
+            override fun read(): Int { val one = ByteArray(1); return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (remaining <= 0) return -1
+                val n = input.read(b, off, minOf(len.toLong(), remaining).toInt())
+                if (n < 0) error("The archive ends early.")
+                remaining -= n
+                return n
+            }
+        }
     }
 
     /** Android 8–12 have neither InputStream.skipNBytes nor OutputStream.nullOutputStream — these stand in. */

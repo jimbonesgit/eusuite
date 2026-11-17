@@ -43,7 +43,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -531,7 +531,7 @@ private fun TimerSheet(
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )
-                            Switch(checked = everyTime, onCheckedChange = { everyTime = it })
+                            EuSwitch(checked = everyTime, onCheckedChange = { everyTime = it })
                         }
                     }
                 }

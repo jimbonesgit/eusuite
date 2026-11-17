@@ -80,7 +80,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -627,7 +627,7 @@ fun MetricDetailScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Switch(
+            EuSwitch(
                 checked         = state.showValue,
                 onCheckedChange = { viewModel.update { copy(showValue = it) } },
             )
@@ -831,7 +831,7 @@ internal fun ReminderTypeFields(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
-            androidx.compose.material3.Switch(
+            com.eumeter.ui.files.EuSwitch(
                 checked = state.reminderClearWhenPassed,
                 onCheckedChange = { on -> onUpdate { copy(reminderClearWhenPassed = on) } },
             )
@@ -1058,7 +1058,7 @@ internal fun AlarmTypeFields(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.weight(1f))
-            Switch(
+            EuSwitch(
                 checked         = snoozeOn,
                 onCheckedChange = { on ->
                     snoozeOn = on
@@ -2290,7 +2290,7 @@ internal fun MetricTypeFields(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
             }
-            Switch(
+            EuSwitch(
                 checked         = state.roomRequireSession,
                 onCheckedChange = { onUpdate { copy(roomRequireSession = it) } },
             )
@@ -2310,7 +2310,7 @@ internal fun MetricTypeFields(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
             }
-            Switch(
+            EuSwitch(
                 checked         = state.roomCleanSlate,
                 onCheckedChange = { onUpdate { copy(roomCleanSlate = it) } },
             )
@@ -2336,7 +2336,7 @@ internal fun MetricTypeFields(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
             }
-            Switch(
+            EuSwitch(
                 checked         = state.roomStoreInPersonal,
                 onCheckedChange = { onUpdate { copy(roomStoreInPersonal = it) } },
             )
@@ -2656,7 +2656,7 @@ internal fun MetricTypeFields(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(
+            EuSwitch(
                 checked         = state.exportAsFile,
                 onCheckedChange = { onUpdate { copy(exportAsFile = it) } },
             )

@@ -26,7 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -477,7 +477,7 @@ internal fun SmallSwitch(
 ) {
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         Box(modifier.size(width = 36.dp, height = 22.dp), contentAlignment = Alignment.Center) {
-            Switch(
+            EuSwitch(
                 checked         = checked,
                 enabled         = enabled,
                 onCheckedChange = onCheckedChange,

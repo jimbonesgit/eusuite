@@ -223,7 +223,8 @@ fun RoomModeHeader(
                 TextButton(onClick = {
                     if (paused) Ops.resumeSession(store, session) else Ops.pauseSession(store, session)
                 }) { EuLabel(if (paused) "Resume" else "Pause") }
-                TextButton(onClick = { Ops.endSession(store, session); onExit() }) {
+                // the banner's main act: tonal, as on the phone (FAMILY_UI §10)
+                FilledTonalButton(onClick = { Ops.endSession(store, session); onExit() }, modifier = Modifier.handCursor()) {
                     EuLabel("Save & end")
                 }
                 TextButton(onClick = { confirmDiscard = true }) {

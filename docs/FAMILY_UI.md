@@ -44,6 +44,24 @@ They need only Compose, Material 3 and Material's core icons.
   an error message.
 - Never pure black, never blue-grey: every Material surface role is set
   (menus, dialogs and sheets otherwise fall back to Material's cold greys).
+- **A switch that is off has to be seen** (2026-11-17). Material draws an
+  off switch's thumb and border in `outline`, which in the dark palette is
+  the divider colour: 1.3:1 on a surface, all but invisible. Every switch
+  in the family is therefore `EuSwitch` (`euSwitchColors()` in
+  `EuFamilyParts.kt`; eulock's twin is `LockSwitch`), never a bare Material
+  `Switch`:
+
+  | Part | Role | Dark | Light |
+  |---|---|---|---|
+  | on: track / thumb | `primary` / `onPrimary` (Material's own) | amber | amber |
+  | off: thumb and border | `onSurfaceVariant` | `#9A8878` | `#5E544A` |
+  | off: track | `surfaceContainerHighest` | `#2E2820` | `#E6DCCB` |
+
+  Off thumb on its track: 4.3:1 dark, 5.4:1 light; off border on the
+  surface: 5.2:1 dark, 5.9:1 light (the floor is 3:1;
+  `SwitchContrastTest` holds it). `outline` itself stays the quiet colour
+  it was — text-field, chip and segment borders read it too — and dividers
+  use `outlineVariant`. A disabled switch keeps Material's fading.
 
 ## 2. Type and shape
 
@@ -222,7 +240,8 @@ eubrowser) stay the system's: never themed.
 - Section (`EuSection`): name in titleMedium, what it is in bodySmall
   `onSurfaceVariant` under it. 16–24 dp between sections.
 - Switch row (`EuSwitchRow`): label (bodyMedium; bodySmall note under it)
-  at the start, `Switch` at the end; the whole row flips it.
+  at the start, `EuSwitch` at the end; the whole row flips it. A switch
+  anywhere else (a form row, a menu item, a dialog) is `EuSwitch` too (§1).
 - Row that opens a page (`EuNavRow`): bodyMedium label, 12 dp vertical
   padding, `ArrowForwardIos` at the end.
 - One-of-several: a row of `FilterChip`s that scrolls sideways.
@@ -327,6 +346,8 @@ widget kit):
 | Submit | survey; note version | tonal | one response; delete it |
 | New tag / New survey / New metric… / New room… / Add question | list heads | tonal | opens a form |
 | Start session | room | tonal | one sitting; stop it |
+| Save & end + Pause / Resume + Discard | a room's running session (phone and desktop) | tonal + text + text in `error` | the banner's main act; the lesser act beside it; Discard opens the hold |
+| Done | leaving edit mode (home bar and a room's floating button on the phone, the desktop's edit strip); a reminder's row editor and its history note | tonal | the main act of the mode or small editor — in tonal's own colours, never the accent's container (that read as filled) |
 | Log / Capture / Log pulse / Save entry | desktop capture | tonal | one row |
 | Next / Begin | first-run pages | tonal | paging |
 | Choose a folder / Use it / Choose folder | first run (phone, desktop) | tonal | points the app at a folder; nothing moves |
@@ -377,6 +398,7 @@ widget kit):
 | Save (+ Cancel / Done) | the text and .docx editors; euweather's condition editor and "name this spot" | tonal + text | one file, one item |
 | Paste here / Move here / Copy here | eufiles' clipboard strip and its place chooser | tonal | everyday in a file manager, and the Undo bar takes it back |
 | Extract all / Back up now / Link a folder / Allow access to all files | eufiles | tonal | the main act of its page, sheet or section; a backup run is a sync |
+| Open + Extract… / Save a copy… | a row's menu inside an archive (eufiles; euview) | menu items (§6) | a tap on the row opens the entry; taking it out is the menu |
 | Connect eumeter's folder + Choose another folder… | eufiles settings | tonal + text (text once connected: "… again", "Change") | points eufiles at a folder; main and lesser |
 | Back up | eufiles "Back up 2 GB?" | **filled** | the last press before a whole folder is copied into the eumeter folder |
 | Back them up + Skip this time | eufiles "Lots changed in …" | **filled** + text | a batch of files at once, after the warning |

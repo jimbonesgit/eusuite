@@ -130,6 +130,13 @@ interface FilesHost {
     fun canOpenArchive(item: Item): Boolean = false
     /** The archive's entries. Called off the main thread. */
     suspend fun archiveEntries(item: Item): List<com.eumeter.ui.files.core.Archives.Entry> = emptyList()
+    /**
+     * Open ONE file from inside the archive, to look at: read-only, the
+     * archive untouched, nothing extracted beside it (the host unpacks that
+     * entry to its own cache, within FileLimits.INNER_BYTES, and hands it to
+     * the viewer). Says why through [problem] when it can't.
+     */
+    fun openArchiveEntry(item: Item, entry: com.eumeter.ui.files.core.Archives.Entry) {}
     /** Extract (all, or [only] these entry paths) into a new folder inside [into]. */
     fun extract(item: Item, into: Loc, only: Set<String>? = null) {}
     /** Can these be packed into a zip here? */

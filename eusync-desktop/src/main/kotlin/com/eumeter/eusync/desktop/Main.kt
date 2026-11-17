@@ -30,7 +30,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.eumeter.ui.files.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
@@ -2394,7 +2394,7 @@ private fun EusyncWindow(manager: SyncManager) {
                         )
                         if (!hadDefault && yourName.isNotBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                androidx.compose.material3.Switch(
+                                com.eumeter.ui.files.EuSwitch(
                                     checked = saveAsDefault,
                                     onCheckedChange = { saveAsDefault = it },
                                 )
@@ -2771,7 +2771,7 @@ private fun MainView(
                     style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                 )
             }
-            Switch(checked = !paused, onCheckedChange = { paused = !it; DeskPrefs.paused = !it })
+            EuSwitch(checked = !paused, onCheckedChange = { paused = !it; DeskPrefs.paused = !it })
         }
 
         Text("Your record", style = MaterialTheme.typography.titleMedium,
@@ -3361,7 +3361,7 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                             style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                         )
                     }
-                    androidx.compose.material3.Switch(
+                    com.eumeter.ui.files.EuSwitch(
                         checked = autostart,
                         onCheckedChange = { on -> Autostart.set(on); autostart = Autostart.isEnabled() },
                     )

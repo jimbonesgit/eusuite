@@ -95,9 +95,12 @@ been exercised against the live API yet.
 - **A place you are not looking at.** "Dresden Hauptbahnhof" from Leipzig, a
   town, a street: inside a baked region the gazetteer baked beside the
   places answers on the device ("Go there" moves the map; *Search this
-  area* then searches there). Elsewhere **Search place names** asks a
-  place-name server — on that tap only, after the ask that says what is
-  sent (the words typed, nothing about where you are).
+  area* then searches there). Elsewhere nothing is asked by default: no
+  place-name server is built in, and a quiet line says where one is
+  switched on. Once a person has chosen one (Settings › Getting there —
+  *Use OpenStreetMap's name search*, or an address of their own), **Search
+  place names** asks it — on that tap only, after the ask that says what
+  is sent (the words typed, nothing about where you are).
 - **A map by itself.** Any name the map draws can be tapped for the same
   card. A long press marks a spot: what is there (the street the map shows,
   the nearest known place, the town — from the device), its coordinates to
@@ -160,7 +163,7 @@ beyond each edge, and at least 2.5 km each way.
 
     python3 tests/validate_data.py        # knowledge files: shapes, ranges, every reference resolves; every language file's ids and script;
                                           #   words that mean different things in two languages (--words <file> checks one language file)
-    tests/run_browser_tests.sh            # 925 engine tests in headless Chrome (needs google-chrome or chromium)
+    tests/run_browser_tests.sh            # 929 engine tests in headless Chrome (needs google-chrome or chromium)
     bake/.venv/bin/python tests/test_bake_graph.py   # the graph baker on a made-up town; rewrites tests/fixtures/route/
     tests/harness.sh start 'web/index.html#v=51.34,12.375,15'   # the real app on the baked layer, headless
     CDP_PORT=9340 tests/cdp.py 'window.__eumaps.app.results.length'   # ask it anything; --shot out.png for a picture
@@ -172,7 +175,7 @@ beyond each edge, and at least 2.5 km each way.
     tests/run_offline_app_test.sh tests/route.test.html      # getting there in the real app: estimates, the ask, scripted routing and
                                                              #   transit servers, and the made-up town measured on the device (69 checks)
     tests/run_offline_app_test.sh tests/general.test.html    # beyond food in the real app: kinds, things, names, the place-name
-                                                             #   server behind its ask, teaching a word, a marked spot (45 checks)
+                                                             #   server (opt-in) behind its ask, teaching a word, a marked spot (48 checks)
     tests/run_offline_app_test.sh tests/languages.test.html  # across languages in the real app: an English phone in Tokyo —
                                                              #   薬局 / Apotheke / farmacia / аптека, the sign word, readings (27 checks)
     EUMAPS_OFFLINE_FOOD=1 tests/run_offline_app_test.sh tests/generalbaked.test.html   # the same on the baked layer (needs bake/out):
@@ -286,12 +289,15 @@ unambiguous in a food place's name (no "nice", "lima", "georgia", "lao").
   this area"): typing sends nothing. Inside a baked region nothing is sent
   at all.
 - **Finding a place by name** tells nobody anything inside a baked region
-  (the gazetteer is on the device). Elsewhere, *Search place names* sends
-  the words you typed and your phone's language — not where you are, not
-  where the map is — to the place-name server: Nominatim
-  (`nominatim.openstreetmap.org`, run by the OpenStreetMap Foundation)
-  unless changed or switched off in Settings › Getting there. Only on that
-  tap, only after the ask, one request, the answer kept on the device.
+  (the gazetteer is on the device). Elsewhere **nothing is sent as
+  installed: no place-name server is built in** (opt-in, like transit). A
+  person may choose one in Settings › Getting there — *Use OpenStreetMap's
+  name search* (Nominatim, `nominatim.openstreetmap.org`, run by the
+  OpenStreetMap Foundation; its conditions are stated beside the button) or
+  any address of their own. Only then is *Search place names* offered; it
+  sends the words you typed and your phone's language — not where you are,
+  not where the map is — only on that tap, only after the ask, one request,
+  the answer kept on the device.
 - **Saved places, words you taught, "what is here"** stay on the device.
 - **Getting there** tells nobody anything where a street network is on the
   device (the baked regions) and for estimates. Elsewhere, three things can

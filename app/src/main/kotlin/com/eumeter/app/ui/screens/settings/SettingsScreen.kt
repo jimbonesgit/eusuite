@@ -365,6 +365,10 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
+        // The option shown as chosen is the EFFECTIVE one — what a new metric
+        // actually gets (EditLockMode.fromStored), whatever spelling the
+        // store holds. Nothing is rewritten until an option is tapped.
+        val effectiveEditLock = com.eumeter.app.domain.model.Metric.EditLockMode.fromStored(defaultEditLockMode).name
         listOf(
             "GRACE_WINDOW"    to "Grace window",
             "ALWAYS_EDITABLE" to "Always editable",
@@ -374,7 +378,7 @@ fun SettingsScreen(
                 modifier          = Modifier.fillMaxWidth(),
             ) {
                 RadioButton(
-                    selected = defaultEditLockMode == value,
+                    selected = effectiveEditLock == value,
                     onClick  = { viewModel.setDefaultEditLockMode(value) },
                 )
                 Text(

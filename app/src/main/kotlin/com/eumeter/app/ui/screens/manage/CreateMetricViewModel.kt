@@ -276,11 +276,7 @@ class CreateMetricViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val raw = settings.defaultEditLockMode.first()
-            val mode = when (raw.uppercase()) {
-                "ALWAYS_EDITABLE" -> Metric.EditLockMode.ALWAYS_EDITABLE
-                else              -> Metric.EditLockMode.GRACE_WINDOW
-            }
+            val mode = Metric.EditLockMode.fromStored(settings.defaultEditLockMode.first())
             _uiState.value = _uiState.value.copy(editLockMode = mode, targetPanelId = targetPanelId)
         }
     }

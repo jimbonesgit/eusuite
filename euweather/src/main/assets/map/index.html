@@ -133,9 +133,12 @@
   euw.setRadar = function (on) {
     euw.radarOn = !!on;
     if (euw.shown >= 0 && map.getLayer('radar' + euw.shown)) map.setPaintProperty('radar' + euw.shown, 'raster-opacity', on && !euw.predOn ? euw.opacity : 0);
-    if (map.getLayer('pred')) map.setPaintProperty('pred', 'raster-opacity', on && euw.predOn ? 0.9 : 0);
+    if (map.getLayer('pred')) map.setPaintProperty('pred', 'raster-opacity', on && euw.predOn ? predOpacity() : 0);
   };
-  /** The PREDICTED picture (the app's own: the newest radar picture, pale and striped), as one image laid on
+  /** A predicted frame is drawn FAINTER than a measured one (three quarters of the radar's opacity): its colours
+      are the radar's own, so the faintness, the picture's fine hatch and its dashed frame are what tell them apart. */
+  function predOpacity() { return 0.75 * (euw.opacity == null ? 0.8 : euw.opacity); }
+  /** The PREDICTED picture (the app's own: the newest radar picture in its own colours, finely hatched, in a dashed frame), as one image laid on
       four corners [[lon, lat] × 4: top-left, top-right, bottom-right, bottom-left]; null takes it away. */
   euw.setPredicted = function (url, corners) {
     if (map.getLayer('pred')) map.removeLayer('pred');
@@ -151,7 +154,7 @@
     euw.predOn = !!corners && !!map.getLayer('pred');
     if (map.getLayer('pred')) {
       if (corners) map.getSource('pred').setCoordinates(corners);
-      map.setPaintProperty('pred', 'raster-opacity', euw.predOn && euw.radarOn ? 0.9 : 0);
+      map.setPaintProperty('pred', 'raster-opacity', euw.predOn && euw.radarOn ? predOpacity() : 0);
     }
     if (had !== euw.predOn && euw.shown >= 0 && map.getLayer('radar' + euw.shown)) map.setPaintProperty('radar' + euw.shown, 'raster-opacity', euw.radarOn && !euw.predOn ? euw.opacity : 0);
   };
@@ -174,6 +177,7 @@
   };
   euw.setOpacity = function (o) {
     euw.opacity = o;
+    if (euw.predOn && euw.radarOn && map.getLayer('pred')) map.setPaintProperty('pred', 'raster-opacity', predOpacity());
     if (euw.shown >= 0 && euw.radarOn && !euw.predOn && map.getLayer('radar' + euw.shown)) map.setPaintProperty('radar' + euw.shown, 'raster-opacity', o);
   };
   /** The person's places: [{name, lat, lon, label, here}] — label is what to write (name and its temperature). */

@@ -73,6 +73,22 @@ data class Metric(
     }
 
     enum class EditLockMode {
-        GRACE_WINDOW, ALWAYS_EDITABLE
+        GRACE_WINDOW, ALWAYS_EDITABLE;
+
+        companion object {
+            /**
+             * The mode a STORED default stands for (Settings › Default metric
+             * edit-lock). The one reading of that value, for the form that
+             * applies it and the settings page that shows it: the store has
+             * held "grace_window" (its own fallback, lower case),
+             * "GRACE_WINDOW" / "ALWAYS_EDITABLE" (what the page writes) and
+             * the retired "never_editable". Any case; anything that is not
+             * "always editable" is the grace window. The page compared the
+             * raw text with its upper-case options, so with nothing chosen
+             * yet neither option showed as selected (2026-11-17).
+             */
+            fun fromStored(raw: String?): EditLockMode =
+                if (raw?.trim().equals(ALWAYS_EDITABLE.name, ignoreCase = true)) ALWAYS_EDITABLE else GRACE_WINDOW
+        }
     }
 }

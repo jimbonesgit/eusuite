@@ -68,15 +68,20 @@ export const ROUTE = {
       operator: 'the transit server', about: 'https://transitous.org/api/',
       credit: 'Timetables through this server — for Transitous: transitous.org/sources · © OpenStreetMap contributors',
     },
-    // Finding a town, a street or a place by NAME where no gazetteer is baked (names.js). The
-    // OpenStreetMap Foundation's Nominatim, under its usage policy (read 2026-11-17): requests a
-    // person triggers are fine for a moderate number of users; at most one a second (minGapMs is
-    // 1.5 s); answers must be kept (cacheTtlMs.names); NO auto-complete — so this is asked on its
-    // own tap only, never while typing. The policy also wants an app able to stop using it at the
-    // operator's request: here that is this address (Settings) and the switch beside it.
+    // Finding a town, a street or a place by NAME where no gazetteer is baked (names.js).
+    // NO DEFAULT (Jim, 2026-11-17) — opt-in, like transit: with no address set nothing is
+    // offered and nothing is asked; far-away names come from the baked gazetteer only. The
+    // suggestion is the OpenStreetMap Foundation's Nominatim. Its usage policy (read 2026-11-17)
+    // allows requests a person triggers for a moderate number of users, at most one a second
+    // (minGapMs is 1.5 s), answers kept (cacheTtlMs.names), NO auto-complete — all kept here: it
+    // is asked on its own tap only, never while typing. But it also wants an app able to stop
+    // using it at the operator's request, and does not want its public API built into apps as a
+    // general geocoder: conditions Jim has not accepted for wider distribution. So it is a
+    // person's own choice for their device (Settings › Getting there: "Use OpenStreetMap's name
+    // search"), not something the app does by itself; the ask before the first request stays.
     names: {
       id: 'names', kind: 'nominatim', pref: 'nameSearchUrl', label: 'Place-name search',
-      url: 'https://nominatim.openstreetmap.org/search',
+      url: '', suggest: 'https://nominatim.openstreetmap.org/search',
       operator: 'OpenStreetMap Foundation', about: 'https://operations.osmfoundation.org/policies/nominatim/',
       credit: 'Place names by Nominatim · © OpenStreetMap contributors',
     },
@@ -237,7 +242,7 @@ export class RouteError extends Error {
 
 export function hostOf(url) { try { return new URL(url).host; } catch { return String(url); } }
 
-/** The address a service is asked at on this device: the one in Settings, else the built-in one. '' = none. */
+/** The address a service is asked at on this device: the one in Settings, else the built-in one. '' = none (transit and place names have no built-in one). */
 export function serviceUrl(prefs, id, cfg = ROUTE) {
   const s = cfg.services[id];
   const mine = String(prefs?.[s.pref] || '').trim().replace(/\/+$/, '');

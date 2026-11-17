@@ -88,6 +88,32 @@ class TarTest {
         assertTrue(File(part, "proj/readme.md").exists()); assertFalse(File(part, "proj/$deep/f.txt").exists())
     }
 
+    /** A tap on an entry opens it: that one file comes out to a cache file, whole, the archive left as it was. */
+    @Test fun oneEntryIsReadOutOfZipTarTgzAndGz() {
+        val src = File(tmp, "box").apply { mkdirs() }
+        File(src, "a.txt").writeText("first"); File(src, "sub").mkdirs(); File(src, "sub/b.txt").writeText("second one")
+        val zip = File(tmp, "box.zip"); Archives.compress(listOf(src), zip)
+        val names = mutableListOf("box.zip")
+        if (sysTar(listOf("-cf", "box.tar", "box"), tmp) && sysTar(listOf("-czf", "box.tar.gz", "box"), tmp)) names += listOf("box.tar", "box.tar.gz")
+        for (name in names) {
+            val a = File(tmp, name); val before = a.length()
+            val out = File(tmp, "opened-$name/b.txt")
+            assertEquals(name, "second one", Archives.readEntry(a, "box/sub/b.txt", out, 1024).readText())
+            assertEquals(name, "first", Archives.readEntry(a, "box/a.txt", out, 1024).readText())   // the last one is overwritten
+            // past the limit: refused, and nothing half-written is left
+            val msg = runCatching { Archives.readEntry(a, "box/sub/b.txt", out, 4) }.exceptionOrNull()?.message.orEmpty()
+            assertTrue("$name: $msg", msg.contains("too large")); assertFalse(name, out.exists())
+            // a folder, or a name that isn't there, is not a file to open
+            assertTrue(name, runCatching { Archives.readEntry(a, "box/sub", out, 1024) }.isFailure)
+            assertTrue(name, runCatching { Archives.readEntry(a, "box/nope.txt", out, 1024) }.isFailure)
+            assertEquals(name, before, a.length())
+        }
+        val gz = File(tmp, "lone.txt.gz")
+        java.util.zip.GZIPOutputStream(gz.outputStream()).use { it.write("gz!".toByteArray()) }
+        val e = Archives.list(gz).single()
+        assertEquals("gz!", Archives.readEntry(gz, e.path, File(tmp, "opened-gz/${e.name}"), 1024).readText())
+    }
+
     @Test fun singleGzUnpacksBesideIt() {
         val gz = File(tmp, "notes.txt.gz")
         java.util.zip.GZIPOutputStream(gz.outputStream()).use { it.write("gz!".toByteArray()) }

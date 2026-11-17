@@ -4,4 +4,6 @@
 <paths>
     <external-path name="storage" path="." />
     <root-path name="volumes" path="storage" />
+    <!-- One file looked at from inside an archive: unpacked here, handed to the viewer read-only. -->
+    <cache-path name="opened" path="opened/" />
 </paths>

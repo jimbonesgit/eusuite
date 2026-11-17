@@ -1225,13 +1225,14 @@ private fun StandingEditor(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
-                    SelectionContainer(Modifier.weight(1f)) {
+                    // the weight is on a Box: SelectionContainer drops it on this Compose version
+                    Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
                         Text(
                             "Merged with $who's edits — both versions are in history.",
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(12.dp),
                         )
-                    }
+                    } }
                     IconButton(onClick = { mergedFlash = null }, modifier = Modifier.size(28.dp)) {
                             Icon(Icons.Outlined.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)

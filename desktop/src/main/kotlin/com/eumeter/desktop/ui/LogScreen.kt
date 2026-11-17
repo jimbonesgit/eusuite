@@ -622,7 +622,9 @@ private fun TimelineRow(
             }
             // COPYABLE — the record's own text (Jim: why should anything
             // not be copyable). Selection is drag; a click still opens.
-            androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f)) { Column {
+            // The WEIGHT is on a Box: SelectionContainer drops it on this Compose
+            // version, and long text then squeezes the row's buttons out.
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { androidx.compose.foundation.text.selection.SelectionContainer { Column {
                 Text(titleOf(entry), style = MaterialTheme.typography.bodyMedium)
                 bodyOf(entry)?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall,
@@ -646,7 +648,7 @@ private fun TimelineRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            } }
+            } } }
             if (entry is LogEntry.AudioLogEntry) {
                 val playable = remember(entry.audio.uid) { canPlay(entry.audio) }
                 val playing = playingUid == entry.audio.uid

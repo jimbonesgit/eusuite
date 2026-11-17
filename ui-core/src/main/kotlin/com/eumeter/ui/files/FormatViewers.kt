@@ -537,19 +537,21 @@ private fun ArchiveView(source: FileSource, bytes: ByteArray, entries: List<Arch
         LazyColumn(Modifier.fillMaxSize()) {
             if (here.isEmpty()) item { Text("Nothing in here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
             items(here, key = { it.path }) { e ->
-                Row(Modifier.fillMaxWidth().clickable(enabled = busy == null) {
+                // A TAP OPENS the entry over the listing (read-only, from memory); taking it
+                // out is the row's menu: "Save a copy…", where the host can save one.
+                fun take(then: (ByteArray) -> Unit) {
                     problem = null
-                    if (e.isDir) dir = e.path
-                    else {
-                        busy = e.path
-                        scope.launch {
-                            val r = withContext(Dispatchers.IO) { runCatching { ArchiveBytes.read(source.name, bytes, e.path, FileLimits.INNER_BYTES) } }
-                            busy = null
-                            r.onSuccess { openInner(BytesSource(e.name, it)) }
-                                .onFailure { problem = (it as? FormatException)?.message ?: "Couldn't open ${e.name} — the archive may be damaged." }
-                        }
+                    busy = e.path
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) { runCatching { ArchiveBytes.read(source.name, bytes, e.path, FileLimits.INNER_BYTES) } }
+                        busy = null
+                        r.onSuccess(then)
+                            .onFailure { problem = (it as? FormatException)?.message ?: "Couldn't open ${e.name} — the archive may be damaged." }
                     }
-                }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                }
+                val open = { if (e.isDir) { problem = null; dir = e.path } else take { openInner(BytesSource(e.name, it)) } }
+                Row(Modifier.fillMaxWidth().clickable(enabled = busy == null, onClick = open)
+                    .padding(start = 16.dp, end = if (e.isDir) 16.dp else 4.dp, top = if (e.isDir) 10.dp else 4.dp, bottom = if (e.isDir) 10.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(e.name + if (e.isDir) "/" else "", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = if (e.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
@@ -557,6 +559,16 @@ private fun ArchiveView(source: FileSource, bytes: ByteArray, entries: List<Arch
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (e.isDir) Icon(EuIcons.Into, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else Box {
+                        var menu by remember(e.path) { mutableStateOf(false) }
+                        IconButton(onClick = { menu = true }, enabled = busy == null) { Icon(EuIcons.More, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { EuLabel("Open") }, onClick = { menu = false; open() })
+                            platform.saveCopy?.let { copy ->
+                                DropdownMenuItem(text = { EuLabel("Save a copy…") }, onClick = { menu = false; take { copy(e.name, "application/octet-stream", it) } })
+                            }
+                        }
+                    }
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }

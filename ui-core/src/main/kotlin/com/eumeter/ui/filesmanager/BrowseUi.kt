@@ -51,6 +51,9 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Usb
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -157,12 +160,19 @@ internal fun TrashScreen(lib: FilesHost, onBack: () -> Unit) {
 
 // ── inside an archive ───────────────────────────────────────────────────────
 
-/** A zip, browsed like a folder: look, then extract all of it or just a part, next to the archive. */
+/**
+ * An archive, browsed like a folder. A TAP OPENS: a folder is entered, a file
+ * is shown in the viewer (read-only, the archive untouched —
+ * [FilesHost.openArchiveEntry]). Taking something OUT is the row's menu (the
+ * ⋮, a long press, a right click): "Extract…", next to the archive; all of
+ * it is "Extract all" in the bar. A tap used to offer only the extraction.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
     var dir by remember { mutableStateOf("") }
     var askFor by remember { mutableStateOf<com.eumeter.ui.files.core.Archives.Entry?>(null) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
     val entries by produceState<Result<List<com.eumeter.ui.files.core.Archives.Entry>>?>(null, archive) {
         value = withContext(Dispatchers.IO) { runCatching { lib.archiveEntries(archive) } }
     }
@@ -192,8 +202,17 @@ internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 val kids = com.eumeter.ui.files.core.Archives.children(r.getOrThrow(), dir)
                 items(kids, key = { it.path }) { e ->
-                    Row(Modifier.fillMaxWidth().combinedClickable(onClick = { if (e.isDir) dir = e.path else askFor = e }, onLongClick = { askFor = e })
-                        .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val open = { if (e.isDir) dir = e.path else lib.openArchiveEntry(archive, e) }
+                    Row(Modifier.fillMaxWidth().combinedClickable(onClick = open, onLongClick = { menuFor = e.path })
+                        .pointerInput(e.path) {                      // a right click is the menu too
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    if (ev.type == PointerEventType.Press && ev.buttons.isSecondaryPressed) { ev.changes.forEach { it.consume() }; menuFor = e.path }
+                                }
+                            }
+                        }
+                        .padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(itemIcon(Item(Loc("", ""), e.name, e.isDir)), null,
                             tint = if (e.isDir) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(16.dp))
@@ -201,6 +220,13 @@ internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
                             Text(e.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (!e.isDir) Text(humanSize(e.size) + (e.modified.takeIf { it > 0 }?.let { " · " + date(it) } ?: ""),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Box {
+                            IconButton(onClick = { menuFor = e.path }) { Icon(Icons.Outlined.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            DropdownMenu(expanded = menuFor == e.path, onDismissRequest = { menuFor = null }) {
+                                DropdownMenuItem(text = { EuLabel("Open") }, onClick = { menuFor = null; open() })
+                                DropdownMenuItem(text = { EuLabel("Extract…") }, onClick = { menuFor = null; askFor = e })
+                            }
                         }
                     }
                 }

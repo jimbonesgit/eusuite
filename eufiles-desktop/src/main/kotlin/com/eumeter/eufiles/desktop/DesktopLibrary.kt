@@ -735,6 +735,23 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     // ── archives, duplicates, drag and drop ──
     override fun canOpenArchive(item: Item) = !item.isDir && com.eumeter.ui.files.core.Archives.isArchive(item.name)
     override suspend fun archiveEntries(item: Item) = com.eumeter.ui.files.core.Archives.list(File(item.loc.path))
+    /**
+     * One entry, shown by the system's viewer: unpacked as a READ-ONLY
+     * temporary file (the folder is emptied before each one), the archive
+     * untouched and nothing extracted beside it.
+     */
+    override fun openArchiveEntry(item: Item, entry: com.eumeter.ui.files.core.Archives.Entry) {
+        scope.launch(Dispatchers.IO) {
+            val dir = File(System.getProperty("user.home"), ".cache/eufiles/opened")
+            runCatching {
+                dir.listFiles()?.forEach { it.setWritable(true); it.delete() }
+                dir.mkdirs()
+                com.eumeter.ui.files.core.Archives.readEntry(File(item.loc.path), entry.path, File(dir, entry.name.ifEmpty { "file" }), com.eumeter.ui.files.FileLimits.INNER_BYTES.toLong())
+                    .also { it.setReadOnly() }
+            }.onSuccess(::xdgOpen)
+                .onFailure { problem = it.message?.takeIf { m -> m.startsWith("“") } ?: "Couldn't open ${entry.name} — the archive may be damaged." }
+        }
+    }
     override fun extract(item: Item, into: Loc, only: Set<String>?) = operate("Extracting ${item.name}…") {
         val out = com.eumeter.ui.files.core.Archives.extract(File(item.loc.path), File(into.path), only) { n, name -> busy = "Extracting %,d · %s".format(n, name) }
         "Extracted into ${out.name}"

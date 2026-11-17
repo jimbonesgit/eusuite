@@ -287,7 +287,9 @@ internal fun RowMenu(expanded: Boolean, actions: List<RowAction>, onDismiss: () 
  */
 @Composable
 internal fun Copyable(enabled: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    if (enabled) SelectionContainer(modifier) { content() }
+    // The modifier (a row weight, at the one call) goes on a Box:
+    // SelectionContainer drops a weight on this Compose version.
+    if (enabled) Box(modifier, propagateMinConstraints = true) { SelectionContainer { content() } }
     else Box(modifier) { content() }
 }
 
