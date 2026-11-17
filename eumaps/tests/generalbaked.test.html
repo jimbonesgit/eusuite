@@ -28,7 +28,7 @@
       const w = f.contentWindow, d = w.document, E = w.__eumaps, A = E.app, ov = A.overpass;
       const $ = (s) => d.querySelector(s), $$ = (s) => [...d.querySelectorAll(s)];
       const sent = [];
-      ov.fetch = async (url) => { url = String(url); if (url.includes('nominatim')) return { status: 200, ok: true, json: async () => ({ address: { country_code: 'de', country: 'Germany', state: 'Saxony', 'ISO3166-2-lvl4': 'DE-SN' } }) }; sent.push(url); throw new TypeError('no server in this test'); };
+      ov.fetch = async (url) => { url = String(url); if (url.includes('nominatim')) throw new Error('the country is found on this device: no name server is asked for it'); sent.push(url); throw new TypeError('no server in this test'); };
       A.map.querySourceFeatures = () => [];
       const rows = () => $$('#list .row:not(.goto-row)');
       const names = (n = 5) => rows().slice(0, n).map((r) => r.querySelector('.name').textContent);
@@ -51,7 +51,9 @@
       await type('Bahnhof'); await until(() => A.results.some((r) => r.place.kind === 'station'));
       ok(/^Leipzig Hauptbahnhof/.test(A.results[0]?.place.name), `Bahnhof: the main station leads — ${names(3).join(' · ')}`);
       await type('Thomaskirche'); await until(() => A.results.some((r) => r.place.kind === 'church'));
-      ok(/Thomaskirche/.test(names(1)[0]) && A.results[0].place.name === 'Thomaskirche' && A.results[0].place.general, `a name: ${names(3).join(' · ')}`);
+      const lead = rows()[0].querySelectorAll('.name bdi');
+      ok(lead[0].textContent === 'Thomaskirche' && (lead.length === 1 || rows()[0].querySelector('.name .alt bdi') === lead[1]) && A.results[0].place.name === 'Thomaskirche' && A.results[0].place.general, `a name — listed under its LOCAL name, the reader’s (if OpenStreetMap has one) beside it: ${names(3).join(' · ')}`);
+      ok([A.area.country, A.area.subdivision, A.area.subdivisionName, A.area.source].join() === 'DE,DE-SN,Saxony,baked', 'where the map is: Germany · Saxony, from the baked layer’s own record — no server asked');
       await type('Dresden Hauptbahnhof');
       ok($('.goto-row') && /Dresden (Hauptbahnhof|Hbf)/.test($('.goto-row .name').textContent), `“Dresden Hauptbahnhof” from Leipzig: ${$('.goto-row')?.textContent}`);
       $('.goto-row').click(); await sleep(700);

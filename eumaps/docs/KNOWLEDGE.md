@@ -202,11 +202,36 @@ country the map is in (at most two), the kind's `signs` entry (`tobacco@AT`:
 "Trafik" for one country) or its name there — on the row and on the card
 ("On signs here: 薬局 (Japanese)") — left out when it is what the reader is
 already shown, and where the country's language has no file (no sign word
-rather than a wrong one). Place names: `name:<the reader's language>` leads
-when OpenStreetMap has it, with the local `name` always beside it; a name in
-a script the reader's languages do not use gets `int_name`, a romanisation
-(`name:ja-Latn`) or `name:en` beside it. A name search matches any `name:*`,
-`int_name`, `alt_name`, whatever the accents.
+rather than a wrong one).
+
+**Place names: local first** (Jim, 2026-11-17: "your language for display
+but prioritize listing in local language; local stuff should be preferred
+over nonlocal, but user won't always know local of course"). The app speaks
+the reader's language; a *place* is listed under its **local name** — the
+plain `name`, what is on the sign and what people there say — and
+`name:<the reader's language>`, when OpenStreetMap has one that differs,
+stands beside it as the help: "Thomaskirche · St. Thomas Church". Where the
+local name is in a script none of the phone's languages is written in
+(`canRead` in `places.js`: every letter must belong to one of their scripts —
+scripts, never languages), it still leads, and a readable form **always**
+stands beside it when OpenStreetMap holds any: the reader's language, else
+`int_name`, a romanisation (`name:ja-Latn`), `name:en` — drawn as strongly as
+the local name ("東京駅 · Tokyo Station"), since it is the one the reader can
+say. With no other form in OpenStreetMap the local name stands alone; nothing
+is made up. One rule (`displayNames`) for list rows, the strip, the card's
+title and "Go there" rows; the map's labels beside the dots are the local
+name (the label matches the sign); shared text is "local (readable)"; the
+Google Maps hand-off and the `geo:` link carry the local name — it is what
+resolves there. The online name search asks for each hit's names
+(`namedetails`) so its rows are listed the same way.
+
+A name search matches any `name:*`, `int_name`, `alt_name`, whatever the
+accents. **Local before nonlocal in order too**: of name matches that are
+otherwise equally strong (same tier, score and prominence), those whose
+*local* name matched list above those matched only through a name in another
+language (`localNamesFirst` in `search.js`; the gazetteer breaks its ties
+the same way). Nothing else moves: kind and thing searches, and every food
+search, are ordered exactly as before.
 
 **What differs by country** (`things.json` / `inferences.json` → `where`):
 `{"FR": {"tobacco": "usually", "_why": "in France stamps are sold at the tabac …"}}`.

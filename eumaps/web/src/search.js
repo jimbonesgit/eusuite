@@ -657,11 +657,14 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
       // The place's own cuisine tag saying exactly what was typed (cuisine=shawarma, cuisine=banh_mi).
       const said = place.cuisines.find((v) => normalize(v.replace(/_/g, ' ')) === q);
       if (said) push(SOURCES.OSM, `cuisine=${said}`, chip.weight, 0.95, { group: `OSM|cuisine:${said}` });
-      if (hay.some((h) => atWordStart(h, q))) push(SOURCES.OSM, `name contains “${chip.raw || q}”`, chip.weight, 1); // as typed ("späti"), not as compared ("spati")
+      // `via`: was it the LOCAL name that matched (what stands on the sign), or only one of its names in
+      // another language? Of two equally strong name matches the local one lists first (localNamesFirst).
+      const own = place.name ? normalize(place.name) : '';
+      if (hay.some((h) => atWordStart(h, q))) push(SOURCES.OSM, `name contains “${chip.raw || q}”`, chip.weight, 1, { via: own && atWordStart(own, q) ? 'local' : 'other' }); // as typed ("späti"), not as compared ("spati")
       else {
         const parts = q.split(' ').filter((w) => w.length > 2);
         const found = parts.filter((p) => hay.some((h) => atWordStart(h, p)));
-        if (found.length && found.length < parts.length) push(SOURCES.OSM, `name contains “${found.join('”, “')}”`, chip.weight * 0.6 * (found.length / parts.length), 0.9);
+        if (found.length && found.length < parts.length) push(SOURCES.OSM, `name contains “${found.join('”, “')}”`, chip.weight * 0.6 * (found.length / parts.length), 0.9, { via: own && found.every((p) => atWordStart(own, p)) ? 'local' : 'other' });
       }
       break;
     }
@@ -809,7 +812,10 @@ export function searchPlaces(places, chips, filters, sort, ctx) {
     if (prom?.says.length) evidence.push({ source: SOURCES.OSM, text: `well known: ${prom.says.join(', ')}`, weight: prom.score, confidence: 1, chip: 'prominence', info: true, group: 'OSM|prominence' });
     let strength = 0;
     for (const e of all) if (e.weight * e.confidence > strength) strength = e.weight * e.confidence;
+    const vias = all.filter((e) => e.via);
     results.push({
+      // Found by its name: by the local one ('local'), or only by a name in another language ('other'); null = not a name match.
+      nameVia: vias.length ? (vias.every((e) => e.via === 'local') ? 'local' : 'other') : null,
       // It IS what was asked (its kind, or a tag that states it) — as against a name that merely holds the word.
       isIt: all.some((e) => e.tagged || (e.group === 'OSM|kind' && chipByKey.get(e.chip)?.general)),
       prominence: prom ? prom.score : 0, strength: round(strength), likely: tier !== TIER.ANSWER && all.some((e) => e.likely) ? all.filter((e) => e.likely).sort((x, y) => x.hops - y.hops)[0].likely : null,
@@ -838,6 +844,30 @@ export function searchPlaces(places, chips, filters, sort, ctx) {
     // (A place that is not food, found here by its name, also counts for how prominent it is: 0 for every food place.)
     const eased = (r) => (r.score + 0.5 * r.prominence) * (1 - 0.25 * Math.min(1, (r.distance ?? 0) / 2500));
     results.sort((x, y) => tier(x, y) || eased(y) - eased(x) || byDist(x, y));
+  }
+  return sort === 'nearest' || sort === 'google' ? results : localNamesFirst(results);
+}
+
+/**
+ * Local before nonlocal (Jim, 2026-11-17): of the places found by NAME that match equally
+ * strongly — same tier, same score, same prominence — those whose LOCAL name matched take the
+ * earlier of the positions those places hold, those matched only through a name in another
+ * language the later ones; each kind keeps its own order. Nothing else moves: a place that was
+ * not found by its name, or that has no equal of the other kind, stays exactly where it was.
+ */
+function localNamesFirst(results) {
+  const groups = new Map();
+  results.forEach((r, i) => {
+    if (!r.nameVia) return;
+    const k = `${r.tier}|${r.steps}|${r.score}|${r.prominence}|${r.isIt}|${r.termsMatched ? r.termsMatched.length : ''}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(i);
+  });
+  for (const at of groups.values()) {
+    const members = at.map((i) => results[i]);
+    if (!members.some((r) => r.nameVia === 'local') || !members.some((r) => r.nameVia === 'other')) continue;
+    const ordered = [...members.filter((r) => r.nameVia === 'local'), ...members.filter((r) => r.nameVia === 'other')];
+    at.forEach((i, n) => { results[i] = ordered[n]; });
   }
   return results;
 }

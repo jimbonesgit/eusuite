@@ -4,6 +4,74 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2026-11-17 (late) — place names local first; the country found on the device
+
+**Jim, 2026-11-17:** "eumaps: your language for display but prioritize
+listing in local language; local stuff should be preferred over nonlocal,
+but user won't always know local of course."
+
+- **Read as:** the app speaks the reader's language (interface, kind names,
+  reasons — unchanged); a *place* is listed under its **local name** first
+  (the plain `name`), with `name:<reader's language>` beside it as the help
+  when OpenStreetMap has one that differs — "Thomaskirche · St. Thomas
+  Church". This reverses the order built earlier the same day (reader's
+  language leading).
+- **"User won't always know local":** where the local name is in a script
+  none of the phone's languages uses, it still leads, and a readable form
+  always stands beside it when OpenStreetMap has one (reader's language →
+  `int_name` → romanisation → `name:en`), drawn as strongly as the local
+  name: "東京駅 · Tokyo Station". Readability is judged by scripts
+  (`canRead`), strictly: an Arabic-only phone is not assumed to read Latin
+  letters, so in Leipzig it shows "Thomaskirche · كنيسة القديس توما" with
+  both strong; a phone with Arabic *and* English shows the Arabic name as
+  the quieter help. Nothing is invented: no other form in OpenStreetMap →
+  the local name alone.
+- **Everywhere the same** (`displayNames`): rows, strip, card title, "Go
+  there" rows; map labels are the local name; share text is "local
+  (readable)"; Google Maps and `geo:` get the local name. The online name
+  search now asks for `namedetails` so its rows can lead with the local
+  name too (one more parameter in the same one request). **Not done:** the
+  baked gazetteer keeps a town's other names only as one string of words
+  for matching, so its "Go there" rows show the local name alone until the
+  bake stores them by language.
+- **Order:** of name matches of equal strength (same tier, score,
+  prominence), a match on the local name lists above a match on another
+  language's name — done as a reordering *within* the positions those equal
+  places already hold, so no other result moves and a food search is
+  untouched (the regression pin stays green). Not applied to "nearest" or
+  "Google" order: those were asked for as such.
+- **The country lookup no longer asks a server by default.** Until now every
+  searched area sent its middle to Nominatim (reverse) — unasked — while the
+  name *search* on the same service had been made opt-in that morning. Now:
+  (1) a baked layer's own record of its regions (`bake.py --region
+  sachsen=DE-SN:Saxony`, `index.regions`; the existing bake was stamped with
+  `--stamp-regions`, no re-bake); (2) a **country grid carried with the
+  app** — `web/data/country_grid.bin`, 369 kB, cells of 1/64°, built by
+  `bake/bake_countries.py` from the timezone boundaries already inside the
+  baker's `timezonefinder` (OpenStreetMap-derived, ODbL) and tzdata's
+  `zone.tab`; nothing downloaded; (3) only where a person has set a
+  place-name server, left it on **and agreed to it**: its reverse lookup,
+  middle of the area rounded to 0.01°, once per 0.25° cell, kept a year,
+  through the same queue, gap and set-aside as the name search. The ask and
+  "What leaves this phone" now say so.
+- **Chosen, for Jim to overrule:** (a) with the service on, it is asked
+  for the *region* even where the grid already knows the country — the grid
+  has no regions, and a regional kitchen is "local" by region; set
+  `regionService` to answer only without a country if that is too much.
+  (b) The Overpass `is_in` fallback is **gone**: it was a second, expensive
+  request beside a search, and with the grid it would have become the
+  ordinary path for everyone without a name service. (c) Someone who agreed
+  to the name service under this morning's wording ("not where the map is")
+  is not asked again; the build had not left the development machine.
+- **Without a region code** (sea, a missing grid): no sign words, no country
+  rules for things, nothing marked "local", opening hours on the phone's
+  clock — the search itself is the same. README › "Where the map is".
+- **Limits:** the grid is right to about a kilometre of a border; a state
+  smaller than a cell (the Vatican) is its neighbour's; outside a baked
+  layer and without a name service only the *country* is known, so
+  "local" food is judged by country (a Bavarian kitchen is not marked local
+  in Munich until one of the two knows the region).
+
 ## 2026-11-17 (night) — beyond food: a map that finds places, and a knowledge layer for all of it
 
 **Jim, 2026-11-17:** "We can have more non-food integration a bit better,
@@ -76,9 +144,10 @@ What was built, and the choices made (each small to overturn):
   An earlier "yes" to nominatim.openstreetmap.org (from the hours it was
   the default) is still listed with Withdraw, but asks nothing: no address
   is set. Pinned by `tests/general.test.js` ("the place-name server is asked
-  only after the ask") and `tests/general.test.html`. Not changed: the
-  region lookup (`area.js`, one Nominatim reverse request per area for
-  local-food codes) is a separate, older use — see `docs/LIVE_DATA.md`.
+  only after the ask") and `tests/general.test.html`. The region lookup
+  (one Nominatim reverse request per area, unasked) was still in place that
+  night; it came under the same rule later the same day — see the entry
+  above.
 - **"Go there" starts afresh for a town or a street** (the name is not a
   search for the places in it) and keeps the words for a named feature (so
   "Search this area" finds it in full).

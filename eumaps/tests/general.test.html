@@ -48,7 +48,7 @@
       const answer = (status, body) => ({ status, ok: status >= 200 && status < 300, headers: { get: () => null }, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)), json: async () => body });
       ov.fetch = async (url, init) => {
         url = String(url);
-        if (url.includes('nominatim')) return answer(200, { address: { country_code: 'pe', country: 'Peru', state: 'Lima', 'ISO3166-2-lvl4': 'PE-LMA' } });
+        if (url.includes('nominatim')) throw new Error('the country is found on this device: no name server is asked for it');
         const q = decodeURIComponent(init.body.slice(5)); sent.push(q);
         const hit = (e) => {
           const t = e.tags;
@@ -60,7 +60,7 @@
         return answer(200, { elements: world.filter(hit) });
       };
       A.services.sleep = async () => {}; A.services.online = () => true;
-      A.services.fetch = async (url) => { names.push(String(url)); return { status: 200, json: async () => [{ lat: '-13.5320', lon: '-71.9675', name: 'Xanadu', display_name: 'Xanadu, Peru', category: 'place', type: 'city', place_rank: 16 }] }; };
+      A.services.fetch = async (url) => { names.push(String(url)); if (String(url).includes('/reverse')) return { status: 200, json: async () => ({ address: { country_code: 'pe', country: 'Peru', state: 'Lima', 'ISO3166-2-lvl4': 'PE-LMA' } }) }; return { status: 200, json: async () => [{ lat: '-13.5320', lon: '-71.9675', name: 'Xanadu', display_name: 'Xanadu, Peru', category: 'place', type: 'city', place_rank: 16 }] }; };
       A.map.querySourceFeatures = () => [];
       const status = () => $('#status').textContent;
       const rows = () => $$('#list .row:not(.goto-row)');
@@ -125,7 +125,7 @@
       eq([names.length, !!A.prefs.routeConsent['nominatim.openstreetmap.org']], [0, false], '“Not now”: nothing is sent, nothing is remembered');
       askBtn().click(); await sleep(80); $('#ask-yes').click();
       ok(await until(() => names.length === 1 && $('.goto-row')), 'a yes: ONE request to the place-name server');
-      ok(/\/search\?q=xanadu&format=jsonv2&limit=8&accept-language=/.test(names[0]) && !/lat|lon|viewbox/.test(names[0]), `only the words went: ${names[0]}`);
+      ok(/\/search\?q=xanadu&format=jsonv2&namedetails=1&limit=8&accept-language=/.test(names[0]) && !/lat|lon|viewbox/.test(names[0]), `only the words went: ${names[0]}`);
       ok(/Xanadu/.test($('.goto-row .name').textContent) && /Go there/.test($('.goto-row').textContent) && /Nominatim/.test($('.goto-credit').textContent), 'its answer is a row that goes there, with its credit');
       ok(A.prefs.routeConsent['nominatim.openstreetmap.org'], 'the yes is remembered (Settings › Getting there lists it, with Withdraw)');
       const before = sent.length;
@@ -166,7 +166,9 @@
       $('#kinds [data-saved] button:last-child').click(); await sleep(120);
       eq(A.saved.length, 0, 'removed again');
       delete w.EumapsAndroid;
-      eq(names.length, 1, 'through all of it the place-name server was asked exactly once');
+      const lookups = names.filter((u) => u.includes('/reverse'));
+      eq([names.filter((u) => u.includes('/search?')).length, lookups.length, /\/reverse\?format=jsonv2&zoom=10&addressdetails=1&accept-language=\w+&lat=-12\.\d\d&lon=-77\.\d\d$/.test(lookups[0] || '')], [1, 1, true], `through all of it the place-name server was asked for a name exactly once — and, only after the yes, once which region the searched area is in (its middle to 0.01°): ${lookups[0]}`);
+      eq([A.area.country, A.area.subdivision, A.area.source], ['PE', 'PE-LMA', 'service'], 'so a regional kitchen can be “local” there');
     }
     main().catch((e) => { out.push(`CRASH ${e.stack || e}`); fail++; }).finally(finish);
   </script>

@@ -556,6 +556,7 @@ def check_languages(index, kinds, known, kind_ids, offer_ids, groups, things, in
             for l in ls:
                 if l not in langs:
                     err("countries.json", f"{code}: language {l!r} has no words file")
+        check_country_grid({c.split("-")[0] for c in countries.get("languages", {})})
 
     # One folded word, several languages: do they mean the same? A word that means DIFFERENT
     # things in two languages (no kind or thing in common) must be acknowledged in
@@ -646,6 +647,83 @@ def check_one_words_file(path):
     if missing_t:
         print("things with no name here (English is shown):", ", ".join(missing_t))
     return finish()
+
+
+def country_grid(path):
+    """Reads country_grid.bin (bake/bake_countries.py; the app reads it in web/src/region.js) → at(lat, lon) and its codes."""
+    import struct
+    b = open(path, "rb").read()
+    if b[:4] != b"EUCG" or b[4] != 1:
+        raise ValueError("not a country grid")
+    n, top, bottom, width, count = struct.unpack_from("<BhhHH", b, 5)
+    codes = [None] + [b[14 + 2 * i:16 + 2 * i].decode("ascii") for i in range(count)]
+    strips = 360 * n // width
+    table = 14 + 2 * count
+    lengths = struct.unpack_from(f"<{strips}I", b, table)
+    starts_at, off = [], table + 4 * strips
+    for ln in lengths:
+        starts_at.append((off, off + ln)); off += ln
+    if off != len(b):
+        raise ValueError("lengths do not add up")
+
+    def at(lat, lon):
+        if not (bottom <= lat < top):
+            return None
+        row, col = int((top - lat) * n), int(((lon + 180) % 360) * n)
+        p, end = starts_at[col // width]
+        x, cur, starts, values = col % width, -1, [], []
+
+        def varint():
+            nonlocal p
+            v = shift = 0
+            while True:
+                c = b[p]; p += 1
+                v |= (c & 127) << shift; shift += 7
+                if not c & 128:
+                    return v
+        while p < end and cur < row:
+            tag = b[p]; p += 1
+            if tag == 0:
+                cur += varint()
+            elif tag == 1:
+                k, pos, starts, values = varint(), 0, [], []
+                for _ in range(k):
+                    pos += varint(); starts.append(pos); values.append(b[p]); p += 1
+                cur += 1
+            else:
+                for i in range(1, len(starts)):
+                    byte = b[p + ((i - 1) >> 1)]
+                    d = byte & 15 if (i - 1) & 1 else byte >> 4
+                    starts[i] += d - 16 if d > 7 else d
+                p += len(starts) >> 1; cur += 1
+        if cur < row:
+            return None
+        i = len(starts) - 1
+        while i > 0 and starts[i] > x:
+            i -= 1
+        return codes[values[i]]
+    return at, codes
+
+
+def check_country_grid(sign_countries):
+    """The country grid carried with the app: readable, small, right at known spots, and it knows every country that has sign words."""
+    path = os.path.join(DATA, "country_grid.bin")
+    if not os.path.exists(path):
+        return err("country_grid.bin", "missing (bake/bake_countries.py writes it)")
+    try:
+        at, codes = country_grid(path)
+    except Exception as e:  # noqa: BLE001
+        return err("country_grid.bin", f"unreadable: {e}")
+    if os.path.getsize(path) > 450_000:
+        err("country_grid.bin", f"{os.path.getsize(path):,} bytes: over the 450 kB it is allowed")
+    spots = {"Leipzig": (51.34, 12.37, "DE"), "Naples": (40.85, 14.27, "IT"), "Bangkok": (13.75, 100.5, "TH"), "Mexico City": (19.43, -99.13, "MX"), "Lima": (-12.05, -77.04, "PE"),
+             "Tokyo": (35.68, 139.76, "JP"), "Toronto": (43.65, -79.38, "CA"), "Detroit": (42.33, -83.05, "US"), "Vienna": (48.21, 16.37, "AT"), "mid-Atlantic": (30.0, -40.0, None)}
+    for name, (lat, lon, want) in spots.items():
+        got = at(lat, lon)
+        if got != want:
+            err("country_grid.bin", f"{name}: {got!r}, expected {want!r}")
+    for c in sorted(sign_countries - set(codes)):
+        err("country_grid.bin", f"{c} has sign words (countries.json) but is not a country of the grid")
 
 
 def finish():

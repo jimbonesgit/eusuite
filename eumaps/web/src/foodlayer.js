@@ -15,6 +15,11 @@ function inRing(lon, lat, ring) {
   return inside;
 }
 
+function tileAt(lat, lon, z) {
+  const n = 2 ** z, r = (lat * Math.PI) / 180;
+  return { z, x: Math.floor(((lon + 180) / 360) * n), y: Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n) };
+}
+
 export class FoodLayer {
   constructor({ baseUrl, fetchImpl = globalThis.fetch }) {
     this.baseUrl = baseUrl.replace(/\/?$/, '/');
@@ -81,6 +86,26 @@ export class FoodLayer {
     const lon = ((tile.x + 0.5) / n) * 360 - 180;
     const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (tile.y + 0.5)) / n))) * 180) / Math.PI;
     return lat >= bb[0] && lat <= bb[2] && lon >= bb[1] && lon <= bb[3] ? 'empty' : 'no';
+  }
+
+  /**
+   * The country and region a point is in, when the bake recorded its extracts' regions
+   * (bake.py --region): index.regions = [{ country, subdivisions: [{ code, name, level }], polys: [index into polys] }].
+   * Exact (the extract's own boundary) and on the device. null outside them, or for a bake without the record.
+   */
+  regionAt(lat, lon) {
+    const idx = this.index;
+    if (!idx || !Array.isArray(idx.regions)) return null;
+    for (const r of idx.regions) {
+      if (!r?.country) continue;
+      const inside = Array.isArray(r.polys) && idx.polys ? r.polys.some((i) => idx.polys[i] && inRing(lon, lat, idx.polys[i]))
+        // A bake without boundaries: its one region is wherever it has ground.
+        : idx.regions.length === 1 && this.covers(tileAt(lat, lon, 14)) !== 'no';
+      if (!inside) continue;
+      const subdivisions = (r.subdivisions || []).filter((x) => x?.code).map((x) => ({ code: x.code, name: x.name || x.code, level: x.level || 4 })).sort((x, y) => x.level - y.level);
+      return { country: r.country, countryName: r.countryName || null, subdivision: subdivisions[0]?.code || null, subdivisionName: subdivisions[0]?.name || null, subdivisions };
+    }
+    return null;
   }
 
   /** The IANA timezone of the ground a z14 tile is on, when the bake named it. */

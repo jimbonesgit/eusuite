@@ -180,6 +180,9 @@ a { color: var(--gold); }
 .row:hover, .row.is-active { background: var(--surface); }
 .row .name { font-weight: 500; grid-column: 1; }
 .row .name .alt { color: var(--muted); font-weight: 400; margin-left: 6px; }
+/* The local name leads; the reader's help follows a dot. Beside a name the reader cannot read it is drawn as strongly as that name. */
+.name .alt::before, .card-name .alt::before { content: '·'; margin-right: 6px; color: var(--muted); font-weight: 400; }
+.row .name .alt.is-equal, .card-name .alt.is-equal { color: inherit; font-weight: inherit; font-size: inherit; }
 .row .dist { grid-column: 2; grid-row: 1; color: var(--muted); font-size: 13px; text-align: right; white-space: nowrap; }
 .row .meta { grid-column: 1 / -1; color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .row .meta .open { color: var(--green); }

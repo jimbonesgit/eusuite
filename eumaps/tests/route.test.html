@@ -42,7 +42,7 @@
       const answer = (status, body) => ({ status, ok: status >= 200 && status < 300, headers: { get: () => null }, text: async () => JSON.stringify(body), json: async () => body });
       let placesFor = (s, wst, n, e) => Array.from({ length: 40 }, (_, i) => ({ type: 'node', id: 5000 + i, lat: s + ((n - s) * (i + 1)) / 42, lon: wst + ((e - wst) * ((i * 7) % 40 + 1)) / 42, timestamp: '2026-05-01T00:00:00Z', tags: { amenity: 'restaurant', name: `Sitio ${i + 1}`, cuisine: 'peruvian', ...(i % 2 ? { opening_hours: '24/7' } : {}) } }));
       ov.fetch = async (url, init) => {
-        if (String(url).includes('nominatim')) return answer(200, { address: { country_code: 'pe', country: 'Peru' } });
+        if (String(url).includes('nominatim')) throw new Error('the country is found on this device: no name server is asked for it');
         const a = A.session.area; // the places are put inside the searched area, so all of them list
         return answer(200, { elements: placesFor(a.south, a.west, a.north, a.east) });
       };
@@ -145,7 +145,7 @@
       ok($('#settings [data-pref="transitUrl"]').value === '' && $('#settings [data-act="use-transitous"]') && /open source/.test($('#settings').textContent), 'Settings: no transit server is built in; Transitous is offered with its conditions');
       ok($$('#settings [data-consent]').map((n) => n.dataset.consent).join() === 'routing.openstreetmap.de' && /Withdraw/.test($('#settings [data-consent]').textContent), 'the server agreed to is listed, with "Withdraw"');
       const leaves = $('#settings .leaves').textContent;
-      ok(/What leaves this phone/.test($('#settings').textContent) && /routing\.openstreetmap\.de/.test(leaves) && /You have agreed/.test(leaves) && /no server is set/.test(leaves) && /Nominatim/.test(leaves), '"What leaves this phone" names every party, as things stand on this device');
+      ok(/What leaves this phone/.test($('#settings').textContent) && /routing\.openstreetmap\.de/.test(leaves) && /You have agreed/.test(leaves) && /no server is set/.test(leaves) && /Nothing, for which country a searched area is in/.test(leaves) && !/Nominatim/.test(leaves), '"What leaves this phone" names every party, as things stand on this device');
       await setField('#settings [data-pref="transitUrl"]', 'https://transit.test/api/v6/plan');
       await closeSettings();
       ok(await until(() => $('#sheet [data-act="transit"]')), 'with a transit server set the card offers "Transit times"');

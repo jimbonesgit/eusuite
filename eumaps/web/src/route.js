@@ -17,6 +17,7 @@
 
 import { SPEEDS, GraphEngine, bundleKeysFor, BUNDLE_ZOOM } from './graph.js';
 import { evaluate } from './hours.js';
+import { regionLookupUrl, codesFromReverse } from './region.js';
 
 export const ROUTE = {
   speeds: SPEEDS,
@@ -79,6 +80,8 @@ export const ROUTE = {
     // general geocoder: conditions Jim has not accepted for wider distribution. So it is a
     // person's own choice for their device (Settings › Getting there: "Use OpenStreetMap's name
     // search"), not something the app does by itself; the ask before the first request stays.
+    // The SAME choice and the same ask cover the one other thing asked of it: which country and
+    // region a searched area is in, where the device cannot tell (region.js) — never by default.
     names: {
       id: 'names', kind: 'nominatim', pref: 'nameSearchUrl', label: 'Place-name search',
       url: '', suggest: 'https://nominatim.openstreetmap.org/search',
@@ -271,8 +274,9 @@ export function consentText(what, host, { n = ROUTE.tableMax, cfg = ROUTE, opera
       lines: [
         `What is sent: the words you typed${q ? ` (“${q}”)` : ''} and the language your phone is set to.`,
         `To: ${host}${operator ? ` — ${operator}` : ''}. Like any server it also sees your network address, and that the request comes from eumaps.${about ? ` Its rules for apps: ${about}` : ''}`,
-        'When: once, now. After this, only each time you tap “Search place names” again — never while you type, never in the background. Answers are kept on this device and reused.',
-        'Not sent: where you are, where the map is, who you are.',
+        'When: once, now. After this, only each time you tap “Search place names” again — never while you type. Answers are kept on this device and reused.',
+        'Also, from now on: when you search an area whose country or region this device cannot tell by itself, the middle of that area (rounded to about 1 km) is sent there once, to learn which country and region it is. Kept a year, so each area is asked once.',
+        'Not sent: where you are, who you are.',
         'You can withdraw this in Settings › Getting there.',
       ],
       confirm: `Ask ${host}`,
@@ -314,13 +318,13 @@ export function routeMessage(e) {
 
 const fix = (v, d) => (+v).toFixed(d).replace(/\.?0+$/, '') || '0';
 
-/** The place-name search request (Nominatim's documented free-form search): the words, a language, a small limit. Nothing about where the phone or the map is. */
+/** The place-name search request (Nominatim's documented free-form search): the words, a language, a small limit — and `namedetails`, so the answer carries each place's LOCAL name beside the one in the reader's language. Nothing about where the phone or the map is. */
 export function nameSearchUrl(base, q, lang = 'en', cfg = ROUTE) {
-  return `${base}${base.includes('?') ? '&' : '?'}q=${encodeURIComponent(String(q).trim().slice(0, 120))}&format=jsonv2&limit=${cfg.namesLimit}&accept-language=${encodeURIComponent(lang)}`;
+  return `${base}${base.includes('?') ? '&' : '?'}q=${encodeURIComponent(String(q).trim().slice(0, 120))}&format=jsonv2&namedetails=1&limit=${cfg.namesLimit}&accept-language=${encodeURIComponent(lang)}`;
 }
 
 /** Its answer (jsonv2: lat, lon, name, display_name, category, type, place_rank, boundingbox) → hits in the gazetteer's shape. */
-export function parseNameSearch(json, host = '') {
+export function parseNameSearch(json, host = '', lang = '') {
   if (!Array.isArray(json)) throw new RouteError('bad', host, 'not a list of places');
   const out = [];
   for (const r of json) {
@@ -331,7 +335,13 @@ export function parseNameSearch(json, host = '') {
     const rank = +r.place_rank || 30;
     // Nominatim's rank: ≤ 16 a town or larger, ≤ 22 a suburb or village, 26 a street, 30 a single place.
     const zoom = rank <= 12 ? 10.5 : rank <= 16 ? 12.5 : rank <= 22 ? 14.5 : rank <= 27 ? 16.5 : 17;
-    out.push({ name: r.name || label.split(',')[0], where: label, what: `${what[0].toUpperCase()}${what.slice(1)}`, lat, lon, zoom, source: host });
+    // The name as it stands there (namedetails.name) leads; the service's `name` is in the reader's language.
+    const mine = r.name || label.split(',')[0], nd = r.namedetails && typeof r.namedetails === 'object' ? r.namedetails : {};
+    const local = nd.name || mine;
+    const names = {};
+    for (const [k, v] of Object.entries(nd)) { if (!v || v === local) continue; if (k.startsWith('name:')) names[k.slice(5)] = v; else if (k === 'int_name') names.int = v; }
+    if (mine !== local && lang && !names[lang]) names[lang] = mine;
+    out.push({ name: local, names, where: label, what: `${what[0].toUpperCase()}${what.slice(1)}`, lat, lon, zoom, source: host });
   }
   return out;
 }
@@ -576,8 +586,21 @@ export class RouteServices {
     const key = `names|${url}|${lang}|${q}`;
     let hits = this.recall(key, this.cfg.cacheTtlMs.names);
     const asked = hits === undefined;
-    if (asked) { hits = parseNameSearch(await this.getJson(nameSearchUrl(url, q, lang, this.cfg)), host); this.remember(key, hits); }
+    if (asked) { hits = parseNameSearch(await this.getJson(nameSearchUrl(url, q, lang, this.cfg)), host, lang); this.remember(key, hits); }
     return { hits, host, credit: svc.credit, asked: asked ? 1 : 0 };
+  }
+
+  /**
+   * Which country and region a point is in, asked of the place-name service: its reverse lookup,
+   * the point rounded to about a kilometre. In the same single file, with the same gap and the
+   * same set-aside as every other request here. Throws 'off' where no such service may be asked.
+   * The caller (OverpassClient.areaCodes) keeps the answer a year and asks only what the device cannot tell.
+   */
+  async region(lat, lon, lang = 'en') {
+    await this.ready;
+    const url = regionLookupUrl(serviceUrl(this.prefs(), 'names', this.cfg), lat, lon, lang);
+    if (!serviceOn(this.prefs(), 'names', this.cfg) || !url) throw new RouteError('off', '');
+    return codesFromReverse(await this.getJson(url));
   }
 
   /** What an earlier name search answered, without asking: hits or null. */

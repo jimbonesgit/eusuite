@@ -253,20 +253,33 @@ def main():
     ap.add_argument('--idx', default='flex_mem', help="pyosmium node index; for a large extract on a busy machine use a file: sparse_file_array,/tmp/eumaps-nodes.idx")
     ap.add_argument('--food-only', action='store_true', help='the food layer alone: no other kinds of place, no gazetteer')
     ap.add_argument('--no-streets', action='store_true', help='leave street names out of the gazetteer (towns and major features stay)')
+    ap.add_argument('--region', action='append', default=[], metavar='EXTRACT=CODE[:NAME]', help='the ISO 3166-2 region an extract is, e.g. sachsen=DE-SN:Saxony (or a country: peru=PE). Written into index.json so the app knows the country and region of baked ground with nothing asked of any server. Repeat per extract.')
+    ap.add_argument('--stamp-regions', action='store_true', help='read nothing: only write --region into the index.json of the bake already in --out (the extracts are named for their .poly files)')
     ap.add_argument('--graph', action='store_true', help='also bake the walk/bike graph beside the food layer (bake_graph.py): minutes and routes on the device')
     args = ap.parse_args()
 
+    if args.stamp_regions:
+        path = os.path.join(args.out, 'food', 'index.json')
+        index = json.load(open(path, encoding='utf-8'))
+        names = [extract_name(p) for p in args.extracts]
+        if names != index.get('extracts'): sys.exit(f'{path} was baked from {index.get("extracts")}, not {names}')
+        counts = [len(read_poly(poly_of(p))) if os.path.exists(poly_of(p)) else 0 for p in args.extracts]
+        index['regions'] = regions_of(args.region, names, counts if 'polys' in index else None)
+        with open(path, 'w', encoding='utf-8') as f: json.dump(index, f, ensure_ascii=False, separators=(',', ':'))
+        print(f'wrote {len(index["regions"])} region(s) into {path}', file=sys.stderr)
+        return
     baker = Baker(kinds=None if args.food_only else Kinds(), streets=not args.no_streets)
+    poly_counts = []
     names = []
     polys = []       # each extract's boundary, when its .poly sits beside it
     have_all = True
     t0 = time.time()
     for path in args.extracts:
-        names.append(os.path.basename(path).replace('-latest.osm.pbf', '').replace('.osm.pbf', ''))
-        poly = os.path.join(os.path.dirname(path), names[-1] + '.poly')
-        if os.path.exists(poly): polys.extend(read_poly(poly))
+        names.append(extract_name(path))
+        poly = poly_of(path)
+        if os.path.exists(poly): rings = read_poly(poly); polys.extend(rings); poly_counts.append(len(rings))
         else:
-            have_all = False
+            have_all = False; poly_counts.append(0)
             print(f'  no {poly}: coverage near this extract\'s edge will be approximate (download it from beside the extract)', file=sys.stderr)
         print(f'reading {path} …', file=sys.stderr, flush=True)
         baker.apply_file(path, locations=True, idx=args.idx)
@@ -329,6 +342,8 @@ def main():
     # Exact where every extract brought its boundary; the cells are the fallback.
     if have_all and polys: index['polys'] = polys
     else: index['seen'] = seen   # z10 tile → 16-bit mask of its z12 children
+    # Which country and region each extract is (--region): the app then knows where baked ground lies with nothing asked.
+    if args.region: index['regions'] = regions_of(args.region, names, poly_counts if 'polys' in index else None)
     if baker.kinds is not None: index['general'] = write_general(baker, root)
     zones = sorted(set(zone_of.values()))
     if len(zones) == 1: index['tz'] = zones[0]
@@ -341,6 +356,29 @@ def main():
         del baker
         import bake_graph
         sys.exit(bake_graph.main([*args.extracts, '-o', args.out, '--idx', args.idx]))
+
+
+def extract_name(path):
+    return os.path.basename(path).replace('-latest.osm.pbf', '').replace('.osm.pbf', '')
+
+
+def poly_of(path):
+    return os.path.join(os.path.dirname(path), extract_name(path) + '.poly')
+
+
+def regions_of(specs, names, poly_counts):
+    """--region sachsen=DE-SN:Saxony → [{country, subdivisions: [{code, name, level}], polys: [indices into index.polys]}].
+    A bare country (peru=PE) has no subdivisions. poly_counts = how many boundary rings each extract brought (None: the bake has none)."""
+    out = []
+    for spec in specs:
+        m = re.match(r'^([^=]+)=([A-Z]{2})(-[A-Z0-9]{1,3})?(?::(.+))?$', spec)
+        if not m or m.group(1) not in names: sys.exit(f'--region {spec}: expected EXTRACT=CODE[:NAME] with EXTRACT one of {names} and CODE like DE-SN or PE')
+        region = {'country': m.group(2), 'subdivisions': [{'code': m.group(2) + m.group(3), 'name': m.group(4) or m.group(2) + m.group(3), 'level': 4}] if m.group(3) else []}
+        if poly_counts is not None:
+            i = names.index(m.group(1)); first = sum(poly_counts[:i])
+            region['polys'] = list(range(first, first + poly_counts[i]))
+        out.append(region)
+    return out
 
 
 def write_general(baker, root):

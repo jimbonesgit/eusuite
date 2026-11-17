@@ -17,6 +17,7 @@ import { db } from './db.js';
 import { FOOD_AMENITIES, FOOD_SHOPS } from './kinds.js';
 import { FoodLayer } from './foodlayer.js';
 import { normalize } from './knowledge.js';
+import { NO_REGION, countryGridLoader, countryName } from './region.js';
 
 /**
  * Does any of a place's names hold the word — its name, the names OpenStreetMap gives it in other
@@ -38,6 +39,8 @@ export { FOOD_AMENITIES, FOOD_SHOPS };
  * policies are TO VERIFY before a release — see docs/LIVE_DATA.md.
  */
 export const LIVE = {
+  // What the place-name service said of a 0.25° cell's country and region is kept this long (a region does not move).
+  regionTtlMs: 365 * 24 * 3600 * 1000,
   endpoints: [
     'https://overpass-api.de/api/interpreter',          // the main instance (FOSSGIS)
     'https://overpass.private.coffee/api/interpreter',  // Private.coffee
@@ -236,10 +239,6 @@ export function buildQuery({ foodRects = [], kindRects = [], specs = [], name = 
 export function generalKey(kind, tileK) { return `g/${kind}/${tileK}`; }
 export function nameKey(word) { return `gn/${String(word).toLowerCase()}`; }
 
-export function buildAreaQuery(lat, lon) {
-  return `[out:json][timeout:10];is_in(${lat.toFixed(5)},${lon.toFixed(5)})->.a;(area.a["ISO3166-1"]["admin_level"="2"];area.a["ISO3166-2"];);out tags;`;
-}
-
 // ── what can go wrong, told apart ─────────────────────────────────────────
 /**
  * kind: 'offline'     this device has no connection (nothing was sent)
@@ -307,8 +306,11 @@ export function liveMessage(e, { another = false, restS = 0 } = {}) {
 
 // ── asking, one server at a time ──────────────────────────────────────────
 export class OverpassClient {
-  constructor({ mirrors, endpoints = mirrors, fetchImpl = globalThis.fetch, onStatus = () => {}, layer = null, knowledge = null, config = {}, store = db, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), online = () => (typeof navigator === 'undefined' || navigator.onLine !== false), storage = null } = {}) {
+  constructor({ mirrors, endpoints = mirrors, fetchImpl = globalThis.fetch, onStatus = () => {}, layer = null, knowledge = null, config = {}, store = db, now = () => Date.now(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), online = () => (typeof navigator === 'undefined' || navigator.onLine !== false), storage = null, countryGrid = countryGridLoader(), regionService = null, langs = () => (typeof navigator === 'undefined' ? ['en'] : navigator.languages || ['en']) } = {}) {
     this.cfg = { ...LIVE, ...config };
+    this.countryGrid = countryGrid;     // () → promise of the country grid carried with the app (region.js), or null
+    this.regionService = regionService; // (lat, lon) → codes from the place-name service — or null where it is not set, switched off or not agreed to (main.js)
+    this.langs = langs;                 // the reader's languages: a country is named in them
     this.layer = layer; // a FoodLayer (baked bundles) asked before any server, or null
     this.knowledge = knowledge; // tells what kind a place is beyond food (kinds.json); null = food only
     this.db = store;    // where tiles are kept (IndexedDB; tests bring their own)
@@ -321,7 +323,7 @@ export class OverpassClient {
     this.lastSentAt = 0;
     this.requests = 0;       // how many requests left this device (tests and Settings read it)
     this.lastFailAt = 0;
-    this.areaMiss = new Map(); // cell → when its lookup last failed
+    this.areaMiss = new Map(); // cell → when the place-name service last failed to say where it is
     // Servers set aside stay set aside across a restart: a limit is per connection, and
     // knocking again at each launch keeps the door shut.
     this.aside = new Map(); // endpoint → { until, n }
@@ -668,45 +670,41 @@ export class OverpassClient {
   }
 
   /**
-   * Country / subdivision ISO codes for a point, cached per 0.25° cell for 90 days.
+   * Country / subdivision ISO codes for a point — found on this device wherever it can be
+   * (region.js says how); a server is asked only where a person set one up for place names.
    * Returns { country: 'DE', subdivision: 'DE-SN', countryName, subdivisionName,
-   * subdivisions: [{ code, name, level }] } — every ISO3166-2 area the point is in,
+   * subdivisions: [{ code, name, level }], source } — every ISO3166-2 area the point is in,
    * broadest first (a state, then a county: Cornwall's GB-CON under GB-ENG), so a
    * regional cuisine can be local at whichever level it names. `subdivision` stays
-   * the broadest one.
+   * the broadest one. Nothing known → every field empty; the app goes on without.
    */
   async areaCodes(lat, lon) {
+    // 1. A baked layer says which region each of its extracts is: exact, and complete.
+    try { await this.layer?.load(); } catch { /* no layer */ }
+    const baked = this.layer?.regionAt?.(lat, lon);
+    if (baked?.country) return { ...baked, countryName: baked.countryName || countryName(baked.country, this.langs()), source: 'baked' };
+    // 2. What the place-name service once answered for this cell (0.25°), kept a year.
     const key = `${(Math.floor(lat * 4) / 4).toFixed(2)},${(Math.floor(lon * 4) / 4).toFixed(2)}`;
     const cached = await this.db.get('areas', key);
-    // Entries cached before every level was kept lack `subdivisions`; look again for those.
-    if (cached && cached.codes?.subdivisions && Date.now() - cached.fetchedAt < 90 * 24 * 3600 * 1000) return cached.codes;
-    const none = cached?.codes || { country: null, subdivision: null, subdivisions: [] };
-    // A lookup that just failed is not repeated with every search (ten minutes), and nothing is sent with no network.
-    if (!this.online() || this.now() - (this.areaMiss.get(key) || -Infinity) < 10 * 60000) return none;
+    // (Entries from before every level was kept lack `subdivisions`.)
+    if (cached?.codes?.country && cached.codes.subdivisions && Date.now() - cached.fetchedAt < this.cfg.regionTtlMs) return cached.codes;
+    // 3. The country grid carried with the app: the country, no regions.
     let codes = null;
-    try { codes = await nominatimArea(lat, lon, this.fetch); } catch { /* fall back to Overpass */ }
-    // Overpass second — in the same single file as every other request, and not while its
-    // servers are refusing: a region name is not worth a slot the places need.
-    if (!codes?.country && this.available().length === this.endpoints.length && this.now() - this.lastFailAt > 10 * 60000) {
-      try { codes = await this.overpassArea(lat, lon); } catch { codes = null; }
+    try {
+      const country = (await this.countryGrid?.())?.at(lat, lon);
+      if (country) codes = { ...NO_REGION, subdivisions: [], country, countryName: countryName(country, this.langs()), source: 'grid', partial: true };
+    } catch { /* an unreadable grid is no grid */ }
+    // 4. The place-name service, where a person set one, left it on and agreed to it — for the
+    // regions the grid cannot give (or the country, off the grid). One request per cell per year;
+    // a failed one is not repeated within ten minutes; nothing with no network.
+    const service = this.regionService;
+    if (service && this.online() && this.now() - (this.areaMiss.get(key) || -Infinity) >= 10 * 60000) {
+      let asked = null;
+      try { asked = await service(lat, lon); } catch { asked = undefined; }
+      if (asked?.country) { await this.db.set('areas', key, { fetchedAt: Date.now(), codes: asked }); return asked; }
+      if (asked !== null) this.areaMiss.set(key, this.now()); // null = the service may not be asked: nothing was sent, nothing to wait for
     }
-    if (!codes?.country) { this.areaMiss.set(key, this.now()); return none; }
-    await this.db.set('areas', key, { fetchedAt: Date.now(), codes });
-    return codes;
-  }
-
-  async overpassArea(lat, lon) {
-    const json = await this.run(buildAreaQuery(lat, lon));
-    const codes = { country: null, subdivision: null, countryName: null, subdivisionName: null, subdivisions: [] };
-    for (const el of json.elements || []) {
-      const t = el.tags || {};
-      if (t['ISO3166-1'] && t.admin_level === '2') { codes.country = t['ISO3166-1'].toUpperCase(); codes.countryName = t['name:en'] || t.name; }
-      if (t['ISO3166-2']) {
-        const code = t['ISO3166-2'].toUpperCase();
-        if (!codes.subdivisions.some((x) => x.code === code)) codes.subdivisions.push({ code, name: t['name:en'] || t.name, level: +(t.admin_level || 99) });
-      }
-    }
-    return finishCodes(codes);
+    return codes || (cached?.codes?.country ? cached.codes : { ...NO_REGION, subdivisions: [] });
   }
 }
 
@@ -724,45 +722,6 @@ export function cleanEndpoints(list) {
     if (!out.includes(u.href)) out.push(u.href);
   }
   return out;
-}
-
-function finishCodes(codes) {
-  codes.subdivisions.sort((a, b) => a.level - b.level);
-  if (codes.subdivisions.length) { codes.subdivision = codes.subdivisions[0].code; codes.subdivisionName = codes.subdivisions[0].name; }
-  if (!codes.country && codes.subdivision) codes.country = codes.subdivision.split('-')[0];
-  return codes;
-}
-
-// Names Nominatim gives each administrative level, broadest first.
-const LEVEL_NAMES = { 3: ['region', 'state'], 4: ['state', 'province', 'region'], 5: ['state_district', 'region', 'province'], 6: ['county', 'state_district', 'province'], 7: ['municipality', 'county'], 8: ['city', 'town', 'municipality'] };
-
-/**
- * Country and subdivision codes from Nominatim's reverse geocoder: one fast request
- * (a cell is looked up once per 90 days), and it answers where Overpass is refused.
- * Its address carries "ISO3166-2-lvl4": "NG-CR" and friends for every level it knows.
- */
-export async function nominatimArea(lat, lon, fetchImpl = globalThis.fetch) {
-  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&addressdetails=1&accept-language=en&lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 15000);
-  try {
-    const res = await fetchImpl(url, { signal: ctrl.signal });
-    if (!res.ok) throw new Error(`nominatim ${res.status}`);
-    return codesFromNominatim(await res.json());
-  } finally { clearTimeout(timer); }
-}
-
-export function codesFromNominatim(json) {
-  const a = json?.address || {};
-  const codes = { country: a.country_code ? a.country_code.toUpperCase() : null, countryName: a.country || null, subdivision: null, subdivisionName: null, subdivisions: [] };
-  for (const [k, v] of Object.entries(a)) {
-    const m = /^ISO3166-2-lvl(\d+)$/.exec(k);
-    if (!m || !v) continue;
-    const level = +m[1];
-    const name = (LEVEL_NAMES[level] || []).map((n) => a[n]).find(Boolean) || v;
-    codes.subdivisions.push({ code: v.toUpperCase(), name, level });
-  }
-  return finishCodes(codes);
 }
 
 export function elementPoint(e) {

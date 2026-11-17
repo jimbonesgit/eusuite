@@ -84,7 +84,7 @@ export class Gazetteer {
       this.loading = Promise.resolve(this.layer?.names?.()).then((d) => {
         if (!d || !Array.isArray(d.places)) return null;
         this.data = d;
-        this.places = d.places.map(([name, type, lat, lon, pop, alt]) => ({ name, type, lat, lon, pop: pop || 0, tokens: nameTokens(`${name} ${alt || ''}`, undefined, this.abbr) }));
+        this.places = d.places.map(([name, type, lat, lon, pop, alt]) => ({ name, type, lat, lon, pop: pop || 0, tokens: nameTokens(`${name} ${alt || ''}`, undefined, this.abbr), own: alt ? nameTokens(name, undefined, this.abbr) : null }));
         this.features = (d.features || []).map(([name, kind, lat, lon, key]) => ({ name, kind, lat, lon, key, tokens: nameTokens(name, undefined, this.abbr) }));
         return d;
       }).catch(() => null);
@@ -111,11 +111,14 @@ export class Gazetteer {
       if (!s) return;
       if (!named && e.tokens.join(' ') !== whole) return;
       s += bonus;
-      out.push({ name: e.name, what, lat: e.lat, lon: e.lon, zoom, score: s, m: center ? distanceM(center.lat, center.lon, e.lat, e.lon) : null, source: 'baked', ...extra });
+      // Spelled by its own (local) name, or only by one of its names in another language?
+      const local = e.own ? matchScore(q, e.own, this.abbr.abbrAll) > 0 : true;
+      out.push({ name: e.name, what, local, lat: e.lat, lon: e.lon, zoom, score: s, m: center ? distanceM(center.lat, center.lon, e.lat, e.lon) : null, source: 'baked', ...extra });
     };
     for (const p of this.places) { const [label, zoom, rank] = PLACE_TYPES[p.type] || PLACE_TYPES.v; consider(p, label, zoom, rank + Math.min(0.2, Math.log10(1 + p.pop) / 30)); }
     for (const f of this.features) consider(f, this.kindLabel(f.kind), 16.5, 0.3, { key: `osm:${f.key}`, kind: f.kind });
-    out.sort((a, b) => b.score - a.score || (a.m ?? 0) - (b.m ?? 0));
+    // Equally good matches: the one whose LOCAL name was typed before the one found through another language's name; then the nearer.
+    out.sort((a, b) => b.score - a.score || b.local - a.local || (a.m ?? 0) - (b.m ?? 0));
     return out.slice(0, limit);
   }
 

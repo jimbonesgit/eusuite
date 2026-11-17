@@ -34,8 +34,9 @@ place's name and type, so outside a baked region the list is **never empty**
 works with the baked layer" looks like in use: away from Saxony and Ontario a
 search for `pho` can only match names.
 
-One more request belongs to the live path: the region lookup for "local
-food" (`areaCodes`): Nominatim reverse, once per 0.25° cell per 90 days,
+The region lookup (`areaCodes`: which country and region the searched area
+is in) is **no longer a request** (2026-11-17, late; §10). Until then it was
+one Nominatim reverse request per 0.25° cell per 90 days, sent unasked, with
 Overpass `is_in` as its fallback.
 
 ## 2. On the wire — before today's fix, and now
@@ -46,7 +47,7 @@ Overpass `is_in` as its fallback.
 | Independent services among them | **3** (`lz4.` and `z.` are names of the main instance's own servers — **to verify**, and whether those names still exist) | 4 (**to verify** each address and policy, §7) |
 | Order | last one that answered first; then list order | the same |
 | In flight at once | up to **5**: a server silent for 10 s got the next one asked *alongside* ("hedging"), a failing one got the next asked *at once* | **1**, always |
-| Requests per search of new ground | `ceil(tiles / 4)`, back to back: **3–5** for the smallest ordinary search (5 × 5 km = 12–25 tiles at 40–55° latitude), plus `is_in` beside them when Nominatim failed | **1** |
+| Requests per search of new ground | `ceil(tiles / 4)`, back to back: **3–5** for the smallest ordinary search (5 × 5 km = 12–25 tiles at 40–55° latitude), plus `is_in` beside them when Nominatim failed | **1** (and no `is_in`, ever: §10) |
 | When | until 2026-11-17 morning: after every map move (600 ms quiet). Since then: explicit searches only | explicit searches only; never on pan, zoom or resize (tested) |
 | Query | `[out:json][timeout:60];( nwr["amenity"~"^(…)$"](tile); nwr["shop"~"^(…)$"](tile); ×4 tiles );out center tags meta;` | `[out:json][timeout:25][maxsize:67108864];( the same two statements per RECTANGLE of merged tiles );out center tags meta;/* eumaps food finder: … */` |
 | Declared cost | 60 s, default memory (512 MB — **to verify**) | 25 s, 64 MB. A server admits a query by what it *declares* (**to verify**), so a modest declaration is admitted sooner |
@@ -166,7 +167,7 @@ gets an answer).
 | Expired tiles shown first, refreshed behind, kept if the refresh fails | `loadBounds` |
 | Neighbour-tile poisoning fixed (an element outside the asked tiles is shown, not filed) | `loadBounds` |
 | Cap raised from 20 tiles in 5 requests to 36 tiles in 1; the cap now counts only tiles that must actually be asked | `loadBounds` |
-| Region lookup: never beside a failing place request, never repeated within 10 min, nothing when offline | `areaCodes` |
+| Region lookup: never beside a failing place request, never repeated within 10 min, nothing when offline — and since the evening of 2026-11-17 found on the device, no request at all by default (§10) | `areaCodes`, `src/region.js` |
 | **Keep this area** (§5.1) | `src/keep.js`, gear menu, Settings › Kept areas |
 | Service worker `eumaps-v12` | `sw.js` |
 
@@ -281,7 +282,7 @@ is hosting baked layers.
 
 ## 8. Tests (all offline, fetch stubbed)
 
-    tests/run_browser_tests.sh                               # 405 checks; the "live:" and "kept areas" sections
+    tests/run_browser_tests.sh                               # 405 checks then (970 now); the "live:" and "kept areas" sections
     tests/run_offline_app_test.sh tests/livepath.test.html   # 30 checks in the real app, far from any baked layer
     tests/run_offline_app_test.sh                            # the existing 115
 
@@ -325,3 +326,46 @@ proves heavy, `LIVE.maxTiles` for name searches is the knob.
 Tests: `tests/general.test.js` ("the ONE query asks only for what the
 search needs") and `tests/general.test.html` (the real app in Lima, every
 answer scripted).
+
+## 10. The region lookup: on the device first (2026-11-17, late)
+
+Which country and region a searched area is in used to be asked of
+Nominatim's reverse geocoder for every new area — by default, without the
+ask — with an Overpass `is_in` query when that failed. The online name
+*search* on the same service had been made opt-in that day on policy
+grounds; the lookup now follows the same rule. `OverpassClient.areaCodes`:
+
+| | Source | Gives | Sent |
+|---|---|---|---|
+| 1 | The baked layer's record of its regions (`index.regions`, from `bake.py --region` / `--stamp-regions`), by the extract's own boundary | country + region, exact | nothing |
+| 2 | An answer the name service gave for this 0.25° cell within the last year (IndexedDB `areas`) | country + every region level | nothing |
+| 3 | The country grid carried with the app: `web/data/country_grid.bin` (369 kB, cells of 1/64°, 60° S – 84° N; `bake/bake_countries.py`) | country only, to about a kilometre of a border | nothing |
+| 4 | The place-name service — **only** when a person set one in Settings, left "Allow asking a place-name server" on, **and** agreed to that server | country + every region level | `GET <its address with /search → /reverse>?format=jsonv2&zoom=10&addressdetails=1&accept-language=<phone language>&lat=<0.01°>&lon=<0.01°>` — the middle of the searched area rounded to about 1 km |
+
+Step 4 runs through `RouteServices.getJson`: the same single file, the same
+1.5 s gap and the same doubling set-aside as the name search; one request
+per cell per year; a failed one is not repeated within ten minutes; nothing
+when offline; never for an address that does not end in `/search`. It is
+asked even where step 3 knows the country, because the grid has no regions
+(a choice, recorded in DECISIONS). **Overpass is never asked where a place
+is**: the `is_in` query is removed.
+
+With steps 1–3 only, the app has the country and no region; with nothing
+(open sea, a missing grid) it goes on without — README › "Where the map is"
+lists what each feature does then.
+
+The grid is built from data already on the machine and downloads nothing:
+the timezone boundaries inside the baker's `timezonefinder` package
+(timezone-boundary-builder, from OpenStreetMap, ODbL) and tzdata's
+`zone.tab` (timezone → ISO 3166-1 code). A cell's country is the country of
+the timezone at its middle. Its file format is described at the top of
+`bake/bake_countries.py`; `tests/validate_data.py` reads it independently
+and checks ten places.
+
+Tests: `tests/engine.test.js` "region: the country is found on this device;
+a server only where a person set one" (the real grid; scripted layer and
+service answers), `tests/general.test.html` (the real app in Lima: nothing
+before the yes, one reverse lookup after it), `tests/generalbaked.test.html`
+(Leipzig: Germany · Saxony from the layer). **To verify** (nothing was
+sent): that the reverse endpoint of whichever server is set answers a
+cross-origin page and carries `ISO3166-2-lvl*` in its address.

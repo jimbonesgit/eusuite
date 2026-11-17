@@ -13,6 +13,9 @@ import { DOT, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines } from '..
 import { nameSimilarity } from '../web/src/google.js';
 import { tilesForBounds, buildFoodQuery, tileBounds, OverpassClient, LiveError, LIVE, tileRects, planRequest, rectBounds, liveMessage, retryAfterSeconds, cleanEndpoints, waitWords, tileKey, lonToX, latToY } from '../web/src/overpass.js';
 import { keepArea, keptAreas, removeKept, clearUnkept } from '../web/src/keep.js';
+import { CountryGrid, regionLookupUrl, codesFromReverse } from '../web/src/region.js';
+import { FoodLayer } from '../web/src/foodlayer.js';
+import { RouteServices, serviceOn, hasConsent } from '../web/src/route.js';
 import { routingTests } from './routing.test.js';
 import { generalTests } from './general.test.js';
 import { languageTests } from './languages.test.js';
@@ -874,18 +877,87 @@ async function liveTests() {
     ok(LIVE.endpoints.every((u) => u.startsWith('https://')), 'all https');
   }
 
-  section('live: the region lookup does not spend requests');
+  section('region: the country is found on this device; a server only where a person set one');
   {
-    const t = make(() => answer(504, 'busy'), { endpoints: [A, B] });
-    const c1 = await t.client.areaCodes(10.11 + patch, 20.11);
-    eq([c1.country, t.calls.length], [null, 3], 'geocoder down and Overpass busy: one try each (two servers), no more');
-    await t.client.areaCodes(10.11 + patch, 20.11);
-    eq(t.calls.length, 3, 'the same cell again within ten minutes: nothing is sent');
-    patch++;
-    await t.client.areaCodes(10.11 + patch, 20.11);
-    eq(t.calls.length, 4, 'another cell while servers are set aside: the geocoder only, Overpass is left alone');
-    t.online = false; patch++; await t.client.areaCodes(10.11 + patch, 20.11);
-    eq(t.calls.length, 4, 'and with no network nothing at all');
+    // The grid carried with the app (bake/bake_countries.py), read from the app's own files.
+    const grid = new CountryGrid(await (await fetch('/web/data/country_grid.bin')).arrayBuffer());
+    const at = (lat, lon) => grid.at(lat, lon);
+    eq([at(51.34, 12.37), at(-12.05, -77.04), at(35.68, 139.76), at(43.65, -79.38), at(13.75, 100.5), at(19.43, -99.13), at(40.85, 14.27), at(-33.87, 151.21), at(30.04, 31.24), at(64.15, -21.94)],
+      ['DE', 'PE', 'JP', 'CA', 'TH', 'MX', 'IT', 'AU', 'EG', 'IS'], 'Leipzig, Lima, Tokyo, Toronto, Bangkok, Mexico City, Naples, Sydney, Cairo, Reykjavík');
+    eq([at(48.21, 16.37), at(48.15, 17.11), at(47.14, 9.52), at(43.94, 12.45), at(42.33, -83.05), at(42.30, -83.00), at(50.90, 14.81), at(50.853, 14.844)],
+      ['AT', 'SK', 'LI', 'SM', 'US', 'CA', 'DE', 'CZ'], 'neighbours an hour apart, small states, and both banks of a border: Vienna · Bratislava, Vaduz, San Marino, Detroit · Windsor, Zittau · Hrádek');
+    eq(at(41.9025, 12.4533), 'IT', 'its limit, said plainly: a state smaller than a cell (the Vatican, 0.4 km²) is its neighbour’s');
+    eq([at(30, -40), at(-75, 0), at(89, 0), at(NaN, 0), at(51.34, 12.37 + 360)], [null, null, null, null, 'DE'], 'open sea, and off its latitudes: no country — never a guess');
+    eq([grid.n, grid.codes.length - 1 > 200, grid.bytes.length < 450000], [64, true, true], 'cells of 1/64° (about a kilometre to a border); every country; under 450 kB');
+
+    const gridLoader = async () => grid;
+    const reverse = (address) => ({ status: 200, ok: true, json: async () => ({ address }) });
+    // 1. No name service: nothing is sent, the country is known.
+    {
+      const t = make(() => answer(200, { elements: [] }));
+      t.client.countryGrid = gridLoader; t.client.langs = () => ['en'];
+      const c = await t.client.areaCodes(-12.05, -77.04);
+      eq([c.country, c.countryName, c.subdivisions, c.source, c.partial, t.calls.length], ['PE', 'Peru', [], 'grid', true, 0], 'Lima with no name service: Peru, from the grid — no request of any kind');
+      t.client.langs = () => ['de'];
+      eq((await t.client.areaCodes(-12.05, -77.04)).countryName, 'Peru', 'named in the reader’s language (the browser’s own names)');
+      eq((await t.client.areaCodes(35.68, 139.76)).countryName, 'Japan', '… Japan');
+      const sea = await t.client.areaCodes(30, -40);
+      eq([sea.country, sea.subdivisions, t.calls.length], [null, [], 0], 'the open sea: no region, nothing asked — the app goes on without');
+      t.client.countryGrid = async () => null;
+      eq([(await t.client.areaCodes(-12.05, -77.04)).country, t.calls.length], [null, 0], 'the grid missing (an old cached app): no region, still nothing asked');
+    }
+    // 2. A baked layer names its own regions: exact, complete, first.
+    {
+      const layer = new FoodLayer({ baseUrl: 'https://layer.example/food/', fetchImpl: async () => ({ ok: true, json: async () => ({ format: 1, tiles: [], polys: [[[12, 50], [15, 50], [15, 52], [12, 52]], [[-95, 41], [-74, 41], [-74, 57], [-95, 57]]],
+        regions: [{ country: 'DE', subdivisions: [{ code: 'DE-SN', name: 'Saxony', level: 4 }], polys: [0] }, { country: 'CA', subdivisions: [{ code: 'CA-ON', name: 'Ontario', level: 4 }], polys: [1] }] }) }) });
+      const t = make(() => answer(200, { elements: [] }));
+      let asked = 0;
+      t.client.layer = layer; t.client.countryGrid = gridLoader; t.client.langs = () => ['en']; t.client.regionService = async () => { asked++; return null; };
+      const c = await t.client.areaCodes(51.34, 12.37);
+      eq([c.country, c.countryName, c.subdivision, c.subdivisionName, c.source, c.partial, asked, t.calls.length], ['DE', 'Germany', 'DE-SN', 'Saxony', 'baked', undefined, 0, 0], 'Leipzig in a baked layer: Germany · Saxony from the layer’s own record — the name service is not even consulted');
+      eq([(await t.client.areaCodes(43.65, -79.38)).subdivision, layer.regionAt(48.85, 2.35)], ['CA-ON', null], 'Toronto: Ontario; Paris is not the layer’s to answer');
+      const old = new FoodLayer({ baseUrl: 'https://old.example/food/', fetchImpl: async () => ({ ok: true, json: async () => ({ format: 1, tiles: [], polys: [[[12, 50], [15, 50], [15, 52], [12, 52]]] }) }) });
+      t.client.layer = old;
+      eq([(await t.client.areaCodes(51.34, 12.37)).source, asked], ['grid', 1], 'a bake from before the record: the grid answers (the country), and the service may fill in the region');
+    }
+    // 3. The name service, set, on and agreed to: asked once per cell, kept a year.
+    {
+      const t = make(() => answer(200, { elements: [] }));
+      const sent = [];
+      const prefs = { routeConsent: { 'names.example': '2026-11-17' }, nameSearchUrl: 'https://names.example/search' };
+      let script = () => reverse({ country_code: 'pe', country: 'Peru', state: 'Lima', 'ISO3166-2-lvl4': 'PE-LMA' });
+      const svc = new RouteServices({ prefs: () => prefs, now: () => t.now, sleep: async (ms) => { t.now += ms; }, fetchImpl: async (url) => { sent.push(String(url)); return script(); } });
+      t.client.countryGrid = gridLoader; t.client.langs = () => ['en'];
+      t.client.regionService = (lat, lon) => (serviceOn(prefs, 'names') && hasConsent(prefs, 'names.example') ? svc.region(lat, lon, 'en') : null);
+      const lat = -13.52, lon = -71.97; // Cusco — a cell no other test asks about (the store is shared)
+      const c = await t.client.areaCodes(lat, lon);
+      eq([c.country, c.subdivision, c.subdivisionName, c.source, sent.length], ['PE', 'PE-LMA', 'Lima', 'service', 1], 'the grid knows only the country: the service is asked for the region — one request');
+      eq(sent[0], `https://names.example/reverse?format=jsonv2&zoom=10&addressdetails=1&accept-language=en&lat=-13.52&lon=-71.97`, 'what is sent: the middle of the searched area rounded to 0.01° (about 1 km), a language — to the address set in Settings, nothing else');
+      await t.client.areaCodes(lat + 0.01, lon + 0.01);
+      t.now += 300 * 86400000;
+      await t.client.areaCodes(lat, lon);
+      eq(sent.length, 1, 'the same area again, the same day and 300 days on: from the device');
+      eq([t.calls.length, LIVE.regionTtlMs >= 365 * 86400000], [0, true], 'Overpass is never asked where a place is; an answer is kept a year');
+      // Its failure costs nothing more, and is not repeated at once.
+      script = () => ({ status: 503, ok: false, json: async () => ({}) });
+      const lat2 = -16.4, lon2 = -71.54; // Arequipa
+      const f = await t.client.areaCodes(lat2, lon2);
+      eq([f.country, f.source, sent.length], ['PE', 'grid', 2], 'the service failing: the country from the grid stands; one try');
+      await t.client.areaCodes(lat2, lon2);
+      eq(sent.length, 2, 'the same cell again within ten minutes: nothing is sent');
+      t.online = false; await t.client.areaCodes(-8.11, -79.03); t.online = true;
+      eq(sent.length, 2, 'with no network nothing is sent');
+      // Withdrawn, switched off, or an address that is not a …/search one: never asked.
+      delete prefs.routeConsent['names.example'];
+      await t.client.areaCodes(-8.11, -79.03);
+      prefs.routeConsent['names.example'] = '2026-11-17'; prefs.nameAsk = false;
+      await t.client.areaCodes(-8.11, -79.03);
+      eq(sent.length, 2, 'consent withdrawn, or the switch off: nothing is sent — the app goes on with what the device knows');
+      prefs.nameAsk = true; prefs.nameSearchUrl = 'https://other.example/api/geocode';
+      let off = null; try { await svc.region(1, 2); } catch (e) { off = e; }
+      eq([off?.kind, regionLookupUrl('https://other.example/api/geocode', 1, 2), sent.length], ['off', '', 2], 'a server whose address is not a “search” one is asked for names only');
+      eq(codesFromReverse({ address: { country_code: 'gb', country: 'United Kingdom', state: 'England', county: 'Cornwall', 'ISO3166-2-lvl4': 'GB-ENG', 'ISO3166-2-lvl6': 'GB-CON' } }).subdivisions.map((x) => [x.code, x.name]), [['GB-ENG', 'England'], ['GB-CON', 'Cornwall']], 'every level it names is kept, broadest first');
+    }
   }
 
   section('kept areas: live places held like a small baked region');

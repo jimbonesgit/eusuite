@@ -207,40 +207,74 @@ export function kindsCompatible(osmKind, googleTypes = [], primary = null) {
   return 0;
 }
 
-/** Is this text in the writing of one of the reader's languages (a Japanese reader needs no romanisation of 東京駅)? Told from the script each language is usually written in. */
+/**
+ * Can the reader read this text — is every letter of it in the writing of one of the phone's
+ * languages? (A Japanese reader needs no romanisation of 東京駅; an Arabic-only phone cannot be
+ * assumed to read "Thomaskirche".) Told from the script each language is usually written in;
+ * the code knows scripts, never a language.
+ */
 const SCRIPT_LETTERS = { Jpan: /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u, Hans: /\p{Script=Han}/u, Hant: /\p{Script=Han}/u, Kore: /[\p{Script=Hangul}\p{Script=Han}]/u, Cyrl: /\p{Script=Cyrillic}/u, Arab: /\p{Script=Arabic}/u,
   Hebr: /\p{Script=Hebrew}/u, Grek: /\p{Script=Greek}/u, Deva: /\p{Script=Devanagari}/u, Thai: /\p{Script=Thai}/u };
-function readsScript(userLangs, text) {
-  for (const l of userLangs) {
-    let script = null;
-    try { script = new Intl.Locale(l).maximize().script; } catch { /* not a language code */ }
-    if (script && SCRIPT_LETTERS[script]?.test(text)) return true;
-  }
-  return false;
+const scriptMemo = new Map();
+function lettersOf(lang) {
+  if (scriptMemo.has(lang)) return scriptMemo.get(lang);
+  let re = null;
+  try {
+    const script = new Intl.Locale(lang).maximize().script;
+    // A script the table does not list (Latn, Taml, Geor …) is its own Unicode script, by its ISO 15924 code.
+    re = script ? SCRIPT_LETTERS[script] || new RegExp(`\\p{Script=${script}}`, 'u') : null;
+  } catch { /* not a language code, or a script this browser does not know */ }
+  scriptMemo.set(lang, re);
+  return re;
+}
+export function canRead(userLangs, text) {
+  const scripts = userLangs.map(lettersOf).filter(Boolean);
+  if (!scripts.length) return true; // nothing known about the reader: do not call their own names unreadable
+  for (const ch of String(text)) if (/\p{L}/u.test(ch) && !scripts.some((re) => re.test(ch))) return false;
+  return true;
 }
 
-/** Local-language display: the name as signed, plus a familiar-language secondary when it differs. */
+/**
+ * How a place is named on screen (Jim, 2026-11-17: "your language for display but prioritize
+ * listing in local language; local stuff should be preferred over nonlocal, but user won't
+ * always know local of course").
+ *
+ * The app speaks the reader's language; a PLACE is listed under its LOCAL name — what is on the
+ * sign and what people there say — and the name in the reader's language, when OpenStreetMap
+ * has one that differs, stands beside it as the help: "Thomaskirche · St. Thomas Church".
+ * Where the local name is in a writing the reader does not use, it still leads, and a readable
+ * form ALWAYS stands beside it when OpenStreetMap holds any: the reader's language, else the
+ * name written for the world (int_name), a romanisation, the English one. That one is drawn as
+ * strongly as the local name (`equal`) — it is the one the reader can say.
+ *
+ * → { primary: the local name, secondary: the help or null, local, equal: draw both alike }
+ */
 export function displayNames(place, userLangs = navigator.languages || ['en']) {
-  const local = place.name || Object.values(place.names)[0] || null;
   const names = place.names || {};
-  // The name in the reader's language leads when OpenStreetMap has one — with the name on the
-  // door always beside it, since that is what stands there.
+  const local = place.name || Object.values(names)[0] || null;
   let mine = null;
   for (const l of userLangs) {
     const short = l.split('-')[0];
     const cand = names[l] || names[short] || (short === 'zh' ? names[/-(tw|hk|mo|hant)/i.test(l) ? 'zh-Hant' : 'zh-Hans'] : null);
     if (cand) { mine = cand; break; }
   }
-  if (mine && mine !== local) return { primary: mine, secondary: local, local };
-  // No name in the reader's language, and the door is in another script: the name written
-  // for the world (int_name), a romanisation, or the English one, when OpenStreetMap holds it.
-  let secondary = null;
-  if (!mine && local && /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(local) && !readsScript(userLangs, local)) {
+  if (mine === local) mine = null;
+  const unreadable = !!local && !canRead(userLangs, local);
+  let secondary = mine;
+  if (!secondary && unreadable) {
     const roman = Object.entries(names).find(([k]) => /(-Latn|_rm|_pinyin|-Latn-.*)$/i.test(k))?.[1];
-    secondary = [names.int, roman, names.en].find((n) => n && n !== local) || null;
+    // The first of them the reader can read; failing that the first there is (Latin letters are the most widely read).
+    const forms = [names.int, roman, names.en].filter((n) => n && n !== local);
+    secondary = forms.find((n) => canRead(userLangs, n)) || forms[0] || null;
   }
   if (!secondary && place.google?.displayName?.text && place.google.displayName.text !== local) secondary = place.google.displayName.text;
-  return { primary: local, secondary, local };
+  return { primary: local, secondary, local, equal: unreadable && !!secondary };
+}
+
+/** The name in one line of plain text (share, a status line): the local name, the help in brackets. */
+export function nameLine(place, userLangs) {
+  const { primary, secondary } = displayNames(place, userLangs);
+  return primary ? (secondary ? `${primary} (${secondary})` : primary) : '';
 }
 
 /** Haversine distance in metres. */

@@ -88,7 +88,10 @@ been exercised against the live API yet.
   `charge my phone` → the kinds of place that plausibly have it, each row
   saying how surely and why ("Drugstore: usually sells sunscreen"), drawn
   weaker than a place whose tags state it, never listed as fact. **Names**:
-  `Thomaskirche`, a street, a town. Sights and stations lead with the
+  `Thomaskirche`, a street, a town. A place is listed under its local
+  name, with the name in your language beside it when OpenStreetMap has one
+  ("Thomaskirche · St. Thomas Church"; "東京駅 · Tokyo Station" where you
+  cannot read the first). Sights and stations lead with the
   prominent ones; a pharmacy with the nearest. English and German to start;
   all of it data (`docs/KNOWLEDGE.md`), and a word nobody knows can be
   taught on the phone.
@@ -130,7 +133,7 @@ eumaps/
 │   └── icons/
 ├── android/                 eumaps for Android: bundles web/ as its assets (Gradle module :eumaps)
 ├── worker/                  the Cloudflare Worker proxy (holds the Google key, caps, shared cache)
-├── bake/                    bake.py (food layer, every other kind of place, the gazetteer) · bake_graph.py (walk/bike graph) from OpenStreetMap extracts
+├── bake/                    bake.py (food layer, every other kind of place, the gazetteer) · bake_graph.py (walk/bike graph) from OpenStreetMap extracts · bake_countries.py (the country grid in web/data, from data already on the machine)
 ├── tests/                   validate_data.py (schemas) · engine.test.js + routing.test.js + general.test.js + languages.test.js (headless Chrome) · test_bake_graph.py
 └── docs/                    decisions and notes · KNOWLEDGE.md (how to add a word, a thing, an inference, a language; how a native speaker reviews one)
 ```
@@ -276,10 +279,38 @@ sub-continental group, nothing for a continent or a style (pizza, ramen);
 parents or regions); a word belongs to one cuisine; name tokens only when
 unambiguous in a food place's name (no "nice", "lima", "georgia", "lao").
 
+## Where the map is
+
+Whose words stand on the signs, what a kind of shop sells, what counts as
+local food and which clock opening hours run on all depend on the country
+(and region) of the searched area. It is found, in this order, by
+`OverpassClient.areaCodes` (`web/src/region.js` has the parts):
+
+1. **a baked layer's own record** — exact, country and region
+   (`bake/bake.py --region sachsen=DE-SN:Saxony`; an existing bake takes it
+   with `--stamp-regions`, no re-bake);
+2. **the country grid in the app** — country only, right to about a
+   kilometre of a border (`bake/bake_countries.py` builds it from the
+   timezone boundaries in the baker's `timezonefinder`, © OpenStreetMap
+   contributors, ODbL, and tzdata's `zone.tab`; it downloads nothing);
+3. **the place-name service**, only if a person set one, left it on and
+   agreed — for the region.
+
+What each thing does with less:
+
+| Reads the code | Country only (no region) | Nothing known (open sea, grid missing) |
+|---|---|---|
+| Sign words ("Pharmacy · Apotheke"), which language files are read early, how a word of two languages is settled | by country; a region with its own entry in `countries.json` (Québec, Ticino, Flanders) falls back to its country's languages | no sign word (never a wrong one); the phone's languages and English decide |
+| What a kind of place sells there (`things.json` `where`) | unchanged — it goes by country | the general rule, without the country's exception |
+| "local" on a result, the *Local food* filter, "→ local to …" | by country: Peruvian is local in Lima; a kitchen tied to one region is not marked | nothing is marked local; the filter keeps only `cuisine=regional` |
+| Opening hours' clock | the baked layer's zone, else the country's when it has one clock, else the phone's | the phone's clock |
+| The name of a kept area, the card's "local to" wording | the country's name (from the browser, in the reader's language) | the coordinates |
+| Units | not from here — the phone's own setting | the same |
+
 ## Privacy, like the rest of the family
 
-- The browser talks to: public Overpass servers (the list in Settings) and
-  Nominatim (one region lookup per area), OpenFreeMap tiles,
+- The browser talks to: public Overpass servers (the list in Settings),
+  OpenFreeMap tiles,
   unpkg (the pinned MapLibre library, with integrity hashes), and — only if
   you configure it — your own proxy. Nothing else by itself.
 - **A search beyond food** sends an Overpass server the same thing a food
@@ -298,6 +329,14 @@ unambiguous in a food place's name (no "nice", "lima", "georgia", "lao").
   sends the words you typed and your phone's language — not where you are,
   not where the map is — only on that tap, only after the ask, one request,
   the answer kept on the device.
+- **Which country a searched area is in** is found on the device: a baked
+  region names itself, and a small map of the world's countries
+  (`web/data/country_grid.bin`, 369 kB) is part of the app. Nothing is sent
+  for it. Only someone who has chosen a place-name server *and agreed to
+  it* has that server asked one more thing: which *region* a searched area
+  is in, where the device knows only the country — the middle of the area
+  rounded to about 1 km, once per area (about 25 km), kept a year. The ask
+  says so before the first request.
 - **Saved places, words you taught, "what is here"** stay on the device.
 - **Getting there** tells nobody anything where a street network is on the
   device (the baked regions) and for estimates. Elsewhere, three things can

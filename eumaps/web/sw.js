@@ -1,12 +1,12 @@
 // Service worker: the app shell and knowledge files work offline; map tiles,
 // Overpass and the proxy always go to the network. Bump VERSION when files change.
-const VERSION = 'eumaps-v16';
+const VERSION = 'eumaps-v17';
 const SHELL = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './src/main.js', './src/knowledge.js', './src/hours.js', './src/overpass.js', './src/places.js',
-  './src/search.js', './src/state.js', './src/google.js', './src/db.js', './src/ui.js', './src/kinds.js', './src/foodlayer.js', './src/area.js', './src/markers.js', './src/keep.js', './src/route.js', './src/graph.js', './src/routeworker.js', './src/travel.js', './src/names.js',
+  './src/search.js', './src/state.js', './src/google.js', './src/db.js', './src/ui.js', './src/kinds.js', './src/foodlayer.js', './src/area.js', './src/markers.js', './src/keep.js', './src/route.js', './src/graph.js', './src/routeworker.js', './src/travel.js', './src/names.js', './src/region.js',
   './data/index.json', './data/timezones.json', './data/cuisines.json', './data/vibes.json', './data/name_lexicon.json',
-  './data/kinds.json', './data/things.json', './data/inferences.json', './data/countries.json',
+  './data/kinds.json', './data/things.json', './data/inferences.json', './data/countries.json', './data/country_grid.bin',
   // Words: English always; every other language file (index.json `languages`) is kept the first time the app
   // reads it — the phone's languages, the map country's, the rest when a word finds nothing. (The Android app
   // carries them all in its assets.)

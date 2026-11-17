@@ -55,7 +55,9 @@ let say = (id, vars = {}) => (EN[id] || id).replace(/\{(\w+)\}/g, (m, k) => vars
 let signWords = () => [];
 let languageName = (l) => l;
 /** strings(id, vars) → the sentence; signs(place) → [{ lang, text }]; language(code) → its name for this reader. */
-export function setLanguage({ strings, signs, language } = {}) {
+let readerLangs = () => (typeof navigator === 'undefined' ? ['en'] : navigator.languages?.length ? navigator.languages : [navigator.language || 'en']);
+export function setLanguage({ strings, signs, language, langs } = {}) {
+  if (langs) readerLangs = langs; // () → the reader's languages, first choice first (places are NAMED by them: places.js displayNames)
   if (strings) say = strings;
   if (signs) signWords = signs;
   if (language) languageName = language;
@@ -63,6 +65,17 @@ export function setLanguage({ strings, signs, language } = {}) {
 
 /** A piece of text in whatever direction its own letters run, inside a line that runs the other way (a Hebrew name in an English row). */
 function bdi(text, cls = null) { return el('bdi', cls ? { class: cls } : {}, text); }
+
+/**
+ * A place's name, the same in a row, the strip, the card and a "Go there" row: the LOCAL name
+ * first, the help for the reader beside it (places.js displayNames) — each isolated, so a name
+ * in another direction keeps its place in the line. The help is quieter, except beside a name
+ * the reader cannot read: then both are drawn alike.
+ */
+function nameNodes(place, fallback = null) {
+  const { primary, secondary, equal } = displayNames(place, readerLangs());
+  return [primary || fallback ? bdi(primary || fallback) : el('i', {}, 'unnamed'), secondary ? el('span', { class: `alt${equal ? ' is-equal' : ''}` }, bdi(secondary)) : null];
+}
 
 /** The word on the sign for this kind of place where the map is ("Apotheke", "薬局") — one line, cut short rather than wrapped. */
 function signSpans(p) {
@@ -131,11 +144,11 @@ export function renderKindsSheet(container, { groups, onPick, onClose, title = '
 
 /**
  * A place found by NAME somewhere else (names.js): one row that takes the map there.
- * hit: { name, what, where?, m, source }
+ * hit: { name (local), names? (its other names, by language), what, where?, m, source }
  */
 export function renderGotoRow(hit, { units, onGo }) {
   const li = el('li', { class: 'row goto-row', tabindex: '0', role: 'button', dataset: { goto: hit.name } },
-    el('div', { class: 'name' }, hit.name),
+    el('div', { class: 'name' }, ...nameNodes({ name: hit.name, names: hit.names || {} })),
     el('div', { class: 'dist' }, hit.m != null ? fmtDistance(hit.m, units) : ''),
     el('div', { class: 'meta' }, el('span', {}, [hit.what, hit.where && hit.where !== hit.name ? hit.where : null].filter(Boolean).join(' · ')), el('span', { class: 'goto-go' }, 'Go there')));
   const go = () => onGo(hit);
@@ -231,11 +244,10 @@ export function evidenceBadge(e) {
 
 export function renderRow(result, { units, active, onOpen, maxBadges = 3, termCount = 0 }) {
   const p = result.place;
-  const { primary, secondary } = displayNames(p);
   const g = p.google || {};
   const li = el('li', { class: `row${active ? ' is-active' : ''}`, dataset: { key: p.key }, tabindex: '0', role: 'button' });
   li.append(
-    el('div', { class: 'name' }, primary || p.label ? bdi(primary || p.label) : el('i', {}, 'unnamed'), secondary ? el('span', { class: 'alt' }, bdi(secondary)) : null),
+    el('div', { class: 'name' }, ...nameNodes(p, p.label)),
     // How long it takes · how far. "about" marks an estimate; a bare number was measured (route.js).
     el('div', { class: 'dist' }, [fmtTravel(result.travel), fmtDistance(result.distance, units)].filter(Boolean).join(' · ')),
     el('div', { class: 'meta' },
@@ -309,7 +321,6 @@ export function stateLabel(result) {
  */
 export function renderPlaceCard(container, result, { query, units, areaName, full = false, onClose, onToggle, onShare, onCopyAndOpen, onOpenUrl, geoLinks = false, go = null, likelyHere = [], hoursNote = '', here = [], saved = false, onSave = null, onCopyCoords = null }) {
   const p = result.place;
-  const { primary, secondary } = displayNames(p);
   const g = p.google || {};
   const stale = result.stale;
   const handoff = mapsHandoff(p);
@@ -329,7 +340,7 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
     el('div', { class: 'grab', 'aria-hidden': 'true' }),
     el('div', { class: 'card-head' },
       el('div', { class: 'card-text' },
-        el('h2', { class: 'card-name' }, bdi(primary || p.label || 'unnamed'), secondary ? el('span', { class: 'alt' }, bdi(secondary)) : null),
+        el('h2', { class: 'card-name' }, ...nameNodes(p, p.label || 'unnamed')),
         el('div', { class: 'card-line' },
           el('span', { class: 'card-kind' }, kind),
           el('span', { class: 'card-dist' }, dist),
@@ -556,7 +567,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
         // Finding a town, a street or a place by name where no gazetteer is on the device (names.js).
         el('label', { class: 'check', style: 'margin-top:10px' }, el('input', { type: 'checkbox', checked: prefs.nameAsk !== false, dataset: { pref: 'nameAsk' }, onChange: (e) => onChange('nameAsk', e.target.checked) }), ' Allow asking a place-name server'),
         field('Place-name search server', el('input', { type: 'url', value: prefs.nameSearchUrl || '', placeholder: 'none set', dataset: { pref: 'nameSearchUrl' }, onChange: (e) => onChange('nameSearchUrl', e.target.value.trim()) })),
-        el('p', { class: 'note' }, `${namesInfo} None is built in: until one is set here, names elsewhere are not searched. With one, “Search place names” under a search asks it — only on that tap, only the words you typed, one request, the answer kept on this device; never while you type. Any server that answers Nominatim’s “search” works here.`),
+        el('p', { class: 'note' }, `${namesInfo} None is built in: until one is set here, names elsewhere are not searched. With one, “Search place names” under a search asks it — only on that tap, only the words you typed, one request, the answer kept on this device; never while you type. Once you have agreed to it, it is also asked which region a searched area is in where this device knows only the country (the area’s middle, to about 1 km, once per area, kept a year) — that is what makes a regional kitchen “local”. Any server that answers Nominatim’s “search” works here.`),
         // Opt-in, like Transitous: the public service's conditions, in two short lines, then the button.
         ...(prefs.nameSearchUrl ? [] : [
           el('p', { class: 'note', dataset: { line: 'osm-names-1' } }, 'OpenStreetMap’s name search (Nominatim) is run by the OpenStreetMap Foundation for light use: at most one request a second, no auto-complete.'),
@@ -614,10 +625,11 @@ export function whatLeaves(prefs = {}, liveDefaults = []) {
     'Nothing, for walking and cycling minutes and routes where a street network is on this device (the baked regions): they are worked out here.',
     'Nothing, for estimates (“about N min”): arithmetic on this device.',
     'The map picture: the tile server (OpenFreeMap) is asked for the map tiles of what you look at.',
-    `Places outside a baked layer: on an explicit search, the searched rectangle goes to one public OpenStreetMap server${live.length ? ` (${live.join(', ')})` : ''} — with it, for a search beyond food, WHICH kinds of place were asked for (as OpenStreetMap tags) or the one word of a name search; never your words as typed. Once per area, the area’s middle goes to Nominatim to learn which region it is.`,
+    `Places outside a baked layer: on an explicit search, the searched rectangle goes to one public OpenStreetMap server${live.length ? ` (${live.join(', ')})` : ''} — with it, for a search beyond food, WHICH kinds of place were asked for (as OpenStreetMap tags) or the one word of a name search; never your words as typed.`,
+    'Nothing, for which country a searched area is in: a small map of the world’s countries is part of the app, and a baked region names itself. (It decides whose words stand on the signs, what a kind of shop sells there and which clock opening hours run on.)',
     'Nothing, for finding a town, a street or a place by name inside a baked region: the gazetteer is on this device. Nothing for “what is here”, saved places or taught words either.',
     names.length
-      ? `Place names elsewhere: only when you tap “Search place names”, and only after you agreed — the words you typed and your phone’s language go to ${names.join(', ')}. One request per tap, never while typing; not your position. ${consent.some((h) => names.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
+      ? `Place names elsewhere: only when you tap “Search place names”, and only after you agreed — the words you typed and your phone’s language go to ${names.join(', ')}. One request per tap, never while typing; not your position. And, once you have agreed: when you search an area whose country or region this device cannot tell by itself, the middle of that area (rounded to about 1 km) goes there once, to learn the region — the answer is kept a year. ${consent.some((h) => names.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
       : prefs.nameAsk === false ? 'Place names from a server: switched off — nothing is sent.' : 'Place names from a server: no server is set — nothing is sent.',
     routing.length
       ? `Routes and “real times”: only when you tap for them, and only after you agreed — your starting point and the destination(s) go to ${routing.join(', ')}. One request per tap. ${consent.some((h) => routing.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`

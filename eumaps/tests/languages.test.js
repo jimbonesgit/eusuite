@@ -6,7 +6,7 @@
 // country; and the same query to the server whatever was typed. Nothing leaves the machine.
 
 import { Knowledge, normalize, splitScripts, scriptOf } from '../web/src/knowledge.js';
-import { placeFromOsm, displayNames, KINDS } from '../web/src/places.js';
+import { placeFromOsm, displayNames, nameLine, canRead, mapsHandoff, KINDS } from '../web/src/places.js';
 import { parseQuery, parseTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES } from '../web/src/search.js';
 import { buildQuery, nameStatement, nameHolds } from '../web/src/overpass.js';
 import { Gazetteer, fold, nameTokens } from '../web/src/names.js';
@@ -208,7 +208,8 @@ export async function languageTests({ ok, eq, section, K, WED_NOON }) {
     setLanguage({ strings: (id, v) => K.t(id, v), language: (l) => K.languageName(l), signs: (p) => K.signsFor(p.kind) });
     const ph = placeFromOsm({ type: 'node', id: 91002, lat: 35.68, lon: 139.76, tags: { amenity: 'pharmacy', name: 'マツモトキヨシ', 'name:en': 'Matsumoto Kiyoshi', 'name:ja-Latn': 'Matsumoto Kiyoshi' } });
     const row = renderRow({ place: ph, evidence: [], distance: 100, hours: { state: 'unknown' } }, { units: 'metric', onOpen() {} });
-    eq([row.querySelector('.meta .sign bdi')?.textContent, row.querySelector('.meta .sign').getAttribute('lang'), row.querySelector('.name bdi').textContent, row.querySelector('.name .alt').textContent], ['薬局', 'ja', 'Matsumoto Kiyoshi', 'マツモトキヨシ'], 'the row: the name in the reader’s language, the name on the door beside it, and the sign word 薬局');
+    eq([row.querySelector('.meta .sign bdi')?.textContent, row.querySelector('.meta .sign').getAttribute('lang'), row.querySelector('.name bdi').textContent, row.querySelector('.name .alt').textContent], ['薬局', 'ja', 'マツモトキヨシ', 'Matsumoto Kiyoshi'], 'the row: the name on the door first, the name the reader can read beside it, and the sign word 薬局');
+    ok(row.querySelector('.name .alt').classList.contains('is-equal'), '… beside a name the reader cannot read, the readable one is drawn as strongly');
     const card = document.createElement('div');
     renderPlaceCard(card, { place: ph, evidence: [], distance: 100, hours: { state: 'unknown' } }, { units: 'metric', full: true, onClose() {}, onToggle() {} });
     ok(/On signs here: 薬局/.test(card.querySelector('.sign-line')?.textContent || ''), 'the card says it in a line of its own — the card’s head keeps its shape');
@@ -217,10 +218,65 @@ export async function languageTests({ ok, eq, section, K, WED_NOON }) {
   }
   const tokyo = placeFromOsm({ type: 'node', id: 91003, lat: 35.68, lon: 139.76, tags: { railway: 'station', name: '東京駅', 'name:en': 'Tokyo Station', 'name:de': 'Bahnhof Tokio', int_name: 'Tōkyō Eki' } });
   const gruen = () => placeFromOsm({ type: 'node', id: 91004, lat: 51.05, lon: 13.73, tags: { tourism: 'museum', name: 'Grünes Gewölbe' } });
-  eq([displayNames(tokyo, ['de-DE', 'en']), displayNames(tokyo, ['en']).primary, displayNames(tokyo, ['ja']), displayNames(tokyo, ['pl']).secondary],
-    [{ primary: 'Bahnhof Tokio', secondary: '東京駅', local: '東京駅' }, 'Tokyo Station', { primary: '東京駅', secondary: null, local: '東京駅' }, 'Tōkyō Eki'],
-    'names: the reader’s language first with the local name beside it; a reader of the local script sees it alone; otherwise the international name');
-  eq(displayNames(gruen(), ['en']), { primary: 'Grünes Gewölbe', secondary: null, local: 'Grünes Gewölbe' }, 'a name with no other form stays as it is');
+  // LOCAL FIRST (Jim, 2026-11-17): the name on the sign leads; the reader's language is the help beside it.
+  const thomas = placeFromOsm({ type: 'way', id: 91010, center: { lat: 51.3393, lon: 12.3725 }, tags: { amenity: 'place_of_worship', religion: 'christian', name: 'Thomaskirche', 'name:en': 'St. Thomas Church', 'name:ar': 'كنيسة القديس توما', 'name:ja': 'トーマス教会' } });
+  const shrine = placeFromOsm({ type: 'node', id: 91011, lat: 35.67, lon: 139.70, tags: { tourism: 'attraction', name: '明治神宮', int_name: 'Meiji Jingū' } });
+  const bare = placeFromOsm({ type: 'node', id: 91012, lat: 35.67, lon: 139.70, tags: { amenity: 'pharmacy', name: 'さくら薬局' } });
+  eq(displayNames(thomas, ['en-GB', 'en']), { primary: 'Thomaskirche', secondary: 'St. Thomas Church', local: 'Thomaskirche', equal: false },
+    'a Latin reader in Leipzig: Thomaskirche · St. Thomas Church — the local name leads, the reader’s is the quieter help');
+  eq(displayNames(thomas, ['de-DE']), { primary: 'Thomaskirche', secondary: null, local: 'Thomaskirche', equal: false }, 'a German reader there: the one name');
+  eq(displayNames(tokyo, ['en']), { primary: '東京駅', secondary: 'Tokyo Station', local: '東京駅', equal: true },
+    'a Latin reader in Tokyo, with name:en: 東京駅 · Tokyo Station — local still first, the readable name as strong');
+  eq(displayNames(tokyo, ['de-DE', 'en']), { primary: '東京駅', secondary: 'Bahnhof Tokio', local: '東京駅', equal: true }, '… a German reader gets the German name beside it');
+  eq([displayNames(shrine, ['en']), displayNames(tokyo, ['pl']).secondary], [{ primary: '明治神宮', secondary: 'Meiji Jingū', local: '明治神宮', equal: true }, 'Tōkyō Eki'],
+    'only a name in kanji and an int_name: the international name stands beside it; so it does for a reader whose language OpenStreetMap has no name in');
+  eq(displayNames(tokyo, ['ja']), { primary: '東京駅', secondary: null, local: '東京駅', equal: false }, 'a reader of the local script sees it alone');
+  eq(displayNames(thomas, ['ar']), { primary: 'Thomaskirche', secondary: 'كنيسة القديس توما', local: 'Thomaskirche', equal: true },
+    'an Arabic reader in Leipzig: the sign’s name first (it is what stands there), the Arabic name beside it as strong');
+  eq(displayNames(thomas, ['ar', 'en']), { primary: 'Thomaskirche', secondary: 'كنيسة القديس توما', local: 'Thomaskirche', equal: false }, '… a phone that also reads Latin letters: the Arabic name is the quieter help');
+  eq([displayNames(bare, ['en']), displayNames(gruen(), ['ar']).secondary], [{ primary: 'さくら薬局', secondary: null, local: 'さくら薬局', equal: false }, null], 'OpenStreetMap holds no other form: the local name alone — nothing is made up');
+  eq(displayNames(gruen(), ['en']), { primary: 'Grünes Gewölbe', secondary: null, local: 'Grünes Gewölbe', equal: false }, 'a name with no other form stays as it is');
+  eq([canRead(['en'], 'Café Ω 12'), canRead(['en'], '東京駅'), canRead(['ja'], '東京駅'), canRead(['ru'], 'Лодзь'), canRead(['ka'], 'თბილისი'), canRead(['ar'], 'Thomaskirche'), canRead(['xx-not-a-language'], '東京駅')],
+    [false, false, true, true, true, false, true], 'readable = every letter is in the writing of one of the phone’s languages (any script, by its Unicode name); nothing known of the reader → nothing is called unreadable');
+  eq([nameLine(thomas, ['en']), nameLine(tokyo, ['en']), nameLine(gruen(), ['en'])], ['Thomaskirche (St. Thomas Church)', '東京駅 (Tokyo Station)', 'Grünes Gewölbe'], 'shared as text: the local name, the readable form in brackets');
+  ok(decodeURIComponent(mapsHandoff(tokyo).url).includes('東京駅') && !/Tokyo/.test(mapsHandoff(tokyo).url) && decodeURIComponent(mapsHandoff(thomas).url).includes('Thomaskirche'), 'the Google Maps hand-off carries the local name — it is what resolves there');
+  {
+    const card = document.createElement('div');
+    setLanguage({ langs: () => ['en'] });
+    renderPlaceCard(card, { place: tokyo, evidence: [], distance: 100, hours: { state: 'unknown' } }, { units: 'metric', full: false, onClose() {}, onToggle() {} });
+    const row = renderRow({ place: thomas, evidence: [], distance: 100, hours: { state: 'unknown' } }, { units: 'metric', onOpen() {} });
+    eq([[...card.querySelectorAll('.card-name bdi')].map((n) => n.textContent), card.querySelector('.card-name .alt').className, [...row.querySelectorAll('.name bdi')].map((n) => n.textContent), row.querySelector('.name .alt').className],
+      [['東京駅', 'Tokyo Station'], 'alt is-equal', ['Thomaskirche', 'St. Thomas Church'], 'alt'], 'the strip, the card and the row name a place the same way, each name isolated (bdi) in one line');
+    setLanguage({ langs: () => ['ar'] });
+    const rtl = renderRow({ place: thomas, evidence: [], distance: 100, hours: { state: 'unknown' } }, { units: 'metric', onOpen() {} });
+    eq([...rtl.querySelectorAll('.name bdi')].map((n) => n.textContent), ['Thomaskirche', 'كنيسة القديس توما'], 'the phone’s languages decide (not the browser’s): an Arabic phone');
+    setLanguage({ langs: () => [...(navigator.languages?.length ? navigator.languages : ['en'])] });
+  }
+
+  section('languages: local before nonlocal among equal name matches');
+  {
+    en();
+    // Two stations 300 m and 900 m away: the nearer is called "Tokio" only in German, the farther one's own name is Tokio.
+    const far = placeFromOsm({ type: 'node', id: 91020, lat: 51.008, lon: 10, tags: { railway: 'station', name: 'Tokio' } });
+    const near = placeFromOsm({ type: 'node', id: 91021, lat: 51.003, lon: 10, tags: { railway: 'station', name: '東京', 'name:de': 'Tokio' } });
+    const nearer = placeFromOsm({ type: 'node', id: 91022, lat: 51.001, lon: 10, tags: { railway: 'station', name: 'Tokio Nord' } });
+    const run = (text, pool, sort = 'evidence') => { const p = parseQuery(text, K); return searchPlaces(pool, applyChipOverrides(p.chips, {}), { ...DEFAULT_FILTERS }, sort, { knowledge: K, now: WED_NOON, center: { lat: 51, lon: 10 }, localCuisines: new Map(), googleRanks: new Map(), googleQuery: '', named: p.unknown.length > 0 }); };
+    const r = run('Tokio', [near, far]);
+    eq([r.map((x) => x.place.name), r.map((x) => x.nameVia), r[0].score === r[1].score], [['Tokio', '東京'], ['local', 'other'], true],
+      'equally strong name matches: the place whose LOCAL name was typed lists above the one matched through another language’s name — though that one is nearer');
+    eq(run('Tokio', [far, near]).map((x) => x.place.name), ['Tokio', '東京'], '… whatever order they were loaded in');
+    eq(run('Tokio', [near]).map((x) => x.place.name), ['東京'], 'a name in another language still finds the place');
+    eq(run('Tokio', [near, far, nearer]).map((x) => x.place.name), ['Tokio Nord', 'Tokio', '東京'], 'two local matches keep their own order (the nearer first); the foreign-name match follows them');
+    eq(run('Tokio', [near, far], 'nearest').map((x) => x.place.name), ['東京', 'Tokio'], 'asked for the nearest, the nearest it is');
+    const food = (n, id, lat) => placeFromOsm({ type: 'node', id, lat, lon: 10, tags: { amenity: 'restaurant', name: n, cuisine: 'ramen' } });
+    const a = food('Ramen Eins', 91030, 51.004), b = food('Ramen Zwei', 91031, 51.002);
+    eq(run('ramen', [a, b]).map((x) => x.place.name), ['Ramen Zwei', 'Ramen Eins'], 'a food search: nothing about it moves (the nearer of two equals first, as ever)');
+    // The gazetteer: equal scores → the entry whose own name was typed.
+    const gz = new Gazetteer({ layer: { names: async () => ({ places: [['Praha', 'c', 50.08, 14.43, 1000, 'Prag Prague'], ['Prag', 'c', 48.0, 13.0, 1000, '']], features: [], streets: [] }) } });
+    await gz.load();
+    const hits = gz.lookup('Prag', { named: true });
+    eq([hits.map((h) => h.name), hits.map((h) => h.local)], [['Prag', 'Praha'], [true, false]], 'a town by name: its own name before another town’s name in another language; both are offered');
+  }
 
   section('languages: a name is found by any of its names, whatever the accents');
   {

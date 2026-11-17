@@ -3,7 +3,7 @@
 import { Knowledge, normalize, scriptOf, isUnspaced } from './knowledge.js';
 import { OverpassClient, tilesForBounds, MAX_TILES_PER_VIEW, LiveError, liveMessage } from './overpass.js';
 import { keptAreas, keepArea, removeKept, clearUnkept } from './keep.js';
-import { placeFromOsm, placeFromTile, placeFromLabel, setGeneralKinds, KINDS, KIND_GROUPS, distanceM, fmtDistance, googleMapsUrl, streetAddress } from './places.js';
+import { placeFromOsm, placeFromTile, placeFromLabel, setGeneralKinds, KINDS, KIND_GROUPS, distanceM, fmtDistance, googleMapsUrl, streetAddress, nameLine } from './places.js';
 import { Gazetteer } from './names.js';
 import { parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, TIER } from './search.js';
 import { readState, writeState, forgetWritten } from './state.js';
@@ -143,6 +143,15 @@ async function boot() {
   app.proxy = new Proxy({ baseUrl: app.prefs.proxyUrl, key: app.prefs.proxyKey });
   app.overpass.setEndpoints(app.prefs.liveEndpoints); // Settings › Live OpenStreetMap servers; empty = the built-in list
   app.services = new RouteServices({ prefs: () => app.prefs, store: { get: (k) => db.get('kv', k), set: (k, v) => db.set('kv', k, v) } });
+  // Which country and region a searched area is in: found on this device (region.js). The place-name
+  // service is asked for it only where a person set one, left it switched on AND agreed to it —
+  // otherwise this answers null and nothing is sent.
+  app.overpass.langs = phoneLanguages;
+  app.overpass.regionService = (lat, lon) => {
+    const url = serviceUrl(app.prefs, 'names');
+    if (!serviceOn(app.prefs, 'names') || !hasConsent(app.prefs, serverHost(url))) return null;
+    return app.services.region(lat, lon, phoneLanguages()[0].split('-')[0]);
+  };
   app.travel = new Travel({ onChange: onTravelChange });
   app.from = readFrom();
   setFoodLayer();
@@ -152,7 +161,7 @@ async function boot() {
   // is known (onArea); every other language only when a searched word finds nothing (moreLanguages).
   app.knowledge = await Knowledge.load('./data/', { langs: phoneLanguages() });
   app.knowledge.setLocale({ langs: phoneLanguages() });
-  setLanguage({ strings: (id, vars) => app.knowledge.t(id, vars), signs: (p) => app.knowledge.signsFor(p.kind, app.area.country), language: (l) => app.knowledge.languageName(l) });
+  setLanguage({ strings: (id, vars) => app.knowledge.t(id, vars), signs: (p) => app.knowledge.signsFor(p.kind, app.area.country), language: (l) => app.knowledge.languageName(l), langs: phoneLanguages });
   // Beyond food: the same knowledge tells every part what kind a place is (kinds.json).
   setGeneralKinds(app.knowledge);
   app.overpass.knowledge = app.knowledge;
@@ -1011,7 +1020,7 @@ function gotoHits() {
  */
 function goTo(hit) {
   const known = hit.key && app.places.get(hit.key);
-  const place = known || { key: `goto:${hit.lat.toFixed(5)},${hit.lon.toFixed(5)}`, source: 'goto', osm: null, kind: hit.kind && KINDS[hit.kind] ? hit.kind : 'named_place', label: hit.what, name: hit.name, lat: hit.lat, lon: hit.lon, cuisines: [], diet: {}, names: {}, tags: {}, hours: null, hoursRaw: null, general: true };
+  const place = known || { key: `goto:${hit.lat.toFixed(5)},${hit.lon.toFixed(5)}`, source: 'goto', osm: null, kind: hit.kind && KINDS[hit.kind] ? hit.kind : 'named_place', label: hit.what, name: hit.name, lat: hit.lat, lon: hit.lon, cuisines: [], diet: {}, names: hit.names || {}, tags: {}, hours: null, hoursRaw: null, general: true };
   if (!hit.kind && app.state.query) {
     app.state.query = ''; app.state.chipOverrides = {}; app.state.scroll = 0;
     persist({ push: true }); applyStateToControls(); runSearch();
@@ -1635,7 +1644,8 @@ function sharePlace(place) {
   const what = place.label || [KINDS[place.kind] || place.kind, ...place.cuisines.slice(0, 3).map((c) => c.replace(/_/g, ' '))].join(' · ');
   // A spot or a place off the list is its coordinates: plain "lat,lng" and a geo: link any map app reads.
   const at = `${place.lat.toFixed(6)},${place.lon.toFixed(6)}`;
-  const text = [place.name || what, place.name ? what : null, streetAddress(place).line || null, ...(place.loose ? [at, `geo:${at}`] : []), googleMapsUrl(place)].filter(Boolean).join('\n');
+  // The local name first — it is what stands there and what a map finds — with the reader's form in brackets.
+  const text = [nameLine(place, phoneLanguages()) || what, place.name ? what : null, streetAddress(place).line || null, ...(place.loose ? [at, `geo:${at}`] : []), googleMapsUrl(place)].filter(Boolean).join('\n');
   if (window.EumapsAndroid?.share) { window.EumapsAndroid.share(text); return; }
   if (navigator.share) { navigator.share({ title: place.name || 'eumaps', text }).catch(() => {}); return; }
   // Nothing here shares: the same lines go to the clipboard, and the app says so.
