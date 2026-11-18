@@ -3,6 +3,9 @@ package com.eumeter.eumessages.desktop
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.eumeter.common.Reactions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -433,7 +436,8 @@ private fun Resting(store: Store, bus: Bus?) {
 private sealed interface Line {
     data class Day(val label: String) : Line
     /** [first]/[last] of a run from one sender: the name sits over the first, the clock under the last. */
-    data class Bubble(val m: Msg, val showSender: Boolean, val first: Boolean, val last: Boolean) : Line
+    /** [reactions] = the lines that told of reactions to this message: chips under it, each line kept as it came. */
+    data class Bubble(val m: Msg, val showSender: Boolean, val first: Boolean, val last: Boolean, val reactions: List<Msg> = emptyList()) : Line
 }
 
 private val linkPattern = Regex("""(https?://\S+|www\.\S+)""")
@@ -447,14 +451,19 @@ private fun linked(text: String, color: androidx.compose.ui.graphics.Color): Ann
     }
 }
 
-private fun lines(msgs: List<Msg>, group: Boolean): List<Line> = buildList {
+private fun lines(all: List<Msg>, group: Boolean): List<Line> = buildList {
+    // a reaction line whose message is here shows as a chip under that message, not as a bubble of its own
+    val ids = all.mapTo(HashSet()) { it.id }
+    fun placed(m: Msg) = m.react != null && m.reactTo != null && m.reactTo in ids
+    val reactions = all.filter(::placed).groupBy { it.reactTo!! }
+    val msgs = all.filterNot(::placed)
     var day: LocalDate? = null
     msgs.forEachIndexed { i, m ->
         val d = dateOf(m.time)
         if (d != day) { add(Line.Day(dayLabel(d))); day = d }
         val prev = msgs.getOrNull(i - 1); val next = msgs.getOrNull(i + 1)
         fun same(a: Msg?) = a != null && a.out == m.out && a.sender == m.sender && dateOf(a.time) == d && kotlin.math.abs(a.time - m.time) < 5 * 60_000
-        add(Line.Bubble(m, showSender = group && !m.out && m.sender.isNotBlank() && !same(prev), first = !same(prev), last = !same(next)))
+        add(Line.Bubble(m, showSender = group && !m.out && m.sender.isNotBlank() && !same(prev), first = !same(prev), last = !same(next), reactions = reactions[m.id].orEmpty()))
     }
 }
 
@@ -565,9 +574,36 @@ private fun BubbleRow(store: Store, l: Line.Bubble, picked: Boolean, pick: () ->
                 if (l.last) Text(clock(m.time), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
             }
         }
+        if (l.reactions.isNotEmpty()) ReactionChips(l.reactions, m.out)
         if (picked) Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             TextButton(onClick = { pick(); store.setStar(m.id, !m.star) }) { Text(if (m.star) "Unkeep" else "Keep") }
             TextButton(onClick = { pick(); Hand.copy(m.text) }) { Text("Copy") }
+        }
+    }
+}
+
+/**
+ * The chips under a message (as on the phone): each emoji once, with how many gave it; each person's latest
+ * reaction counts. Clicked: the lines as they arrived, word for word, selectable.
+ */
+@Composable
+private fun ReactionChips(lines: List<Msg>, out: Boolean) {
+    val c = MaterialTheme.colorScheme
+    val chips = remember(lines) { Reactions.chips(lines.mapNotNull { Reactions.given(it.text, it.sender, it.out, it.time, it.id, it.react) }) }
+    var open by remember(lines.firstOrNull()?.id) { mutableStateOf(false) }
+    Row(Modifier.padding(horizontal = 6.dp).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val chipMod = Modifier.clip(RoundedCornerShape(4.dp)).background(c.surfaceVariant).border(1.dp, c.outlineVariant, RoundedCornerShape(4.dp))
+            .clickable { open = !open }.padding(horizontal = 6.dp, vertical = 2.dp)
+        if (chips.isEmpty()) Text("Reaction taken back", chipMod, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+        for (ch in chips) Text(
+            ch.emoji + if (ch.who.size > 1) " ${ch.who.size}" else "",
+            chipMod.semantics { contentDescription = ch.emoji + " from " + ch.who.joinToString(", ") },
+            style = MaterialTheme.typography.labelMedium, color = c.onSurface,
+        )
+    }
+    if (open) Column(Modifier.widthIn(max = 460.dp).padding(horizontal = 8.dp, vertical = 2.dp), horizontalAlignment = if (out) Alignment.End else Alignment.Start) {
+        for (r in lines) SelectionContainer {
+            Text((if (r.out) "You" else r.sender) + ": " + r.text + " · " + clock(r.time), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
     }
 }

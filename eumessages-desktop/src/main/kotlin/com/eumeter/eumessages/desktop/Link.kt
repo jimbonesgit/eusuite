@@ -71,6 +71,8 @@ class HelperWire(private val home: File, private val address: String) : Wire {
  *   computer → send {n, pkg, key, text}       phone → sent {n, ok}
  *   computer → read {pkg, key}
  *   computer → face {pkg, key}                phone → face {pkg, key, png}
+ * A reaction travels as the plain `msg` line it arrived as; both ends read it
+ * with the one detector (eu-common Reactions) and show it as a chip.
  * "epoch" names the phone's store; "id" is the last message row this
  * computer has from it, so a reconnect brings only what is new.
  */

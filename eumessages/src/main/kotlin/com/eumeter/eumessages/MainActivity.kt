@@ -67,6 +67,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -129,6 +130,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.eumeter.common.Reactions
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
@@ -741,9 +746,18 @@ internal fun Quiet(text: String, waiting: Boolean) {
 private sealed interface Line {
     data class Day(val label: String) : Line
     /** [first]/[last] of a run from one sender: the name sits over the first, the clock under the last. */
-    data class Bubble(val m: Msg, val showSender: Boolean, val first: Boolean, val last: Boolean) : Line
+    /** [reactions] = the lines that told of reactions to this message: shown as chips under it, each line kept as it came. */
+    data class Bubble(val m: Msg, val showSender: Boolean, val first: Boolean, val last: Boolean, val reactions: List<Msg> = emptyList()) : Line
     val key: Any get() = when (this) { is Day -> "d$label"; is Bubble -> m.id }
 }
+
+/**
+ * What can be done towards a reaction from here (Jim 2026-11-18, "sending reacts in eumessages?"). Android
+ * gives a listener a notification's reply door, which carries TEXT only; a reaction is not text. So: the
+ * notification's own reaction buttons where an app has them ([own]), and otherwise an emoji sent as an
+ * ordinary message — said as such, every time.
+ */
+private class ReactDoors(val app: String, val canReply: Boolean, val own: List<String>, val pressOwn: (String) -> Unit, val sendEmoji: (String) -> Unit)
 
 private val linkPattern = Regex("""(https?://\S+|www\.\S+)""")
 
@@ -778,7 +792,12 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
     val version by store.version.collectAsState()
     val lines = loaded(store, id, initial = emptyList<Line>()) {
         val group = store.conv(id)?.group == true
-        val ms = store.messages(id)
+        val all = store.messages(id)
+        // A reaction line whose message is here is shown as a chip under that message, not as a bubble of its own.
+        val ids = all.mapTo(HashSet()) { it.id }
+        fun placed(m: Msg) = m.react != null && m.reactTo != null && m.reactTo in ids
+        val reactions = all.filter(::placed).groupBy { it.reactTo!! }
+        val ms = all.filterNot(::placed)
         buildList {
             var day = -1L
             for ((i, m) in ms.withIndex()) {
@@ -788,7 +807,7 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
                 val prev = ms.getOrNull(i - 1)?.takeIf { !newDay }
                 val next = ms.getOrNull(i + 1)?.takeIf { dayOf(it.time) == d }
                 fun same(o: Msg?) = o != null && o.out == m.out && o.sender == m.sender
-                add(Line.Bubble(m, showSender = group && !m.out && !same(prev), first = !same(prev), last = !same(next) || next!!.time - m.time > 5 * 60_000))
+                add(Line.Bubble(m, showSender = group && !m.out && !same(prev), first = !same(prev), last = !same(next) || next!!.time - m.time > 5 * 60_000, reactions = reactions[m.id].orEmpty()))
             }
         }.asReversed()
     }
@@ -807,6 +826,7 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
     val canReply = remember(version, conv.key) { InboxService.canReply(conv.pkg, conv.key) }
     val unreadThere = remember(version, conv.key) { InboxService.canMarkReadThere(conv.pkg, conv.key) }
     val suggestions = remember(version, conv.key) { InboxService.suggestions(conv.pkg, conv.key) }
+    val ownReacts = remember(version, conv.key) { InboxService.reactButtons(conv.pkg, conv.key) }
     var draft by rememberSaveable(id) { mutableStateOf(conv.draft) }
     var failed by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -849,6 +869,14 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
         scope.launch(Dispatchers.IO) { store.addPending(id, text, due); Later.arm(context) }
     }
     fun send(text: String) { if (look.holdSeconds > 0) goAt(text, System.currentTimeMillis() + look.holdSeconds * 1000L) else goNow(text) }
+    val doors = ReactDoors(
+        app, canReply, ownReacts,
+        pressOwn = { label ->
+            if (!InboxService.pressReaction(context, conv.pkg, conv.key, label))
+                android.widget.Toast.makeText(context, "That button went with $app's notification.", android.widget.Toast.LENGTH_SHORT).show()
+        },
+        sendEmoji = { e -> if (canReply) send(e) else InboxService.handOff(context, conv.pkg, conv.key, e) },
+    )
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -886,7 +914,7 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
                         // the day, said quietly between its messages
                         Text(l.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    is Line.Bubble -> BubbleRow(store, l, picked == l.m.id, { picked = if (picked == l.m.id) -1 else l.m.id }) { shown = it }
+                    is Line.Bubble -> BubbleRow(store, l, picked == l.m.id, { picked = if (picked == l.m.id) -1 else l.m.id }, doors) { shown = it }
                 }
             }
         }
@@ -982,7 +1010,7 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
 }
 
 @Composable
-private fun BubbleRow(store: Store, l: Line.Bubble, picked: Boolean, pick: () -> Unit, show: (File) -> Unit) {
+private fun BubbleRow(store: Store, l: Line.Bubble, picked: Boolean, pick: () -> Unit, doors: ReactDoors, show: (File) -> Unit) {
     val m = l.m
     val c = MaterialTheme.colorScheme
     val look = LocalLook.current
@@ -1029,9 +1057,11 @@ private fun BubbleRow(store: Store, l: Line.Bubble, picked: Boolean, pick: () ->
                 )
             }
         }
+        if (l.reactions.isNotEmpty()) ReactionChips(l.reactions, m.out)
         // a tapped message offers what can be done with it
         if (picked) Row(verticalAlignment = Alignment.CenterVertically) {
             val tint = c.onSurfaceVariant
+            ReactButton(doors, tint, pick)
             IconButton(onClick = { pick(); scope.launch(Dispatchers.IO) { store.setStar(m.id, !m.star) } }) {
                 Icon(if (m.star) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder, if (m.star) "Unkeep" else "Keep", tint = if (m.star) c.primary else tint)
             }
@@ -1043,6 +1073,72 @@ private fun BubbleRow(store: Store, l: Line.Bubble, picked: Boolean, pick: () ->
                 pick()
                 runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m.text), null)) }
             }) { Icon(Icons.Outlined.Share, "Share", tint = tint) }
+        }
+    }
+}
+
+/**
+ * The chips under a message: each emoji once, with how many gave it; each person's latest reaction counts.
+ * Tapped (or held): the lines as they arrived, word for word, selectable — what came is never hidden for good.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ReactionChips(lines: List<Msg>, out: Boolean) {
+    val c = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val given = remember(lines) { lines.mapNotNull { Reactions.given(it.text, it.sender, it.out, it.time, it.id, it.react) } }
+    val chips = remember(given) { Reactions.chips(given) }
+    var open by remember(lines.firstOrNull()?.id) { mutableStateOf(false) }
+    Row(Modifier.padding(horizontal = 6.dp).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val chipMod = Modifier.clip(RoundedCornerShape(4.dp)).background(c.surfaceVariant).border(1.dp, c.outlineVariant, RoundedCornerShape(4.dp))
+            .combinedClickable(onClick = { open = !open }, onLongClick = { open = !open }).padding(horizontal = 6.dp, vertical = 2.dp)
+        if (chips.isEmpty()) Text("Reaction taken back", chipMod, style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+        for (ch in chips) Text(
+            ch.emoji + if (ch.who.size > 1) " ${ch.who.size}" else "",
+            chipMod.semantics { contentDescription = ch.emoji + " from " + ch.who.joinToString(", ") },
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp), color = c.onSurface,
+        )
+    }
+    if (open) Column(Modifier.widthIn(max = 320.dp).padding(horizontal = 8.dp, vertical = 2.dp), horizontalAlignment = if (out) Alignment.End else Alignment.Start) {
+        for (r in lines) SelectionContainer {
+            Text(
+                (if (r.out) "You" else r.sender) + ": " + r.text + " · " + clock(context, r.time),
+                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** "React" on a tapped message: the app's own reaction buttons if its notification has any, else an emoji sent as a message — said so. */
+@Composable
+private fun ReactButton(doors: ReactDoors, tint: Color, pick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    val note = MaterialTheme.typography.bodySmall
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Outlined.AddReaction, "React", tint = tint) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (doors.own.isNotEmpty()) {
+                Text("${doors.app}'s own buttons", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+                for (b in doors.own) DropdownMenuItem({ EuLabel(b, style = MaterialTheme.typography.bodyLarge) }, { open = false; pick(); doors.pressOwn(b) })
+                Text(
+                    "What these react to is ${doors.app}'s choice: usually the message its notification shows.",
+                    Modifier.widthIn(max = 280.dp).padding(horizontal = 12.dp, vertical = 4.dp), style = note, color = c.onSurfaceVariant,
+                )
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            }
+            Text("Send as a message", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+            Row(Modifier.padding(horizontal = 6.dp)) {
+                for (e in Rules.quickEmoji) Box(
+                    Modifier.size(44.dp).clip(CircleShape).clickable { open = false; pick(); doors.sendEmoji(e) }.semantics { contentDescription = "Send $e as a message" },
+                    contentAlignment = Alignment.Center,
+                ) { Text(e, fontSize = 22.sp) }
+            }
+            Text(
+                "Android lets eumessages reply, not react: the emoji " +
+                    (if (doors.canReply) "goes to ${doors.app} as an ordinary message, not as a reaction." else "is handed to ${doors.app} to send as an ordinary message, not as a reaction."),
+                Modifier.widthIn(max = 280.dp).padding(horizontal = 12.dp, vertical = 6.dp), style = note, color = c.onSurfaceVariant,
+            )
         }
     }
 }
@@ -1290,7 +1386,8 @@ private const val CAN_AND_CANNOT =
     "· A picture, when the notification carries it. It is copied the moment it arrives; afterwards it cannot be fetched.\n" +
     "· That you answered or read somewhere else: the app takes its notification down, or lists your own message in it. The conversation is then marked read here.\n" +
     "· That a sender deleted or edited a message, while its notification is still up and the app changes it. What arrived is kept and marked “Deleted by sender”; an edited message keeps its earlier words (tap “Edited”).\n" +
-    "· A reaction to one of YOUR messages, in apps that notify you of it: it arrives as a line of text in the chat.\n\n" +
+    "· A reaction, in apps that notify of it: the app sends it as a line of text (“Reacted 👍 to …”); eumessages reads it and shows it as a chip under the message it is about. Tap the chip for the line as it came.\n" +
+    "· What you send from the app itself or another device, when the app lists it in its notification: shown as yours.\n\n" +
     "IT CANNOT SEE\n" +
     "· Whether others received or read what you sent. Ticks and read receipts are never in a notification.\n" +
     "· Reactions to other people's messages, or anything in a muted chat, a locked chat, or an app set to hide content.\n" +
@@ -1299,7 +1396,7 @@ private const val CAN_AND_CANNOT =
     "· Which of two things happened when a chat's only shown message vanishes with its notification: it was read elsewhere, or deleted. It is taken as read, and the message is kept.\n" +
     "· Which community a group belongs to, unless its title says so (“Community: Group”).\n\n" +
     "IT CANNOT DO\n" +
-    "· React to a message, edit one, or unsend one. A notification offers two doors only: reply, and mark as read.\n" +
+    "· React to a message, edit one, or unsend one. A notification's reply door carries text only. Under React, an emoji is sent as an ordinary message (and says so); only an app that puts its own reaction button on its notification can be reacted through.\n" +
     "· Send the first message of a new chat by itself: it hands your words to the app.\n\n" +
     "With “Take the apps' own notifications down” on, the app's notification is gone after a few seconds, and with it the signs of read elsewhere, deleted and edited."
 

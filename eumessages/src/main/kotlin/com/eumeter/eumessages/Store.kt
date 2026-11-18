@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.eumeter.common.Reactions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
@@ -47,9 +48,13 @@ data class Hit(val conv: Conv, val snippet: String?)
 
 /** [media] = a picture kept beside the database (file name under [Store.mediaDir]). */
 /** [gone] = its sender deleted it after it arrived (what arrived is kept). [was] = its words before the sender edited it. */
+/**
+ * [react] = this row is an app's line telling of a reaction ([com.eumeter.common.Reactions]): its emoji. [reactTo] = the
+ * message it is about, when that could be told — the thread then shows it as a chip under that message (its words kept).
+ */
 data class Msg(
     val id: Long, val sender: String, val text: String, val time: Long, val out: Boolean, val media: String?, val star: Boolean = false,
-    val gone: Boolean = false, val was: String? = null,
+    val gone: Boolean = false, val was: String? = null, val react: String? = null, val reactTo: Long? = null,
 )
 
 /** A notification from an app eumessages takes messages from that it did not take as one: why, and how the notification described itself (no message text). */
@@ -80,7 +85,7 @@ data class Landed(val conv: Long, val fresh: Int)
  * text agree: apps re-post a conversation's whole unread run with every new
  * message, so the same rows arrive again and again and must land once.
  */
-class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 7) {
+class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 8) {
 
     /** Pictures that arrived with messages. */
     val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }
@@ -231,7 +236,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         )
         db.execSQL(
             "CREATE TABLE msg(id INTEGER PRIMARY KEY, conv INTEGER NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, " +
-                "time INTEGER NOT NULL, out INTEGER NOT NULL DEFAULT 0, media TEXT, star INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0, was TEXT)"
+                "time INTEGER NOT NULL, out INTEGER NOT NULL DEFAULT 0, media TEXT, star INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0, was TEXT, react TEXT, react_to INTEGER)"
         )
         db.execSQL("CREATE INDEX msg_conv_time ON msg(conv, time)")
         v6(db)
@@ -281,6 +286,36 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             db.execSQL("UPDATE conv SET space_auto=2 WHERE space!=''")
             v7(db)
         }
+        if (oldVersion < 8) {
+            // v8: an app's line telling of a reaction is kept as it arrived and marked with its emoji and the message it is
+            // about (shown as a chip there). Lines that arrived before are read the same way, once, now.
+            db.execSQL("ALTER TABLE msg ADD COLUMN react TEXT")
+            db.execSQL("ALTER TABLE msg ADD COLUMN react_to INTEGER")
+            placeAllReactions(db)
+        }
+    }
+
+    /** Every conversation's reaction lines, read and placed (the v8 upgrade). */
+    private fun placeAllReactions(db: SQLiteDatabase) {
+        val convs = db.rawQuery("SELECT DISTINCT conv FROM msg", null).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+        for (conv in convs) {
+            val rows = db.rawQuery("SELECT id, text, out, time, media FROM msg WHERE conv=? ORDER BY time, id", arrayOf(conv.toString())).use { c ->
+                buildList { while (c.moveToNext()) add(Reactions.Row(c.getLong(0), c.getString(1), c.getInt(2) != 0, c.getLong(3), !c.isNull(4))) }
+            }
+            for ((row, placed) in Reactions.resolveAll(rows)) db.execSQL("UPDATE msg SET react=?, react_to=? WHERE id=?", arrayOf(placed.first, placed.second, row))
+        }
+    }
+
+    /**
+     * A line just written down that tells of a reaction: marked with its emoji and the message it is about
+     * ([Reactions.target]), so the thread shows a chip there. Nothing about the row's words changes.
+     */
+    private fun placeReaction(db: SQLiteDatabase, conv: Long, row: Long, m: Incoming) {
+        val r = Reactions.detect(m.text) ?: return
+        val earlier = db.rawQuery(
+            "SELECT id, text, out, time, media FROM msg WHERE conv=? AND react IS NULL AND id!=? ORDER BY time DESC, id DESC LIMIT 400", arrayOf(conv.toString(), row.toString()),
+        ).use { c -> buildList { while (c.moveToNext()) add(Reactions.Row(c.getLong(0), c.getString(1), c.getInt(2) != 0, c.getLong(3), !c.isNull(4))) } }.asReversed()
+        db.execSQL("UPDATE msg SET react=?, react_to=? WHERE id=?", arrayOf(r.emoji, Reactions.target(r, m.out, m.time, earlier), row))
     }
 
     // ── writing ─────────────────────────────────────────────────────────────
@@ -353,9 +388,10 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
                 if (m.out && sentFromHere(db, id, m)) continue
                 if (!m.out && echoOfMine(db, id, m)) continue
                 if (!p.styled && sameAsLatest(db, id, m)) continue
-                db.insert("msg", null, ContentValues().apply {
+                val row = db.insert("msg", null, ContentValues().apply {
                     put("conv", id); put("sender", m.sender); put("text", m.text); put("time", m.time); put("out", if (m.out) 1 else 0); put("media", m.media)
                 })
+                if (row >= 0) placeReaction(db, id, row, m)
                 changed = true
                 if (!m.out) fresh++
                 if (newest == null || m.time >= newest.time) newest = m
@@ -842,8 +878,13 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
 
     /** Oldest first. */
     fun messages(conv: Long): List<Msg> =
-        readableDatabase.rawQuery("SELECT id, sender, text, time, out, media, star, gone, was FROM msg WHERE conv=? ORDER BY time, id", arrayOf(conv.toString())).use { c ->
-            buildList { while (c.moveToNext()) add(Msg(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5), c.getInt(6) != 0, c.getInt(7) != 0, c.getString(8))) }
+        readableDatabase.rawQuery("SELECT id, sender, text, time, out, media, star, gone, was, react, react_to FROM msg WHERE conv=? ORDER BY time, id", arrayOf(conv.toString())).use { c ->
+            buildList {
+                while (c.moveToNext()) add(Msg(
+                    c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4) != 0, c.getString(5), c.getInt(6) != 0, c.getInt(7) != 0, c.getString(8),
+                    c.getString(9), if (c.isNull(10)) null else c.getLong(10),
+                ))
+            }
         }
 
     /** How many conversations of each category are held (whether or not the category is in the inbox). */

@@ -37,7 +37,10 @@ import java.util.concurrent.Executors
  * WHAT A NOTIFICATION GOING OR CHANGING MEANS (the rules are in [Rules]):
  *  · the whole notification taken down by its app, or tapped open: the
  *    conversation was READ there (or on another device) — marked read here;
- *  · swiped away by the person, or taken down by eumessages itself: nothing;
+ *  · swiped away by the person (here, or on a watch: another listener taking
+ *    it down looks the same), or taken down by eumessages itself: nothing;
+ *    and an app that takes it down only to post the conversation afresh has
+ *    read nothing either (Rules.readElsewhere);
  *  · still up, but a message it listed is no longer in it, or stands there
  *    as "this message was deleted": DELETED by its sender — what arrived is
  *    kept and marked, never removed;
@@ -76,23 +79,27 @@ class InboxService : NotificationListenerService() {
         sbn ?: return
         pendingTake.remove(sbn.key)?.let { main.removeCallbacks(it) }
         posted.remove(sbn.key)
+        val removedAt = System.currentTimeMillis()
+        // eumessages' own taking-down is never "read elsewhere", whatever reason the system gives it
+        val ours = ourCancels.remove(sbn.key)?.let { removedAt - it < 30_000 } == true
         // A group's summary going: remembered with its reason, because its conversations then go with
         // "the summary went" as theirs — and whether that was the app (read) or a swipe (not) is known only here.
         if (sbn.notification?.let { it.flags and Notification.FLAG_GROUP_SUMMARY != 0 } == true) {
-            summaryGone[sbn.groupKey] = reason to System.currentTimeMillis()
+            summaryGone[sbn.groupKey] = (if (ours) Rules.OURS else reason) to removedAt
             return
         }
         val conv = bySbn[sbn.key] ?: return
         // Opened there, or the app took it down itself: it was read in the
         // app, or on another device. (A swipe away is not reading.) Apps also
         // take a notification down just to post it afresh — so wait a moment
-        // and see; by then the summary's reason, if it matters, has arrived.
-        if (!Rules.removalMayRead(reason)) return
+        // and see; by then the summary's reason, if it matters, has arrived,
+        // and a fresh posting of the same conversation (under any key) says nothing was read.
+        if (ours || !Rules.removalMayRead(reason)) return
         val group = sbn.groupKey
         val r = Runnable {
             pendingRead.remove(sbn.key)
             val summary = summaryGone[group]?.takeIf { System.currentTimeMillis() - it.second < 10_000 }?.first
-            if (Rules.removalReads(reason, summary)) io.execute { Store.get(this).markRead(conv.first, conv.second) }
+            if (Rules.readElsewhere(reason, ours, summary, removedAt, lastPost[liveKey(conv.first, conv.second)])) io.execute { Store.get(this).markRead(conv.first, conv.second) }
         }
         pendingRead.put(sbn.key, r)?.let { main.removeCallbacks(it) }
         main.postDelayed(r, 1500)
@@ -123,13 +130,14 @@ class InboxService : NotificationListenerService() {
         pendingRead.remove(sbn.key)?.let { main.removeCallbacks(it) }
         val n = sbn.notification
         bySbn[sbn.key] = sbn.packageName to parsed.key
+        lastPost[liveKey(sbn.packageName, parsed.key)] = System.currentTimeMillis()
         // What this posting says about the messages the last posting of the same notification listed.
         val now = parsed.messages.map { Rules.Sig(it.time, it.sender, it.text, it.out) }
         val change = if (parsed.styled) posted.put(sbn.key, now)?.let { Rules.compare(it, now) }?.takeIf { !it.nothing } else null
         // a picture the notification shows as its big picture, when no message carried one of its own
         val bigPicture = if (parsed.messages.none { it.media != null }) runCatching { bigPicture(n) }.getOrNull() else null
         val reply = replyAction(n)
-        live[liveKey(sbn.packageName, parsed.key)] = Live(reply, n.contentIntent, readAction(n), suggestions(sbn, reply))
+        live[liveKey(sbn.packageName, parsed.key)] = Live(reply, n.contentIntent, readAction(n), suggestions(sbn, reply), reactActions(n))
         Link.poke()
         val face = face(n, parsed)
         // an app's silent notification (a muted chat it still shows) stays silent when eumessages delivers it
@@ -178,7 +186,7 @@ class InboxService : NotificationListenerService() {
      * notes a listener that clears notifications the instant they change).
      */
     private fun takeDown(sbn: StatusBarNotification) {
-        val r = Runnable { pendingTake.remove(sbn.key); runCatching { cancelNotification(sbn.key) } }
+        val r = Runnable { pendingTake.remove(sbn.key); ourCancels[sbn.key] = System.currentTimeMillis(); runCatching { cancelNotification(sbn.key) } }
         pendingTake.put(sbn.key, r)?.let { main.removeCallbacks(it) }
         main.postDelayed(r, TAKE_AFTER)
     }
@@ -290,7 +298,11 @@ class InboxService : NotificationListenerService() {
     }.getOrNull()
 
     /** A conversation's live notification: its reply door, the intent that opens the thread, its mark-as-read action, offered answers. */
-    private class Live(val reply: NotificationCompat.Action?, val open: PendingIntent?, val read: NotificationCompat.Action?, val suggestions: List<String>)
+    private class Live(
+        val reply: NotificationCompat.Action?, val open: PendingIntent?, val read: NotificationCompat.Action?, val suggestions: List<String>,
+        /** The notification's own reaction buttons, if it has any (label → button). */
+        val reacts: List<Pair<String, NotificationCompat.Action>> = emptyList(),
+    )
 
     companion object {
         private const val MAX_PICTURE = 12L * 1024 * 1024
@@ -302,6 +314,10 @@ class InboxService : NotificationListenerService() {
         private val posted = ConcurrentHashMap<String, List<Rules.Sig>>()
         /** Group summaries that went: the group's key → (why, when). */
         private val summaryGone = ConcurrentHashMap<String, Pair<Int, Long>>()
+        /** Notifications eumessages itself just took down (key → when): their going is never "read elsewhere". */
+        private val ourCancels = ConcurrentHashMap<String, Long>()
+        /** When each conversation (liveKey) was last posted by its app: a posting after a removal voids "read there". */
+        private val lastPost = ConcurrentHashMap<String, Long>()
         private fun liveKey(pkg: String, key: String) = "$pkg\u0000$key"
 
         /** Whether the system currently has the listener bound. */
@@ -342,6 +358,18 @@ class InboxService : NotificationListenerService() {
         fun canReply(pkg: String, key: String): Boolean = live[liveKey(pkg, key)]?.reply != null
 
         fun suggestions(pkg: String, key: String): List<String> = live[liveKey(pkg, key)]?.suggestions.orEmpty()
+
+        /** The labels of the conversation's notification's own reaction buttons (most apps have none). */
+        fun reactButtons(pkg: String, key: String): List<String> = live[liveKey(pkg, key)]?.reacts?.map { it.first }.orEmpty()
+
+        /**
+         * Presses the notification's own reaction button [label]. What it reacts to is the app's choice (in
+         * practice the message the notification is showing). False = the button is gone.
+         */
+        fun pressReaction(context: Context, pkg: String, key: String, label: String): Boolean {
+            val action = live[liveKey(pkg, key)]?.reacts?.firstOrNull { it.first == label }?.second ?: return false
+            return try { action.actionIntent?.send(context, 0, Intent()) != null } catch (_: PendingIntent.CanceledException) { false }
+        }
 
         fun canMarkReadThere(pkg: String, key: String): Boolean = live[liveKey(pkg, key)]?.read != null
 
@@ -395,6 +423,16 @@ class InboxService : NotificationListenerService() {
             }.filter { a -> a.actionIntent != null && a.remoteInputs?.any { it.allowFreeFormInput } == true }
             return all.firstOrNull { it.semanticAction == NotificationCompat.Action.SEMANTIC_ACTION_REPLY } ?: all.firstOrNull()
         }
+
+        /** The notification's own buttons that react (a 👍, an action marked "thumbs up"): [Rules.reactionButton] decides. */
+        private fun reactActions(n: Notification): List<Pair<String, NotificationCompat.Action>> = buildList {
+            for (i in 0 until NotificationCompat.getActionCount(n)) NotificationCompat.getAction(n, i)?.let { add(it) }
+            addAll(NotificationCompat.WearableExtender(n).actions)
+            addAll(NotificationCompat.getInvisibleActions(n))
+        }.mapNotNull { a ->
+            if (a.actionIntent == null) return@mapNotNull null
+            Rules.reactionButton(a.title?.toString(), a.semanticAction, a.remoteInputs?.isNotEmpty() == true)?.let { it to a }
+        }.distinctBy { it.first }
 
         /** The action the app itself marks as "mark as read" (the one a car's screen presses). */
         private fun readAction(n: Notification): NotificationCompat.Action? = buildList {

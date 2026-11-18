@@ -1,5 +1,6 @@
 package com.eumeter.eumessages.desktop
 
+import com.eumeter.common.Reactions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -34,7 +35,11 @@ data class Conv(
 /** A conversation as the inbox lists it; [snippet] = the message a search matched, when it was not the name. */
 data class Hit(val conv: Conv, val snippet: String?)
 
-data class Msg(val id: Long, val sender: String, val text: String, val time: Long, val out: Boolean, val media: String?, val star: Boolean = false)
+/** [react] = an app's line telling of a reaction (com.eumeter.common.Reactions): its emoji; [reactTo] = the message it is about, when known (shown as a chip there). */
+data class Msg(
+    val id: Long, val sender: String, val text: String, val time: Long, val out: Boolean, val media: String?, val star: Boolean = false,
+    val react: String? = null, val reactTo: Long? = null,
+)
 
 /** A source messages have come from; [included] off = eumessages ignores it from now on. */
 data class Source(val pkg: String, val included: Boolean, val lastTime: Long, val hiddenAt: Long)
@@ -83,12 +88,41 @@ class Store(val home: File) {
             "pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, draft TEXT NOT NULL DEFAULT '', addr TEXT NOT NULL DEFAULT '', context TEXT NOT NULL DEFAULT '', space TEXT NOT NULL DEFAULT '', raw TEXT NOT NULL DEFAULT '', " +
             "color TEXT NOT NULL DEFAULT '', notify INTEGER NOT NULL DEFAULT 0, remind_at INTEGER NOT NULL DEFAULT 0, remind_note TEXT NOT NULL DEFAULT '', UNIQUE(pkg, key))")
         x("CREATE TABLE IF NOT EXISTS msg(id INTEGER PRIMARY KEY, conv INTEGER NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, " +
-            "time INTEGER NOT NULL, out INTEGER NOT NULL DEFAULT 0, media TEXT, star INTEGER NOT NULL DEFAULT 0)")
+            "time INTEGER NOT NULL, out INTEGER NOT NULL DEFAULT 0, media TEXT, star INTEGER NOT NULL DEFAULT 0, react TEXT, react_to INTEGER)")
         x("CREATE INDEX IF NOT EXISTS msg_conv_time ON msg(conv, time)")
         x("CREATE TABLE IF NOT EXISTS grid(id INTEGER PRIMARY KEY, pos INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 1, UNIQUE(kind, ref))")
         x("CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY, conv INTEGER NOT NULL, text TEXT NOT NULL, due INTEGER NOT NULL, waiting INTEGER NOT NULL DEFAULT 0)")
         x("CREATE TABLE IF NOT EXISTS source(pkg TEXT PRIMARY KEY, included INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0)")
-        x("PRAGMA user_version=6")
+        // 7: reaction lines kept as they came, marked with their emoji and the message they are about (the phone's v8);
+        // a store from before has its lines read the same way, once.
+        val cols = q("PRAGMA table_info(msg)") { buildSet { while (it.next()) add(it.getString("name")) } }
+        if ("react" !in cols) {
+            x("ALTER TABLE msg ADD COLUMN react TEXT"); x("ALTER TABLE msg ADD COLUMN react_to INTEGER")
+            placeAllReactions()
+        }
+        x("PRAGMA user_version=7")
+    }
+
+    /** Every conversation's reaction lines, read and placed (the upgrade to 7). */
+    private fun placeAllReactions() {
+        val convs = q("SELECT DISTINCT conv FROM msg") { buildList { while (it.next()) add(it.getLong(1)) } }
+        tx {
+            for (conv in convs) {
+                val rows = q("SELECT id, text, out, time, media FROM msg WHERE conv=? ORDER BY time, id", conv) {
+                    buildList { while (it.next()) add(Reactions.Row(it.getLong(1), it.getString(2), it.getInt(3) != 0, it.getLong(4), it.getString(5) != null)) }
+                }
+                for ((row, placed) in Reactions.resolveAll(rows)) x("UPDATE msg SET react=?, react_to=? WHERE id=?", placed.first, placed.second, row)
+            }
+        }
+    }
+
+    /** A line just written down that tells of a reaction: marked with its emoji and the message it is about. Its words stay as they came. */
+    private fun placeReaction(conv: Long, row: Long, m: Incoming) {
+        val r = Reactions.detect(m.text) ?: return
+        val earlier = q("SELECT id, text, out, time, media FROM msg WHERE conv=? AND react IS NULL AND id!=? ORDER BY time DESC, id DESC LIMIT 400", conv, row) {
+            buildList { while (it.next()) add(Reactions.Row(it.getLong(1), it.getString(2), it.getInt(3) != 0, it.getLong(4), it.getString(5) != null)) }
+        }.asReversed()
+        x("UPDATE msg SET react=?, react_to=? WHERE id=?", r.emoji, Reactions.target(r, m.out, m.time, earlier), row)
     }
 
     // ── plumbing ────────────────────────────────────────────────────────────
@@ -166,7 +200,8 @@ class Store(val home: File) {
                 if (m.out && sentFromHere(id, m)) continue
                 if (!p.styled && sameAsLatest(id, m)) continue
                 if (twin && long("SELECT 1 FROM msg WHERE conv=? AND out=? AND text=? AND ABS(time-?)<180000 LIMIT 1", id, if (m.out) 1 else 0, m.text, m.time) >= 0) continue
-                x("INSERT INTO msg(conv, sender, text, time, out, media) VALUES(?, ?, ?, ?, ?, ?)", id, m.sender, m.text, m.time, m.out, m.media)
+                val row = x("INSERT INTO msg(conv, sender, text, time, out, media) VALUES(?, ?, ?, ?, ?, ?)", id, m.sender, m.text, m.time, m.out, m.media)
+                placeReaction(id, row, m)
                 changed = true
                 if (!m.out) fresh++
                 if (newest == null || m.time >= newest.time) newest = m
@@ -231,7 +266,10 @@ class Store(val home: File) {
         if (pkgs.isEmpty()) return
         val now = q("SELECT id, pkg, key, unread FROM conv") { buildList { while (it.next()) add(Triple(it.getLong(1), it.getString(2) to it.getString(3), it.getInt(4))) } }
         var changed = false
-        tx { for ((id, k, unread) in now) if (k.first in pkgs && id != openConv) { val n = counts[k] ?: 0; if (n != unread) { x("UPDATE conv SET unread=? WHERE id=?", n, id); changed = true } } }
+        val read = ArrayList<Long>()
+        tx { for ((id, k, unread) in now) if (k.first in pkgs && id != openConv) { val n = counts[k] ?: 0; if (n != unread) { x("UPDATE conv SET unread=? WHERE id=?", n, id); changed = true; if (n == 0) read += id } } }
+        // read on the phone (or wherever the phone learnt it was read): what this computer still shows for it goes too
+        for (id in read) onRead?.invoke(id)
         if (changed) bump()
     }
 
@@ -319,8 +357,13 @@ class Store(val home: File) {
     }
 
     /** Oldest first. */
-    fun messages(conv: Long): List<Msg> = q("SELECT id, sender, text, time, out, media, star FROM msg WHERE conv=? ORDER BY time, id", conv) {
-        buildList { while (it.next()) add(Msg(it.getLong(1), it.getString(2), it.getString(3), it.getLong(4), it.getInt(5) != 0, it.getString(6), it.getInt(7) != 0)) }
+    fun messages(conv: Long): List<Msg> = q("SELECT id, sender, text, time, out, media, star, react, react_to FROM msg WHERE conv=? ORDER BY time, id", conv) {
+        buildList {
+            while (it.next()) add(Msg(
+                it.getLong(1), it.getString(2), it.getString(3), it.getLong(4), it.getInt(5) != 0, it.getString(6), it.getInt(7) != 0,
+                it.getString(8), it.getLong(9).takeIf { _ -> !it.wasNull() },
+            ))
+        }
     }
 
     /** Every source seen, most recently heard from first (never A–Z). */

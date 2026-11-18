@@ -110,7 +110,10 @@ object Rules {
     const val REASON_APP_CANCEL = 8
     const val REASON_APP_CANCEL_ALL = 9
     const val REASON_LISTENER_CANCEL = 10
+    const val REASON_LISTENER_CANCEL_ALL = 11
     const val REASON_GROUP_SUMMARY_CANCELED = 12
+    /** Not an Android reason: eumessages took it down itself (how a summary's going is remembered when it was ours). */
+    const val OURS = -1
 
     /** Did the app itself (or a tap that opened it) take the notification down? That is "read there". */
     private fun readReason(reason: Int) = reason == REASON_CLICK || reason == REASON_APP_CANCEL || reason == REASON_APP_CANCEL_ALL
@@ -130,6 +133,51 @@ object Rules {
 
     /** Worth waiting a moment for (the summary's reason may arrive after its children's)? */
     fun removalMayRead(reason: Int): Boolean = readReason(reason) || reason == REASON_GROUP_SUMMARY_CANCELED
+
+    /**
+     * READ ELSEWHERE — the whole decision, when a conversation's notification goes:
+     *  · [ours] (eumessages took it down: "take the apps' own down", only in the bell) — never;
+     *  · the app withdrew it, or it was tapped open ([REASON_APP_CANCEL], [REASON_CLICK]) — read there, or on another
+     *    device (an app takes a chat's notification down when the chat is read anywhere);
+     *  · its group's summary went: as the summary went ([summaryReason]; [OURS] when eumessages took that down);
+     *  · a swipe, "clear all", or ANOTHER listener taking it down ([REASON_LISTENER_CANCEL] not ours: a watch's
+     *    companion app passing on a swipe on the watch looks exactly like this) — not reading.
+     * [removedAt] and [postedSince]: the app took it down only to post the conversation afresh (often under another
+     * notification) — when the same conversation was posted again after it went, nothing was read.
+     */
+    fun readElsewhere(reason: Int, ours: Boolean, summaryReason: Int? = null, removedAt: Long = 0, postedSince: Long? = null): Boolean =
+        !ours && removalReads(reason, summaryReason) && (postedSince == null || postedSince < removedAt)
+
+    // ── reacting ────────────────────────────────────────────────────────────
+
+    // androidx.core.app.NotificationCompat.Action.SEMANTIC_ACTION_*
+    const val SEMANTIC_NONE = 0
+    const val SEMANTIC_THUMBS_UP = 8
+    const val SEMANTIC_THUMBS_DOWN = 9
+
+    private val reactWords = setOf(
+        "like", "react", "love", "thumbs up", "gefällt mir", "reagieren", "j'aime", "j’aime", "réagir", "me gusta", "reaccionar",
+        "curtir", "reagir", "mi piace", "reagisci", "vind ik leuk", "reageren", "нравится",
+    )
+
+    /**
+     * A notification's own button that REACTS (it exists in some apps: a 👍 under the message, an action marked
+     * "thumbs up"): its label, or null when the button is anything else. A button that takes typed text is a reply,
+     * never a reaction; one with another declared meaning (read, mute, delete, call) is not one either.
+     */
+    fun reactionButton(title: String?, semantic: Int, takesText: Boolean): String? {
+        if (takesText) return null
+        val t = title?.trim().orEmpty()
+        if (semantic == SEMANTIC_THUMBS_UP) return t.ifEmpty { "👍" }
+        if (semantic == SEMANTIC_THUMBS_DOWN) return t.ifEmpty { "👎" }
+        if (semantic != SEMANTIC_NONE || t.isEmpty()) return null
+        if (com.eumeter.common.Reactions.isEmoji(t)) return t
+        val low = t.lowercase()
+        return t.takeIf { low in reactWords || reactWords.any { low.startsWith("$it ") && low.length <= it.length + 4 } }
+    }
+
+    /** The emoji offered to send as a message (not a reaction: Android gives no way to react). */
+    val quickEmoji = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
     // ── messages and emails ─────────────────────────────────────────────────
 
