@@ -771,10 +771,12 @@ private sealed interface Line {
 /**
  * What can be done towards a reaction from here (Jim 2026-11-18, "sending reacts in eumessages?"). Android
  * gives a listener a notification's reply door, which carries TEXT only; a reaction is not text. So: the
- * notification's own reaction buttons where an app has them ([own]), and otherwise an emoji sent as an
- * ordinary message — said as such, every time.
+ * notification's own reaction buttons where an app has them ([own]); otherwise reacting is not possible, and
+ * the menu says so. An emoji is NEVER sent as a message in a reaction's place (Jim 2026-11-18: "absolutely
+ * not the same"). Replying to one particular message isn't possible either: the reply door answers the
+ * conversation as a whole — also said.
  */
-private class ReactDoors(val app: String, val canReply: Boolean, val own: List<String>, val pressOwn: (String) -> Unit, val sendEmoji: (String) -> Unit)
+private class ReactDoors(val app: String, val canReply: Boolean, val own: List<String>, val pressOwn: (String) -> Unit)
 
 private val linkPattern = Regex("""(https?://\S+|www\.\S+)""")
 
@@ -892,7 +894,6 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
             if (!InboxService.pressReaction(context, conv.pkg, conv.key, label))
                 android.widget.Toast.makeText(context, "That button went with $app's notification.", android.widget.Toast.LENGTH_SHORT).show()
         },
-        sendEmoji = { e -> if (canReply) send(e) else InboxService.handOff(context, conv.pkg, conv.key, e) },
     )
 
     Column(Modifier.fillMaxSize()) {
@@ -1126,7 +1127,7 @@ private fun ReactionChips(lines: List<Msg>, out: Boolean) {
     }
 }
 
-/** "React" on a tapped message: the app's own reaction buttons if its notification has any, else an emoji sent as a message — said so. */
+/** "React" on a tapped message: the app's own reaction buttons if its notification has any; else it says plainly that reacting isn't possible. */
 @Composable
 private fun ReactButton(doors: ReactDoors, tint: Color, pick: () -> Unit) {
     val c = MaterialTheme.colorScheme
@@ -1144,16 +1145,9 @@ private fun ReactButton(doors: ReactDoors, tint: Color, pick: () -> Unit) {
                 )
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
             }
-            Text("Send as a message", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
-            Row(Modifier.padding(horizontal = 6.dp)) {
-                for (e in Rules.quickEmoji) Box(
-                    Modifier.size(44.dp).clip(CircleShape).clickable { open = false; pick(); doors.sendEmoji(e) }.semantics { contentDescription = "Send $e as a message" },
-                    contentAlignment = Alignment.Center,
-                ) { Text(e, fontSize = 22.sp) }
-            }
             Text(
-                "Android lets eumessages reply, not react: the emoji " +
-                    (if (doors.canReply) "goes to ${doors.app} as an ordinary message, not as a reaction." else "is handed to ${doors.app} to send as an ordinary message, not as a reaction."),
+                (if (doors.own.isEmpty()) "Reacting isn't possible here: ${doors.app}'s notification offers no reaction button, and Android gives eumessages only its reply box, which sends text. React in ${doors.app} itself.\n\n" else "") +
+                    "Replying to this one message isn't possible either: a reply from eumessages goes to the conversation as a whole.",
                 Modifier.widthIn(max = 280.dp).padding(horizontal = 12.dp, vertical = 6.dp), style = note, color = c.onSurfaceVariant,
             )
         }
@@ -1413,7 +1407,7 @@ private const val CAN_AND_CANNOT =
     "· Which of two things happened when a chat's only shown message vanishes with its notification: it was read elsewhere, or deleted. It is taken as read, and the message is kept.\n" +
     "· Which community a group belongs to, unless its title says so (“Community: Group”).\n\n" +
     "IT CANNOT DO\n" +
-    "· React to a message, edit one, or unsend one. A notification's reply door carries text only. Under React, an emoji is sent as an ordinary message (and says so); only an app that puts its own reaction button on its notification can be reacted through.\n" +
+    "· React to a message, edit one, or unsend one. A notification's reply door carries text only. Only an app that puts its own reaction button on its notification can be reacted through; otherwise React says it isn't possible. eumessages never sends an emoji in a reaction's place. Replying to one particular message (quoting it) isn't possible either: a reply goes to the conversation as a whole.\n" +
     "· Send the first message of a new chat by itself: it hands your words to the app.\n\n" +
     "With “Take the apps' own notifications down” on, the app's notification is gone after a few seconds, and with it the signs of read elsewhere, deleted and edited."
 

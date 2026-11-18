@@ -176,8 +176,6 @@ object Rules {
         return t.takeIf { low in reactWords || reactWords.any { low.startsWith("$it ") && low.length <= it.length + 4 } }
     }
 
-    /** The emoji offered to send as a message (not a reaction: Android gives no way to react). */
-    val quickEmoji = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
     // ── messages and emails ─────────────────────────────────────────────────
 
