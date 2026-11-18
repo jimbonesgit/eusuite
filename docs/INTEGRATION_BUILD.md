@@ -446,3 +446,34 @@ ahead; these were taken as recommended:
    a paused one for the rules too, so Home and the rules name one room.
    Coming back while inside a room whose own session runs stays there.
    Deleted or archived rooms are skipped. Paused sessions don't take Home.
+
+## 9. The plan checked against the code (2026-11-18)
+
+Every section of [INTEGRATION.md](INTEGRATION.md), and where it stands.
+"Built" means compiled and unit-tested; nothing has run on hardware.
+
+| Plan | State | Left |
+|---|---|---|
+| §1 small gaps: `isEuFamily`, open EUSYNC / OPEN_PLACE, no share target | **fixed** (§5.0, §5.7) | — |
+| §2 rule 1, one "Connections" list at the bottom of each app's settings | partly: each new link is a switch, off by default, in its app's settings, but under the feature's own heading, not a shared "Connections" list | gather them when the shared settings parts exist |
+| §2 rules 2–8 (direction, sole writer, raw rows, rooms separate, alarms ring, signature seams, ghost) | **kept** by everything built; checked again for weather-use (euweather offers, never reads) and routines (designed to run after the ring) | — |
+| §3.1 links and Put on home | **built** for eumessages, euweather, eufiles, eumeter notes/metrics; reminders carry links | eumaps (web bridge), euview, eulock entries, eusync rooms; ghosted look in notes |
+| §3.2 use streams | **messages-use, weather-use built** | maps-use, files-use, keys-use, sync-use (§10.6); one registry for phone-use / browser-use readers |
+| §3.3 capture in | share → note; family app → reminder (asked once per app) | todo items, metric entries, euweather condition window → reminder |
+| §3.4 live faces | on the phone, the family widgets (`eu-widget-kit`, another session); no seam-level faces | faces provider, LINK tiles with a face (stage 9) |
+| §3.5 context out | **built**, reworked 2026-11-18 into "only in the bell" + bell history (§5.6) + the end-of-session summary | eubrowser's per-room blocked sites; eusync deferring passes during a session |
+| §4 carrier | groundwork; `eusuite/` placed ([EUSUITE.md](EUSUITE.md)); wiring into eusync **in progress** | eulock vault, family devices / look |
+| §5.1 the morning | designed as routines ([ROUTINES.md](ROUTINES.md)) | R1–R4 |
+| §5.2 places shared | euweather places carried (when the carrier is on); weather history **built, in the background** | family places list; eumaps saved places; location timeline in eumaps |
+| §5.3 people | not started (open question 1) | |
+| §5.4 verification codes | not started | rides the device link (L3) |
+| §5.5 device link | **planned** ([DEVICE_LINK.md](DEVICE_LINK.md)); owner: eusync (Jim, 2026-11-18) | L0–L5 |
+| §5.6–5.9 weather that acts, euview viewer, files that travel, reading | not started | capture and links are in place for them |
+| §5.10 family search | not started | |
+| §5.11 eulock additions | not started (eulock v1 stands alone) | |
+| §5.12 housekeeping | `isEuFamily` and signatures **fixed**; one notification listener: open question 2 | |
+| §10.2 concepts built twice | holding interruptions: **one owner now** (eumessages; euhome stopped following rooms); reminding: answer-later → eumeter reminder **built**; charts: one week-by-hour drawing **built** | people grid on the shared grid (stage 9), one device name (`eusuite/family/devices`), one theme setting |
+| §10.3 plumbing | `eu-common` / `eu-desk` **built** (safe write, CSV, conflict names, matcher, single instance and socket) | moving every old copy onto them is gradual, done when each file is touched |
+| §10.4 forks inside eumeter | checked 2026-11-18: **no phone/desktop result differs today**. Merged: `SatRule`, `PeriodUtils` (ui-core's was a strict superset) | `Filing`: move the app's object into ui-core so the desktop's hand-copied filing rules (`CabinetOps`) go; goal evaluator / `MetricConfigBridge` differ only by entry types; pulse button parts (the shared logo needs `LocalEumeterLogo` provided on the phone first) |
+| §10.4 eumessages phone/desktop fork | not started | needed before eumessages is carried |
+| §10.6 every app's own data page | eumessages Mirror, euweather history | the rest of the table |
