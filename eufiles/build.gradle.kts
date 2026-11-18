@@ -70,6 +70,17 @@ android {
     sourceSets["main"].kotlin.srcDir("../ui-core/src/main/kotlin/com/eumeter/ui/filesmanager")
 }
 
+// eumeter's grid rules (ui-core grid/GridEdit.kt, pure arithmetic): an arranged folder places its tiles by them
+// (filesmanager/FolderLayout.kt). Just those files — GridEdit, the grid's column count beside it (PanelGridLayout)
+// and the plain panel data it names (model/PanelModels); the rest of ui-core is eumeter's.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    if (!name.contains("Test")) source(
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/GridEdit.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/PanelGridLayout.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/model/PanelModels.kt",
+    )
+}
+
 dependencies {
     // the family seam: one permission, one provider, one client (eu-seam)
     implementation(project(":eu-seam"))

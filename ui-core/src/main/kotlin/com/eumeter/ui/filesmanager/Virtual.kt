@@ -32,6 +32,9 @@ object Virtual {
         }
     }
 
+    /** The scopes as last read (no look at the folder) — a first frame while [scopes] looks again. */
+    val lastScopes: List<RecordScope> get() = synchronized(this) { cache }
+
     private fun scopeOf(lib: FilesHost, loc: Loc) = scopes(lib).firstOrNull { it.key == loc.root.removePrefix("eumeter:") }
 
     private fun inventoryOf(lib: FilesHost, root: String): Inventory? {
@@ -47,6 +50,13 @@ object Virtual {
             val here = loc.path.ifEmpty { null }
             buildList {
                 scope.children(here).forEach { d -> add(Item(Loc(loc.root, d.uid), d.name, true)) }
+                if (here == null) {
+                    // notes filed at home sit at the top of the cabinets folder (FILING_CABINET_SPEC §16)
+                    val a = lib.recordAccess ?: return@buildList
+                    a.list(scope.cabinetsDir).orEmpty().filter { !it.isDir && it.name.endsWith(".md") && !it.name.startsWith(".") }.forEach { n ->
+                        add(Item(Loc("note:${scope.key}", "${scope.cabinetsDir}/${n.name}"), n.name, false, n.size, n.modified, "text/markdown"))
+                    }
+                }
                 if (here != null) {
                     scope.byUid(here)?.folderLink?.let { l ->
                         add(Item(Loc("inv:${l.deviceId}:${l.folderUid}", ""), l.name.ifEmpty { "Folder" }, true))

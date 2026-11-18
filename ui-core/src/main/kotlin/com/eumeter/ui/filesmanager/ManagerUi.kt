@@ -390,7 +390,7 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
         Screen.Trash -> TrashScreen(lib, onBack = back)
         Screen.Recent -> RecentScreen(lib, onBack = back, onFolder = { p.go(Screen.Browse(it)) })
         Screen.Starred -> StarredScreen(lib, prefs, onBack = back, onFolder = { p.go(Screen.Browse(it)) })
-        Screen.Home -> HomeScreen(lib, prefs, wide, onRecent = { p.go(Screen.Recent) }, onOpenFolder = { d, u ->
+        Screen.Home -> HomeScreen(lib, prefs, wide, memory = p.memoryOf(Screen.Home), onRecent = { p.go(Screen.Recent) }, onOpenFolder = { d, u ->
                 val live = if (d == lib.deviceId) lib.locOfTracked(u) else null
                 p.go(if (live != null) Screen.Browse(live) else Screen.Folder(d, u, "")) },
             onBrowse = { p.go(Screen.Browse(it)) }, onTrash = { p.go(Screen.Trash) }, onDuplicates = { p.go(Screen.Duplicates) },
@@ -443,7 +443,9 @@ internal fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit
  * eumeter's cabinets and rooms, then each other device; the tools behind ⋮.
  */
 @Composable
-private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean, onRecent: () -> Unit, onOpenFolder: (String, String) -> Unit, onPlace: (Catalog.Place) -> Unit,
+private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
+                       /** Where home was scrolled to when it was left — Back from a room lands where the room's row was, not at the top. */
+                       memory: IntArray = IntArray(4), onRecent: () -> Unit, onOpenFolder: (String, String) -> Unit, onPlace: (Catalog.Place) -> Unit,
                        onReport: (String) -> Unit, onSettings: () -> Unit, onLink: () -> Unit, onConnectRecord: () -> Unit,
                        onPhone: () -> Unit, onBrowse: (Loc) -> Unit = {}, onTrash: () -> Unit = {}, onDuplicates: () -> Unit = {},
                        onMarks: () -> Unit = {}, onRoot: (BrowseRoot) -> Unit = { onBrowse(it.loc) }, onStarred: () -> Unit = {}) {
@@ -499,10 +501,15 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean, onRecent: 
             }
             return@Column
         }
-        val recent by produceState(emptyList<Item>(), lib.browseVersion, lib.fullAccess) {
+        // starting from what was there last time, so a return home lays out as it was left before the fresh look lands
+        val recent by produceState(lastRecent, lib.browseVersion, lib.fullAccess) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { lib.recent(12) }.getOrDefault(emptyList()) }
+            lastRecent = value
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        // RETURNING HOME (Back from a room, a folder) finds it where it was left (Jim, 2026-11-18: "back again snaps to top of eufiles home")
+        val homeList = androidx.compose.foundation.lazy.rememberLazyListState(memory[0], memory[1])
+        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { memory[0] = homeList.firstVisibleItemIndex; memory[1] = homeList.firstVisibleItemScrollOffset } }
+        LazyColumn(Modifier.fillMaxSize(), state = homeList) {
             // ── recent: the files you were just in (Files by Google's first strip) ──
             if (recent.isNotEmpty()) {
                 item {
@@ -547,7 +554,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean, onRecent: 
             }
             // ── eumeter: its cabinets and rooms (read-only) ──
             if (lib.recordAccess != null) item {
-                val scopes by produceState(emptyList<com.eumeter.ui.files.core.RecordScope>(), lib.browseVersion, lib.recordConnected) {
+                val scopes by produceState(Virtual.lastScopes, lib.browseVersion, lib.recordConnected) {
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Virtual.scopes(lib) }.getOrDefault(emptyList()) }
                 }
                 if (scopes.isNotEmpty()) Column {
@@ -579,6 +586,9 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean, onRecent: 
         }
     }
 }
+
+/** Home's recent strip as last seen (this run), its first frame on a return. */
+private var lastRecent: List<Item> = emptyList()
 
 /** One row of a list that goes somewhere: icon, title, a quiet second line. */
 @Composable

@@ -23,11 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +36,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.MoreVert
@@ -179,7 +176,11 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
+    // the arranged grid's rows (ArrangedGrid) — a list of rows, so it restores like the list
+    val gridState = rememberLazyListState()
+    // LIST OR GRID, PER FOLDER (2026-11-18), and the grid's arrangement: stored only once someone changes them
+    val gridOn = prefs.gridFor(loc)
+    var arranging by remember(loc) { mutableStateOf(false) }
 
     // the listing — reloads keep the old one on screen until the new one is in
     var listing by remember(loc, showHidden) { mutableStateOf<Result<List<Item>>?>(null) }
@@ -216,17 +217,18 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     val readOnly = Virtual.isVirtual(loc)
     // a COLLECTION (every image on the phone…): its files can be acted on, but it isn't a folder to put things in
     val collection = loc.root.startsWith("cat:")
-    val fixed = readOnly || collection
+    // ...and eumeter's parts of its folder take nothing new (its cabinet folders and the folder's top do)
+    val fixed = readOnly || collection || RecordRoles.closedFolder(lib, loc)
     // where this folder sits: the crumbs, and the folder above it (none above a top folder: there the arrow leads Home)
     val crumbs = if (readOnly) Virtual.crumbs(lib, loc) else lib.crumbs(loc)
     val above: Loc? = crumbs.getOrNull(crumbs.size - 2)?.second?.takeIf { it != loc }
 
     // BACK, by the rule (NavStack.kt): what lies over the screen, then the selection, then the search —
     // and only then (not handled here) the screen before this one.
-    val step = backStep(overlay = editingPath, selecting = selected.isNotEmpty(), searching = searching)
+    val step = backStep(overlay = editingPath || arranging, selecting = selected.isNotEmpty(), searching = searching)
     lib.BackHandler(enabled = active && step.isLocal) {
         when (step) {
-            BackStep.CLOSE_OVERLAY -> editingPath = false
+            BackStep.CLOSE_OVERLAY -> { editingPath = false; arranging = false }
             BackStep.LEAVE_SELECTION -> selected = emptySet()
             BackStep.LEAVE_SEARCH -> { searching = false; query = "" }
             else -> {}
@@ -276,6 +278,37 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     }
     val chosen = shown.filter { keyOf(it) in selected }
 
+    // THE ARRANGEMENT (FolderLayout): arranged tiles at their cells, the rest flowing in the sort order. A search
+    // (or a collection, or a search below) shows only some things, so it flows plainly and can't be arranged.
+    val canArrange = gridOn && !searching && !collection
+    val arranged = remember(loc, prefs.folderVersion) { prefs.arrangementOf(loc) }
+    val placed = remember(shown, arranged, canArrange) { FolderLayout.place(shown.map { it.name }, if (canArrange) arranged else emptyMap()) }
+    if (!canArrange && arranging) arranging = false
+
+    // EUMETER'S PARTS (RecordRoles, docs/EUFILES_RECORD_OPS.md): inside eumeter's folder, or its own view of cabinets and
+    // rooms, each thing's role — what eumeter knows it as, and so what eufiles may do to it or ask eumeter to do.
+    val inRecord = RecordRoles.inRecord(lib, loc)
+    val roles by produceState(emptyMap<String, RecordRole>(), listing, inRecord) {
+        value = if (!inRecord) emptyMap() else withContext(Dispatchers.IO) {
+            runCatching { RecordRoles.of(lib, loc, listing?.getOrNull().orEmpty()) }.getOrDefault(emptyMap()) }
+    }
+    val folderRole by produceState<RecordRole?>(null, loc, listing, inRecord) {
+        value = if (!inRecord) null else withContext(Dispatchers.IO) { runCatching { RecordRoles.ofFolder(lib, loc) }.getOrNull() }
+    }
+    // what this eumeter takes from eufiles (asked only here, never for an ordinary folder)
+    val offers by produceState(emptySet<String>(), loc, inRecord) {
+        value = if (!inRecord) emptySet() else withContext(Dispatchers.IO) { runCatching { lib.eumeterOffers() }.getOrDefault(emptySet()) }
+    }
+    fun eumeters(i: Item) = RecordRoles.eumeters(lib, i)
+    /** Cut moves files away: never eumeter's (copying them elsewhere is harmless). */
+    fun cutOk(t: List<Item>): Boolean {
+        val bad = t.filter(::eumeters)
+        if (bad.isNotEmpty()) lib.problem = (if (bad.size == 1) "“${bad[0].name}” is" else counted(bad.size, "item") + " are") +
+            " eumeter's — moving it would break eumeter's record. Copy it instead, or change it in eumeter."
+        return bad.isEmpty()
+    }
+    fun editInEumeter(n: com.eumeter.ui.files.core.RecordRefs.NoteRef) = lib.openInEumeter(com.eumeter.ui.files.core.EumeterAsks.noteLink(n.uid, n.name))
+
     // the marks, inside a tracked folder
     val spot = if (readOnly) null else lib.trackedSpot(loc)
     val vspot = if (readOnly) Virtual.spot(lib, loc) else null
@@ -294,7 +327,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         lib.canOpenArchive(i) && !i.name.endsWith(".epub", ignoreCase = true) -> onArchive(i)
         else -> lib.openItem(i)
     }
-    fun ask(what: String, t: List<Item>) { if (t.isNotEmpty() || what == "new" || what == "newfile") { targets = t; asking = what } }
+    fun ask(what: String, t: List<Item>) { if (t.isNotEmpty() || what == "new" || what == "newfile" || what == "delete-here") { targets = t; asking = what } }
     fun pasteBlock(c: Clip): String? = when {
         c.items.any { it.isDir && (loc == it.loc || loc.root == it.loc.root && loc.path.startsWith(it.loc.path + "/")) } -> "Not into itself"
         c.move && c.items.all { parentOf(it.loc) == loc } -> "Already here"
@@ -339,10 +372,11 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         }
     }
     fun bringIntoView(i: Int) = scope.launch {
-        if (prefs.grid) { if (gridState.layoutInfo.visibleItemsInfo.none { it.index == i && it.offset.y >= 0 }) gridState.scrollToItem(maxOf(0, i)) }
+        if (gridOn) { shown.getOrNull(i)?.let { placed[it.name] }?.let { c -> val v = gridState.layoutInfo.visibleItemsInfo
+            if (v.size < 3 || c.row <= v.first().index || c.row >= v.last().index) gridState.scrollToItem(maxOf(0, c.row - 1)) } }
         else { val v = listState.layoutInfo.visibleItemsInfo; if (v.size < 3 || i <= v.first().index || i >= v.last().index) listState.scrollToItem(maxOf(0, i - 2)) }
     }
-    fun columns(): Int = if (!prefs.grid) 1 else gridState.layoutInfo.visibleItemsInfo.let { v -> v.count { it.offset.y == v.firstOrNull()?.offset?.y }.coerceAtLeast(1) }
+    fun columns(): Int = if (!gridOn) 1 else FolderLayout.PER_ROW
 
     LaunchedEffect(loc, asking, searching, editingPath) { if (asking == null && !searching && !editingPath) runCatching { focus.requestFocus() } }
 
@@ -358,30 +392,30 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             alt -> false
             e.key == Key.DirectionDown -> { move(if (cursor < 0) 0 else cursor + columns()); true }
             e.key == Key.DirectionUp -> { move(if (cursor < 0) 0 else cursor - columns()); true }
-            e.key == Key.DirectionRight && prefs.grid -> { move(cursor + 1); true }
-            e.key == Key.DirectionLeft && prefs.grid -> { move(cursor - 1); true }
+            e.key == Key.DirectionRight && gridOn -> { move(cursor + 1); true }
+            e.key == Key.DirectionLeft && gridOn -> { move(cursor - 1); true }
             e.key == Key.MoveHome -> { move(0); true }
             e.key == Key.MoveEnd -> { move(shown.lastIndex); true }
             e.key == Key.PageDown -> { move(cursor + 10 * columns()); true }
             e.key == Key.PageUp -> { move(cursor - 10 * columns()); true }
             e.key == Key.Enter || e.key == Key.NumPadEnter -> { cur?.let(::openIt); cur != null }
             e.key == Key.Spacebar && cur != null && !ctrl -> { toggle(cur); true }
-            e.key == Key.Escape -> when { selected.isNotEmpty() -> { selected = emptySet(); true }; searching -> { searching = false; query = ""; true }; else -> false }
+            e.key == Key.Escape -> when { arranging -> { arranging = false; true }; selected.isNotEmpty() -> { selected = emptySet(); true }; searching -> { searching = false; query = ""; true }; else -> false }
             ctrl && e.key == Key.A -> { selected = shown.map(::keyOf).toSet(); true }
             ctrl && e.key == Key.C && !readOnly -> { if (t.isNotEmpty()) { onClip(Clip(t, false)); lib.lastNote = "Copied — paste where it should go" }; true }
-            ctrl && e.key == Key.X && !readOnly -> { if (t.isNotEmpty()) { onClip(Clip(t, true)); lib.lastNote = "Cut — paste where it should go" }; true }
+            ctrl && e.key == Key.X && !readOnly -> { if (t.isNotEmpty() && cutOk(t)) { onClip(Clip(t, true)); lib.lastNote = "Cut — paste where it should go" }; true }
             ctrl && e.key == Key.V -> { pasteHere(); true }
-            e.key == Key.Delete && !readOnly -> { ask("delete", t); true }
+            e.key == Key.Delete && (!readOnly || inRecord) -> { ask("delete", t); true }
             e.key == Key.F3 && split != null -> { split(); true }
-            e.key == Key.F2 && !readOnly -> { t.singleOrNull()?.let { ask("rename", listOf(it)) }; true }
+            e.key == Key.F2 && !readOnly -> { t.singleOrNull()?.let { if (eumeters(it)) cutOk(listOf(it)) else ask("rename", listOf(it)) }; true }
             ctrl && shift && e.key == Key.N && !fixed -> { ask("new", emptyList()); true }
             ctrl && e.key == Key.H -> { prefs.chooseHidden(!showHidden); true }
             ctrl && e.key == Key.F -> { searching = true; true }
             ctrl && e.key == Key.L -> { editingPath = lib.pathOf(loc) != null; true }
             e.key == Key.F5 || (ctrl && e.key == Key.R) -> { tick++; true }
             ctrl && e.key == Key.D -> { prefs.toggleBookmark(loc, lib.label(loc)); true }
-            ctrl && e.key == Key.One -> { prefs.chooseGrid(false); true }
-            ctrl && e.key == Key.Two -> { prefs.chooseGrid(true); true }
+            ctrl && e.key == Key.One -> { prefs.chooseGridFor(loc, false); arranging = false; true }
+            ctrl && e.key == Key.Two -> { prefs.chooseGridFor(loc, true); true }
             ctrl && e.key == Key.I -> { if (t.size == 1) ask("details", t); true }
             !ctrl -> {
                 // type a name to jump to it
@@ -415,14 +449,16 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 if (roomy) IconButton(onClick = selectAll) { Icon(Icons.Outlined.SelectAll, "Select all") }
                 if (!readOnly) {
                     IconButton(onClick = { onClip(Clip(chosen, move = false)); selected = emptySet() }) { Icon(Icons.Outlined.ContentCopy, "Copy") }
-                    IconButton(onClick = { onClip(Clip(chosen, move = true)); selected = emptySet() }) { Icon(Icons.Outlined.ContentCut, "Cut") }
+                    IconButton(onClick = { if (cutOk(chosen)) { onClip(Clip(chosen, move = true)); selected = emptySet() } }) { Icon(Icons.Outlined.ContentCut, "Cut") }
                     if (roomy && lib.canShare && chosen.none { it.isDir }) IconButton(onClick = { lib.shareItems(chosen) }) { Icon(Icons.Outlined.Share, "Share") }
                     IconButton(onClick = { ask("delete", chosen) }) { EuDeleteIcon("Delete") }
+                } else if (inRecord && chosen.size == 1 && roles[keyOf(chosen[0])]?.ask?.first in offers) {
+                    IconButton(onClick = { ask("delete", chosen) }) { EuDeleteIcon("Delete in eumeter") }
                 }
                 Box {
                     IconButton(onClick = { moreMenu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                     DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
-                        ItemMenu(lib, prefs, loc, chosen, readOnly, basics = false, spot = spot, close = { moreMenu = false },
+                        ItemMenu(lib, prefs, loc, chosen, readOnly, basics = false, spot = spot, roles = roles, offers = offers, close = { moreMenu = false },
                             open = ::openIt, onOpen = onOpen, onArchive = { selected = emptySet(); onArchive(it) },
                             ask = { w, t -> ask(w, t) }, clip = { c -> onClip(c); selected = emptySet() }, copyPaths = ::copyPaths,
                             done = { selected = emptySet() }, selectAll = selectAll.takeIf { !roomy }, share = !roomy)
@@ -449,6 +485,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     IconButton(onClick = { moreMenu = true }) { Icon(Icons.Outlined.MoreVert, "More", tint = tint) }
                     DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                         FolderMenu(lib, prefs, loc, fixed, spot, clip, ::pasteBlock, close = { moreMenu = false },
+                            eumeterAsk = folderRole?.ask?.takeIf { it.first in offers }?.let { { ask("delete-here", emptyList()) } },
                             ask = { w -> ask(w, emptyList()) }, paste = ::pasteHere, selectAll = { selected = shown.map(::keyOf).toSet() },
                             refresh = { tick++ }, typePath = { editingPath = true }, copyPath = { lib.pathOf(loc)?.let { clipboard.setText(AnnotatedString(it)); lib.lastNote = "Path copied" } },
                             split = split, splitOn = splitOn, newTab = onNewTab?.let { f -> { f(loc) } })
@@ -483,7 +520,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 Spacer(Modifier.weight(1f).height(40.dp).then(if (lib.pathOf(loc) != null) Modifier.clickable { editingPath = true } else Modifier))
             }
         }
-        if (readOnly && loc.root.startsWith("eumeter:")) Text("From eumeter — notes are readable copies; change them in eumeter.",
+        if (readOnly && loc.root.startsWith("eumeter:")) Text("From eumeter — notes here are readable copies; “Edit in eumeter” opens the note itself.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
 
         // ── search ──
@@ -514,9 +551,22 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { prefs.chooseGrid(!prefs.grid) }) {
-                    Icon(if (prefs.grid) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
-                        if (prefs.grid) "Show as a list" else "Show as a grid", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                // ARRANGE: eumeter's edit mode for this folder's grid — drag things where they belong
+                if (canArrange) {
+                    if (arranging) {
+                        if (arranged.isNotEmpty()) TextButton(onClick = {
+                            val before = arranged
+                            prefs.arrange(loc, emptyMap()); prefs.did("Put back in order") { prefs.arrange(loc, before) }
+                        }) { EuLabel("Put back in order", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        FilledTonalButton(onClick = { arranging = false }) { EuLabel("Done") }
+                    } else TextButton(onClick = { selected = emptySet(); arranging = true }) {
+                        EuLabel("Arrange", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                // list or grid, for THIS folder (the gear on eufiles' home sets what every other folder shows)
+                IconButton(onClick = { prefs.chooseGridFor(loc, !gridOn); arranging = false }) {
+                    Icon(if (gridOn) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                        if (gridOn) "Show this folder as a list" else "Show this folder as a grid", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -596,14 +646,20 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     else -> parentOf(i.loc)?.let { p -> p.path.removePrefix(loc.path).trim('/').replace("/", " › ").ifEmpty { null } }
                 } }
                 if (shown.isEmpty() && searching && q.isNotEmpty() && deepNote == null) Quiet("Nothing called that " + if (deepOn) "here or below." else "in this folder.")
-                if (prefs.grid) LazyVerticalGrid(GridCells.Adaptive(112.dp), state = gridState, modifier = Modifier.fillMaxSize(),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
-                    gridItemsIndexed(shown, key = { _, i -> keyOf(i) }) { idx, i ->
+                if (gridOn) Column(Modifier.fillMaxSize()) {
+                    if (arranging) ArrangingHint("Drag things where you want them — this folder keeps the arrangement on this ${lib.deviceNoun}. New things fill the first free places.")
+                    ArrangedGrid(shown, ::keyOf, nameOf = { it.name }, placed = placed, arranging = arranging, state = gridState,
+                        onMove = { name, to ->
+                            val before = arranged
+                            val now = FolderLayout.move(items.map { it.name }, arranged, name, to)
+                            if (now != before) { prefs.arrange(loc, now); prefs.did("Moved “$name”") { prefs.arrange(loc, before) } }
+                        }) { i ->
+                        val idx = shown.indexOf(i)
                         val sel = keyOf(i) in selected
-                        Column(Modifier.padding(4.dp).clip(RoundedCornerShape(12.dp))
+                        Column(Modifier.fillMaxSize().padding(4.dp).clip(RoundedCornerShape(12.dp))
                             .background(when { sel -> MaterialTheme.colorScheme.secondaryContainer; kbd && idx == cursor -> MaterialTheme.colorScheme.surfaceVariant; else -> Color.Transparent })
-                            .itemInput(i).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) { ItemThumb(lib, i, 88.dp, sel, iconSize = 48.dp) }
+                            .then(if (arranging) Modifier else Modifier.itemInput(i)).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) { ItemThumb(lib, i, 72.dp, sel, iconSize = 44.dp) }
                             Spacer(Modifier.height(6.dp))
                             Text(i.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                             where(i)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -629,6 +685,10 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (prefs.isStarred(i.loc)) Icon(Icons.Outlined.Star, "Starred", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp).size(16.dp))
+                            // a note's copy: straight to the note, in eumeter
+                            roles[keyOf(i)]?.note?.takeIf { lib.canOpenInEumeter }?.let { n ->
+                                IconButton(onClick = { editInEumeter(n) }) { Icon(Icons.Outlined.Edit, "Edit in eumeter", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            }
                             if (e != null && inv != null && !e.isDir) FileMarks(lib.catalog.locations(inv, e), inv.source)
                         }
                     }
@@ -640,10 +700,12 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     Box(Modifier.offset { IntOffset(c.at.x.toInt(), c.at.y.toInt()) }) {
                         DropdownMenu(expanded = true, onDismissRequest = { ctx = null }) {
                             if (c.item == null) FolderMenu(lib, prefs, loc, fixed, spot, clip, ::pasteBlock, close = { ctx = null },
+                                eumeterAsk = folderRole?.ask?.takeIf { it.first in offers }?.let { { ask("delete-here", emptyList()) } },
                                 ask = { w -> ask(w, emptyList()) }, paste = ::pasteHere, selectAll = { selected = shown.map(::keyOf).toSet() },
                                 refresh = { tick++ }, typePath = { editingPath = true },
                                 copyPath = { lib.pathOf(loc)?.let { clipboard.setText(AnnotatedString(it)); lib.lastNote = "Path copied" } })
                             else ItemMenu(lib, prefs, loc, if (keyOf(c.item) in selected) chosen else listOf(c.item), readOnly, basics = true, spot = spot,
+                                roles = roles, offers = offers,
                                 close = { ctx = null }, open = ::openIt, onOpen = onOpen, onArchive = onArchive, ask = { w, t -> ask(w, t) },
                                 clip = { cl -> onClip(cl); selected = emptySet() }, copyPaths = ::copyPaths, done = { selected = emptySet() }, onNewTab = onNewTab)
                         }
@@ -676,13 +738,36 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             }
         } ?: run { asking = null }
         "delete" -> {
-            val what = if (targets.size == 1) "“${targets[0].name}”" else counted(targets.size, "item")
-            AlertDialog(onDismissRequest = { asking = null }, title = { Text("Delete $what?") },
-                text = { Text(lib.deleteWords(targets)) },
-                confirmButton = { TextButton(onClick = { asking = null; val c = targets; selected = emptySet(); trashWithUndo(c) }) {
-                    EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
-                dismissButton = { TextButton(onClick = { asking = null }) { EuLabel("Cancel") } })
+            // EUMETER'S THINGS ARE NEVER DELETED AS FILES (docs/EUFILES_RECORD_OPS.md): a note, a cabinet, a room is
+            // asked of eumeter; its machinery stays, and the dialog says why. The person's own files go as files.
+            val own = targets.filter { !eumeters(it) }
+            val theirs = targets.filter { eumeters(it) }
+            when {
+                theirs.isEmpty() -> {
+                    val what = if (targets.size == 1) "“${targets[0].name}”" else counted(targets.size, "item")
+                    // in eumeter's folder: what refers to it, and that the deletion travels
+                    val extra = targets.mapNotNull { i -> RecordRoles.whereOf(lib, i)?.let { w ->
+                        com.eumeter.ui.files.core.RecordParts.rawDeleteWords(w, roles[keyOf(i)]?.cabinetName) } }.filter { it.isNotEmpty() }.distinct()
+                    AlertDialog(onDismissRequest = { asking = null }, title = { Text("Delete $what?") },
+                        text = { Text((listOf(lib.deleteWords(targets)) + extra).joinToString("\n\n")) },
+                        confirmButton = { TextButton(onClick = { asking = null; val c = targets; selected = emptySet(); trashWithUndo(c) }) {
+                            EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
+                        dismissButton = { TextButton(onClick = { asking = null }) { EuLabel("Cancel") } })
+                }
+                targets.size == 1 -> EumeterDeleteDialog(lib, targets[0], roles[keyOf(targets[0])], offers, scope, onDone = { asking = null; selected = emptySet() })
+                else -> AlertDialog(onDismissRequest = { asking = null },
+                    title = { Text(if (theirs.size == 1) "“${theirs[0].name}” is eumeter's" else counted(theirs.size, "item") + " are eumeter's") },
+                    text = { Text("eumeter keeps " + (if (theirs.size == 1) "it" else "them") + " in its record, so eufiles doesn't delete " +
+                        (if (theirs.size == 1) "it" else "them") + " as files" + (if (own.isEmpty()) " — choose one at a time to ask eumeter." else
+                        ". The other " + counted(own.size, "item") + " can go: " + lib.deleteWords(own))) },
+                    confirmButton = { if (own.isNotEmpty()) TextButton(onClick = { asking = null; selected = emptySet(); trashWithUndo(own) }) {
+                        EuLabel("Delete the other " + own.size, color = MaterialTheme.colorScheme.error) } },
+                    dismissButton = { TextButton(onClick = { asking = null }) { EuLabel(if (own.isEmpty()) "OK" else "Cancel") } })
+            }
         }
+        // this folder itself (a room's, a cabinet's): eumeter is asked
+        "delete-here" -> EumeterDeleteDialog(lib, Item(loc, if (readOnly) Virtual.label(lib, loc) else lib.label(loc), true), folderRole, offers, scope,
+            onDone = { asking = null })
         "zip" -> {
             val t = targets
             var name by remember { mutableStateOf(TextFieldValue((if (t.size == 1) t[0].name.substringBeforeLast('.').ifEmpty { t[0].name } else lib.label(loc)) + ".zip")) }
@@ -733,6 +818,50 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     }
 }
 
+/**
+ * DELETE ONE OF EUMETER'S THINGS — eufiles never does it as files. A note, a
+ * cabinet, a room: eumeter is asked ([FilesHost.askEumeter]) and comes forward
+ * with its own confirmation. eumeter's machinery, or an eumeter that can't be
+ * asked yet: the dialog says why it stays and where it is done instead.
+ */
+@Composable
+private fun EumeterDeleteDialog(lib: FilesHost, item: Item, role: RecordRole?, offers: Set<String>, scope: kotlinx.coroutines.CoroutineScope, onDone: () -> Unit) {
+    val ask = role?.ask
+    val where = role?.where ?: RecordRoles.whereOf(lib, item)
+    val what = when {
+        role?.note != null -> "the note “${role.note.name}”"
+        role?.cabinet != null -> "the cabinet “${role.cabinet.name}”"
+        role?.roomUid != null -> "the room “${role.roomName ?: item.name}”"
+        else -> "“${item.name}”"
+    }
+    if (ask != null && ask.first in offers) {
+        val room = ask.first == com.eumeter.ui.files.core.EumeterAsks.DELETE_ROOM
+        AlertDialog(onDismissRequest = onDone, title = { Text("Delete $what?") },
+            text = { Text("eumeter keeps " + (if (room) "this room's whole record" else "this") + " in its record, so eumeter does the deleting — " +
+                "it comes forward and asks you there, then removes it on every device the proper way." +
+                if (room) "\n\nA room someone shared with you is left, not deleted." else "") },
+            // filled (FAMILY_UI §10)? No: this press only asks eumeter; eumeter's own confirmation is the irreversible one
+            confirmButton = { FilledTonalButton(onClick = {
+                onDone()
+                scope.launch {
+                    val why = withContext(Dispatchers.IO) { runCatching { lib.askEumeter(ask.first, ask.second) }.getOrElse { it.message ?: "eumeter didn't answer." } }
+                    if (why != null) lib.problem = why else lib.lastNote = "Asked eumeter — confirm there"
+                }
+            }) { EuLabel("Ask eumeter") } },
+            dismissButton = { TextButton(onClick = onDone) { EuLabel("Cancel") } })
+    } else {
+        val why = when {
+            ask != null -> "eumeter keeps $what in its record, so eumeter does the deleting. " +
+                (if (lib.recordConnected) "This eumeter can't be asked from eufiles yet" + (if (lib.deviceNoun == "computer") " (or isn't running)" else "") +
+                    " — delete it in eumeter." else "Delete it in eumeter.")
+            where != null -> com.eumeter.ui.files.core.RecordParts.whyNot(where).ifEmpty { "eumeter keeps this." }
+            else -> "eumeter keeps this in its record — change it in eumeter."
+        }
+        AlertDialog(onDismissRequest = onDone, title = { Text("“${item.name}” stays") }, text = { Text(why) },
+            confirmButton = { TextButton(onClick = onDone) { EuLabel("OK") } })
+    }
+}
+
 @Composable
 private fun NameDialog(title: String, value: TextFieldValue, onValue: (TextFieldValue) -> Unit, verb: String, ok: Boolean, onDismiss: () -> Unit, onOk: () -> Unit) {
     val f = remember { FocusRequester() }
@@ -748,6 +877,8 @@ private fun NameDialog(title: String, value: TextFieldValue, onValue: (TextField
 /** What can be done to [t] — the right-click menu, and the selection bar's ⋮ (where [basics] already sit as icons). */
 @Composable
 private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, readOnly: Boolean, basics: Boolean, spot: Pair<String, String>?,
+                     /** What eumeter knows these as (RecordRoles), and what it takes from eufiles here. */
+                     roles: Map<String, RecordRole> = emptyMap(), offers: Set<String> = emptySet(),
                      close: () -> Unit, open: (Item) -> Unit, onOpen: (Loc) -> Unit, onArchive: (Item) -> Unit, ask: (String, List<Item>) -> Unit,
                      clip: (Clip) -> Unit, copyPaths: (List<Item>) -> Unit, done: () -> Unit, onNewTab: ((Loc) -> Unit)? = null,
                      /** The selection bar on a narrow screen: what its icons had no room for. */
@@ -755,10 +886,15 @@ private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, re
     @Composable fun entry(label: String, danger: Boolean = false, run: () -> Unit) = DropdownMenuItem(
         text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) }, onClick = { close(); run() })
     val one = t.singleOrNull()
+    // eumeter's own (its record, a note's copy, a room's folder): never renamed, moved or deleted as a file
+    val eumeters = t.any { RecordRoles.eumeters(lib, it) }
+    val role = one?.let { roles[it.loc.root + "|" + it.loc.path] }
     if (selectAll != null) entry("Select all", run = selectAll)
     if (share && !readOnly && lib.canShare && t.none { it.isDir }) entry("Share") { lib.shareItems(t) }
     if (selectAll != null || share) HorizontalDivider()
     if (one != null) entry("Open") { open(one) }
+    // A NOTE'S COPY → THE NOTE (Jim, 2026-11-18: "link directly to eumeter note to edit it if wanted")
+    role?.note?.let { n -> if (lib.canOpenInEumeter) entry("Edit in eumeter") { lib.openInEumeter(com.eumeter.ui.files.core.EumeterAsks.noteLink(n.uid, n.name)) } }
     if (one != null && one.isDir && onNewTab != null) entry("Open in new tab") { onNewTab(one.loc) }
     if (one != null && !one.isDir && !readOnly) entry("Open with…") { lib.openItemWith(one) }
     if (one != null && one.isDir && lib.canTerminal && !readOnly) entry("Open in terminal") { lib.openTerminal(one.loc) }
@@ -769,12 +905,12 @@ private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, re
     }
     if (basics && !readOnly) {
         HorizontalDivider()
-        entry("Cut") { clip(Clip(t, move = true)) }
+        if (!eumeters) entry("Cut") { clip(Clip(t, move = true)) }
         entry("Copy") { clip(Clip(t, move = false)) }
         if (lib.canShare && t.none { it.isDir }) entry("Share") { lib.shareItems(t); done() }
     }
     if (!readOnly) {
-        if (one != null) entry("Rename…") { ask("rename", t) }
+        if (one != null && !eumeters) entry("Rename…") { ask("rename", t) }
         if (lib.canCompress(t)) entry("Compress into a .zip…") { ask("zip", t) }
     }
     if (t.any { lib.pathOf(it.loc) != null }) entry(if (t.size == 1) "Copy path" else "Copy paths") { copyPaths(t) }
@@ -792,7 +928,12 @@ private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, re
         }
     }
     if (one != null) entry("Details") { ask("details", t) }
-    if (basics && !readOnly) { HorizontalDivider(); entry("Delete…", danger = true) { ask("delete", t) } }
+    // eumeter's thing: eumeter is asked, confirms in its own window, and does it properly; eumeter's machinery: the
+    // confirmation says why it stays and where it is done instead (the action is never hidden)
+    if (basics && (!readOnly || role?.ask != null)) {
+        HorizontalDivider()
+        entry(if (role?.ask?.first in offers) "Delete in eumeter…" else "Delete…", danger = true) { ask("delete", t) }
+    }
 }
 
 /** What can be done here — the ⋮ in the bar, and a right-click on the empty space. */
@@ -800,6 +941,8 @@ private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, re
 private fun FolderMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, readOnly: Boolean, spot: Pair<String, String>?, clip: Clip?,
                        pasteBlock: (Clip) -> String?, close: () -> Unit, ask: (String) -> Unit, paste: () -> Unit, selectAll: () -> Unit,
                        refresh: () -> Unit, typePath: () -> Unit, copyPath: () -> Unit,
+                       /** This folder is a room or cabinet of eumeter's that eumeter can be asked to delete. */
+                       eumeterAsk: (() -> Unit)? = null,
                        split: (() -> Unit)? = null, splitOn: Boolean = false, newTab: (() -> Unit)? = null) {
     @Composable fun entry(label: String, enabled: Boolean = true, trailing: (@Composable () -> Unit)? = null, run: () -> Unit) =
         DropdownMenuItem(text = { Text(label) }, enabled = enabled, trailingIcon = trailing, onClick = { close(); run() })
@@ -822,6 +965,7 @@ private fun FolderMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, readOnly: Boole
     entry(if (prefs.isBookmarked(loc)) "Remove bookmark" else "Add to bookmarks") { prefs.toggleBookmark(loc, if (Virtual.isVirtual(loc)) Virtual.label(lib, loc) else lib.label(loc)) }
     if (lib.canPutOnHome) entry("Put on home") { lib.putOnHome(loc, if (Virtual.isVirtual(loc)) Virtual.label(lib, loc) else lib.label(loc)) }
     if (lib.canTrack && spot == null && !readOnly) entry("Keep track of this folder") { lib.track(loc) }
+    if (eumeterAsk != null) { HorizontalDivider(); DropdownMenuItem(text = { Text("Delete in eumeter…", color = MaterialTheme.colorScheme.error) }, onClick = { close(); eumeterAsk() }) }
 }
 
 // ── recent ──────────────────────────────────────────────────────────────────

@@ -829,6 +829,41 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
         xdgOpen(tmp)
     }
 
+    // ── eumeter, asked (docs/EUFILES_RECORD_OPS.md) — over eumeter's family socket, while it runs ──
+    override val recordPath: String? get() = eumeter?.let { File(it).absolutePath }
+    override val canOpenInEumeter: Boolean get() = com.eumeter.desk.XdgPaths.socket(com.eumeter.common.EuApps.EUMETER.name).exists()
+    override fun openInEumeter(link: com.eumeter.common.EuLink) {
+        Thread({
+            val r = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUMETER,
+                JSONObject().put("op", com.eumeter.ui.files.core.EumeterAsks.OPEN).put("link", link.format()), timeoutMs = 3_000)
+            when {
+                r == null -> problem = "eumeter isn't running — open it, then try again."
+                !r.optBoolean("ok") -> problem = "eumeter couldn't find “${link.title()}” — it may have been deleted, or be in a room this computer doesn't hold."
+            }
+        }, "eufiles-open-in-eumeter").apply { isDaemon = true }.start()
+    }
+    override suspend fun eumeterOffers(): Set<String> = withContext(Dispatchers.IO) {
+        val r = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUMETER, JSONObject().put("op", "hello"), timeoutMs = 800)
+            ?: return@withContext emptySet()
+        r.optJSONArray("offers")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()
+    }
+    /**
+     * `{"op":"delete-room","room":<uid>,"name":…,"from":"eufiles"}` and the like:
+     * eumeter answers at once (`{ok:true}` = it is asking the person now) and
+     * comes forward with its own confirmation; the listing follows whatever it does.
+     */
+    override suspend fun askEumeter(op: String, args: Map<String, String>): String? = withContext(Dispatchers.IO) {
+        val req = JSONObject().put("op", op).put(com.eumeter.ui.files.core.EumeterAsks.ARG_FROM, com.eumeter.common.EuApps.EUFILES.name)
+        args.forEach { (k, v) -> req.put(k, v) }
+        val r = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUMETER, req, timeoutMs = 3_000)
+            ?: return@withContext "eumeter isn't running, or can't be asked that yet — open it and delete it there."
+        if (r.optBoolean("ok")) null else when (r.optString("error")) {
+            "not-found" -> "eumeter doesn't have that any more — it may already be deleted."
+            "busy" -> "eumeter is in the middle of something — try again in a moment."
+            else -> "eumeter said no (${r.optString("error").ifBlank { "no reason given" }})."
+        }
+    }
+
     override val trash = FreedesktopTrash()
     override fun restoreFromTrash(id: String) = operate("Putting back…") { "Put back at ${trash.restore(id).absolutePath}" }
     override fun deleteFromTrash(id: String) = operate("Deleting for good…") { trash.deleteForever(id); "Deleted for good" }

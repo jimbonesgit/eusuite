@@ -163,4 +163,32 @@ class NavStackTest {
         assertTrue(BackStep.CLOSE_OVERLAY.isLocal && BackStep.LEAVE_SELECTION.isLocal && BackStep.LEAVE_SEARCH.isLocal)
         assertFalse(BackStep.PREVIOUS_SCREEN.isLocal || BackStep.CLOSE_TAB.isLocal || BackStep.LEAVE_APP.isLocal)
     }
+
+    // Jim, 2026-11-18: "go into a room, press back and nothing happens, back again snaps to top of eufiles home …
+    // same for subfolder and out of it. Every time." The dead press was Compose taking Back as "move focus out"
+    // (fixed in the activity); these pin the history half: one Back is one level, and the screen returned to keeps
+    // what it remembered (its scroll), while a screen entered afresh starts clean.
+    private class Remembering(start: List<String>) : NavStack<String>(start) {
+        val forgotten = mutableListOf<String>()
+        override fun forget(s: String) { forgotten += s }
+    }
+
+    @Test fun `home, a room, a folder in it - each Back is exactly one level, home's place kept`() {
+        val n = Remembering(listOf("home"))
+        n.go("eumeter:Band"); n.go("eumeter:Band/Songs")
+        assertTrue(n.back()); assertEquals("eumeter:Band", n.top)
+        assertTrue(n.back()); assertEquals("home", n.top)
+        assertFalse(n.back())
+        assertEquals("returning never wipes what home remembered", emptyList<String>(), n.forgotten.filter { it == "home" })
+        n.go("eumeter:Band")
+        assertEquals(listOf("eumeter:Band", "eumeter:Band/Songs", "eumeter:Band"), n.forgotten)
+    }
+
+    @Test fun `in and out of a sub-folder by the bar's arrow is the same as Back`() {
+        val n = Remembering(listOf("home"))
+        n.go("/x"); n.go("/x/y")
+        n.up("/x")
+        assertEquals(listOf("home", "/x"), n.stack)
+        assertTrue(n.back()); assertEquals("home", n.top)
+    }
 }

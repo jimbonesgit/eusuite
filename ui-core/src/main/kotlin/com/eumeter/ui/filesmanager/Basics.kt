@@ -102,6 +102,18 @@ internal class UiPrefs(private val lib: FilesHost) {
     fun chooseHidden(on: Boolean) { showHidden = on; lib.setPref("browse.hidden", if (on) "1" else "0") }
     fun chooseGrid(on: Boolean) { grid = on; lib.setPref("browse.view", if (on) "grid" else "list") }
 
+    // ── PER FOLDER (2026-11-18): list or grid, and the grid's arrangement. Stored only for a
+    // folder someone changed; every other folder follows [grid] and flows in the sort order.
+    private fun keyOf(loc: Loc) = loc.root + "|" + loc.path
+    /** Bumped on every per-folder write, so screens reading these follow. */
+    var folderVersion by mutableStateOf(0); private set
+    fun gridFor(loc: Loc): Boolean { folderVersion; return when (lib.pref("view:" + keyOf(loc))) { "grid" -> true; "list" -> false; else -> grid } }
+    fun chooseGridFor(loc: Loc, on: Boolean) {
+        lib.setPref("view:" + keyOf(loc), if (on == grid) null else if (on) "grid" else "list"); folderVersion++
+    }
+    fun arrangementOf(loc: Loc): Map<String, FolderLayout.Cell> { folderVersion; return FolderLayout.decode(lib.pref("arr:" + keyOf(loc))) }
+    fun arrange(loc: Loc, m: Map<String, FolderLayout.Cell>) { lib.setPref("arr:" + keyOf(loc), FolderLayout.encode(m)); folderVersion++ }
+
     fun isBookmarked(loc: Loc) = bookmarks.any { it.loc == loc }
     fun toggleBookmark(loc: Loc, label: String) {
         bookmarks = if (isBookmarked(loc)) bookmarks.filter { it.loc != loc } else bookmarks + Bookmark(loc, label)

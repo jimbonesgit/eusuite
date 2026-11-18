@@ -157,6 +157,30 @@ interface FilesHost {
     /** Open a file in the eumeter folder READ-ONLY (a note's readable copy: edits belong in eumeter). */
     fun openRecordFile(rel: String, name: String, mime: String?) {}
 
+    // ── eumeter, asked (docs/EUFILES_RECORD_OPS.md) ──
+    /**
+     * The eumeter folder as a browsable "fs" path, so browsing INTO it knows
+     * which files are eumeter's (RecordParts); null when it isn't reachable
+     * by path (then only the cabinets-and-rooms view knows).
+     */
+    val recordPath: String? get() = null
+    /** eumeter can be reached to open one of its links (eu://eumeter/note/<uid>) — installed (phone) / running (computer). */
+    val canOpenInEumeter: Boolean get() = false
+    /** Open [link] in eumeter; says why through [problem] when it can't. */
+    fun openInEumeter(link: com.eumeter.common.EuLink) {}
+    /**
+     * What eumeter takes from eufiles here: the [com.eumeter.ui.files.core.EumeterAsks]
+     * ops its `hello` lists. Empty when eumeter is absent, older, or (computer)
+     * not running — then nothing is offered. Called off the main thread.
+     */
+    suspend fun eumeterOffers(): Set<String> = emptySet()
+    /**
+     * Ask eumeter to do [op] with [args]: eumeter comes forward, confirms in
+     * its own window and does it its own way. Null when the ask was taken;
+     * otherwise why not, in plain words. Called off the main thread.
+     */
+    suspend fun askEumeter(op: String, args: Map<String, String>): String? = "eumeter can't be asked from here."
+
     // ── what every file manager has (2026-11-15 pass against Nautilus/Dolphin
     // and Files by Google/Material Files). Defaults keep a host that lacks one working.
 

@@ -96,6 +96,28 @@ class EufilesActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * ONE BACK = ONE STEP (Jim, 2026-11-18: "go into a room, press back and
+     * nothing happens, back again snaps to top of eufiles home … every time").
+     *
+     * Android hands Back to the window as a key first. Compose reads an
+     * unconsumed Back key as "move focus out" (AndroidComposeView maps
+     * Key.Back to FocusDirection.Exit) — and every folder screen holds
+     * keyboard focus (for its arrow keys and shortcuts), so the first Back
+     * only took that focus away and never reached the back handlers. Back
+     * goes straight to them here, always: the screens' own handlers settle
+     * what lies over them, then the visit history (NavStack), then the app
+     * is left. A soft keyboard still takes Back first (the IME sees it before
+     * the window does).
+     */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     // Leaving: the home-screen widget shows the bookmarks as they are now.
     override fun onStop() { super.onStop(); FilesWidget.refresh(applicationContext) }
 
@@ -451,6 +473,32 @@ class EufilesActivity : ComponentActivity() {
                 runCatching { startActivity(if (viaEuview.resolveActivity(packageManager) != null) viaEuview else view) }
                     .onFailure { lib.problem = "No app here opens notes." }
             }
+        }
+
+        // ── eumeter, asked (docs/EUFILES_RECORD_OPS.md) ──
+        /** The eumeter folder by path: a path grant, or a picker grant All-files access can see as a path. */
+        override val recordPath: String? get() {
+            val tree = lib.store.recordTree.takeIf { lib.recordConnected } ?: return null
+            return if (Saf.isPath(tree)) tree.path else if (full) storage.pathOfTree(tree.toString()) else null
+        }
+        override val canOpenInEumeter: Boolean get() = eumeterInstalled
+        override fun openInEumeter(link: com.eumeter.common.EuLink) {
+            if (!com.eumeter.seam.EuSeam.open(this@EufilesActivity, link)) lib.problem = "Couldn't open eumeter here."
+        }
+        override suspend fun eumeterOffers(): Set<String> =
+            com.eumeter.seam.EuSeam.hello(this@EufilesActivity, com.eumeter.common.EuApps.EUMETER)?.offers?.toSet().orEmpty()
+        /**
+         * On the phone an ask is a VIEW of eumeter's thing with do=delete, sent
+         * to eumeter's package (EumeterAsks.askLink): eufiles is in front, so
+         * eumeter may come forward, and its own activity confirms. Asked only
+         * when eumeter's hello lists the op — an older eumeter would read the
+         * link as "open".
+         */
+        override suspend fun askEumeter(op: String, args: Map<String, String>): String? {
+            if (op !in eumeterOffers()) return "This eumeter can't be asked that yet — delete it in eumeter."
+            val link = com.eumeter.ui.files.core.EumeterAsks.askLink(op, args) ?: return "Nothing to ask eumeter."
+            val opened = withContext(Dispatchers.Main) { com.eumeter.seam.EuSeam.open(this@EufilesActivity, link) }
+            return if (opened) null else "Couldn't reach eumeter."
         }
 
         override val picking: Boolean get() = this@EufilesActivity.picking
