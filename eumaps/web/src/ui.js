@@ -37,6 +37,8 @@ const ICONS = {
   walk: 'M13.5,5.5c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM9.8,8.9L7,23h2.1l1.8,-8 2.1,2v6h2v-7.5l-2.1,-2 0.6,-3C14.8,12 16.8,13 19,13v-2c-1.9,0 -3.5,-1 -4.3,-2.4l-1,-1.6c-0.4,-0.6 -1,-1 -1.7,-1 -0.3,0 -0.5,0.1 -0.8,0.1L6,8.3V13h2V9.6l1.8,-0.7',
   bike: 'M15.5,5.5c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM5,12c-2.8,0 -5,2.2 -5,5s2.2,5 5,5 5,-2.2 5,-5 -2.2,-5 -5,-5zM5,20.5c-1.9,0 -3.5,-1.6 -3.5,-3.5s1.6,-3.5 3.5,-3.5 3.5,1.6 3.5,3.5 -1.6,3.5 -3.5,3.5zM10.8,10.5l2.4,-2.4 0.8,0.8c1.3,1.3 3,2.1 5.1,2.1V9c-1.5,0 -2.7,-0.6 -3.6,-1.5l-1.9,-1.9c-0.5,-0.4 -1,-0.6 -1.6,-0.6s-1.1,0.2 -1.4,0.6L7.8,8.4c-0.4,0.4 -0.6,0.9 -0.6,1.4 0,0.6 0.2,1.1 0.6,1.4L11,14v5h2v-6.2l-2.2,-2.3zM19,12c-2.8,0 -5,2.2 -5,5s2.2,5 5,5 5,-2.2 5,-5 -2.2,-5 -5,-5zM19,20.5c-1.9,0 -3.5,-1.6 -3.5,-3.5s1.6,-3.5 3.5,-3.5 3.5,1.6 3.5,3.5 -1.6,3.5 -3.5,3.5z',
   transit: 'M12,2c-4,0 -8,0.5 -8,4v9.5C4,17.43 5.57,19 7.5,19L6,20.5v0.5h2l2,-2h4l2,2h2v-0.5L16.5,19c1.93,0 3.5,-1.57 3.5,-3.5V6c0,-3.5 -3.58,-4 -8,-4zM12,4c3.71,0 5.13,0.46 5.67,1H6.43c0.6,-0.52 2.05,-1 5.57,-1zM6,7h5v3H6V7zM18,15.5c0,0.83 -0.67,1.5 -1.5,1.5h-9C6.67,17 6,16.33 6,15.5V12h12v3.5zM18,10h-5V7h5v3zM8.5,12.5a1.5,1.5 0 1,0 0,3a1.5,1.5 0 1,0 0,-3zM15.5,12.5a1.5,1.5 0 1,0 0,3a1.5,1.5 0 1,0 0,-3z',
+  // Material Outlined Copyright: the map's credits.
+  copyright: 'M10.08,10.86c0.05,-0.33 0.16,-0.62 0.3,-0.87s0.34,-0.46 0.59,-0.62c0.24,-0.15 0.54,-0.22 0.91,-0.23 0.23,0.01 0.44,0.05 0.63,0.13 0.2,0.09 0.38,0.21 0.52,0.36s0.25,0.33 0.34,0.53 0.13,0.42 0.14,0.64h1.79c-0.02,-0.47 -0.11,-0.9 -0.28,-1.29s-0.4,-0.73 -0.7,-1.01 -0.66,-0.5 -1.08,-0.66 -0.88,-0.23 -1.39,-0.23c-0.65,0 -1.22,0.11 -1.7,0.34s-0.88,0.53 -1.2,0.92 -0.56,0.84 -0.71,1.36S8,11.29 8,11.87v0.27c0,0.58 0.08,1.12 0.23,1.64s0.39,0.97 0.71,1.35 0.72,0.69 1.2,0.91 1.05,0.34 1.7,0.34c0.47,0 0.91,-0.08 1.32,-0.23s0.77,-0.36 1.08,-0.63 0.56,-0.58 0.74,-0.94 0.29,-0.74 0.3,-1.15h-1.79c-0.01,0.21 -0.06,0.4 -0.15,0.58s-0.21,0.33 -0.36,0.46 -0.32,0.23 -0.52,0.3c-0.19,0.07 -0.39,0.09 -0.6,0.1 -0.36,-0.01 -0.66,-0.08 -0.89,-0.23 -0.25,-0.16 -0.45,-0.37 -0.59,-0.62s-0.25,-0.55 -0.3,-0.88 -0.08,-0.67 -0.08,-1v-0.27c0,-0.35 0.03,-0.68 0.08,-1.01zM12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM12,20c-4.41,0 -8,-3.59 -8,-8s3.59,-8 8,-8 8,3.59 8,8 -3.59,8 -8,8z',
   locate: 'M12,8c-2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4 -1.79,-4 -4,-4zM20.94,11c-0.46,-4.17 -3.77,-7.48 -7.94,-7.94L13,1h-2v2.06C6.83,3.52 3.52,6.83 3.06,11L1,11v2h2.06c0.46,4.17 3.77,7.48 7.94,7.94L11,23h2v-2.06c4.17,-0.46 7.48,-3.77 7.94,-7.94L23,13v-2h-2.06zM12,19c-3.87,0 -7,-3.13 -7,-7s3.13,-7 7,-7 7,3.13 7,7 -3.13,7 -7,7z',
 };
 export function icon(name) {
@@ -331,8 +333,11 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
   // What its tags state it has, and what a place of its kind likely has (knowledge.likelyHere): two lines, the guess visibly the weaker.
   const stated = likelyHere.filter((x) => x.how === 'tagged'), guessed = likelyHere.filter((x) => x.how !== 'tagged');
   const dist = [fmtTravel(result.travel), result.distance != null ? fmtDistance(result.distance, units) : ''].filter(Boolean).join(' · ');
-  const services = [p.tags?.takeaway === 'yes' || p.tags?.takeaway === 'only' ? `takeaway${p.tags.takeaway === 'only' ? ' only' : ''}` : null, p.tags?.delivery === 'yes' || p.tags?.delivery === 'only' ? `delivery${p.tags.delivery === 'only' ? ' only' : ''}` : null, p.tags?.outdoor_seating === 'yes' ? 'outdoor seating' : null].filter(Boolean);
   const lbl = (name, text) => [icon(name), el('span', { class: 'btn-label' }, text)];
+  const routeShown = go?.route && !go.route.busy && !go.route.error ? go.route : null;
+  const facts = factRows(p, g);
+  const contact = contactRows(p, g, addr);
+  const cuisines = [...new Set(p.cuisines || [])];
   container.classList.add('place-card');
   container.classList.toggle('is-full', !!full);
   container.dataset.key = p.key;
@@ -350,35 +355,42 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
       el('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close', title: 'Close', onClick: onClose }, icon('close')),
     ),
     el('div', { class: 'card-actions' },
-      el('a', { class: 'btn tonal with-icon', dataset: { act: 'maps', how: handoff.how }, href: handoff.url, target: '_blank', rel: 'noopener', title: 'Open in Google Maps' }, ...lbl('openInNew', 'Google Maps')),
-      el('button', { type: 'button', class: 'btn text with-icon', dataset: { act: 'share' }, title: 'Share', onClick: () => onShare?.(p) }, ...lbl('share', 'Share')),
-      el('button', { type: 'button', class: 'btn text with-icon', dataset: { act: 'more' }, 'aria-expanded': String(!!full), title: full ? 'Less' : 'More about this place', onClick: () => onToggle?.() }, ...lbl(full ? 'up' : 'down', full ? 'Less' : 'More')),
+      // The way there, straight from the strip: drawn on the map by the minutes' mode; tapped again, cleared.
+      go ? el('button', { type: 'button', class: 'btn tonal with-icon', dataset: { act: 'route' }, 'aria-pressed': String(!!routeShown), title: routeShown ? 'Clear the way from the map' : `Show the way there ${go.mode === 'bike' ? 'by bike' : 'on foot'}`, onClick: () => go.onQuickRoute?.() },
+        ...lbl(go.mode === 'bike' ? 'bike' : 'walk', go.route?.busy ? 'Finding…' : routeShown ? `${toMinutes(routeShown.seconds)} min` : 'Route')) : null,
+      el('a', { class: `btn ${go ? 'text' : 'tonal'} with-icon`, dataset: { act: 'maps', how: handoff.how }, href: handoff.url, target: '_blank', rel: 'noopener', title: 'Open in Google Maps' }, ...lbl('openInNew', 'Google Maps')),
+      el('button', { type: 'button', class: 'icon-btn', dataset: { act: 'share' }, 'aria-label': 'Share', title: 'Share', onClick: () => onShare?.(p) }, icon('share')),
+      el('button', { type: 'button', class: 'btn text with-icon', dataset: { act: 'more' }, 'aria-expanded': String(!!full), title: full ? 'Less' : 'More about this place', onClick: () => onToggle?.() }, ...lbl(full ? 'down' : 'up', full ? 'Less' : 'More')),
     ),
     el('div', { class: 'sheet-body card-details' },
       // What is here (a marked spot): the street the map shows, the nearest known place, the town — all from this device.
       ...here.map((line) => el('div', { class: 'line here-line' }, line)),
+      // ABOUT: every cuisine it gives (not only the first two of the line above), what it says of itself, what is likely.
+      el('div', { class: 'card-section about' },
+        cuisines.length ? el('div', { class: 'cuisine-chips', 'aria-label': 'Cuisines' }, ...cuisines.map((c) => el('span', { class: 'cuisine-chip', title: `cuisine=${c}` }, c.replace(/_/g, ' ')))) : null,
+        p.description ? el('div', { class: 'card-about' }, p.description) : null,
+        result.local && (result.localArea || areaName) ? el('div', { class: 'line local-line' }, `Local cuisine for ${result.localArea || areaName}.`) : null,
+        // The traveller's help: what stands on the sign of a place of this kind, in the language of where the map is.
+        ...signWords(p).map((s2) => el('div', { class: 'line sign-line', lang: s2.lang }, `${say('on_signs')[0].toUpperCase()}${say('on_signs').slice(1)}: `, bdi(s2.text, 'sign-word'), ` (${languageName(s2.lang)})`)),
+        stated.length ? el('div', { class: 'line tagged-here' }, `OpenStreetMap says it has: ${stated.map((x) => `${x.label.toLowerCase()} (${x.tag})`).join(', ')}.`) : null,
+        guessed.length ? el('div', { class: 'line likely-here' }, el('span', { class: 'likely-tag' }, say('likely')), ` ${guessed.map((x) => `${x.label.toLowerCase()}${x.how === 'sometimes' ? ' (sometimes)' : ''}`).join(', ')} — what a ${(KINDS[p.kind] || 'place like this').toLowerCase()} usually has; no tag says so.`) : null,
+        g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? el('div', { class: 'line' }, el('b', {}, g.businessStatus.replace(/_/g, ' ').toLowerCase())) : null,
+        p.thin ? el('div', { class: 'line' }, p.general ? 'From the map so far — its hours and details come from OpenStreetMap once a search asks for it.' : 'From the map so far — its cuisine, hours and diet come from OpenStreetMap once it answers.') : null,
+      ),
+      // DETAILS: everything OpenStreetMap (and Google, where asked) says it offers, one line each.
+      facts.length ? el('div', { class: 'card-section' }, el('h3', {}, 'Details'), el('dl', { class: 'facts' }, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))) : null,
+      // HOURS: the week from today, today first.
+      p.hoursRaw || hoursNote ? el('div', { class: 'card-section' },
+        el('h3', {}, 'Hours'),
+        p.hoursRaw ? hoursTable(p) : null,
+        stale?.stale ? el('div', { class: 'line' }, el('span', { class: 'stale' }, `Last checked in OpenStreetMap ${stale.ageMonths != null ? `${Math.round(stale.ageMonths / 12)}+ years ago` : 'long ago'}`)) : null,
+        hoursNote && !p.hoursRaw ? el('div', { class: 'line likely-here' }, el('span', { class: 'likely-tag' }, 'likely'), ` ${hoursNote}`) : null,
+      ) : null,
+      // CONTACT: where it is and how to reach it.
+      contact.length ? el('div', { class: 'card-section' }, el('h3', {}, 'Contact'), el('dl', { class: 'facts' }, ...contact.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))) : null,
       ...(go ? goSection(p, go, units) : []),
-      // The traveller's help: what stands on the sign of a place of this kind, in the language of where the map is.
-      ...signWords(p).map((s) => el('div', { class: 'line sign-line', lang: s.lang }, `${say('on_signs')[0].toUpperCase()}${say('on_signs').slice(1)}: `, bdi(s.text, 'sign-word'), ` (${languageName(s.lang)})`)),
-      stated.length ? el('div', { class: 'line tagged-here' }, `OpenStreetMap says it has: ${stated.map((x) => `${x.label.toLowerCase()} (${x.tag})`).join(', ')}.`) : null,
-      guessed.length ? el('div', { class: 'line likely-here' }, el('span', { class: 'likely-tag' }, say('likely')), ` ${guessed.map((x) => `${x.label.toLowerCase()}${x.how === 'sometimes' ? ' (sometimes)' : ''}`).join(', ')} — what a ${(KINDS[p.kind] || 'place like this').toLowerCase()} usually has; no tag says so.`) : null,
-      hoursNote && !p.hoursRaw ? el('div', { class: 'line likely-here' }, el('span', { class: 'likely-tag' }, 'likely'), ` ${hoursNote}`) : null,
-      p.cuisines.length > 2 ? el('div', { class: 'line' }, p.cuisines.map((c) => c.replace(/_/g, ' ')).join(' · ')) : null,
-      addr.line ? el('div', { class: 'line' }, addr.line) : null,
-      stale?.stale ? el('div', { class: 'line' }, el('span', { class: 'stale' }, `Hours in OpenStreetMap last checked ${stale.ageMonths != null ? `${Math.round(stale.ageMonths / 12)}+ years ago` : 'long ago'}`)) : null,
-      g.rating ? el('div', { class: 'line' }, el('b', {}, `★ ${g.rating}`), g.userRatingCount ? ` · ${g.userRatingCount} Google ratings` : '', g.currentOpeningHours?.openNow !== undefined ? ` · Google says ${g.currentOpeningHours.openNow ? 'open now' : 'closed now'}` : '') : null,
-      g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? el('div', { class: 'line' }, el('b', {}, g.businessStatus.replace(/_/g, ' ').toLowerCase())) : null,
-      Object.keys(p.diet).length ? el('div', { class: 'line' }, Object.entries(p.diet).map(([k, v]) => `${DIETS[k] || k}: ${v}`).join(' · ')) : null,
-      services.length ? el('div', { class: 'line' }, services.join(' · ')) : null,
-      p.description ? el('div', { class: 'line' }, p.description) : null,
-      p.thin ? el('div', { class: 'line' }, p.general ? 'From the map so far — its hours and details come from OpenStreetMap once a search asks for it.' : 'From the map so far — its cuisine, hours and diet come from OpenStreetMap once it answers.') : null,
-      (p.website || g.websiteUri) ? el('div', { class: 'line' }, el('a', { href: p.website || g.websiteUri, target: '_blank', rel: 'noopener' }, (p.website || g.websiteUri).replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))) : null,
-      p.phone ? el('div', { class: 'line' }, el('a', { href: `tel:${p.phone.replace(/\s+/g, '')}` }, p.phone)) : null,
       result.evidence.length ? el('h3', {}, 'Why it matched') : null,
       result.evidence.length ? el('div', { class: 'ev-list' }, ...result.evidence.map(evidenceBadge)) : null,
-      result.local && (result.localArea || areaName) ? el('div', { class: 'line' }, `Local cuisine for ${result.localArea || areaName}.`) : null,
-      p.hoursRaw ? el('h3', {}, 'Hours') : null,
-      p.hoursRaw ? hoursTable(p) : null,
       el('h3', {}, 'Elsewhere'),
       // How exact the Google Maps button can be for THIS place, said plainly.
       el('div', { class: 'line handoff-note' }, {
@@ -404,6 +416,168 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
       ),
     ),
   );
+}
+
+// ── what the card says about a place, from its tags ─────────────────────
+/** A tag's value in words: yes / no (quiet) / only / limited…, never an underscore. */
+function yesNo(v) {
+  if (v == null || v === '') return null;
+  const w = { yes: 'yes', no: 'no', only: 'only', limited: 'partly', designated: 'yes', separated: 'separate area', isolated: 'separate room', outside: 'outside only', required: 'required', recommended: 'recommended', wlan: 'Wi-Fi', terminal: 'terminal', wired: 'wired', customers: 'for customers' }[v] || String(v).replace(/_/g, ' ').replace(/;/g, ', ');
+  return v === 'no' ? el('span', { class: 'no' }, w) : w;
+}
+
+const PAYMENT = { cash: 'cash', coins: 'coins', cards: 'cards', debit_cards: 'debit cards', credit_cards: 'credit cards', contactless: 'contactless', visa: 'Visa', mastercard: 'Mastercard', maestro: 'Maestro', american_express: 'American Express', girocard: 'girocard', apple_pay: 'Apple Pay', google_pay: 'Google Pay', paypal: 'PayPal', cryptocurrencies: 'crypto', meal_voucher: 'meal vouchers' };
+const PRICE = { PRICE_LEVEL_INEXPENSIVE: '€', PRICE_LEVEL_MODERATE: '€€', PRICE_LEVEL_EXPENSIVE: '€€€', PRICE_LEVEL_VERY_EXPENSIVE: '€€€€' };
+
+/**
+ * Everything a place's tags say it offers, as [label, value] rows — diet, how it serves, who it
+ * suits, how to pay, who runs it, Google's word where it was asked. A fact nobody recorded is
+ * simply not a row (never "unknown"); the raw tags stay under "The record".
+ */
+export function factRows(p, g = {}) {
+  const t = p.tags || {};
+  const rows = [];
+  const add = (label, v) => { if (v) rows.push([label, v]); };  // a value already in words
+  const tag = (label, v) => add(label, yesNo(v));               // a tag's value, put in words
+  const diets = Object.entries(p.diet || {}).map(([k, v]) => `${(DIETS[k] || k.replace(/_/g, ' ')).toLowerCase()}${v === 'yes' ? '' : v === 'only' ? ' only' : v === 'limited' ? ' (some)' : v === 'no' ? ': no' : `: ${v}`}`);
+  if (diets.length) add('Diet', diets.join(', '));
+  if (g.rating) add('Google rating', `★ ${g.rating}${g.userRatingCount ? ` · ${g.userRatingCount} ratings` : ''}${g.currentOpeningHours?.openNow !== undefined ? ` · says ${g.currentOpeningHours.openNow ? 'open now' : 'closed now'}` : ''}`);
+  if (g.priceLevel && PRICE[g.priceLevel]) add('Price (Google)', PRICE[g.priceLevel]);
+  tag('Takeaway', t.takeaway);
+  tag('Delivery', t.delivery);
+  tag('Outdoor seating', t.outdoor_seating);
+  tag('Indoor seating', t.indoor_seating);
+  tag('Reservations', t.reservation);
+  tag('Drive-through', t.drive_through);
+  tag('Self-service', t.self_service);
+  tag('Wheelchair', t.wheelchair);
+  if (t.toilets === 'yes' && t['toilets:wheelchair'] === 'yes') add('Toilets', 'yes, wheelchair accessible'); else tag('Toilets', t.toilets);
+  tag('Changing table', t.changing_table);
+  tag('High chairs', t.highchair);
+  tag('Dogs', t.dog);
+  if (t.internet_access === 'no') tag('Internet', 'no');
+  else if (t.internet_access) add('Internet', `${yesNo(t.internet_access)}${t['internet_access:fee'] === 'no' ? ', free' : t['internet_access:fee'] === 'yes' ? ', paid' : ''}`);
+  tag('Smoking', t.smoking);
+  tag('Air conditioning', t.air_conditioning);
+  tag('Organic', t.organic);
+  tag('Fair trade', t.fair_trade);
+  if (t.brewery) add('Beer', t.brewery.replace(/;/g, ', ')); else tag('Own brewery', t.microbrewery);
+  add('Capacity', t.capacity ? `${t.capacity} seats` : null);
+  const pay = Object.entries(t).filter(([k, v]) => k.startsWith('payment:') && (v === 'yes' || v === 'only')).map(([k]) => PAYMENT[k.slice(8)] || k.slice(8).replace(/_/g, ' '));
+  const noPay = Object.entries(t).filter(([k, v]) => k.startsWith('payment:') && v === 'no').map(([k]) => PAYMENT[k.slice(8)] || k.slice(8).replace(/_/g, ' '));
+  if (pay.length || noPay.length) add('Payment', [pay.join(', '), noPay.length ? `not ${noPay.join(', ')}` : ''].filter(Boolean).join(' · '));
+  add('Level', t.level ? `floor ${t.level}` : null);
+  add('Brand', t.brand);
+  add('Run by', t.operator && t.operator !== t.brand ? t.operator : null);
+  add('Opened', t.start_date);
+  return rows;
+}
+
+/** Where it is and how to reach it, as [label, value] rows: the address, the phone, the web, mail, menus and the usual social pages. */
+export function contactRows(p, g = {}, addr = streetAddress(p)) {
+  const t = p.tags || {};
+  const rows = [];
+  const link = (href, text) => el('a', { href, target: '_blank', rel: 'noopener' }, text);
+  const bare = (u) => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+  const web = p.website || g.websiteUri;
+  if (addr.line) rows.push(['Address', addr.line]);
+  if (p.phone) rows.push(['Phone', el('span', {}, ...p.phone.split(/\s*;\s*/).flatMap((ph, i) => [i ? ', ' : null, link(`tel:${ph.replace(/\s+/g, '')}`, ph)]))]);
+  if (t.mobile || t['contact:mobile']) { const m = t.mobile || t['contact:mobile']; rows.push(['Mobile', link(`tel:${m.replace(/\s+/g, '')}`, m)]); }
+  if (web && /^https?:/i.test(web)) rows.push(['Website', link(web, bare(web))]);
+  const menu = t['website:menu'] || t.menu_url;
+  if (menu && /^https?:/i.test(menu)) rows.push(['Menu', link(menu, bare(menu))]);
+  const mail = t.email || t['contact:email'];
+  if (mail) rows.push(['Email', link(`mailto:${mail}`, mail)]);
+  for (const [k, label, base] of [['facebook', 'Facebook', 'https://www.facebook.com/'], ['instagram', 'Instagram', 'https://www.instagram.com/']]) {
+    const v = t[`contact:${k}`] || t[k];
+    if (!v) continue;
+    const href = /^https?:/i.test(v) ? v : `${base}${v.replace(/^@/, '')}`;
+    rows.push([label, link(href, bare(href).replace(/^(facebook|instagram)\.com\//, '@'))]);
+  }
+  return rows;
+}
+
+/**
+ * NOTHING SEARCHED: what is around here, at the head of the list. Kinds of place (a tap shows only
+ * those), how many are open now, the common cuisines (a tap searches one) and where they gather,
+ * and where places are thickest. ov: overviewOf() in main.js.
+ */
+export function renderOverview(ov, { units, isOn, onCat, onCuisine }) {
+  const around = (where) => `${where.dir}${where.m ? `, about ${fmtDistance(Math.round(where.m / 50) * 50, units)}` : ''}`;
+  const top = ov.cuisines.slice(0, 10), rest = ov.cuisines.slice(10);
+  const chip = (c) => el('button', { type: 'button', class: `ov-cuisine${c.local ? ' is-local' : ''}`, title: `${c.n} place${c.n === 1 ? '' : 's'} here${c.local ? ' · a local cuisine' : ''} — tap to search`, onClick: () => onCuisine(c) }, c.label, el('span', { class: 'n' }, String(c.n)));
+  const gather = ov.cuisines.filter((c) => c.where).slice(0, 3);
+  const local = ov.cuisines.filter((c) => c.local).slice(0, 3);
+  const catName = (id) => ({ restaurant: 'restaurants', cafe: 'cafés', bar: 'bars and pubs', quick: 'quick bites', shop: 'food shops' }[id] || 'places');
+  return el('li', { class: 'overview', dataset: { overview: '' } },
+    el('h3', {}, `Around here · ${ov.total} place${ov.total === 1 ? '' : 's'}`),
+    el('div', { class: 'ov-cats', role: 'group', 'aria-label': 'Kinds of place here' }, ...ov.cats.map((c) => el('button', { type: 'button', class: `ov-cat${isOn(c) ? ' is-on' : ''}`, 'aria-pressed': String(isOn(c)), dataset: { cat: c.id }, title: isOn(c) ? 'Show every kind again' : `Only ${c.label.toLowerCase()}`, onClick: () => onCat(c) }, el('span', { class: 'swatch', style: `background:${c.color}` }), c.label, el('span', { class: 'n' }, String(c.n))))),
+    ov.known ? el('div', { class: 'ov-line' }, el('b', {}, String(ov.open)), ` of the ${ov.known} with known hours are open now.`) : null,
+    ov.thick ? el('div', { class: 'ov-line' }, 'Most places lie ', el('b', {}, around(ov.thick)), ` from ${ov.from}${ov.thick.cat ? ` — mostly ${catName(ov.thick.cat)}` : ''}.`) : null,
+    top.length ? el('h3', { style: 'margin-top:10px' }, 'Cuisines here') : null,
+    top.length ? el('div', { class: 'ov-cuisines' }, ...top.map(chip)) : null,
+    local.length ? el('div', { class: 'ov-line' }, 'Local: ', el('b', {}, local.map((c) => c.label).join(', ')), '.') : null,
+    gather.length ? el('div', { class: 'ov-line' }, ...gather.flatMap((c, i) => [i ? ' · ' : null, el('b', {}, c.label), ` mostly ${around(c.where)}`]), '.') : null,
+    rest.length ? el('details', { class: 'more' }, el('summary', {}, `All ${ov.cuisines.length} cuisines`), el('div', { class: 'ov-cuisines' }, ...rest.map(chip))) : null,
+  );
+}
+
+/** Filters › Your categories: one switch per category, its Edit, and "New category". */
+export function renderCatFilters(container, { cats = [], on = [], onEdit, onNew }) {
+  if (!container) return;
+  container.replaceChildren(
+    el('span', { class: 'filter-label' }, 'Your categories'),
+    ...cats.map((c) => el('div', { class: 'cat-row', dataset: { catRow: c.id } },
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: on.includes(c.id), dataset: { cat: c.id } }), ` ${c.name}`),
+      el('button', { type: 'button', class: 'btn text small', onClick: () => onEdit(c) }, 'Edit'))),
+    el('button', { type: 'button', class: 'btn text small', dataset: { act: 'new-cat' }, title: 'A set of cuisines, dishes and words — spicy, not European, your favourites — to filter by', onClick: onNew }, 'New category'),
+  );
+}
+
+/**
+ * The editor of one category: a name, its terms (anything the search understands — a cuisine, a
+ * dish, a word; each with the dots it weighs), and whether saved places belong to it. The count
+ * of places here it would take in follows as it is written.
+ * cat: { id, name, terms: [{ text, w }], saved }; preview(draft) → number.
+ */
+export function renderCatEditor(container, { cat, preview, onSave, onDelete, onClose }) {
+  const draft = cat;
+  let timer = null;
+  const count = el('div', { class: 'cat-count', 'aria-live': 'polite' });
+  const recount = () => { clearTimeout(timer); timer = setTimeout(() => { const n = preview(draft); count.textContent = draft.terms.some((t) => t.text.trim()) || draft.saved ? `${n} place${n === 1 ? '' : 's'} here fit it.` : ''; }, 200); };
+  const terms = el('div', { class: 'cat-terms' });
+  const drawTerms = () => {
+    terms.replaceChildren(...draft.terms.map((t, i) => el('div', { class: 'cat-term' },
+      el('input', { type: 'text', value: t.text, placeholder: i ? 'another: a cuisine, a dish, a word' : 'thai, sichuan, chili…', 'aria-label': 'Term', spellcheck: 'false', onInput: (e) => { t.text = e.target.value; recount(); } }),
+      (() => { const sel = el('select', { 'aria-label': 'Weight', title: 'How much it counts', onChange: (e) => { t.w = +e.target.value; recount(); } }); for (const [v, l] of [[3, '●●●'], [2, '●●○'], [1, '●○○']]) sel.append(el('option', { value: String(v), selected: (t.w || 3) === v }, l)); return sel; })(),
+      el('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Remove this term', title: 'Remove', onClick: () => { draft.terms.splice(i, 1); if (!draft.terms.length) draft.terms.push({ text: '', w: 3 }); drawTerms(); recount(); } }, icon('close')))));
+  };
+  drawTerms();
+  const name = el('input', { type: 'text', value: draft.name, placeholder: 'Spicy', 'aria-label': 'Name', onInput: (e) => { draft.name = e.target.value; } });
+  container.replaceChildren(
+    el('div', { class: 'grab', 'aria-hidden': 'true' }),
+    el('div', { class: 'sheet-head' }, el('h2', {}, draft.id ? 'Edit category' : 'New category'), el('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close', title: 'Close', onClick: onClose }, icon('close'))),
+    el('div', { class: 'sheet-body' },
+      el('p', { class: 'note' }, 'A set of things you like to find, to switch on in Filters. Each term is read the way a search is — a cuisine brings its dishes and its region, a word what it means — and places that fit any of them count, the heavier terms more.'),
+      el('label', {}, 'Name'), name,
+      el('label', {}, 'Terms'), terms,
+      el('button', { type: 'button', class: 'btn text small', onClick: () => { draft.terms.push({ text: '', w: 2 }); drawTerms(); terms.lastElementChild?.querySelector('input')?.focus(); } }, 'Add a term'),
+      el('label', { class: 'check', style: 'margin-top:8px' }, el('input', { type: 'checkbox', checked: !!draft.saved, onChange: (e) => { draft.saved = e.target.checked; recount(); } }), ' My saved places belong to it'),
+      count,
+      el('div', { class: 'cat-acts' },
+        el('button', { type: 'button', class: 'btn tonal', dataset: { act: 'save-cat' }, onClick: () => {
+          draft.name = draft.name.trim();
+          draft.terms = draft.terms.map((t) => ({ text: t.text.trim(), w: t.w || 3 })).filter((t) => t.text);
+          if (!draft.name) { name.focus(); count.textContent = 'Give it a name.'; return; }
+          if (!draft.terms.length && !draft.saved) { if (!draft.terms.length) draft.terms.push({ text: '', w: 3 }); drawTerms(); count.textContent = 'Add a term, or let your saved places belong to it.'; return; }
+          onSave(draft);
+        } }, 'Save'),
+        el('button', { type: 'button', class: 'btn text', onClick: onClose }, 'Cancel'),
+        onDelete ? el('button', { type: 'button', class: 'btn text danger', dataset: { act: 'delete-cat' }, onClick: onDelete }, 'Delete') : null,
+      ),
+    ),
+  );
+  recount();
 }
 
 /** One step of a route as words: "Left onto Row 1 · 100 m". */
@@ -476,10 +650,11 @@ function clock(ms, tz) {
 }
 
 /** The legend: what the dots' size and opacity mean, and how the list is ordered. */
-export function renderLegend(container, lines, { onClose }) {
+export function renderLegend(container, lines, { onClose, cats = null }) {
   container.replaceChildren(
     el('div', { class: 'legend-head' }, el('h2', {}, 'What the map shows'), el('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close', title: 'Close', onClick: onClose }, icon('close'))),
-    el('div', { class: 'legend-dots', 'aria-hidden': 'true' },
+    // Before a search the dots are coloured by kind of place: one swatch per kind, named.
+    cats ? el('div', { class: 'legend-dots legend-cats' }, ...cats.flatMap((c) => [el('span', { class: 'dot dot-cat', style: `background:${c.color}`, 'aria-hidden': 'true' }), el('span', { class: 'legend-cat' }, c.label)])) : el('div', { class: 'legend-dots', 'aria-hidden': 'true' },
       el('span', { class: 'dot dot-top' }), el('span', { class: 'dot dot-plain' }), el('span', { class: 'dot dot-shop' }), el('span', { class: 'dot dot-dim' }), el('span', { class: 'dot dot-likely' }), el('span', { class: 'dot dot-active' }), el('span', { class: 'dot dot-google' })),
     el('div', { class: 'legend-body' }, ...lines.map(([title, text]) => el('p', { dataset: { line: title.toLowerCase() } }, el('b', {}, `${title}. `), text))),
   );

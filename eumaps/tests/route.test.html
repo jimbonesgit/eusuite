@@ -71,7 +71,7 @@
       ok(await until(() => A.areaSettled && rows().length === 40), `Lima loads: ${rows().length} rows`);
       ok(dists().every((t) => /^about \d+ min · [\d.]+ k?m$/.test(t)), `with no street network here every row has an estimate, marked "about": ${dists().slice(0, 3).join(' | ')}`);
       ok(!A.travel.onDevice && asked.length === 0, 'nothing was asked of any routing server to show them');
-      eq([$('#mode-seg [data-mode="walk"]').classList.contains('is-on'), $('#mode-seg [data-mode="bike"]').classList.contains('is-on'), $('#within').value, $('#open-arrive').getAttribute('aria-pressed'), $('#from-pill').hidden], [true, false, '0', 'false', true], 'the list header: on foot, any distance, not "open on arrival", no chosen starting point');
+      eq([$('#mode-seg [data-mode="walk"]').classList.contains('is-on'), $('#mode-seg [data-mode="bike"]').classList.contains('is-on'), $('#within').value, $('#open-for').value, $('#from-pill').hidden], [true, false, '0', '', true], 'the list header: on foot, any distance, not "open on arrival", no chosen starting point');
       ok([...$('.list-tools').children].every((n) => n.hidden || n.offsetHeight <= 34) && $('.list-tools').scrollHeight <= 40, 'the header is still one line');
 
       // Sorted by time; the mode changes the minutes; "within" narrows.
@@ -89,9 +89,9 @@
       const within = dists().map(minOf);
       ok(within.length > 0 && within.length < 40 && within.every((m) => m <= 10) && /w:10/.test(w.location.hash) && $('#within').classList.contains('is-on'), `"Within 10 min": ${within.length} of 40 rows, all ≤ 10 min, and it is in the link`);
       await setField('#within', '0');
-      $('#open-arrive').click(); await sleep(150);
+      await setField('#open-for', 'arr:0');
       ok(rows().length === 20 && /arrive/.test(w.location.hash), `"Open on arrival" keeps the ${rows().length} places with hours that will be open (those without hours are not vouched for)`);
-      $('#open-arrive').click(); await sleep(150);
+      await setField('#open-for', '');
       eq(rows().length, 40, 'and off again: all 40');
 
       // The legend says these are estimates.
@@ -121,13 +121,15 @@
       for (const [lon, lat, z] of [[-77.03, -12.05, 15], [-77.02, -12.06, 16.5], [-77.05, -12.04, 14]]) { A.map.jumpTo({ center: [lon, lat], zoom: z }); await sleep(260); }
       A.map.jumpTo({ center: [-77.04, -12.05], zoom: 15 }); await sleep(260);
       eq(asked.length, 1, 'looking around the map asks no routing server anything');
+      // (With nothing searched the list followed the map to its window: search around here again, as the location button would.)
+      E.searchHere('around'); await until(() => A.areaSettled && rows().length === 40); await sleep(200);
 
       // ── the place card: Getting there ─────────────────────────────────────
       rows()[0].click(); await sleep(150);
-      eq($$('#sheet .card-actions > *').map((n) => n.dataset.act), ['maps', 'share', 'more'], 'the card\'s strip is unchanged: Google Maps, Share, More');
+      eq($$('#sheet .card-actions > *').map((n) => n.dataset.act), ['route', 'maps', 'share', 'more'], 'the card\'s strip: Route, Google Maps, Share, More');
       ok(/^\d+ min · /.test($('#sheet .card-dist').textContent), `its second line carries the minutes: ${$('#sheet .card-dist').textContent}`);
       $('#sheet [data-act="more"]').click(); await sleep(150);
-      ok($('#sheet .card-details h3').textContent === 'Getting there', 'the details open with "Getting there"');
+      ok([...document.querySelector('iframe').contentDocument.querySelectorAll('#sheet .card-details h3')].some((h) => h.textContent === 'Getting there'), 'the details hold "Getting there"');
       eq([!!$('#sheet [data-act="route-walk"]'), !!$('#sheet [data-act="route-bike"]'), !!$('#sheet [data-act="transit"]'), $('#sheet [data-act="route-walk"]').classList.contains('tonal'), $('#sheet [data-act="route-bike"]').classList.contains('text')], [true, true, false, true, true], 'Walk and Bike, each with its minutes (the list\'s way tonal, the other text); no transit button while no transit server is set');
       ok(/about \d+ min/.test($('#sheet [data-act="route-bike"]').textContent), `the other way shows its own estimate: ${$('#sheet [data-act="route-bike"]').textContent}`);
       eq($$('#sheet .go-handoff a').map((a) => [a.textContent, /travelmode=(\w+)/.exec(a.href)?.[1], a.href.startsWith('https://www.google.com/maps/dir/?api=1&destination=')]), [['Walk', 'walking', true], ['Bike', 'bicycling', true], ['Transit', 'transit', true]], 'In Google Maps: Walk, Bike, Transit — the documented directions link, with its travel mode');
@@ -183,7 +185,7 @@
 
       // ── a marked spot, and "Minutes from here" ───────────────────────────
       E.openSpot({ lat: -12.1, lng: -77.1 }); await sleep(150);
-      eq([$('#sheet .card-name').textContent, $('#sheet .card-kind').textContent, $('#sheet .card-state').textContent, $$('#sheet .card-actions > *').map((n) => n.dataset.act).join()], ['Marked spot', '-12.10000, -77.10000', '', 'maps,share,more'], 'a long press marks a spot: the same card, its position for a line, no opening hours to speak of');
+      eq([$('#sheet .card-name').textContent, $('#sheet .card-kind').textContent, $('#sheet .card-state').textContent, $$('#sheet .card-actions > *').map((n) => n.dataset.act).join()], ['Marked spot', '-12.10000, -77.10000', '', 'route,maps,share,more'], 'a long press marks a spot: the same card, its position for a line, no opening hours to speak of');
       if (!$('#sheet').classList.contains('is-full')) { $('#sheet [data-act="more"]').click(); await sleep(120); }
       const firstBefore = dists()[0];
       $('#sheet [data-act="origin"]').click(); await sleep(250);

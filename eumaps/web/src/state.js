@@ -5,12 +5,16 @@
 //   #q=pizza,late night&m=any  (several comma-separated terms; m=any = match any, default all)
 //   #q=pho&c=cuisine:thai=1,vibe:late_night=0&v=51.3400,12.3750,15.2&f=open,veg,k:cafe&s=nearest&p=osm:n123&sc=840
 //   f=…,arrive,w:10  = open when I arrive, within 10 minutes (route.js)
+//   f=…,of:60        = open for another hour (from now; with `arrive`, from when you get there)
+//   f=…,g:ab12       = one of your own categories (Filters › Your categories)
 
 import { weightToDots, dotsToWeight } from './search.js';
 
 const FILTER_FLAGS = { open: 'openNow', arrive: 'openArrive', indie: 'independent', outdoor: 'outdoor', takeaway: 'takeaway', delivery: 'delivery', local: 'localFood' };
 /** "Within N min" (f=w:10): the choices the list's header offers. */
 export const WITHIN_CHOICES = [5, 10, 15, 20, 30];
+/** "Open for N min more" (f=of:60). */
+export const OPEN_FOR_CHOICES = [30, 60, 120];
 const DIET_FLAGS = { veg: 'vegetarian', vegan: 'vegan', halal: 'halal', kosher: 'kosher', gf: 'gluten_free' };
 
 export function readState() { return parseState(location.hash); }
@@ -29,7 +33,7 @@ export function parseState(hash) {
     query: p.get('q') || '',
     chipOverrides: {},
     view: null,
-    filters: { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [], withinMin: 0, openArrive: false },
+    filters: { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [], withinMin: 0, openArrive: false, openFor: 0, cats: [] },
     match: p.get('m') === 'any' ? 'any' : 'all',
     sort: p.get('s') || 'evidence',
     place: p.get('p') || null,
@@ -55,6 +59,8 @@ export function parseState(hash) {
       else if (DIET_FLAGS[flag]) state.filters.diets.push(DIET_FLAGS[flag]);
       else if (flag.startsWith('k:')) state.filters.kinds.push(flag.slice(2));
       else if (flag.startsWith('w:') && WITHIN_CHOICES.includes(+flag.slice(2))) state.filters.withinMin = +flag.slice(2);
+      else if (flag.startsWith('of:') && OPEN_FOR_CHOICES.includes(+flag.slice(3))) state.filters.openFor = +flag.slice(3);
+      else if (flag.startsWith('g:') && flag.length > 2) state.filters.cats.push(flag.slice(2));
     }
   }
   return state;
@@ -72,6 +78,8 @@ export function encodeState(state) {
   for (const [flag, diet] of Object.entries(DIET_FLAGS)) if (state.filters?.diets?.includes(diet)) f.push(flag);
   for (const k of state.filters?.kinds || []) f.push(`k:${k}`);
   if (state.filters?.withinMin) f.push(`w:${state.filters.withinMin}`);
+  if (state.filters?.openFor) f.push(`of:${state.filters.openFor}`);
+  for (const g of state.filters?.cats || []) f.push(`g:${g}`);
   if (f.length) p.set('f', f.join(','));
   const r = Object.entries(state.readings || {}).map(([k, v]) => `${k}=${v}`);
   if (r.length) p.set('r', r.join(';'));

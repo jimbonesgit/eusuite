@@ -75,7 +75,7 @@
       for (const [lon, lat, z] of [[-77.03, -12.05, 15], [-77.02, -12.06, 15], [-77.02, -12.06, 16.5], [-77.05, -12.04, 14], [-76.98, -12.09, 15]]) { A.map.jumpTo({ center: [lon, lat], zoom: z }); await sleep(260); }
       d.querySelector('#divider')?.dispatchEvent(new w.Event('click', { bubbles: true })); await sleep(260); // the map resized
       eq(sent.length, 1, 'five pans and zooms and a resize later: still one request');
-      ok(!d.querySelector('#search-area').hidden, 'the map moved away: "Search this area" is offered instead');
+      ok(!d.querySelector('#search-area').hidden && d.querySelector('#search-area').textContent === 'Load places here', 'nothing searched: the list followed the map from the device, and offers “Load places here” for the ground it lacks (Jim, 2026-11-18)');
 
       // ── an explicit search of new ground asks once; of known ground, not at all ──
       A.map.jumpTo({ center: [-76.98, -12.09, 15] }); await sleep(260);

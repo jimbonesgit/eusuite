@@ -3,7 +3,7 @@
 // the UI shows those, never a bare score.
 
 import { normalize, words, tagMatch, STRENGTHS } from './knowledge.js';
-import { evaluate, opensAfter, opensBefore, hoursStaleness } from './hours.js';
+import { evaluate, opensAfter, opensBefore, hoursStaleness, openThrough } from './hours.js';
 import { KINDS, distanceM } from './places.js';
 
 export const SOURCES = { OSM: 'OSM', OURS: 'Ours', GOOGLE: 'Google' };
@@ -673,7 +673,7 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
   return out;
 }
 
-export const DEFAULT_FILTERS = { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [], withinMin: 0, openArrive: false };
+export const DEFAULT_FILTERS = { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [], withinMin: 0, openArrive: false, openFor: 0, cats: [] };
 
 function passesFilters(place, a, f, ctx) {
   if (place.google?.businessStatus === 'CLOSED_PERMANENTLY') return false;
@@ -740,7 +740,12 @@ export function searchPlaces(places, chips, filters, sort, ctx) {
     if (filters.withinMin > 0 && travel && travel.min > filters.withinMin) continue;
     // Open when I arrive: the hours read at now + the minutes it takes (a place with no known hours is not vouched for).
     const arrive = travel && place.hours ? evaluate(place.hours, new Date(ctx.now.getTime() + travel.min * 60000)) : null;
-    if (filters.openArrive && !(arrive ? arrive.state === 'open' : place.google?.currentOpeningHours?.openNow)) continue;
+    if (filters.openArrive && !filters.openFor && !(arrive ? arrive.state === 'open' : place.google?.currentOpeningHours?.openNow)) continue;
+    // Open for a while yet: from now, or from when you get there — the whole stretch (hours.js openThrough).
+    if (filters.openFor > 0) {
+      const start = filters.openArrive ? (travel ? new Date(ctx.now.getTime() + travel.min * 60000) : null) : ctx.now;
+      if (!start || !openThrough(place.hours, start, filters.openFor)) continue;
+    }
     // Several chips can surface the same fact (five Asian cuisines all seeing cuisine=asian);
     // one badge per distinct reason, keeping the strongest.
     // Every piece counts toward the score; the badges show one reason per thing looked at

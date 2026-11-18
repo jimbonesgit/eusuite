@@ -574,7 +574,7 @@ async function main() {
     eq([back.query, back.match, back.sort, back.place, back.scroll, back.filters.openNow], ['nepali', 'any', 'nearest', 'osm:n123', 840, true], 'a return (no marker) restores everything, as before');
     const cold = parseState(`${remembered}&start=cold`);
     eq([cold.query, cold.match, cold.sort, cold.place, cold.scroll], ['', 'all', 'evidence', null, 0], 'a cold start: no query, no match mode, no sort, no open place, no scroll');
-    eq([cold.filters, cold.chipOverrides], [{ openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [], withinMin: 0, openArrive: false }, {}], 'no filters and no chip overrides either');
+    eq([cold.filters, cold.chipOverrides], [{ openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [], withinMin: 0, openArrive: false, openFor: 0, cats: [] }, {}], 'no filters and no chip overrides either');
     eq(cold.view, { lat: 51.34, lon: 12.375, zoom: 15.2 }, 'only the map’s view comes back');
     eq(encodeState(cold), 'v=51.34000,12.37500,15.20', 'and the URL it goes on with says so (no q, no marker)');
     eq(parseState('#start=cold').view, null, 'a cold start with no view remembered: the world, and still no query');
@@ -621,7 +621,7 @@ async function main() {
     const draw = (r, opts = {}) => { const box = document.createElement('aside'); renderPlaceCard(box, r, { query: '', units: 'metric', onClose() {}, onToggle() {}, onShare() {}, onCopyAndOpen() {}, ...opts }); return box; };
     const shape = (box) => [[...box.children].map((n) => n.className), [...box.querySelector('.card-head .card-text').children].map((n) => n.className), [...box.querySelector('.card-line').children].map((n) => n.className), [...box.querySelectorAll('.card-actions > *')].map((n) => `${n.dataset.act}:${n.textContent}`)];
     const a = draw(rich), b = draw(bare), c = draw(odd);
-    eq(shape(a), [['grab', 'card-head', 'card-actions', 'sheet-body card-details'], ['card-name', 'card-line'], ['card-kind', 'card-dist', 'card-state'], ['maps:Google Maps', 'share:Share', 'more:More']], 'the card: name; kind · distance · state; Google Maps, Share, More');
+    eq(shape(a), [['grab', 'card-head', 'card-actions', 'sheet-body card-details'], ['card-name', 'card-line'], ['card-kind', 'card-dist', 'card-state'], ['maps:Google Maps', 'share:', 'more:More']], 'the card: name; kind · distance · state; Google Maps, Share (its icon), More');
     eq(shape(b), shape(a), 'a place with almost nothing known has exactly the same parts');
     eq(shape(c), shape(a), 'so does one whose hours cannot be read');
     eq([a.querySelector('.card-kind').textContent, a.querySelector('.card-dist').textContent, a.querySelector('.card-state').textContent], ['Restaurant · italian · pizza', '110 m', 'open until 22:00'], 'line 2 of a full record');
@@ -654,7 +654,7 @@ async function main() {
     ok(withQ.Names.includes(String(LABEL_TOP_N)) && withQ.Names.includes(`zoom ${LABEL_ALL_ZOOM}`), 'and when names show');
     ok(/Best match/.test(withQ.Order) && /35%/.test(withQ.Area) && /2\.5 km/.test(withQ.Area), 'and the order and the area searched');
     const noQ = Object.fromEntries(legendLines({ hasQuery: false, sort: 'nearest', mode: 'rigid', fromMe: true }));
-    ok(noQ.Size.includes(`${DOT.plain.radius} px`) && noQ.Size.includes(`${DOT.shop.radius} px`) && /Nothing is faded/.test(noQ.Opacity) && /from you/.test(noQ.Order) && /exactly what the map showed/.test(noQ.Area), 'without a search it says what applies then');
+    ok(noQ.Size.includes(`${DOT.plain.radius} px`) && noQ.Size.includes(`${DOT.shop.radius} px`) && /open now/.test(noQ.Opacity) && /kind of place/.test(noQ.Colour) && /from you/.test(noQ.Order) && /exactly what the map showed/.test(noQ.Area), 'without a search it says what applies then');
     ok(/Nearest/.test(Object.fromEntries(legendLines({ hasQuery: true, sort: 'nearest' })).Order) && !('Area' in Object.fromEntries(legendLines({ hasQuery: true, sort: 'nearest' }))), 'Nearest is named when chosen; no area line before any search');
     const box = document.createElement('div'); let closed = 0;
     renderLegend(box, legendLines({ hasQuery: true, sort: 'evidence', mode: 'around' }), { onClose: () => closed++ });

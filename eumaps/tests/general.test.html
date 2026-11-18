@@ -132,7 +132,7 @@
       $('.goto-row').click(); await sleep(500);
       const c = A.map.getCenter();
       ok(Math.abs(c.lat + 13.532) < 0.01 && Math.abs(c.lng + 71.9675) < 0.01, 'Go there: the map is in Xanadu');
-      ok(!$('#search-area').hidden && sent.length === before && !$('#sheet').hidden && /Xanadu/.test($('#sheet .card-name').textContent), 'its card is up, “Search this area” is offered — and nothing was searched by itself');
+      ok(!$('#search-area').hidden && $('#search-area').textContent === 'Load places here' && sent.length === before && !$('#sheet').hidden && /Xanadu/.test($('#sheet .card-name').textContent), 'its card is up, “Search this area” is offered — and nothing was searched by itself');
       eq($('#q').value, '', 'a town gone to starts afresh: the name is not a search for the places in it');
       d.querySelector('#brand').click(); await until(() => !$('#settings').hidden);
       ok($('#settings [data-consent="nominatim.openstreetmap.org"]') && /Place names elsewhere.*You have agreed/.test($('#settings .leaves').textContent) && $('#settings [data-pref="nameSearchUrl"]') && $('#settings [data-pref="nameAsk"]').checked, 'Settings: the agreement with Withdraw, the server’s address and switch, and “What leaves this phone” says it');

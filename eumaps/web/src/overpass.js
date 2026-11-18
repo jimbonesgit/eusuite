@@ -547,8 +547,12 @@ export class OverpassClient {
    * (generalKnown). What the device lacks of them rides in the SAME one request — and only
    * when `need.live` says the search was an explicit act. They come back as `general`,
    * apart from the food `elements`.
+   *
+   * `deviceOnly` = what this device holds and nothing more (the cache, the baked layer): the map
+   * moved with no search made, so no server is asked. `missing` in the answer says how many
+   * tiles a live request would still have to bring.
    */
-  async loadBounds(bounds, { onPartial = () => {}, force = false, signal, need = null } = {}) {
+  async loadBounds(bounds, { onPartial = () => {}, force = false, signal, need = null, deviceOnly = false } = {}) {
     if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
     const all = tilesForBounds(bounds);
     const layerIdx = this.layer ? await this.layer.load() : null;
@@ -614,7 +618,7 @@ export class OverpassClient {
     // Then ONE live request: the nearest missing tiles, merged into a few rectangles.
     const truncated = missing.length > this.cfg.maxTiles || askable.length > this.cfg.maxTilesRead;
     let fetched = 0, requests = 0;
-    if (missing.length || genAsk) {
+    if ((missing.length || genAsk) && !deviceOnly) {
       const opts = { timeoutS: this.cfg.serverTimeoutS, maxSize: this.cfg.maxSizeBytes, ident: this.cfg.ident };
       const plan = missing.length ? planRequest(missing.slice(0, this.cfg.maxTiles), { maxRects: this.cfg.maxRects }) : { rects: [], tiles: [] };
       const genPlan = genAsk && gen.missTiles.length ? planRequest(gen.missTiles.slice(0, this.cfg.maxTiles), { maxRects: this.cfg.maxRects }) : { rects: [], tiles: [] };
@@ -666,7 +670,7 @@ export class OverpassClient {
     const kept = fresh.map((t) => cached.get(t.key)?.fetchedAt).filter(Boolean);
     oldest = kept.length ? Math.min(...kept) : null;
     const live = tiles.some((t) => !inLayer(t) && (cached.has(t.key) || fetched));
-    return { elements: [...byId.values()], general: [...general.values()], generalPending: !!gen && !genAsk && (gen.missTiles.length > 0 || gen.askName), tiles: tiles.length, truncated, fromCache: fresh.length, fetched, requests, live, oldest, baked };
+    return { elements: [...byId.values()], general: [...general.values()], generalPending: !!gen && !genAsk && (gen.missTiles.length > 0 || gen.askName), tiles: tiles.length, truncated, fromCache: fresh.length, fetched, requests, live, oldest, baked, missing: fetched ? 0 : missing.length };
   }
 
   /**
@@ -678,7 +682,7 @@ export class OverpassClient {
    * regional cuisine can be local at whichever level it names. `subdivision` stays
    * the broadest one. Nothing known → every field empty; the app goes on without.
    */
-  async areaCodes(lat, lon) {
+  async areaCodes(lat, lon, { deviceOnly = false } = {}) {
     // 1. A baked layer says which region each of its extracts is: exact, and complete.
     try { await this.layer?.load(); } catch { /* no layer */ }
     const baked = this.layer?.regionAt?.(lat, lon);
@@ -697,7 +701,7 @@ export class OverpassClient {
     // 4. The place-name service, where a person set one, left it on and agreed to it — for the
     // regions the grid cannot give (or the country, off the grid). One request per cell per year;
     // a failed one is not repeated within ten minutes; nothing with no network.
-    const service = this.regionService;
+    const service = deviceOnly ? null : this.regionService; // a pan with nothing searched asks nobody
     if (service && this.online() && this.now() - (this.areaMiss.get(key) || -Infinity) >= 10 * 60000) {
       let asked = null;
       try { asked = await service(lat, lon); } catch { asked = undefined; }

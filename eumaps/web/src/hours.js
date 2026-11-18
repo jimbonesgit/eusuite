@@ -155,6 +155,21 @@ export function evaluate(rules, now = new Date()) {
   return { state: 'closed' };
 }
 
+/**
+ * Open the whole time from `start` for `minutes` ("open another hour")? The hours are read every
+ * quarter of an hour across the stretch and at its last minute, so a break in the middle (lunch
+ * closing) counts as shut. minutes = 0 is simply "open at start". Unknown hours are never vouched for.
+ */
+export function openThrough(rules, start, minutes = 0) {
+  if (!rules) return false;
+  const t0 = start.getTime();
+  const last = Math.max(0, minutes - 1);
+  for (let m = 0; ; m = Math.min(last, m + 15)) {
+    if (evaluate(rules, new Date(t0 + m * 60000)).state !== 'open') return false;
+    if (m >= last) return true;
+  }
+}
+
 /** True when some rule speaks in this month: a weekday it leaves out is then a closed day, not an unknown one. */
 export function inSeason(rules, month) {
   return !!rules && rules.some((r) => !r.months || r.months.has(month));

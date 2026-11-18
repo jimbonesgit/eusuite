@@ -6,15 +6,16 @@ import { keptAreas, keepArea, removeKept, clearUnkept } from './keep.js';
 import { placeFromOsm, placeFromTile, placeFromLabel, setGeneralKinds, KINDS, KIND_GROUPS, distanceM, fmtDistance, googleMapsUrl, streetAddress, nameLine } from './places.js';
 import { Gazetteer } from './names.js';
 import { parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, TIER } from './search.js';
+import { FOOD_SHOPS } from './kinds.js';
 import { readState, writeState, forgetWritten } from './state.js';
-import { nowAt, nowIn } from './hours.js';
+import { nowAt, nowIn, evaluate as evaluateHours } from './hours.js';
 import { lonToX, latToY, TILE_ZOOM } from './overpass.js';
 import { Proxy, linkGoogleResults, restoreLinks, RatingsLoader, CapReached } from './google.js';
 import { db, settings } from './db.js';
 import { FoodLayer } from './foodlayer.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
-import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines } from './markers.js';
-import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderGotoRow, renderReadings, setLanguage, el } from './ui.js';
+import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT } from './markers.js';
+import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
 import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend } from './route.js';
 import { Travel } from './travel.js';
 
@@ -72,6 +73,7 @@ const app = {
   remote: null,           // { q, hits, host, credit }: what the place-name server answered for a query
   saved: [],              // places a person saved from a card: [{ key, name, what, kind, lat, lon }]
   taught: [],             // words a person taught: [{ token, kind }]
+  cats: [],               // a person's own categories: [{ id, name, terms: [{ text, w: 1–3 }], saved }] (Filters › Your categories)
   travel: null,           // the minutes behind the list (travel.js)
   services: null,         // routing and transit servers, asked on a tap only (route.js)
   from: null,             // { lat, lon, name }: a spot a person chose to measure from ("Minutes from here")
@@ -169,6 +171,7 @@ async function boot() {
   app.names.load().then((d) => { if (d) scheduleSearch(); });
   app.saved = await settings.get('saved', []);
   app.taught = await settings.get('taught', []);
+  app.cats = await settings.get('categories', []);
   if (app.taught.length) app.knowledge.addLearned(app.taught.map(taughtEntry));
   fetch('./data/timezones.json').then((r) => r.json()).then((j) => { app.countryZones = j.country || {}; scheduleSearch(); }).catch(() => {});
   if (app.proxy.enabled) app.proxy.learnedLexicon().then((r) => { if (r?.entries?.length) { app.knowledge.addLearned(r.entries); scheduleSearch(); } }).catch(() => {});
@@ -176,6 +179,7 @@ async function boot() {
   app.restoreScroll = app.state.scroll || 0; // and the list where it was scrolled to
   // A start with nothing in the URL: the map where it last was — and no search (state.js, start=cold).
   if (!app.state.view) app.state.view = lastView();
+  sizeMapToMain();
   initMap();
   initControls();
   applyStateToControls();
@@ -204,11 +208,13 @@ async function boot() {
     const c = app.map.getCenter(), v = app.state.view;
     if (v && (Math.abs(v.lat - c.lat) > 1e-5 || Math.abs(v.lon - c.lng) > 1e-5 || Math.abs(v.zoom - app.map.getZoom()) > 0.01)) { app.searchOnArrive = true; app.map.jumpTo({ center: [v.lon, v.lat], zoom: v.zoom }); }
   });
-  // A turned phone or a resized window: the map never keeps more height than the screen now has.
-  window.addEventListener('resize', () => { const w = $('#map-wrap'); const max = Math.max(120, $('.main').clientHeight - $('#divider').offsetHeight - 88); if (w.style.height && parseFloat(w.style.height) > max) w.style.height = `${max}px`; });
-  // Any other change of the map's box (the keyboard, a turned phone, a resized window).
+  // A turned phone or a resized window: the map is the height of the whole of .main again, and the
+  // window onto it keeps to the room there is (the list put away stays put away).
+  new ResizeObserver(() => { sizeMapToMain(); app.divider?.fit(); }).observe($('.main'));
+  sizeMapToMain();
+  // The map's own size changed: redraw it at the new size.
   let sizing = 0;
-  new ResizeObserver(() => { if (!sizing) sizing = requestAnimationFrame(() => { sizing = 0; if (!$('#map-wrap').classList.contains('is-dragging')) resizeMap(); }); }).observe($('#map'));
+  new ResizeObserver(() => { if (!sizing) sizing = requestAnimationFrame(() => { sizing = 0; resizeMap(); }); }).observe($('#map'));
 }
 
 function initMap() {
@@ -218,7 +224,9 @@ function initMap() {
     style: STYLE_URLS[app.prefs.mapStyle] || STYLE_URLS.dark,
     center: [v.lon, v.lat],
     zoom: v.zoom,
-    attributionControl: { compact: true },
+    // The credits live with the other tools at the top right (mountMapTools): the map's own corners
+    // lie partly outside the window onto it (see .map in styles.css).
+    attributionControl: false,
     cooperativeGestures: false,
     // Sized by resizeMap() alone: left to itself MapLibre re-measures a map folded to nothing,
     // and a map 0 px tall loses the spot it was looking at.
@@ -232,12 +240,8 @@ function initMap() {
     bearingSnap: 7,
   });
   app.map.on('rotate', syncNorth);
-  app.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
-  // How far is that: the map's own scale bar, in the units chosen.
-  try { app.scale = new maplibregl.ScaleControl({ maxWidth: 90, unit: units() }); app.map.addControl(app.scale, 'bottom-left'); } catch { /* a map library without one */ }
+  mountMapTools();
   initLongPress();
-  // The attribution starts folded to its ⓘ (it opens on a tap); unfolded it hid a strip of the map.
-  app.map.once('load', () => { const a = document.querySelector('.maplibregl-ctrl-attrib'); a?.classList.remove('maplibregl-compact-show'); a?.querySelector('button')?.setAttribute('aria-expanded', 'false'); });
   app.map.on('style.load', ensureLayers);
   app.map.on('moveend', onMoveEnd);
   // The map's own tiles hold every food place by name and type; take them as soon as they draw.
@@ -264,9 +268,56 @@ function initMap() {
 }
 
 /**
- * The map's box changed (the bar between map and list, the list pulled down, the keyboard, a
- * turned phone): redraw at the new size, looking at the same spot. A map folded away is left
- * as it was — it comes back looking where it looked. Never a search (onMoveEnd).
+ * The map's own controls, under eumaps' tools at the top right where raising or lowering the list
+ * never moves them: zoom, a small scale in the units chosen, and the credits (folded to a mark,
+ * open on a tap). The controls are the map library's own, placed here instead of in its corners.
+ */
+function mountMapTools() {
+  const tools = $('#map-tools');
+  try { tools.append(new maplibregl.NavigationControl({ showCompass: false }).onAdd(app.map)); } catch { /* a map library without one */ }
+  const foot = el('div', { class: 'map-tools-foot' });
+  try { app.scale = new maplibregl.ScaleControl({ maxWidth: 64, unit: units() }); foot.append(app.scale.onAdd(app.map)); } catch { /* a map library without one */ }
+  const credit = el('div', { class: 'map-credit', hidden: true, role: 'note' });
+  const btn = el('button', { type: 'button', class: 'icon-btn map-credit-btn', 'aria-label': 'Map credits', title: 'Map credits', 'aria-expanded': 'false', onClick: () => {
+    const open = credit.hidden;
+    if (open) credit.replaceChildren(...mapCredits());
+    credit.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+  } }, icon('copyright'));
+  foot.append(btn, credit);
+  tools.append(foot);
+  document.addEventListener('pointerdown', (e) => { if (!credit.hidden && !e.target.closest('.map-tools-foot')) { credit.hidden = true; btn.setAttribute('aria-expanded', 'false'); } });
+}
+
+/** Who made the map: each source's own credit (text and its links only), and OpenStreetMap's always. */
+function mapCredits() {
+  const out = [];
+  const seen = new Set();
+  const add = (html) => {
+    const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
+    const line = el('div', {});
+    for (const n of doc.body.firstChild.childNodes) {
+      const text = n.textContent;
+      if (n.nodeName === 'A' && /^https?:/i.test(n.getAttribute('href') || '')) line.append(el('a', { href: n.getAttribute('href'), target: '_blank', rel: 'noopener' }, text));
+      else line.append(text);
+    }
+    const key = line.textContent.trim();
+    if (key && !seen.has(key)) { seen.add(key); out.push(line); }
+  };
+  try { for (const id of Object.keys(app.map.getStyle()?.sources || {})) { const a = app.map.getSource(id)?.attribution; if (a) add(a); } } catch { /* no style */ }
+  if (![...seen].some((t) => /OpenStreetMap/i.test(t))) add('Places and map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors');
+  return out;
+}
+
+/** The map is as tall as the whole of .main, always (see .map in styles.css); the box around it only shows a window. */
+function sizeMapToMain() {
+  const h = Math.round($('.main').clientHeight);
+  if (h > 0 && $('#app').style.getPropertyValue('--map-h') !== `${h}px`) $('#app').style.setProperty('--map-h', `${h}px`);
+}
+
+/**
+ * The map itself changed size (a turned phone, the keyboard, a resized window — never the list
+ * being raised or lowered, which only moves the window onto it): redraw at once at the new size,
+ * looking at the same spot. Never a search (onMoveEnd).
  */
 function resizeMap() {
   if (!app.map) return;
@@ -276,6 +327,23 @@ function resizeMap() {
   app.map.resize();
   const now = app.map.getCenter();
   if (Math.abs(now.lat - c.lat) > 1e-7 || Math.abs(now.lng - c.lng) > 1e-7) app.map.jumpTo({ center: c });
+  try { app.map.redraw?.(); } catch { /* drawn on the next frame instead */ } // a resized canvas is blank until drawn: draw now, not a frame later
+}
+
+/**
+ * The part of the map a person can see: the window the map box shows, centred on the map's
+ * middle. Folded away, the window it had last stands in (a search then still means "about what
+ * you were looking at").
+ */
+function windowRect() {
+  const mr = $('#map').getBoundingClientRect(), w = $('#map-wrap');
+  // Where the window is going (a height easing to its place counts as there already), side by side its box.
+  let h = stackedLayout() && w.style.height ? parseFloat(w.style.height) : w.getBoundingClientRect().height;
+  if (h >= 80) app.lastWindowH = h;
+  else h = app.lastWindowH || mr.height * 0.4;
+  h = Math.min(h, mr.height);
+  const top = (mr.height - h) / 2;
+  return { top, bottom: top + h, width: mr.width, height: h, mapH: mr.height };
 }
 
 /** The dots' sources and layers, added to every style as it loads (a style change wipes them). */
@@ -292,17 +360,20 @@ function ensureLayers() {
   if (!m.getLayer('eumaps-places-glow')) m.addLayer({ id: 'eumaps-places-glow', type: 'circle', source: PLACES_SRC, filter: ['==', ['get', 'rank'], 'top'], paint: { 'circle-radius': 13, 'circle-color': DOT.top.color, 'circle-opacity': 0.3, 'circle-blur': 0.7 } });
   // Size, colour and opacity all come from markers.js — the legend reads the same numbers.
   const byRank = (prop) => ['match', ['get', 'rank'], ...Object.entries(DOT).filter(([k]) => k !== 'plain').flatMap(([k, v]) => [k, v[prop]]), DOT.plain[prop]];
+  // Before a search (ranks plain and shop): colour by kind of place, lit by open now (markers.js CATEGORIES, LIT).
+  const unsearched = ['in', ['get', 'rank'], ['literal', ['plain', 'shop']]];
+  const byCat = ['match', ['get', 'cat'], ...Object.entries(CATEGORY_COLOR).flatMap(([k, v]) => [k, v]), CATEGORY_COLOR.other];
   if (!m.getLayer('eumaps-places-dot')) {
     m.addLayer({
       id: 'eumaps-places-dot', type: 'circle', source: PLACES_SRC,
       layout: { 'circle-sort-key': ['get', 'sort'] },
       paint: {
         'circle-radius': byRank('radius'),
-        'circle-color': ['case', ['==', ['get', 'rank'], 'active'], DOT.active.color, ['==', ['get', 'src'], 'google'], GOOGLE_ONLY_COLOR, byRank('color')],
-        'circle-opacity': byRank('opacity'),
+        'circle-color': ['case', ['==', ['get', 'rank'], 'active'], DOT.active.color, ['==', ['get', 'src'], 'google'], GOOGLE_ONLY_COLOR, unsearched, byCat, byRank('color')],
+        'circle-opacity': ['case', unsearched, ['get', 'lit'], byRank('opacity')],
         'circle-stroke-color': '#14110E',
         'circle-stroke-width': 1.5,
-        'circle-stroke-opacity': byRank('opacity'),
+        'circle-stroke-opacity': ['case', unsearched, ['get', 'lit'], byRank('opacity')],
       },
     });
   }
@@ -310,8 +381,10 @@ function ensureLayers() {
   // A marked spot is a ring (not a place's dot); the spot the minutes are measured from is a filled one.
   if (!m.getSource(SPOT_SRC)) m.addSource(SPOT_SRC, { type: 'geojson', data: spotFeatures() });
   if (!m.getLayer('eumaps-spot')) m.addLayer({ id: 'eumaps-spot', type: 'circle', source: SPOT_SRC, paint: { 'circle-radius': 8, 'circle-color': ['case', ['==', ['get', 'role'], 'from'], '#E4DACD', 'rgba(0,0,0,0)'], 'circle-stroke-color': ['case', ['==', ['get', 'role'], 'from'], '#14110E', '#E8B84B'], 'circle-stroke-width': 3 } });
-  if (!m.getLayer('eumaps-me-halo')) m.addLayer({ id: 'eumaps-me-halo', type: 'circle', source: ME_SRC, paint: { 'circle-radius': 18, 'circle-color': '#E8B84B', 'circle-opacity': 0.2 } });
-  if (!m.getLayer('eumaps-me')) m.addLayer({ id: 'eumaps-me', type: 'circle', source: ME_SRC, paint: { 'circle-radius': 7, 'circle-color': '#E4DACD', 'circle-stroke-color': '#D4860A', 'circle-stroke-width': 3 } });
+  // Where you are: eumeter's notification orb — a cream heart fading out through yellow and gold to
+  // amber, one continuous fall of light (ui-core WidgetPanelContent.kt drawNotificationOrb).
+  try { if (!m.hasImage('eumaps-orb')) m.addImage('eumaps-orb', orbImage(), { pixelRatio: 2.6 }); } catch { /* a map that takes no images */ }
+  if (!m.getLayer('eumaps-me')) m.addLayer({ id: 'eumaps-me', type: 'symbol', source: ME_SRC, layout: { 'icon-image': 'eumaps-orb', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
 }
 
 /**
@@ -411,7 +484,13 @@ function initControls() {
   for (const b of document.querySelectorAll('.sort-btn')) b.addEventListener('click', () => { app.state.sort = b.dataset.sort; reorder(); });
   $('#open-now').addEventListener('click', () => { app.state.filters.openNow = !app.state.filters.openNow; reorder(); });
   // Getting there: open when I arrive, whose minutes, how many of them, from where — and the one tap that asks a server.
-  $('#open-arrive').addEventListener('click', () => { app.state.filters.openArrive = !app.state.filters.openArrive; reorder(); });
+  // Open for a while yet — from now, or from when you get there: one choice, "now:60" / "arr:0" / "" (off).
+  $('#open-for').addEventListener('change', (e) => {
+    const [from, mins] = (e.target.value || '').split(':');
+    app.state.filters.openArrive = from === 'arr';
+    app.state.filters.openFor = from ? +mins || 0 : 0;
+    reorder();
+  });
   $('#within').addEventListener('change', (e) => { app.state.filters.withinMin = +e.target.value || 0; reorder(); });
   for (const b of document.querySelectorAll('#mode-seg .seg-btn')) b.addEventListener('click', async () => { if (travelMode() === b.dataset.mode) return; await applyPref('travelMode', b.dataset.mode); runSearch(); });
   $('#from-pill').addEventListener('click', () => setFrom(null));
@@ -430,6 +509,8 @@ function initControls() {
     if (t.dataset.filter) app.state.filters[t.dataset.filter] = t.checked;
     else if (t.dataset.diet) { const s = new Set(app.state.filters.diets); t.checked ? s.add(t.dataset.diet) : s.delete(t.dataset.diet); app.state.filters.diets = [...s]; }
     else if (t.dataset.kind) { const s = new Set(app.state.filters.kinds); t.checked ? s.add(t.dataset.kind) : s.delete(t.dataset.kind); app.state.filters.kinds = [...s]; }
+    else if (t.dataset.cat) { const s = new Set(app.state.filters.cats || []); t.checked ? s.add(t.dataset.cat) : s.delete(t.dataset.cat); app.state.filters.cats = [...s]; }
+    else return;
     persist(); applyStateToControls(); runSearch();
   });
   $('#list-wrap').addEventListener('scroll', () => { clearTimeout(app.scrollTimer); app.scrollTimer = setTimeout(() => { app.state.scroll = $('#list-wrap').scrollTop; persist(); }, 250); }, { passive: true });
@@ -457,22 +538,27 @@ function applyStateToControls() {
   if ($('#q').value !== s.query) $('#q').value = s.query;
   $('#clear-q').hidden = !s.query;
   // Without a query there is no evidence to sort by: the list is by distance, and says so.
-  $('[data-sort="evidence"]').hidden = !s.query;
-  for (const b of document.querySelectorAll('.sort-btn')) b.classList.toggle('is-on', b.dataset.sort === s.sort || (!s.query && s.sort === 'evidence' && b.dataset.sort === 'nearest'));
+  // …unless one of your own categories is on: then Best match is how well a place fits it.
+  const ranked = !!s.query || activeCats().length > 0;
+  $('[data-sort="evidence"]').hidden = !ranked;
+  for (const b of document.querySelectorAll('.sort-btn')) b.classList.toggle('is-on', b.dataset.sort === s.sort || (!ranked && s.sort === 'evidence' && b.dataset.sort === 'nearest'));
+  renderCatFilters($('#cat-filters'), { cats: app.cats, on: s.filters.cats || [], onEdit: (c) => openCatEditor(c), onNew: () => openCatEditor(null) });
   for (const i of document.querySelectorAll('#filters input[data-filter]')) i.checked = !!s.filters[i.dataset.filter];
   for (const i of document.querySelectorAll('#filters input[data-diet]')) i.checked = s.filters.diets.includes(i.dataset.diet);
   for (const i of document.querySelectorAll('#filters input[data-kind]')) i.checked = s.filters.kinds.includes(i.dataset.kind);
   const on = $('#open-now');
   on.classList.toggle('is-on', !!s.filters.openNow); on.setAttribute('aria-pressed', String(!!s.filters.openNow));
   // The Filters pill counts what is set inside it; Open now has its own pill beside it.
-  const oa = $('#open-arrive');
-  oa.classList.toggle('is-on', !!s.filters.openArrive); oa.setAttribute('aria-pressed', String(!!s.filters.openArrive));
+  const of = $('#open-for');
+  const ofv = s.filters.openArrive ? `arr:${s.filters.openFor || 0}` : s.filters.openFor ? `now:${s.filters.openFor}` : '';
+  of.value = [...of.options].some((o) => o.value === ofv) ? ofv : '';
+  of.classList.toggle('is-on', !!of.value);
   const within = $('#within');
   within.value = String(s.filters.withinMin || 0); within.classList.toggle('is-on', !!s.filters.withinMin);
   for (const b of document.querySelectorAll('#mode-seg .seg-btn')) { const on = b.dataset.mode === travelMode(); b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); }
   $('#from-pill').hidden = !app.from;
   $('#from-name').textContent = app.from ? `From ${app.from.name}` : '';
-  const ownPill = new Set(['openNow', 'openArrive', 'withinMin']); // these have their own controls in the header
+  const ownPill = new Set(['openNow', 'openArrive', 'openFor', 'withinMin']); // these have their own controls in the header
   const n = Object.entries(s.filters).reduce((acc, [k, v]) => acc + (ownPill.has(k) ? 0 : Array.isArray(v) ? v.length : v ? 1 : 0), 0);
   const fb = $('#filters-btn');
   fb.classList.toggle('is-on', n > 0); fb.classList.toggle('has-count', n > 0); fb.dataset.count = n;
@@ -491,28 +577,38 @@ function lastView() {
 // ── the bar between map and list: drag to size the map, tap to hide or show it ────
 const MAP_HEIGHT_KEY = 'eumaps.mapHeight';
 const MAP_OPEN_KEY = 'eumaps.mapHeightOpen';
+const BAR_H = 28; // the bar between map and list, while the list is out
 function initDivider() {
-  const d = $('#divider'), w = $('#map-wrap'), main = $('.main');
-  let startY = 0, startH = 0, moved = false, raf = 0, pointer = null;
-  // The whole height is the map's to take, bar the list's one header (its filters and count stay in reach).
-  const maxH = () => Math.max(0, main.clientHeight - d.offsetHeight - $('#list-head').offsetHeight);
+  const d = $('#divider'), w = $('#map-wrap'), main = $('.main'), appEl = $('#app');
+  let startY = 0, startH = 0, moved = false, pointer = null;
+  // The whole height is the map's to take: the list can be put away entirely, and then the bar
+  // between them is all that is left of it — a bar at the bottom, the same whatever the list held.
+  const maxH = () => Math.max(0, main.clientHeight - BAR_H);
   const read = (k) => { try { const v = localStorage.getItem(k); return v == null ? null : +v; } catch { return null; } };
   const keep = (k, v) => { try { localStorage.setItem(k, String(Math.round(v))); } catch { /* storage may be blocked */ } };
+  const isClosed = () => appEl.classList.contains('list-closed');
+  // Only the window onto the map changes (styles.css .map): nothing to redraw, nothing to re-centre.
   const setH = (h) => {
-    w.style.height = `${h}px`;
+    const closed = h >= maxH() - 1 && maxH() > 0;
+    appEl.classList.toggle('list-closed', closed);
+    w.style.height = closed ? `${Math.max(0, main.clientHeight - d.offsetHeight)}px` : `${h}px`;
     w.classList.toggle('is-collapsed', h < 8);
-    if (!raf) raf = requestAnimationFrame(() => { raf = 0; resizeMap(); });
   };
+  const height = () => (isClosed() ? maxH() : w.style.height ? parseFloat(w.style.height) : w.getBoundingClientRect().height);
   // Released near an end, it goes to the end; anywhere else it stays exactly where it was let go.
-  const settle = (h) => {
+  const settle = (h, { remember = true } = {}) => {
     const snapped = h < 40 ? 0 : h > maxH() - 40 ? maxH() : h;
     w.classList.remove('is-dragging');
     setH(snapped);
-    keep(MAP_HEIGHT_KEY, snapped);
-    if (snapped > 0 && snapped < maxH()) keep(MAP_OPEN_KEY, snapped);
-    setTimeout(resizeMap, 230); // after the ease to the end
+    if (remember) {
+      keep(MAP_HEIGHT_KEY, snapped);
+      if (snapped > 0 && snapped < maxH()) keep(MAP_OPEN_KEY, snapped);
+    }
+    syncBar();
+    return snapped;
   };
-  d.addEventListener('pointerdown', (e) => { pointer = e.pointerId; try { d.setPointerCapture(pointer); } catch { /* a pointer the browser does not track */ } startY = e.clientY; startH = w.getBoundingClientRect().height; moved = false; w.classList.add('is-dragging'); e.preventDefault(); });
+  const openH = () => Math.min(maxH() - 160, read(MAP_OPEN_KEY) || Math.round(main.clientHeight * 0.38));
+  d.addEventListener('pointerdown', (e) => { pointer = e.pointerId; try { d.setPointerCapture(pointer); } catch { /* a pointer the browser does not track */ } startY = e.clientY; startH = height(); moved = false; w.classList.add('is-dragging'); e.preventDefault(); });
   d.addEventListener('pointermove', (e) => {
     if (e.pointerId !== pointer) return;
     const dy = e.clientY - startY;
@@ -522,15 +618,29 @@ function initDivider() {
   const end = (e) => {
     if (e.pointerId !== pointer) return;
     pointer = null;
-    const h = w.getBoundingClientRect().height;
+    const h = height();
     if (moved) settle(h);
-    else settle(h < 8 ? (read(MAP_OPEN_KEY) || Math.round(main.clientHeight * 0.38)) : 0); // a tap: hide ⇄ show
+    else if (isClosed() || h < 8) settle(openH()); // a tap on the bar at the bottom brings the list back; on a folded map, the map
+    else settle(0); // a tap: hide the map
   };
   d.addEventListener('pointerup', end);
   d.addEventListener('pointercancel', end);
+  // The screen changed size: the window keeps to the room there is, and a list put away stays away.
+  const fit = () => { if (!stackedLayout()) { appEl.classList.remove('list-closed'); return; } if (isClosed()) setH(maxH()); else if (w.style.height && parseFloat(w.style.height) > maxH()) setH(maxH()); };
   const saved = read(MAP_HEIGHT_KEY);
-  if (saved != null && matchMedia('(max-width: 899px)').matches) setH(Math.min(saved, maxH()));
-  app.divider = { setH, settle, maxH, height: () => w.getBoundingClientRect().height, wrap: w };
+  if (saved != null && stackedLayout()) setH(Math.min(saved, maxH()));
+  app.divider = { setH, settle, maxH, height, openH, isClosed, fit, wrap: w };
+  $('#close-list').addEventListener('click', () => { settle(maxH()); });
+  syncBar();
+}
+
+/** Side by side (a wide screen) there is no bar, no "down", and nothing to put away. */
+function stackedLayout() { return matchMedia('(max-width: 899px)').matches; }
+
+/** The bar at the bottom says what it holds back. */
+function syncBar() {
+  const closed = $('#app').classList.contains('list-closed');
+  $('#divider').setAttribute('aria-label', closed ? 'Show the list' : 'Map size: drag, or tap to hide and show the map');
 }
 
 /**
@@ -545,9 +655,8 @@ function initListPull() {
   const arm = () => { wrap.style.touchAction = wrap.scrollTop <= 0 ? 'pan-down' : 'pan-y'; };
   wrap.addEventListener('scroll', arm, { passive: true });
   arm();
-  const stacked = () => matchMedia('(max-width: 899px)').matches; // side by side there is no "down"
   wrap.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || !stacked() || wrap.scrollTop > 0) return;
+    if (e.pointerType === 'mouse' || !stackedLayout() || wrap.scrollTop > 0) return;
     pointer = e.pointerId; startY = e.clientY; startH = app.divider.height(); captured = false; samples = [[performance.now(), e.clientY]];
   });
   wrap.addEventListener('pointermove', (e) => {
@@ -582,21 +691,24 @@ function initListPull() {
 }
 
 /**
- * The place card's gestures. It starts as a low strip; a pull up (or a tap on its name, or
- * "More") opens the details; a pull down takes the details away again, and from the strip
- * puts the card away. The details scroll as a list does once they are open.
+ * The place card's gestures. The card stands in the list's place, so it moves as the list does:
+ * a pull on its head (or on its details, once they are scrolled to their top) moves the bar
+ * between map and card under the finger — up for more of the card, down for more of the map.
+ * Let go and it stays there (or goes to an end when let go near one, or flicked); pulled all the
+ * way down the card is put away and the list waits as the bar at the bottom. Nothing is redrawn
+ * while the finger moves: only the window onto the map changes, so nothing jumps.
  */
 function initCardGestures(card) {
-  let startY = 0, dy = 0, pointer = null, captured = false, scroller = null, samples = [];
+  let startY = 0, startH = 0, pointer = null, captured = false, scroller = null, samples = [];
   const arm = () => { for (const b of card.querySelectorAll('.sheet-body')) b.style.touchAction = b.scrollTop <= 0 ? 'pan-down' : 'pan-y'; };
   card.addEventListener('scroll', arm, { capture: true, passive: true });
   new MutationObserver(arm).observe(card, { childList: true, attributes: true, attributeFilter: ['hidden', 'class'] });
-  const place = (y) => { card.style.transform = y ? `translateY(${y}px)` : ''; };
   card.addEventListener('pointerdown', (e) => {
+    if (!stackedLayout()) return;
     if (e.pointerType === 'mouse' && e.target.closest('.sheet-body')) return; // a mouse selects text in the details
-    pointer = e.pointerId; startY = e.clientY; dy = 0; captured = false; samples = [[performance.now(), e.clientY]];
+    if (e.target.closest('input, select, textarea')) return;
+    pointer = e.pointerId; startY = e.clientY; startH = app.divider.height(); captured = false; samples = [[performance.now(), e.clientY]];
     scroller = e.target.closest('.sheet-body');
-    card.classList.remove('is-settling');
   });
   card.addEventListener('pointermove', (e) => {
     if (e.pointerId !== pointer) return;
@@ -607,11 +719,11 @@ function initCardGestures(card) {
       captured = true;
       try { card.setPointerCapture(pointer); } catch { /* a pointer the browser does not track */ }
       card.classList.add('is-held');
+      app.divider.wrap.classList.add('is-dragging');
     }
     samples.push([performance.now(), e.clientY]);
     if (samples.length > 6) samples.shift();
-    dy = d;
-    place(d >= 0 ? d : -Math.min(24, Math.sqrt(-d) * 2)); // down: it follows; up: a short give, then it opens on release
+    app.divider.setH(Math.max(0, Math.min(app.divider.maxH(), startH + d)));
   });
   const end = (e) => {
     if (e.pointerId !== pointer) return;
@@ -625,14 +737,15 @@ function initCardGestures(card) {
     setTimeout(() => card.removeEventListener('click', swallow, { capture: true }), 60);
     const [t0, y0] = samples[0], [t1, y1] = samples[samples.length - 1];
     const speed = (y1 - y0) / Math.max(1, t1 - t0); // px per ms, downward positive
-    const h = card.getBoundingClientRect().height;
-    card.classList.add('is-settling');
-    const settled = () => setTimeout(() => card.classList.remove('is-settling'), 200);
-    if (e.type === 'pointercancel') { place(0); settled(); return; }
-    if (dy < -28 || speed < -0.45) { place(0); if (!app.cardFull) setCardFull(true); settled(); }
-    else if (dy > 0 && app.cardFull && (dy > 60 || speed > 0.45)) { place(0); setCardFull(false); settled(); }
-    else if (dy > 0 && !app.cardFull && (dy > h * 0.35 || speed > 0.45)) { place(h); setTimeout(() => { closePlace(); place(0); card.classList.remove('is-settling'); }, 180); }
-    else { place(0); settled(); }
+    const main = $('.main').clientHeight;
+    let h = app.divider.height();
+    if (e.type === 'pointercancel') h = startH;
+    else if (speed > 0.6) h = app.divider.maxH();                         // flicked down: all the way
+    else if (speed < -0.6) h = Math.min(h, Math.round(main * CARD_FULL_SHARE)); // flicked up: the card's details in full
+    const got = app.divider.settle(h, { remember: false });
+    app.paneBeforeCard = null; // where the card was put by hand is where it stays
+    if (got >= app.divider.maxH() && app.openKey) closePlace();
+    else syncCardFull();
   };
   card.addEventListener('pointerup', end);
   card.addEventListener('pointercancel', end);
@@ -712,8 +825,11 @@ function initSheetSwipe(panel) {
 
 // ── map movement → Overpass ───────────────────────────────────────────────
 function currentBounds() {
-  const b = app.map.getBounds();
-  return { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() };
+  const r = windowRect();
+  if (!(r.width > 0 && r.height > 0)) { const b = app.map.getBounds(); return { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() }; }
+  const pts = [[0, r.top], [r.width, r.top], [0, r.bottom], [r.width, r.bottom]].map((pt) => app.map.unproject(pt));
+  const lats = pts.map((x) => x.lat), lons = pts.map((x) => x.lng);
+  return { south: Math.min(...lats), north: Math.max(...lats), west: Math.min(...lons), east: Math.max(...lons) };
 }
 
 function currentView() { return { bounds: currentBounds(), zoom: app.map.getZoom() }; }
@@ -732,6 +848,7 @@ function searchHere(mode = 'around') {
   if (app.map.getZoom() < MIN_ZOOM_FOR_PLACES) { setStatus('Zoom in to search (city level).'); return false; }
   app.session.searchAt(currentView(), mode);
   app.areaSettled = false;
+  app.areaDeviceOnly = false; // this one asks for what the device lacks
   syncOffer();
   absorbMapPlaces();
   runSearch();
@@ -740,9 +857,34 @@ function searchHere(mode = 'around') {
   return true;
 }
 
-/** "Search this area" is on show only while the map stands away from where the results were searched. */
+/**
+ * "Search this area" is on show only while there IS a search (words typed) and the map stands away
+ * from where it was made. With nothing searched the list simply follows the map (followHere).
+ */
 function syncOffer() {
-  $('#search-area').hidden = !(app.session.offer && app.map.getZoom() >= MIN_ZOOM_FOR_PLACES);
+  const b = $('#search-area'), q = !!app.state.query.trim();
+  // Nothing searched and the list followed the map onto ground this device does not hold: the
+  // one way to bring its cuisines and hours is a tap, never the pan itself (docs/LIVE_DATA.md).
+  b.textContent = q ? 'Search this area' : 'Load places here';
+  b.hidden = !((q ? app.session.offer : app.areaDeviceOnly) && app.map.getZoom() >= MIN_ZOOM_FOR_PLACES);
+}
+
+/**
+ * Nothing searched, and the map was taken somewhere else: the list follows it — what is around
+ * there, from what this device holds (the cache, a baked layer, the map's own tiles). No server is
+ * asked for a pan (docs/LIVE_DATA.md); cuisines and hours of ground never searched come with the
+ * next search there. A live load still under way for the last area is left to finish.
+ */
+function followHere() {
+  if (!app.map || app.map.getZoom() < MIN_ZOOM_FOR_PLACES) return false;
+  app.session.searchAt(currentView(), 'rigid'); // the list is what the map shows
+  app.areaSettled = false;
+  syncOffer();
+  absorbMapPlaces();
+  runSearch();
+  clearTimeout(app.loadTimer);
+  if (!app.liveInFlight) app.loadTimer = setTimeout(() => loadView({ deviceOnly: true }), LOAD_QUIET_MS);
+  return true;
 }
 
 /**
@@ -764,6 +906,10 @@ function onMoveEnd() {
     return;
   }
   app.session.viewChanged(currentView());
+  // Nothing searched: the list follows the map once a PERSON has really moved it (a nudge leaves it
+  // be; the app bringing a place or a route into view is not looking elsewhere).
+  const self = app.selfMove; app.selfMove = false;
+  if (!app.state.query.trim() && app.session.offer && !self) { followHere(); return; }
   syncOffer();
 }
 
@@ -775,7 +921,7 @@ function bakedNote(baked) {
 }
 
 /** Load the places of the searched area (never of wherever the map has wandered since). */
-async function loadView() {
+async function loadView({ deviceOnly = false } = {}) {
   app.loadCtrl?.abort();
   if (!app.session.area) return;
   const bounds = app.session.area;
@@ -784,31 +930,38 @@ async function loadView() {
   const token = ++app.loadToken;
   const ctrl = new AbortController();
   app.loadCtrl = ctrl;
-  setStatus(tiles.length > MAX_TILES_PER_VIEW ? `Large area — the ${MAX_TILES_PER_VIEW} nearest tiles load; zoom in for everything` : thinCount() ? 'Loading details from OpenStreetMap…' : 'Loading places from OpenStreetMap…');
-  app.overpass.areaCodes(c.lat, c.lng).then((codes) => { if (token === app.loadToken) { onArea(codes); runSearch(); } });
+  if (!deviceOnly) setStatus(tiles.length > MAX_TILES_PER_VIEW ? `Large area — the ${MAX_TILES_PER_VIEW} nearest tiles load; zoom in for everything` : thinCount() ? 'Loading details from OpenStreetMap…' : 'Loading places from OpenStreetMap…');
+  app.liveInFlight = !deviceOnly;
+  app.overpass.areaCodes(c.lat, c.lng, { deviceOnly }).then((codes) => { if (token === app.loadToken) { onArea(codes); runSearch(); } });
   try {
     const res = await app.overpass.loadBounds(bounds, {
       signal: ctrl.signal,
+      deviceOnly,
       // What this search needs beyond food — the kinds asked for, a name — rides in the same one request.
-      need: generalNeed(true),
+      need: generalNeed(!deviceOnly),
       onPartial: ({ elements, general, pending, oldest }) => {
         if (token !== app.loadToken) return;
         absorbElements(general?.length ? [...elements, ...general] : elements);
-        setStatus(pending ? `${app.places.size} places · loading details for ${pending} more tile${pending > 1 ? 's' : ''}…` : '');
+        if (!deviceOnly) setStatus(pending ? `${app.places.size} places · loading details for ${pending} more tile${pending > 1 ? 's' : ''}…` : '');
         runSearch();
       },
     });
     if (token !== app.loadToken) return;
+    app.liveInFlight = false;
     absorbElements(res.general?.length ? [...res.elements, ...res.general] : res.elements);
     const age = res.oldest ? Math.round((Date.now() - res.oldest) / 3600000) : null;
-    setStatus(res.truncated ? 'Large area — the nearest part is loaded. Zoom in, or search again for more.' : bakedNote(res.baked) || (age != null && age > 24 ? `From cache (${Math.round(age / 24)} d old)` : ''));
+    // Followed with nothing searched: ground the device does not hold yet waits for a search there.
+    app.areaDeviceOnly = deviceOnly && res.missing > 0;
+    if (!deviceOnly) setStatus(res.truncated ? 'Large area — the nearest part is loaded. Zoom in, or search again for more.' : bakedNote(res.baked) || (age != null && age > 24 ? `From cache (${Math.round(age / 24)} d old)` : ''));
     app.baked = res.baked || null;
     app.liveHere = !!res.live; // some of this ground came live (not from a baked layer): it can be kept
-    app.areaSettled = true; // from here the results change only when a person asks
+    app.areaSettled = !app.areaDeviceOnly; // from here the results change only when a person asks (the map's own tiles keep adding while ground is missing)
+    syncOffer();
     runSearch();
     app.pendingPlace = null; // everything for this view is here: a place from the URL that is not among it is gone
     scheduleGoogle();
   } catch (e) {
+    if (token === app.loadToken || e?.name === 'AbortError') app.liveInFlight = false;
     if (token !== app.loadToken || e?.name === 'AbortError') return;
     // Say exactly what happened (overpass.js LiveError): no network / a server's limit and how long
     // it wants / busy / unreachable — and offer the next server while one has not been asked.
@@ -870,8 +1023,10 @@ function setQuery(text, { push }) {
   persist({ push });
   applyStateToControls(); // Best match is offered only with a query
   // A new search looks where the map is NOW (generously) when it has been moved since the
-  // last one; otherwise it asks the same area a new question.
-  if (!(app.session.offer || !app.session.area) || !searchHere('around')) { runSearch(); quietGeneral(); }
+  // last one — or when the list only followed the map there, from what the device held —
+  // otherwise it asks the same area a new question. Words taken away: the list follows the map again.
+  if (!text.trim()) { if (!(app.session.offer && followHere())) runSearch(); syncOffer(); }
+  else if (!((app.session.offer || !app.session.area || app.areaDeviceOnly) && searchHere('around'))) { runSearch(); quietGeneral(); }
   $('#list-wrap').scrollTop = 0;
   scheduleGoogle();
 }
@@ -970,7 +1125,7 @@ function explicitSearch() {
 }
 
 function explicitSearchNow() {
-  if (!app.session.area) { searchHere('around'); return; }
+  if (!app.session.area || app.areaDeviceOnly) { searchHere('around'); return; }
   if (generalNeed(true)) { clearTimeout(app.loadTimer); app.loadTimer = setTimeout(loadView, LOAD_QUIET_MS); }
   lookupStreets();
 }
@@ -1027,7 +1182,7 @@ function goTo(hit) {
   }
   app.map.jumpTo({ center: [hit.lon, hit.lat], zoom: Math.max(hit.zoom || 15, MIN_ZOOM_FOR_PLACES) });
   openLoose(place);
-  setStatus(`${hit.name} — “Search this area” looks for places here.`);
+  setStatus(`${hit.name} — ${app.state.query.trim() ? '“Search this area” looks for places here' : 'its places come with “Load places here” or a search'}.`);
 }
 
 // ── saved places, taught words (both on this device only) ─────────────────
@@ -1169,6 +1324,9 @@ function runSearch() {
     }
   }
   app.results = searchPlaces(inView, chips, filters, app.state.sort, ctx);
+  applyCats(inView, ctx);
+  // Nothing searched: what is around here, over every food place in the area (renderOverview).
+  app.overview = hasWords ? null : overviewOf(inView, origin);
   renderChips($('#chips'), app.parsed.chips, app.state.chipOverrides, (key, weight) => {
     if (key === null) app.state.chipOverrides = {};
     else for (const k of [].concat(key)) app.state.chipOverrides[k] = weight;
@@ -1193,6 +1351,191 @@ function runSearch() {
   }
   app.cardDirty = false;
   syncTravelUi();
+}
+
+// ── your own categories: sets of cuisines and words, weighted (Filters › Your categories) ──
+/** The categories switched on in the filters (ids that no longer exist are passed over). */
+function activeCats() { return (app.state.filters.cats || []).map((id) => app.cats.find((c) => c.id === id)).filter(Boolean); }
+
+/**
+ * A category as a search: its terms read by the same knowledge layer as anything typed (so
+ * "sichuan" brings its dishes and words, "spicy" what that word means), each term's chips
+ * weighed by the dots it was given.
+ */
+function catChips(cat) {
+  const terms = (cat.terms || []).filter((t) => t.text?.trim());
+  if (!terms.length || !app.knowledge) return { chips: [], terms: [] };
+  const parsed = parseTerms(terms.map((t) => t.text.trim()).join(', '), app.knowledge, {});
+  const ws = terms.map((t) => Math.max(1, Math.min(3, t.w || 3)) / 3);
+  const chips = parsed.chips.map((c) => ({ ...c, weight: c.weight * Math.max(...(c.terms || [0]).map((i) => ws[i] ?? 1)) }));
+  return { chips, terms: parsed.terms };
+}
+
+/** key → { score, why } for the places a category takes in: those answering any of its terms, or that could be them (never the merely related), and saved places if it says so. */
+function catHits(cat, places, ctx) {
+  const out = new Map();
+  const { chips, terms } = catChips(cat);
+  if (chips.length) {
+    for (const r of searchPlaces(places, chips, DEFAULT_FILTERS, 'evidence', { ...ctx, terms, match: 'any', googleRanks: new Map(), named: false })) {
+      if (r.tier < TIER.RELATED) out.set(r.place.key, { score: r.score, why: r.evidence[0]?.text || '' });
+    }
+  }
+  if (cat.saved) for (const sp of app.saved) { const x = out.get(sp.key); if (x) x.score += 1; else out.set(sp.key, { score: 1, why: 'saved' }); }
+  return out;
+}
+
+/** The categories switched on narrow the list to what they take in; each says why in a badge; with nothing typed, Best match is how well a place fits. */
+function applyCats(places, ctx) {
+  const cats = activeCats();
+  if (!cats.length) return;
+  const hits = cats.map((c) => [c, catHits(c, places, ctx)]);
+  app.results = app.results.filter((r) => hits.some(([, h]) => h.has(r.place.key))).map((r) => {
+    let catScore = 0;
+    const badges = [];
+    for (const [c, h] of hits) {
+      const x = h.get(r.place.key);
+      if (!x) continue;
+      catScore += x.score;
+      badges.push({ source: 'Ours', text: `${c.name}${x.why ? ` · ${x.why}` : ''}`, weight: 1, confidence: 1, chip: `cat:${c.id}`, group: `cat:${c.id}`, info: true });
+    }
+    return { ...r, catScore, evidence: [...badges, ...r.evidence] };
+  });
+  if (!app.state.query.trim() && app.state.sort === 'evidence') app.results.sort((x, y) => y.catScore - x.catScore || (x.distance ?? 1e12) - (y.distance ?? 1e12));
+}
+
+/** How many places here a draft category would take in (the editor says it as you type). */
+function catPreview(draft) {
+  const b = app.map ? searchBounds() : null;
+  const places = [...app.places.values()].filter((p) => !b || inArea(b, p.lat, p.lon));
+  const ctx = { knowledge: app.knowledge, now: new Date(), center: app.originUsed, localCuisines: app.knowledge.localCuisines(areaCodeList()), areaNames: areaNames(), googleRanks: new Map(), country: app.area.country };
+  return catHits(draft, places, ctx).size;
+}
+
+/** The editor for one category (null = a new one), in the sheet the kinds use. */
+function openCatEditor(cat) {
+  closeModals();
+  renderCatEditor($('#kinds'), {
+    cat: cat ? JSON.parse(JSON.stringify(cat)) : { id: '', name: '', terms: [{ text: '', w: 3 }], saved: false },
+    preview: catPreview,
+    onClose: () => { closeModals(); openFilters(); },
+    onSave: async (c) => {
+      const isNew = !c.id;
+      if (isNew) c.id = Math.random().toString(36).slice(2, 8);
+      app.cats = isNew ? [...app.cats, c] : app.cats.map((x) => (x.id === c.id ? c : x));
+      await settings.set('categories', app.cats);
+      if (isNew) app.state.filters.cats = [...new Set([...(app.state.filters.cats || []), c.id])]; // a new one is switched on
+      persist(); applyStateToControls(); app.listSig = ''; runSearch();
+      closeModals(); openFilters();
+    },
+    onDelete: cat ? async () => {
+      app.cats = app.cats.filter((x) => x.id !== cat.id);
+      app.state.filters.cats = (app.state.filters.cats || []).filter((id) => id !== cat.id);
+      await settings.set('categories', app.cats);
+      persist(); applyStateToControls(); app.listSig = ''; runSearch();
+      closeModals(); openFilters();
+    } : null,
+  });
+  $('#kinds').hidden = false;
+  $('#scrim').hidden = false;
+}
+
+function openFilters() {
+  const f = $('#filters');
+  closeModals();
+  f.hidden = false; $('#scrim').hidden = false; $('#filters-btn').setAttribute('aria-expanded', 'true');
+}
+
+// ── nothing searched: what is around here ─────────────────────────────────
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+/** Metres east and north of the origin. */
+function offsetM(o, p) { return [(p.lon - o.lon) * 111320 * Math.cos((o.lat * Math.PI) / 180), (p.lat - o.lat) * 111320]; }
+function compassOf(dx, dy) { return COMPASS[Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360 / 45) % 8]; }
+/** An OSM cuisine value in words: the knowledge layer's name for it when it has one. */
+function cuisineLabel(value) {
+  const ids = app.knowledge?.osmValueToCuisine?.get(value) || app.knowledge?.osmValueToCuisine?.get(normalize(value));
+  const c = ids && app.knowledge.cuisine([...ids][0]);
+  const raw = value.replace(/_/g, ' ');
+  return c?.label || raw[0].toUpperCase() + raw.slice(1);
+}
+
+/**
+ * What is around here, from every food place in the area (filters aside — it is about the area):
+ * how many of each kind, how many are open now, which cuisines are common and where they gather,
+ * and where the places are thickest. All counted on this device from what is loaded.
+ */
+function overviewOf(places, origin) {
+  const food = places.filter((p) => !p.general);
+  if (food.length < 3) return null;
+  const now = placesNow(origin);
+  const cats = new Map(CATEGORIES.map((c) => [c.id, 0]));
+  let open = 0, known = 0;
+  const cuisines = new Map();
+  const local = app.knowledge.localCuisines(areaCodeList());
+  const sectors = COMPASS.map(() => ({ n: 0, m: 0, cats: new Map() }));
+  for (const p of food) {
+    const cat = categoryOf(p);
+    if (cats.has(cat)) cats.set(cat, cats.get(cat) + 1);
+    if (p.hours) { known++; if (evaluateHours(p.hours, now).state === 'open') open++; }
+    const off = origin ? offsetM(origin, p) : null;
+    if (off && Math.hypot(...off) > 60) {
+      const sct = sectors[COMPASS.indexOf(compassOf(...off))];
+      sct.n++; sct.m += Math.hypot(...off); sct.cats.set(cat, (sct.cats.get(cat) || 0) + 1);
+    }
+    for (const v of new Set(p.cuisines || [])) {
+      if (v === 'regional' || v === 'yes') continue;
+      const label = cuisineLabel(v);
+      const k = label.toLowerCase();
+      if (!cuisines.has(k)) cuisines.set(k, { label, n: 0, dx: 0, dy: 0, m: 0, local: false });
+      const c = cuisines.get(k);
+      c.n++;
+      const ids = app.knowledge.osmValueToCuisine?.get(v);
+      if (ids && [...ids].some((id) => local.has(id))) c.local = true;
+      if (off) { const d = Math.max(1, Math.hypot(...off)); c.dx += off[0] / d; c.dy += off[1] / d; c.m += d; }
+    }
+  }
+  const list = [...cuisines.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
+  // Where a cuisine gathers: its places lean one way from here (their directions agree), at about this distance.
+  for (const c of list) {
+    if (c.n < 3 || !origin) continue;
+    const pull = Math.hypot(c.dx, c.dy) / c.n;
+    if (pull > 0.45) c.where = { dir: compassOf(c.dx, c.dy), m: c.m / c.n };
+  }
+  const totalSec = sectors.reduce((a, x) => a + x.n, 0);
+  const top = sectors.map((x, i) => ({ ...x, dir: COMPASS[i] })).sort((a, b) => b.n - a.n)[0];
+  const thick = top && totalSec >= 12 && top.n > totalSec * 0.22 ? { dir: top.dir, m: top.m / top.n, share: top.n / totalSec, cat: [...top.cats].sort((a, b) => b[1] - a[1])[0]?.[0] } : null;
+  return { total: food.length, cats: CATEGORIES.map((c) => ({ ...c, n: cats.get(c.id) })).filter((c) => c.n), open, known, cuisines: list, thick, from: app.from ? app.from.name : app.meUsed ? 'you' : 'the middle' };
+}
+
+/** A category of the overview tapped: the list shows only those kinds (the Filters' Type), tapped again: all. */
+function toggleOverviewCat(cat) {
+  const kinds = cat.id === 'shop' ? FOOD_SHOPS : cat.kinds;
+  const cur = app.state.filters.kinds || [];
+  const same = cur.length === kinds.length && kinds.every((k) => cur.includes(k));
+  app.state.filters.kinds = same ? [] : [...kinds];
+  app.state.scroll = 0; persist(); applyStateToControls(); runSearch(); $('#list-wrap').scrollTop = 0;
+}
+
+/** Where you are, as eumeter's notification orb: one image, added to each map style as it loads. */
+function orbImage(size = 128) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const r = size / 2;
+  const grad = g.createRadialGradient(r, r, 0, r, r, r);
+  // ORB_HUES and ORB_STOPS of ui-core: cream heart → yellow → gold → amber; light a Gaussian pinned to nothing at the rim.
+  const hues = [[0, [255, 246, 200]], [0.18, [253, 216, 53]], [0.45, [232, 184, 75]], [0.8, [212, 134, 10]]];
+  for (let i = 0; i <= 32; i++) {
+    const t = i / 32;
+    let k = 0;
+    for (let j = 0; j < hues.length; j++) if (hues[j][0] <= t) k = j;
+    let col = hues[k][1];
+    if (k < hues.length - 1) { const [t0, c0] = hues[k], [t1, c1] = hues[k + 1]; const f = (t - t0) / (t1 - t0); col = c0.map((v, j) => Math.round(v + (c1[j] - v) * f)); }
+    const a = Math.min(1, Math.max(0, 1.25 * Math.exp(-3.2 * t * t) * (1 - t * t)));
+    grad.addColorStop(t, `rgba(${col.join(',')},${a.toFixed(3)})`);
+  }
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  return g.getImageData(0, 0, size, size);
 }
 
 // ── getting there: minutes, the way to one place, transit for one place ───
@@ -1368,12 +1711,16 @@ async function showRoute(mode = travelMode()) {
   if (okey !== app.originKey) return; // measured from somewhere that is no longer the starting point
   app.route = { key, ...route, mode };
   drawRoute(); redrawCard();
+  // The way is drawn on the map: show some map if the card had all of it.
+  if (stackedLayout() && app.divider && app.divider.height() < 140) app.divider.settle(Math.round($('.main').clientHeight * 0.42), { remember: false });
   // Bring the whole way into view when it is not (only the camera moves; the results stay).
   try {
     const b = currentBounds();
-    if (route.coords.some(([lon, lat]) => lon < b.west || lon > b.east || lat < b.south || lat > b.north) && $('#map-wrap').getBoundingClientRect().height >= 80) {
+    if (route.coords.some(([lon, lat]) => lon < b.west || lon > b.east || lat < b.south || lat > b.north) && !$('#map-wrap').classList.contains('is-collapsed')) {
       const lons = route.coords.map((c) => c[0]), lats = route.coords.map((c) => c[1]);
-      app.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 48, duration: 350, maxZoom: 17 });
+      const r = windowRect();
+      app.selfMove = true; // the app brought the way into view: not a person looking elsewhere
+      app.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: { top: 48 + r.top, bottom: 48 + (r.mapH - r.bottom), left: 48, right: 64 }, duration: 350, maxZoom: 17 });
     }
   } catch { /* a map with no size yet */ }
 }
@@ -1489,7 +1836,9 @@ function renderList() {
   // No place-name server chosen (there is none by default): the device's own list is all that answers —
   // said quietly, with where the online search is switched on. Not said to someone who switched it off.
   const namesHere = aName && !canAskNames && app.prefs.nameAsk !== false && !serviceUrl(app.prefs, 'names');
-  const sig = JSON.stringify([app.state.query, u, app.results.length, answers, goto.map((h) => h.name), canAskNames, namesHere, app.remote?.q === app.state.query ? app.remote.host : '', shown.map((r) => [r.place.key, r.tier, r.score, Math.round((r.distance || 0) / 10), r.hours.state, r.hours.until, r.hours.opens, r.hours.opensDay, r.evidence.length, r.place.thin ? 1 : 0, r.place.google?.rating, r.termsMatched?.length, r.travel?.min, r.travel?.src, r.arrive?.state])]);
+  const ov = app.overview;
+  const ovSig = ov ? [ov.total, ov.open, ov.cats.map((c) => c.n), ov.cuisines.slice(0, 12).map((c) => c.n), ov.thick?.dir, (app.state.filters.kinds || []).join()] : null;
+  const sig = JSON.stringify([ovSig, app.state.query, u, app.results.length, answers, goto.map((h) => h.name), canAskNames, namesHere, app.remote?.q === app.state.query ? app.remote.host : '', shown.map((r) => [r.place.key, r.tier, r.score, Math.round((r.distance || 0) / 10), r.hours.state, r.hours.until, r.hours.opens, r.hours.opensDay, r.evidence.length, r.place.thin ? 1 : 0, r.place.google?.rating, r.termsMatched?.length, r.travel?.min, r.travel?.src, r.arrive?.state])]);
   const same = sig === app.listSig && app.listQuery === app.state.query;
   const keepTop = app.listQuery === app.state.query ? wrap.scrollTop : 0;
   app.listSig = sig;
@@ -1497,6 +1846,16 @@ function renderList() {
   if (same) return;
   list.replaceChildren();
   const frag = document.createDocumentFragment();
+  // Nothing searched: what is around here leads the list — kinds, cuisines, where places gather.
+  if (ov && app.results.length) {
+    const kinds = app.state.filters.kinds || [];
+    frag.append(renderOverview(ov, {
+      units: u,
+      isOn: (c) => { const k = c.id === 'shop' ? FOOD_SHOPS : c.kinds; return kinds.length === k.length && k.every((x) => kinds.includes(x)); },
+      onCat: toggleOverviewCat,
+      onCuisine: (c) => searchKind(c.label),
+    }));
+  }
   // Places elsewhere by that name lead: whoever types "Dresden Hauptbahnhof" in Leipzig wants to go there.
   if (goto.length) {
     frag.append(el('li', { class: 'goto-head' }, 'By that name, elsewhere'));
@@ -1561,7 +1920,8 @@ function renderMarkers() {
       type: 'Feature', id: i,
       geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
       // order: the list's order — names are placed in it, so the leaders get the room. lead: named at any zoom.
-      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, shop: 0, dim: 0, likely: 0 }[rank], order: i, lead: i < LABEL_TOP_N ? 1 : 0 },
+      // cat, lit: before a search a dot's colour says what kind of place it is, and how lit it is whether it is open now.
+      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, shop: 0, dim: 0, likely: 0 }[rank], order: i, lead: i < LABEL_TOP_N ? 1 : 0, cat: categoryOf(p), lit: LIT[r.hours?.state] ?? LIT.unknown },
     };
   });
   app.map?.getSource(PLACES_SRC)?.setData({ type: 'FeatureCollection', features: app.placeFeatures });
@@ -1627,12 +1987,15 @@ function onRatings(places, err) {
  * already up simply shows the new place (no closing step). The results are not touched.
  */
 function openPlace(result, { reveal = true } = {}) {
-  if (app.openKey !== result.place.key) app.cardFull = false; // every place starts in the same low profile
+  // The way drawn to another place goes with that place's card.
+  if (app.route && app.route.key !== result.place.key) { app.route = null; drawRoute(); }
+  if (app.transit && app.transit.key !== result.place.key) app.transit = null;
   app.openKey = result.place.key;
   if (!result.place.loose && app.spot) { app.spot = null; drawSpots(); } // a marked spot (or a place off the list) lasts as long as its card
   app.state.place = result.place.loose ? null : result.place.key; // …and is not something a link can reopen
   persist();
   showCard(result);
+  makeRoomForCard();
   if (reveal) revealOnMap(result.place);
   for (const li of document.querySelectorAll('.row')) li.classList.toggle('is-active', li.dataset.key === app.openKey);
   renderMarkers();
@@ -1657,10 +2020,11 @@ function sharePlace(place) {
  * away). Only the camera moves: the results stay exactly as they were (onMoveEnd).
  */
 function revealOnMap(place) {
-  if (!app.map || $('#map-wrap').getBoundingClientRect().height < 40) return;
+  if (!app.map || windowRect().height < 40 || $('#map-wrap').classList.contains('is-collapsed')) return;
   const b = currentBounds();
   const mLat = (b.north - b.south) * 0.12, mLon = (b.east - b.west) * 0.12;
   if (place.lat > b.south + mLat && place.lat < b.north - mLat && place.lon > b.west + mLon && place.lon < b.east - mLon) return;
+  app.selfMove = true; // the app showing a place: the list stays as it is
   app.map.easeTo({ center: [place.lon, place.lat], duration: 350 });
 }
 
@@ -1683,6 +2047,8 @@ function showCard(result) {
       canTransit, transitHost: canTransit ? serverHost(serviceUrl(app.prefs, 'transit')) : '',
       canOrigin: true, isOrigin: !!app.from && app.from.key === p.key,
       onRoute: showRoute, onClearRoute: clearRoute, onTransit: showTransit,
+      // The strip's own "Route": the way there by the minutes' mode, drawn on the map; a second tap clears it.
+      onQuickRoute: () => { if (app.route?.key === p.key && !app.route.busy) clearRoute(); else showRoute(mode); },
       onOrigin: () => setFrom(app.from && app.from.key === p.key ? null : p),
     } : null,
     // The words to look for in reviews: the terms this place matched, or all of them.
@@ -1708,21 +2074,63 @@ function showCard(result) {
   });
   card.hidden = false;
   if (keep) card.querySelector('.sheet-body').scrollTop = keep;
-  // The list keeps its last rows reachable above the strip.
-  const strip = card.querySelector('.card-head').offsetHeight + card.querySelector('.card-actions').offsetHeight + card.querySelector('.grab').offsetHeight;
-  $('#app').style.setProperty('--card-h', `${strip}px`);
   $('#app').classList.add('has-card');
 }
 
-/** The card between its two heights: the strip, and the strip with its details under it. */
+/** With "More" (or a flick up) the card's details have the screen but for this share of map. */
+const CARD_FULL_SHARE = 0.22;
+/** A card that comes up has at least this much room (its head, its actions, the start of its details). */
+const CARD_MIN_PANE = 260;
+
+/**
+ * The card stands where the list stands. When there is too little of that (the list put away as
+ * the bar at the bottom, or lowered almost to it), it is raised far enough for the card — and
+ * goes back down when the card is put away.
+ */
+function makeRoomForCard() {
+  if (!stackedLayout() || !app.divider) { syncCardFull(); return; }
+  const pane = app.divider.maxH() - app.divider.height();
+  if (pane < CARD_MIN_PANE) {
+    if (app.paneBeforeCard == null) app.paneBeforeCard = app.divider.height();
+    app.divider.settle(Math.max(0, Math.min(app.divider.openH(), app.divider.maxH() - CARD_MIN_PANE)), { remember: false });
+  }
+  syncCardFull();
+}
+
+/** "More" / "Less": the card's details get most of the screen, or go back to where the card stood. */
 function setCardFull(full) {
+  if (stackedLayout() && app.divider) {
+    const main = $('.main').clientHeight;
+    if (full) {
+      if (app.preFullH == null) app.preFullH = app.divider.height();
+      app.divider.settle(Math.min(app.divider.height(), Math.round(main * CARD_FULL_SHARE)), { remember: false });
+    } else {
+      app.divider.settle(app.preFullH ?? app.divider.openH(), { remember: false });
+      app.preFullH = null;
+    }
+  }
   app.cardFull = !!full;
   if (app.openResult && !$('#sheet').hidden) showCard(app.openResult);
+}
+
+/** After a pull by hand: the card counts as "full" when the map has been brought down to a sliver. */
+function syncCardFull() {
+  if (!stackedLayout() || !app.divider) return;
+  const full = app.divider.height() <= $('.main').clientHeight * (CARD_FULL_SHARE + 0.04);
+  if (!full) app.preFullH = null;
+  if (full !== app.cardFull) { app.cardFull = full; redrawCard(); }
 }
 
 function closePlace() {
   $('#sheet').hidden = true;
   $('#app').classList.remove('has-card');
+  // The way to this place goes with its card.
+  if (app.route && (!app.openKey || app.route.key === app.openKey)) { app.route = null; drawRoute(); }
+  if (app.transit && app.transit.key === app.openKey) app.transit = null;
+  // Raised for the card: back where the list stood.
+  if (app.paneBeforeCard != null && app.divider && stackedLayout()) app.divider.settle(app.paneBeforeCard, { remember: false });
+  app.paneBeforeCard = null;
+  app.preFullH = null;
   app.pendingPlace = null;
   app.cardFull = false;
   app.openResult = null;
@@ -1748,7 +2156,7 @@ function toggleLegend() {
   closeModals();
   const sort = !app.state.query ? 'nearest' : app.state.sort;
   const minutes = app.originUsed && app.results.length ? minutesLegend({ mode: travelMode(), ...app.travel.stats(app.results), originName: app.originName }) : '';
-  renderLegend(box, legendLines({ hasQuery: !!app.state.query, sort, mode: app.session.mode, fromMe: !!app.meUsed, minutes, fromName: app.from ? app.from.name : '', general: app.parsed.chips.some((c) => c.general), likely: app.results.filter((r) => r.likely).length }), { onClose: closeLegend });
+  renderLegend(box, legendLines({ hasQuery: !!app.state.query, sort, mode: app.session.mode, fromMe: !!app.meUsed, minutes, fromName: app.from ? app.from.name : '', general: app.parsed.chips.some((c) => c.general), likely: app.results.filter((r) => r.likely).length }), { onClose: closeLegend, cats: app.state.query ? null : CATEGORIES });
   box.hidden = false;
   $('#legend-btn').setAttribute('aria-expanded', 'true');
 }

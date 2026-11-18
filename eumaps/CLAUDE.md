@@ -66,8 +66,9 @@ where the spec left them open.
   or transit server is asked ONLY from a tap, once, after the ask that says
   what is sent to whom (`ensureConsent` in main.js) — never from a search,
   a pan or a timer. Everything about those servers is the `ROUTE` object in
-  `web/src/route.js`. The place card keeps its strip (Google Maps · Share ·
-  More); routing lives in its details. Tests: the made-up town of
+  `web/src/route.js`. The place card stands in the list's place (Jim,
+  2026-11-18) with its strip Route · Google Maps · Share · More; the rest of
+  routing lives in its details. Transit plan: `docs/TRANSIT_PLAN.md`. Tests: the made-up town of
   `tests/test_bake_graph.py` (run it with `bake/.venv/bin/python` after any
   change to the baker — it rewrites `tests/fixtures/route/`), the "routing"
   sections of the engine suite, and `tests/route.test.html`.

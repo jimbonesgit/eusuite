@@ -884,3 +884,47 @@ Decided and built (`docs/KNOWLEDGE.md` › Across languages):
 - Re-bake Saxony and Ontario so the layers carry names in other languages.
 - More fixtures: capture Overpass samples for Naples, Bangkok, Mexico City,
   Lima and extend `tests/engine.test.js` with travel cases.
+
+## Round 2026-11-18 (Jim's list)
+
+- **The place card takes the list's place** (it covers the list pane, opaque;
+  the list keeps its scroll underneath). It moves as the list does: a pull on
+  it moves the bar between map and card; pulled to the bottom it closes and the
+  list waits as the bar. "More" gives the details most of the screen, "Less"
+  puts it back. Strip: **Route** (draws the way by the minutes' mode; tapped
+  again, clears) · Google Maps · Share (icon) · More. Closing a card, or opening
+  another place, clears the route drawn to it.
+- **The map never resizes for the list**: `.map` is always as tall as `.main`
+  and centred in its box; raising or lowering the list moves only the window.
+  "The view" for searches is that window (`currentBounds` unprojects it).
+  Zoom, scale (smaller) and credits moved to the top-right tools via the
+  controls' own `onAdd`; the map's corners hold nothing.
+- **The list can be put away** (✕ in its header, or dragged to the bottom):
+  the bar at the bottom ("List") is all that is left; a tap brings it back.
+- **No search, no "Search this area"**: with nothing typed the list follows
+  the map once it has really moved (`followHere`), from what the device holds
+  only (`loadBounds({ deviceOnly })`: cache, baked layer, map tiles) — never a
+  live request for a pan. Ground the device lacks is loaded on the next
+  explicit search there (typing a query or Enter, as before).
+- **Before a search the dots say what kind of place** (restaurants amber, cafés
+  latte, bars red-orange, quick bites green, food shops brown — `markers.js`
+  CATEGORIES) **and whether it is open now** (lit 100% / closed 35% / unknown
+  70%). Size is unchanged (no data for "how busy"). The legend says so.
+- **What is around here** leads the list before a search: counts per kind (a
+  tap filters to that kind), open now, where places are thickest, the common
+  cuisines (a tap searches one) and where each gathers, local cuisines.
+- **Open for…**: "Open on arrival" became a choice — 30 min / 1 h / 2 h more
+  from now, on arrival, 1 h / 2 h after arrival (`hours.js openThrough`, read
+  every 15 min across the stretch). URL `f=of:60` (+ `arrive`).
+- **Your own categories** (Filters): a name, terms read like a search (a
+  cuisine, dish or word) each weighted ●●●/●●○/●○○, optionally your saved
+  places. Switched on, it narrows the list to places answering or possibly
+  answering any term (never the merely related) and badges why; with nothing
+  typed, Best match orders by fit. Kept on the device (`settings.categories`);
+  URL `f=g:<id>`.
+- **Card details show everything**: every cuisine as a chip, a Details list
+  from the tags (diet, services, accessibility, Wi-Fi, smoking, payment,
+  brand/operator…), Hours, Contact (address, phone, web, menu, mail, social),
+  then Getting there, Why it matched, Elsewhere, the raw record.
+- **Where you are is eumeter's notification orb** (cream → yellow → gold →
+  amber radial fall-off, ui-core `drawNotificationOrb`), drawn as a map image.
