@@ -86,7 +86,7 @@ L1 alone is useful: it gives the "send it to my other device" people ask for
 1. **Who owns the link on each device.** Jim, 2026-11-18: not
    eumessages, since not every user has it; a new "eupair" is acceptable
    (mark: a phone and a laptop joined by the family's dots) but may not be
-   needed. **Recommendation: eusync owns it.**
+   needed. **Decided 2026-11-18 (Jim): eusync owns it** — "that makes perfect sense".
    - Moving things between the person's devices is already eusync's whole
      job: the link becomes its third carrier, beside Drive and WebDAV.
    - Stage L5 (a sync with no server) is eusync's own work anyway.
