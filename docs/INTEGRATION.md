@@ -288,6 +288,17 @@ Built from faces (§3.4) and context (§3.5); the alarm itself is untouched
 *could have a morning screen after alarms that provides quick info customized, like messages summary, weather outlook, any other info that would be useful for morning. have hue and notes and pulse buttons still available in morning screen certainly.
 *could generalize to any time-based screens, or event-based triggered somehow. panels change as one likes, simpler or more, i dont think many users actually need this but its a concept one could use.
 
+→ 2026-11-18, not built yet; proposed shape **(sign-off)**:
+
+- **A routine on an alarm**: in the alarm's settings, "When it's turned off": record into a metric (a boolean set true, +1, or a text entry with the time and the alarm's name), and/or open a survey.
+  - It runs only after the ring has stopped, never inside the ring path (rule 6).
+  - "Place" needs care, because eumeter has no location. The candidates are the room the person is in, or euweather's place name if the person allows it.
+- **A morning screen**: a page that comes up once the alarm is answered.
+  - It holds tiles like any page (hue, notes, pulse buttons included) plus the family's faces: today's weather line, messages held overnight, today's reminders.
+  - It is built as an ordinary drawer/page, so it can be as simple or as full as wanted.
+- **Generalised later**: the same "page on a trigger" for a time of day or a room session's start/end. A general rules engine stays set aside (§9.6) until calendar, health and places exist to trigger on.
+- **Decision needed**: does a routine live on each alarm's settings (simple, recommended), or in one list of routines?
+
 
 ### 5.2 Places, shared
 
@@ -301,8 +312,19 @@ places list (name, coordinates, a note) carried by eusync:
 - eumaps can rank "eat outside" by the weather now.
 
 *now eulock getting in place, also recording location history. google takes your location data from you and if you dont want to share it with them cant track where youve been automatically, eumaps can fix that giving location data just to the user. 
+
+→ 2026-11-18: agreed in direction, and it is §9.4 (location timeline). Not built, because it is the most sensitive stream in the family.
+- It needs background location and battery care.
+- Its daily files should be sealed by eulock before eusync carries them.
+- **Decision needed:** does eumaps hold the recorder, or a separate small recorder app? eumaps is a web app with an Android shell, so a native recorder inside its shell is the likely answer.
 *euweather showing saved places sounds great if its tucked behind saved places or an icon for not just cluttering the main area.
+
+→ 2026-11-18: noted for when the shared places list exists: behind Places (or an icon), never on the main pages.
 *euweather can similarly record weather history if not already doing so.
+
+→ 2026-11-18: **built.** euweather › More › Weather history, off until turned on.
+- It keeps each passed hour for "here" (or the first place) and lists the days, saying how many of the 24 hours are known.
+- "Let eumeter record these" makes it the weather-use stream (INTEGRATION_BUILD.md §5.5).
 
 **Value high for eumaps, medium elsewhere. Cost small.**
 
@@ -341,6 +363,8 @@ channel the family has. Lifted into a shared piece it could carry:
 **Value high, cost large.** Worth a plan of its own **(sign-off)**.
 
 *very good idea, worth doing.
+
+→ 2026-11-18: planned in [DEVICE_LINK.md](DEVICE_LINK.md): channels, stages L0–L5, and three decisions for Jim (who owns the link on each device; a clipboard that sends only what you choose; one computer or several).
 
 ### 5.6 Weather that acts
 
@@ -512,6 +536,11 @@ people track their health by hand. euhealth must not repeat any of that:
 - **It is a reader, not a tracker.** No metrics, goals, charts or logging
   of its own. Everything is seen and worked with in eumeter.
   *not no charts, just that anything for anlaytics built into it should be just as easily available for eumeter. eumessages' mirro was a good example of something developing for its own app that eumeter should have, users without eumeter still deserve it but those in euemeter ecosystem should have them in the eumeter shared spaces. graphs and such as anyway a future development of eumeter.
+
+→ 2026-11-18: taken as the rule, the same as §10.1/§10.6.
+- eumessages' Mirror "When" grid is now one shared drawing (`EuWeekHours`) that eumeter's data pages also use.
+- euweather's weather history is offered to eumeter's metrics in the same way.
+- euhealth may draw charts, but only from the shared data views, so the same chart also shows in eumeter.
 - **It brings only what a person cannot enter by hand**: what sensors
   measured (sleep stages, steps, heart rate). Anything eumeter can already
   record with a tap stays eumeter's.

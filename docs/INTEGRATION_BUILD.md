@@ -22,6 +22,7 @@ what to try on hardware.
 | 7 Capture in | **built**: share target; a family app adds a reminder (eumessages' answer-later), asked once | §5.7 |
 | 8 Carrier | **groundwork built and tested** (journal form, apps' carry folders over the seam, the suite tree, euweather's places); not wired into eusync's runs — needs Jim's call on where `eusuite/` lives | §5.8 |
 | 9 Shared grid, desktop faces | not started | §5.9 |
+| From Jim's notes in INTEGRATION.md (2026-11-18) | weather history **built** (§5.5); device link **planned** ([DEVICE_LINK.md](DEVICE_LINK.md)); morning routines and screen, location timeline: shapes proposed under his notes, waiting for his sign-off | INTEGRATION.md §5.1, §5.2, §5.5 |
 
 A snapshot of the tree before any of it: `git stash list` → "pre-integration
 snapshot 2026-11-18". Committed from 2026-11-18 on (Jim: "commit as you go").
