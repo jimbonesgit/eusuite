@@ -388,10 +388,11 @@ class HomeViewModel @Inject constructor(
 
     /** The room of the running session (the newest, when several run; paused ones aren't home). */
     private fun sessionHomeRoomId(): Long? {
+        if (!com.eumeter.app.family.OwnSessions.homeToRoom(appContext)) return null
         val live = rooms.value
-        return activeSessions.value.values
-            .filter { it.pauseStartedAt == null && live[it.roomId]?.deletedAt == null && live.containsKey(it.roomId) }
-            .maxByOrNull { it.startedAt }?.roomId
+        // a room deleted, archived or left while its session ran is no place to land
+        return com.eumeter.app.family.OwnSessions.forHome(activeSessions.value.values
+            .filter { s -> live[s.roomId]?.let { it.deletedAt == null && !it.isArchived } == true })?.roomId
     }
 
     /**
@@ -405,7 +406,11 @@ class HomeViewModel @Inject constructor(
      */
     fun homeToSessionRoom(cameBack: Boolean = false): Boolean {
         val roomId = sessionHomeRoomId() ?: return false
-        if (cameBack && activeRoomStore.activeRoomId.value == roomId) return true
+        // Coming back while inside a room whose own session runs — this one,
+        // or another of several running — stays there: that is the room in use.
+        val inside = activeRoomStore.activeRoomId.value
+        if (cameBack && inside != null && (inside == roomId ||
+                activeSessions.value[inside]?.let { it.pauseStartedAt == null && it.writerId == com.eumeter.app.domain.sync.SyncStamp.writerId } == true)) return true
         com.eumeter.app.FreezeWatch.note("room-home-session $roomId")
         activeRoomStore.homeToRoom(roomId)
         return true

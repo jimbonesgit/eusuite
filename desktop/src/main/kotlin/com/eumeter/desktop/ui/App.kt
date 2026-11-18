@@ -427,7 +427,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 if (h == null || row == null) com.eumeter.common.FamilyContext.NONE
                 else {
                     val cfg = row.optString("config")
+                    // only a session started on THIS computer: in a shared room another
+                    // person's session must never hold this person's notifications
                     val session = runCatching { com.eumeter.desktop.store.Ops.activeSession(h.store) }.getOrNull()
+                        ?.takeIf { it.optString("writerId") == h.store.writerId }
                     val usesSessions = runCatching { org.json.JSONObject(cfg).optBoolean("requireSession", true) }.getOrDefault(true)
                     val rulesOn = session != null || !usesSessions
                     com.eumeter.common.FamilyContext(row.optString("uid").ifBlank { null }, h.name,

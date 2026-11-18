@@ -438,6 +438,15 @@ fun SettingsScreen(
             onChange = { viewModel.setClassicMotion(it) },
             about = "Instant drawers and plain fades, instead of apps zooming out of their tile, drawers growing, room doors and cabinet drawers opening.",
         )
+        // ── Home key → the running session's room (Jim, 2026-11-18): on by
+        // default, this phone only. Paused sessions and other devices' don't count.
+        var homeToRoom by remember { mutableStateOf(com.eumeter.app.family.OwnSessions.homeToRoom(phoneUseCtx)) }
+        EuSwitchRow(
+            "Home key returns to a session's room",
+            homeToRoom,
+            onChange = { com.eumeter.app.family.OwnSessions.setHomeToRoom(phoneUseCtx, it); homeToRoom = it },
+            about = "While a room's session runs on this phone, the Home key takes you into that room from anywhere. With several running, the one started last.",
+        )
         // ── Theme colour (Jim, 2026-09-15): the app's accent, from the
         // standard amber to any colour — then home is treated exactly as a
         // room in that colour is, except the top bar. Device-local.

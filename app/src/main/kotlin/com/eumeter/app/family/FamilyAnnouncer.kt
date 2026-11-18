@@ -42,7 +42,12 @@ class FamilyAnnouncer @Inject constructor(
             // until session ends"): its rules stay in force while the person
             // looks at another room, the general home or another app. Paused
             // still counts — the session has not ended.
-            val session = sessions.filter { it.roomId in live }.maxByOrNull { it.startedAt }
+            // Only sessions started ON THIS PHONE: in a shared room another
+            // person's session (or one left running on another device) must
+            // never hold this phone's notifications. With several, a running
+            // one beats a paused one, then the newest — the same room the
+            // Home key goes to (HomeViewModel.sessionHomeRoomId).
+            val session = OwnSessions.pick(sessions.filter { it.roomId in live && !live[it.roomId]!!.isArchived })
             val room = session?.let { live[it.roomId] } ?: live[viewing]
             if (room == null) { enteredRoom = null; FamilyContext.NONE }
             else {
