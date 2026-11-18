@@ -65,6 +65,8 @@ object Tray {
     private const val MAX = 1000
     private const val CHANNEL_LINE = "tray_line"
     private const val LINE_ID = Int.MAX_VALUE - 11
+    private const val CHANNEL_AFTER = "tray_after"
+    private const val AFTER_ID = Int.MAX_VALUE - 12
     const val EXTRA_TRAY = "tray"
 
     private val lock = Any()
@@ -257,10 +259,44 @@ object Tray {
         if (want) store.roomHoldName = now.roomName.orEmpty()
         if (want != store.roomOnlyInBell) {
             if (want) store.traySince = now.since.takeIf { it > 0 } ?: System.currentTimeMillis()
+            val from = store.traySince
+            val where = store.roomHoldName
             store.roomOnlyInBell = want
-            if (!want) store.roomHoldName = ""
+            if (!want) { store.roomHoldName = ""; afterward(ctx, from, where) }
         }
         settle(ctx)
+    }
+
+    /**
+     * WHAT WENT BY (Jim, 2026-11-18): when "only in the bell" ends — a
+     * room's session over, or the switch turned off — and anything came in
+     * meanwhile, ONE notification says so, gently but so it isn't missed:
+     * "7 came while you were in Work", the first few listed, a tap opens the
+     * bell's page. One sound at most (its channel, which the person can tune);
+     * nothing if nothing came. The notifications themselves aren't re-posted:
+     * their apps' own may be long gone, and seven pops at once is the opposite
+     * of gentle.
+     */
+    @Suppress("MissingPermission")
+    fun afterward(ctx: Context, from: Long, where: String) {
+        val came = items(ctx, from)
+        val nmc = NotificationManagerCompat.from(ctx)
+        nmc.cancel(LINE_ID)
+        if (came.isEmpty() || !Notifier.allowed(ctx)) return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_AFTER) == null)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_AFTER, "What came while notifications were in the bell", NotificationManager.IMPORTANCE_DEFAULT))
+        val title = (if (came.size == 1) "1 notification came" else "${came.size} notifications came") +
+            (if (where.isNotBlank()) " while you were in $where" else " while they showed only in the bell")
+        val byApp = came.groupBy { appLabel(ctx, it.pkg) }.entries.sortedByDescending { it.value.size }
+        val summary = byApp.take(4).joinToString(" · ") { (app, list) -> if (list.size > 1) "$app ${list.size}" else app }
+        val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
+        came.take(5).forEach { style.addLine("${appLabel(ctx, it.pkg)}: ${it.title.ifBlank { it.text }}") }
+        if (came.size > 5) style.setSummaryText("and ${came.size - 5} more, in the bell")
+        val n = NotificationCompat.Builder(ctx, CHANNEL_AFTER).setSmallIcon(R.drawable.ic_stat_eumessages).setColor(0xFFD4860A.toInt())
+            .setContentTitle(title).setContentText(summary).setStyle(style)
+            .setOnlyAlertOnce(true).setAutoCancel(true).setContentIntent(trayIntent(ctx, AFTER_ID))
+        runCatching { nmc.notify(AFTER_ID, n.build()) }
     }
 
     /** After any change of the settings: the phone's quiet and the shade's line brought in line. */

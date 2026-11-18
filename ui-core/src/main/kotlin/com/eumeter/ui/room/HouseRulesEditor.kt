@@ -39,7 +39,7 @@ fun HouseRulesEditor(rules: HouseRules, usesSessions: Boolean, onChange: (HouseR
             checked = rules.onlyInBell,
             onChange = { onChange(rules.copy(onlyInBell = it)) },
             about = if (rules.onlyInBell)
-                "During $span nothing pops up or makes a sound: eumessages keeps each notification in eumeter's bell up top and keeps the phone quiet, until $spanEnd. Calls and alarms ring as your phone's do-not-disturb allows."
+                "During $span nothing pops up or makes a sound: eumessages keeps each notification in eumeter's bell up top and keeps the phone quiet, until $spanEnd — then one notification tells you what came meanwhile. Calls and alarms ring as your phone's do-not-disturb allows."
             else "Notifications arrive as usual. Needs eumessages, following eumeter's rooms; only the room's name is told to it.",
         )
         if (usesSessions) EuSwitchRow(

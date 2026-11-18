@@ -1155,16 +1155,24 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 Spacer(Modifier.height(8.dp))
                 var only by remember { mutableStateOf(store.bellOnly) }
                 EuSwitchRow("Notifications only in the bell", only, { on ->
+                    val since = store.bellOnlySince
                     store.bellOnly = on; only = on
                     Tray.settle(context)
+                    // turned off: what came meanwhile is said once (unless a room's rule still holds it)
+                    if (!on && !Tray.onlyInBell(store)) Tray.afterward(context, since, "")
                 }, about = "Nothing pops up or makes a sound: each notification is taken down as it comes and kept in the bell, and eumessages keeps the phone on do-not-disturb. Calls and alarms ring as your do-not-disturb settings allow; media, navigation and timers stay.")
                 // eumeter's rooms: a room can ask for "only in the bell" during its session
                 var following by remember { mutableStateOf(store.followRooms) }
                 EuSwitchRow("Follow eumeter's rooms", following, { on ->
                     store.followRooms = on; following = on
                     FamilyContextReceiver.askNow(context)
-                    if (!on) { store.roomOnlyInBell = false; Tray.settle(context) }
-                }, about = "A room set to “notifications only in the bell” gets that while its session runs; when it ends, notifications show as before and what came is in the bell. Only the room's name is told to eumessages.")
+                    if (!on && store.roomOnlyInBell) {
+                        val from = store.traySince; val where = store.roomHoldName
+                        store.roomOnlyInBell = false; store.roomHoldName = ""
+                        Tray.settle(context)
+                        if (!Tray.onlyInBell(store)) Tray.afterward(context, from, where)
+                    }
+                }, about = "A room set to “notifications only in the bell” gets that while its session runs; when it ends, notifications show as before and one notification says what came meanwhile (tap: the bell). Only the room's name is told to eumessages.")
                 TextButton(onClick = openTray, contentPadding = PaddingValues(0.dp)) { EuLabel("Open the bell's page") }
                 Spacer(Modifier.height(20.dp))
             }

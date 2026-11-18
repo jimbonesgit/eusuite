@@ -116,7 +116,12 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     /** Notifications only in the bell, always. Off unless asked. */
     var bellOnly: Boolean
         get() = prefs.getBoolean("bellOnly", false)
-        set(v) { prefs.edit().putBoolean("bellOnly", v).apply(); bump() }
+        set(v) {
+            val was = prefs.getBoolean("bellOnly", false)
+            prefs.edit().putBoolean("bellOnly", v).apply { if (v && !was) putLong("bellOnlySince", System.currentTimeMillis()) }.apply(); bump()
+        }
+    /** When "only in the bell, always" was turned on (for what came meanwhile, when it's turned off). */
+    val bellOnlySince: Long get() = prefs.getLong("bellOnlySince", 0L)
 
     /** Follow eumeter's rooms: a room that asks for "only in the bell" gets it during its session. Off unless asked. */
     var followRooms: Boolean
