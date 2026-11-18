@@ -14,6 +14,8 @@ android {
 
     defaultConfig {
         applicationId = "com.eumeter.eusync"
+        // its door to the rest of the family: provider com.eumeter.eusync.family (eu-seam)
+        manifestPlaceholders["euFamilyName"] = "eusync"
         minSdk        = libs.versions.minSdk.get().toInt()
         targetSdk     = libs.versions.targetSdk.get().toInt()
         versionCode   = 1
@@ -110,22 +112,17 @@ android {
 }
 
 android {
-    sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/sharedFamilyLook"))
+    // THE FAMILY'S LOOK (docs/FAMILY_UI.md): palette, type, shapes, bar,
+    // settings rows, labels, icons — eu-look/kotlin, compiled here as source
+    // (the family's Compose code is shared as source: JetBrains and AndroidX
+    // Compose jars collide). Plain Compose + Material, nothing else of eumeter's.
+    sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
 }
 
-// THE FAMILY'S LOOK, shared rather than copied (docs/FAMILY_UI.md): the theme
-// (eumeter's palette, type and shapes) and the common parts (bar, settings
-// rows, one-line labels, the icon for each meaning) are ui-core's own files,
-// taken in at build time exactly as eumessages takes them. Three files of
-// plain Compose + Material: no ui-core dependency, nothing else of eumeter's
-// comes with them.
-val sharedFamilyLook = tasks.register<Sync>("sharedFamilyLook") {
-    from("../ui-core/src/main/kotlin/com/eumeter/ui/files") { include("EuFamilyTheme.kt", "EuFamilyParts.kt", "EuGlyphs.kt") }
-    into(layout.buildDirectory.dir("generated/sharedFamilyLook"))
-}
-tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.configureEach { dependsOn(sharedFamilyLook) }
 
 dependencies {
+    // the family seam: one permission, one provider, one client (eu-seam)
+    implementation(project(":eu-seam"))
     // The shared transport core: endpoint recipes, mirror sync, invite
     // codec — one algorithm for the Android and desktop couriers.
     implementation(project(":eusync-core"))

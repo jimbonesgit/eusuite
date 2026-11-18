@@ -1,6 +1,6 @@
 package com.eumeter.app.ui.screens.survey
 
-import com.eumeter.ui.files.euBarBleed
+import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column

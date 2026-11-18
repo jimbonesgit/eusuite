@@ -44,20 +44,9 @@ object DeskPrefs {
      * set up" and the tray carries nothing from then on.
      */
     private fun atomicWrite(target: File, write: (java.io.OutputStream) -> Unit) {
-        target.parentFile?.mkdirs()
-        val tmp = File(target.parentFile, target.name + ".tmp")
-        tmp.outputStream().use { write(it) }
-        try {
-            java.nio.file.Files.move(
-                tmp.toPath(), target.toPath(),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (e: Exception) {
-            java.nio.file.Files.move(
-                tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-            )
-        }
+        val buf = java.io.ByteArrayOutputStream()
+        write(buf)
+        com.eumeter.common.SafeFile.write(target, buf.toByteArray())
     }
 
     private fun get(key: String): String? = synchronized(lock) {
@@ -73,17 +62,11 @@ object DeskPrefs {
     /** Best guess at the local eumeter record folder: what desktop eumeter
      *  itself has linked (its own config) — the smart default for record
      *  sync, so a non-techy user confirms instead of hunting. */
-    fun eumeterFolderGuess(): String? = runCatching {
-        val p = Properties()
-        eumeterConfigFile().inputStream().use { p.load(it) }
-        p.getProperty("folderPath")?.takeIf { it.isNotBlank() && File(it).isDirectory }
-    }.getOrNull()
+    fun eumeterFolderGuess(): String? = com.eumeter.desk.EumeterDesktop.folder()
 
-    private fun eumeterConfigFile() = File(
-        (System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }
-            ?: (System.getProperty("user.home") + "/.config")),
-        "eumeter/desktop.properties",
-    )
+    /** eumeter desktop's settings file; eusync's notes to eumeter sit beside it. */
+    private fun eumeterConfigFile() = com.eumeter.desk.EumeterDesktop.configFile
+
 
     /**
      * THE ANCHOR (Jim): eusync points at eumeter's home — found if eumeter
@@ -96,16 +79,8 @@ object DeskPrefs {
         eumeterFolderGuess()?.let { return it }
         val home = File(System.getProperty("user.home"), "eumeter")
         home.mkdirs()
-        runCatching {
-            val cfg = eumeterConfigFile()
-            cfg.parentFile.mkdirs()
-            val p = Properties()
-            runCatching { cfg.inputStream().use { p.load(it) } }
-            if (p.getProperty("folderPath").isNullOrBlank()) {
-                p.setProperty("folderPath", home.absolutePath)
-                cfg.outputStream().use { p.store(it, "eumeter desktop") }
-            }
-        }
+        // written into eumeter's own setting — only when none is set; the safe write
+        runCatching { com.eumeter.desk.EumeterDesktop.seedFolder(home.absolutePath) }
         return home.absolutePath
     }
 

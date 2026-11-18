@@ -76,7 +76,7 @@ fun WidgetSettingsSection(
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             ) {
                 Text("Notification dot", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                com.eumeter.ui.files.EuSwitch(checked = spec.dot, onCheckedChange = { onChange(spec.copy(dot = it)) })
+                com.eumeter.look.EuSwitch(checked = spec.dot, onCheckedChange = { onChange(spec.copy(dot = it)) })
             }
         }
         // A WEBSITE TILE THAT COUNTS (Jim, 2026-11-14): off unless asked

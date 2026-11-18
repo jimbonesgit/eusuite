@@ -83,10 +83,7 @@ class DesktopPlatform(
 
     override fun saveDevice(record: DeviceRecord) {
         privateDir(configDir)
-        val tmp = File(configDir, ".device.json.tmp")
-        tmp.writeText(record.toJson())
-        ownerOnly(tmp, "rw-------")
-        Files.move(tmp.toPath(), recordFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        com.eumeter.common.SafeFile.writeText(recordFile, record.toJson(), ownerOnly = true)
     }
 
     override fun forgetDevice() {
@@ -241,6 +238,13 @@ fun main() {
         var raised by remember { mutableStateOf(0) }
         val platform = remember { DesktopPlatform() }
         val model = remember { LockModel(platform, scope).also { it.start() } }
+        // eulock's family socket (eu-desk): hello / status / show, nothing
+        // of the vault — eubrowser's filling keeps its own paired bridge.
+        remember {
+            com.eumeter.desk.FamilySocket("eulock") { op, _ ->
+                if (op == "show") { visible = true; raised++; com.eumeter.desk.FamilySocket.ok() } else null
+            }.start()
+        }
         val bridge = remember {
             Bridge(model, DesktopPlatform.xdg("XDG_CONFIG_HOME", ".config").resolve("eulock"), Bridge.defaultSocket(),
                 raise = { visible = true; raised++ }).also { b ->

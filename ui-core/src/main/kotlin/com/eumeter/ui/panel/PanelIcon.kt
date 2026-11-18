@@ -1,6 +1,6 @@
 package com.eumeter.ui.panel
 
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -238,6 +238,8 @@ fun widgetKindIcon(kind: WidgetKind?, on: Boolean = false): ImageVector = when (
     WidgetKind.SETTINGS -> Icons.Outlined.Settings
     WidgetKind.APPS -> Icons.Outlined.Apps
     WidgetKind.WEB -> Icons.Outlined.Language
+    WidgetKind.LINK -> Icons.Outlined.Link
+    WidgetKind.SHORTCUT -> Icons.Outlined.Shortcut
     WidgetKind.PROGRAM -> Icons.Outlined.Computer
     // A CLOUD, not a sun (Jim, 2026-10-28: "I literally said weather as cloud").
     WidgetKind.WEATHER -> Icons.Outlined.Cloud

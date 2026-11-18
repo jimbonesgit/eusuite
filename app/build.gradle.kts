@@ -16,6 +16,8 @@ android {
 
     defaultConfig {
         applicationId  = "com.eumeter.app"
+        // its door to the rest of the family: provider com.eumeter.eumeter.family (eu-seam)
+        manifestPlaceholders["euFamilyName"] = "eumeter"
         minSdk         = libs.versions.minSdk.get().toInt()
         targetSdk      = libs.versions.targetSdk.get().toInt()
         versionCode    = 3
@@ -103,6 +105,8 @@ android {
     sourceSets {
         getByName("main") {
             kotlin.srcDir("../ui-core/src/main/kotlin")
+            // the family look (eu-look), which ui-core's screens use
+            kotlin.srcDir("../eu-look/kotlin")
         }
     }
 }
@@ -113,6 +117,8 @@ ksp {
 }
 
 dependencies {
+    // the family seam: one permission, one provider, one client (eu-seam)
+    implementation(project(":eu-seam"))
     // The portable sync engine (merge/journals/ingest planning) — shared with :desktop
     implementation(project(":core-sync"))
 

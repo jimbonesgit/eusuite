@@ -1,6 +1,6 @@
 package com.eumeter.ui.reminder
 
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,7 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import com.eumeter.ui.files.EuSwitch
+import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable

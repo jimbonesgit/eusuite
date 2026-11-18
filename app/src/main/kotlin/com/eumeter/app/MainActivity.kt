@@ -94,6 +94,7 @@ open class MainActivity : ComponentActivity() {
     @Inject lateinit var eusyncRevival:
         com.eumeter.app.domain.usecase.EusyncRevivalUseCase
     @Inject lateinit var roomDaoForEusync: com.eumeter.app.data.local.dao.RoomDao
+    @Inject lateinit var metricDaoForLinks: com.eumeter.app.data.local.dao.MetricDao
     @Inject lateinit var sharedRoomSyncForEusync:
         com.eumeter.app.domain.usecase.SharedRoomSyncUseCase
 
@@ -131,6 +132,14 @@ open class MainActivity : ComponentActivity() {
             intent.removeExtra(EXTRA_OPEN_REMINDERS_METRIC_ID)
             pendingRoute.value = com.eumeter.app.ui.navigation.Screen.ReminderManager.route(it)
         }
+        // RESPONSES WRITE TO THE RECORD: honoured only from eumeter's own
+        // notifications (OwnIntents) — this activity is exported, and any app
+        // could otherwise log an alarm's or a reminder's response.
+        if (!OwnIntents.isOwn(this, intent)) {
+            intent?.removeExtra(EXTRA_RESPOND_ALARM_METRIC_ID)
+            intent?.removeExtra(EXTRA_RESPOND_REMINDER_UID)
+            intent?.removeExtra(EXTRA_REMINDER_LINK)
+        }
         // Alarm notification tap: the tap IS the response — log it immediately
         // (latency = ring → this moment) and land on home as usual.
         intent?.getLongExtra(EXTRA_RESPOND_ALARM_METRIC_ID, -1L)?.takeIf { it > 0 }?.let { metricId ->
@@ -141,9 +150,23 @@ open class MainActivity : ComponentActivity() {
         intent?.getStringExtra(EXTRA_RESPOND_REMINDER_UID)?.takeIf { it.isNotBlank() }?.let { uid ->
             intent.removeExtra(EXTRA_RESPOND_REMINDER_UID)
             lifecycleScope.launch(Dispatchers.IO) { reminderEngine.respond(uid) }
+            // A reminder that carries a family link ("answer Anna"): the tap opens
+            // that too — in the app it names; absent app, nothing more happens.
+            intent.getStringExtra(EXTRA_REMINDER_LINK)?.let { com.eumeter.common.EuLink.parse(it) }?.let { link ->
+                intent.removeExtra(EXTRA_REMINDER_LINK)
+                if (link.app == com.eumeter.common.EuApps.EUMETER.name) intent.setData(android.net.Uri.parse(link.format())).setAction(Intent.ACTION_VIEW)
+                else com.eumeter.seam.EuSeam.open(this, link)
+            }
         }
         // eusync companion taps (explicit intent, no network anywhere):
         // restore a shared room's door, or leave the room entirely.
+        // Honoured ONLY when they came through EusyncEntryActivity (guarded
+        // by SYNC_SEAM); this activity is exported as the launcher entry,
+        // so anything else naming it with these extras is dropped.
+        if (!EusyncEntryActivity.isGenuine(intent)) {
+            EusyncEntryActivity.KEYS.forEach { intent?.removeExtra(it) }
+        }
+        intent?.removeExtra(EusyncEntryActivity.EXTRA_TOKEN)
         intent?.getStringExtra("eusync_add_door_room_uid")?.takeIf { it.isNotBlank() }?.let { uid ->
             intent.removeExtra("eusync_add_door_room_uid")
             lifecycleScope.launch(Dispatchers.IO) {
@@ -197,6 +220,23 @@ open class MainActivity : ComponentActivity() {
             intent.removeExtra("eumeter_start_move")
             pendingOpenMove.value = true
         }
+        // A FAMILY LINK to something of eumeter's (eu://eumeter/note/<uid>,
+        // …/metric/<uid>): from a LINK tile, a note's link, another family
+        // app. By uid, so a link made on one device opens on every other.
+        com.eumeter.common.EuLink.parse(intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString)
+            ?.takeIf { it.app == com.eumeter.common.EuApps.EUMETER.name && it.id.isNotBlank() }
+            ?.let { link ->
+                intent?.data = null
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val m = runCatching { metricDaoForLinks.getAllLiveSuspend() }.getOrDefault(emptyList())
+                        .firstOrNull { it.uid == link.id } ?: return@launch
+                    val noteLike = m.inputType.equals("NOTE", true) || m.inputType.equals("TODO", true)
+                    pendingRoute.value = when {
+                        link.kind == "note" || noteLike -> com.eumeter.app.ui.navigation.Screen.NoteEditor.route(m.id)
+                        else -> com.eumeter.app.ui.navigation.Screen.MetricData.route(m.id)
+                    }
+                }
+            }
     }
 
     /** Drops the shared mark for one of this user's own rooms: the room
@@ -231,6 +271,9 @@ open class MainActivity : ComponentActivity() {
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
             val alreadyInFront = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
             if (alreadyInFront) com.eumeter.app.ui.screens.home.HomeNudge.goHome.value = System.currentTimeMillis()
+            // …except while a session runs: then Home is back IN its room,
+            // wherever the person had wandered (HomeViewModel.homeToSessionRoom)
+            else com.eumeter.app.ui.screens.home.HomeNudge.cameBack.tryEmit(System.currentTimeMillis())
             pendingHome.value = System.currentTimeMillis()
         }
     }
@@ -490,6 +533,7 @@ open class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_REMINDERS_METRIC_ID = "openRemindersMetricId"
         const val EXTRA_RESPOND_ALARM_METRIC_ID = "respondAlarmMetricId"
         const val EXTRA_RESPOND_REMINDER_UID    = "respondReminderUid"
+        const val EXTRA_REMINDER_LINK           = "reminderLink"
         const val EXTRA_ALARM_RINGING = "alarmRinging"
         private var lastOnCloseSync = 0L
     }

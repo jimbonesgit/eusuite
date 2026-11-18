@@ -1,6 +1,6 @@
 package com.eumeter.ui.cabinet
 
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box

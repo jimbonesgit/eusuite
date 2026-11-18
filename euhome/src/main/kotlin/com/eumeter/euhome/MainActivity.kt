@@ -21,10 +21,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import com.eumeter.ui.files.EuFamily
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.EuSection
-import com.eumeter.ui.files.EuTopBar
+import com.eumeter.look.EuFamily
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSection
+import com.eumeter.look.EuTopBar
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -194,6 +194,14 @@ class MainActivity : ComponentActivity() {
                         bluetoothOn,
                     ) { askBluetooth() }
                 }
+                // EUMETER'S ROOMS (docs/INTEGRATION.md §3.5): a room set to "quiet" turns
+                // do-not-disturb on while you're in it; leaving puts back what was there.
+                Spacer(Modifier.height(24.dp))
+                var following by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(FamilyContextReceiver.following(this@MainActivity)) }
+                com.eumeter.look.EuSwitchRow("Follow eumeter's rooms", following, { on ->
+                    FamilyContextReceiver.setFollowing(this@MainActivity, on); following = on
+                }, about = if (dndOn) "A room set to Quiet turns do-not-disturb on while its session runs; when it ends, what was there comes back."
+                    else "Needs do-not-disturb access (above). A room set to Quiet then turns it on while its session runs.")
             }
         }
     }

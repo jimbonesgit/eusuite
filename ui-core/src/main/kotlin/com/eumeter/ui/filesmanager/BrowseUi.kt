@@ -1,8 +1,8 @@
 package com.eumeter.ui.filesmanager
 
 import androidx.compose.foundation.layout.heightIn
-import com.eumeter.ui.files.EuDeleteIcon
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuDeleteIcon
+import com.eumeter.look.EuLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -181,7 +181,7 @@ internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { if (dir.isEmpty()) onBack() else dir = dir.substringBeforeLast('/', "") }) {
-                if (dir.isEmpty()) Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") else Icon(com.eumeter.ui.files.EuIcons.Up, "Up to the folder above")
+                if (dir.isEmpty()) Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") else Icon(com.eumeter.look.EuIcons.Up, "Up to the folder above")
             }
             Column(Modifier.weight(1f)) {
                 Text(archive.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)

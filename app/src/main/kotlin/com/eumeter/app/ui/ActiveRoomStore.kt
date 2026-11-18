@@ -118,6 +118,19 @@ class ActiveRoomStore @Inject constructor() {
         _currentPage.value = frame?.page ?: 0
     }
 
+    /**
+     * THE HOME KEY WHILE A SESSION RUNS (Jim, 2026-11-18): the session's
+     * room is home for as long as it runs — wherever the person wandered in
+     * eumeter, whatever other app they opened. Its main page, stack cleared,
+     * so Back from it goes to the main home as from any room entered by Home.
+     */
+    fun homeToRoom(roomId: Long) {
+        backFrames.clear()
+        _activeRoomId.value = roomId
+        _activeDrawerUid.value = null
+        _currentPage.value = 0
+    }
+
     /** The home button: straight to the main home, stack cleared. Lands on
      *  the page the user was on when they FIRST left the main home. */
     fun exitToHome() {

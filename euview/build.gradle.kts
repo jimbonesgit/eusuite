@@ -29,6 +29,8 @@ android {
 
     defaultConfig {
         applicationId = "com.eumeter.euview"
+        // its door to the rest of the family: provider com.eumeter.euview.family (eu-seam)
+        manifestPlaceholders["euFamilyName"] = "euview"
         minSdk        = libs.versions.minSdk.get().toInt()
         targetSdk     = libs.versions.targetSdk.get().toInt()
         versionCode   = 1
@@ -63,6 +65,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     sourceSets["main"].kotlin.srcDir("../ui-core/src/main/kotlin/com/eumeter/ui/files")
+    // the family look (eu-look/kotlin), used by the viewers
+    sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
     sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/sharedNoteMarkdown"))
 }
 
@@ -75,6 +79,10 @@ val sharedNoteMarkdown = tasks.register<Sync>("sharedNoteMarkdown") {
 tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.configureEach { dependsOn(sharedNoteMarkdown) }
 
 dependencies {
+    // the family seam: one permission, one provider, one client (eu-seam)
+    implementation(project(":eu-seam"))
+    // the family's plain shared code (CSV, links, the matcher): ui-core's files folder uses it
+    implementation(project(":eu-common"))
     implementation(libs.core.ktx)
     implementation(libs.activity.compose)
     implementation(platform(libs.compose.bom))

@@ -1,6 +1,6 @@
 package com.eumeter.desktop.ui
 
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +18,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import com.eumeter.ui.files.EuSwitch
+import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -202,6 +202,8 @@ internal fun RoomSettingsDialog(
     var sessionCleanSlate by remember(uid) {
         mutableStateOf(runCatching { JSONObject(config).optBoolean("sessionCleanSlate", true) }.getOrDefault(true))
     }
+    // HOUSE RULES (docs/INTEGRATION.md §3.5): what the family's apps do while you're here.
+    var houseRules by remember(uid) { mutableStateOf(com.eumeter.common.HouseRules.of(config)) }
     var storeInPersonal by remember(uid) {
         mutableStateOf(runCatching { JSONObject(config).optBoolean("personalRecord", false) }.getOrDefault(false))
     }
@@ -224,6 +226,8 @@ internal fun RoomSettingsDialog(
         startSurveyId?.let { cfg.put("startSurveyId", it) } ?: cfg.remove("startSurveyId")
         roomTags?.takeIf { it.isNotBlank() }?.let { cfg.put("tags", it) } ?: cfg.remove("tags")
         cfg.put("requireSession", requireSession)  // explicit: absent = required (legacy)
+        cfg.put(com.eumeter.common.FamilyContext.RULES_KEY, houseRules.toJson())
+        if (!houseRules.asksFamily && !houseRules.sessionWindow) cfg.remove(com.eumeter.common.FamilyContext.RULES_KEY)
         if (followLayout) cfg.remove("followLayout") else cfg.put("followLayout", false)
         cfg.remove("roomCaptures")   // legacy single switch — superseded per kind
         if (captureScopes.values.all { it == "general" }) cfg.remove("captureScope")
@@ -454,6 +458,13 @@ internal fun RoomSettingsDialog(
                     }
                     EuSwitch(checked = sessionCleanSlate, onCheckedChange = { sessionCleanSlate = it })
                 }
+                // ── HOUSE RULES (2026-11-18): the phone's editor, shared — they sync with the room.
+                com.eumeter.ui.room.HouseRulesEditor(
+                    rules        = houseRules,
+                    usesSessions = requireSession,
+                    onChange     = { houseRules = it },
+                )
+                Spacer(Modifier.height(8.dp))
                 // ── Start survey — BELOW the sessions switch, because it is a
                 // consequence of sessions: asked when one begins, so without
                 // sessions it is not shown at all (the phone's rule).

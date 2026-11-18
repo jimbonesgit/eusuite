@@ -1,7 +1,7 @@
 package com.eumeter.eumessages
 
-import com.eumeter.ui.files.EuTopBar
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuTopBar
+import com.eumeter.look.EuLabel
 import android.content.Context
 import android.content.Intent
 import android.net.Uri

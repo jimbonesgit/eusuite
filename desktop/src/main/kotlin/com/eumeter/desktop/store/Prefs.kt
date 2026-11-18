@@ -69,13 +69,9 @@ object Prefs {
         pendingWrite?.cancel(false)
         pendingWrite = null
         runCatching {
-            dir.mkdirs()
-            // Temp file + atomic move: a crash mid-write must never leave a
+            // The family's safe write: a crash mid-write must never leave a
             // torn prefs file (it holds this device's writerId).
-            val tmp = java.io.File(dir, file.name + ".tmp")
-            tmp.outputStream().use { p.store(it, "eumeter desktop"); it.fd.sync() }
-            java.nio.file.Files.move(tmp.toPath(), file.toPath(),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            com.eumeter.common.SafeFile.writeProperties(file, p, "eumeter desktop")
         }
     }
 

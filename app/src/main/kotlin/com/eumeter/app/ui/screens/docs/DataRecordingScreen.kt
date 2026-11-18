@@ -1,6 +1,6 @@
 package com.eumeter.app.ui.screens.docs
 
-import com.eumeter.ui.files.euBarBleed
+import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer

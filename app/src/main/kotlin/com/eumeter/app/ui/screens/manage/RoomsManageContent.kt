@@ -1,6 +1,6 @@
 package com.eumeter.app.ui.screens.manage
 
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row

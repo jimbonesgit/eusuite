@@ -146,11 +146,7 @@ object BrowserUseFiles {
     /** Bring the outbox up to date and take what is finished — off the UI thread. */
     fun sync(store: DesktopStore) { refreshOutbox(); takeFinishedDays(store) }
 
-    private fun writeWhole(f: File, text: String) {
-        val tmp = File(f.parentFile, f.name + ".writing")
-        tmp.writeText(text)
-        Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-    }
+    private fun writeWhole(f: File, text: String) = com.eumeter.common.SafeFile.writeText(f, text)
 
     // ── Reading ──────────────────────────────────────────────────────────
 

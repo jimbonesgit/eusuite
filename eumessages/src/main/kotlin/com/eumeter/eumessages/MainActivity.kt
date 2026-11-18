@@ -1,12 +1,12 @@
 package com.eumeter.eumessages
 
-import com.eumeter.ui.files.EuDeleteIcon
-import com.eumeter.ui.files.EuGearMenu
-import com.eumeter.ui.files.EuNavRow
-import com.eumeter.ui.files.EuSection
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.EuSwitchRow
-import com.eumeter.ui.files.EuTopBar
+import com.eumeter.look.EuDeleteIcon
+import com.eumeter.look.EuGearMenu
+import com.eumeter.look.EuNavRow
+import com.eumeter.look.EuSection
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSwitchRow
+import com.eumeter.look.EuTopBar
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -88,9 +88,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import com.eumeter.ui.files.EuSwitch
+import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -141,6 +143,7 @@ import java.util.Date
 
 /** "Go to what is unread": what a round's notification asks for. */
 private const val ROUND = -2L
+private const val TRAY = -3L
 
 class MainActivity : ComponentActivity() {
     /** Notification access, re-read every time the app comes forward (the grant is given in system settings). */
@@ -179,7 +182,25 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     private fun takeShare(intent: Intent?) {
         intent?.getLongExtra(Notifier.EXTRA_CONV, -1)?.takeIf { it >= 0 }?.let { goTo.value = it; return }
+        // A FAMILY LINK to a conversation (eu://eumessages/thread/<pkg>|<key>): from a
+        // tile on eumeter's home, a note, another app. By the app's own key, so a
+        // link made on one device finds the same person on another.
+        com.eumeter.seam.EuSeam.linkOf(intent, com.eumeter.common.EuApps.EUMESSAGES)?.let { link ->
+            if (link.kind == LINK_THREAD) {
+                val store = Store.get(this)
+                lifecycleScope.launch {
+                    val id = withContext(Dispatchers.IO) {
+                        val (pkg, key) = link.id.split('|', limit = 2).let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
+                        store.convByKey(pkg, key)?.id
+                    }
+                    if (id != null) goTo.value = id
+                    else android.widget.Toast.makeText(this@MainActivity, "${link.title()} isn't in eumessages on this phone yet", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
         if (intent?.getBooleanExtra(Notifier.EXTRA_ROUND, false) == true) { goTo.value = ROUND; return }
+        if (intent?.getBooleanExtra(Tray.EXTRA_TRAY, false) == true) { goTo.value = TRAY; return }
         val uris: List<Uri> = when (intent?.action) {
             Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
             Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
@@ -227,6 +248,7 @@ private sealed interface Scr {
     data object Settings : Scr
     data object Compose : Scr
     data object Mirror : Scr
+    data object Tray : Scr
     data object Home : Scr
 }
 
@@ -236,10 +258,12 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
     var settings by rememberSaveable { mutableStateOf(false) }
     var composing by rememberSaveable { mutableStateOf(false) }
     var mirror by rememberSaveable { mutableStateOf(false) }
+    var tray by rememberSaveable { mutableStateOf(false) }
     var showUnread by remember { mutableStateOf(0) }
     LaunchedEffect(goTo) {
         if (goTo >= 0) { settings = false; composing = false; thread = goTo; wentThere() }
         else if (goTo == ROUND) { settings = false; composing = false; thread = -1; showUnread++; wentThere() }      // a round's notification: what is unread
+        else if (goTo == TRAY) { composing = false; thread = -1; tray = true; wentThere() }      // the tray's line or a bringing: the tray
     }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -259,6 +283,7 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
             shared is Shared.Export -> Scr.Import(shared)
             shared is Shared.Text -> Scr.Pick(shared)
             thread >= 0 -> Scr.Thread(thread)
+            tray -> Scr.Tray
             mirror -> Scr.Mirror
             settings -> Scr.Settings
             composing -> Scr.Compose
@@ -278,10 +303,11 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
                         }
                     }, {}, picking = { setShared(null) })
                     is Scr.Thread -> Thread(store, s.id, { thread = it }) { thread = -1 }
-                    Scr.Settings -> SettingsScreen(store, access, askAccess, { mirror = true }) { settings = false }
+                    Scr.Settings -> SettingsScreen(store, access, askAccess, { mirror = true }, { tray = true }) { settings = false }
+                    Scr.Tray -> TrayScreen(store) { tray = false }
                     Scr.Mirror -> Mirror(store) { mirror = false }
                     Scr.Compose -> NewMessage(store, { composing = false; thread = it }) { composing = false }
-                    Scr.Home -> Inbox(store, access, askAccess, { thread = it }, { settings = true }, compose = { composing = true }, showUnread = showUnread)
+                    Scr.Home -> Inbox(store, access, askAccess, { thread = it }, { settings = true }, compose = { composing = true }, showUnread = showUnread, openTray = { tray = true })
                 }
             }
         }
@@ -317,7 +343,7 @@ internal fun <T> loaded(store: Store, vararg keys: Any?, initial: T, read: () ->
 @Composable
 private fun Inbox(
     store: Store, access: Boolean, askAccess: () -> Unit, open: (Long) -> Unit, openSettings: () -> Unit,
-    picking: (() -> Unit)? = null, compose: () -> Unit = {}, showUnread: Int = 0,
+    picking: (() -> Unit)? = null, compose: () -> Unit = {}, showUnread: Int = 0, openTray: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val look = LocalLook.current
@@ -342,6 +368,7 @@ private fun Inbox(
     val unreadCount = loaded(store, initial = 0) { store.unreadCount() }
     val laterCount = loaded(store, initial = 0) { store.laterCount() }
     val carried = loaded(store, initial = emptyMap()) { store.contentCounts() }
+    val trayCount = loaded(store, initial = 0) { Tray.items(context).size }
     val held = loaded(store, initial = 0) { if (Later.holding(store)) store.held else 0 }
     val nextRound = loaded(store, initial = null as Long?) { if (Later.holding(store)) Later.nextRound(store.rounds, System.currentTimeMillis()) else null }
     val hits = loaded(store, source, query, archived, unreadOnly, space, later, kind, initial = null as List<Hit>?) { store.conversations(source, query, archived, unreadOnly, space, later, kind) }
@@ -380,6 +407,10 @@ private fun Inbox(
                     style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
                 IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search") }
+                // the tray, when something waits in it
+                if (picking == null && trayCount > 0) IconButton(onClick = openTray) {
+                    BadgedBox(badge = { Badge { Text(if (trayCount > 99) "99+" else "$trayCount") } }) { Icon(Icons.Outlined.Notifications, "Tray") }
+                }
                 if (picking != null) IconButton(onClick = picking) { Icon(Icons.Outlined.Close, "Cancel") }
                 else {
                     IconButton(onClick = compose) { Icon(Icons.Outlined.Add, "New") }
@@ -574,6 +605,11 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
             DropdownMenuItem({ Text(when (c.notify) { 1 -> "Notifications: quiet"; 2 -> "Notifications: always through"; else -> "Notifications…" }) }, { dismiss(); notifying = true })
             DropdownMenuItem({ Text("Colour…") }, { dismiss(); colouring = true })
             DropdownMenuItem({ Text(if (tile != null) "Take off the grid" else "Put on the grid") }, { val t = tile; io { if (t != null) store.removeTile(t.id) else store.addTile("conv", c.id.toString()) } })
+            // the phone's home (eumeter, or any launcher): Android's own pin request, asked there
+            if (com.eumeter.seam.EuPin.supported(context)) DropdownMenuItem({ Text("Put on home") }, {
+                dismiss()
+                com.eumeter.seam.EuPin.request(context, threadLink(c), c.title, R.mipmap.ic_launcher)
+            })
         }
         if (more && person && c.addr.isNotEmpty() && !c.group) {
             if ('@' !in c.addr) DropdownMenuItem({ Text("Call ${c.addr}") }, { dismiss(); dial(context, c.addr) })
@@ -1024,7 +1060,7 @@ internal fun PictureView(file: File, close: () -> Unit) {
 // ── settings ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit, openMirror: () -> Unit, back: () -> Unit) {
+private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit, openMirror: () -> Unit, openTray: () -> Unit = {}, back: () -> Unit) {
     BackHandler(onBack = back)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1096,9 +1132,31 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 Spacer(Modifier.height(20.dp))
             }
             item {
+                // THE TRAY (Jim, 2026-11-18): notifications that wait to be looked at instead of popping up
+                Text("Tray", style = MaterialTheme.typography.titleMedium)
+                Text("Notifications that wait for you instead of popping up: taken down as they come and kept here, in eumeter's bell up top, and in one silent line at the bottom of the shade. Calls, alarms, timers and anything still running always come through.", style = MaterialTheme.typography.bodySmall, color = muted)
+                var always by remember { mutableStateOf(store.trayAlways) }
+                EuSwitchRow("Keep notifications in the tray", always, { on ->
+                    store.trayAlways = on; always = on
+                    Tray.line(context)
+                }, about = "Always, room or no room. Android still lets each one sound once as it arrives: make the phone quiet (or its apps' notifications silent) for none at all.")
+                // eumeter's rooms: a room's session can ask for its notifications to be held
+                var following by remember { mutableStateOf(store.followRooms) }
+                EuSwitchRow("Follow eumeter's rooms", following, { on ->
+                    store.followRooms = on; following = on
+                    FamilyContextReceiver.askNow(context)
+                }, about = "While a session runs in a room set to hold notifications, they wait in the tray; when it ends they come together, or stay waiting, as the room chose. Only the room's name is told to eumessages.")
+                TextButton(onClick = openTray, contentPadding = PaddingValues(0.dp)) { EuLabel("Open the tray") }
+                Spacer(Modifier.height(20.dp))
+            }
+            item {
                 Text("Mirror", style = MaterialTheme.typography.titleMedium)
                 Text("When messages reach you, and through which apps: counted here, from what arrived here.", style = MaterialTheme.typography.bodySmall, color = muted)
                 TextButton(onClick = openMirror, contentPadding = PaddingValues(0.dp)) { EuLabel("Open the mirror") }
+                // the same rows to eumeter, the family's measure tracker — only when asked, and only what the mirror counts
+                var sharing by remember { mutableStateOf(store.shareWithEumeter) }
+                EuSwitchRow("Let eumeter record these", sharing, { store.shareWithEumeter = it; sharing = it },
+                    about = "When messages arrived and through which app — never who sent them, never what they said. eumeter keeps them as its own data.")
                 Spacer(Modifier.height(16.dp))
                 RoundsSettings(store, rounds, deliver)
                 Spacer(Modifier.height(20.dp))
@@ -1326,3 +1384,11 @@ private fun ComputerSettings(store: Store) {
     }
     Spacer(Modifier.height(20.dp))
 }
+
+/** The family link's kind for a conversation. */
+const val LINK_THREAD = "thread"
+
+/** A conversation as a family link: its app and that app's own key, which every device's store shares. */
+fun threadLink(c: Conv) = com.eumeter.common.EuLink(
+    com.eumeter.common.EuApps.EUMESSAGES.name, LINK_THREAD, c.pkg + "|" + c.key, label = c.title,
+)

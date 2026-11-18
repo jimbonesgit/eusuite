@@ -1,5 +1,9 @@
 package com.eumeter.euweather
 
+import androidx.compose.runtime.mutableStateOf
+
+import android.content.Intent
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,7 +16,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import com.eumeter.ui.files.EuFamily
+import com.eumeter.look.EuFamily
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -25,11 +29,27 @@ import androidx.compose.ui.Modifier
  */
 class MainActivity : ComponentActivity() {
     private var resumed by mutableIntStateOf(0)
+    /** A page a family link asked for (a place's key, or "here"). */
+    private var wanted by mutableStateOf<String?>(null)
+    /** The store the screen draws from (null until onCreate). */
+    private var shown: Store? = null
+
+    private fun takeLink(intent: Intent?) {
+        val link = com.eumeter.seam.EuSeam.linkOf(intent, com.eumeter.common.EuApps.EUWEATHER) ?: return
+        if (link.kind != LINK_PLACE) return
+        val store = Store(this)
+        if (link.id == "here" || store.places.any { it.page == link.id }) wanted = link.id
+        else android.widget.Toast.makeText(this, "${link.title()} isn't among euweather's places on this phone", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); takeLink(intent) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val store = Store(this)
+        shown = store
+        if (savedInstanceState == null) takeLink(intent)
         setContent {
             // The family is warm and DARK; euweather is too unless asked otherwise (More › Appearance).
             val dark = when (store.theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
@@ -41,7 +61,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalDark provides dark) {
                 EuFamily(dark) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        App(store, resumed)
+                        App(store, resumed, wanted) { wanted = null }
                     }
                 }
             }
@@ -50,9 +70,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // places another device carried here (eusync), taken in on coming back
+        shown?.let { runCatching { it.carryIn() } }
         resumed++
     }
 }
+
+/** The family link's kind for a place's page. */
+const val LINK_PLACE = "place"
+
+/** A place's page as a family link: its rounded spot (or "here"), which every device names the same. */
+fun placeLink(p: com.eumeter.euweather.core.Place) =
+    com.eumeter.common.EuLink(com.eumeter.common.EuApps.EUWEATHER.name, LINK_PLACE, p.page, label = p.name)
 
 enum class ThemeMode(val key: String, val label: String) { DARK("dark", "Dark"), LIGHT("light", "Light"), SYSTEM("system", "As the phone") }
 

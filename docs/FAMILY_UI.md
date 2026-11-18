@@ -10,16 +10,24 @@ Shared code, so the values are not copied by hand:
 
 | What | Where | Who uses it |
 |---|---|---|
-| Palette, type scale, shapes (`EuFamilyTheme`, `EuFamily { }`) | `ui-core/…/ui/files/EuFamilyTheme.kt` | euview, eufiles, eumessages, eusync (phone and desktop), euhome, euweather |
-| Bar, settings rows, confirm dialog, one-line label, icon names (`EuTopBar`, `EuSection`, `EuSwitchRow`, `EuNavRow`, `EuConfirm`, `EuLabel`, `EuDeleteIcon`, `EuIcons`, `EuGearMenu`, `EuGearMenuItems`, `Modifier.euBarBleed`) | `ui-core/…/ui/files/EuFamilyParts.kt` | the same; eumeter (phone and desktop) uses `EuLabel`, `EuNavRow`, `EuSwitchRow`, `EuGearMenuItems` and `euBarBleed` on its own theme |
+| The colours themselves (`EuPalette`: grounds, amber, text, the mark's orange → amber) | `eu-look/kotlin/com/eumeter/look/EuPalette.kt` | every theme reads them: the family theme, eumeter's `ui-core/…/theme/Color.kt`, eulock's, eusync's `EuColors`, eumessages' |
+| Palette roles, type scale, shapes (`EuFamilyTheme`, `EuFamily { }`) | `eu-look/kotlin/com/eumeter/look/EuFamilyTheme.kt` | euview, eufiles, eumessages, eusync (phone and desktop), euhome, euweather |
+| Bar, settings rows, confirm dialog, one-line label, icon names (`EuTopBar`, `EuSection`, `EuSwitchRow`, `EuNavRow`, `EuConfirm`, `EuLabel`, `EuDeleteIcon`, `EuIcons`, `EuGearMenu`, `EuGearMenuItems`, `Modifier.euBarBleed`) | `eu-look/kotlin/com/eumeter/look/EuFamilyParts.kt` | the same; eumeter (phone and desktop) uses `EuLabel`, `EuNavRow`, `EuSwitchRow`, `EuGearMenuItems` and `euBarBleed` on its own theme |
 | The hold that throws a sitting away (`HoldToDiscardDialog`) | `ui-core/…/ui/util/HoldToDiscard.kt` | eumeter phone and desktop |
 | The roles as Firefox's accent variables | `eubrowser/desktop/layer/chrome/*.css`; Android: the "home ground, dark" edits in `eubrowser/android/apply.py` | eubrowser |
 | The same roles as CSS variables | `eumaps/web/styles.css` (`:root`) | eumaps |
 
-euview and eufiles compile the `ui/files` package as source; eumessages,
-eusync, eusync-desktop, euhome and euweather copy the three files (`EuFamilyTheme.kt`, `EuFamilyParts.kt`,
-`EuGlyphs.kt`) at build time (`sharedFamilyLook` in its `build.gradle.kts`).
-They need only Compose, Material 3 and Material's core icons.
+All of it lives in **`eu-look/`** (package `com.eumeter.look`, since
+2026-11-18), a source folder every Compose app compiles as its own
+(`srcDir("../eu-look/kotlin")`; the desktop apps that take ui-core as a jar
+get it with ui-core). It needs only Compose, Material 3 and Material's core
+icons. Before, five apps copied three files out of ui-core at build time
+and eulock, eusync and eumessages kept the colour values by hand.
+
+Each theme still decides its own ROLES — eulock outlines text fields in a
+visible `#5A4E44` and tints "selected" with the accent, where the family
+theme uses the subtle divider colour. Bringing those in line is a design
+call, not a copy to remove.
 
 ## 1. Colour roles
 

@@ -17,7 +17,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.SolidColor
-import com.eumeter.ui.files.EuFamilyTheme
+import com.eumeter.look.EuFamilyTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -36,11 +36,11 @@ import kotlin.math.abs
 // orange → amber belongs to the MARK alone (EuMark below, the launcher icon);
 // everything a finger touches is in the theme's accent — eumeter's amber
 // unless the person chose another (docs/FAMILY_UI.md).
-val LogoOrange = Color(0xFFFD5F3A)
-val LogoAmber = Color(0xFFFBB82E)
-val Ground = Color(0xFF14110E)
+val LogoOrange = com.eumeter.look.EuPalette.LogoOrange
+val LogoAmber = com.eumeter.look.EuPalette.LogoAmber
+val Ground = com.eumeter.look.EuPalette.BackgroundDeep
 /** The family's interactive accent, eumeter's amber: what "no colour chosen" means. */
-val FamilyAmber = Color(0xFFD4860A)
+val FamilyAmber = com.eumeter.look.EuPalette.AmberGlow
 
 /** The brand gradient, left to right — the mark, and nothing else. */
 val BrandBrush = Brush.horizontalGradient(listOf(LogoOrange, LogoAmber))

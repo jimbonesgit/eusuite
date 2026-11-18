@@ -1,7 +1,7 @@
 package com.eumeter.app.ui.screens.log
 
 import androidx.compose.foundation.layout.size
-import com.eumeter.ui.files.euBarBleed
+import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -243,7 +243,7 @@ fun RoomDetailScreen(
                 )
                 // a row that leads somewhere (docs/FAMILY_UI.md §4): the icon, not a text glyph
                 androidx.compose.material3.Icon(
-                    com.eumeter.ui.files.EuIcons.Into,
+                    com.eumeter.look.EuIcons.Into,
                     contentDescription = null,
                     tint     = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),

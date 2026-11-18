@@ -1,8 +1,8 @@
 package com.eumeter.ui.filesmanager
 
 import androidx.compose.foundation.layout.heightIn
-import com.eumeter.ui.files.EuDeleteIcon
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuDeleteIcon
+import com.eumeter.look.EuLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -433,7 +433,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         } else {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 // the bar's arrow in a folder leads UP (Back, the system's, is the history)
-                IconButton(onClick = { onUp(above) }) { Icon(com.eumeter.ui.files.EuIcons.Up, if (above != null) "Up to ${crumbs[crumbs.size - 2].first}" else "Up to eufiles' home") }
+                IconButton(onClick = { onUp(above) }) { Icon(com.eumeter.look.EuIcons.Up, if (above != null) "Up to ${crumbs[crumbs.size - 2].first}" else "Up to eufiles' home") }
                 Column(Modifier.weight(1f)) {
                     Text(if (readOnly) Virtual.label(lib, loc) else lib.label(loc), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     listing?.getOrNull()?.let { l ->
@@ -780,6 +780,7 @@ private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, re
     if (t.any { lib.pathOf(it.loc) != null }) entry(if (t.size == 1) "Copy path" else "Copy paths") { copyPaths(t) }
     if (one != null && !Virtual.isVirtual(one.loc)) entry(if (prefs.isStarred(one.loc)) "Unstar" else "Star") { prefs.toggleStar(one) }
     if (one != null && one.isDir) entry(if (prefs.isBookmarked(one.loc)) "Remove bookmark" else "Add to bookmarks") { prefs.toggleBookmark(one.loc, one.name) }
+    if (one != null && one.isDir && lib.canPutOnHome) entry("Put on home") { lib.putOnHome(one.loc, one.name) }
     if (one != null && one.isDir && lib.canTrack && !readOnly && lib.trackedSpot(one.loc) == null) entry("Keep track of this folder") { lib.track(one.loc); done() }
     // BACKUP CHOICE, per file or folder, inside a tracked folder that's backed up
     val spotSel = spot?.let { (uid, rel) -> uid to t.map { c -> if (rel.isEmpty()) c.name else "$rel/${c.name}" } }
@@ -819,6 +820,7 @@ private fun FolderMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, readOnly: Boole
     }
     if (!readOnly && lib.canTerminal) entry("Open in terminal") { lib.openTerminal(loc) }
     entry(if (prefs.isBookmarked(loc)) "Remove bookmark" else "Add to bookmarks") { prefs.toggleBookmark(loc, if (Virtual.isVirtual(loc)) Virtual.label(lib, loc) else lib.label(loc)) }
+    if (lib.canPutOnHome) entry("Put on home") { lib.putOnHome(loc, if (Virtual.isVirtual(loc)) Virtual.label(lib, loc) else lib.label(loc)) }
     if (lib.canTrack && spot == null && !readOnly) entry("Keep track of this folder") { lib.track(loc) }
 }
 

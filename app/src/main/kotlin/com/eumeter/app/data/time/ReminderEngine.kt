@@ -151,6 +151,7 @@ class ReminderEngine @Inject constructor(
                     itemText   = item.text,
                     fireUid    = fireUid,
                     timeLabel  = fmt.format(java.util.Date(occurrence)),
+                    link       = item.link,
                 )
             }
             // One-offs disarm themselves — the row stays on the panel with

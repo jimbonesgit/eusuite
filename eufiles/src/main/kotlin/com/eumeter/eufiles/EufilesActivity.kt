@@ -66,7 +66,7 @@ class EufilesActivity : ComponentActivity() {
         val host = AndroidHost()
         val start = startLoc(intent)
         // eumeter asked for one file: open it once its folder list is in (local, or the backup copy)
-        if (intent?.action == OPEN_PLACE) intent.getStringExtra("path")?.let { path ->
+        if (isOpenPlace(intent)) intent.getStringExtra("path")?.let { path ->
             val root = start?.root ?: return@let
             lifecycleScope.launch {
                 repeat(30) {
@@ -78,12 +78,12 @@ class EufilesActivity : ComponentActivity() {
             }
         }
         setContent {
-            com.eumeter.ui.files.EuFamily(isSystemInDarkTheme()) {
+            com.eumeter.look.EuFamily(isSystemInDarkTheme()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(Modifier.safeDrawingPadding()) { FilesManager(host, start = start) }
                     // THE ONE CONSENT, when eufiles can already reach the folder by path
                     askConnectPath?.let { path ->
-                        com.eumeter.ui.files.EuConfirm(
+                        com.eumeter.look.EuConfirm(
                             title = "Connect eumeter's folder?",
                             text = "eumeter keeps its folder at\n$path\n\neufiles will write its lists of folders there (names and sizes, never contents) so your other devices see what's where, and show eumeter's cabinets and rooms. It changes nothing of eumeter's.",
                             confirm = "Connect",
@@ -151,13 +151,15 @@ class EufilesActivity : ComponentActivity() {
 
     /** "Open folder" from another app: a file:// path, or a storage document id; or eumeter's OPEN_PLACE. */
     private fun startLoc(i: Intent?): com.eumeter.ui.filesmanager.Loc? {
-        if (i?.action == OPEN_PLACE) {
+        if (i != null && isOpenPlace(i)) {
             val dev = i.getStringExtra("deviceId") ?: return null
             val uid = i.getStringExtra("folderUid") ?: return null
             val path = i.getStringExtra("path").orEmpty()
             return com.eumeter.ui.filesmanager.Loc("inv:$dev:$uid", path.substringBeforeLast('/', ""))
         }
         if (i?.action != Intent.ACTION_VIEW) return null
+        // a family link to a folder (eu://eufiles/folder/<root>|<path>): a tile on eumeter's home
+        com.eumeter.ui.filesmanager.FolderLinks.locOf(com.eumeter.seam.EuSeam.linkOf(i, com.eumeter.common.EuApps.EUFILES))?.let { return it }
         val d = i.data ?: return null
         val path = when (d.scheme) {
             "file" -> d.path
@@ -184,6 +186,10 @@ class EufilesActivity : ComponentActivity() {
     }
 
     private inner class AndroidHost : FilesHost {
+        override val canPutOnHome: Boolean get() = com.eumeter.seam.EuPin.supported(this@EufilesActivity)
+        override fun putOnHome(loc: com.eumeter.ui.filesmanager.Loc, label: String) {
+            com.eumeter.seam.EuPin.request(this@EufilesActivity, com.eumeter.ui.filesmanager.FolderLinks.of(loc, label), label, R.mipmap.ic_launcher)
+        }
         override val deviceId: String get() = lib.store.deviceId
         override val deviceName: String get() = lib.deviceName
         override val deviceNoun = "phone"
@@ -459,6 +465,10 @@ class EufilesActivity : ComponentActivity() {
 
     companion object {
         const val OPEN_PLACE = "com.eumeter.eufiles.action.OPEN_PLACE"
+
+        /** OPEN_PLACE counts only through the guarded alias (manifest). */
+        fun isOpenPlace(i: Intent?): Boolean =
+            i?.action == OPEN_PLACE && i.component?.className?.endsWith(".OpenPlace") == true
         private const val EUMETER = "com.eumeter.app"
     }
 

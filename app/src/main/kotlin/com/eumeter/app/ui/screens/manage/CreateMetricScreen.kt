@@ -1,7 +1,7 @@
 package com.eumeter.app.ui.screens.manage
 
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.euBarBleed
+import com.eumeter.look.EuLabel
+import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
-import com.eumeter.ui.files.EuSwitch
+import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable

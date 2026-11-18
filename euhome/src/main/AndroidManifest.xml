@@ -62,6 +62,16 @@
         android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false">
+        <!-- eumeter's word on where the person is (a room asking for quiet): signed-alike senders only -->
+        <receiver
+            android:name=".FamilyContextReceiver"
+            android:exported="true"
+            android:permission="com.eumeter.permission.FAMILY_SEAM">
+            <intent-filter>
+                <action android:name="com.eumeter.family.CONTEXT" />
+            </intent-filter>
+        </receiver>
+
 
         <activity
             android:name=".MainActivity"

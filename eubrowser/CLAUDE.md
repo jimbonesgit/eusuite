@@ -74,9 +74,13 @@ be made in the layer needs Jim's sign-off before anything else.
 ## Building and installing
 
 - Desktop: `desktop/install.sh` (also run by the repo's `install-desktop.sh`).
-- Android: `android/build.sh` → `android/out/eubrowser.apk` (~20 min; signed
-  with the family key from `keystore.properties`). The repo's
-  `install-phone.sh` installs that last build and never rebuilds it.
+- Android: `android/build.sh` → `android/out/eubrowser.apk` (~20 min). Signed
+  with the same key as the family's other phone builds: the debug key by
+  default (what `install-phone.sh` installs for every app), the release key
+  from `keystore.properties` with `--release`. Since 2026-11-18; before that
+  it always took the release key, so a phone holding that older build needs
+  one uninstall before the new one goes on. The repo's `install-phone.sh`
+  installs that last build and never rebuilds it.
 
 ## State
 

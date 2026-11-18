@@ -4,7 +4,7 @@ package com.eumeter.desktop.ui
 
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.ui.text.style.TextOverflow
 import com.eumeter.ui.widget.inDrawer
 import kotlinx.coroutines.flow.first
@@ -675,6 +675,28 @@ fun LayoutGridScreen(
     var newCompound by remember { mutableStateOf(false) }
     var newWidget by remember { mutableStateOf(false) }
     var filePickOpen by remember { mutableStateOf(false) }
+    // ANOTHER FAMILY APP ASKS TO PUT ONE OF ITS THINGS HERE (its `pin` over
+    // eumeter's family socket, FamilyDoor): asked once, then a LINK tile on
+    // the surface being looked at. And eumeter's own links (eu://eumeter/…)
+    // open here: a note in its editor, anything else in its history.
+    var pinAsk by remember { mutableStateOf<com.eumeter.common.EuLink?>(null) }
+    androidx.compose.runtime.DisposableEffect(contentStore) {
+        val pin: (com.eumeter.common.EuLink) -> Boolean = { pinAsk = it; true }
+        val open: (com.eumeter.common.EuLink) -> Boolean = { link ->
+            val row = contentStore.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == link.id }
+            when {
+                row == null -> false
+                link.kind == "note" || row.optString("inputType") in setOf("NOTE", "TODO") -> { onOpenNote(link.id); true }
+                else -> { onViewMetric(link.id); true }
+            }
+        }
+        com.eumeter.desktop.FamilyDoor.onPin = pin
+        com.eumeter.desktop.FamilyDoor.onOpen = open
+        onDispose {
+            if (com.eumeter.desktop.FamilyDoor.onPin === pin) com.eumeter.desktop.FamilyDoor.onPin = null
+            if (com.eumeter.desktop.FamilyDoor.onOpen === open) com.eumeter.desktop.FamilyDoor.onOpen = null
+        }
+    }
     // "Import a folder of notes here" — the in-cabinet import; its result
     // shows as one line under the breadcrumb until clicked away.
     var importNote by remember { mutableStateOf<String?>(null) }
@@ -1344,7 +1366,7 @@ fun LayoutGridScreen(
                     // first, the ways in that already lived here after them,
                     // "Open settings" last under its divider.
                     val eusyncHere = remember(layoutMenu) { com.eumeter.desktop.store.EusyncCall.installed() }
-                    com.eumeter.ui.files.EuGearMenuItems(
+                    com.eumeter.look.EuGearMenuItems(
                         close = { layoutMenu = false },
                         onOpenSettings = onOpenSettings,
                         style = MaterialTheme.typography.labelLarge,
@@ -1885,6 +1907,27 @@ fun LayoutGridScreen(
                     contentStore, m.optString("uid"), row?.optLong("id"), colSpan = 1, rowSpan = 1, drawerUid = drawerUid,
                 )
             }, onDismiss = { filePickOpen = false })
+        }
+        pinAsk?.let { link ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { pinAsk = null },
+                title = { Text("Add to your home?") },
+                text = { Text("${link.title()}, from ${link.app}, on the page you are on.") },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        val pkg = com.eumeter.common.EuApps.byName(link.app)?.androidPackage.orEmpty()
+                        val spec = com.eumeter.ui.widget.WidgetSpec(com.eumeter.ui.widget.WidgetKind.LINK, packageName = pkg, url = link.format())
+                        val m = com.eumeter.desktop.store.Ops.createMetric(contentStore, link.title(), "WIDGET")
+                        contentStore.editRow(com.eumeter.desktop.model.T.METRICS, m.optString("uid")) { put("config", spec.toConfig()) }
+                        val row = contentStore.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == m.optString("uid") }
+                        com.eumeter.desktop.store.PanelOps.addPanelForMetric(
+                            contentStore, m.optString("uid"), row?.optLong("id"), colSpan = 1, rowSpan = 1, drawerUid = drawerUid,
+                        )
+                        pinAsk = null
+                    }) { Text("Add", maxLines = 1, softWrap = false) }
+                },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { pinAsk = null }) { Text("Cancel", maxLines = 1, softWrap = false) } },
+            )
         }
         if (newWidget) DesktopNewWidgetDialog(
             onCreate = { name, spec ->

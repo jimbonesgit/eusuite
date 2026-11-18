@@ -37,6 +37,8 @@ data class ReminderItem(
      *  non-empty (a lone schedule's switch IS [armed]). */
     val mainArmed: Boolean = true,
     val extra: List<ReminderSchedule> = emptyList(),
+    /** A family link the reminder opens when tapped (eu://…); "" = none. */
+    val link: String = "",
 ) {
     /** Every schedule, main first (index 0), each LIVE only when the item
      *  is armed and it is itself armed. */
@@ -74,6 +76,7 @@ fun parseReminders(config: String?): List<ReminderItem> {
             text = text, spec = spec, armed = o.optBoolean("armed", true),
             mainArmed = o.optBoolean("mainArmed", true),
             extra = parseExtraSchedules(o),
+            link = o.optString("link", ""),
         )
     }
 }

@@ -1,7 +1,9 @@
-package com.eumeter.ui.files
+package com.eumeter.common
 
 /**
- * CSV / TSV for the table viewer (V5). RFC 4180: quoted fields may hold the
+ * CSV / TSV for the whole family (moved from ui-core's table viewer,
+ * 2026-11-18; euview's and eufiles' viewers, eumeter's importers and the
+ * use files share it). RFC 4180: quoted fields may hold the
  * delimiter, newlines and doubled quotes; CRLF and LF both end a record. The
  * delimiter is sniffed from the first lines when the extension doesn't say.
  * Ragged rows are padded to the widest, never dropped — a viewer shows what
@@ -11,7 +13,7 @@ object Csv {
 
     /** The delimiter a file most likely uses: tab, comma, semicolon or pipe. */
     fun sniffDelimiter(text: String, nameHint: String = ""): Char {
-        when (FileKinds.extensionOf(nameHint)) {
+        when (extensionOf(nameHint)) {
             "tsv", "tab" -> return '\t'
         }
         val sample = text.lineSequence().take(10).filter { it.isNotBlank() }.toList()
@@ -66,13 +68,23 @@ object Csv {
 
     /** [rows] as CSV text (RFC 4180): a field with a comma, a quote or a line break is quoted, quotes doubled. */
     fun write(rows: List<List<String>>): String = buildString {
-        for (r in rows) {
-            r.forEachIndexed { i, f ->
-                if (i > 0) append(',')
-                if (f.any { it == ',' || it == '"' || it == '\n' || it == '\r' } || f.startsWith(" ") || f.endsWith(" ")) append('"').append(f.replace("\"", "\"\"")).append('"') else append(f)
-            }
-            append("\r\n")
-        }
+        for (r in rows) append(line(r)).append("\r\n")
+    }
+
+    /** One record as a CSV line, no line ending: the use files' writer. */
+    fun line(fields: List<String>): String = fields.joinToString(",") { quote(it) }
+
+    /** A field as CSV writes it: quoted only when it must be. */
+    fun quote(f: String): String =
+        if (f.any { it == ',' || it == '"' || it == '\n' || it == '\r' } || f.startsWith(" ") || f.endsWith(" "))
+            "\"" + f.replace("\"", "\"\"") + "\""
+        else f
+
+    /** The extension of a file name, lower case; "" when there is none. */
+    fun extensionOf(name: String): String {
+        val base = name.substringAfterLast('/').substringAfterLast('\\')
+        val dot = base.lastIndexOf('.')
+        return if (dot <= 0 || dot == base.length - 1) "" else base.substring(dot + 1).lowercase()
     }
 
     /**

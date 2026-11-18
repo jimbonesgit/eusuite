@@ -1,7 +1,7 @@
 package com.eumeter.app.ui.screens.data
 
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.euBarBleed
+import com.eumeter.look.EuLabel
+import com.eumeter.look.euBarBleed
 import com.eumeter.app.ui.toPanelEntry
 import com.eumeter.app.ui.toPanelInputType
 import com.eumeter.ui.data.DataAgg

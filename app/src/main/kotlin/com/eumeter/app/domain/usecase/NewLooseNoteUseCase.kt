@@ -197,7 +197,8 @@ class NewLooseNoteUseCase @Inject constructor(
         metricRepository.deleteMetric(metricId)
     }
 
-    private suspend fun freeCell(roomId: Long?, drawerUid: String?, page: Int): Pair<Int, Int> {
+    /** The first free 2×2 cell on a surface page (also used by family captures). */
+    internal suspend fun freeCell(roomId: Long?, drawerUid: String?, page: Int): Pair<Int, Int> {
         val occupied = mutableSetOf<Pair<Int, Int>>()
         panelDao.getAllPanelsSuspend()
             .filter { it.parentPanelId == null && it.gridPage == page && it.roomId == roomId && it.drawerUid == drawerUid }

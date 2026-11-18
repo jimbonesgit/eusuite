@@ -94,9 +94,28 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
 
     private fun native(kind: WidgetKind) = kind == WidgetKind.FLASHLIGHT || kind == WidgetKind.APPS || kind == WidgetKind.CLOCK
 
-    override fun available(spec: WidgetSpec): Boolean =
-        native(spec.kind) || spec.desktopTarget.isNotBlank() || spec.url.isNotBlank() ||
+    override fun available(spec: WidgetSpec): Boolean = when (spec.kind) {
+        // A family link works where its app is on this computer; elsewhere ghosted, by its label.
+        WidgetKind.LINK -> spec.link?.let { familyAppHere(it.app) } == true
+        // A phone's pinned shortcut belongs to that phone.
+        WidgetKind.SHORTCUT -> false
+        else -> native(spec.kind) || spec.desktopTarget.isNotBlank() || spec.url.isNotBlank() ||
             DesktopCounterparts.of(spec.kind) != null
+    }
+
+    /** True when the family app [name] is installed or running on this computer (eumeter always is). */
+    private fun familyAppHere(name: String): Boolean {
+        if (name == com.eumeter.common.EuApps.EUMETER.name) return true
+        val program = com.eumeter.common.EuApps.byName(name)?.desktopProgram ?: return false
+        // cheap file checks only: this is asked while tiles are drawn
+        return familyProgram(program) != null || com.eumeter.desk.XdgPaths.socket(name).exists()
+    }
+
+    /** The installed program of a family app: the .deb's launcher, or eubrowser's own. */
+    private fun familyProgram(program: String): java.io.File? = listOf(
+        java.io.File("/opt/$program/bin/$program"),
+        java.io.File(System.getProperty("user.home"), ".local/bin/$program"),
+    ).firstOrNull { it.canExecute() }
 
     override fun torchOn(): Boolean = flashlight
 
@@ -171,12 +190,41 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
         // A FILE PANEL: the file goes to eufiles (here, the backup copy, or "it's on <device>").
         if (spec.kind == WidgetKind.FILE) {
             com.eumeter.ui.filesmanager.EFileKey.parse(spec.url)?.let { (dev, uid, path) ->
-                val bin = java.io.File("/opt/eufiles/bin/eufiles")
-                if (bin.canExecute()) runCatching { ProcessBuilder(bin.absolutePath, "--place=$dev:$uid:$path").start() }
-                else java.awt.Toolkit.getDefaultToolkit().beep()
+                kotlin.concurrent.thread(isDaemon = true, name = "widget-file") {
+                    // a running eufiles takes it over its family socket; else one starts with it
+                    val asked = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUFILES,
+                        org.json.JSONObject().put("op", "place").put("place", "$dev:$uid:$path")) != null
+                    if (!asked) {
+                        val bin = java.io.File("/opt/eufiles/bin/eufiles")
+                        if (bin.canExecute()) runCatching { ProcessBuilder(bin.absolutePath, "--place=$dev:$uid:$path").start() }
+                        else java.awt.Toolkit.getDefaultToolkit().beep()
+                    }
+                }
             }
             return
         }
+        // A FAMILY LINK: eumeter's own opens here; another app's goes to that app —
+        // over its family socket when it runs, else it is started with the link.
+        if (spec.kind == WidgetKind.LINK) {
+            val link = spec.link ?: return
+            if (link.app == com.eumeter.common.EuApps.EUMETER.name) {
+                com.eumeter.desktop.FamilyDoor.onOpen?.invoke(link)
+                return
+            }
+            kotlin.concurrent.thread(isDaemon = true, name = "widget-link") {
+                val asked = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.byName(link.app) ?: return@thread,
+                    org.json.JSONObject().put("op", "open").put("link", link.format())) != null
+                if (!asked) {
+                    val bin = com.eumeter.common.EuApps.byName(link.app)?.desktopProgram?.let { familyProgram(it) }
+                    if (bin != null) runCatching {
+                        ProcessBuilder(bin.absolutePath, "--link=" + link.format())
+                            .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                    } else java.awt.Toolkit.getDefaultToolkit().beep()
+                }
+            }
+            return
+        }
+        if (spec.kind == WidgetKind.SHORTCUT) { java.awt.Toolkit.getDefaultToolkit().beep(); return }
         // A RESTART OR SHUTDOWN IS NEVER ONE CLICK: the dialog asks, then
         // [runNow] does what this would have.
         if ((spec.kind == WidgetKind.RESTART || spec.kind == WidgetKind.SHUTDOWN) && powerConfirm == null) {
@@ -737,7 +785,7 @@ private fun NewWidgetRow(
         }
         // a fold: Down while closed, Up while open (docs/FAMILY_UI.md §4) — an icon, not a text glyph
         if (fold != null) Icon(
-            if (fold) com.eumeter.ui.files.EuIcons.Previous else com.eumeter.ui.files.EuIcons.Next,
+            if (fold) com.eumeter.look.EuIcons.Previous else com.eumeter.look.EuIcons.Next,
             contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp),
         )
     }

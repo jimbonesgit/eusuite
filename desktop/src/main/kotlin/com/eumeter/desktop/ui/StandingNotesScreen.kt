@@ -2,7 +2,7 @@
 
 package com.eumeter.desktop.ui
 
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawBehind

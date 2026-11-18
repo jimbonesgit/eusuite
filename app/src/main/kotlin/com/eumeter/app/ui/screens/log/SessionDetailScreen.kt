@@ -1,7 +1,7 @@
 package com.eumeter.app.ui.screens.log
 
 import androidx.compose.ui.text.style.TextOverflow
-import com.eumeter.ui.files.euBarBleed
+import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -88,13 +88,43 @@ class SessionDetailViewModel @Inject constructor(
     hueDao: HueDao,
     audioDao: AudioDao,
     tagRepository: TagRepository,
+    private val phoneUseDao: com.eumeter.app.data.local.dao.PhoneUseDao,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
 
     val sessionId: Long = checkNotNull(savedStateHandle["sessionId"])
 
+    /**
+     * WHAT HAPPENED ON THE PHONE DURING IT — a window, read when shown: phone
+     * use from eumeter's own phone-use table (when Phone use is on), messages
+     * that arrived from eumessages (when it shares them). Nothing is written
+     * into the room (Jim: rooms stay separate; a window is fine).
+     */
+    private val _during = kotlinx.coroutines.flow.MutableStateFlow<com.eumeter.ui.data.SessionUse.Summary?>(null)
+    val during: StateFlow<com.eumeter.ui.data.SessionUse.Summary?> = _during
+
+    fun loadDuring(from: Long, to: Long) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val phone = runCatching { phoneUseDao.startingBetween(from - 12 * 3_600_000L, to) }.getOrDefault(emptyList())
+                .map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.pkg, it.start, it.end) }
+            val msgs = com.eumeter.seam.EuSeam.call(appContext, com.eumeter.common.EuApps.EUMESSAGES, "use", "$from..$to", timeoutMs = 3_000)
+                ?.getString("rows")?.let { com.eumeter.common.UseRows.parse(it) }
+                ?.map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.subject, it.start, it.end) }
+            _during.value = com.eumeter.ui.data.SessionUse.summarise(phone, from, to, msgs)
+        }
+    }
+
+    /** An app's name on this phone, for the list (its package when it's gone). */
+    fun appLabel(pkg: String): String = runCatching {
+        val pm = appContext.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
+
     data class SessionData(
         val session     : RoomSessionEntity? = null,
         val roomName    : String = "",
+        /** The room asked for the phone's side of its sessions (house rule "Show what the phone did"; off by default). */
+        val sessionWindow: Boolean = false,
         /** Metric → its session-linked entries, newest first. */
         val metricGroups: List<Pair<Metric, List<MetricEntry>>> = emptyList(),
         val pulses      : List<Pulse> = emptyList(),
@@ -118,6 +148,7 @@ class SessionDetailViewModel @Inject constructor(
         SessionData(
             session      = session,
             roomName     = room?.name ?: "Room",
+            sessionWindow = room?.let { com.eumeter.common.HouseRules.of(it.config).sessionWindow } ?: false,
             metricGroups = metrics
                 .filter { it.id in byMetric.keys }
                 .map { m -> m to byMetric.getValue(m.id).sortedByDescending { it.timestamp } },
@@ -196,6 +227,14 @@ fun SessionDetailScreen(
             return@Column
         }
 
+        // ── During it: phone use and messages, read now, never stored in the room ──
+        val during by viewModel.during.collectAsStateWithLifecycle()
+        // only for a room that asked for it (Jim, 2026-11-18: opt-in, never automatic)
+        val windowOn = data.sessionWindow
+        androidx.compose.runtime.LaunchedEffect(sess.startedAt, sess.endedAt, windowOn) {
+            if (windowOn) viewModel.loadDuring(sess.startedAt, sess.endedAt ?: System.currentTimeMillis())
+        }
+
         // ── Header facts ─────────────────────────────────────────────────
         val started = formatAtRecordedOffset(sess.startedAt, sess.tzOffsetMin, "yyyy-MM-dd HH:mm")
             .substringBeforeLast(' ')
@@ -219,6 +258,7 @@ fun SessionDetailScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (windowOn) during?.takeIf { !it.isEmpty }?.let { d -> com.eumeter.ui.data.SessionDuringLine(d, viewModel::appLabel) }
         Spacer(Modifier.height(12.dp))
         HorizontalDivider()
 
@@ -256,7 +296,7 @@ fun SessionDetailScreen(
                 )
                 // leads somewhere (docs/FAMILY_UI.md §4): the icon, not a text glyph
                 androidx.compose.material3.Icon(
-                    com.eumeter.ui.files.EuIcons.Into,
+                    com.eumeter.look.EuIcons.Into,
                     contentDescription = null,
                     tint     = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp).size(12.dp),
@@ -561,3 +601,4 @@ internal fun SessionAudioRow(audio: AudioEntity) {
         }
     }
 }
+

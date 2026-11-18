@@ -26,6 +26,8 @@ android {
 
     defaultConfig {
         applicationId = "com.eumeter.keys"
+        // its door to the rest of the family: provider com.eumeter.eulock.family (eu-seam)
+        manifestPlaceholders["euFamilyName"] = "eulock"
         minSdk        = 30
         targetSdk     = libs.versions.targetSdk.get().toInt()
         versionCode   = 1
@@ -60,9 +62,13 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     sourceSets["main"].kotlin.srcDir("../eulock-ui/kotlin")
+    // the family's colours (eu-look), which eulock's theme reads
+    sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
 }
 
 dependencies {
+    // the family seam: one permission, one provider, one client (eu-seam)
+    implementation(project(":eu-seam"))
     implementation(project(":eulock-core"))
     implementation(libs.core.ktx)
     implementation(libs.activity.compose)

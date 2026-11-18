@@ -1,0 +1,46 @@
+package com.eumeter.eusync
+
+import android.content.Context
+import android.os.Bundle
+import com.eumeter.common.EuApps
+import com.eumeter.eusync.core.CarryPort
+import com.eumeter.eusync.core.LocalTree
+import com.eumeter.eusync.core.PortTree
+import com.eumeter.eusync.core.SuiteTree
+import com.eumeter.seam.EuCarry
+import com.eumeter.seam.EuSeam
+
+/**
+ * THE CARRIER'S PHONE HALF (docs/INTEGRATION.md §4): each family app's carry
+ * folder, reached over its family door (eu-seam EuCarry answers eusync and
+ * nothing else), as one [SuiteTree] eusync can mirror like a room.
+ *
+ * BUILT, NOT YET RUN: no pass of eusync's uses it until Jim decides where
+ * `eusuite/` lives on the Drive or server (docs/INTEGRATION_BUILD.md §5.8).
+ * Until then eusync doesn't offer "carrier", so no app shows its switch.
+ */
+class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : CarryPort {
+    override fun list(): Map<String, String>? =
+        EuSeam.call(ctx, app, "carryList", timeoutMs = 5_000)?.getString("files")?.let { text ->
+            text.lineSequence().filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+        }
+
+    override fun read(relpath: String): ByteArray? =
+        EuSeam.call(ctx, app, "carryRead", relpath, timeoutMs = 5_000)?.getByteArray("bytes")
+
+    override fun write(relpath: String, bytes: ByteArray): Boolean =
+        bytes.size <= EuCarry.MAX_BYTES &&
+            EuSeam.call(ctx, app, "carryWrite", relpath, Bundle().apply { putByteArray("bytes", bytes) }, timeoutMs = 5_000)?.getBoolean("ok") == true
+
+    override fun delete(relpath: String) { EuSeam.call(ctx, app, "carryDelete", relpath, timeoutMs = 5_000) }
+
+    companion object {
+        /** Every family app on this phone whose carry is switched on, as one tree; absent apps' files kept in eusync's own folder. */
+        fun suite(ctx: Context, elsewhere: LocalTree): SuiteTree {
+            val parts = EuApps.ALL.filter { it != EuApps.EUSYNC && it.androidPackage != null }
+                .filter { EuSeam.offers(ctx, it, "carryList") }
+                .associate { it.name to (PortTree(SeamCarryPort(ctx, it)) as LocalTree) }
+            return SuiteTree(parts, elsewhere)
+        }
+    }
+}

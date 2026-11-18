@@ -181,6 +181,10 @@ interface FilesHost {
     /** Open a terminal in [dir] (desktop). */
     fun openTerminal(dir: Loc) {}
     val canTerminal: Boolean get() = false
+    /** "Put on home" (docs/INTEGRATION.md §3.1): [loc] as a family link on eumeter's home —
+     *  Android's pin request on a phone, eumeter's family socket on a computer. */
+    val canPutOnHome: Boolean get() = false
+    fun putOnHome(loc: Loc, label: String) {}
     /** Every file of a kind across the device (Android: Images, Videos, Audio, Documents, Apps), browsed as "cat:<kind>" places. */
     val categories: List<BrowseRoot> get() = emptyList()
     /** Mount a drive that isn't ([BrowseRoot.mounted] false), then [then] with where it landed. */
@@ -236,3 +240,23 @@ data class MassChange(val uid: String, val name: String, val count: Int)
 
 /** One of the usual places on a device ("Camera"), linkable in one step. */
 data class UsualPlace(val label: String, val id: String, val note: String = "")
+
+/**
+ * A folder as a family link (eu://eufiles/folder/<root>|<path>): the place's
+ * root ("fs" on this device, "inv:<device>:<folder>" for a linked folder any
+ * device can name) and its path inside. Shared by eufiles on the phone and
+ * the desktop, so a tile made on one opens on the other.
+ */
+object FolderLinks {
+    const val KIND = "folder"
+
+    fun of(loc: Loc, label: String) = com.eumeter.common.EuLink(
+        com.eumeter.common.EuApps.EUFILES.name, KIND, loc.root + "|" + loc.path, label = label,
+    )
+
+    fun locOf(link: com.eumeter.common.EuLink?): Loc? {
+        if (link == null || link.app != com.eumeter.common.EuApps.EUFILES.name || link.kind != KIND) return null
+        val root = link.id.substringBefore('|', "").takeIf { it.isNotBlank() } ?: return null
+        return Loc(root, link.id.substringAfter('|', ""))
+    }
+}

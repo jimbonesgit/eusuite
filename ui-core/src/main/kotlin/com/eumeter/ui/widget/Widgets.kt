@@ -104,7 +104,20 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     // "efile:<device>:<folder>:<path>", from eufiles' folder lists); a tap
     // hands it to eufiles, which opens it here, offers the backup copy, or
     // says which device has it. Added from "+ › A file…", never this list.
-    FILE("file", "File", "A file from any of your devices — opens through eufiles");
+    FILE("file", "File", "A file from any of your devices — opens through eufiles"),
+    // A THING IN ANOTHER FAMILY APP (docs/INTEGRATION.md §3.1, 2026-11-18): a
+    // person in eumessages, a place in eumaps or euweather, a folder in
+    // eufiles. Its `url` is the family link (eu://<app>/<kind>/<id>?label=…,
+    // eu-common's EuLink) and `packageName` the app's, so it wears that app's
+    // icon. Every device opens it in its own copy of the app; a device
+    // without the app shows it ghosted, by its label. Put here from the
+    // other app ("Put on home"), never from this list.
+    LINK("link", "Family link", "Something in another eu app — a person, a place, a folder"),
+    // ANY APP'S PINNED SHORTCUT (a contact, a site "added to the home
+    // screen", a playlist): what Android hands the home app when an app asks
+    // to pin one. Device-local, like an app widget: `packageName` and
+    // `shortcutId` name it on the phone that took it; elsewhere it is ghosted.
+    SHORTCUT("shortcut", "Shortcut", "An app's shortcut, added from that app");
 
     companion object {
         fun of(key: String?): WidgetKind? = entries.firstOrNull { it.key == key }
@@ -147,11 +160,8 @@ enum class WidgetDisplay(val key: String, val title: String) {
  * Keys travel in configs and the record's settings; "true"/"false" are
  * the old wash switch, still read.
  */
-/** An app id, package or program name of the eu family. */
-fun isEuFamily(id: String): Boolean {
-    val l = id.lowercase()
-    return l.startsWith("com.eumeter.") || l.contains("eumeter") || l.contains("eusync") || l.contains("euhome") || l.contains("eulock") || l.contains("eumaps") || l.contains("eufiles") || l.contains("euview") || l.contains("euweather")
-}
+/** An app id, package or program name of the eu family (eu-common's one list). */
+fun isEuFamily(id: String): Boolean = com.eumeter.common.EuApps.isFamily(id)
 
 enum class WidgetIconMode(val key: String, val title: String) {
     OWN("own", "Its own colours"), MONO("mono", "Black and white"), PANEL("panel", "Tile's colour"),
@@ -208,7 +218,12 @@ data class WidgetSpec(
      *  nothing. VISITS FOR NOW — time on the site takes this place when
      *  eubrowser can measure it. */
     val visits: String = "",
+    /** SHORTCUT: the pinned shortcut's id with its app on the phone that took it. */
+    val shortcutId: String = "",
 ) {
+    /** LINK: the family link this tile stands for (null when malformed). */
+    val link: com.eumeter.common.EuLink? get() = if (kind == WidgetKind.LINK) com.eumeter.common.EuLink.parse(url) else null
+
     /** The site a link stands for, as eubrowser names it: the host, without "www.". "" if there is none. */
     val site: String get() = siteOf(url.ifBlank { desktopTarget })
 
@@ -230,6 +245,7 @@ data class WidgetSpec(
         if (!dot) o.put("dot", false) else o.remove("dot")
         if (hostedId != 0) o.put("hostedId", hostedId) else o.remove("hostedId")
         opt("hostedProvider", hostedProvider)
+        opt("shortcut", shortcutId)
         // The count is the ordinary machinery, not a widget's own: the config
         // key that marks eubrowser's rows as this metric's entries, and the
         // SAME reset keys every metric has (PanelValueEngine.periodStart) —
@@ -264,6 +280,7 @@ data class WidgetSpec(
                 dot = o.optBoolean("dot", true),
                 hostedId = o.optInt("hostedId", 0),
                 hostedProvider = o.optString("hostedProvider", ""),
+                shortcutId = o.optString("shortcut", ""),
                 visits = if (!o.optString(BrowserUseFormat.CONFIG_KEY).startsWith("site:")) "" else when (o.optString("resetMode")) {
                     "never", "none" -> VISITS_ALL
                     "rolling" -> if (o.optDouble("periodHours", 24.0) > 200) VISITS_MONTH else VISITS_WEEK

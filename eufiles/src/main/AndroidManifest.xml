@@ -65,10 +65,11 @@
                 <category android:name="android.intent.category.OPENABLE" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-            <!-- eumeter: "open this file from a cabinet's linked folder" (device, folder, path) -->
+            <!-- family links to a folder (eu://eufiles/folder/…): a tile on eumeter's home. Not BROWSABLE. -->
             <intent-filter>
-                <action android:name="com.eumeter.eufiles.action.OPEN_PLACE" />
+                <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="eu" android:host="eufiles" />
             </intent-filter>
             <!-- "Open folder" from other apps -->
             <intent-filter>
@@ -79,6 +80,21 @@
                 <data android:mimeType="vnd.android.document/directory" />
             </intent-filter>
         </activity>
+        <!-- eumeter: "open this file from a cabinet's linked folder" (device,
+             folder, path). Guarded (2026-11-18): only our own apps hold
+             FOLDER_SEAM, and EufilesActivity honours OPEN_PLACE only when it
+             arrived through this alias — naming the activity itself with the
+             action does nothing. -->
+        <activity-alias
+            android:name=".OpenPlace"
+            android:targetActivity=".EufilesActivity"
+            android:exported="true"
+            android:permission="com.eumeter.permission.FOLDER_SEAM">
+            <intent-filter>
+                <action android:name="com.eumeter.eufiles.action.OPEN_PLACE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
         <!-- The home-screen widget (Widget.kt): bookmarked folders, read from what eufiles keeps. -->
         <receiver
             android:name=".FilesWidget"

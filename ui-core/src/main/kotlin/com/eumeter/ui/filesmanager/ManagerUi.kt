@@ -2,7 +2,7 @@ package com.eumeter.ui.filesmanager
 
 import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.heightIn
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -89,7 +89,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import com.eumeter.ui.files.EuSwitch
+import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -181,7 +181,7 @@ private data class Op(val move: Boolean, val fromUid: String, val entry: InvEntr
  * and the sidebar — what the desktop's file managers have (2026-11-15).
  */
 @Composable
-fun FilesManager(lib: FilesHost, start: Loc? = null) {
+fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened: () -> Unit = {}) {
     val prefs = remember(lib) { UiPrefs(lib) }
     // Opened ON a place (another app's "open folder", eumeter's "show this file"): that place is the first screen,
     // so Back returns to the app that asked; the bar's arrow still leads up, and from the top to Home.
@@ -193,6 +193,8 @@ fun FilesManager(lib: FilesHost, start: Loc? = null) {
     var clip by remember { mutableStateOf<Clip?>(null) }
     fun newTab(from: Pane = pane) { tabs.add(current + 1, Tab(from.twin())); current += 1 }
     fun newTabAt(loc: Loc) { tabs.add(current + 1, Tab(Pane(listOf(Screen.Home, Screen.Browse(loc))))) }
+    // A place handed in while open (a family link from eumeter's home): its own tab, in front.
+    androidx.compose.runtime.LaunchedEffect(open) { if (open != null) { newTabAt(open); current += 1; onOpened() } }
     fun closeTab(i: Int) { if (tabs.size < 2) return; tabs.removeAt(i); if (i < current) current--; current = current.coerceIn(0, tabs.lastIndex) }
     // BACK (the rule in NavStack.kt). A screen settles its own steps first — its handlers are composed after this
     // one, so they win while they have something to put away; what is left is the history, then a second tab.
@@ -420,7 +422,7 @@ internal fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onBack != null) 0.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // one icon per meaning (FAMILY_UI §4): [up] = the arrow leads to the parent folder, otherwise it is Back
             if (onBack != null) IconButton(onClick = onBack) {
-                if (up) Icon(com.eumeter.ui.files.EuIcons.Up, "Up to the folder above") else Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                if (up) Icon(com.eumeter.look.EuIcons.Up, "Up to the folder above") else Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
@@ -470,7 +472,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean, onRecent: 
                 }
             }
             // The family's gear, last in the bar: how folders are shown, then the full settings.
-            com.eumeter.ui.files.EuGearMenu(onOpenSettings = onSettings, tint = tint) {
+            com.eumeter.look.EuGearMenu(onOpenSettings = onSettings, tint = tint) {
                 Switch("Show hidden files", prefs.showHidden) { prefs.chooseHidden(it) }
                 Choice("View", listOf("List", "Grid"), if (prefs.grid) 1 else 0) { prefs.chooseGrid(it == 1) }
                 val sort = runCatching { SortBy.valueOf(prefs.sort) }.getOrDefault(SortBy.NAME)
@@ -1034,7 +1036,7 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
         item { Section("Browsing") }
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
-                com.eumeter.ui.files.EuSwitchRow("Show hidden files", prefs.showHidden, { prefs.chooseHidden(it) }, about = "Names that start with a dot")
+                com.eumeter.look.EuSwitchRow("Show hidden files", prefs.showHidden, { prefs.chooseHidden(it) }, about = "Names that start with a dot")
                 val chips: @Composable (String, List<String>, Int, (Int) -> Unit) -> Unit = { label, options, chosen, pick ->
                     Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1134,9 +1136,9 @@ internal fun ago(ms: Long): String {
 
 internal fun date(ms: Long): String = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ms))
 
-/** eufiles wears the family look — see com.eumeter.ui.files.EuFamilyTheme. */
-val EufilesDark get() = com.eumeter.ui.files.EuFamilyTheme.dark
-val EufilesLight get() = com.eumeter.ui.files.EuFamilyTheme.light
+/** eufiles wears the family look — see com.eumeter.look.EuFamilyTheme. */
+val EufilesDark get() = com.eumeter.look.EuFamilyTheme.dark
+val EufilesLight get() = com.eumeter.look.EuFamilyTheme.light
 
 // ── your phone, one tap per folder ──────────────────────────────────────────
 

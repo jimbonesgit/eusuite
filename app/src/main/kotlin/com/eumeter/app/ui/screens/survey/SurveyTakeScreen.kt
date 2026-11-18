@@ -1,8 +1,8 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.eumeter.app.ui.screens.survey
 
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.euBarBleed
+import com.eumeter.look.EuLabel
+import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

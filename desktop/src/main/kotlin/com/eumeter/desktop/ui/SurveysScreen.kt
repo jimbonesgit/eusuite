@@ -1,7 +1,7 @@
 package com.eumeter.desktop.ui
 
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.heightIn

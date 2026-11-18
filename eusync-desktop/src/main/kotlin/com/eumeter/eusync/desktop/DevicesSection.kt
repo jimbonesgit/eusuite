@@ -1,7 +1,7 @@
 package com.eumeter.eusync.desktop
 
 import androidx.compose.foundation.clickable
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row

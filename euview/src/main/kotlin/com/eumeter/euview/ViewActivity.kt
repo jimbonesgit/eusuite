@@ -44,8 +44,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import com.eumeter.ui.files.EuIcons
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuIcons
+import com.eumeter.look.EuLabel
 import com.eumeter.ui.files.FilePlatform
 import com.eumeter.ui.files.FileSource
 import com.eumeter.ui.files.FileViewer
@@ -98,7 +98,7 @@ class ViewActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             // THE FAMILY LOOK (eumeter's palette, type and shapes), in the chosen accent
-            com.eumeter.ui.files.EuFamily(dark, accent = if (dark) s.accent.dark else s.accent.light) {
+            com.eumeter.look.EuFamily(dark, accent = if (dark) s.accent.dark else s.accent.light) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     CompositionLocalProvider(
                         LocalFilePlatform provides remember { platform() },
@@ -116,7 +116,7 @@ class ViewActivity : ComponentActivity() {
                         if (src != null) FileViewer(src, Modifier.safeDrawingPadding(), edit = startEdit, onBack = if (pickedHere) toStart else null)
                         else Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                             // The family's gear: the few settings worth a quick change, then the full page.
-                            com.eumeter.ui.files.EuGearMenu(onOpenSettings = { showSettings = true }, modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp)) {
+                            com.eumeter.look.EuGearMenu(onOpenSettings = { showSettings = true }, modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp)) {
                                 Switch("Wrap code and data", s.wrapCode) { v -> settings.update { it.copy(wrapCode = v) } }
                                 Choice("Text size", TextSize.entries.map { it.label }, s.textSize.ordinal) { i -> settings.update { it.copy(textSize = TextSize.entries[i]) } }
                                 Choice("Theme", ThemeMode.entries.map { it.label }, s.theme.ordinal) { i -> settings.update { it.copy(theme = ThemeMode.entries[i]) } }

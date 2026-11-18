@@ -16,6 +16,14 @@ Jim names an app, find it here first. Names are always lowercase.
 | **eubrowser** | Web browser = Firefox + a thin layer of ours. **Read `eubrowser/CLAUDE.md` before touching it** — it is NOT a Gradle module and Firefox's source lives outside this repo. | `eubrowser/` | Scripts + layer |
 | **eulock** | The keys app and security home of the family: 24-word recovery phrase, vault of logins / one-time codes / notes. v1 built, standalone (no other app talks to it yet). Android id `com.eumeter.keys`. Plan + status: `docs/EULOCK.md`. | `eulock-core/` (+ `recovery/Recover.java`), `eulock/` (phone), `eulock-desktop/`, shared screens `eulock-ui/` | Gradle modules |
 
+Shared by the family (docs/INTEGRATION_BUILD.md): **`eu-common`** (plain
+Kotlin: safe write, CSV, `eu://` links, the app list, use rows, room
+context), **`eu-look`** (the family look, compiled as source, package
+`com.eumeter.look`), **`eu-seam`** (phone: `FAMILY_SEAM`, one provider per
+app `com.eumeter.<name>.family`, the client), **`eu-desk`** (desktop: the
+family socket `$XDG_RUNTIME_DIR/eu/<app>.sock`, windows, paths). Reach for
+these before writing another copy; `eu-widget-kit` is the phone widget face.
+
 Installing: `install-phone.sh` and `install-desktop.sh` at the repo root
 install the whole family, or only the apps named (`./install-phone.sh
 euweather`, `./install-desktop.sh eufiles eulock`). Neither relaunches

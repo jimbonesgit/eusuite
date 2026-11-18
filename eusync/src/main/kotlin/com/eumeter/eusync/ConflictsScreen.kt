@@ -1,8 +1,8 @@
 package com.eumeter.eusync
 
 import androidx.compose.foundation.background
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.EuTopBar
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuTopBar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

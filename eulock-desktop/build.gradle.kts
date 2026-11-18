@@ -13,10 +13,14 @@ plugins {
 kotlin { jvmToolchain(17) }
 
 sourceSets["main"].kotlin.srcDir("../eulock-ui/kotlin")
+// the family's colours (eu-look), which eulock's theme reads
+sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 
 dependencies {
+    // the family's desktop plumbing: socket, windows, paths (eu-desk)
+    implementation(project(":eu-desk"))
     implementation(project(":eulock-core"))
     implementation(libs.org.json)
     implementation(compose.desktop.currentOs)

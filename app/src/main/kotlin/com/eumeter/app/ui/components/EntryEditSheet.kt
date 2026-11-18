@@ -3,7 +3,7 @@ package com.eumeter.app.ui.components
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.Delete
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -210,7 +210,7 @@ fun EntryEditSheet(
     // Discarding asks first, and says what goes. "Keep" returns to the editor
     // with everything typed still there.
     if (askDiscard && onDiscard != null) {
-        com.eumeter.ui.files.EuConfirm(
+        com.eumeter.look.EuConfirm(
             title       = "Discard this observation?",
             text        = "What was recorded for ${metric.name.ifBlank { "this metric" }} — the value with its note, tags and annotation — is removed from the record. Changes typed here are not saved.",
             confirm     = "Discard",

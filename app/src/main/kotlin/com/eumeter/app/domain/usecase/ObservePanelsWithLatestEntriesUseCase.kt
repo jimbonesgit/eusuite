@@ -27,6 +27,7 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
     private val metricRepository: MetricRepository,
     private val goalExprEvaluator: GoalExprEvaluator,
     private val phoneUseDao: com.eumeter.app.data.local.dao.PhoneUseDao,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) {
     private companion object {
         /** Boolean multi-period: shown when frequency goal met but current reset not yet completed. */
@@ -47,15 +48,22 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                 phoneUseDao.observeSince(System.currentTimeMillis() - PHONE_USE_WINDOW_MS),
                 panelRepository.observePanelsWithMetrics(),
             ) { lite, phone, ps ->
-                if (phone.isEmpty()) return@combine lite
-                val byKey = HashMap<Pair<String, String>, Long>()
-                ps.forEach { pwm ->
-                    (pwm.metrics + pwm.childPanels.flatMap { it.metrics }).forEach { m ->
-                        com.eumeter.app.domain.sync.PhoneUseFormat.keyOf(m.config)?.let { byKey[it.kind to it.pkg] = m.id }
+                val shown = ps.flatMap { pwm -> pwm.metrics + pwm.childPanels.flatMap { it.metrics } }
+                // FAMILY USE (messages-use): tiles on the home read eumessages live (cached a minute).
+                val familyMetrics = shown.mapNotNull { m -> com.eumeter.app.domain.usecase.FamilyUseLive.messagesKey(m.config)?.let { m.id to it } }
+                val family = if (familyMetrics.isEmpty()) emptyList() else {
+                    val rows = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.eumeter.app.domain.usecase.FamilyUseLive.recent(context)
                     }
+                    familyMetrics.flatMap { (id, key) -> com.eumeter.app.domain.usecase.FamilyUseLive.entries(rows, key, id) }
                 }
-                if (byKey.isEmpty()) lite
-                else lite + phone.mapNotNull { r -> byKey[r.kind to r.pkg]?.let { id -> r.asEntry(id) } }
+                if (phone.isEmpty()) return@combine lite + family
+                val byKey = HashMap<Pair<String, String>, Long>()
+                shown.forEach { m ->
+                    com.eumeter.app.domain.sync.PhoneUseFormat.keyOf(m.config)?.let { byKey[it.kind to it.pkg] = m.id }
+                }
+                if (byKey.isEmpty()) lite + family
+                else lite + family + phone.mapNotNull { r -> byKey[r.kind to r.pkg]?.let { id -> r.asEntry(id) } }
             },
             flow { while (true) { emit(Unit); delay(60_000L) } },
         ) { panels, liteEntries, _ ->

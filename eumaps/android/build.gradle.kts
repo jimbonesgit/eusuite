@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -19,6 +21,8 @@ android {
 
     defaultConfig {
         applicationId = "com.eumeter.eumaps"
+        // its door to the rest of the family: provider com.eumeter.eumaps.family (eu-seam)
+        manifestPlaceholders["euFamilyName"] = "eumaps"
         minSdk        = 28
         targetSdk     = libs.versions.targetSdk.get().toInt()
         versionCode   = 1
@@ -29,8 +33,28 @@ android {
     // the page finds it at ./food/ and loads whole cities from it without asking Overpass.
     sourceSets["main"].assets.srcDirs("../web", "vendor-assets", "../bake/out")
 
+    // Signed like the rest of the family (keystore.properties at the repo
+    // root): the family's signature seams only work between apps signed alike.
+    val keystoreProps = Properties().apply {
+        val f = rootProject.file("keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    val haveKeystore = keystoreProps.getProperty("storeFile") != null
+    signingConfigs {
+        if (haveKeystore) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            if (haveKeystore) signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -40,6 +64,8 @@ android {
 }
 
 dependencies {
+    // the family seam: one permission, one provider, one client (eu-seam)
+    implementation(project(":eu-seam"))
     // The family's widget face and tone picker (the home-screen widget, Widget.kt).
     // It is what brings Compose into this APK: the widget's colour screen is drawn with it.
     implementation(project(":eu-widget-kit"))

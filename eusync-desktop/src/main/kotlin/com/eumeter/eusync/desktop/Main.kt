@@ -3,7 +3,7 @@
 package com.eumeter.eusync.desktop
 
 import com.eumeter.eusync.core.FileState
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Image
@@ -30,13 +30,13 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import com.eumeter.ui.files.EuSwitch
+import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import com.eumeter.ui.files.EuFamily
-import com.eumeter.ui.files.EuIcons
+import com.eumeter.look.EuFamily
+import com.eumeter.look.EuIcons
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.Composable
@@ -1282,6 +1282,16 @@ fun main(args: Array<String>) {
         }.apply { isDaemon = true; name = "eusync-commands"; start() }
     }
 
+    // THE FAMILY SOCKET (eu-desk) beside eusync's own instance port: hello /
+    // status / show for the rest of the family. eusync's lock and its
+    // wedged-instance recovery above stay the single-instance guard; eumeter's
+    // EusyncCall keeps the port for now (docs/INTEGRATION_BUILD.md stage 3).
+    runCatching {
+        com.eumeter.desk.FamilySocket("eusync") { op, _ ->
+            if (op == "show") { showWindowRequests.value += 1; com.eumeter.desk.FamilySocket.ok() } else null
+        }.start()
+    }
+
     // AUTOSTARTED? THEN WAIT FOR THE TRAY TO EXIST BEFORE STANDING IN IT.
     //
     // --hidden is what the login autostart entry (and eumeter's companion
@@ -2394,7 +2404,7 @@ private fun EusyncWindow(manager: SyncManager) {
                         )
                         if (!hadDefault && yourName.isNotBlank()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                com.eumeter.ui.files.EuSwitch(
+                                com.eumeter.look.EuSwitch(
                                     checked = saveAsDefault,
                                     onCheckedChange = { saveAsDefault = it },
                                 )
@@ -3361,7 +3371,7 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                             style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                         )
                     }
-                    com.eumeter.ui.files.EuSwitch(
+                    com.eumeter.look.EuSwitch(
                         checked = autostart,
                         onCheckedChange = { on -> Autostart.set(on); autostart = Autostart.isEnabled() },
                     )

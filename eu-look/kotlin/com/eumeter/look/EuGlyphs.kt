@@ -1,4 +1,4 @@
-package com.eumeter.ui.files
+package com.eumeter.look
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor

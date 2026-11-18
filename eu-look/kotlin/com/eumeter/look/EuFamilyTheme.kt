@@ -1,4 +1,4 @@
-package com.eumeter.ui.files
+package com.eumeter.look
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -18,24 +18,24 @@ import androidx.compose.ui.unit.sp
  * THE EU FAMILY'S LOOK, for eufiles and euview (Jim, 2026-11-14: "eumeter
  * is a great model of it"). eumeter's own palette, type scale and shapes —
  * the warm dark grey (never black: eye strain), amber accent, warm off-white
- * text, 12 dp panels — copied value for value from eumeter's theme
- * (ui-core theme/Color.kt, app ui/theme) so the apps read as one family.
- * Kept here, inside the self-contained viewer package, so euview compiles it
- * without the rest of ui-core.
+ * text, 12 dp panels — eumeter's own colours ([EuPalette], which eumeter's
+ * ui-core Color.kt also reads) so the apps read as one family. Lives in
+ * eu-look, which every family app compiles as source.
  */
 object EuFamilyTheme {
-    private val BackgroundDeep = Color(0xFF14110E)
-    private val SurfaceDark = Color(0xFF1C1815)
-    private val SurfaceElevated = Color(0xFF262119)
-    private val SurfaceOverlay = Color(0xFF2E2820)
-    private val AmberGlow = Color(0xFFD4860A)
-    private val AmberGlowDim = Color(0xFF8A5500)
-    private val GoldBright = Color(0xFFE8B84B)
-    private val ArcHigh = Color(0xFFFDD835)
-    private val OnSurfaceWarm = Color(0xFFE4DACD)
-    private val OnSurfaceMuted = Color(0xFF9A8878)
-    private val OutlineSubtle = Color(0xFF332C26)
-    private val WarmError = Color(0xFFCF4A35)
+    // the family's colours (EuPalette); the roles below are this theme's
+    private val BackgroundDeep = EuPalette.BackgroundDeep
+    private val SurfaceDark = EuPalette.SurfaceDark
+    private val SurfaceElevated = EuPalette.SurfaceElevated
+    private val SurfaceOverlay = EuPalette.SurfaceOverlay
+    private val AmberGlow = EuPalette.AmberGlow
+    private val AmberGlowDim = EuPalette.AmberGlowDim
+    private val GoldBright = EuPalette.GoldBright
+    private val ArcHigh = EuPalette.ArcHigh
+    private val OnSurfaceWarm = EuPalette.OnSurfaceWarm
+    private val OnSurfaceMuted = EuPalette.OnSurfaceMuted
+    private val OutlineSubtle = EuPalette.OutlineSubtle
+    private val WarmError = EuPalette.WarmError
 
     val dark: ColorScheme = darkColorScheme(
         primary = AmberGlow, onPrimary = BackgroundDeep,

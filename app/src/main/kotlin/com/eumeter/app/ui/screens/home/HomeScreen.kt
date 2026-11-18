@@ -1,7 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.eumeter.app.ui.screens.home
 
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.items
@@ -1359,9 +1359,11 @@ fun HomeScreen(
                 LaunchedEffect(homeNudge) {
                     if (homeNudge == seenNudge.longValue || !isActiveSurface) return@LaunchedEffect
                     seenNudge.longValue = homeNudge
-                    if (activeRoomId != null || activeDrawerUid != null) viewModel.exitRoomView()
                     folderNavStack = emptyList()
                     compoundManageId = null
+                    // a running session's room is home while it runs: its main page, never out of it
+                    if (viewModel.homeToSessionRoom()) { scrollState.animateScrollTo(0); return@LaunchedEffect }
+                    if (activeRoomId != null || activeDrawerUid != null) viewModel.exitRoomView()
                     viewModel.setCurrentPage(if (0 in pages) 0 else pages.minByOrNull { abs(it) } ?: 0)
                     scrollState.animateScrollTo(0)
                 }
@@ -2511,6 +2513,8 @@ private fun HomeHeader(
                 tint               = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // THE BELL: eumessages' tray, when it keeps one (room holds, or the tray as baseline); absent otherwise
+        com.eumeter.app.family.TrayBell(size = 34.dp)
         // SYNC, between the + and the gear — the same place, and the same
         // circular arrows, the desktop puts it. It is the one control eumeter
         // needs for the carrying: eusync owns the schedule, this is "do it
@@ -2621,7 +2625,7 @@ private fun HomeHeader(
                         menuContext.packageManager.getLaunchIntentForPackage("com.eumeter.eusync")
                     }.getOrNull()
                 }
-                com.eumeter.ui.files.EuGearMenuItems(
+                com.eumeter.look.EuGearMenuItems(
                     close          = { menuExpanded = false },
                     onOpenSettings = { onNavigate("settings") },
                     style          = MaterialTheme.typography.labelLarge,
@@ -6426,6 +6430,8 @@ private fun RoomModeHeader(
                     )
                 }
             }
+            // THE BELL (2026-11-18): what eumessages is holding for this session, on a tap — never pushed
+            com.eumeter.app.family.TrayBell(tint = MaterialTheme.colorScheme.onSurface)
             IconButton(onClick = onGear) {
                 Icon(
                     Icons.Outlined.Settings,
@@ -6751,6 +6757,8 @@ private fun RoomSettingsDialog(
                 .getOrDefault(false),
         )
     }
+    // HOUSE RULES (docs/INTEGRATION.md §3.5): what the family's apps do while you're here.
+    var houseRules by remember(room.id) { mutableStateOf(com.eumeter.common.HouseRules.of(room.config)) }
     // One builder for the saved room so EVERY path out of this dialog (Save,
     // "+ New survey", "Edit survey") carries the draft — navigating away must
     // never silently discard what was being built.
@@ -6773,7 +6781,8 @@ private fun RoomSettingsDialog(
         // never sit in the personal record, so shared always clears it.
         if (storeInPersonal && !isShared) cfg.put("personalRecord", true)
         else cfg.remove("personalRecord")
-        return room.copy(name = name.trim().ifBlank { room.name }, config = cfg.toString())
+        return room.copy(name = name.trim().ifBlank { room.name },
+            config = com.eumeter.common.HouseRules.into(cfg.toString(), houseRules))
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -6953,7 +6962,7 @@ private fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )
                     }
-                    com.eumeter.ui.files.EuSwitch(
+                    com.eumeter.look.EuSwitch(
                         checked         = followLayout,
                         onCheckedChange = { followLayout = it },
                     )
@@ -6982,7 +6991,7 @@ private fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )
                     }
-                    com.eumeter.ui.files.EuSwitch(
+                    com.eumeter.look.EuSwitch(
                         checked         = requireSession,
                         onCheckedChange = { checked -> requireSession = checked },
                     )
@@ -7010,6 +7019,14 @@ private fun RoomSettingsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                 )
                 Spacer(Modifier.height(8.dp))
+                // HOUSE RULES (Jim, 2026-11-18): all off in a new room — a
+                // room is first a separate place; each rule is chosen.
+                com.eumeter.ui.room.HouseRulesEditor(
+                    rules       = houseRules,
+                    usesSessions = requireSession,
+                    onChange    = { houseRules = it },
+                )
+                Spacer(Modifier.height(8.dp))
                 if (requireSession) Row(
                     modifier          = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -7027,7 +7044,7 @@ private fun RoomSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )
                     }
-                    com.eumeter.ui.files.EuSwitch(
+                    com.eumeter.look.EuSwitch(
                         checked         = sessionCleanSlate,
                         onCheckedChange = { c -> sessionCleanSlate = c },
                     )
@@ -7106,7 +7123,7 @@ private fun RoomSettingsDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             )
                         }
-                        com.eumeter.ui.files.EuSwitch(
+                        com.eumeter.look.EuSwitch(
                             checked         = storeInPersonal,
                             onCheckedChange = { c -> storeInPersonal = c },
                         )
@@ -7330,7 +7347,10 @@ private fun rememberLauncherMode(): Boolean {
 /** The Home key pressed while eumeter is the home screen: a stamp, so each
  *  press is its own event (MainActivity → EumeterRoot → HomeScreen). */
 object HomeNudge {
+    /** The Home key pressed while eumeter's home was already in front. */
     val goHome = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    /** The Home key brought eumeter back from another app or screen (HomeViewModel acts on it, composed or not). */
+    val cameBack = kotlinx.coroutines.flow.MutableSharedFlow<Long>(extraBufferCapacity = 4)
 }
 
 /** A press this long (no drag) picks any panel in edit mode — a drawer too. */

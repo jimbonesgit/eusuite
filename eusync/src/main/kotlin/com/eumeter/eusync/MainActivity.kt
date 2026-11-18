@@ -1,12 +1,12 @@
 package com.eumeter.eusync
 
 import android.accounts.Account
-import com.eumeter.ui.files.EuGearMenu
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.EuNavRow
-import com.eumeter.ui.files.EuSection
-import com.eumeter.ui.files.EuSwitchRow
-import com.eumeter.ui.files.EuTopBar
+import com.eumeter.look.EuGearMenu
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuNavRow
+import com.eumeter.look.EuSection
+import com.eumeter.look.EuSwitchRow
+import com.eumeter.look.EuTopBar
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -44,7 +44,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import com.eumeter.ui.files.EuSwitch
+import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable

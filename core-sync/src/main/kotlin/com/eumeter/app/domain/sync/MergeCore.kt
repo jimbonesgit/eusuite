@@ -256,29 +256,13 @@ object MergeCore {
         }.filterNotNull().joinToString("\n").trim()
     }
 
-    /** Matches "<base>.conflict-N.<ext>" siblings of [name]. */
-    fun conflictSiblingRegex(name: String): Regex {
-        val base = name.substringBeforeLast('.')
-        val ext  = name.substringAfterLast('.', "")
-        return if (ext.isEmpty()) {
-            Regex("^" + Regex.escape(name) + "\\.conflict-\\d+$")
-        } else {
-            Regex("^" + Regex.escape(base) + "\\.conflict-\\d+\\." + Regex.escape(ext) + "$")
-        }
-    }
+    /** Matches "<base>.conflict-N.<ext>" siblings of [name] (eu-common's ConflictNames). */
+    fun conflictSiblingRegex(name: String): Regex = com.eumeter.common.ConflictNames.siblingRegex(name)
 
     /**
      * Conflict-preservation name for [name]: "data.json" → "data.conflict-1.json"
      * (marker before the extension so the file keeps its MIME type), first free N.
      */
-    fun conflictNameFor(name: String, taken: Collection<String>): String {
-        val base = name.substringBeforeLast('.')
-        val ext  = name.substringAfterLast('.', "")
-        var i = 1
-        while (true) {
-            val candidate = if (ext.isEmpty()) "$name.conflict-$i" else "$base.conflict-$i.$ext"
-            if (taken.none { it.equals(candidate, ignoreCase = true) }) return candidate
-            i++
-        }
-    }
+    fun conflictNameFor(name: String, taken: Collection<String>): String =
+        com.eumeter.common.ConflictNames.nameFor(name, taken)
 }

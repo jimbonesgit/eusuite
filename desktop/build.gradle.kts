@@ -44,6 +44,8 @@ dependencies {
     // JNA — _NET_CLIENT_LIST_STACKING to find it, _NET_ACTIVE_WINDOW to
     // raise it; no external tool needed.
     implementation(libs.jna)
+    // the family's desktop plumbing: socket, windows, paths (eu-desk)
+    implementation(project(":eu-desk"))
 
     testImplementation(libs.junit)
 }

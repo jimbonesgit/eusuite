@@ -1,7 +1,7 @@
 package com.eumeter.eusync
 
 import androidx.compose.foundation.layout.Column
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer

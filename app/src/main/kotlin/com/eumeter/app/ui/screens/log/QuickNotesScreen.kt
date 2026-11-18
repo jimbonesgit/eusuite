@@ -1,7 +1,7 @@
 package com.eumeter.app.ui.screens.log
 
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.euBarBleed
+import com.eumeter.look.EuLabel
+import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement

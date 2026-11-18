@@ -117,7 +117,8 @@ class HomeAdapter(
         // are eubrowser's rows, sealed days from the record and today's from the outbox.
         val phoneMetrics = store.rows(T.METRICS).filter {
             it.isLive && (com.eumeter.app.domain.sync.PhoneUseFormat.keyOf(it.optString("config")) != null ||
-                com.eumeter.app.domain.sync.BrowserUseFormat.keyOf(it.optString("config")) != null)
+                com.eumeter.app.domain.sync.BrowserUseFormat.keyOf(it.optString("config")) != null ||
+                com.eumeter.desktop.store.FamilyUseFiles.keyOf(it.optString("config")) != null)
         }
         if (phoneMetrics.isEmpty()) return emptyList()
         val sig = com.eumeter.desktop.store.PhoneUseFiles.signature(store.folder, since) + "#" + phoneMetrics.size +
@@ -127,12 +128,14 @@ class HomeAdapter(
                 phoneMetrics.filter { com.eumeter.app.domain.sync.BrowserUseFormat.keyOf(it.optString("config")) != null }
                     .map { browserSince(it) }.let { if (it.isEmpty() || it.any { d -> d == null }) (if (it.isEmpty()) since else null) else it.filterNotNull().min() },
             ) +
+            "#" + com.eumeter.desktop.store.FamilyUseFiles.signature(store.folder, since) +
             "#" + phoneMetrics.joinToString(",") { it.optString("uid") + ":" + it.optString("updatedAt") }
         if (sig == phoneSig) return phoneCache
         val idOf = metrics().second
         phoneCache = phoneMetrics.flatMap { m ->
             val id = idOf[m.optString("uid")] ?: return@flatMap emptyList()
             (com.eumeter.desktop.store.PhoneUseFiles.entryRows(store.folder, m, since)
+                ?: com.eumeter.desktop.store.FamilyUseFiles.entryRows(store.folder, m, since)
                 ?: com.eumeter.desktop.store.BrowserUseFiles.entryRows(store.folder, m, browserSince(m))).orEmpty().map { r ->
                 PanelEntry(
                     metricId = id,

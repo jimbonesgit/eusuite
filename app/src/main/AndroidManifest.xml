@@ -70,6 +70,8 @@
     <permission
         android:name="com.eumeter.permission.FOLDER_SEAM"
         android:protectionLevel="signature" />
+    <!-- held too: eufiles' OPEN_PLACE door (a cabinet's linked folder) asks it. -->
+    <uses-permission android:name="com.eumeter.permission.FOLDER_SEAM" />
 
     <!-- PHONE USE (opt-in, Settings → Phone use) is read by euhome, which
          holds Android's usage access; eumeter asks it over the seam and
@@ -115,6 +117,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Eumeter">
 
+        <!-- what eumeter offers the family over its door (eu-seam): family/EumeterOffers.kt -->
+        <meta-data android:name="com.eumeter.seam.offers" android:value=".family.EumeterOffers" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -125,9 +130,72 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- family links to eumeter's own things (eu://eumeter/note/<uid>):
+                 not BROWSABLE, so a web page can't fire them -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="eu" android:host="eumeter" />
+            </intent-filter>
+        </activity>
+
+        <!-- eusync's companion taps (leave / unshare a room, restore a door,
+             purge a writer, start the move). Guarded: only our own apps hold
+             SYNC_SEAM. It forwards to MainActivity with a process-only token;
+             MainActivity drops these extras from anyone else (2026-11-18 —
+             until then any app could send "purge this writer"). -->
+        <activity
+            android:name=".EusyncEntryActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:permission="com.eumeter.permission.SYNC_SEAM"
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="com.eumeter.app.action.EUSYNC" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- A FAMILY APP ADDS A REMINDER (family/CaptureActivity): signed-alike
+             apps only, by startActivityForResult so Android names the caller;
+             the person says yes the first time (or always, for that app). -->
+        <activity
+            android:name=".family.CaptureActivity"
+            android:exported="true"
+            android:permission="com.eumeter.permission.FAMILY_SEAM"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- SHARE INTO EUMETER: text shared from any app becomes a new note,
+             opened at once (ShareInActivity). The person starts every share. -->
+        <activity
+            android:name=".ShareInActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="New note in eumeter"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- "Put on home" for a THING (a person, a place, a folder…): any app
+             asks Android to pin a shortcut and Android hands it to the home
+             app. Asked once; a family app's becomes a LINK tile (its eu://
+             link travels to every device), anyone else's a SHORTCUT tile. -->
+        <activity
+            android:name=".widget.PinShortcutActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
             </intent-filter>
         </activity>
 

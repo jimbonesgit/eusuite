@@ -1,8 +1,8 @@
 package com.eumeter.desktop.ui
 
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.euBarBleed
+import com.eumeter.look.EuLabel
+import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,7 +51,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import com.eumeter.ui.files.EuSwitch
+import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable

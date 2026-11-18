@@ -507,8 +507,13 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         return euhomeThere
     }
 
-    override fun available(spec: WidgetSpec): Boolean =
-        native(spec.kind) || installed(spec.packageName) || spec.url.isNotBlank()
+    override fun available(spec: WidgetSpec): Boolean = when (spec.kind) {
+        // A family link works where its app is; elsewhere it is ghosted, by its label.
+        WidgetKind.LINK -> spec.link?.target?.androidPackage?.let { installed(it) } == true
+        // A pinned shortcut belongs to the phone that took it.
+        WidgetKind.SHORTCUT -> spec.shortcutId.isNotBlank() && installed(spec.packageName)
+        else -> native(spec.kind) || installed(spec.packageName) || spec.url.isNotBlank()
+    }
 
     override fun torchOn(): Boolean = torch
 
@@ -770,6 +775,27 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
                     .putExtra("deviceId", dev).putExtra("folderUid", uid).putExtra("path", path)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (!start(i)) Toast.makeText(context, "Install eufiles to open files", Toast.LENGTH_SHORT).show()
+            }
+            // A FAMILY LINK: an ordinary VIEW of its eu:// link, to the app it names
+            // (eumeter's own links come back to MainActivity). Absent app: say so, quietly.
+            spec.kind == WidgetKind.LINK -> {
+                val link = spec.link
+                val pkg = link?.target?.androidPackage
+                val i = if (link != null && pkg != null && installed(pkg))
+                    Intent(Intent.ACTION_VIEW, Uri.parse(link.format())).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                else null
+                if (!start(i)) Toast.makeText(context,
+                    if (link == null) "This link can't be read" else "${link.title()} is in ${link.app}, which isn't on this phone",
+                    Toast.LENGTH_SHORT).show()
+            }
+            // AN APP'S PINNED SHORTCUT, started the way a launcher does (eumeter is the home app).
+            spec.kind == WidgetKind.SHORTCUT -> {
+                val ok = runCatching {
+                    val apps = context.getSystemService(android.content.pm.LauncherApps::class.java)
+                    apps.startShortcut(spec.packageName, spec.shortcutId, null, null, android.os.Process.myUserHandle())
+                    true
+                }.getOrDefault(false)
+                if (!ok) Toast.makeText(context, "$name isn't available on this phone", Toast.LENGTH_SHORT).show()
             }
             spec.kind == WidgetKind.FLASHLIGHT && torchCamera != null ->
                 runCatching { cameras?.setTorchMode(torchCamera!!, !torch) }
@@ -1666,7 +1692,7 @@ private fun NewWidgetRow(
         }
         // a fold: Down while closed, Up while open (docs/FAMILY_UI.md §4) — an icon, not a text glyph
         if (fold != null) Icon(
-            if (fold) com.eumeter.ui.files.EuIcons.Previous else com.eumeter.ui.files.EuIcons.Next,
+            if (fold) com.eumeter.look.EuIcons.Previous else com.eumeter.look.EuIcons.Next,
             contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp),
         )
     }

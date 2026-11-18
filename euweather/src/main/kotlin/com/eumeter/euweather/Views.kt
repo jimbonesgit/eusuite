@@ -92,7 +92,7 @@ import com.eumeter.euweather.core.soFar
 import com.eumeter.euweather.core.trendPerDecade
 import com.eumeter.euweather.core.yearOf
 import com.eumeter.euweather.core.yearStats
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

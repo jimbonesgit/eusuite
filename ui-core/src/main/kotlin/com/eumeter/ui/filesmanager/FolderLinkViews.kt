@@ -1,6 +1,6 @@
 package com.eumeter.ui.filesmanager
 
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -126,7 +126,7 @@ fun LinkedFolderPanel(catalog: Catalog, link: FolderLink, onOpenFile: (Inventory
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { if (dir.isEmpty()) onDismiss() else dir = dir.substringBeforeLast('/', "") }) {
-                        if (dir.isEmpty()) Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") else Icon(com.eumeter.ui.files.EuIcons.Up, "Up to the folder above")
+                        if (dir.isEmpty()) Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") else Icon(com.eumeter.look.EuIcons.Up, "Up to the folder above")
                     }
                     Column(Modifier.weight(1f)) {
                         Text(link.name.ifEmpty { "Folder" }, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)

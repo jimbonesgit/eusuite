@@ -101,7 +101,10 @@ class InboxService : NotificationListenerService() {
         if (sbn.packageName in store.excluded()) return
         val label = appLabel(sbn.packageName)
         val parsed = runCatching { parse(sbn, label) }.getOrNull()
+        // THE TRAY holding everything (a room's session, or the person's baseline): what isn't a message goes there
+        val holdAll = Tray.holdsEverything(store)
         if (parsed == null) {
+            if (holdAll) holdOther(sbn)
             if (runCatching { hidesContent(sbn, label) }.getOrDefault(false)) io.execute { store.noteHidden(sbn.packageName, sbn.postTime) }
             // looked like a message and was not taken as one: how it described itself is kept for the person to see
             runCatching { passedOver(sbn, label) }.getOrNull()?.let { why -> val what = describe(sbn); io.execute { runCatching { store.noteSkipped(sbn.packageName, why, what) } } }
@@ -110,6 +113,7 @@ class InboxService : NotificationListenerService() {
         // A category that is switched off is not recorded at all: nothing of this notification reaches the store,
         // its app's own notification is left alone, and only how it described itself (no message text) is noted.
         if (!Rules.taken(parsed.kind, store.showMessages, store.showEmails)) {
+            if (holdAll) holdOther(sbn)
             val what = runCatching { describe(sbn) }.getOrDefault("")
             io.execute { runCatching { store.noteSkipped(sbn.packageName, Rules.offReason(parsed.kind), what) } }
             return
@@ -139,7 +143,19 @@ class InboxService : NotificationListenerService() {
                 keepFace(store, landed.conv, face, sbn.packageName, parsed.key)
                 learnNumber(store, landed.conv, parsed)
                 if (landed.fresh > 0) Notifier.publish(this, store, landed.conv)
-                if (store.deliver && Notifier.allowed(this)) {
+                // HELD IN THE TRAY (a room's session asks, or the baseline): kept there, nothing pops up, and the
+                // app's own notification is taken down — unless the person marked the conversation "always through".
+                val through = store.conv(landed.conv)?.notify == 2
+                if (Tray.holdsMessages(store) && !through) {
+                    if (landed.fresh > 0) {
+                        val conv = store.conv(landed.conv)
+                        val last = withPictures.messages.filter { !it.out }.maxByOrNull { it.time }
+                        Tray.takeMessage(this, sbn.packageName, landed.conv, conv?.title ?: parsed.title,
+                            if (landed.fresh > 1) "${landed.fresh} new messages" + (last?.let { ": " + it.text } ?: "") else last?.text.orEmpty(),
+                            last?.time ?: sbn.postTime)
+                    }
+                    takeDown(sbn)
+                } else if (store.deliver && Notifier.allowed(this)) {
                     // Straight through, or held for the next round: a conversation the person marked "always through" is never held.
                     if (landed.fresh > 0) {
                         if (Later.holding(store) && store.conv(landed.conv)?.notify != 2) { Later.hold(store, sbn.packageName + parsed.key); Later.arm(this) }
@@ -148,15 +164,33 @@ class InboxService : NotificationListenerService() {
                     // Taken down only after it has stood a few seconds (Android notes a listener that clears
                     // notifications the instant they change), and after its pictures were read in — they can
                     // be read only while it is up. Its reply and open doors stay in hand.
-                    if (store.takeOver) {
-                        val r = Runnable { pendingTake.remove(sbn.key); runCatching { cancelNotification(sbn.key) } }
-                        pendingTake.put(sbn.key, r)?.let { main.removeCallbacks(it) }
-                        main.postDelayed(r, TAKE_AFTER)
-                    }
+                    if (store.takeOver) takeDown(sbn)
                 }
             }
             store.bump()
         }
+    }
+
+    /**
+     * Takes an app's notification down once it has stood a moment (Android
+     * notes a listener that clears notifications the instant they change).
+     */
+    private fun takeDown(sbn: StatusBarNotification) {
+        val r = Runnable { pendingTake.remove(sbn.key); runCatching { cancelNotification(sbn.key) } }
+        pendingTake.put(sbn.key, r)?.let { main.removeCallbacks(it) }
+        main.postDelayed(r, TAKE_AFTER)
+    }
+
+    /** Any other notification, while the tray holds everything: kept there and taken down; a group's summary just goes. */
+    private fun holdOther(sbn: StatusBarNotification) {
+        val n = sbn.notification ?: return
+        if (n.flags and android.app.Notification.FLAG_GROUP_SUMMARY != 0) {
+            if (!sbn.isOngoing && sbn.isClearable && n.fullScreenIntent == null) takeDown(sbn)
+            return
+        }
+        if (!Tray.eligible(sbn)) return
+        io.execute { runCatching { Tray.take(this, sbn) } }
+        takeDown(sbn)
     }
 
     private val labels = ConcurrentHashMap<String, String>()

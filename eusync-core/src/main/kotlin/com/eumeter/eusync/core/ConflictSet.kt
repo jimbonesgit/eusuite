@@ -24,25 +24,16 @@ import com.eumeter.app.domain.sync.TextMerge
  */
 object ConflictSet {
 
-    /** "note.conflict-1.md" → base name "note.md". Also matches the
-     *  Syncthing-style "note.sync-conflict-….md" that other tools leave. */
-    private val CONFLICT_NAME =
-        Regex("^(.*?)\\.(?:conflict-\\d+|sync-conflict-[^.]*)(\\.[^.]*)?$")
-
-    /** True when [name] is a conflict copy rather than a real file. */
-    fun isConflictName(name: String): Boolean = CONFLICT_NAME.matches(name)
+    /** True when [name] is a conflict copy rather than a real file
+     *  ("note.conflict-1.md", or Syncthing's "note.sync-conflict-….md").
+     *  The family's one definition: eu-common's ConflictNames. */
+    fun isConflictName(name: String): Boolean = com.eumeter.common.ConflictNames.isOurs(name)
 
     /**
      * The path a conflict copy forked from, or null when [path] is not a
      * conflict copy. "notes/a.conflict-2.md" → "notes/a.md".
      */
-    fun originalOf(path: String): String? {
-        val dir = path.substringBeforeLast('/', "")
-        val name = path.substringAfterLast('/')
-        val m = CONFLICT_NAME.matchEntire(name) ?: return null
-        val base = m.groupValues[1] + m.groupValues[2]
-        return if (dir.isEmpty()) base else "$dir/$base"
-    }
+    fun originalOf(path: String): String? = com.eumeter.common.ConflictNames.originalPath(path)
 
     // ── Files that resolve themselves ───────────────────────────────────
 

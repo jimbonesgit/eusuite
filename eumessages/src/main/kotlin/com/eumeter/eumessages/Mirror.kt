@@ -1,8 +1,7 @@
 package com.eumeter.eumessages
 
-import com.eumeter.ui.files.EuTopBar
+import com.eumeter.look.EuTopBar
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,9 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.util.Calendar
@@ -74,25 +70,7 @@ fun Mirror(store: Store, back: () -> Unit) {
                     Text("When", style = MaterialTheme.typography.titleMedium)
                     Text("Each square is an hour of a weekday; the fuller, the more arrived then.", style = MaterialTheme.typography.bodySmall, color = muted)
                     Spacer(Modifier.height(8.dp))
-                    val peak = r.byHour.maxOf { it.max() }.coerceAtLeast(1)
-                    val accent = MaterialTheme.colorScheme.primary
-                    val empty = MaterialTheme.colorScheme.surfaceVariant
-                    for ((d, name) in listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").withIndex()) Row(Modifier.fillMaxWidth().padding(vertical = 1.5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(name, Modifier.width(38.dp), style = MaterialTheme.typography.labelMedium, color = muted)
-                        Canvas(Modifier.weight(1f).height(16.dp)) {
-                            val w = size.width / 24f
-                            for (h in 0 until 24) {
-                                val n = r.byHour[d][h]
-                                drawRoundRect(
-                                    if (n == 0) empty else accent.copy(alpha = 0.25f + 0.75f * n / peak),
-                                    topLeft = Offset(h * w + 1f, 0f), size = Size(w - 2f, size.height), cornerRadius = CornerRadius(4f),
-                                )
-                            }
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth().padding(start = 38.dp, top = 2.dp)) {
-                        for (h in listOf("0", "6", "12", "18")) Text(h, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = muted)
-                    }
+                    com.eumeter.look.EuWeekHours(Array(7) { d -> DoubleArray(24) { h -> r.byHour[d][h].toDouble() } })
                     Spacer(Modifier.height(8.dp))
                     Text("${r.night} of them arrived between midnight and six.", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(20.dp))

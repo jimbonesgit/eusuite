@@ -1,7 +1,7 @@
 package com.eumeter.app.ui.screens.note
 
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.euBarBleed
+import com.eumeter.look.EuLabel
+import com.eumeter.look.euBarBleed
 import com.eumeter.ui.note.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

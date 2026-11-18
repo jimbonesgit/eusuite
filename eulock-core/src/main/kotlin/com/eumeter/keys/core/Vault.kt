@@ -117,27 +117,14 @@ class FileFolder(val root: File, override val label: String = root.path) : Vault
 
     override fun writeVault(name: String, text: String) { vaultDir.mkdirs(); atomicWrite(File(vaultDir, name), text) }
 
+    /** Appended and flushed to the disk; a torn last line gets its newline first (eu-common's SafeFile). */
     override fun appendVaultLines(name: String, lines: List<String>) {
         if (lines.isEmpty()) return
-        vaultDir.mkdirs()
-        val f = File(vaultDir, name)
-        val now = f.takeIf { it.isFile }?.readText().orEmpty()
-        val prefix = if (now.isEmpty() || now.endsWith("\n")) "" else "\n"
-        FileOutputStream(f, true).use { out ->
-            out.write((prefix + lines.joinToString("\n", postfix = "\n")).toByteArray(Charsets.UTF_8))
-            out.fd.sync()
-        }
+        com.eumeter.common.SafeFile.appendLines(File(vaultDir, name), lines)
     }
 
-    private fun atomicWrite(target: File, text: String) {
-        val tmp = File(target.parentFile, ".tmp-" + target.name)
-        FileOutputStream(tmp).use { out -> out.write(text.toByteArray(Charsets.UTF_8)); out.fd.sync() }
-        try {
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
+    /** The family's safe write (eu-common): temp `.<name>.part` — a dot-name, so [Layout.isVaultFile] never lists it. */
+    private fun atomicWrite(target: File, text: String) = com.eumeter.common.SafeFile.writeText(target, text)
 }
 
 /** Every version of one entry, oldest first; the last is the entry. */

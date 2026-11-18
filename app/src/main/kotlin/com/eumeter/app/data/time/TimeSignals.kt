@@ -574,6 +574,8 @@ fun postReminderNotification(
     itemText: String,
     fireUid: String,
     timeLabel: String,
+    /** A family link the reminder carries (eu://…): the tap also opens it. */
+    link: String = "",
 ) {
     ensureTimeChannel(context)
     val id = reminderNotificationId(fireUid)
@@ -581,8 +583,9 @@ fun postReminderNotification(
     // the Done action acknowledges without opening anything.
     val open = PendingIntent.getActivity(
         context, id,
-        Intent(context, MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_RESPOND_REMINDER_UID, fireUid),
+        com.eumeter.app.OwnIntents.sign(context, Intent(context, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_RESPOND_REMINDER_UID, fireUid)
+            .apply { if (link.isNotBlank()) putExtra(MainActivity.EXTRA_REMINDER_LINK, link) }),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
     val done = PendingIntent.getBroadcast(

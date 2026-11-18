@@ -57,12 +57,12 @@ data class CabinetSearchResult(
 
 object CabinetSearch {
     /** Characters of context on either side of the first matched term. */
-    const val SNIPPET_RADIUS = 48
+    const val SNIPPET_RADIUS = com.eumeter.common.Match.SNIPPET_RADIUS
     /** Hits per section — plenty to scroll, not enough to stall a phone. */
     const val LIMIT = 200
 
-    fun terms(query: String): List<String> =
-        query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    /** The family's matcher (eu-common's Match) began as this search, unchanged. */
+    fun terms(query: String): List<String> = com.eumeter.common.Match.terms(query)
 
     fun run(query: String, entries: List<SearchEntry>, limit: Int = LIMIT): CabinetSearchResult {
         val terms = terms(query)
@@ -71,19 +71,14 @@ object CabinetSearch {
         val byName = ArrayList<Pair<Int, SearchEntry>>()
         val inText = ArrayList<SearchHit>()
         for (e in entries) {
-            val name = e.nameLower
-            if (terms.all { name.contains(it) }) {
-                val band = when {
-                    name == q -> 0
-                    name.startsWith(q) -> 1
-                    else -> 2
-                }
+            val band = com.eumeter.common.Match.band(e.nameLower, q, terms)
+            if (band != null) {
                 byName += band to e
                 continue
             }
             val text = e.text ?: continue
             val lower = e.textLower ?: continue
-            if (terms.all { lower.contains(it) }) {
+            if (com.eumeter.common.Match.containsAll(lower, terms)) {
                 inText += SearchHit(e, snippet(text, lower, terms))
             }
         }
@@ -107,15 +102,6 @@ object CabinetSearch {
      * folded to spaces, cut at [SNIPPET_RADIUS] either side with an
      * ellipsis where text was dropped.
      */
-    fun snippet(text: String, lower: String = text.lowercase(), terms: List<String>): String {
-        val at = terms.mapNotNull { t -> lower.indexOf(t).takeIf { it >= 0 } }.minOrNull() ?: 0
-        val start = (at - SNIPPET_RADIUS).coerceAtLeast(0)
-        val end = (at + SNIPPET_RADIUS).coerceAtMost(text.length)
-        val core = text.substring(start, end).replace(Regex("\\s+"), " ").trim()
-        return buildString {
-            if (start > 0) append('…')
-            append(core)
-            if (end < text.length) append('…')
-        }
-    }
+    fun snippet(text: String, lower: String = text.lowercase(), terms: List<String>): String =
+        com.eumeter.common.Match.snippet(text, lower, terms)
 }

@@ -108,24 +108,52 @@ private object Instance {
         held = lock
         return true
     }
-    fun ask(home: File) { File(home, "show").writeText("") }
-    fun watch(home: File, show: () -> Unit) {
-        val note = File(home, "show").also { it.delete() }
-        Thread({ while (true) { Thread.sleep(400); if (note.exists()) { note.delete(); show() } } }, "eumessages-show").apply { isDaemon = true }.start()
+    /** The running copy comes forward (with a link to open, if one was given): over the family socket, else (an older copy) its "show" file. */
+    fun ask(home: File, link: String? = null) {
+        val req = if (link != null) org.json.JSONObject().put("op", "open").put("link", link) else org.json.JSONObject().put("op", "show")
+        if (com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUMESSAGES, req) == null)
+            File(home, "show").writeText("")
+    }
+
+    /**
+     * eumessages' family socket (eu-desk). Until 2026-11-18 "show" was a file
+     * this process looked for every 400 ms for as long as it ran.
+     */
+    fun watch(home: File, show: () -> Unit, open: (String) -> Boolean) {
+        File(home, "show").delete()
+        com.eumeter.desk.FamilySocket("eumessages", offers = listOf("open")) { op, req ->
+            when (op) {
+                "show" -> { show(); com.eumeter.desk.FamilySocket.ok() }
+                "open" -> if (open(req.optString("link"))) com.eumeter.desk.FamilySocket.ok() else com.eumeter.desk.FamilySocket.err("not-found")
+                else -> null
+            }
+        }.start()
     }
 }
 
 fun main(args: Array<String>) {
     val store = Store(Store.defaultHome())
-    if (!Instance.claim(store.home)) { Instance.ask(store.home); return }
+    // a family link handed in at launch (eumeter's tile, when eumessages wasn't running)
+    val linkArg = args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=")
+    if (!Instance.claim(store.home)) { Instance.ask(store.home, linkArg); return }
     Look.load(store)
     val bus = Bus(store).also { it.start() }
     val link = Link(store, bus).also { it.start() }
     link.web = Web(store).also { it.start() }
+    link.own = Own(store, link.web!!).also { own -> bus.owned = own::pkgOf; own.start() }
     val shown = mutableStateOf("--hidden" !in args)
     val raise = mutableStateOf(0)
     val wanted = mutableStateOf<Long?>(null)
-    Instance.watch(store.home) { shown.value = true; raise.value++ }
+    /** A family link to a conversation (eu://eumessages/thread/<pkg>|<key>), by that app's own key. */
+    fun openLink(text: String): Boolean {
+        val l = com.eumeter.common.EuLink.parse(text)?.takeIf { it.app == com.eumeter.common.EuApps.EUMESSAGES.name && it.kind == "thread" } ?: return false
+        val (pkg, key) = l.id.split('|', limit = 2).let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
+        val c = runCatching { store.convByKey(pkg, key) }.getOrNull() ?: return false
+        wanted.value = c.id; shown.value = true; raise.value++
+        return true
+    }
+    Instance.watch(store.home, show = { shown.value = true; raise.value++ }, open = ::openLink)
+    linkArg?.let { openLink(it) }
     bus.onOpen = { wanted.value = it; shown.value = true; raise.value++ }
     application {
         Window(
@@ -567,6 +595,35 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, quit: () -> Unit)
         }
         Toggle("Keep listening when the window is closed", "", store.stayListening) { store.stayListening = it }
         Toggle("Start with the computer", "Starts without a window.", atLogin, enabled = Hand.canAutostart) { Hand.startsAtLogin = it; atLogin = Hand.startsAtLogin }
+
+        link?.own?.let { own ->
+            Head("Without the phone")
+            SelectionContainer {
+                Text("eumessages can keep a messenger's own program running out of sight, linked to your account the way any computer is. It then hears and sends by itself: Enter here, and it has gone — phone off, nothing else open. Linking shows the messenger's own window once; close it when it is signed in.",
+                    style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+            }
+            for (k in listOf(own.whatsapp, own.signal)) {
+                val state = remember(v, k.linking, k.ready, k.running) {
+                    when {
+                        !k.possible -> if (k.pkg == Sources.WHATSAPP) "needs eubrowser installed" else "needs Signal installed"
+                        k.linking -> "its window is open — sign in there, then close it"
+                        k.ready -> "linked"
+                        k.on && k.running -> "starting, or not signed in yet"
+                        k.on -> "not running"
+                        else -> ""
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(Sources.label(k.pkg), style = MaterialTheme.typography.bodyLarge, color = if (k.possible) c.onSurface else c.onSurfaceVariant, modifier = Modifier.width(96.dp))
+                    if (k.possible) {
+                        Chip(if (k.on) "Open its window" else "Link", false) { k.link() }
+                        if (k.on) Chip("Unlink", false) { k.unlink() }
+                    }
+                    SelectionContainer { Text(state, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant) }
+                }
+            }
+        }
 
         if (link != null) {
             Head("Phone")

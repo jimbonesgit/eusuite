@@ -17,6 +17,8 @@ val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguage
 
 dependencies {
     implementation(project(":ui-core"))
+    implementation(project(":eu-common"))
+    implementation(project(":eu-desk"))
     implementation(libs.org.json)
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)

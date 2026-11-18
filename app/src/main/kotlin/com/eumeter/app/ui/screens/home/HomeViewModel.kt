@@ -386,6 +386,36 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { syncCheck.request("room-open", priority = true) }
     }
 
+    /** The room of the running session (the newest, when several run; paused ones aren't home). */
+    private fun sessionHomeRoomId(): Long? {
+        val live = rooms.value
+        return activeSessions.value.values
+            .filter { it.pauseStartedAt == null && live[it.roomId]?.deletedAt == null && live.containsKey(it.roomId) }
+            .maxByOrNull { it.startedAt }?.roomId
+    }
+
+    /**
+     * THE HOME KEY WHILE A SESSION RUNS (Jim, 2026-11-18: "even if I was
+     * exploring other places in eumeter, then opening other apps, Home would
+     * still return to in the room"). True when it took the person there —
+     * the room's main page — and the caller should do nothing more.
+     * [cameBack]: Home brought eumeter back from elsewhere; already inside
+     * the room (a drawer of it, say) then stays where it was, as Home
+     * always did on coming back.
+     */
+    fun homeToSessionRoom(cameBack: Boolean = false): Boolean {
+        val roomId = sessionHomeRoomId() ?: return false
+        if (cameBack && activeRoomStore.activeRoomId.value == roomId) return true
+        com.eumeter.app.FreezeWatch.note("room-home-session $roomId")
+        activeRoomStore.homeToRoom(roomId)
+        return true
+    }
+
+    init {
+        // Home from another app or screen: the session's room, composed or not
+        viewModelScope.launch { HomeNudge.cameBack.collect { homeToSessionRoom(cameBack = true) } }
+    }
+
     /** System back inside a room: return to the frame it was entered from. */
     fun backRoomView() {
         com.eumeter.app.FreezeWatch.note("room-back")

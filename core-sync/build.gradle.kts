@@ -12,6 +12,8 @@ kotlin {
 }
 
 dependencies {
+    // conflict-copy names, the safe write: the family's shared plain code
+    api(project(":eu-common"))
     compileOnly(libs.org.json)
 
     testImplementation(libs.junit)

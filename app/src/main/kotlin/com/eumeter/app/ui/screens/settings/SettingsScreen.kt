@@ -1,10 +1,10 @@
 package com.eumeter.app.ui.screens.settings
 
-import com.eumeter.ui.files.EuSwitchRow
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.EuNavRow
+import com.eumeter.look.EuSwitchRow
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuNavRow
 import androidx.compose.ui.text.style.TextOverflow
-import com.eumeter.ui.files.euBarBleed
+import com.eumeter.look.euBarBleed
 import com.eumeter.app.EumeterBackupAgent
 import android.content.Intent
 import android.net.Uri
@@ -305,6 +305,28 @@ fun SettingsScreen(
         Spacer(Modifier.height(24.dp))
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
+
+        // ── Family: apps the person let add to eumeter without asking (only when there are any) ──
+        var captureAllowed by remember { mutableStateOf(com.eumeter.app.family.CaptureActivity.Consent.allowed(phoneUseCtx)) }
+        if (captureAllowed.isNotEmpty()) {
+            Text(
+                text  = "Family",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text  = "Apps that add reminders without asking. Turned off, eumeter asks again next time.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            for (app in captureAllowed.keys.sorted()) com.eumeter.look.EuSwitchRow(app, true, {
+                com.eumeter.app.family.CaptureActivity.Consent.revoke(phoneUseCtx, app)
+                captureAllowed = com.eumeter.app.family.CaptureActivity.Consent.allowed(phoneUseCtx)
+            })
+            Spacer(Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(16.dp))
+        }
 
         // ── Widgets: the record's defaults (synced) ───────────────────────
         Text(

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eu-seam: merged into every family app on the phone.
+
+     FAMILY_SEAM is signature-level: Android grants it, silently, only to apps
+     signed with the same key as the app that defined it, and never asks a
+     person for it. It is not an Android access: holding it reaches nothing
+     but the family's own providers. Every app declares the same definition
+     (here), so the order apps are installed in doesn't matter.
+
+     The provider's authority is com.eumeter.<family name>.family; each app
+     sets the name with manifestPlaceholders["euFamilyName"]. Its offers are
+     the class named by the app's meta-data com.eumeter.seam.offers (absent:
+     it answers only "hello"). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <permission
+        android:name="com.eumeter.permission.FAMILY_SEAM"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.eumeter.permission.FAMILY_SEAM" />
+
+    <!-- Android 11+ hides other apps unless named: the family, and nothing else. -->
+    <queries>
+        <package android:name="com.eumeter.app" />
+        <package android:name="com.eumeter.eusync" />
+        <package android:name="com.eumeter.eulock" />
+        <package android:name="com.eumeter.eumaps" />
+        <package android:name="com.eumeter.euview" />
+        <package android:name="com.eumeter.eufiles" />
+        <package android:name="com.eumeter.euweather" />
+        <package android:name="com.eumeter.eumessages" />
+        <package android:name="com.eumeter.eubrowser" />
+        <package android:name="com.eumeter.keys" />
+        <!-- an eu:// link is opened by whichever family app takes it -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="eu" />
+        </intent>
+    </queries>
+
+    <application>
+        <provider
+            android:name="com.eumeter.seam.EuFamilyProvider"
+            android:authorities="com.eumeter.${euFamilyName}.family"
+            android:exported="true"
+            android:permission="com.eumeter.permission.FAMILY_SEAM" />
+    </application>
+</manifest>

@@ -255,5 +255,54 @@ class Store(private val ctx: Context) {
         val a = JSONArray()
         for (p in places) a.put(JSONObject().put("name", p.name).put("detail", p.detail).put("lat", p.lat).put("lon", p.lon).put("here", p.here))
         prefs.edit().putString("places", a.toString()).apply()
+        runCatching { carryOut() }
+    }
+
+    // ── CARRIED BY EUSYNC (docs/INTEGRATION.md §4; core/CarryPlaces) ─────────
+    // Off until the person turns "Carry with eusync" on. Then the saved places
+    // (never "here") live also as this device's journal in the carry folder,
+    // which eusync carries; other devices' journals arriving there are taken
+    // in when euweather opens or comes back.
+
+    val carrying: Boolean get() = com.eumeter.seam.EuCarry.enabled(ctx)
+    fun useCarrying(on: Boolean) {
+        com.eumeter.seam.EuCarry.setEnabled(ctx, on)
+        if (on) runCatching { carryIn() }
+    }
+
+    private val carryDevice: String by lazy {
+        prefs.getString("carryDevice", null) ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("carryDevice", it).apply() }
+    }
+    private fun carryDir() = File(com.eumeter.seam.EuCarry.root(ctx), com.eumeter.euweather.core.CarryPlaces.KIND)
+    private fun carryFold() = com.eumeter.common.CarryJournal.fold(
+        carryDir().listFiles { f -> f.isFile && f.name.endsWith(".jsonl") }.orEmpty().map { runCatching { it.readText() }.getOrDefault("") },
+    )
+    /** The carried places this device has taken in (so a removal here never deletes one that arrived since). */
+    private var carryApplied: Set<String>
+        get() = prefs.getStringSet("carryApplied", emptySet()).orEmpty()
+        set(v) { prefs.edit().putStringSet("carryApplied", v).apply() }
+
+    /** Takes in what other devices carried here, then writes what is only here. Call when euweather opens or comes back. */
+    fun carryIn() {
+        if (!carrying) return
+        val fold = carryFold()
+        val merged = com.eumeter.euweather.core.CarryPlaces.apply(places, fold)
+        carryApplied = fold.filterValues { !it.gone }.keys
+        if (merged != places) {
+            places = merged
+            if (selectedKey != null && places.none { it.key == selectedKey }) { selectedKey = places.firstOrNull()?.key; prefs.edit().putString("selected", selectedKey).apply() }
+        }
+        savePlaces()
+    }
+
+    private fun carryOut() {
+        if (!carrying) return
+        val fold = carryFold()
+        val lines = com.eumeter.euweather.core.CarryPlaces.lines(places, fold, carryApplied, carryDevice, System.currentTimeMillis())
+        val mine = File(com.eumeter.seam.EuCarry.root(ctx), com.eumeter.common.CarryJournal.file(com.eumeter.euweather.core.CarryPlaces.KIND, carryDevice))
+        com.eumeter.common.SafeFile.appendLines(mine, lines)
+        // a long journal is rewritten to its standing lines
+        if (mine.length() > 64 * 1024) com.eumeter.common.SafeFile.writeText(mine, com.eumeter.common.CarryJournal.compact(mine.readText()))
+        carryApplied = places.filterNot { it.here }.map { it.key }.toSet()
     }
 }

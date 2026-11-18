@@ -1,6 +1,6 @@
 package com.eumeter.desktop.ui
 
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.store.Ops
 import androidx.compose.foundation.background
@@ -247,6 +247,26 @@ fun LogScreen(
                 onNarrowSession = { sessionId ->
                     filter = filter.copy(sessionIdNarrow = sessionId)
                 },
+                // WHAT THE PHONE DID DURING IT (stage 6, desktop): for a room that asked
+                // ("Show what the phone did"), read from the record's sealed daily files.
+                duringOf = { id ->
+                    val sess = state.days.flatMap { it.entries }.filterIsInstance<LogEntry.SessionLogEntry>()
+                        .firstOrNull { it.session.id == id }?.session
+                    if (sess == null || !com.eumeter.common.HouseRules.of(adapter.roomConfigOf(sess.roomId)).sessionWindow) null
+                    else {
+                        val to = sess.endedAt ?: System.currentTimeMillis()
+                        // the phone's files live in the main record, also when this log reads a room's
+                        val folder = if (store.roomUid.isBlank()) store.folder
+                            else com.eumeter.desk.EumeterDesktop.folder()?.let { java.io.File(it) } ?: store.folder
+                        val since = com.eumeter.desktop.store.PhoneUseFiles.dateOf(sess.startedAt, -1)
+                        val until = com.eumeter.desktop.store.PhoneUseFiles.dateOf(to, 1)
+                        val phone = com.eumeter.desktop.store.PhoneUseFiles.allEvents(folder, since, until)
+                            .map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.pkg, it.start, it.end) }
+                        val msgs = com.eumeter.desktop.store.FamilyUseFiles.rows(folder, com.eumeter.common.UseRows.MESSAGES, since)
+                            .map { com.eumeter.ui.data.SessionUse.Event(it.kind, it.subject, it.start, it.end) }
+                        com.eumeter.ui.data.SessionUse.summarise(phone, sess.startedAt, to, msgs.ifEmpty { null })
+                    }
+                },
             )
 
             LogViewMode.GRID -> GridView(
@@ -391,6 +411,8 @@ private fun TimelineView(
     roomNameOf: (Long) -> String? = { null },
     sessionLabelOf: (Long) -> String? = { null },
     onNarrowSession: (Long?) -> Unit = {},
+    /** What the phone did during a visit, when its room asked for it (blocking file reads: called off the UI thread). */
+    duringOf: (Long) -> com.eumeter.ui.data.SessionUse.Summary? = { null },
 ) {
     Column(Modifier.fillMaxSize()) {
         // A narrowed view must SAY it is narrowed. Room content is hidden from
@@ -422,6 +444,15 @@ private fun TimelineView(
                     }
                     TextButton(onClick = { onFilter(LogFilter()) }) { EuLabel("Leave") }
                 }
+            }
+        }
+        filter.sessionIdNarrow?.let { sid ->
+            val during by androidx.compose.runtime.produceState<com.eumeter.ui.data.SessionUse.Summary?>(null, sid, state) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { duringOf(sid) }.getOrNull() }
+            }
+            during?.takeIf { !it.isEmpty }?.let { d ->
+                // the phone's app names aren't on this computer: the package's last word stands in
+                com.eumeter.ui.data.SessionDuringLine(d) { pkg -> pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() } }
             }
         }
         // ── Search, and everything else folded away ─────────────────────

@@ -73,12 +73,12 @@ import com.eumeter.euweather.core.RainUnit
 import com.eumeter.euweather.core.TempUnit
 import com.eumeter.euweather.core.WindUnit
 import com.eumeter.euweather.core.roundCoord
-import com.eumeter.ui.files.EuConfirm
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.EuSection
-import com.eumeter.ui.files.EuSwitchRow
-import com.eumeter.ui.files.EuTopBar
-import com.eumeter.ui.files.euBarBleed
+import com.eumeter.look.EuConfirm
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSection
+import com.eumeter.look.EuSwitchRow
+import com.eumeter.look.EuTopBar
+import com.eumeter.look.euBarBleed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -220,9 +220,14 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {})
                     ).joinToString(" · ")
                     if (under.isNotBlank()) Text(under, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                val pinCtx = androidx.compose.ui.platform.LocalContext.current
                 if (arranging) {
                     IconBtn(Glyph.UP, "Move ${p.name} up", onClick = { store.moveUp(p) }, enabled = n > 0 && !p.here && !store.places[n - 1].here)
                     // A place goes with everything kept for it (its forecasts, its thirty years): asked first, and said in red.
+                    // the phone's home (eumeter, or any launcher): this place's page, one tap away
+                    if (com.eumeter.seam.EuPin.supported(pinCtx)) TextButton(onClick = {
+                        com.eumeter.seam.EuPin.request(pinCtx, placeLink(p), p.name, R.mipmap.ic_launcher)
+                    }) { EuLabel("On home") }
                     TextButton(onClick = { removing = p }) { EuLabel("Remove", color = MaterialTheme.colorScheme.error) }
                 } else if (f != null && !nowF.isNaN()) {
                     Text(store.units.temp(f.hourly.temp.at(nowF)), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.headlineSmall)
@@ -348,6 +353,21 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
             }
             if (blocked) Note("Notifications are off for euweather in the phone's settings, so nothing can be told yet.")
             Note("A condition tells you when one of its windows opens — switch that on in the condition itself.")
+        }
+
+        // CARRIED BY EUSYNC (stage 8): the saved places on every device the person carries
+        // only once eusync says it carries the family's folders (its "carrier" offer) — never a switch that does nothing
+        val carrier by androidx.compose.runtime.produceState(store.carrying) {
+            value = value || kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.eumeter.seam.EuSeam.offers(ctx, com.eumeter.common.EuApps.EUSYNC, "carrier")
+            }
+        }
+        if (carrier) {
+            var carrying by remember { mutableStateOf(store.carrying) }
+            Fold("Your other devices", if (carrying) "Places carried" else "Off", key = "more-carry") {
+                SwitchRow("Carry places with eusync", carrying) { store.useCarrying(it); carrying = it }
+                Note("Your saved places (not \"here\") kept also in a folder eusync carries, so a place added, renamed or removed on one device shows on the others. Nothing else of euweather goes; eusync decides where it is carried.")
+            }
         }
 
         val u = store.units

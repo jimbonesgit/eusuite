@@ -40,18 +40,15 @@ class Catalog(inventories: List<Inventory>) {
 
     /** Find by name anywhere; folders and files; best matches first. */
     fun search(query: String, limit: Int = 300): List<Place> {
+        // The family's matcher (eu-common's Match): every word must appear, so
+        // "tax 2026" finds "2026 tax.pdf"; a name ranks above a folder path.
         val q = query.trim().lowercase()
-        if (q.isEmpty()) return emptyList()
+        val terms = com.eumeter.common.Match.terms(query)
+        if (terms.isEmpty()) return emptyList()
         val hits = ArrayList<Pair<Int, Place>>()
         for (inv in inventories) for (e in inv.entries) {
-            val n = e.name.lowercase()
-            val score = when {
-                n == q -> 0
-                n.startsWith(q) -> 1
-                q in n -> 2
-                q in e.path.lowercase() -> 3
-                else -> continue
-            }
+            val score = com.eumeter.common.Match.band(e.name.lowercase(), q, terms)
+                ?: if (com.eumeter.common.Match.containsAll(e.path.lowercase(), terms)) 3 else continue
             hits += score to Place(inv, e)
         }
         return hits.sortedWith(compareBy({ it.first }, { it.second.entry.path.length }, { it.second.entry.name.lowercase() })).take(limit).map { it.second }

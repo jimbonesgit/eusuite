@@ -86,6 +86,8 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
     @Volatile var failed: Pair<Long, String>? = null
     /** The phone-free way to send (through eubrowser), when there is one; asked first. */
     @Volatile var web: Web? = null
+    /** eumessages' own unseen messengers, when it keeps any. */
+    @Volatile var own: Own? = null
     private val replyable = ConcurrentHashMap.newKeySet<String>()
     private val carried = ConcurrentHashMap.newKeySet<String>()
     private val pending = ConcurrentHashMap<Long, Sent>()

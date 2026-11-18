@@ -40,9 +40,13 @@ class Web(private val store: Store, private val path: Path = defaultSocket()) {
     @Volatile var failed: Pair<Long, String>? = null
     @Volatile private var ready: Set<String> = emptySet()
     @Volatile private var seen = 0L
+    /** A way to send for one service that is not a browser asking: (ready now, do one job → went, why not). */
+    class Doer(val ready: () -> Boolean, val send: (JSONObject) -> Pair<Boolean, String>)
+    val doers = ConcurrentHashMap<String, Doer>()
     private val jobs = LinkedBlockingQueue<JSONObject>()
     private val pending = ConcurrentHashMap<Long, Sent>()
     private val clock = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "eumessages-web-clock").apply { isDaemon = true } }
+    private val direct = Executors.newSingleThreadExecutor { r -> Thread(r, "eumessages-web-direct").apply { isDaemon = true } }
     private var n = 0L
     private var server: ServerSocketChannel? = null
 
@@ -71,15 +75,27 @@ class Web(private val store: Store, private val path: Path = defaultSocket()) {
     private fun live() = System.currentTimeMillis() - seen < (HOLD + 8) * 1000L
 
     /** Whether Enter here sends this conversation's message through its page in eubrowser, now. */
-    fun canSend(c: Conv): Boolean = c.pkg in ready && live() && c.title.isNotBlank()
+    fun canSend(c: Conv): Boolean = c.title.isNotBlank() && (browserReady(c.pkg) || doers[c.pkg]?.ready?.invoke() == true)
+    /** A browser is asking for work and has this service's page signed in. */
+    fun browserReady(pkg: String): Boolean = pkg in ready && live()
 
     fun send(c: Conv, text: String) {
         failed = null
         val id = synchronized(this) { ++n }
         val row = store.addOutgoing(c.id, text, System.currentTimeMillis())
         pending[id] = Sent(c.id, row, text)
-        jobs.put(JSONObject().put("send", id).put("pkg", c.pkg).put("title", c.title).put("phone", c.addr).put("group", c.group).put("text", text))
-        clock.schedule({ fail(id, "eubrowser did not answer.") }, 45, TimeUnit.SECONDS)
+        val job = JSONObject().put("send", id).put("pkg", c.pkg).put("title", c.title).put("phone", c.addr).put("group", c.group).put("text", text)
+        val doer = doers[c.pkg]?.takeIf { it.ready() }
+        if (doer != null && !browserReady(c.pkg)) {
+            // one at a time: two messages never share the box
+            direct.execute {
+                val (went, why) = runCatching { doer.send(job) }.getOrElse { false to "gone" }
+                if (went) { pending.remove(id); store.bump() } else fail(id, why(why))
+            }
+            return
+        }
+        jobs.put(job)
+        clock.schedule({ fail(id, "The page did not answer.") }, 45, TimeUnit.SECONDS)
     }
 
     private fun fail(id: Long, why: String) {
@@ -142,15 +158,15 @@ class Web(private val store: Store, private val path: Path = defaultSocket()) {
 
         /** The page's step that failed, said plainly. The text is back in the box either way. */
         internal fun why(code: String): String = when (code.substringBefore(':')) {
-            "signed-out" -> "The page in eubrowser is not signed in."
+            "signed-out" -> "The service's own page is not signed in."
             "no-chat" -> "Could not find this conversation on the page in eubrowser."
-            "two-chats" -> "The page in eubrowser shows more than one conversation by this name; not sent, so it cannot go to the wrong one."
-            "wrong-chat" -> "The page in eubrowser did not open this conversation; not sent."
-            "no-box" -> "The page in eubrowser has no message box for this conversation."
-            "not-written" -> "The page in eubrowser did not take the text; not sent."
-            "not-confirmed" -> "The page in eubrowser took the text but did not show it going. Look there before sending again."
-            "gone" -> "The page in eubrowser was closed before this was sent."
-            else -> "The page in eubrowser could not send this" + (if (code.isBlank()) "." else " ($code).")
+            "two-chats" -> "The service's own page shows more than one conversation by this name; not sent, so it cannot go to the wrong one."
+            "wrong-chat" -> "The service's own page did not open this conversation; not sent."
+            "no-box" -> "The service's own page has no message box for this conversation."
+            "not-written" -> "The service's own page did not take the text; not sent."
+            "not-confirmed" -> "The service's own page took the text but did not show it going. Look there before sending again."
+            "gone" -> "The service's own page was closed before this was sent."
+            else -> "It could not be sent" + (if (code.isBlank()) "." else " ($code).")
         }
     }
 }

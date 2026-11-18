@@ -1,6 +1,6 @@
 package com.eumeter.app.ui.screens.settings
 
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult

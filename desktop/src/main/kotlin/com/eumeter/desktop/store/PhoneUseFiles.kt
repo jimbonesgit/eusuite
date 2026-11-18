@@ -20,16 +20,27 @@ object PhoneUseFiles {
             .flatMap { dir -> dir.listFiles { f -> f.isFile && f.name.endsWith(".csv") }.orEmpty().toList() }
             .filter { f -> sinceDate == null || (PhoneUseFormat.dateOfFile(f.name) ?: "") >= sinceDate }
 
-    @Synchronized
     fun events(folder: File, key: PhoneUseFormat.Key, sinceDate: String? = null): List<PhoneUseFormat.Event> =
-        dayFiles(folder, sinceDate).flatMap { f ->
-            val sig = "${f.length()}:${f.lastModified()}"
-            val parsed = cache[f.path]?.takeIf { it.sig == sig }
-                ?: Parsed(sig, runCatching { PhoneUseFormat.parse(f.readText()) }.getOrDefault(emptyList()))
-                    .also { cache[f.path] = it }
-            parsed.events
-        }.filter { it.kind == key.kind && it.pkg == key.pkg }
-            .distinctBy { it.uid }
+        allEvents(folder, sinceDate).filter { it.kind == key.kind && it.pkg == key.pkg }
+
+    /** Every event in the files from [sinceDate] (through [untilDate]), each once. */
+    @Synchronized
+    fun allEvents(folder: File, sinceDate: String? = null, untilDate: String? = null): List<PhoneUseFormat.Event> =
+        dayFiles(folder, sinceDate)
+            .filter { f -> untilDate == null || (PhoneUseFormat.dateOfFile(f.name) ?: "") <= untilDate }
+            .flatMap { f ->
+                val sig = "${f.length()}:${f.lastModified()}"
+                val parsed = cache[f.path]?.takeIf { it.sig == sig }
+                    ?: Parsed(sig, runCatching { PhoneUseFormat.parse(f.readText()) }.getOrDefault(emptyList()))
+                        .also { cache[f.path] = it }
+                parsed.events
+            }.distinctBy { it.uid }
+
+    /** "yyyy-MM-dd" of [ms] on this computer's clock, shifted by [days]. */
+    fun dateOf(ms: Long, days: Int = 0): String {
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = ms; add(java.util.Calendar.DAY_OF_YEAR, days) }
+        return "%04d-%02d-%02d".format(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH))
+    }
 
     /** A signature of the files a home view reads, so it recomputes when a new day lands. */
     fun signature(folder: File, sinceDate: String?): String =

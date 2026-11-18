@@ -1,5 +1,7 @@
 package com.eumeter.ui.files
 
+import com.eumeter.look.*
+
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import kotlin.math.max

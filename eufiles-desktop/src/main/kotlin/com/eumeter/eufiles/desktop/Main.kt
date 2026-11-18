@@ -22,7 +22,52 @@ import com.eumeter.ui.filesmanager.EufilesLight
 import com.eumeter.ui.filesmanager.FilesManager
 
 /** eufiles on the desktop: the phone's screens (shared) — with the places sidebar once the window is wide — over plain folders. */
-fun main(args: Array<String>) = application {
+/** A place handed in by a second launch (eumeter's file tile), opened by the running window. */
+private val handedPlace = androidx.compose.runtime.mutableStateOf<com.eumeter.ui.filesmanager.Loc?>(null)
+private val raiseCount = androidx.compose.runtime.mutableStateOf(0)
+/** A folder a family link asked for while eufiles runs: opened in a new tab. */
+private val handedFolder = androidx.compose.runtime.mutableStateOf<com.eumeter.ui.filesmanager.Loc?>(null)
+
+/**
+ * eufiles' family socket (eu-desk): `show`, and `place {place}` — eumeter's
+ * file tiles used to start a new eufiles window for every file; now a
+ * running eufiles takes the file and comes forward.
+ */
+private val door = com.eumeter.desk.FamilySocket("eufiles", offers = listOf("place", "open")) { op, req ->
+    when (op) {
+        "open" -> {
+            val loc = com.eumeter.ui.filesmanager.FolderLinks.locOf(com.eumeter.common.EuLink.parse(req.optString("link")))
+                ?: return@FamilySocket com.eumeter.desk.FamilySocket.err("not-a-folder")
+            handedFolder.value = loc; raiseCount.value++; com.eumeter.desk.SelfWindow.raise()
+            com.eumeter.desk.FamilySocket.ok()
+        }
+        "show" -> { raiseCount.value++; com.eumeter.desk.SelfWindow.raise(); com.eumeter.desk.FamilySocket.ok() }
+        "place" -> {
+            val loc = placeArg(arrayOf("--place=" + req.optString("place")))
+                ?: return@FamilySocket com.eumeter.desk.FamilySocket.err("not-a-place")
+            handedPlace.value = loc; raiseCount.value++; com.eumeter.desk.SelfWindow.raise()
+            com.eumeter.desk.FamilySocket.ok()
+        }
+        else -> null
+    }
+}
+
+fun main(args: Array<String>) {
+    if (!door.start() && !com.eumeter.desk.SelfWindow.secondCopyAllowed) {
+        val place = args.firstOrNull { it.startsWith("--place=") }?.removePrefix("--place=")
+        val link = args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=")
+        val req = when {
+            place != null -> org.json.JSONObject().put("op", "place").put("place", place)
+            link != null -> org.json.JSONObject().put("op", "open").put("link", link)
+            else -> org.json.JSONObject().put("op", "show")
+        }
+        com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUFILES, req)
+        return
+    }
+    run(args)
+}
+
+private fun run(args: Array<String>) = application {
     // X11 WM_CLASS pinned to "eufiles" so the dock matches the desktop entry —
     // the family's reflection fix, and like theirs it MUST run inside
     // application{} (early AWT init freezes display-scale detection).
@@ -43,8 +88,8 @@ fun main(args: Array<String>) = application {
         val scope = rememberCoroutineScope()
         val host = remember { DesktopLibrary(scope) }
         // eumeter asked for one file in a cabinet's linked folder: open it once its folder list is in
-        val place = remember { placeArg(args) }
-        if (place != null) androidx.compose.runtime.LaunchedEffect(Unit) {
+        val place = handedPlace.value ?: remember { placeArg(args) }
+        if (place != null) androidx.compose.runtime.LaunchedEffect(place) {
             repeat(30) {
                 if (host.catalog.inventories.any { "inv:${it.source.deviceId}:${it.source.uid}" == place.root }) {
                     com.eumeter.ui.filesmanager.Virtual.open(host, com.eumeter.ui.filesmanager.Item(place, place.path.substringAfterLast('/'), false))
@@ -53,10 +98,11 @@ fun main(args: Array<String>) = application {
                 kotlinx.coroutines.delay(200)
             }
         }
-        com.eumeter.ui.files.EuFamily(isSystemInDarkTheme()) {
+        com.eumeter.look.EuFamily(isSystemInDarkTheme()) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.fillMaxSize()) { FilesManager(host, start = placeArg(args)?.let { com.eumeter.ui.filesmanager.Loc(it.root, it.path.substringBeforeLast('/', "")) } ?: startLoc(args)) }
+                    Box(Modifier.fillMaxSize()) { FilesManager(host, start = placeArg(args)?.let { com.eumeter.ui.filesmanager.Loc(it.root, it.path.substringBeforeLast('/', "")) } ?: linkArg(args) ?: startLoc(args),
+                        open = handedFolder.value, onOpened = { handedFolder.value = null }) }
                 }
             }
         }
@@ -64,6 +110,11 @@ fun main(args: Array<String>) = application {
 }
 
 /** "eufiles /some/folder" or a file:// URI (how the desktop opens a folder with its default app). */
+/** "--link=eu://eufiles/folder/…" — a family link, when eumeter started eufiles for one. */
+private fun linkArg(args: Array<String>): com.eumeter.ui.filesmanager.Loc? =
+    args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=")
+        ?.let { com.eumeter.ui.filesmanager.FolderLinks.locOf(com.eumeter.common.EuLink.parse(it)) }
+
 private fun startLoc(args: Array<String>): com.eumeter.ui.filesmanager.Loc? {
     val a = args.firstOrNull { !it.startsWith("-") } ?: return null
     val path = if (a.startsWith("file://")) java.net.URI(a).path else a

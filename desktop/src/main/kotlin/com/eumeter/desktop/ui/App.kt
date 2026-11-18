@@ -1,7 +1,7 @@
 package com.eumeter.desktop.ui
 
 import androidx.compose.material.icons.outlined.Close
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import com.eumeter.desktop.model.renderId
 
 import androidx.compose.ui.input.key.isShiftPressed
@@ -415,6 +415,29 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     val roomNames = remember { mutableMapOf<String, String>() }
     val rev by store.revision.collectAsState()
     var openRoom by remember { mutableStateOf<OpenRoomHandle?>(null) }
+    // WHERE THE PERSON IS, told to the family (FamilyDoor, stage 6): the open
+    // room's uid, name, session and house rules — never its content.
+    run {
+        val roomRev = openRoom?.store?.revision?.collectAsState()?.value
+        val enteredAt = remember(openRoom) { System.currentTimeMillis() }
+        androidx.compose.runtime.LaunchedEffect(openRoom, roomRev) {
+            val h = openRoom
+            val row = h?.store?.rows(com.eumeter.desktop.model.T.ROOMS)?.firstOrNull { it.isLive }
+            com.eumeter.desktop.FamilyDoor.setContext(
+                if (h == null || row == null) com.eumeter.common.FamilyContext.NONE
+                else {
+                    val cfg = row.optString("config")
+                    val session = runCatching { com.eumeter.desktop.store.Ops.activeSession(h.store) }.getOrNull()
+                    val usesSessions = runCatching { org.json.JSONObject(cfg).optBoolean("requireSession", true) }.getOrDefault(true)
+                    val rulesOn = session != null || !usesSessions
+                    com.eumeter.common.FamilyContext(row.optString("uid").ifBlank { null }, h.name,
+                        inSession = session != null, rulesOn = rulesOn,
+                        since = session?.optLong("startedAt") ?: if (rulesOn) enteredAt else 0L,
+                        rules = com.eumeter.common.HouseRules.of(cfg))
+                },
+            )
+        }
+    }
     // The drawer whose surface the home grid is showing (null = the grid
     // itself). Travels with the trail so back walks out of a drawer the
     // way it went in.

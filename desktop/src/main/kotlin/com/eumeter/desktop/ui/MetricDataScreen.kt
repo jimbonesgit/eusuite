@@ -1,7 +1,7 @@
 package com.eumeter.desktop.ui
 
 import androidx.compose.foundation.layout.width
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -118,6 +118,7 @@ fun MetricDataScreen(
     // now (PhoneUseFiles); every other metric's are its rows.
     val allRows = remember(revision, metricUid) {
         com.eumeter.desktop.store.PhoneUseFiles.entryRows(store.folder, metricRow)
+            ?: com.eumeter.desktop.store.FamilyUseFiles.entryRows(store.folder, metricRow)      // the family's use streams (messages-use…)
             ?: com.eumeter.desktop.store.BrowserUseFiles.entryRows(store.folder, metricRow)      // eubrowser's rows, the same way
             ?: store.entriesOf(metricUid)
     }

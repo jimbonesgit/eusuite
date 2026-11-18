@@ -42,6 +42,8 @@ class EumeterApplication : Application() {
     @Inject lateinit var repairOrphanRoomCaptures: RepairOrphanRoomCapturesUseCase
     @Inject lateinit var settings: SettingsDataStore
     @Inject lateinit var phoneUseImport: com.eumeter.app.domain.usecase.PhoneUseImportUseCase
+    @Inject lateinit var familyUseImport: com.eumeter.app.domain.usecase.FamilyUseImportUseCase
+    @Inject lateinit var familyAnnouncer: com.eumeter.app.family.FamilyAnnouncer
     @Inject lateinit var metricRepository: MetricRepository
     @Inject lateinit var panelRepository: PanelRepository
     @Inject lateinit var alarmEngine: AlarmEngine
@@ -105,6 +107,11 @@ class EumeterApplication : Application() {
         runCatching { com.eumeter.app.domain.ZoneTimeline.record(this) }
         // Phone use: does nothing unless switched on AND access granted.
         appScope.launch { runCatching { phoneUseImport.run() } }
+        // The family's use streams (messages-use): only what a family app offers,
+        // which it does only after the person turned it on there.
+        appScope.launch { runCatching { familyUseImport.run() } }
+        // Where the person is (room, session, house rules), told to the family.
+        runCatching { familyAnnouncer.start(appScope) }
         appScope.launch {
             // Filing first: an unfiled note gets its cabinet and filing
             // panel here, so the archive invariant below never has to

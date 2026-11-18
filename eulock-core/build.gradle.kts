@@ -17,6 +17,8 @@ kotlin {
 }
 
 dependencies {
+    // the safe write (eu-common): the family's plain shared code
+    api(project(":eu-common"))
     compileOnly(libs.org.json)
 
     testImplementation(libs.junit)

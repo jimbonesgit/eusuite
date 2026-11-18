@@ -1,8 +1,8 @@
 package com.eumeter.app.ui.screens.manage
 
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.euBarBleed
+import com.eumeter.look.EuLabel
+import com.eumeter.look.euBarBleed
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -80,7 +80,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import com.eumeter.ui.files.EuSwitch
+import com.eumeter.look.EuSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -831,7 +831,7 @@ internal fun ReminderTypeFields(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
-            com.eumeter.ui.files.EuSwitch(
+            com.eumeter.look.EuSwitch(
                 checked = state.reminderClearWhenPassed,
                 onCheckedChange = { on -> onUpdate { copy(reminderClearWhenPassed = on) } },
             )

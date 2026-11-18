@@ -11,8 +11,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import com.eumeter.ui.files.EuFamily
-import com.eumeter.ui.files.EuFamilyTheme
+import com.eumeter.look.EuFamily
+import com.eumeter.look.EuFamilyTheme
+import com.eumeter.look.EuPalette
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -26,15 +27,15 @@ import androidx.compose.ui.unit.dp
  * plainer: it is a utility.
  */
 object EuColors {
-    val BackgroundDeep = Color(0xFF14110E)
-    val SurfaceDark = Color(0xFF1C1815)
-    val SurfaceElevated = Color(0xFF262119)
-    val AmberGlow = Color(0xFFD4860A)
-    val GoldBright = Color(0xFFE8B84B)
-    val OnSurfaceWarm = Color(0xFFE4DACD)
-    val OnSurfaceMuted = Color(0xFF9A8878)
-    val OutlineSubtle = Color(0xFF332C26)
-    val WarmError = Color(0xFFCF4A35)
+    val BackgroundDeep = EuPalette.BackgroundDeep
+    val SurfaceDark = EuPalette.SurfaceDark
+    val SurfaceElevated = EuPalette.SurfaceElevated
+    val AmberGlow = EuPalette.AmberGlow
+    val GoldBright = EuPalette.GoldBright
+    val OnSurfaceWarm = EuPalette.OnSurfaceWarm
+    val OnSurfaceMuted = EuPalette.OnSurfaceMuted
+    val OutlineSubtle = EuPalette.OutlineSubtle
+    val WarmError = EuPalette.WarmError
 }
 
 @Composable

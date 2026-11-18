@@ -31,6 +31,9 @@ plugins {
 
 kotlin {
     jvmToolchain(17)
+    // THE FAMILY LOOK (eu-look): shared as source like this module itself,
+    // so the desktop apps that take ui-core as a jar get it with ui-core.
+    sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
 }
 
 dependencies {

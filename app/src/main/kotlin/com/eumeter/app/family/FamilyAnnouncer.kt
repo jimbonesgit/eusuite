@@ -1,0 +1,90 @@
+package com.eumeter.app.family
+
+import android.content.Context
+import android.content.Intent
+import com.eumeter.app.data.local.dao.RoomDao
+import com.eumeter.app.ui.ActiveRoomStore
+import com.eumeter.common.EuApps
+import com.eumeter.common.FamilyContext
+import com.eumeter.common.HouseRules
+import com.eumeter.app.ui.screens.home.HomeViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * EUMETER TELLS THE FAMILY WHERE THE PERSON IS (docs/INTEGRATION.md §3.5,
+ * stage 6): the room whose session is running — or, when none, the room
+ * being looked at — and that room's house rules, with whether they are in
+ * force. Only the room's uid and name and
+ * the rules leave eumeter; never its content (Jim: rooms are physically
+ * separate; a window is fine, data crossing is not).
+ *
+ * A broadcast to each family app, guarded by FAMILY_SEAM both ways, on every
+ * change; and the latest is kept for EumeterOffers' `context`, for an app
+ * that starts later.
+ */
+@Singleton
+class FamilyAnnouncer @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val roomDao: RoomDao,
+    private val activeRoomStore: ActiveRoomStore,
+) {
+    fun start(scope: CoroutineScope) {
+        combine(activeRoomStore.activeRoomId, roomDao.observeRooms(), roomDao.observeActiveSessions()) { viewing, rooms, sessions ->
+            val live = rooms.filter { it.deletedAt == null }.associateBy { it.id }
+            // A RUNNING SESSION'S ROOM comes first (Jim, 2026-11-18: "hold
+            // until session ends"): its rules stay in force while the person
+            // looks at another room, the general home or another app. Paused
+            // still counts — the session has not ended.
+            val session = sessions.filter { it.roomId in live }.maxByOrNull { it.startedAt }
+            val room = session?.let { live[it.roomId] } ?: live[viewing]
+            if (room == null) { enteredRoom = null; FamilyContext.NONE }
+            else {
+                val inSession = session?.roomId == room.id
+                // a room without sessions keeps its rules while the person is in it
+                val rulesOn = inSession || (room.id == viewing && !HomeViewModel.roomUsesSessions(room))
+                val since = when {
+                    inSession -> session!!.startedAt
+                    rulesOn -> enteredAt.takeIf { enteredRoom == room.id } ?: System.currentTimeMillis().also { enteredAt = it; enteredRoom = room.id }
+                    else -> 0L
+                }
+                if (!rulesOn || inSession) enteredRoom = null
+                FamilyContext(room.uid, room.name, inSession, rulesOn, since, HouseRules.of(room.config))
+            }
+        }.distinctUntilChanged().onEach { now ->
+            latest = now
+            announce(now)
+        }.launchIn(scope)
+    }
+
+    /** When the person walked into a room without sessions (its rules' start). */
+    private var enteredRoom: Long? = null
+    private var enteredAt: Long = 0L
+
+    private fun announce(now: FamilyContext) {
+        val json = now.toJson().toString()
+        for (app in EuApps.ALL) {
+            val pkg = app.androidPackage ?: continue
+            if (pkg == context.packageName) continue
+            runCatching {
+                context.sendBroadcast(
+                    Intent(FamilyContext.ACTION).setPackage(pkg).putExtra(FamilyContext.EXTRA_JSON, json),
+                    PERMISSION,
+                )
+            }
+        }
+    }
+
+    companion object {
+        const val PERMISSION = "com.eumeter.permission.FAMILY_SEAM"
+        /** The last thing announced (EumeterOffers answers `context` with it). */
+        @Volatile var latest: FamilyContext = FamilyContext.NONE
+            private set
+    }
+}

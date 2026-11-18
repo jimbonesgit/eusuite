@@ -417,6 +417,6 @@ class FormatsTest {
 
     @Test fun `csv written back reads back the same`() {
         val rows = listOf(listOf("name", "note"), listOf("a,b", "say \"hi\""), listOf("two\nlines", " padded "), listOf("", "plain"))
-        assertEquals(rows, com.eumeter.ui.files.Csv.parse(com.eumeter.ui.files.Csv.write(rows), ','))
+        assertEquals(rows, com.eumeter.common.Csv.parse(com.eumeter.common.Csv.write(rows), ','))
     }
 }

@@ -39,6 +39,11 @@ object EumeterAutostart {
 }
 
 fun main() {
+    // ONE EUMETER PER PERSON (the family socket, eu-desk): a second launch
+    // brings the running one forward and leaves, instead of a second eumeter
+    // writing the same folder under the same writer id.
+    if (!FamilyDoor.start()) return
+
     // Companion launch: bring the eusync tray up with eumeter (setting, not
     // forced). Plain process work — touches no AWT, so it is safe pre-UI.
     //

@@ -18,6 +18,7 @@ import org.json.JSONObject
 import javax.inject.Inject
 
 class MetricRepositoryImpl @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val metricDao: MetricDao,
     private val entryDao: MetricEntryDao,
     private val phoneUseDao: com.eumeter.app.data.local.dao.PhoneUseDao,
@@ -44,8 +45,17 @@ class MetricRepositoryImpl @Inject constructor(
         kotlinx.coroutines.flow.flow { emit(metricDao.getById(metricId)?.config) }
             .flatMapLatest { config ->
                 val key = com.eumeter.app.domain.sync.PhoneUseFormat.keyOf(config)
+                // A FAMILY USE metric (messages-use): read from eumessages as it is shown, each minute.
+                val family = com.eumeter.app.domain.usecase.FamilyUseLive.messagesKey(config)
                 if (key != null) phoneUseDao.observeFor(key.kind, key.pkg)
                     .map { rows -> rows.map { r -> r.asEntry(metricId) } }
+                else if (family != null) kotlinx.coroutines.flow.flow {
+                    while (true) {
+                        emit(com.eumeter.app.domain.usecase.FamilyUseLive.entries(
+                            com.eumeter.app.domain.usecase.FamilyUseLive.recent(context), family, metricId))
+                        kotlinx.coroutines.delay(60_000L)
+                    }
+                }.flowOn(kotlinx.coroutines.Dispatchers.IO)
                 else entryDao.observeForMetric(metricId).map { list -> list.map { it.toDomain() } }
             }
             .flowOn(kotlinx.coroutines.Dispatchers.Default)

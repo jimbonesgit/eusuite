@@ -89,6 +89,48 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     fun avatarFile(conv: Long) = java.io.File(avatarDir, "$conv.png")
     private val prefs = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
 
+    /**
+     * eumeter may record what the mirror counts (docs/INTEGRATION.md §3.2):
+     * when messages arrived and through which app — never who, never what.
+     * Off until the person turns it on; eumeter asks over the family seam.
+     */
+    var shareWithEumeter: Boolean
+        get() = prefs.getBoolean("shareWithEumeter", false)
+        set(v) { prefs.edit().putBoolean("shareWithEumeter", v).apply(); bump() }
+
+    /**
+     * FOLLOW EUMETER'S ROOMS (docs/INTEGRATION.md §3.5): while a room's
+     * session asks for it, messages (or every notification) are kept in the
+     * tray (Tray.kt) until it ends. Off unless turned on.
+     */
+    var followRooms: Boolean
+        get() = prefs.getBoolean("followRooms", false)
+        set(v) { prefs.edit().putBoolean("followRooms", v).apply(); bump() }
+    /** What eumeter's room asks to be held right now (set from its announcement; Tray.follow). */
+    var roomHoldMode: com.eumeter.common.HouseRules.Hold
+        get() = runCatching { com.eumeter.common.HouseRules.Hold.valueOf(prefs.getString("roomHoldMode", null) ?: if (prefs.getBoolean("roomHold", false)) "MESSAGES" else "NONE") }
+            .getOrDefault(com.eumeter.common.HouseRules.Hold.NONE)
+        set(v) { prefs.edit().putString("roomHoldMode", v.name).remove("roomHold").apply(); bump() }
+    var roomHoldName: String
+        get() = prefs.getString("roomHoldName", "") ?: ""
+        set(v) { prefs.edit().putString("roomHoldName", v).apply() }
+    /** When the room's holding ends, what was held is brought together (else it waits in the tray). */
+    var roomBringAtEnd: Boolean
+        get() = prefs.getBoolean("roomBringAtEnd", true)
+        set(v) { prefs.edit().putBoolean("roomBringAtEnd", v).apply() }
+    /** When the current holding began (the session's start). */
+    var traySince: Long
+        get() = prefs.getLong("traySince", 0L)
+        set(v) { prefs.edit().putLong("traySince", v).apply() }
+    /**
+     * THE TRAY AS THE BASELINE (Jim, 2026-11-18): every notification is
+     * kept in the tray instead of popping up, room or no room. Off unless
+     * the person turns it on.
+     */
+    var trayAlways: Boolean
+        get() = prefs.getBoolean("trayAlways", false)
+        set(v) { prefs.edit().putBoolean("trayAlways", v).apply(); bump() }
+
     /** Reading a conversation here also marks it read in its own app (which clears its notification). Off unless asked. */
     var markReadThere: Boolean
         get() = prefs.getBoolean("markReadThere", false)

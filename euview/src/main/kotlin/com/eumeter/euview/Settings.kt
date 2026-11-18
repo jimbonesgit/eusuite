@@ -29,10 +29,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.EuSection
-import com.eumeter.ui.files.EuSwitchRow
-import com.eumeter.ui.files.EuTopBar
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSection
+import com.eumeter.look.EuSwitchRow
+import com.eumeter.look.EuTopBar
 import com.eumeter.ui.files.FileViewerPrefs
 
 /**

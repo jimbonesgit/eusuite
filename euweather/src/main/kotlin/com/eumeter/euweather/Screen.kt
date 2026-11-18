@@ -99,9 +99,9 @@ import com.eumeter.euweather.core.skyOf
 import com.eumeter.euweather.core.slot
 import com.eumeter.euweather.core.sunMark
 import com.eumeter.euweather.core.zoneOf
-import com.eumeter.ui.files.EuGearMenu
-import com.eumeter.ui.files.EuLabel
-import com.eumeter.ui.files.EuNavRow
+import com.eumeter.look.EuGearMenu
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuNavRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -303,7 +303,7 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun App(store: Store, resumed: Int) {
+fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () -> Unit = {}) {
     var overlay by remember { mutableStateOf(Overlay.NONE) }
     // Where Back (and Done) return to from a view: More if it was opened there, else the forecast.
     var back by remember { mutableStateOf(Overlay.NONE) }
@@ -315,6 +315,8 @@ fun App(store: Store, resumed: Int) {
     val states = remember { HashMap<String, PlaceState>() }
     /** A page to bring into view: a place's [Place.page], or [EXPLORE]. */
     var goTo by remember { mutableStateOf<String?>(null) }
+    // a page asked for from outside: a family link (eu://euweather/place/<key>)
+    LaunchedEffect(wanted) { if (wanted != null) { goTo = wanted; overlay = Overlay.NONE; onWantedTaken() } }
     var note by remember { mutableStateOf<String?>(null) }
 
     // THE GEAR (docs/FAMILY_UI.md §6): the few settings worth changing without leaving the weather —

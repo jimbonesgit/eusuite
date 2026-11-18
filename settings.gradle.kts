@@ -20,6 +20,11 @@ dependencyResolutionManagement {
 rootProject.name = "eumeter"
 include(":app")
 include(":core-sync")
+// The family's plain shared code (docs/INTEGRATION_BUILD.md §3): safe write, CSV, links, app list…
+include(":eu-common")
+// The family's phone seam (one permission, one provider per app, one client) and desktop plumbing (socket, windows).
+include(":eu-seam")
+include(":eu-desk")
 include(":desktop")
 include(":eusync")
 include(":euhome")

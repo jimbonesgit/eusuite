@@ -1,4 +1,4 @@
-package com.eumeter.ui.files
+package com.eumeter.look
 
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.clickable

@@ -91,6 +91,8 @@ object Sources {
         if (a == "slack" || e == "slack") return known("com.Slack")
         if (a == "discord" || e.startsWith("discord")) return known("com.discord")
         if ("whatsapp" in a || "whatsapp" in e || "whatsapp" in d) return known(WHATSAPP)   // a wrapper window round WhatsApp Web
+        // the family's own notifications (eumeter's reminders, eusync's notes) are never messages, even if switched on
+        if (com.eumeter.common.EuApps.ALL.any { it.name == a || it.name == e }) return null
         val other = "desktop:" + n.app.ifBlank { e }.lowercase()
         return Src(other, n.app.ifBlank { e }).takeIf { included(other) }
     }
@@ -246,11 +248,16 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         }
     }.getOrNull()
 
+    /** Set by [Own]: the service a sending process belongs to, when eumessages itself keeps that program. */
+    @Volatile var owned: (Long) -> String? = { null }
+    private val senderPid = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     private fun exeOf(sender: String): String = pids.getOrPut(sender) {
         runCatching {
             val out = run("gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus",
                 "--method", "org.freedesktop.DBus.GetConnectionUnixProcessID", sender)
             val pid = Regex("""\d+""").find(out.substringAfter("uint32"))?.value ?: return@runCatching ""
+            senderPid[sender] = pid.toLong()
             // a sender that has already gone (a one-shot tool) has no executable left to name
             File("/proc/$pid/exe").canonicalPath.takeUnless { it.startsWith("/proc/") }.orEmpty()
         }.getOrDefault("")
@@ -259,7 +266,9 @@ class Bus(private val store: Store, private val only: String? = System.getProper
     internal fun take(first: Note) {
         val n = first.copy(exe = first.exe.ifBlank { exeOf(first.sender) })
         val off = store.excluded()
-        val src = Sources.identify(n, chosen = { store.pref("browser.$it").ifBlank { null } }, included = { store.pref("on.$it") == "1" })
+        val mine = senderPid[first.sender]?.let(owned)
+        val src = mine?.let { Src(it, Sources.label(it), browser = true) }
+            ?: Sources.identify(n, chosen = { store.pref("browser.$it").ifBlank { null } }, included = { store.pref("on.$it") == "1" })
         if (src == null) {
             // not a program known to carry messages: its name is remembered so it can be switched on, its text is not kept
             val name = Sources.otherName(n)
@@ -271,7 +280,7 @@ class Bus(private val store: Store, private val only: String? = System.getProper
             return
         }
         if (src.pkg in off) return
-        store.noteExe(src.pkg, n.exe)
+        if (mine == null) store.noteExe(src.pkg, n.exe)
         if (carried(src.pkg)) {
             // the phone tells this message itself; the program's own notification is still taken down if that is asked
             if (store.takeOver) awaiting[n.sender + "/" + n.cookie] = -1L

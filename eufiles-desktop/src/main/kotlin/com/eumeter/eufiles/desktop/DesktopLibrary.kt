@@ -53,13 +53,8 @@ data class DeskFolder(
 /** ~/.config/eufiles/desktop.properties — this computer's identity, its links, the eumeter folder. */
 class DeskConfig(private val file: File = File(System.getProperty("user.home"), ".config/eufiles/desktop.properties")) {
     private val p = Properties().apply { if (file.exists()) file.inputStream().use { load(it) } }
-    /** Temp file + atomic move: a crash mid-write must never tear this device's identity and links. */
-    private fun save() {
-        file.parentFile.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.outputStream().use { p.store(it, "eufiles desktop"); it.fd.sync() }
-        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-    }
+    /** The family's safe write: a crash mid-write must never tear this device's identity and links. */
+    private fun save() = com.eumeter.common.SafeFile.writeProperties(file, p, "eufiles desktop")
 
     val deviceId: String = p.getProperty("deviceId") ?: UUID.randomUUID().toString().take(12).also { p.setProperty("deviceId", it); save() }
     var deviceName: String
@@ -89,10 +84,8 @@ class DeskConfig(private val file: File = File(System.getProperty("user.home"), 
     fun pref(k: String): String? = p.getProperty("pref.$k")
     fun setPref(k: String, v: String?) { if (v == null) p.remove("pref.$k") else p.setProperty("pref.$k", v); save() }
 
-    private fun eumeterDesktopFolder(): String? = runCatching {
-        val f = File(System.getProperty("user.home"), ".config/eumeter/desktop.properties")
-        Properties().apply { f.inputStream().use { load(it) } }.getProperty("folderPath")
-    }.getOrNull()?.takeIf { File(it).isDirectory }
+    /** eumeter desktop's own setting, read the family's one way (eu-desk). */
+    private fun eumeterDesktopFolder(): String? = com.eumeter.desk.EumeterDesktop.folder()
 }
 
 /**
@@ -661,6 +654,17 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override fun changeStamp(loc: Loc): Long? = if (loc.root == "fs") File(loc.path).lastModified() else null
 
     override val canTerminal = true
+
+    /** "Put on home": eumeter's family socket takes it and asks there. Offered while eumeter runs. */
+    override val canPutOnHome: Boolean get() = com.eumeter.desk.XdgPaths.socket("eumeter").exists()
+    override fun putOnHome(loc: Loc, label: String) {
+        val link = com.eumeter.ui.filesmanager.FolderLinks.of(loc, label)
+        Thread({
+            val ok = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUMETER,
+                org.json.JSONObject().put("op", "pin").put("link", link.format()).put("label", label), timeoutMs = 3_000) != null
+            if (!ok) problem = "eumeter isn't running — open it, then try again."
+        }, "eufiles-pin").apply { isDaemon = true }.start()
+    }
     /** The system's terminal (whichever the desktop set up), started in [dir]. */
     override fun openTerminal(dir: Loc) {
         val d = File(dir.path)

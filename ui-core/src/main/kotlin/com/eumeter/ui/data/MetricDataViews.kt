@@ -173,6 +173,18 @@ private fun EventRaw(entries: List<PanelEntry>, duration: Boolean) {
     Spacer(Modifier.height(10.dp))
     LineChart(cumulative(values).takeLast(120), null)
     SmallCaption("running total" + if (values.size > 120) " — last 120 entries" else "")
+    // WHEN IN THE WEEK (the family's one drawing, eu-look; eumessages' Mirror uses it too):
+    // once there are enough to show a shape, on the clock each one happened on
+    val logged = entries.loggedOnly().filter { (it.valueNumeric ?: it.valueInt?.toDouble()) != null }
+    if (logged.size >= 12) {
+        Spacer(Modifier.height(14.dp))
+        com.eumeter.look.EuWeekHours(
+            com.eumeter.look.EuWeekHoursData.of(
+                logged.map { it.timestamp to (it.valueNumeric ?: it.valueInt!!.toDouble()) },
+            ) { i -> logged[i].tzOffsetMin },
+        )
+        SmallCaption("when in the week — each square an hour, fuller where more fell")
+    }
 }
 
 /** State-style raw series: every entry as a point on the line. */

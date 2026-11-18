@@ -23,6 +23,8 @@ dependencies {
     implementation("org.xerial:sqlite-jdbc:3.41.2.2")
     // raising the window of the program a message came from (plain Xlib, as eumeter does)
     implementation(libs.jna)
+    // the family's desktop plumbing: socket, windows, paths (eu-desk)
+    implementation(project(":eu-desk"))
     implementation(libs.coroutines.swing)
     testImplementation(libs.junit)
 }

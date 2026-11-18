@@ -80,11 +80,7 @@ class Bridge(
 
     fun update(f: (BridgeSettings) -> BridgeSettings) {
         val next = f(settings)
-        configDir.mkdirs()
-        val tmp = File(configDir, ".bridge.json.tmp")
-        tmp.writeText(next.toJson())
-        runCatching { Files.setPosixFilePermissions(tmp.toPath(), PosixFilePermissions.fromString("rw-------")) }
-        Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        com.eumeter.common.SafeFile.writeText(file, next.toJson(), ownerOnly = true)
         settings = next
     }
 

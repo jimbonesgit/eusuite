@@ -1,7 +1,7 @@
 package com.eumeter.desktop.ui
 
 import androidx.compose.material.icons.outlined.Close
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,7 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import com.eumeter.ui.files.EuSwitch
+import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -435,7 +435,7 @@ internal fun PanelSettingsDialog(
                     Spacer(Modifier.width(6.dp))
                     // a fold: Down while closed, Up while open (docs/FAMILY_UI.md §4)
                     Icon(
-                        if (textStyleOpen) com.eumeter.ui.files.EuIcons.Previous else com.eumeter.ui.files.EuIcons.Next,
+                        if (textStyleOpen) com.eumeter.look.EuIcons.Previous else com.eumeter.look.EuIcons.Next,
                         contentDescription = null, modifier = Modifier.size(18.dp),
                     )
                 }

@@ -110,6 +110,10 @@ data class ReminderEditItem(
     /** MORE TIMES for the same text (Jim, 2026-09-21) — each with its
      *  own switch, stored under "also" on the same item. */
     val also: List<ReminderExtraTime> = emptyList(),
+    /** A FAMILY LINK this reminder opens when tapped (eu://…, eu-common's
+     *  EuLink): "answer Anna" opens her conversation in eumessages. Stored
+     *  under "link" on the item; "" = none. Kept through every edit. */
+    val link: String = "",
 ) {
     /** Every schedule in the engine's index order: main first. */
     val allSchedules: List<AlarmEditItem> get() = listOf(schedule) + also.map { it.schedule }
@@ -147,6 +151,7 @@ fun parseReminderEditItems(config: String?): List<ReminderEditItem> {
         ReminderEditItem(
             text = text, armed = o.optBoolean("armed", true), schedule = schedule,
             mainArmed = o.optBoolean("mainArmed", true), also = also,
+            link = o.optString("link", ""),
         )
     }
 }
@@ -177,6 +182,7 @@ fun remindersToJson(items: List<ReminderEditItem>): JSONArray {
         if (item.text.isBlank()) return@forEach
         val spec = alarmsToJson(listOf(item.schedule)).optJSONObject(0) ?: return@forEach
         spec.put("text", item.text.trim()).put("armed", item.armed)
+        if (item.link.isNotBlank()) spec.put("link", item.link.trim())
         if (item.also.isNotEmpty()) {
             spec.put("mainArmed", item.mainArmed)
             val also = JSONArray()

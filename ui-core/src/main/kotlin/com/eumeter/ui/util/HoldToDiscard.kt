@@ -1,7 +1,7 @@
 package com.eumeter.ui.util
 
 import androidx.compose.ui.text.style.TextOverflow
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture

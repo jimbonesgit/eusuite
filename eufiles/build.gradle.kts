@@ -28,6 +28,8 @@ android {
 
     defaultConfig {
         applicationId = "com.eumeter.eufiles"
+        // its door to the rest of the family: provider com.eumeter.eufiles.family (eu-seam)
+        manifestPlaceholders["euFamilyName"] = "eufiles"
         minSdk        = libs.versions.minSdk.get().toInt()
         targetSdk     = libs.versions.targetSdk.get().toInt()
         versionCode   = 1
@@ -62,11 +64,17 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     sourceSets["main"].kotlin.srcDir("../ui-core/src/main/kotlin/com/eumeter/ui/files")
+    // the family look (eu-look/kotlin), used by the viewers
+    sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
     // the shared eufiles screens (FilesManager over FilesHost) — the same files the desktop app compiles
     sourceSets["main"].kotlin.srcDir("../ui-core/src/main/kotlin/com/eumeter/ui/filesmanager")
 }
 
 dependencies {
+    // the family seam: one permission, one provider, one client (eu-seam)
+    implementation(project(":eu-seam"))
+    // the family's plain shared code (CSV, links, the matcher): ui-core's files folder uses it
+    implementation(project(":eu-common"))
     implementation(libs.core.ktx)
     implementation(libs.activity.compose)
     implementation(platform(libs.compose.bom))

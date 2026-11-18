@@ -82,6 +82,11 @@ class LogAdapter(private val store: DesktopStore) {
     /** The id the log renders [metricUid] under — for narrowing the timeline to one metric. */
     fun metricIdOf(metricUid: String): Long? = metrics().second[metricUid]
 
+    /** The config of the room the log knows as [roomId] (its house rules ride there), or null. */
+    fun roomConfigOf(roomId: Long): String? =
+        store.rows(T.ROOMS).filter { it.isLive && !it.optBoolean("isArchived") }
+            .withIndex().firstOrNull { (i, row) -> idOf(row, i) == roomId }?.value?.optString("config")
+
     /** roomUid -> id, and the names browse folders and session rows show. */
     private fun rooms(): Pair<Map<String, Long>, Map<Long, String>> {
         val idByUid = mutableMapOf<String, Long>()

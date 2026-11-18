@@ -65,11 +65,7 @@ object BrowserUseFormat {
         val count: Long? = null, val url: String = "", val title: String = "",
     ) {
         /** "yyyy-MM-dd" of [start] on the clock where it happened. */
-        val localDate: String get() {
-            val local = start + (tzOffsetMin ?: 0) * 60_000L
-            val c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = local }
-            return "%04d-%02d-%02d".format(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH))
-        }
+        val localDate: String get() = com.eumeter.common.UseRows.localDate(start, tzOffsetMin)
         /** The entry it reads as: seconds open, trackers counted, or one occurrence. */
         val value: Long get() = when (kind) {
             "session" -> (end - start) / 1000L

@@ -3,7 +3,7 @@ package com.eumeter.eumessages
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Add
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background

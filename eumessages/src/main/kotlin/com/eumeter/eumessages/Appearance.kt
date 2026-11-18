@@ -1,6 +1,6 @@
 package com.eumeter.eumessages
 
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import android.app.TimePickerDialog
 import android.content.Context
 import android.graphics.Bitmap
@@ -31,7 +31,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import com.eumeter.ui.files.EuSwitch
+import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -238,7 +238,23 @@ fun LaterDialog(store: Store, c: Conv, close: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf(c.remindNote) }
-    fun set(at: Long) { close(); scope.launch(Dispatchers.IO) { store.setRemind(c.id, at, note.trim()); Later.arm(context) } }
+    // ALSO AS AN EUMETER REMINDER (stage 7): with the conversation's link, so tapping it opens this thread.
+    // eumeter asks the person the first time (CaptureActivity); remembered here as the last choice.
+    val eumeterHere = remember { com.eumeter.seam.EuSeam.installed(context, com.eumeter.common.EuApps.EUMETER) }
+    val laterPrefs = remember { context.getSharedPreferences("later", Context.MODE_PRIVATE) }
+    var inEumeter by remember { mutableStateOf(eumeterHere && laterPrefs.getBoolean("inEumeter", false)) }
+    val capture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+    fun set(at: Long) {
+        close()
+        scope.launch(Dispatchers.IO) { store.setRemind(c.id, at, note.trim()); Later.arm(context) }
+        laterPrefs.edit().putBoolean("inEumeter", inEumeter).apply()
+        if (inEumeter && at > 0) runCatching {
+            capture.launch(android.content.Intent().setClassName(com.eumeter.common.EuApps.EUMETER.androidPackage!!, "com.eumeter.app.family.CaptureActivity")
+                .putExtra("text", listOf("Answer ${c.title.ifBlank { "this conversation" }}", note.trim()).filter { it.isNotBlank() }.joinToString(": "))
+                .putExtra("at", at)
+                .putExtra("link", threadLink(c).format()))
+        }
+    }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Answer later") },
@@ -246,6 +262,10 @@ fun LaterDialog(store: Store, c: Conv, close: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (c.remindAt > 0) Text("Set for ${momentLabel(context, c.remindAt)}.", Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                 OutlinedTextField(note, { note = it }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(), placeholder = { Text("A word to yourself (optional)") })
+                if (eumeterHere) Row(Modifier.fillMaxWidth().clickable { inEumeter = !inEumeter }.padding(top = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Also in eumeter's reminders", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    EuSwitch(inEumeter, { inEumeter = it })
+                }
                 Spacer(Modifier.height(6.dp))
                 for ((label, t) in laterMoments()) Row(Modifier.fillMaxWidth().clickable { set(t) }.padding(vertical = 11.dp)) {
                     Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)

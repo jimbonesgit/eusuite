@@ -1,6 +1,6 @@
 package com.eumeter.app.ui.screens.settings
 
-import com.eumeter.ui.files.EuLabel
+import com.eumeter.look.EuLabel
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement

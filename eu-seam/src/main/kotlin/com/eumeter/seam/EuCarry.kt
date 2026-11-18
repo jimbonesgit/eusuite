@@ -1,0 +1,79 @@
+package com.eumeter.seam
+
+import android.content.Context
+import android.os.Bundle
+import com.eumeter.common.EuApps
+import com.eumeter.common.SafeFile
+import java.io.File
+
+/**
+ * AN APP'S CARRY FOLDER, offered to eusync (docs/INTEGRATION.md §4). The
+ * folder stays in the app's private files (`files/carry/`); nothing goes to
+ * shared storage. eusync — and only eusync, by the package Android names —
+ * lists, reads and writes it over the family door, and carries it between
+ * the person's devices like any room folder. What goes in it is written in
+ * [com.eumeter.common.CarryJournal]'s form (one file per device), so a
+ * carry never conflicts.
+ *
+ * Off until the person turns "Carry with eusync" on in the app
+ * ([setEnabled]); while off, every carry method answers null (absent).
+ *
+ * Methods (an app's [EuOffers] passes them here with [answer]):
+ *  - `carryList` → `files`: "relpath\tsize:mtime" lines;
+ *  - `carryRead` arg=relpath → `bytes`;
+ *  - `carryWrite` arg=relpath, extras `bytes` → ok (safe write: temp, then move);
+ *  - `carryDelete` arg=relpath → ok.
+ * A file is at most [MAX_BYTES] (a Binder call carries about a megabyte).
+ */
+object EuCarry {
+    const val MAX_BYTES = 512 * 1024
+    val METHODS = listOf("carryList", "carryRead", "carryWrite", "carryDelete")
+
+    fun root(ctx: Context): File = File(ctx.filesDir, "carry")
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("eu-carry", Context.MODE_PRIVATE)
+    fun enabled(ctx: Context): Boolean = prefs(ctx).getBoolean("on", false)
+    fun setEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("on", on).apply()
+
+    /** What to list in hello when on. */
+    fun offers(ctx: Context): List<String> = if (enabled(ctx)) METHODS else emptyList()
+
+    /** The file [relpath] names inside the folder, or null when it would step outside it. */
+    fun resolve(root: File, relpath: String?): File? {
+        if (relpath.isNullOrBlank() || relpath.startsWith("/") || relpath.split('/').any { it == ".." || it.isEmpty() }) return null
+        val f = File(root, relpath)
+        return f.takeIf { it.canonicalPath.startsWith(root.canonicalPath + File.separator) }
+    }
+
+    /** Every file under [root]: relpath → "size:mtime". */
+    fun list(root: File): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        fun walk(dir: File, prefix: String) {
+            for (f in dir.listFiles().orEmpty().sortedBy { it.name }) {
+                if (f.name.startsWith(".") && f.name.endsWith(".part")) continue   // a write in flight
+                val rel = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
+                if (f.isDirectory) walk(f, rel) else out[rel] = "${f.length()}:${f.lastModified()}"
+            }
+        }
+        walk(root, "")
+        return out
+    }
+
+    /** The answer to a carry method; null when it isn't one, it's off, or [caller] isn't eusync. */
+    fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
+        if (method !in METHODS || !enabled(ctx) || caller != EuApps.EUSYNC.androidPackage) return null
+        val root = root(ctx).apply { mkdirs() }
+        return when (method) {
+            "carryList" -> Bundle().apply { putString("files", list(root).entries.joinToString("\n") { "${it.key}\t${it.value}" }) }
+            "carryRead" -> resolve(root, arg)?.takeIf { it.isFile && it.length() <= MAX_BYTES }?.let { Bundle().apply { putByteArray("bytes", it.readBytes()) } }
+            "carryWrite" -> {
+                val f = resolve(root, arg) ?: return null
+                val bytes = extras?.getByteArray("bytes")?.takeIf { it.size <= MAX_BYTES } ?: return null
+                SafeFile.write(f, bytes)
+                Bundle().apply { putBoolean("ok", true) }
+            }
+            "carryDelete" -> { resolve(root, arg)?.delete(); Bundle().apply { putBoolean("ok", true) } }
+            else -> null
+        }
+    }
+}

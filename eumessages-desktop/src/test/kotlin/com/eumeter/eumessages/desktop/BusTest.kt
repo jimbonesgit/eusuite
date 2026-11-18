@@ -120,6 +120,40 @@ class BusTest {
             org.json.JSONObject(out.toString(Charsets.UTF_8))
         }
 
+    /** LIVE (-Peumessages.live): a throwaway, unlinked, windowless Signal takes typing and Enter over the private line. */
+    @Test fun theSignalLineTypesAndPressesEnter() {
+        org.junit.Assume.assumeTrue(System.getProperty("eumessages.live") == "1" && File("/opt/Signal/signal-desktop").canExecute())
+        val dir = tmp.newFolder()
+        val p = ProcessBuilder(chromiumLine("/opt/Signal/signal-desktop", File(dir, "data"), File(dir, "line"), visible = false))
+            .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+        try {
+            val cdp = Cdp(File(dir, "line/in"), File(dir, "line/out"))
+            var page: String? = null
+            val end = System.currentTimeMillis() + 30_000
+            while (page == null && System.currentTimeMillis() < end) { page = runCatching { cdp.page() }.getOrNull(); if (page == null) Thread.sleep(300) }
+            assertTrue("a window to talk to", page != null)
+            // an unlinked Signal shows no conversations
+            // its window is still loading at first: an answer cut off by that is asked again
+            var ready = ""
+            while (ready.isEmpty() && System.currentTimeMillis() < end) { ready = runCatching { cdp.eval(page!!, SignalPage.READY) }.getOrDefault(""); if (ready.isEmpty()) Thread.sleep(300) }
+            Thread.sleep(2000)
+            assertEquals("false", cdp.eval(page!!, SignalPage.READY))
+            assertEquals("signed-out", cdp.eval(page, SignalPage.open("Ada", "")))
+            cdp.call("Emulation.setFocusEmulationEnabled", org.json.JSONObject().put("enabled", true), page)
+            cdp.eval(page, """(() => { const t = document.createElement('div'); t.id = 'probe'; t.contentEditable = 'true'; document.body.append(t);
+                t.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); window.__sent = t.innerText + '|trusted=' + e.isTrusted; t.textContent = ''; } });
+                t.focus(); return 'ok'; })()""")
+            cdp.call("Input.insertText", org.json.JSONObject().put("text", "one"), page)
+            cdp.key(page, "Enter", 13, shift = true)
+            cdp.call("Input.insertText", org.json.JSONObject().put("text", "two"), page)
+            assertEquals("one two", cdp.eval(page, "document.getElementById('probe').innerText.replace(/\\s+/g, ' ').trim()"))
+            cdp.key(page, "Enter", 13, shift = false)
+            assertEquals("one two|trusted=true", cdp.eval(page, "String(window.__sent).replace(/\\s+/g, ' ')"))
+            assertEquals("", cdp.eval(page, "document.getElementById('probe').innerText.trim()"))
+            cdp.close()
+        } finally { p.destroy(); if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly() }
+    }
+
     @Test fun eubrowserSendsWithNoPhone() {
         val store = Store(tmp.newFolder())
         val sock = tmp.newFolder().toPath().resolve("run/web.sock")
