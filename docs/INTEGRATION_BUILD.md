@@ -22,7 +22,7 @@ what to try on hardware.
 | 7 Capture in | **built**: share target; a family app adds a reminder (eumessages' answer-later), asked once | §5.7 |
 | 8 Carrier | **groundwork built and tested** (journal form, apps' carry folders over the seam, the suite tree, euweather's places); not wired into eusync's runs — needs Jim's call on where `eusuite/` lives | §5.8 |
 | 9 Shared grid, desktop faces | not started | §5.9 |
-| From Jim's notes in INTEGRATION.md (2026-11-18) | weather history **built** (§5.5); device link **planned** ([DEVICE_LINK.md](DEVICE_LINK.md)); morning routines and screen, location timeline: shapes proposed under his notes, waiting for his sign-off | INTEGRATION.md §5.1, §5.2, §5.5 |
+| From Jim's notes in INTEGRATION.md (2026-11-18) | weather history **built** (§5.5, recorded in the background, gaps filled); device link **planned** ([DEVICE_LINK.md](DEVICE_LINK.md), owner: eusync recommended); routines **designed** ([ROUTINES.md](ROUTINES.md)); `eusuite/` placement **decided** ([EUSUITE.md](EUSUITE.md)); location timeline: in eumaps, not started | INTEGRATION.md §5.1, §5.2, §5.5 |
 
 A snapshot of the tree before any of it: `git stash list` → "pre-integration
 snapshot 2026-11-18". Committed from 2026-11-18 on (Jim: "commit as you go").
@@ -204,6 +204,15 @@ eulock entries, eusync rooms; the ghosted look inside notes.
   adds up over a period, the rest don't), reads them live on the phone and
   from the sealed `weather-use/` files on the desktop. `UseRows.matches` /
   `numeric` are the one rule both sides use for which rows a metric means.
+  Kept in the background too (Jim: "a background constant weather
+  recorder"):
+  - Keeping history is a reason for euweather's background refresh, about
+    every 6 hours when it is the only reason.
+  - Missed days are filled from the service's recent past (`past_days`, up
+    to 92) into the history files only.
+  - The opt-in *Follow the phone in the background* (asks for background
+    location only when switched on) moves "here" to the last coarse fix
+    before a pass.
 
 Not yet: eumessages-desktop's own arrivals (they would double-count what the
 phone link already brings); re-seating phone-use and browser-use readers on
@@ -223,57 +232,61 @@ one registry.
 - **Every rule is off in a new room** (Jim: a room is first a separate
   place; always opt-in). Room settings, both devices, one shared editor
   (`ui-core` `HouseRulesEditor`):
-  - *Hold notifications*: Nothing · Messages · Everything;
-  - *Bring them when the session ends* (off: they wait under the bell);
-  - *Quiet* (euhome do-not-disturb);
-  - *Show what the phone did* — eumeter's own: a session shows phone use and
-    messages arrived (was always-on; now off by default, per room).
-- **The tray** (eumessages `Tray.kt`, `TrayScreen.kt`, `HeldActivity`):
-  held notifications are taken down as they come and kept (private
-  `tray.json`, a week, 500 at most). Messages still land in conversations as
-  ever; *Everything* also keeps every other app's notification. Never held:
-  calls, alarms, timers, navigation, media, anything ongoing or full-screen,
-  conversations marked "always through". While holding and something waits,
-  one silent minimum-importance line sits at the bottom of the shade. At the
-  end: up to four come back one by one (each opens where it came from), more
-  come as one list that opens the tray; or nothing comes, as the room chose.
-- **The tray as the baseline**: eumessages › Settings › Tray › *Keep
-  notifications in the tray* — the same holding, always, room or not.
-- **eumeter's bell** (`app/family/TrayBell.kt`): in the room banner and on
-  the home header, only while eumessages holds or something waits; a count,
-  a drop-down list ("since 14:02 · Work"), Open the tray, Clear. A window on
-  eumessages' `tray` offer, read every 4 s while in front; eumeter keeps
-  nothing and still reads no notification itself. A tap hands the item to
-  eumessages' `HeldActivity` (explicit, FAMILY_SEAM), which opens the app's
-  own notification intent with background-start allowed (it is in front).
+  - *Notifications only in the bell* (below);
+  - *Show what the phone did*, which is eumeter's own: a session shows phone
+    use and messages that arrived. It used to be always on; now it is off by
+    default, per room.
+- **Notifications: two settings, apart** (Jim 2026-11-18, replacing the
+  earlier hold / bring / quiet). Both are in eumessages › Settings ›
+  eumeter's bell.
+  1. **What the bell keeps.** Off · Messages (with "Emails count as
+     messages") · Everything (calls and alarms included; not media,
+     navigation or progress).
+     - It keeps a clearable history for two weeks, at most 1000 items, in
+       eumessages' private `tray.json`.
+     - It isn't tied to rooms, and keeping takes nothing away: notifications
+       still arrive as usual.
+  2. **Notifications only in the bell.** Each notification is taken down
+     (after 6 s), kept in the bell, and the phone is kept on do-not-disturb
+     priority. eumessages' own listener asks for that with
+     `requestInterruptionFilter`, and puts it back only if eumessages turned
+     it on. On whenever any of these holds:
+     - *always*, as its own switch;
+     - while a session runs in a room set to it, with *Follow eumeter's
+       rooms* on.
+
+     Never taken down: calls, alarms, timers, navigation, media, anything
+     ongoing or full-screen, conversations marked "always through". Nothing
+     is re-posted at the end. While it is on and something waits, one silent
+     line sits at the bottom of the shade.
+  - euhome no longer follows rooms: one owner for the quiet. It only puts
+    back a do-not-disturb it had turned on under the earlier rule.
+- **eumeter's bell** (`app/family/TrayBell.kt`): on the home header and in
+  the room banner whenever eumessages' bell is in use.
+  - It shows a count of what came since the bell was last opened (only that
+    moment is kept in eumeter).
+  - A drop-down lists the items, with "All of them in eumessages" and Clear.
+  - It is a window on eumessages' `tray` offer, read every 4 s while eumeter
+    is in front. eumeter stores nothing and reads no notification itself.
+  - **Watchdog:** eumeter asking makes eumessages wake its listener if the
+    system let it go (`InboxService.wake`). If it still isn't listening, or
+    has no access, the bell turns red and says so, with a tap to open it.
+- Opening an item hands it to eumessages' `HeldActivity` (explicit,
+  FAMILY_SEAM), which uses the app's own intent while eumessages still
+  holds it, and otherwise opens the app.
 - **Home goes to the running session's room** (Jim 2026-11-18): from
   anywhere in eumeter or another app, the Home key lands in the session's
   room (its main page if pressed while home is in front; where it was if
   already inside the room). Paused sessions don't count; several running =
   the one started last; only this phone's own sessions; a switch in
   Settings turns it off (§8 item 9). The in-app home button still leaves rooms.
-- euhome (**Follow eumeter's rooms**): do-not-disturb on while a quiet
-  room's rules are in force; put back only if euhome changed it.
 - Desktop: `context` op and `$XDG_RUNTIME_DIR/eu/context.json`.
 - The arithmetic of the session window is `ui-core`'s `SessionUse`
   (tested), ready for the desktop's session view.
 
-Limits, said in the UI: Android plays a notification's sound as it is
-posted, before any listener sees it, so *Everything* alone can't stop the
-first sound — *Quiet* (or the apps' channels made silent) does. An app's
-own "open" for a held notification lives only while eumessages runs; after
-that, opening one opens its app.
-
-What the person meets, case by case (an app's notification arriving while a
-room's session runs, eumessages following rooms):
-
-| Room's rules | At the moment it arrives | A few seconds later | At the session's end |
-|---|---|---|---|
-| Hold Everything, Quiet off | the phone sounds/vibrates as that app set it, the banner may drop down, the icon shows up top | taken down (6 s, so Android doesn't flag eumessages) and kept in the tray; the bell counts it | Bring on: up to 4 come back one by one (one sound for the lot), more as one list. Bring off: stay in the tray, bell reads "waiting from before" |
-| Hold Everything + Quiet (euhome, DND access) | no sound, no vibration, no banner (the phone's priority mode); calls and alarms per the phone's own do-not-disturb exceptions | the same: into the tray | do-not-disturb back off (if euhome turned it on), then as above |
-| Hold Messages | messages: the messaging app's own sound, then taken down into the tray; other apps' notifications untouched | | as above, messages only |
-| Quiet only | the phone's do-not-disturb: silent, left in the shade as usual | nothing taken | do-not-disturb off |
-| Never held, any rules | calls, alarms, timers, navigation, media, ongoing or full-screen ones, conversations marked "always through" | | |
+The one limit left: in *only in the bell*, a notification that the phone's
+do-not-disturb settings let through (a starred contact, say) still sounds
+before it is taken down.
 
 - **Desktop**: a visit opened in the log shows the same "During it" line
   (shared `SessionDuringLine`) for a room with *Show what the phone did*,
@@ -329,13 +342,15 @@ Built and tested, changing no current sync behaviour:
   Its switch ("Your other devices › Carry places with eusync") appears only
   once eusync offers `carrier` — so not yet.
 
-**Needs Jim's call before it runs:** where `eusuite/` lives on the Drive
-or server (beside the record's folder needs eusync to create or be given a
-second folder; `drive.file` scope only sees what eusync made or was picked),
-and whether the carry runs inside the personal record's pass or as its own.
-Then: eusync offers `carrier`, runs `SuiteTree.adopt()` + one `MirrorSync`
-per pass, and the desktop side uses plain folders
-(`~/.local/share/<app>/carry`) as `FileTree`s.
+**Where `eusuite/` lives: decided 2026-11-18**, at `<record>/eusuite/`, on
+the remote side only, with its own pass in the same run. Reasons and shape
+are in [EUSUITE.md](EUSUITE.md). Still to build:
+- eusync offers `carrier`;
+- eusync runs `SuiteTree.adopt()` plus a `MirrorSync` scoped to `eusuite/`
+  after the record's pass, and keeps `eusuite/` out of the record's own
+  listing;
+- the desktop side uses plain folders (`~/.local/share/<app>/carry`) as
+  `FileTree`s.
 
 ### 5.9 Shared grid and desktop faces — not started
 
@@ -373,13 +388,12 @@ build). Tests, all passing at the end:
 5. eumessages › Settings › Mirror › Let eumeter record these → next day a
    `messages-use/` file in the record folder; "Messages arrived" under
    Manage (archived) → bring to home.
-6. A room with *Hold notifications: Everything* + eumessages › Tray ›
-   Follow eumeter's rooms: start a session → notifications are taken down
-   after a few seconds and the bell in the banner counts them; tap one → it
-   opens in its app; Home from another app → back in the room; end the
-   session → they come back (or not, with "Bring them" off). *Quiet* +
-   euhome following + DND access: DND on during the session, off after.
-   Calls and alarms still ring.
+6. A room with *Notifications only in the bell* + eumessages › Settings ›
+   eumeter's bell › Follow eumeter's rooms: start a session → the phone goes
+   on do-not-disturb, notifications are taken down after a few seconds and
+   the bell counts them; tap one → it opens in its app; Home from another
+   app → back in the room; end the session → do-not-disturb off, nothing
+   re-posted, all of it still in the bell. Calls and alarms still ring.
 7. A room with *Show what the phone did* on: a past session shows
    "During it: …"; without it, nothing.
 8. Share text from a browser → "New note in eumeter".
@@ -388,9 +402,11 @@ build). Tests, all passing at the end:
 10. eumessages › a conversation › Answer later › "Also in eumeter's
     reminders" → eumeter asks once (where, and "without asking") → the
     reminder rings at the time and opens the conversation when tapped.
-11. eumessages › Settings › Tray › Keep notifications in the tray: an app's
-    notification goes into the tray after a few seconds; the bell shows on
-    eumeter's home header; the shade has one silent "waiting" line.
+11. eumessages › Settings › eumeter's bell › Everything: notifications
+    arrive as usual and are also in the bell on eumeter's home (count = new
+    since last opened). Messages + "Emails count as messages" off: an email
+    isn't kept. Turn off eumessages' notification access → the bell turns
+    red and says so.
 12. A count metric with a dozen entries shows the week-by-hour grid on its
     data page; eumessages' Mirror looks as before.
 13. Two rooms with sessions running: Home goes to the one started last;
@@ -417,7 +433,7 @@ ahead; these were taken as recommended:
    2026-11-18: only a session started **on this device** puts them in force
    here — another person's session in a shared room, or one left running on
    another device, never holds this phone's notifications (`OwnSessions`).
-7. The tray's items carry notification text to eumeter's bell over the
+7. The bell's items carry notification text to eumeter's bell over the
    seam (shown, never stored). Holding lives in eumessages because it alone
    has notification access; eumeter gets none.
 6. messages-use has one consent, on eumessages' side; eumeter adds no switch.

@@ -298,6 +298,7 @@ Built from faces (§3.4) and context (§3.5); the alarm itself is untouched
   - It is built as an ordinary drawer/page, so it can be as simple or as full as wanted.
 - **Generalised later**: the same "page on a trigger" for a time of day or a room session's start/end. A general rules engine stays set aside (§9.6) until calendar, health and places exist to trigger on.
 - **Decision needed**: does a routine live on each alarm's settings (simple, recommended), or in one list of routines?
+→ Jim, later on 2026-11-18: routines are not tied to alarms. An alarm is only one trigger; a routine is a trigger condition plus consequences (record, ask, present, change the home). Designed in [ROUTINES.md](ROUTINES.md).
 
 
 ### 5.2 Places, shared
@@ -317,6 +318,7 @@ places list (name, coordinates, a note) carried by eusync:
 - It needs background location and battery care.
 - Its daily files should be sealed by eulock before eusync carries them.
 - **Decision needed:** does eumaps hold the recorder, or a separate small recorder app? eumaps is a web app with an Android shell, so a native recorder inside its shell is the likely answer.
+→ Jim: in eumaps, for sure.
 *euweather showing saved places sounds great if its tucked behind saved places or an icon for not just cluttering the main area.
 
 → 2026-11-18: noted for when the shared places list exists: behind Places (or an icon), never on the main pages.

@@ -83,12 +83,22 @@ L1 alone is useful: it gives the "send it to my other device" people ask for
 
 ## 5. Decisions for Jim
 
-1. **Who owns the link on each device (sign-off).** Recommended: eumessages
-   keeps it on both. It already holds the permission, the pairing, the
-   helper and the settings page, and every other app reaches it through the
-   seam or socket. The alternatives are eusync, which carries everything
-   else but has internet, or a new small app. eumeter itself never: it gets
-   no Bluetooth permission.
+1. **Who owns the link on each device.** Jim, 2026-11-18: not
+   eumessages, since not every user has it; a new "eupair" is acceptable
+   (mark: a phone and a laptop joined by the family's dots) but may not be
+   needed. **Recommendation: eusync owns it.**
+   - Moving things between the person's devices is already eusync's whole
+     job: the link becomes its third carrier, beside Drive and WebDAV.
+   - Stage L5 (a sync with no server) is eusync's own work anyway.
+   - eusync is opt-in and never pushed, so someone who wants only the
+     nearby link turns eusync on with no account at all ("nearby only").
+   - The cost: eusync has internet, so things sent over Bluetooth pass
+     through an app that could also reach the network. eusync already holds
+     the record and, later, eulock's secrets, so this adds no new trust.
+   - eumessages keeps its own v1 link as a fallback while eusync is absent,
+     and moves onto eusync's link when eusync is present.
+   - eupair stays the answer if Jim prefers the link apart from anything
+     with internet.
 2. **Clipboard: only what is chosen (recommended), or followed
    automatically?** Android lets an app read the clipboard only while it is
    in front, so "following" would never work reliably on the phone anyway.
