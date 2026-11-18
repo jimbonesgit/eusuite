@@ -99,6 +99,11 @@ import com.eumeter.euweather.core.skyOf
 import com.eumeter.euweather.core.slot
 import com.eumeter.euweather.core.sunMark
 import com.eumeter.euweather.core.zoneOf
+import com.eumeter.euweather.core.forecastLineName
+import com.eumeter.euweather.core.graphSpans
+import com.eumeter.euweather.core.spanStep
+import com.eumeter.euweather.core.spanWords
+import kotlin.math.roundToInt
 import com.eumeter.look.EuGearMenu
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuNavRow
@@ -128,6 +133,9 @@ private enum class Overlay { NONE, PLACES, MORE, PAST, SOURCE, ACCURACY }
 
 /** The Explore page's name among the pages (the places go by [Place.page]). */
 private const val EXPLORE = "explore"
+
+/** The page after the last place: add one. */
+private const val ADD = "add"
 
 /**
  * EVERYTHING ONE PLACE'S PAGE HOLDS, kept while the app is open so a page
@@ -361,18 +369,13 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
 
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (places.isEmpty()) {
-            // Nothing to show yet: where the phone is, or a place by name.
-            val find = rememberLocate(onFound = { lat, lon -> store.moveHere(roundCoord(lat), roundCoord(lon), asked = true) }, onFail = { note = it })
-            Column(
-                Modifier.fillMaxSize().padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
-            ) {
-                Text("euweather", style = MaterialTheme.typography.headlineSmall)
-                Text("Where is the weather wanted?", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                Pill("Here, where the phone is", onClick = { note = "Finding where you are…"; find() }, glyph = Glyph.HERE, filled = true)
-                Pill("Choose a place", onClick = { overlay = Overlay.PLACES })
-                note?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
+            // Nothing to show yet: the add page is the whole screen — where the phone is, or a place by name.
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 60.dp, top = 14.dp)) {
+                    Text("euweather", style = MaterialTheme.typography.titleLarge)
+                    Text("Where is the weather wanted?", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                AddPlacePage(store, onAdded = { goTo = it.page }, modifier = Modifier.weight(1f))
             }
             // The gear is at the top right from the first screen on (units and the look can be set before any place is).
             Box(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp)) { gear() }
@@ -384,27 +387,29 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                     val here = places.indexOfFirst { it.here }
                     1 + if (here >= 0 && locationAllowed(app)) here else max(0, places.indexOf(store.selected))
                 },
-            ) { store.places.size + 1 }
+            ) { store.places.size + 2 }
             // The page settled on is the place "shown" (what the widget and the telling are about).
             LaunchedEffect(pager.settledPage, places) {
                 places.getOrNull(pager.settledPage - 1)?.let { if (it != store.selected) store.select(it) }
             }
             LaunchedEffect(goTo, places) {
                 val g = goTo ?: return@LaunchedEffect
-                val i = if (g == EXPLORE) 0 else places.indexOfFirst { it.page == g } + 1
+                val i = when (g) { EXPLORE -> 0; ADD -> places.size + 1; else -> places.indexOfFirst { it.page == g } + 1 }
                 if (i > 0 || g == EXPLORE) pager.animateScrollToPage(i)
                 goTo = null
             }
             val page = pager.currentPage
+            val adding = page == places.size + 1
             val shown = places.getOrNull(page - 1)
             val st = shown?.let { stateOf(it) }
             // Back from Explore is back to the weather, not out of the app.
-            BackHandler(enabled = page == 0 && overlay == Overlay.NONE) { scope.launch { pager.animateScrollToPage(1 + max(0, places.indexOf(store.selected))) } }
+            BackHandler(enabled = (page == 0 || adding) && overlay == Overlay.NONE) { scope.launch { pager.animateScrollToPage(1 + max(0, places.indexOf(store.selected))) } }
 
             Column(Modifier.fillMaxSize()) {
                 val f = st?.forecast
                 val status = when {
-                    page == 0 -> "Map · radar · satellite"
+                    page == 0 -> "Map · climate · models · around"
+                    adding -> "Search by name, or use the phone's location"
                     st == null -> ""
                     st.busy -> "Updating…"
                     f == null -> st.problem.orEmpty()
@@ -415,8 +420,8 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                     }
                 }
                 TopBar(
-                    title = if (page == 0) "Explore" else shown?.name.orEmpty(), here = shown?.here == true, status = status,
-                    pages = places.size + 1, page = page, herePage = places.indexOfFirst { it.here } + 1,
+                    title = when { page == 0 -> "Explore"; adding -> "Add a place"; else -> shown?.name.orEmpty() }, here = shown?.here == true, status = status,
+                    pages = places.size + 2, page = page, herePage = places.indexOfFirst { it.here } + 1,
                     onPlaces = { overlay = Overlay.PLACES },
                     onRefresh = if (st != null && !st.busy) ({ st.force = true; st.asked++ }) else null,
                     onExplore = { scope.launch { pager.animateScrollToPage(if (page == 0) 1 + max(0, places.indexOf(store.selected)) else 0) } },
@@ -424,12 +429,14 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                 )
                 HorizontalPager(
                     state = pager, modifier = Modifier.fillMaxWidth().weight(1f),
-                    key = { if (it == 0) EXPLORE else places.getOrNull(it - 1)?.page ?: "gone$it" },
+                    key = { if (it == 0) EXPLORE else if (it == places.size + 1) ADD else places.getOrNull(it - 1)?.page ?: "gone$it" },
                 ) { n ->
                     if (n == 0) {
                         val about = store.selected
                         // The map itself is made only once the page is settled on: a peek mid-swipe must not start a map (or its requests).
-                        if (about != null) ExplorePage(store, about, stateOf(about).forecast, live = pager.settledPage == 0, onOpen = { goTo = it.page })
+                        if (about != null) ExplorePage(store, about, forecastOf = { stateOf(it).forecast }, live = pager.settledPage == 0, onOpen = { goTo = it.page })
+                    } else if (n == places.size + 1) {
+                        AddPlacePage(store, onAdded = { goTo = it.page })
                     } else {
                         val place = places.getOrNull(n - 1) ?: return@HorizontalPager
                         // Keyed by the spot: when "here" moves, its page starts again for the new one.
@@ -451,6 +458,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                             onSource = { open(Overlay.SOURCE) },
                             onClimate = { d -> climateDate = d; open(Overlay.PAST) },
                             onAccuracy = { open(Overlay.ACCURACY) },
+                            onExplore = { goTo = EXPLORE },
                         )
                         }
                     }
@@ -465,7 +473,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             val place = store.selected
             val st = place?.let { states[it.page + "|" + it.key] }
             when (overlay) {
-                Overlay.PLACES -> PlacesScreen(store, onDone = { overlay = Overlay.NONE }, onPick = { goTo = it.page })
+                Overlay.PLACES -> PlacesScreen(store, onDone = { overlay = Overlay.NONE }, onPick = { goTo = it.page }, onAdd = { overlay = Overlay.NONE; goTo = ADD })
                 Overlay.PAST -> if (place != null) ClimateScreen(store, place, st?.forecast, climateDate, done)
                 Overlay.SOURCE -> st?.forecast?.let { f -> if (place != null) SourceScreen(store, place, f, st.runs, done) }
                 Overlay.ACCURACY -> if (place != null) AccuracyScreen(store, place, done)
@@ -499,11 +507,12 @@ private fun TopBar(
                 GlyphIcon(Glyph.DOWN, scheme.onSurfaceVariant, Modifier.padding(start = 4.dp).size(18.dp))
             }
             Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                // The pages, as marks: the map, here, then a dot a place. The one shown is in the accent.
+                // The pages, as marks: the map, here, a dot a place, and the add page's plus. The one shown is in the accent.
                 for (i in 0 until pages) {
                     val tint = if (i == page) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.45f)
                     when (i) {
                         0 -> GlyphIcon(Glyph.MAP, tint, Modifier.padding(end = 5.dp).size(11.dp))
+                        pages - 1 -> GlyphIcon(Glyph.ADD, tint, Modifier.padding(end = 5.dp).size(11.dp))
                         herePage -> GlyphIcon(Glyph.HERE, tint, Modifier.padding(end = 5.dp).size(9.dp))
                         else -> Box(Modifier.padding(end = 5.dp).size(6.dp).clip(CircleShape).background(tint))
                     }
@@ -511,7 +520,7 @@ private fun TopBar(
                 if (status.isNotBlank()) Text(status, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (page != 0) IconBtn(Glyph.REFRESH, "Update the forecast", onClick = { onRefresh?.invoke() }, enabled = onRefresh != null)
+        if (page != 0 && page != pages - 1) IconBtn(Glyph.REFRESH, "Update the forecast", onClick = { onRefresh?.invoke() }, enabled = onRefresh != null)
         IconBtn(Glyph.MAP, if (page == 0) "Back to the weather" else "Explore the map", onClick = onExplore, tint = if (page == 0) scheme.primary else scheme.onSurfaceVariant)
         // The gear is the LAST action: a tap drops the quick settings down, "Open settings" under them.
         gear()
@@ -549,6 +558,7 @@ internal fun SunTime(up: Boolean, text: String, color: Color) {
  * chips right under it; the days, each opening into its own detail; then
  * the folds for whoever wants a level deeper.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun PlacePage(
     place: Place,
@@ -559,6 +569,7 @@ private fun PlacePage(
     onSource: () -> Unit,
     onClimate: (LocalDate) -> Unit,
     onAccuracy: () -> Unit,
+    onExplore: () -> Unit,
 ) {
     val usual = st.usual
     val ctx = LocalContext.current
@@ -576,7 +587,8 @@ private fun PlacePage(
     val spread = st.spread?.takeIf { it.fits(h.size) }
     val air = st.air?.takeIf { it.aqi.size == h.size }
     val conditions = store.conditions
-    val known = st.runs.filter { it.known }
+    // The model the forecast itself comes from (Settings › Forecast from) is the forecast's own line — not drawn twice.
+    val known = st.runs.filter { it.known && it.model != store.source }
     val hidden = store.hiddenModels
     val focus = st.focus?.takeIf { m -> m !in hidden && known.any { it.model == m } }
     val drawn = known.filter { it.model !in hidden }
@@ -585,11 +597,16 @@ private fun PlacePage(
     val nowF = f.indexAt(nowMs)
     val nowIdx = if (nowF.isNaN()) -1 else nowF.toInt()
     val start = max(0, nowIdx - 1)
-    val count = min(48, h.size - start)
+    // How wide the graph looks: the person's span (the slider under it), as far as the forecast reaches.
+    val spans = graphSpans(h.size - start)
+    val spanAt = spanStep(spans, store.graphSpan)
+    val count = spans.getOrNull(spanAt) ?: 0
     val look = st.cursor?.takeIf { it in 0 until h.size }
     val today = if (nowIdx >= 0) h.time[nowIdx].toLocalDate() else null
     val usualOf: ((LocalDate) -> Pair<Float, Float>?)? = usual?.let { n -> { date: LocalDate -> slot(date).let { k -> n.lowQ[2][k] to n.highQ[2][k] } } }
 
+    // DRAG DOWN TO UPDATE (Jim, 2026-11-18), the same as the bar's update button — and, like it, not sent again within a minute.
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = st.busy, onRefresh = { st.force = true; st.asked++ }, modifier = Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
         // ── Now, or the hour under the finger. ──
         val at = look?.toFloat() ?: nowF
@@ -632,14 +649,7 @@ private fun PlacePage(
                     ) + conditions.filter { it.holds(h, whole) }.map { it.name }
                     Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 }
-                // The sun, for the day looked at: up, down, and how long between.
-                f.days.firstOrNull { it.date == seen && it.sunrise != null && it.sunset != null }?.let { d ->
-                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        SunTime(true, clock(d.sunrise!!), colors.warmB)
-                        SunTime(false, clock(d.sunset!!), colors.warmB)
-                        Text(words.length(d.sunrise, d.sunset) + " of day", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+                // (Sunrise and sunset are on the graph, at its foot, and in the Sun fold — not said again here.)
             }
         }
 
@@ -648,13 +658,21 @@ private fun PlacePage(
             f, start, count, nowF, look, onCursor = { st.cursor = it }, lines = store.lines, units = units,
             hourTick = { hourTickText(it, words.h24) }, dayLabel = { weekday(it.toLocalDate()) }, colors = colors,
             conditions = conditions, models = modelLines, usual = usualOf,
-            spread = spread, air = air?.aqi, clock = ::clock,
+            spread = spread, air = air?.aqi, clock = ::clock, mainDim = focus != null,
         )
+        // ── How wide the graph looks: half a day to the whole forecast. ──
+        if (spans.size > 1) SpanSlider(spans, spanAt) { store.useGraphSpan(spans[it]) }
+        // ── What else the graph can show: a chip per line, on and off right here (also in Settings). ──
+        LineChips(store)
         // ── The models, right at the graph: a chip each, with its reading at the hour looked at. ──
         if (known.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                // The forecast's own line, named among them (it is not a switch).
-                ModelChip(store.source?.title ?: "Forecast", null, units.temp(h.temp.at(at)), ChipState.SHOWN, warm = Brush.horizontalGradient(listOf(colors.warmA, colors.warmB)), onClick = null)
+                // The forecast's own line (the thick warm one), named among them: "Best match" or the model chosen
+                // in Settings. A tap on it puts back a model picked out, so the forecast is the line that stands out again.
+                ModelChip(
+                    forecastLineName(store.source), null, units.temp(h.temp.at(at)), ChipState.SHOWN,
+                    warm = Brush.horizontalGradient(listOf(colors.warmA, colors.warmB)), onClick = if (focus != null) ({ st.focus = null }) else null,
+                )
                 for (r in known) {
                     val state = when { r.model in hidden -> ChipState.HIDDEN; r.model == focus -> ChipState.PICKED; else -> ChipState.SHOWN }
                     val rain = r.rain.getOrNull(whole + 1)?.takeIf { !it.isNaN() && it >= WET_MM }
@@ -681,7 +699,12 @@ private fun PlacePage(
                             style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
                         )
                     }
-                    Text("Thin lines: each model's temperature; thin steps over the rain bars: its rain. Tap a model to pick it out, again to hide it, again to bring it back.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.75f))
+                    Text(
+                        "Thick warm line: the forecast — ${if (store.source == null) "Best match, the service's pick of the finest model for each hour" else "${store.source!!.title}, as chosen in Settings"}" +
+                            (if (focus != null) " (faint while ${focus.title} is picked out)" else "") + ". " +
+                            "Thin lines: each other model's temperature; thin steps over the rain bars: its rain. Tap a model to pick it out, again to hide it, again to bring it back.",
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    )
                 }
             }
         }
@@ -690,8 +713,12 @@ private fun PlacePage(
         Spacer(Modifier.height(8.dp))
         DayList(f, st, store, colors, words, nowF, nowIdx, today, modelLines, drawn, usualOf)
 
+        // ── Explore this place: its radar map, its climate, the models' record, the land around. ──
+        Spacer(Modifier.height(8.dp))
+        EuNavRow("Explore ${place.name}", onClick = onExplore, modifier = Modifier.padding(horizontal = 8.dp), about = "Radar and the next hour · 30 years of climate · how the models have done · around")
+
         // ── A level deeper, for whoever wants it. Closed, each fold is one line with its own key figure. ──
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(4.dp))
         fun dayMonth(d: LocalDate) = "${d.dayOfMonth} ${d.month.getDisplayName(DateTextStyle.FULL_STANDALONE, locale)}"
 
         // Climate, IN the weather: what this date usually brings, with the forecast set in it.
@@ -779,6 +806,39 @@ private fun PlacePage(
             EuNavRow("Every hour as numbers", onClick = onSource, modifier = Modifier.padding(horizontal = 8.dp), about = "The sentence, the models, the requests")
         }
         Spacer(Modifier.height(20.dp))
+    }
+    }
+}
+
+/** The graph's width, as a slider of [spans] (hours) with what is shown said beside it. */
+@Composable
+internal fun SpanSlider(spans: List<Int>, at: Int, onPick: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (at == spans.lastIndex) "All ${spanWords(spans[at])}" else "Next ${spanWords(spans[at])}",
+            Modifier.width(96.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false,
+        )
+        androidx.compose.material3.Slider(
+            value = at.toFloat(), onValueChange = { v -> val i = v.roundToInt().coerceIn(0, spans.lastIndex); if (i != at) onPick(i) },
+            valueRange = 0f..spans.lastIndex.toFloat(), steps = (spans.size - 2).coerceAtLeast(0), modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/**
+ * THE GRAPH'S OTHER LINES, right under it (Jim, 2026-11-18: "where are the
+ * chart buttons to see other data points for the day?"): a chip per line —
+ * feels like, dew point, rain chance, wind, cloud, pressure, humidity, UV,
+ * air, how sure — on and off in place; the same switches as Settings'.
+ * Every graph in the app (the days' too) draws the same set.
+ */
+@Composable
+internal fun LineChips(store: Store) {
+    ChipRow(Modifier.padding(vertical = 2.dp)) {
+        for (l in Line.entries) androidx.compose.material3.FilterChip(
+            selected = l in store.lines, onClick = { store.setLine(l, l !in store.lines) },
+            label = { EuLabel(if (l == Line.SPREAD) "How sure" else l.title) },
+        )
     }
 }
 

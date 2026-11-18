@@ -8,7 +8,11 @@ depth one "More" away. Open model data, no account, no key.
 Pages side by side, swiped between (round of 2026-11-17, after the first
 days on Jim's phone): **Explore** (the map) at the far left, then
 **Here** — the phone's own position, the page the app opens on once
-location has been allowed — then the saved places in the person's order.
+location has been allowed — then the saved places in the person's order,
+and last **Add a place** (search by name, or the phone's location; round
+of 2026-11-18). Places are reordered by dragging a row's grip in Places
+(`EuDragColumn`, eu-look — the family's one drag list, after eumeter's
+reminders); "Here" stays first.
 The bar across the top (eumeter's manner: two quiet lines at the left, a
 close group of icons at the right) names the page, shows where it stands
 among the others (map mark · here arrow · a dot a place), and opens
@@ -16,16 +20,23 @@ Places; its icons are update, Explore and settings.
 
 ## The plain screen
 
-Temperature · one sentence ("Light rain until 14:00") · sunrise and sunset ·
-the next 48 hours as a graph (temperature line, rain bars, night bands,
-the sun's rising and setting marked on the hours) · the models' chips ·
-the days. Touch the graph to ask about an hour ("Now" appears, to go back);
+Temperature · one sentence ("Light rain until 14:00") · the next 48 hours
+as a graph (temperature line, rain bars, night bands, the sun's rising and
+setting as dashed lines with their times at the graph's FOOT) · a slider
+for how wide the graph looks (12 hours to the whole forecast) · a chip per
+extra line (feels like, dew, wind, cloud, pressure, humidity, UV, air, how
+sure) · the models' chips · the days. Drag down to update. Touch the graph to ask about an hour ("Now" appears, to go back);
 tap a day to open it INTO ITS DETAIL in place — its hours as the same
 graph, rain, wind, sun, what each model makes of it — and again to close.
 
 **Every graph has an explicit scale**: round figures down the left, the
 unit named once above them (`core/Axis.kt`); the forecast graph carries
 rain's scale at the right as well, and each strip its own two figures.
+
+**The forecast's own line** (thick, warm) is named among the chips:
+"Best match" (the service's pick of the finest model each hour) or the
+model chosen in Settings, which is then not drawn a second time. While a
+model is picked out, the forecast's line goes faint.
 
 **The models' lines are on by default** — every model, temperature as a
 thin line and rain as a thin stepped outline over the bars — and are

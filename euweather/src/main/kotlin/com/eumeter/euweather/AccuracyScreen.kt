@@ -70,7 +70,7 @@ private const val SCORES_FRESH_MS = 24 * 3_600_000L
  * scores; a score is only as good as both.
  */
 @Composable
-fun AccuracyScreen(store: Store, place: Place, onDone: () -> Unit) {
+fun AccuracyScreen(store: Store, place: Place, onDone: () -> Unit, header: Boolean = true) {
     var scores by remember { mutableStateOf<List<ModelScore>>(emptyList()) }
     var truth by remember { mutableStateOf<Truth?>(null) }
     var fetchedAt by remember { mutableStateOf(0L) }
@@ -156,7 +156,8 @@ fun AccuracyScreen(store: Store, place: Place, onDone: () -> Unit) {
     val units = store.units
     val colors = graphColors()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Header("Which model does best here", onDone)
+        // Inside Explore the page has the section chips above it in place of a bar.
+        if (header) Header("Which model does best here", onDone)
         if (scores.isEmpty()) {
             Note(if (busy) "Getting what each model said about ${place.name} over the last $ACCURACY_DAYS days…" else problem ?: "No model could be scored for this place.")
             return@Column

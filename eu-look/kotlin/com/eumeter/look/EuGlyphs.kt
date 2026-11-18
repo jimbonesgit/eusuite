@@ -26,6 +26,11 @@ internal object EuGlyphs {
         glyph("Up", "M4,12l1.41,1.41L11,7.83V20h2V7.83l5.58,5.59L20,12l-8,-8 -8,8z")
     }
 
+    /** Drag to move (Material's DragHandle): the grip on a row of a list that can be reordered ([EuDragColumn]). */
+    val Drag: ImageVector by lazy {
+        glyph("Drag", "M20,9H4v2h16V9zM4,15h16v-2H4V15z")
+    }
+
     /** A row that leads somewhere (eumeter's ArrowForwardIos). */
     val Into: ImageVector by lazy {
         ImageVector.Builder("Into", 24.dp, 24.dp, 24f, 24f, autoMirror = true)

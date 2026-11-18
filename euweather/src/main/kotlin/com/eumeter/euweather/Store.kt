@@ -64,6 +64,18 @@ class Store(private val ctx: Context) {
         savePlaces()
     }
 
+    /** Moves the place at [from] to [to] (a drag in Places) — the person's order; "Here" keeps the first page. */
+    fun move(from: Int, to: Int) {
+        val next = com.eumeter.euweather.core.movedWithin(places, from, to) { it.here }
+        if (next == places) return
+        places = next
+        savePlaces()
+    }
+
+    /** How many hours the forecast graph spans (its slider); the next two days until changed. */
+    var graphSpan by mutableStateOf(prefs.getInt("graph_span", com.eumeter.euweather.core.GRAPH_SPAN_DEFAULT)); private set
+    fun useGraphSpan(hours: Int) { graphSpan = hours; prefs.edit().putInt("graph_span", hours).apply() }
+
     /**
      * The models drawn over the forecast: ALL of them, by default (Jim,
      * 2026-11-17) — one request beside each fresh forecast. A model with

@@ -110,23 +110,6 @@ private class Prediction(val patch: Patch, val motion: Motion, val base: RadarFr
 }
 
 /**
- * EXPLORE — the page to the left of the weather: the map, to look around
- * on. The map itself (a WebView, a renderer, its requests) is made only
- * once the page has been settled on ([live]); a peek mid-swipe shows what
- * the page is, and starts nothing.
- */
-@Composable
-fun ExplorePage(store: Store, place: Place, shown: Forecast?, live: Boolean, onOpen: (Place) -> Unit) {
-    var started by remember { mutableStateOf(false) }
-    LaunchedEffect(live) { if (live) started = true }
-    if (started) ExploreMap(store, place, shown, onOpen)
-    else Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
-        GlyphIcon(Glyph.MAP, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(44.dp))
-        Text("The map: measured radar and the hour after it, yesterday's satellite picture, your places. Hold a spot to ask about it.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-    }
-}
-
-/**
  * THE MAP: a real one — eumaps' own base (MapLibre on OpenFreeMap, from the
  * same vendored files) with measured RADAR over it, the hour after the
  * radar as a stated prediction, and the person's places marked with their
@@ -140,7 +123,7 @@ fun ExplorePage(store: Store, place: Place, shown: Forecast?, live: Boolean, onO
  */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
-private fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Place) -> Unit) {
+internal fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Place) -> Unit, onClimate: (Place) -> Unit) {
     val zone = shown?.zone
     val ctx = LocalContext.current
     val h24 = remember { DateFormat.is24HourFormat(ctx) }
@@ -164,8 +147,9 @@ private fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Pl
     var naming by remember { mutableStateOf<String?>(null) }
     // Where the map is looking (its centre), as the page last said.
     var view by remember { mutableStateOf<Pair<Double, Double>?>(null) }
-    // The hour after the radar: asked for, worked out, or why it could not be.
-    var predictOn by remember { mutableStateOf(false) }
+    // The hour after the radar: ON by default (Jim, 2026-11-18: "radar should default to including the next
+    // hour") — worked out, or why it could not be. The chip still switches it off.
+    var predictOn by remember { mutableStateOf(true) }
     var prediction by remember { mutableStateOf<Prediction?>(null) }
     var predictNote by remember { mutableStateOf<String?>(null) }
     val main = remember { Handler(Looper.getMainLooper()) }
@@ -231,6 +215,13 @@ private fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Pl
     }
     DisposableEffect(Unit) { onDispose { web.destroy() } }
     fun js(code: String) { if (ready && !gone) web.evaluateJavascript(code, null) }
+    // The place explored changed (Explore's place chips): the map goes to it. The first time, it is already there.
+    var centredOn by remember { mutableStateOf(place.key) }
+    LaunchedEffect(ready, place.key) {
+        if (!ready || centredOn == place.key) return@LaunchedEffect
+        centredOn = place.key
+        js(String.format(Locale.ROOT, "euw.goTo(%.2f, %.2f, 7);", place.lat, place.lon))
+    }
 
     // The frames: now, and again every five minutes while the map is open (a new one appears every ten).
     LaunchedEffect(Unit) {
@@ -387,6 +378,8 @@ private fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Pl
                             }
                         }
                     } }
+                    // The past at any spot on Earth: its thirty years, as for a saved place.
+                    if (naming == null) TextButton(onClick = { onClimate(p.copy(name = name ?: coords(p.lat, p.lon))) }) { Text("Climate", maxLines = 1, softWrap = false) }
                     if (pf != null && naming == null) TextButton(onClick = { naming = probeNear?.first?.takeIf { name == it }.orEmpty() }) { Text("Save", maxLines = 1, softWrap = false) }
                     TextButton(onClick = { probe = null; naming = null }) { Text("Close", maxLines = 1, softWrap = false) }
                 }
@@ -418,7 +411,8 @@ private fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Pl
             // The hour after: ours, unless the radar service gives forecast frames of its own (then those are already on the slider).
             if (!ownNowcast) FilterChip(selected = predictOn, onClick = { predictOn = !predictOn }, label = { Text("Next hour", maxLines = 1, softWrap = false) })
             FilterChip(selected = satelliteOn, onClick = { satelliteOn = !satelliteOn }, label = { Text("Satellite $satelliteDay", maxLines = 1, softWrap = false) })
-            for (p in store.places) Pill(listOfNotNull(p.name, tempAt(p)).joinToString(" "), onClick = { js(String.format(Locale.ROOT, "euw.goTo(%.2f, %.2f, 8);", p.lat, p.lon)) }, glyph = if (p.here) Glyph.HERE else null)
+            // Back to the place explored, once the map has been moved off it (the places themselves are Explore's chips above).
+            Pill(listOfNotNull(place.name, tempAt(place)).joinToString(" "), onClick = { js(String.format(Locale.ROOT, "euw.goTo(%.2f, %.2f, 8);", place.lat, place.lon)) }, glyph = if (place.here) Glyph.HERE else Glyph.MAP)
         }
         val f = frames.getOrNull(index)
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {

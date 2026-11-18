@@ -80,6 +80,8 @@ private val MAIN_H = 214.dp
 private val STRIP_H = 58.dp
 private val AXIS_H = 20.dp
 private val COND_H = 24.dp
+/** The row under the hours where sunrise and sunset are named (Jim, 2026-11-18: at the foot of the graph, not its head). */
+private val SUN_H = 18.dp
 /** Room at the right for the rain's scale. */
 private val RAIN_GUTTER = 28.dp
 private val TEMP_STEPS = doubleArrayOf(1.0, 2.0, 5.0)
@@ -125,6 +127,8 @@ fun Meteogram(
     air: FloatArray? = null,
     /** How a time of day is written, for the sunrise and sunset marks; null = marks without their times. */
     clock: ((LocalDateTime) -> String)? = null,
+    /** The forecast's own line drawn faint: one of [models] is picked out, and it alone is to stand out. */
+    mainDim: Boolean = false,
 ) {
     val h = f.hourly
     if (count < 2 || start < 0 || start + count > h.size) return
@@ -139,9 +143,15 @@ fun Meteogram(
     val small = TextStyle(fontSize = 11.sp, color = colors.muted)
     val value = TextStyle(fontSize = 12.sp, color = colors.text)
     val send by rememberUpdatedState(onCursor)
+    // The sun's row under the hours: there when any rising or setting falls in view.
+    val t0 = h.time[0]
+    val sunInView = f.days.any { d ->
+        listOf(d.sunrise, d.sunset).any { t -> t != null && (Duration.between(t0, t).toMinutes() / 60f).let { it >= start - 0.5f && it <= start + count - 0.5f } }
+    }
+    val sunH = if (sunInView) SUN_H else 0.dp
 
     Canvas(
-        modifier.fillMaxWidth().height(MAIN_H + COND_H * conditions.size + STRIP_H * strips.size + AXIS_H)
+        modifier.fillMaxWidth().height(MAIN_H + COND_H * conditions.size + STRIP_H * strips.size + AXIS_H + sunH)
             .pointerInput(start, count) {
                 fun idx(x: Float) = start + ((x - AXIS_GUTTER.toPx()) / ((size.width - AXIS_GUTTER.toPx() - RAIN_GUTTER.toPx()) / count.toFloat()) - 0.5f).roundToInt().coerceIn(0, count - 1)
                 detectTapGestures(onPress = { send(idx(it.x)) })
@@ -165,33 +175,38 @@ fun Meteogram(
         // Night, as a darker band behind everything.
         for (i in start..end) if (!h.isDay[i]) drawRect(colors.night, Offset(x(i.toFloat()) - step / 2, 0f), Size(step + 0.5f, plotBottom))
 
-        // Midnights: a line through every strip, the weekday beside it.
+        // Midnights: a line through every strip, the weekday beside it — a name only where the last one leaves room.
         var firstMidnight = -1
+        var dayRight = -Float.MAX_VALUE
+        val wide = count > 100
         for (i in start..end) if (h.time[i].hour == 0 && i > start) {
             if (firstMidnight < 0) firstMidnight = i
             drawLine(colors.grid, Offset(x(i.toFloat()), 0f), Offset(x(i.toFloat()), plotBottom), 1.dp.toPx())
-            if (x(i.toFloat()) + 30.dp.toPx() < plotR) label(tm, dayLabel(h.time[i]), x(i.toFloat()) + 4.dp.toPx(), 2.dp.toPx(), small)
+            val l = tm.measure(dayLabel(h.time[i]), small, maxLines = 1)
+            val lx = x(i.toFloat()) + 4.dp.toPx()
+            if (lx > dayRight && lx + l.size.width < plotR) { drawText(l, topLeft = Offset(lx, 2.dp.toPx())); dayRight = lx + l.size.width + 6.dp.toPx() }
         }
         // The day the window opens in gets its name too, when there is room.
-        if (firstMidnight < 0 || firstMidnight - start >= 6) label(tm, dayLabel(h.time[start]), padL + 4.dp.toPx(), 2.dp.toPx(), small)
+        if (firstMidnight < 0 || firstMidnight - start >= (if (wide) 12 else 6)) label(tm, dayLabel(h.time[start]), padL + 4.dp.toPx(), 2.dp.toPx(), small)
 
-        // ── Sunrise and sunset, where they fall on these hours: a mark and its time. ──
-        val t0 = h.time[0]
+        // ── Sunrise and sunset, where they fall on these hours: a dashed line up the graph, and at its FOOT
+        // (under the hours) the mark and the time — the top is the day names' and the temperature's. ──
         var sunRight = padL
+        val sunY = plotBottom + AXIS_H.toPx() + SUN_H.toPx() / 2f
         for (d in f.days) for ((t, up) in listOf(d.sunrise to true, d.sunset to false)) {
             if (t == null) continue
             val at = Duration.between(t0, t).toMinutes() / 60f
             if (at < start - 0.5f || at > end + 0.5f) continue
             val px = x(at)
-            drawLine(colors.warmB.copy(alpha = 0.45f), Offset(px, 32.dp.toPx()), Offset(px, mainH), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx())))
-            val text = clock?.invoke(t).orEmpty()
+            drawLine(colors.warmB.copy(alpha = if (wide) 0.25f else 0.45f), Offset(px, 16.dp.toPx()), Offset(px, mainH), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx())))
+            val text = if (wide) "" else clock?.invoke(t).orEmpty()
             val l = if (text.isEmpty()) null else tm.measure(text, small.copy(color = colors.warmB), maxLines = 1)
             val w = 13.dp.toPx() + (l?.size?.width ?: 0)
             val left = (px - w / 2).coerceIn(padL, max(padL, plotR - w))
             if (left < sunRight) continue          // no room beside the last one: the line alone
             sunRight = left + w + 4.dp.toPx()
-            sunMark(Offset(left + 5.dp.toPx(), 24.dp.toPx()), 5.dp.toPx(), up, colors.warmB)
-            if (l != null) drawText(l, topLeft = Offset(left + 13.dp.toPx(), 24.dp.toPx() - l.size.height / 2f - 2.dp.toPx()))
+            sunMark(Offset(left + 5.dp.toPx(), sunY + 1.dp.toPx()), 5.dp.toPx(), up, colors.warmB)
+            if (l != null) drawText(l, topLeft = Offset(left + 13.dp.toPx(), sunY - l.size.height / 2f))
         }
 
         // ── Rain: bars for the hour ENDING at each point, from the floor; its scale at the right. ──
@@ -203,7 +218,8 @@ fun Meteogram(
             for (i in start..end) {
                 val v = h.rain[i]
                 if (v.isNaN() || v <= 0f) continue
-                drawRect(colors.rain.copy(alpha = 0.7f), Offset(x(i.toFloat()) - step + 1f, yRain(v)), Size(step - 2f, mainH - yRain(v)))
+                val gap = if (step > 4f) 1f else 0f
+                drawRect(colors.rain.copy(alpha = 0.7f), Offset(x(i.toFloat()) - step + gap, yRain(v)), Size(step - 2 * gap, mainH - yRain(v)))
             }
             // Each model's rain: the outline its own bars would have.
             for (m in models) {
@@ -252,7 +268,7 @@ fun Meteogram(
         }
         if (lo <= hi) {
             if (hi - lo < 4f) { val mid = (hi + lo) / 2; lo = mid - 2f; hi = mid + 2f }
-            val top = 50.dp.toPx(); val bottom = mainH - 24.dp.toPx()
+            val top = 40.dp.toPx(); val bottom = mainH - 24.dp.toPx()
             fun y(v: Float) = bottom - (v - lo) / (hi - lo) * (bottom - top)
             yAxis(
                 tm, niceTicks(units.tempValue(lo), units.tempValue(hi), 5, TEMP_STEPS), { y(units.tempFromShown(it)) }, small,
@@ -302,7 +318,8 @@ fun Meteogram(
                     path(m.temp, start, end, ::x, ::y), m.color.copy(alpha = if (m.dim) 0.22f else 1f),
                     style = Stroke((if (m.strong) 2.6f else 1.4f).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
-                drawPath(line, warm, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                // The forecast's own line — faint while one model is picked out, so that one alone stands out.
+                drawPath(line, warm, alpha = if (mainDim) 0.3f else 1f, style = Stroke((if (mainDim) 1.5f else 2.5f).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 
                 // The window's warmest and coldest hour, named on the line.
                 if (firstOk != null) {
@@ -386,15 +403,15 @@ fun Meteogram(
 
         // Now (the accent), and the cursor, through everything.
         if (!now.isNaN() && now >= start && now <= end) {
-            drawLine(colors.accent.copy(alpha = 0.85f), Offset(x(now), 34.dp.toPx()), Offset(x(now), plotBottom), 1.5.dp.toPx())
+            drawLine(colors.accent.copy(alpha = 0.85f), Offset(x(now), 16.dp.toPx()), Offset(x(now), plotBottom), 1.5.dp.toPx())
         }
         if (cursor != null && cursor in start..end) {
-            drawLine(colors.text.copy(alpha = 0.6f), Offset(x(cursor.toFloat()), 34.dp.toPx()), Offset(x(cursor.toFloat()), plotBottom), 1.dp.toPx())
+            drawLine(colors.text.copy(alpha = 0.6f), Offset(x(cursor.toFloat()), 16.dp.toPx()), Offset(x(cursor.toFloat()), plotBottom), 1.dp.toPx())
         }
 
-        // Hours along the bottom: every six, every three when the window is a day or less.
-        val every = if (count <= 26) 3 else 6
-        for (i in start..end) if (h.time[i].hour % every == 0) label(tm, hourTick(h.time[i].hour), x(i.toFloat()), plotBottom + 3.dp.toPx(), small, 0.5f)
+        // Hours along the bottom: every three for a day or less, then six, twelve; for a week or more the day names are enough.
+        val every = hourTickEvery(count)
+        if (every > 0) for (i in start..end) if (h.time[i].hour % every == 0) label(tm, hourTick(h.time[i].hour), x(i.toFloat()), plotBottom + 3.dp.toPx(), small, 0.5f)
     }
 }
 

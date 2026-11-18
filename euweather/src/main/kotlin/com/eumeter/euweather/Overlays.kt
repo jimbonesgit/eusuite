@@ -74,6 +74,11 @@ import com.eumeter.euweather.core.TempUnit
 import com.eumeter.euweather.core.WindUnit
 import com.eumeter.euweather.core.roundCoord
 import com.eumeter.look.EuConfirm
+import com.eumeter.look.EuDragColumn
+import com.eumeter.look.EuNavRow
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSection
 import com.eumeter.look.EuSwitchRow
@@ -126,19 +131,21 @@ internal fun rememberTelling(onAnswered: () -> Unit = {}): () -> Unit {
 }
 
 /**
- * PLACES: the saved ones (in the order they were added — never A–Z), a
- * search by name, and "Use my location". A search is sent only when asked
- * for (Search / the keyboard's search key), never per keystroke: half-typed
- * names are nobody's business and the geocoder is a shared, free service.
+ * ADD A PLACE — the page after the last place (Jim, 2026-11-18: "swipe
+ * right after the last place added should be an add place option screen;
+ * adding through the top left is weird"): a search by name and "Use my
+ * location". A search is sent only when asked for (Search / the keyboard's
+ * search key), never per keystroke: half-typed names are nobody's business
+ * and the geocoder is a shared, free service. Also the whole first screen
+ * while there is no place at all.
  */
 @Composable
-fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {}) {
+internal fun AddPlacePage(store: Store, onAdded: (Place) -> Unit, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>?>(null) }
     var searching by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
-
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     fun search() {
@@ -160,16 +167,53 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {})
             }
         }
     }
-
     val locate = rememberLocate(
-        onFound = { lat, lon -> onPick(store.moveHere(roundCoord(lat), roundCoord(lon), asked = true)); onDone() },
+        onFound = { lat, lon -> onAdded(store.moveHere(roundCoord(lat), roundCoord(lon), asked = true)) },
         onFail = { note = it },
     )
 
+    Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                label = { Text("Town or city") }, modifier = Modifier.weight(1f).padding(start = 8.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { search() }),
+            )
+            TextButton(onClick = { search() }, enabled = query.trim().length >= 2 && !searching) { EuLabel(if (searching) "Searching…" else "Search") }
+        }
+        results?.let { found ->
+            if (found.isEmpty()) Text("No place by that name.", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            for (p in found) Column(
+                Modifier.fillMaxWidth().clickable { store.add(p); query = ""; results = null; onAdded(p) }.heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(p.name, style = MaterialTheme.typography.bodyLarge)
+                if (p.detail.isNotBlank()) Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Row(Modifier.padding(start = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Pill(if (store.places.any { it.here }) "Update “Here”" else "Use my location", onClick = { note = null; locate() }, glyph = Glyph.HERE, filled = store.places.isEmpty())
+        }
+        if (store.places.none { it.here }) Note("Once allowed, “Here” is the first page and follows the phone: its position is read when euweather is opened, rounded to about a kilometre before anything is asked for it.")
+        note?.let { Text(it, Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Note("A spot without a name can be held on Explore's map and saved from there.")
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/**
+ * PLACES: the saved ones, in the person's order (never A–Z), each with its
+ * weather now. The order is changed the family's way — the grip on a row,
+ * dragged (EuDragColumn, as eumeter's reminders); "Here" keeps the top.
+ * A row's ⋮ holds the rest: put it on the home screen, remove it. New
+ * places are added on the page after the last one ([onAdd]).
+ */
+@Composable
+fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {}, onAdd: () -> Unit = {}) {
     // Each saved place's weather, for the list: what is kept, at once; then
     // anything older than an hour renewed, one place at a time.
     var glance by remember { mutableStateOf<Map<String, Forecast>>(emptyMap()) }
-    var arranging by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Place?>(null) }
     val source = store.source
     LaunchedEffect(store.places.map { it.key }, source) {
@@ -191,20 +235,21 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {})
         }
     }
     val colors = graphColors()
+    val pinCtx = LocalContext.current
+    val places = store.places
 
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Header("Places", onDone) {
-            if (store.places.isNotEmpty()) TextButton(onClick = { arranging = !arranging }) { EuLabel(if (arranging) "Finish" else "Arrange") }
-        }
-
-        for ((n, p) in store.places.withIndex()) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Header("Places", onDone)
+        EuDragColumn(places, onMove = { from, to -> store.move(from, to) }, movable = { i -> places.getOrNull(i)?.here == false }) { p ->
             val chosen = p == store.selected
             val f = glance[p.key]
             val nowF = f?.indexAt(System.currentTimeMillis()) ?: Float.NaN
+            var menu by remember { mutableStateOf(false) }
             Row(
-                Modifier.fillMaxWidth().clickable { store.select(p); onPick(p); onDone() }.heightIn(min = 60.dp).padding(start = 8.dp),
+                Modifier.fillMaxWidth().clickable(enabled = !dragging) { store.select(p); onPick(p); onDone() }.heightIn(min = 60.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Handle("Drag to move ${p.name}")
                 if (f != null && !nowF.isNaN()) SkyGlyph(skyOf(f.hourly.code[nowF.toInt()]), colors.warmA, colors.warmB, colors.rain, Modifier.size(32.dp), night = !f.hourly.isDay[nowF.toInt()])
                 else Spacer(Modifier.size(32.dp))
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -220,47 +265,26 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {})
                     ).joinToString(" · ")
                     if (under.isNotBlank()) Text(under, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                val pinCtx = androidx.compose.ui.platform.LocalContext.current
-                if (arranging) {
-                    IconBtn(Glyph.UP, "Move ${p.name} up", onClick = { store.moveUp(p) }, enabled = n > 0 && !p.here && !store.places[n - 1].here)
-                    // A place goes with everything kept for it (its forecasts, its thirty years): asked first, and said in red.
-                    // the phone's home (eumeter, or any launcher): this place's page, one tap away
-                    if (com.eumeter.seam.EuPin.supported(pinCtx)) TextButton(onClick = {
-                        com.eumeter.seam.EuPin.request(pinCtx, placeLink(p), p.name, R.mipmap.ic_launcher)
-                    }) { EuLabel("On home") }
-                    TextButton(onClick = { removing = p }) { EuLabel("Remove", color = MaterialTheme.colorScheme.error) }
-                } else if (f != null && !nowF.isNaN()) {
-                    Text(store.units.temp(f.hourly.temp.at(nowF)), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.headlineSmall)
+                if (f != null && !nowF.isNaN()) Text(store.units.temp(f.hourly.temp.at(nowF)), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.headlineSmall)
+                Box {
+                    IconBtn(Glyph.MORE, "More for ${p.name}", onClick = { menu = true })
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        // the phone's home (eumeter, or any launcher): this place's page, one tap away
+                        if (com.eumeter.seam.EuPin.supported(pinCtx)) {
+                            DropdownMenuItem(text = { EuLabel("Put on home screen") }, onClick = {
+                                menu = false
+                                com.eumeter.seam.EuPin.request(pinCtx, placeLink(p), p.name, R.mipmap.ic_launcher)
+                            })
+                            HorizontalDivider()
+                        }
+                        // A place goes with everything kept for it (its forecasts, its thirty years): asked first, and said in red.
+                        DropdownMenuItem(text = { EuLabel("Remove…", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; removing = p })
+                    }
                 }
             }
         }
-        if (store.places.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 8.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                label = { Text("Town or city") }, modifier = Modifier.weight(1f).padding(start = 8.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { search() }),
-            )
-            TextButton(onClick = { search() }, enabled = query.trim().length >= 2 && !searching) { EuLabel(if (searching) "Searching…" else "Search") }
-        }
-        results?.let { found ->
-            if (found.isEmpty()) Text("No place by that name.", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            for (p in found) Column(
-                Modifier.fillMaxWidth().clickable { store.add(p); onPick(p); onDone() }.heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(p.name, style = MaterialTheme.typography.bodyLarge)
-                if (p.detail.isNotBlank()) Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-
-        Row(Modifier.padding(start = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pill(if (store.places.any { it.here }) "Update “Here”" else "Use my location", onClick = { note = null; locate() }, glyph = Glyph.HERE)
-        }
-        if (store.places.none { it.here }) Note("Once allowed, “Here” is the first page and follows the phone: its position is read when euweather is opened, rounded to about a kilometre before anything is asked for it.")
-        note?.let { Text(it, Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (places.size > 1) Note("Drag a place by its grip to change the order of the pages." + if (places.any { it.here }) " “Here” stays first." else "")
+        EuNavRow("Add a place", onClick = onAdd, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), about = "Also the page after your last place: swipe on past it")
         Spacer(Modifier.height(24.dp))
     }
 
@@ -270,7 +294,7 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {})
             text = if (p.here) "“Here” stops following the phone until the location is asked for again. What is kept for this spot goes with it."
             else "The forecasts and the climate kept for it go with it. It can be added again by name.",
             confirm = "Remove", destructive = true,
-            onConfirm = { store.remove(p); removing = null; if (store.places.isEmpty()) arranging = false },
+            onConfirm = { store.remove(p); removing = null },
             onDismiss = { removing = null },
         )
     }

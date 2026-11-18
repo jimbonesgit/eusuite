@@ -88,6 +88,8 @@ object EuIcons {
     val Into: ImageVector get() = EuGlyphs.Into
     /** Open in another app. */
     val OpenWith: ImageVector get() = EuGlyphs.OpenWith
+    /** Drag to reorder: the grip on a row of [EuDragColumn]. */
+    val Drag: ImageVector get() = EuGlyphs.Drag
 }
 
 /**

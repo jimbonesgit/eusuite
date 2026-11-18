@@ -358,7 +358,7 @@ internal suspend fun pastYears(store: Store, place: Place, year: Int, fetch: Boo
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: LocalDate?, onDone: () -> Unit) {
+fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: LocalDate?, onDone: () -> Unit, header: Boolean = true) {
     val locale = remember { Locale.getDefault() }
     val today = remember(forecast) { LocalDate.now(forecast?.zone ?: ZoneId.systemDefault()) }
     val year = today.year
@@ -408,7 +408,8 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
     fun dayMonth(d: LocalDate) = "${d.dayOfMonth} ${monthName(d.monthValue)}"
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Header("Climate · ${place.name}", onDone)
+        // Inside Explore the page has the section chips above it in place of a bar.
+        if (header) Header("Climate · ${place.name}", onDone)
         val series = past
         val usual = remember(series) { series?.let { normals(it) } }
         if (series == null || usual == null) {

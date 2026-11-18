@@ -205,14 +205,17 @@ private fun DayDetailView(
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             } }
-            if (st.cursor != null) Pill("Now", onClick = { st.cursor = null }, glyph = Glyph.NOW, modifier = Modifier.padding(start = 8.dp))
+            // Back to the present — only on the day the present is in (a future day has no "now" to go back to).
+            if (st.cursor != null && !nowF.isNaN() && nowF >= d.first && nowF < d.first + d.count) Pill("Now", onClick = { st.cursor = null }, glyph = Glyph.NOW, modifier = Modifier.padding(start = 8.dp))
         }
         if (d.count >= 2) Meteogram(
             f, d.first, d.count, nowF, st.cursor, onCursor = { st.cursor = it }, lines = store.lines, units = units,
             hourTick = { hourTickText(it, words.h24) }, dayLabel = { words.weekday(it.toLocalDate()) }, colors = colors,
             conditions = store.conditions, models = modelLines, usual = usualOf,
-            spread = st.spread, air = st.air?.aqi, clock = words::clock,
+            spread = st.spread, air = st.air?.aqi, clock = words::clock, mainDim = modelLines.any { it.strong },
         )
+        // The other lines, switched on and off right at the day's graph too.
+        LineChips(store)
         SelectionContainer {
             Column(Modifier.padding(top = 6.dp)) {
                 Figure("Rain") {
