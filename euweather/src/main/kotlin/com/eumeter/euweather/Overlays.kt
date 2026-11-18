@@ -497,6 +497,7 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
             ChipRow {
                 for (t in ThemeMode.entries) FilterChip(selected = store.theme == t, onClick = { store.useTheme(t) }, label = { EuLabel(t.label) })
             }
+            com.eumeter.look.EuTonesRow(Modifier.padding(horizontal = 8.dp))
         }
 
         Fold("What leaves this phone", "Only the shown place's coordinates, rounded to about a kilometre", key = "more-data") {

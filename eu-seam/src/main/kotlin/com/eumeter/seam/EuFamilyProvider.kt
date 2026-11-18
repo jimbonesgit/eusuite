@@ -11,7 +11,8 @@ import android.os.Bundle
  * THE ONE DOOR each family app opens to the others on the phone
  * (authority `com.eumeter.<name>.family`, guarded by FAMILY_SEAM).
  *
- * It answers `hello` itself — `{version, app, offers}` — and passes every
+ * It answers `hello` itself — `{version, app, offers}` — and `tones`
+ * (eumeter setting this app's tones switch: [TonesPref]), and passes every
  * other method to the app's [EuOffers], found by the manifest meta-data
  * `com.eumeter.seam.offers`. Not a table: query/insert/update/delete are
  * refused; everything goes through `call`.
@@ -51,7 +52,11 @@ class EuFamilyProvider : ContentProvider() {
                 EuSeam.HELLO -> Bundle().apply {
                     putInt(EuSeam.KEY_VERSION, EuSeam.VERSION)
                     putString(EuSeam.KEY_APP, com.eumeter.common.EuApps.byPackage(ctx.packageName)?.name ?: ctx.packageName)
-                    putStringArrayList(EuSeam.KEY_OFFERS, ArrayList(offers()?.offers(ctx).orEmpty()))
+                    putStringArrayList(EuSeam.KEY_OFFERS, ArrayList(offers()?.offers(ctx).orEmpty() + com.eumeter.common.TonesFamily.OP))
+                }
+                // every app's tones switch, set by eumeter's "Apply to all family apps" (TonesPref)
+                com.eumeter.common.TonesFamily.OP -> TonesPref.answer(ctx, arg, callingPackage)?.apply {
+                    putInt(EuSeam.KEY_VERSION, EuSeam.VERSION)
                 }
                 else -> offers()?.answer(ctx, method, arg, extras, callingPackage)?.apply {
                     if (!containsKey(EuSeam.KEY_VERSION)) putInt(EuSeam.KEY_VERSION, EuSeam.VERSION)

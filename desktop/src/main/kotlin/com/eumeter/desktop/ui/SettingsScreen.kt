@@ -515,6 +515,30 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             modifier = Modifier.handCursor(),
             about = "The background shades a touch brighter at midday and warmer at night, and drift a little with the seasons, from the clock alone. Your colours and pictures stay as they are.",
         )
+        // THE MASTER KEY (the phone's, ported): every family app's own switch
+        // set to eumeter's, once — each app's file, and the running ones at
+        // once over the family socket (eu-desk TonesPref). Not a lock.
+        var tonesSaid by remember { mutableStateOf<String?>(null) }
+        var tonesBusy by remember { mutableStateOf(false) }
+        TextButton(
+            enabled = !tonesBusy,
+            modifier = Modifier.handCursor(),
+            onClick = {
+                tonesBusy = true
+                val on = com.eumeter.look.EuTide.enabled
+                scope.launch {
+                    val live = withContext(Dispatchers.IO) { com.eumeter.desk.TonesPref.setAll(on) }
+                    tonesSaid = "Tones ${if (on) "on" else "off"} for every family app" +
+                        (if (live.isEmpty()) "; each takes it when it next starts." else " — now in ${live.joinToString(", ") { it.name }}, the others when they start.")
+                    tonesBusy = false
+                }
+            },
+        ) { EuLabel("Apply to all family apps") }
+        Text(
+            tonesSaid ?: "Sets this switch the same in every family app on this computer. Each app can still change its own.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         var followLayouts by remember { mutableStateOf(Prefs.followLayouts()) }
         EuSwitchRow(
             "Sync the home layout across my devices",

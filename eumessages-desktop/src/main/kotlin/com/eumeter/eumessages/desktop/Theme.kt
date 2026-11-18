@@ -109,7 +109,8 @@ fun isDark(look: Look): Boolean = when (look.mode) { 1 -> true; 2 -> false; else
 @Composable
 fun EuTheme(look: Look, content: @Composable () -> Unit) {
     val dark = isDark(look)
-    val scheme = withAccent(if (dark) EuDark else EuLight, parseColor(look.accent))
+    // the grounds follow the day and the seasons (eu-look EuTide, this app's own switch); the accent never does
+    val scheme = withAccent(com.eumeter.look.EuTide.follow(if (dark) EuDark else EuLight, dark), parseColor(look.accent))
     val base = Typography()
     fun TextStyle.scaled() = copy(fontSize = fontSize * look.textScale, lineHeight = lineHeight * look.textScale)
     val type = if (look.textScale == 1f) base else Typography(

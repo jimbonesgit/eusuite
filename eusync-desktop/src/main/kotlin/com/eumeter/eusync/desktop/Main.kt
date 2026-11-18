@@ -1345,6 +1345,8 @@ fun main(args: Array<String>) {
             if (op == "show") { showWindowRequests.value += 1; com.eumeter.desk.FamilySocket.ok() } else null
         }.start()
     }
+    // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
+    com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eusync") { com.eumeter.look.EuTide.enabled = it }
 
     // AUTOSTARTED? THEN WAIT FOR THE TRAY TO EXIST BEFORE STANDING IN IT.
     //
@@ -3430,6 +3432,13 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                         onCheckedChange = { on -> Autostart.set(on); autostart = Autostart.isEnabled() },
                     )
                 }
+            }
+        }
+        Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+            modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+                Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                com.eumeter.look.EuTonesRow()
             }
         }
     }

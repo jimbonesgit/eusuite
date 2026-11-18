@@ -486,6 +486,7 @@ private fun SettingsPage(
                 Text(label, style = MaterialTheme.typography.bodyLarge)
             }
         }
+        com.eumeter.look.EuTonesRow()
         Spacer(Modifier.height(20.dp))
         EuSwitchRow(
             "Show in notifications", notificationsOn,

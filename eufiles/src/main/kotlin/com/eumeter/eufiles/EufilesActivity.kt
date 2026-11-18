@@ -77,6 +77,8 @@ class EufilesActivity : ComponentActivity() {
                 }
             }
         }
+        // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
+        com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         setContent {
             com.eumeter.look.EuFamily(isSystemInDarkTheme()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

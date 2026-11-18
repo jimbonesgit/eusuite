@@ -140,6 +140,8 @@ fun main(args: Array<String>) {
     val linkArg = args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=")
     if (!Instance.claim(store.home)) { Instance.ask(store.home, linkArg); return }
     Look.load(store)
+    // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
+    com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eumessages") { com.eumeter.look.EuTide.enabled = it }
     val bus = Bus(store).also { it.start() }
     val link = Link(store, bus).also { it.start() }
     link.web = Web(store).also { it.start() }
@@ -697,6 +699,7 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, quit: () -> Unit)
             listOf("Round bubbles", "Squarer", "Plain lines").forEachIndexed { i, s -> Chip(s, look.bubbles == i) { Look.set(store) { it.copy(bubbles = i) } } }
         }
         Toggle("Compact rows", "", look.compact) { on -> Look.set(store) { it.copy(compact = on) } }
+        com.eumeter.look.EuTonesRow()
 
         val sources = remember(v) { store.sources() }
         if (sources.isNotEmpty()) {

@@ -440,6 +440,38 @@ fun SettingsScreen(
             onChange = { com.eumeter.app.ui.theme.Tones.setFollows(phoneUseCtx, it); tonesFollow = it },
             about = "The background shades a touch brighter at midday and warmer at night, and drift a little with the seasons, from the clock alone. Your colours and pictures stay as they are.",
         )
+        // THE MASTER KEY (Jim, 2026-11-18: "each app deserves them, with a
+        // master key in eumeter"): every family app has its own switch; this
+        // sets them all to eumeter's, once, over the family door (eu-seam
+        // TonesPref). Not a lock — each app's switch stays its own after.
+        val familyHere = remember {
+            com.eumeter.common.TonesFamily.phoneTargets().any { com.eumeter.seam.EuSeam.installed(phoneUseCtx, it) }
+        }
+        if (familyHere) {
+            val tonesScope = rememberCoroutineScope()
+            var tonesSaid by remember { mutableStateOf<String?>(null) }
+            var tonesBusy by remember { mutableStateOf(false) }
+            TextButton(
+                enabled = !tonesBusy,
+                onClick = {
+                    tonesBusy = true
+                    val on = tonesFollow
+                    tonesScope.launch {
+                        val took = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.eumeter.seam.TonesPref.setAll(phoneUseCtx.applicationContext, on)
+                        }
+                        tonesSaid = if (took.isEmpty()) "No family app answered."
+                            else "Tones ${if (on) "on" else "off"} in ${took.joinToString(", ") { it.name }}."
+                        tonesBusy = false
+                    }
+                },
+            ) { EuLabel("Apply to all family apps") }
+            Text(
+                tonesSaid ?: "Sets this switch the same in every family app on this phone. Each app can still change its own.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         // ── Motion (Jim, 2026-10-30, chosen in the animation playground):
         // apps zoom out of their panel, drawers grow from theirs, rooms open
         // through a door, cabinets pull open — or, classic, none of it.

@@ -23,7 +23,8 @@ import java.util.concurrent.TimeUnit
  * Every app answers, by itself:
  *  - `hello`  → `{ok, app, version, offers}`;
  *  - `show`   → the app's window comes forward (the handler is asked);
- *  - `status` → whatever the app adds, at least `{ok, app}`.
+ *  - `status` → whatever the app adds, at least `{ok, app}`;
+ *  - `tones`  → `{on}` sets this app's tones switch ([TonesPref]).
  * Anything else goes to the app's handler; an op it doesn't know answers
  * `{ok:false, error:"unknown"}`, which a caller reads as "absent".
  *
@@ -104,7 +105,9 @@ class FamilySocket(
     fun answer(req: JSONObject): JSONObject {
         val op = req.optString("op")
         return when (op) {
-            "hello" -> ok(app).put("version", VERSION).put("offers", org.json.JSONArray(offers))
+            "hello" -> ok(app).put("version", VERSION).put("offers", org.json.JSONArray(offers + com.eumeter.common.TonesFamily.OP))
+            // every app's tones switch, set by eumeter's "Apply to all family apps" (TonesPref)
+            com.eumeter.common.TonesFamily.OP -> TonesPref.answer(app, req)
             "status" -> runCatching { handler(op, req) }.getOrNull()?.also { if (!it.has("app")) it.put("app", app) } ?: ok(app)
             else -> runCatching { handler(op, req) }.getOrElse { err("failed") } ?: err("unknown")
         }

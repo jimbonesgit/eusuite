@@ -11,7 +11,12 @@ plugins {
     alias(libs.plugins.jetbrains.compose)
 }
 
-kotlin { jvmToolchain(17) }
+kotlin {
+    jvmToolchain(17)
+    // THE FAMILY'S LOOK (eu-look/kotlin, compiled here as source): the tide
+    // (grounds follow the day and the seasons) and the settings row for it.
+    sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+}
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
 

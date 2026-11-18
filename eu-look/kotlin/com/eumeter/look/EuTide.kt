@@ -40,8 +40,9 @@ import kotlin.math.roundToInt
  * at least as readable as the family asks (4.5 : 1, or the plain palette's
  * own contrast where that was already lower).
  *
- * On by default in every family app; eumeter's Settings › Appearance turns
- * it off for that device ([enabled]).
+ * On by default in every family app; each app's own settings turn it off
+ * for that app on that device ([EuTones], [EuTonesRow]), and eumeter's
+ * Settings › Appearance can set every family app's switch at once.
  */
 object EuTide {
     /** Grounds follow the day and the seasons. Set from the device's setting at start-up. */

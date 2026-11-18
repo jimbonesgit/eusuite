@@ -64,6 +64,8 @@ fun main(args: Array<String>) {
         com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUFILES, req)
         return
     }
+    // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
+    com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eufiles") { com.eumeter.look.EuTide.enabled = it }
     run(args)
 }
 

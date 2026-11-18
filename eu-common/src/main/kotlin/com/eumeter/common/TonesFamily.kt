@@ -1,0 +1,47 @@
+package com.eumeter.common
+
+/**
+ * "TONES FOLLOW THE DAY AND SEASONS", ACROSS THE FAMILY (Jim, 2026-11-18:
+ * "day/night tones: each app deserves them, with a master key in eumeter if
+ * users want to do all at once").
+ *
+ * Every family app keeps its own switch (on by default) in its own private
+ * preferences — phone: eu-seam `TonesPref`; desktop: eu-desk `TonesPref`.
+ * eumeter's Settings › Appearance has "Apply to all family apps": a one-time
+ * set of every other app's switch to eumeter's value, never a lock — each
+ * app's own switch stays the truth afterwards.
+ *
+ * Over the family door the method/op is [OP] with the value [encode]d
+ * ("on"/"off"). Only [MASTER] may set another app's switch.
+ */
+object TonesFamily {
+    /** The seam method (phone) and socket op (desktop). */
+    const val OP = "tones"
+
+    /** The one app whose "Apply to all" may set the others. */
+    val MASTER: EuApps.App = EuApps.EUMETER
+
+    /** Family apps with no tones of their own: eumaps is a web page, eubrowser is Firefox. */
+    val WITHOUT: Set<String> = setOf(EuApps.EUMAPS.name, EuApps.EUBROWSER.name)
+
+    /** The apps the master sets on the phone (every family app with a phone app, but eumeter itself and [WITHOUT]). */
+    fun phoneTargets(): List<EuApps.App> =
+        EuApps.ALL.filter { it.androidPackage != null && it != MASTER && it.name !in WITHOUT }
+
+    /** The same on the desktop. */
+    fun desktopTargets(): List<EuApps.App> =
+        EuApps.ALL.filter { it.desktopProgram != null && it != MASTER && it.name !in WITHOUT }
+
+    fun encode(on: Boolean): String = if (on) "on" else "off"
+
+    /** "on"/"off" (and true/false, 1/0); null for anything else — never guessed. */
+    fun decode(s: String?): Boolean? = when (s?.trim()?.lowercase()) {
+        "on", "true", "1" -> true
+        "off", "false", "0" -> false
+        else -> null
+    }
+
+    /** True when [callerPackage] (as Android names it) may set this app's switch. */
+    fun mayCallerSet(callerPackage: String?): Boolean =
+        callerPackage != null && callerPackage == MASTER.androidPackage
+}

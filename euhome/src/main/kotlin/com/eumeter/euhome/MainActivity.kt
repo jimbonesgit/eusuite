@@ -65,6 +65,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         askFrom(intent)
+        // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
+        com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         setContent {
             // The family's theme (docs/FAMILY_UI.md), shared from ui-core.
             EuFamily(dark = true) {
@@ -214,6 +216,9 @@ class MainActivity : ComponentActivity() {
                 // EUMETER'S ROOMS: a room's "notifications only in the bell" is
                 // eumessages' to carry out, quiet included (one owner for what acts,
                 // INTEGRATION.md §10.1) — euhome no longer follows rooms.
+                Spacer(Modifier.height(24.dp))
+                EuSection("Appearance")
+                com.eumeter.look.EuTonesRow()
             }
         }
     }

@@ -124,6 +124,7 @@ fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modi
         ) {
             Section("Theme") {
                 Chips(ThemeMode.entries, s.theme, { it.label }) { v -> store.update { it.copy(theme = v) } }
+                com.eumeter.look.EuTonesRow()
             }
             Section("Accent") {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

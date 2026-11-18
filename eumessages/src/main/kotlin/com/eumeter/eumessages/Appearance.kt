@@ -116,6 +116,7 @@ fun AppearanceSettings() {
         Label("Theme colour")
         Sub("The family's amber, or your own. A conversation can also have a colour of its own, from its menu.")
         ColourRow(look.accent) { hex -> set { it.copy(accent = hex) } }
+        com.eumeter.look.EuTonesRow(Modifier.padding(top = 6.dp))
         Label("Text size")
         Choice(listOf("Small" to 0.9f, "Standard" to 1f, "Large" to 1.15f, "Larger" to 1.3f), look.textScale) { v -> set { it.copy(textScale = v) } }
         Label("Rows")

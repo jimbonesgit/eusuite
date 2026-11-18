@@ -187,6 +187,8 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
+        com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         setContent {
             EusyncTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -2822,6 +2824,9 @@ private fun HomeScreen(
                     EuNavRow("Names & identity", onClick = { showIdentity = true }, about = "Your name in rooms, and this device's name.")
                     EuNavRow("Change eumeter folder", onClick = { showSettings = false; onChangeBaseFolder() })
                     EuNavRow("Switch Google account", onClick = { showSettings = false; onSwitchAccount() }, about = accountName?.let { "Signed in: $it" })
+                    Spacer(Modifier.height(20.dp))
+                    EuSection("Appearance")
+                    com.eumeter.look.EuTonesRow()
                     Spacer(Modifier.height(20.dp))
                     EuSection("Checks")
                     // What these find is said on home (its status lines), so they go back there.

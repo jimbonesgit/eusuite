@@ -28,7 +28,7 @@ class FamilySocketTest {
         try {
             val hello = FamilySocket.ask(f, JSONObject().put("op", "hello"))!!
             assertEquals("eutest", hello.getString("app"))
-            assertEquals(listOf("echo"), hello.getJSONArray("offers").toList())
+            assertEquals(listOf("echo", "tones"), hello.getJSONArray("offers").toList())
             assertEquals("hi", FamilySocket.ask(f, JSONObject().put("op", "echo").put("text", "hi"))!!.getString("said"))
             // an op it doesn't know reads as absent
             assertNull(FamilySocket.ask(f, JSONObject().put("op", "fly")))

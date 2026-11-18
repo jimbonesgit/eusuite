@@ -109,6 +109,8 @@ class ViewActivity : ComponentActivity() {
         playerHost.enterPip = { enterPip() }
         current = sourceFrom(intent)
         startEdit = intent?.action == Intent.ACTION_EDIT
+        // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
+        com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         setContent {
             val s = settings.current
             val dark = when (s.theme) {

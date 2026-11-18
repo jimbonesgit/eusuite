@@ -67,6 +67,8 @@ class MainActivity : ComponentActivity() {
         val store = Store(this)
         shown = store
         if (savedInstanceState == null) takeLink(intent)
+        // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
+        com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         setContent {
             // The family is warm and DARK; euweather is too unless asked otherwise (More › Appearance).
             val dark = when (store.theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }

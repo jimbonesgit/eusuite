@@ -1042,6 +1042,9 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
                 TextButton(enabled = name.isNotBlank() && name != lib.deviceName, onClick = { lib.renameDevice(name) }) { EuLabel("Save") }
             }
         }
+        // this app's own tones switch (eu-look EuTones; kept per app, eumeter may set it for all)
+        item { Section("Appearance") }
+        item { com.eumeter.look.EuTonesRow(Modifier.padding(horizontal = 16.dp)) }
         // HOW FOLDERS ARE SHOWN — the same choices the gear on Home and a folder's own strip change
         item { Section("Browsing") }
         item {

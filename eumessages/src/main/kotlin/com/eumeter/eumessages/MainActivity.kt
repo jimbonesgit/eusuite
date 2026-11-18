@@ -182,6 +182,8 @@ class MainActivity : ComponentActivity() {
         Notifier.attach(this)
         Look.load(this)
         Later.arm(this)
+        // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
+        com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         setContent {
             val look by Look.state.collectAsState()
             // the clock and battery at the top follow the app's own dark or light, not the phone's
