@@ -2,7 +2,14 @@
 <!-- euview: the eu family's viewer. NO permissions — not even INTERNET.
      It reads only what another app hands it (a content:// grant), and
      writes an edit back only through that same grant. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Media3 (the player) asks for these in its own manifest; euview keeps none of them. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
 
     <application
         android:allowBackup="false"
@@ -16,6 +23,8 @@
             android:exported="true"
             android:documentLaunchMode="intoExisting"
             android:windowSoftInputMode="adjustResize"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
             <!-- configChanges: Compose relayouts itself, so turning the phone
                  keeps the open file, a playing video and the find bar. -->

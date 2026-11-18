@@ -67,6 +67,9 @@ class ViewActivity : ComponentActivity() {
     /** A file that arrived while edits were unsaved, waiting on "Discard changes?". */
     private var pending by mutableStateOf<Pair<FileSource, Boolean>?>(null)
     private lateinit var settings: SettingsStore
+    /** What the player asks of the window: full screen, picture-in-picture. */
+    private val playerHost = PlayerHost()
+    private lateinit var resumeStore: com.eumeter.ui.files.ResumeStore
     /** The open file was chosen from euview's own first screen: Back returns there (a file another app handed over leaves to that app). */
     private var pickedHere by mutableStateOf(false)
     private var askLeave by mutableStateOf(false)
@@ -83,6 +86,10 @@ class ViewActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         settings = SettingsStore(this)
+        resumeStore = PrefsResumeStore(this)
+        playerHost.pipAvailable = android.os.Build.VERSION.SDK_INT >= 26 &&
+            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        playerHost.enterPip = { enterPip() }
         current = sourceFrom(intent)
         startEdit = intent?.action == Intent.ACTION_EDIT
         setContent {
@@ -97,12 +104,27 @@ class ViewActivity : ComponentActivity() {
                 val style = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
+            // FULL SCREEN (a video asked, or picture-in-picture): the system bars step aside, swiped back
+            // in for a moment; a landscape video asked for from upright turns the window.
+            val immersive = playerHost.fullscreen || playerHost.inPip
+            LaunchedEffect(immersive, playerHost.forceLandscape) {
+                val c = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                if (immersive) {
+                    c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                } else c.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                requestedOrientation = if (playerHost.fullscreen && playerHost.forceLandscape)
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+            LaunchedEffect(playerHost.pipAspect, playerHost.pipPlaying) { updatePipParams() }
             // THE FAMILY LOOK (eumeter's palette, type and shapes), in the chosen accent
             com.eumeter.look.EuFamily(dark, accent = if (dark) s.accent.dark else s.accent.light) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     CompositionLocalProvider(
                         LocalFilePlatform provides remember { platform() },
                         LocalFileViewerPrefs provides s.viewerPrefs(),
+                        LocalPlayerHost provides playerHost,
                     ) {
                         val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                             if (uri != null) { current = UriSource(this, uri, contentResolver.getType(uri)); startEdit = false; pickedHere = true }
@@ -113,7 +135,7 @@ class ViewActivity : ComponentActivity() {
                         // (the bar's arrow can be tapped mid-edit: typing is never dropped without an ask)
                         val toStart = { if (unsaved) askLeave = true else { current = null; pickedHere = false } }
                         BackHandler(enabled = src != null && pickedHere) { toStart() }
-                        if (src != null) FileViewer(src, Modifier.safeDrawingPadding(), edit = startEdit, onBack = if (pickedHere) toStart else null)
+                        if (src != null) FileViewer(src, if (immersive) Modifier else Modifier.safeDrawingPadding(), edit = startEdit, onBack = if (pickedHere) toStart else null)
                         else Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                             // The family's gear: the few settings worth a quick change, then the full page.
                             com.eumeter.look.EuGearMenu(onOpenSettings = { showSettings = true }, modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp)) {
@@ -215,7 +237,40 @@ class ViewActivity : ComponentActivity() {
         onUnsavedChange = { unsaved = it },
         web = { content, mime, modifier -> OfflinePage(content, mime, modifier) },
         saveCopy = { name, _, bytes -> copyToSave = bytes; runCatching { saveCopyTo.launch(name) } },
+        resume = resumeStore,
+        immersive = { playerHost.fullscreen || playerHost.inPip },
     )
+
+    // ── picture-in-picture ──────────────────────────────────────────────────
+
+    private fun pipParams(): android.app.PictureInPictureParams? {
+        if (android.os.Build.VERSION.SDK_INT < 26) return null
+        val b = android.app.PictureInPictureParams.Builder().setAspectRatio(playerHost.pipAspect ?: android.util.Rational(16, 9))
+        // Android 12+: going home while a video plays carries it on in a small window by itself.
+        if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(playerHost.pipPlaying && playerHost.pipAspect != null).setSeamlessResizeEnabled(true)
+        return b.build()
+    }
+
+    private fun updatePipParams() {
+        if (!playerHost.pipAvailable) return
+        pipParams()?.let { p -> runCatching { setPictureInPictureParams(p) } }
+    }
+
+    private fun enterPip() {
+        if (!playerHost.pipAvailable || playerHost.pipAspect == null) return
+        pipParams()?.let { p -> runCatching { enterPictureInPictureMode(p) } }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Before Android 12 there is no auto-enter: going home while a video plays enters it here.
+        if (android.os.Build.VERSION.SDK_INT in 26..30 && playerHost.pipPlaying) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        playerHost.inPip = isInPictureInPictureMode
+    }
 
     /** The system share sheet, with a read grant for the file — never back to euview itself. */
     private fun shareElsewhere(src: FileSource) {
@@ -251,7 +306,32 @@ class ViewActivity : ComponentActivity() {
         if (bounds.outWidth <= 0) return null
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        return upright(bmp, bytes)
+    }
+
+    /**
+     * Turns a photo the way its camera says it was held. BitmapFactory ignores
+     * the EXIF orientation, so every photo taken with the phone upright (or
+     * upside down) showed lying on its side.
+     */
+    private fun upright(bmp: android.graphics.Bitmap, bytes: ByteArray): android.graphics.Bitmap {
+        val orientation = runCatching {
+            android.media.ExifInterface(java.io.ByteArrayInputStream(bytes))
+                .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
+        }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+        val m = android.graphics.Matrix()
+        when (orientation) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+            android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { m.postRotate(90f); m.postScale(-1f, 1f) }
+            android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { m.postRotate(270f); m.postScale(-1f, 1f) }
+            else -> return bmp
+        }
+        return runCatching { android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true) }.getOrDefault(bmp)
     }
 }
 
@@ -275,6 +355,19 @@ class AndroidPdf private constructor(
             page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             bmp.asImageBitmap()
         }
+    /**
+     * The page's words: Android 15's renderer reads them (getTextContents, in
+     * an SDK extension some phones lack), so it is reached by name and any
+     * failure means "can't" rather than a crash.
+     */
+    override fun text(index: Int): String? = runCatching {
+        if (android.os.Build.VERSION.SDK_INT < 35) return null
+        renderer.openPage(index).use { page ->
+            val parts = page.javaClass.getMethod("getTextContents").invoke(page) as? List<*> ?: return null
+            parts.mapNotNull { p -> p?.javaClass?.getMethod("getText")?.invoke(p) as? String }.joinToString("\n")
+        }
+    }.getOrNull()
+
     override fun close() { runCatching { renderer.close() }; runCatching { fd.close() }; file.delete() }
 
     companion object {
@@ -364,3 +457,23 @@ private val EuLight = lightColorScheme(
     background = Color(0xFFFBF7F2), surface = Color(0xFFFFFFFF),
     surfaceVariant = Color(0xFFEFE7DD), onSurfaceVariant = Color(0xFF5E544A),
 )
+
+/**
+ * Remembered places (a video's time, a PDF's page) in euview's own private
+ * preferences — app data, no permission. See [ResumeBook].
+ */
+class PrefsResumeStore(ctx: android.content.Context) : com.eumeter.ui.files.ResumeStore {
+    private val sp = ctx.getSharedPreferences("euview_resume", android.content.Context.MODE_PRIVATE)
+    private val book = ResumeBook(object : ResumeBook.Kv {
+        override fun all(): Map<String, String> = sp.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+        override fun get(key: String): String? = sp.getString(key, null)
+        override fun put(key: String, value: String) { sp.edit().putString(key, value).apply() }
+        override fun remove(keys: Collection<String>) { if (keys.isNotEmpty()) sp.edit().apply { keys.forEach { remove(it) } }.apply() }
+    })
+
+    private fun key(source: FileSource): String =
+        ResumeBook.fileKey(source.name, source.size, (source as? UriSource)?.uri?.toString())
+
+    override fun load(source: FileSource, what: String): Long? = runCatching { book.load(key(source), what) }.getOrNull()
+    override fun save(source: FileSource, what: String, value: Long?) { runCatching { book.save(key(source), what, value) } }
+}

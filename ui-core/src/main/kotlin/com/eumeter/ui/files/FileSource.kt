@@ -91,7 +91,26 @@ class FilePlatform(
      * file. null hides every "Save a copy".
      */
     val saveCopy: ((name: String, mime: String, bytes: ByteArray) -> Unit)? = null,
+    /**
+     * Where a viewer remembers how far into a file the person got (a PDF's
+     * page, a video's time), kept by the host on its own device. null = every
+     * file opens at its start.
+     */
+    val resume: ResumeStore? = null,
+    /**
+     * True while a viewer fills the whole screen (a video in full screen or
+     * picture-in-picture): the viewer's name line steps aside. Read during
+     * composition, so a host backing it with Compose state is followed.
+     */
+    val immersive: () -> Boolean = { false },
 )
+
+/** A remembered place in a file, per [what] ("pdf-page", "media-ms"): see [FilePlatform.resume]. */
+interface ResumeStore {
+    fun load(source: FileSource, what: String): Long?
+    /** null forgets it (a file read to its end opens at its start again). */
+    fun save(source: FileSource, what: String, value: Long?)
+}
 
 val LocalFilePlatform = staticCompositionLocalOf { FilePlatform() }
 
@@ -122,6 +141,8 @@ interface PdfDoc : AutoCloseable {
     fun aspect(index: Int): Float
     /** Page [index] rendered [widthPx] wide, on white. */
     fun render(index: Int, widthPx: Int): ImageBitmap?
+    /** The words on page [index], when the platform can read them (Android 15+); null = it can't. */
+    fun text(index: Int): String? = null
 }
 
 /** How much of a file a viewer reads at most. Past this it says so, and offers Open with. */

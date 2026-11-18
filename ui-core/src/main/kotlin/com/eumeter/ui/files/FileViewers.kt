@@ -94,8 +94,10 @@ fun FileViewer(source: FileSource, modifier: Modifier = Modifier, edit: Boolean 
     val saved: (Long) -> Unit = { savedSize = it }
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            FileHeader(source, kind, platform, savedSize ?: source.size, onBack)
-            HorizontalDivider()
+            if (!platform.immersive()) {
+                FileHeader(source, kind, platform, savedSize ?: source.size, onBack)
+                HorizontalDivider()
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalOpenInner provides { inner = it }) {
                     val ext = remember(source) { FileKinds.extensionOf(source.name) }
@@ -238,7 +240,9 @@ internal fun TruncatedNote(limit: Int) = Text(
 
 @Composable
 internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean, onSaved: (Long) -> Unit) {
-    val loaded = rememberLoaded(source, FileLimits.TEXT_BYTES) ?: return Loading()
+    // A long log or dump: the first 2 MB, and "Show more" reads on (×4 a time, to 16 MB).
+    var limit by remember(source) { androidx.compose.runtime.mutableIntStateOf(FileLimits.TEXT_BYTES) }
+    val loaded = rememberLoaded(source, limit) ?: return Loading()
     val edit = rememberEditState(source, loaded, startEditing, onSaved)
     val raw = edit.text ?: return InfoBody(source, kind)
     if (edit.editing) return TextEditor(edit, mono = kind != FileKind.TEXT, closeAfterSave = false)
@@ -249,7 +253,8 @@ internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean,
     val shown = remember(raw, pretty) { if (pretty) prettyJson(raw) ?: raw else raw }
     // Chunks of lines: a LazyColumn keeps a 2 MB file smooth; selection works within a chunk.
     val chunks = remember(shown) { shown.lines().chunked(200).map { it.joinToString("\n") } }
-    val mono = kind != FileKind.TEXT
+    // Monospace: code and data by default; a plain text file can have it too (columns, ASCII art, logs).
+    var mono by remember { mutableStateOf(kind != FileKind.TEXT) }
     val find = remember { FindState() }
     val matches = rememberMatches(chunks, find.query)
     val byChunk = remember(matches) { matches.withIndex().groupBy { it.value.chunk } }
@@ -276,8 +281,9 @@ internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean,
     val style = (if (mono) MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
                  else MaterialTheme.typography.bodyLarge).scaled(prefs.textScale)
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(selected = wrap, onClick = { wrap = !wrap }, label = { EuLabel("Wrap") })
+            FilterChip(selected = mono, onClick = { mono = !mono }, label = { EuLabel("Mono") })
             if (canPretty) FilterChip(selected = pretty, onClick = { pretty = !pretty }, label = { EuLabel("Tidy") })
             ToolIcon(EuIcons.Search, "Find", on = find.open) { if (find.open) find.close() else find.open = true }
             // Edit puts the caret on the line in the middle of what is being read; a file all in view (or tidied): at its end.
@@ -291,7 +297,10 @@ internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean,
             }
         }
         if (find.open) FindBar(find, matches.size)
-        if (loaded.truncated) TruncatedNote(FileLimits.TEXT_BYTES)
+        if (loaded.truncated) Row(verticalAlignment = Alignment.CenterVertically) {
+            TruncatedNote(limit)
+            if (limit < MAX_TEXT_SHOWN) TextButton(onClick = { limit = (limit * 4).coerceAtMost(MAX_TEXT_SHOWN) }) { EuLabel("Show more") }
+        }
         androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
             LazyColumn(
                 Modifier.fillMaxSize().then(if (wrap) Modifier else Modifier.horizontalScroll(h)),
@@ -322,6 +331,9 @@ internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean,
         } }
     }
 }
+
+/** The most of a text file "Show more" reads (a String of it is twice this in memory). */
+private const val MAX_TEXT_SHOWN = 16 * 1024 * 1024
 
 /** The find's matches over [chunks], worked out off the main thread a beat after typing stops. */
 @Composable
@@ -455,6 +467,7 @@ private fun TableBody(source: FileSource) {
  * by CSV files and a workbook's sheets. [tools] sits at the end of the
  * strip; [note] under it.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun TableGrid(rows: List<List<String>>, tools: @Composable () -> Unit = {}, note: @Composable () -> Unit = {}) {
     var headerRow by remember(rows) { mutableStateOf(true) }
@@ -462,7 +475,19 @@ internal fun TableGrid(rows: List<List<String>>, tools: @Composable () -> Unit =
     var descending by remember(rows) { mutableStateOf(false) }
     val header = if (headerRow) rows.first() else rows.first().indices.map { "${it + 1}" }
     val body = if (headerRow) rows.drop(1) else rows
-    val shown = remember(body, sortCol, descending) { sortCol?.let { Csv.sortRows(body, it, descending) } ?: body }
+    // FILTER: only the rows with the words in some cell (the row's number stays its place in the file).
+    var filterOpen by remember(rows) { mutableStateOf(false) }
+    var filter by remember(rows) { mutableStateOf("") }
+    val numbered = remember(body) { body.withIndex().toList() }
+    val sorted = remember(numbered, sortCol, descending) {
+        val c = sortCol ?: return@remember numbered
+        val order = Csv.sortRows(numbered.map { listOf(it.index.toString()) + it.value }, c + 1, descending)
+        order.map { r -> IndexedValue(r[0].toInt(), r.drop(1)) }
+    }
+    val shown = remember(sorted, filter) {
+        val q = filter.trim()
+        if (q.isEmpty()) sorted else sorted.filter { r -> r.value.any { it.contains(q, ignoreCase = true) } }
+    }
     // Column widths from the longest cell (capped), so columns line up.
     val widths = remember(rows) {
         rows.first().indices.map { c ->
@@ -470,7 +495,9 @@ internal fun TableGrid(rows: List<List<String>>, tools: @Composable () -> Unit =
             (longest * 8 + 24).dp
         }
     }
-    val total = widths.fold(0.dp) { a, b -> a + b }
+    // the row numbers' gutter, wide enough for the last one
+    val gutter = (body.size.toString().length * 8 + 20).dp
+    val total = widths.fold(gutter) { a, b -> a + b }
     val cellStyle = MaterialTheme.typography.bodyMedium.scaled(LocalFileViewerPrefs.current.textScale)
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -479,8 +506,9 @@ internal fun TableGrid(rows: List<List<String>>, tools: @Composable () -> Unit =
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FilterChip(selected = headerRow, onClick = { headerRow = !headerRow; sortCol = null }, label = { EuLabel("Header row") })
+            ToolIcon(EuIcons.Search, "Filter rows", on = filterOpen) { filterOpen = !filterOpen; if (!filterOpen) filter = "" }
             Text(
-                counted(body.size, "row") + " · " + counted(header.size, "column"),
+                (if (filter.isNotBlank()) "${shown.size} of " else "") + counted(body.size, "row") + " · " + counted(header.size, "column"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -488,12 +516,20 @@ internal fun TableGrid(rows: List<List<String>>, tools: @Composable () -> Unit =
             )
             tools()
         }
+        if (filterOpen) androidx.compose.material3.OutlinedTextField(
+            value = filter, onValueChange = { filter = it }, singleLine = true,
+            placeholder = { Text("Rows containing…") },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        )
         note()
+        val muted = MaterialTheme.colorScheme.onSurfaceVariant
         Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
             SelectionContainer {
                 LazyColumn(Modifier.width(total)) {
-                    item {
+                    // the column names stay at the top while the rows scroll under them
+                    stickyHeader {
                         Row(Modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
+                            Spacer(Modifier.width(gutter))
                             header.forEachIndexed { c, h ->
                                 val mark = if (sortCol == c) (if (descending) " ↓" else " ↑") else ""
                                 Text(
@@ -514,8 +550,14 @@ internal fun TableGrid(rows: List<List<String>>, tools: @Composable () -> Unit =
                             }
                         }
                     }
-                    itemsIndexed(shown) { i, r ->
+                    itemsIndexed(shown) { i, numberedRow ->
+                        val r = numberedRow.value
                         Row(Modifier.background(if (i % 2 == 1) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface)) {
+                            Text(
+                                "${numberedRow.index + 1}", style = cellStyle, color = muted, maxLines = 1,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                modifier = Modifier.width(gutter).padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            )
                             r.forEachIndexed { c, cell ->
                                 Text(
                                     cell,
@@ -548,101 +590,9 @@ internal fun ImageBody(source: FileSource, kind: FileKind) {
     ZoomableImage(bmp, source.name)
 }
 
-/** An image to look at closely: pinch / drag to zoom and pan, double tap in to 2.5× or back to fit. */
-@Composable
-internal fun ZoomableImage(bmp: ImageBitmap, description: String, modifier: Modifier = Modifier) {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
-    Box(
-        modifier.fillMaxSize()
-            .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    scale = (scale * zoom).coerceIn(1f, 8f)
-                    offset = if (scale == 1f) Offset.Zero else offset + pan
-                }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = {
-                    if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f
-                })
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            bmp,
-            contentDescription = description,
-            modifier = Modifier.fillMaxSize().graphicsLayer {
-                scaleX = scale; scaleY = scale
-                translationX = offset.x; translationY = offset.y
-            },
-        )
-    }
-}
+// ZoomableImage: ImageView.kt (pinch about the fingers, edges held, double tap where it lands).
 
-// ── V6: PDF ─────────────────────────────────────────────────────────────────
-
-/**
- * Pages fit the width and render as they scroll in (one at a time, under the
- * document's lock); a page counter sits in the corner; a tap opens that page
- * to zoom into. The renderer is the platform's ([FilePlatform.openPdf]);
- * without one, the info card offers Open with.
- */
-@Composable
-internal fun PdfBody(source: FileSource) {
-    val open = LocalFilePlatform.current.openPdf ?: return InfoBody(source, FileKind.PDF)
-    val opened by produceState<Result<PdfDoc?>?>(null, source) {
-        val r = withContext(Dispatchers.IO) { runCatching { open(source) } }
-        value = r
-        awaitDispose { r.getOrNull()?.let { d -> synchronized(d) { runCatching { d.close() } } } }
-    }
-    val r = opened ?: return Loading()
-    val doc = r.getOrNull()?.takeIf { it.pageCount > 0 }
-        ?: return InfoBody(source, FileKind.PDF, reason = "This PDF can't be opened here.")
-    var zoomPage by remember { mutableStateOf<Int?>(null) }
-    val back = LocalFilePlatform.current.backHandler
-    if (back != null) back(zoomPage != null) { zoomPage = null }
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        val widthPx = constraints.maxWidth.coerceIn(1, 2048)
-        LazyColumn(
-            state = list,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(doc.pageCount) { i ->
-                val aspect = remember(doc, i) { synchronized(doc) { runCatching { doc.aspect(i) }.getOrDefault(1.414f) } }
-                val page by produceState<ImageBitmap?>(null, doc, i, widthPx) {
-                    value = withContext(Dispatchers.IO) { synchronized(doc) { runCatching { doc.render(i, widthPx) }.getOrNull() } }
-                }
-                Box(
-                    Modifier.fillMaxWidth()
-                        .aspectRatio(1f / aspect.coerceIn(0.1f, 10f))
-                        .background(androidx.compose.ui.graphics.Color.White)
-                        .clickable { zoomPage = i },
-                ) { page?.let { Image(it, contentDescription = "Page ${i + 1}", modifier = Modifier.fillMaxSize()) } }
-            }
-        }
-        Text(
-            "${list.firstVisibleItemIndex + 1} / ${doc.pageCount}",
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-        )
-        zoomPage?.let { i ->
-            // One page, sharper, to zoom into; Done (or Back on the host) puts it away.
-            val sharp by produceState<ImageBitmap?>(null, doc, i) {
-                value = withContext(Dispatchers.IO) { synchronized(doc) { runCatching { doc.render(i, (widthPx * 2).coerceAtMost(4096)) }.getOrNull() } }
-            }
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                sharp?.let { ZoomableImage(it, "Page ${i + 1}") } ?: Loading()
-                androidx.compose.material3.FilledTonalIconButton(onClick = { zoomPage = null }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
-                    androidx.compose.material3.Icon(EuIcons.Close, contentDescription = "Done")
-                }
-            }
-        }
-    }
-}
+// ── V6: PDF — PdfView.kt ───────────────────────────────────────────────────
 
 // ── V9: everything else ─────────────────────────────────────────────────────
 

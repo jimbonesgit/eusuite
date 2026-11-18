@@ -17,7 +17,8 @@ plugins {
 // Share can hand it a file, and it shows it with the viewers eumeter itself
 // uses (ui-core/files, docs/FILES_ROADMAP.md §3). Kept out of eumeter's own
 // manifest so eumeter never appears in every "Open with" sheet on the phone.
-// No INTERNET, no permissions at all: it reads only the file it is handed.
+// No INTERNET, no permissions at all: it reads only the file it is handed
+// (ExoPlayer's network-state ask is stripped in the manifest).
 //
 // SOURCE SHARING, like :app's: the viewers are compiled straight from
 // ui-core/src/main/kotlin/com/eumeter/ui/files (self-contained by design),
@@ -90,4 +91,13 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
     implementation(libs.coroutines.android)
+    // THE PLAYER (2026-11-18): Media3 ExoPlayer, the player Android's own apps use. The platform
+    // MediaPlayer it replaces turned down whole classes of files (mkv/avi/flac in some builds, a
+    // provider that hands out a pipe instead of a seekable file) and could only seek to keyframes.
+    // ExoPlayer brings no permission of its own that euview keeps: the one its manifest asks for
+    // (network state) is removed again in euview's manifest, and it is only ever given the file
+    // euview was handed (content://, file://, or bytes from inside an archive).
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+
+    testImplementation(libs.junit)
 }

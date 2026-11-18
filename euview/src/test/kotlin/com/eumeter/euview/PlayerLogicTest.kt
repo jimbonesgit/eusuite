@@ -1,0 +1,128 @@
+package com.eumeter.euview
+
+import com.eumeter.ui.files.ZoomMath
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlayerLogicTest {
+
+    @Test fun clockFormats() {
+        assertEquals("0:00", PlayerLogic.clock(0))
+        assertEquals("0:00", PlayerLogic.clock(-500))
+        assertEquals("0:07", PlayerLogic.clock(7_900))
+        assertEquals("12:34", PlayerLogic.clock((12 * 60 + 34) * 1000L))
+        assertEquals("1:02:03", PlayerLogic.clock((3600 + 2 * 60 + 3) * 1000L))
+        assertEquals("−0:53", PlayerLogic.clock(53_000, remaining = true))
+    }
+
+    @Test fun speedLabels() {
+        assertEquals("1×", PlayerLogic.speedLabel(1f))
+        assertEquals("0.5×", PlayerLogic.speedLabel(0.5f))
+        assertEquals("0.75×", PlayerLogic.speedLabel(0.75f))
+        assertEquals("1.25×", PlayerLogic.speedLabel(1.25f))
+        assertEquals("2×", PlayerLogic.speedLabel(2f))
+        assertEquals(1.5f, PlayerLogic.nearestSpeed(1.4f))
+        assertEquals(2f, PlayerLogic.nearestSpeed(3f))
+        assertEquals(0.5f, PlayerLogic.SPEEDS.first())
+        assertEquals(2f, PlayerLogic.SPEEDS.last())
+    }
+
+    @Test fun seekStaysInsideTheFile() {
+        assertEquals(0L, PlayerLogic.seekTarget(4_000, -10_000, 60_000))
+        assertEquals(60_000L, PlayerLogic.seekTarget(55_000, 10_000, 60_000))
+        assertEquals(25_000L, PlayerLogic.seekTarget(15_000, 10_000, 60_000))
+        // unknown length: only the start bounds it
+        assertEquals(1_000_010_000L, PlayerLogic.seekTarget(1_000_000_000, 10_000, 0))
+    }
+
+    @Test fun pictureIsFittedNeverStretched() {
+        // landscape video, phone on its side: full height, pillarboxed
+        val (w1, h1) = PlayerLogic.fit(16f / 9f, 2400f, 1000f)
+        assertEquals(1000f, h1, 0.01f); assertEquals(1777.78f, w1, 0.1f)
+        // landscape video, phone upright: full width, letterboxed
+        val (w2, h2) = PlayerLogic.fit(16f / 9f, 1080f, 2000f)
+        assertEquals(1080f, w2, 0.01f); assertEquals(607.5f, h2, 0.1f)
+        // tall phone video in a slightly short box: full height (the old layout squashed it)
+        val (w3, h3) = PlayerLogic.fit(9f / 16f, 1080f, 1800f)
+        assertEquals(1800f, h3, 0.01f); assertEquals(1012.5f, w3, 0.1f)
+        // unknown aspect is taken as 16:9; an empty box is nothing
+        assertEquals(PlayerLogic.fit(16f / 9f, 1600f, 1600f), PlayerLogic.fit(0f, 1600f, 1600f))
+        assertEquals(0f to 0f, PlayerLogic.fit(1f, 0f, 100f))
+    }
+
+    @Test fun tapSides() {
+        assertEquals(-1, PlayerLogic.side(10f, 900f))
+        assertEquals(0, PlayerLogic.side(450f, 900f))
+        assertEquals(1, PlayerLogic.side(890f, 900f))
+        assertEquals(0, PlayerLogic.side(5f, 0f))
+    }
+
+    @Test fun whatIsWorthResuming() {
+        assertFalse("a short clip starts over", PlayerLogic.worthResuming(30_000, 45_000))
+        assertFalse("the first seconds aren't a place", PlayerLogic.worthResuming(3_000, 600_000))
+        assertFalse("played out", PlayerLogic.worthResuming(595_000, 600_000))
+        assertTrue(PlayerLogic.worthResuming(120_000, 600_000))
+        assertTrue("unknown length", PlayerLogic.worthResuming(120_000, 0))
+    }
+
+    private class MapKv : ResumeBook.Kv {
+        val m = LinkedHashMap<String, String>()
+        override fun all() = m.toMap()
+        override fun get(key: String) = m[key]
+        override fun put(key: String, value: String) { m[key] = value }
+        override fun remove(keys: Collection<String>) { keys.forEach { m.remove(it) } }
+    }
+
+    @Test fun resumeBookRemembersAndForgets() {
+        val kv = MapKv()
+        var t = 1000L
+        val book = ResumeBook(kv, cap = 3) { t++ }
+        val film = ResumeBook.fileKey("film.mkv", 1_234_567, "content://a/1")
+        book.save(film, "media-ms", 90_000)
+        assertEquals(90_000L, book.load(film, "media-ms"))
+        assertNull("kinds of place are kept apart", book.load(film, "pdf-page"))
+        book.save(film, "media-ms", null)
+        assertNull(book.load(film, "media-ms"))
+    }
+
+    @Test fun sameFileFromAnotherAppIsTheSameFile() {
+        // name + size, not the address: two shares of one video resume alike
+        assertEquals(
+            ResumeBook.fileKey("film.mkv", 1_234_567, "content://telegram/9"),
+            ResumeBook.fileKey("film.mkv", 1_234_567, "content://files/77"),
+        )
+        // no size: the address is all there is
+        assertTrue(ResumeBook.fileKey("x.mp4", null, "content://a/1") != ResumeBook.fileKey("x.mp4", null, "content://b/1"))
+    }
+
+    @Test fun resumeBookKeepsOnlyTheNewest() {
+        val kv = MapKv()
+        var t = 0L
+        val book = ResumeBook(kv, cap = 3) { t++ }
+        for (i in 1..5) book.save("f$i", "media-ms", i * 10_000L)
+        assertEquals(3, kv.m.size)
+        assertNull(book.load("f1", "media-ms"))
+        assertNull(book.load("f2", "media-ms"))
+        assertEquals(50_000L, book.load("f5", "media-ms"))
+    }
+
+    @Test fun zoomMath() {
+        // fit a 4000×3000 photo in a 1000×2000 screen
+        assertEquals(1000f to 750f, ZoomMath.fit(4000f, 3000f, 1000f, 2000f))
+        // zooming 2× about a point 100 px right of centre from no offset moves the content 100 px left
+        assertEquals(-100f, ZoomMath.zoomAbout(0f, 100f, 2f), 0.001f)
+        // zooming about the centre keeps the offset scaled
+        assertEquals(40f, ZoomMath.zoomAbout(20f, 0f, 2f), 0.001f)
+        // a 1000-wide picture at 2× in a 1000 viewport may shift 500 either way, at fit not at all
+        assertEquals(500f, ZoomMath.maxShift(1000f, 2f, 1000f), 0.001f)
+        assertEquals(0f, ZoomMath.maxShift(1000f, 1f, 1000f), 0.001f)
+        assertEquals(500f, ZoomMath.clamp(900f, 1000f, 2f, 1000f), 0.001f)
+        // pages render sharper in steps as the zoom grows, never past the cap
+        assertEquals(1080, ZoomMath.renderWidth(1080, 1f))
+        assertEquals(2160, ZoomMath.renderWidth(1080, 2f))
+        assertEquals(2400, ZoomMath.renderWidth(1080, 4f))
+    }
+}
