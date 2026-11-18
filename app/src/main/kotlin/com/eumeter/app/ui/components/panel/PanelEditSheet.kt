@@ -101,7 +101,7 @@ import com.eumeter.ui.util.COLOUR_PRESETS
 import com.eumeter.app.ui.label
 import com.eumeter.ui.util.parseColorOrDefault
 import com.eumeter.app.domain.model.PanelWithMetrics
-import com.eumeter.app.domain.model.SatRule
+import com.eumeter.ui.model.SatRule
 import org.json.JSONObject
 
 // Preset swatches shown in the color section — shared with ManageScreen via

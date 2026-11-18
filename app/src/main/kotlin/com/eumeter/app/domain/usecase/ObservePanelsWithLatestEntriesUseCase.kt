@@ -7,7 +7,7 @@ import com.eumeter.app.domain.model.GoalResult
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.PanelWithMetrics
-import com.eumeter.app.domain.model.SatRule
+import com.eumeter.ui.model.SatRule
 import com.eumeter.ui.time.PeriodStart
 import com.eumeter.ui.time.isAutomaticResetUid
 import com.eumeter.app.domain.repository.MetricRepository
