@@ -98,38 +98,45 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         get() = prefs.getBoolean("shareWithEumeter", false)
         set(v) { prefs.edit().putBoolean("shareWithEumeter", v).apply(); bump() }
 
-    /**
-     * FOLLOW EUMETER'S ROOMS (docs/INTEGRATION.md §3.5): while a room's
-     * session asks for it, messages (or every notification) are kept in the
-     * tray (Tray.kt) until it ends. Off unless turned on.
-     */
+    // ── EUMETER'S BELL (Jim, 2026-11-18): two axes, kept apart.
+    //  1. Does the bell KEEP notifications (a history, clearable)? Across
+    //     eumeter, room or not: off / messages (emails only if said) / everything.
+    //  2. Do notifications show OTHER than in the bell? Normally, or only in
+    //     the bell (taken down and the phone kept quiet) — always, or while a
+    //     room that asks for it runs its session ("Follow eumeter's rooms").
+
+    /** What the bell keeps: "off", "messages" or "all". Off unless asked. */
+    var bellKeep: String
+        get() = prefs.getString("bellKeep", "off") ?: "off"
+        set(v) { prefs.edit().putString("bellKeep", v).apply(); bump() }
+    /** With bellKeep "messages": emails count as messages too. */
+    var bellEmails: Boolean
+        get() = prefs.getBoolean("bellEmails", false)
+        set(v) { prefs.edit().putBoolean("bellEmails", v).apply(); bump() }
+    /** Notifications only in the bell, always. Off unless asked. */
+    var bellOnly: Boolean
+        get() = prefs.getBoolean("bellOnly", false)
+        set(v) { prefs.edit().putBoolean("bellOnly", v).apply(); bump() }
+
+    /** Follow eumeter's rooms: a room that asks for "only in the bell" gets it during its session. Off unless asked. */
     var followRooms: Boolean
         get() = prefs.getBoolean("followRooms", false)
         set(v) { prefs.edit().putBoolean("followRooms", v).apply(); bump() }
-    /** What eumeter's room asks to be held right now (set from its announcement; Tray.follow). */
-    var roomHoldMode: com.eumeter.common.HouseRules.Hold
-        get() = runCatching { com.eumeter.common.HouseRules.Hold.valueOf(prefs.getString("roomHoldMode", null) ?: if (prefs.getBoolean("roomHold", false)) "MESSAGES" else "NONE") }
-            .getOrDefault(com.eumeter.common.HouseRules.Hold.NONE)
-        set(v) { prefs.edit().putString("roomHoldMode", v.name).remove("roomHold").apply(); bump() }
+    /** eumeter's room asks for "only in the bell" right now (set from its announcement; Tray.follow). */
+    var roomOnlyInBell: Boolean
+        get() = prefs.getBoolean("roomOnlyInBell", false)
+        set(v) { prefs.edit().putBoolean("roomOnlyInBell", v).apply(); bump() }
     var roomHoldName: String
         get() = prefs.getString("roomHoldName", "") ?: ""
         set(v) { prefs.edit().putString("roomHoldName", v).apply() }
-    /** When the room's holding ends, what was held is brought together (else it waits in the tray). */
-    var roomBringAtEnd: Boolean
-        get() = prefs.getBoolean("roomBringAtEnd", true)
-        set(v) { prefs.edit().putBoolean("roomBringAtEnd", v).apply() }
-    /** When the current holding began (the session's start). */
+    /** When the room's rule came into force (the session's start). */
     var traySince: Long
         get() = prefs.getLong("traySince", 0L)
         set(v) { prefs.edit().putLong("traySince", v).apply() }
-    /**
-     * THE TRAY AS THE BASELINE (Jim, 2026-11-18): every notification is
-     * kept in the tray instead of popping up, room or no room. Off unless
-     * the person turns it on.
-     */
-    var trayAlways: Boolean
-        get() = prefs.getBoolean("trayAlways", false)
-        set(v) { prefs.edit().putBoolean("trayAlways", v).apply(); bump() }
+    /** eumessages turned the phone's do-not-disturb on (so it alone turns it off). */
+    var quietOurs: Boolean
+        get() = prefs.getBoolean("quietOurs", false)
+        set(v) { prefs.edit().putBoolean("quietOurs", v).apply() }
 
     /** Reading a conversation here also marks it read in its own app (which clears its notification). Off unless asked. */
     var markReadThere: Boolean

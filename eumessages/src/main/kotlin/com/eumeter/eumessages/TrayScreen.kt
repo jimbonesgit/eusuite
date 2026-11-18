@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.eumeter.common.HouseRules
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuTopBar
 import kotlinx.coroutines.Dispatchers
@@ -47,27 +46,29 @@ fun TrayScreen(store: Store, back: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val items = loaded(store, initial = null as List<Tray.Item>?) { Tray.items(context) }
-    val mode = loaded(store, initial = HouseRules.Hold.NONE) { Tray.mode(store) }
+    val only = loaded(store, initial = false) { Tray.onlyInBell(store) }
+    val keep = loaded(store, initial = "off") { store.bellKeep }
     val since = loaded(store, initial = 0L) { Tray.since(store) }
     val where = loaded(store, initial = "") { store.roomHoldName }
     Column(Modifier.fillMaxSize()) {
-        EuTopBar("Tray", back) {
+        EuTopBar("The bell", back) {
             if (!items.isNullOrEmpty()) TextButton(onClick = { scope.launch(Dispatchers.IO) { Tray.clear(context) } }) { EuLabel("Clear") }
         }
         val muted = MaterialTheme.colorScheme.onSurfaceVariant
         Text(
             when {
-                mode == HouseRules.Hold.NONE -> "Not holding anything now."
-                store.trayAlways -> "Every notification waits here instead of popping up."
-                where.isNotBlank() -> "Holding ${if (mode == HouseRules.Hold.ALL) "every notification" else "messages"} while in $where, since ${clock(context, since)}."
-                else -> "Holding ${if (mode == HouseRules.Hold.ALL) "every notification" else "messages"} since ${clock(context, since)}."
+                only && store.bellOnly -> "Notifications show only here, and the phone is kept quiet."
+                only && where.isNotBlank() -> "Notifications show only here while in $where, since ${clock(context, since)}."
+                keep == "all" -> "Every notification is kept here as well as arriving as usual."
+                keep == "messages" -> "Messages are kept here as well as arriving as usual."
+                else -> "Keeping nothing now (eumessages › Settings › eumeter's bell)."
             },
             style = MaterialTheme.typography.bodySmall, color = muted,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
         when {
             items == null -> {}
-            items.isEmpty() -> Quiet("Nothing waiting.", waiting = false)
+            items.isEmpty() -> Quiet("Nothing in the bell.", waiting = false)
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(items, key = { it.id }) { it ->
                     Row(

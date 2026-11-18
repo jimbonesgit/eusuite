@@ -14,22 +14,22 @@ class FamilyContextTest {
         assertFalse(HouseRules.NONE.sessionWindow)
     }
 
-    @Test fun legacyHoldMessagesReadsAsMessages() {
-        val r = HouseRules.of("{\"houseRules\":{\"holdMessages\":true,\"quiet\":true}}")
-        assertEquals(HouseRules.Hold.MESSAGES, r.hold)
-        assertTrue(r.quiet)
-        assertTrue(r.bringAtEnd)
+    @Test fun earlierHoldingAndQuietReadAsOnlyInBell() {
+        assertTrue(HouseRules.of("{\"houseRules\":{\"holdMessages\":true}}").onlyInBell)
+        assertTrue(HouseRules.of("{\"houseRules\":{\"hold\":\"all\"}}").onlyInBell)
+        assertTrue(HouseRules.of("{\"houseRules\":{\"quiet\":true}}").onlyInBell)
+        assertFalse(HouseRules.of("{\"houseRules\":{\"hold\":\"none\",\"bringAtEnd\":false}}").onlyInBell)
     }
 
     @Test fun rulesRoundTripThroughConfig() {
-        val rules = HouseRules(HouseRules.Hold.ALL, bringAtEnd = false, quiet = true, sessionWindow = true)
+        val rules = HouseRules(onlyInBell = true, sessionWindow = true)
         val cfg = HouseRules.into("{\"tags\":\"x\"}", rules)
         assertEquals(rules, HouseRules.of(cfg))
         assertEquals("x", JSONObject(cfg).getString("tags"))
     }
 
     @Test fun allOffRemovesTheKey() {
-        val cfg = HouseRules.into("{\"houseRules\":{\"hold\":\"all\"}}", HouseRules.NONE.copy(bringAtEnd = false))
+        val cfg = HouseRules.into("{\"houseRules\":{\"onlyInBell\":true}}", HouseRules.NONE)
         assertFalse(JSONObject(cfg).has(FamilyContext.RULES_KEY))
     }
 
@@ -40,14 +40,11 @@ class FamilyContextTest {
         assertEquals(5L, back.since)
     }
 
-    @Test fun holdingOnlyWhileInForce() {
-        val rules = HouseRules(HouseRules.Hold.ALL, quiet = true)
-        val off = FamilyContext("u", "Work", false, rulesOn = false, rules = rules)
-        assertEquals(HouseRules.Hold.NONE, off.holding)
-        assertFalse(off.quietNow)
+    @Test fun onlyInBellOnlyWhileInForce() {
+        val off = FamilyContext("u", "Work", false, rulesOn = false, rules = HouseRules(onlyInBell = true))
+        assertFalse(off.onlyInBellNow)
         val on = off.copy(inSession = true, rulesOn = true, since = 1)
-        assertEquals(HouseRules.Hold.ALL, on.holding)
-        assertTrue(on.quietNow)
+        assertTrue(on.onlyInBellNow)
         assertEquals(on, FamilyContext.parse(on.toJson().toString()))
     }
 
@@ -55,12 +52,11 @@ class FamilyContextTest {
         val v1 = "{\"version\":1,\"roomUid\":\"u\",\"roomName\":\"Work\",\"inSession\":false,\"holdMessages\":true,\"quiet\":false}"
         val c = FamilyContext.parse(v1)
         assertTrue(c.rulesOn)
-        assertEquals(HouseRules.Hold.MESSAGES, c.holding)
+        assertTrue(c.onlyInBellNow)
     }
 
     @Test fun versionTwoCarriesVersionOneWordsForOldFollowers() {
-        val on = FamilyContext("u", "Work", true, rulesOn = true, since = 1, rules = HouseRules(HouseRules.Hold.ALL, quiet = true))
-        val o = on.toJson()
+        val o = FamilyContext("u", "Work", true, rulesOn = true, since = 1, rules = HouseRules(onlyInBell = true)).toJson()
         assertTrue(o.getBoolean("holdMessages"))
         assertTrue(o.getBoolean("quiet"))
     }

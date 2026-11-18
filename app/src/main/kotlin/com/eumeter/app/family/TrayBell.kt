@@ -51,22 +51,32 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 /**
- * THE BELL (Jim, 2026-11-18): "in that room I might never be notified by
- * anything, but if I actively want to check something there's a little icon
- * at the top, like the history button, that shows notifs since the session
- * started." The notification area as a drop-down on tap, never forced.
+ * THE BELL (Jim, 2026-11-18): a history of notifications as a drop-down
+ * on tap, never forced — across eumeter, room or not. What it keeps (off /
+ * messages / everything) and whether notifications show anywhere else
+ * ("only in the bell", always or in a room that asks) are eumessages'
+ * settings; this is a WINDOW onto its `tray` offer: read while shown, kept
+ * nowhere in eumeter — eumeter still reads no notification itself.
  *
- * A WINDOW onto eumessages' tray (its `tray` offer): read while shown, kept
- * nowhere in eumeter — eumeter still reads no notification itself. Absent
- * (eumessages missing, not following rooms, no tray kept): no bell at all.
- * Shown while eumessages holds anything, or something still waits.
+ * Absent when eumessages is missing or its bell is off. The count is what
+ * came since the bell was last opened (only that moment is kept here). Asking
+ * every few seconds is also the watchdog: eumessages wakes its listener when
+ * asked, and the bell says so plainly when it still isn't hearing anything.
  * Opening one hands it to eumessages, which opens it where it came from.
  */
 object TrayBellModel {
     data class Item(val id: Long, val pkg: String, val app: String, val title: String, val text: String, val at: Long)
-    data class State(val holding: String, val since: Long, val room: String, val items: List<Item>) {
-        val shown: Boolean get() = holding != "none" || items.isNotEmpty()
+    data class State(
+        val keep: String, val onlyInBell: Boolean, val listening: Boolean, val granted: Boolean,
+        val since: Long, val room: String, val items: List<Item>,
+    ) {
+        val shown: Boolean get() = keep != "off" || onlyInBell || items.isNotEmpty()
     }
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("family-bell", Context.MODE_PRIVATE)
+    /** When the bell was last opened on this phone: the count is what came after. */
+    fun seenAt(ctx: Context): Long = prefs(ctx).getLong("seenAt", 0L)
+    fun markSeen(ctx: Context) { prefs(ctx).edit().putLong("seenAt", System.currentTimeMillis()).apply() }
 
     /** Blocking: the tray now, or null when eumessages doesn't keep one. */
     fun read(ctx: Context): State? {
@@ -78,7 +88,10 @@ object TrayBellModel {
                 Item(o.optLong("id"), o.optString("pkg"), o.optString("app").ifBlank { o.optString("pkg") }, o.optString("title"), o.optString("text"), o.optLong("at"))
             }
         }.getOrDefault(emptyList())
-        return State(b.getString("holding") ?: "none", b.getLong("since"), b.getString("room").orEmpty(), items)
+        return State(
+            b.getString("keep") ?: "off", b.getBoolean("onlyInBell"), b.getBoolean("listening", true), b.getBoolean("granted", true),
+            b.getLong("since"), b.getString("room").orEmpty(), items,
+        )
     }
 
     /** Hands one to eumessages, which opens it where it came from (explicit, signed-alike only). */
@@ -113,30 +126,43 @@ fun TrayBell(tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, size: Dp 
     }
     val s = state?.takeIf { it.shown } ?: return
     var open by remember { mutableStateOf(false) }
+    var seenAt by remember { mutableStateOf(TrayBellModel.seenAt(ctx)) }
+    val fresh = s.items.count { it.at > seenAt }
+    val deaf = !s.listening || !s.granted
     Box {
-        IconButton(onClick = { open = true; poke++ }, modifier = Modifier.size(size)) {
+        IconButton(onClick = { open = true; poke++; TrayBellModel.markSeen(ctx) }, modifier = Modifier.size(size)) {
             Box {
-                Icon(Icons.Outlined.Notifications, contentDescription = "Held notifications", tint = tint)
-                if (s.items.isNotEmpty()) Surface(
+                Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = if (deaf) MaterialTheme.colorScheme.error else tint)
+                if (fresh > 0) Surface(
                     shape = CircleShape, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp),
                 ) {
                     Text(
-                        if (s.items.size > 99) "99+" else s.items.size.toString(),
+                        if (fresh > 99) "99+" else fresh.toString(),
                         fontSize = 9.sp, color = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.widthIn(min = 260.dp, max = 340.dp).heightIn(max = 460.dp)) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false; seenAt = TrayBellModel.seenAt(ctx) }, modifier = Modifier.widthIn(min = 260.dp, max = 340.dp).heightIn(max = 460.dp)) {
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
+            // eumessages isn't hearing notifications: said plainly, with the way to fix it
+            if (deaf) DropdownMenuItem(
+                onClick = { open = false; TrayBellModel.openTray(ctx) },
+                text = {
+                    Text(
+                        if (!s.granted) "eumessages has no notification access, so nothing reaches the bell. Tap to open it."
+                        else "eumessages isn't hearing notifications right now. Tap to open it, which usually wakes it.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    )
+                },
+            )
             Text(
                 when {
-                    s.holding == "none" -> "Waiting from before"
-                    s.since <= 0L -> "Waiting in the tray"
-                    s.room.isNotBlank() -> "Since ${clock(ctx, s.since)} · ${s.room}"
-                    else -> "Since ${clock(ctx, s.since)}"
+                    s.onlyInBell && s.since > 0L && s.room.isNotBlank() -> "Only here since ${clock(ctx, s.since)} · ${s.room}"
+                    s.onlyInBell -> "Notifications show only here"
+                    else -> "Notifications"
                 },
                 style = MaterialTheme.typography.labelMedium, color = muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
@@ -159,7 +185,7 @@ fun TrayBell(tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, size: Dp 
                 },
             )
             HorizontalDivider()
-            DropdownMenuItem(text = { EuLabel("Open the tray") }, onClick = { open = false; TrayBellModel.openTray(ctx) })
+            DropdownMenuItem(text = { EuLabel("All of them in eumessages") }, onClick = { open = false; TrayBellModel.openTray(ctx) })
             if (s.items.isNotEmpty()) DropdownMenuItem(text = { EuLabel("Clear") }, onClick = {
                 open = false
                 state = s.copy(items = emptyList())

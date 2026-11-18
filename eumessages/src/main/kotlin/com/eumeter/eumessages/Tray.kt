@@ -13,7 +13,6 @@ import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.eumeter.common.HouseRules
 import com.eumeter.common.SafeFile
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,29 +20,29 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * THE TRAY (Jim, 2026-11-18): notifications that don't force themselves
- * on the person. While held, each one is taken down as it comes and kept
- * here; nothing pops up, and the person looks when THEY want — eumeter's
- * bell up top in a room, the tray page in eumessages, or the one silent
- * line at the bottom of the shade. "In that room I might never be notified
- * by anything, but if I actively want to check something, there's a little
- * icon at the top."
+ * EUMETER'S BELL, kept here (Jim, 2026-11-18). Two settings, apart:
  *
- * Held when:
- *  · eumeter's room says so (house rule "Hold notifications": messages, or
- *    everything), while "Follow eumeter's rooms" is on here — until the
- *    session ends; then what was held is brought together, or left waiting
- *    under the bell, as the room chose;
- *  · or always, as the person's baseline ("Keep notifications in the tray",
- *    Settings) — the tray as the ordinary way notifications reach them.
+ *  1. KEEPING — the bell holds a history of notifications, clearable:
+ *     off / messages (emails only if the person says so) / everything,
+ *     calls and alarms included. Not tied to rooms: it is eumeter's bell
+ *     across the whole phone. Keeping takes nothing away — a notification
+ *     still arrives as it always does, and is ALSO in the bell.
  *
- * What it cannot do, and says so: Android lets each notification sound once
- * as it is posted, before any listener sees it — euhome's Quiet (do not
- * disturb) silences that. Calls, alarms, timers, navigation, media and
- * anything still running are never held.
+ *  2. ONLY IN THE BELL — whether notifications show anywhere else. On
+ *     (always, or while a room that asks runs its session): each is taken
+ *     down as it comes, kept in the bell, and the phone is kept quiet
+ *     (do-not-disturb, asked by eumessages' own notification listener), so
+ *     nothing pops up or sounds. Calls and alarms ring as the phone's own
+ *     do-not-disturb allows; anything ongoing (media, navigation, timers)
+ *     stays. When it ends, nothing is re-posted: it is all in the bell.
  *
- * Kept in eumessages' private files (tray.json), a week at most. The way
- * back into each one — its app's own "open" — lives only while eumessages
+ * eumeter shows the bell; eumessages does the keeping, because only it has
+ * notification access. eumeter asks every few seconds while in front and
+ * hears whether eumessages is listening; asking wakes a listener that the
+ * system let go (InboxService.wake).
+ *
+ * Kept in eumessages' private files (tray.json), two weeks at most. The
+ * way back into each one — its app's own "open" — lives while eumessages
  * runs; after that, opening one opens its app.
  */
 object Tray {
@@ -62,12 +61,10 @@ object Tray {
         }
     }
 
-    private const val KEEP_MS = 7 * 24 * 3_600_000L
-    private const val MAX = 500
-    private const val CHANNEL_BRING = "tray_bring"
+    private const val KEEP_MS = 14 * 24 * 3_600_000L
+    private const val MAX = 1000
     private const val CHANNEL_LINE = "tray_line"
     private const val LINE_ID = Int.MAX_VALUE - 11
-    private const val BRING_BASE = Int.MAX_VALUE - 400
     const val EXTRA_TRAY = "tray"
 
     private val lock = Any()
@@ -92,29 +89,55 @@ object Tray {
         Store.get(ctx).bump()
     }
 
-    // ── what is held, and since when ───────────────────────────────────────
+    // ── the two settings, as they stand now ───────────────────────────────
 
-    /** What is being held right now. */
-    fun mode(store: Store): HouseRules.Hold = when {
-        store.trayAlways -> HouseRules.Hold.ALL
-        store.followRooms -> store.roomHoldMode
-        else -> HouseRules.Hold.NONE
+    /** Notifications only in the bell right now: always, or a followed room's session asks. */
+    fun onlyInBell(store: Store): Boolean = store.bellOnly || (store.followRooms && store.roomOnlyInBell)
+
+    /** Is a message (or, [email], an email) kept in the bell? Always while only-in-the-bell, so nothing vanishes. */
+    fun keepsMessage(store: Store, email: Boolean): Boolean = onlyInBell(store) || when (store.bellKeep) {
+        "all" -> true
+        "messages" -> !email || store.bellEmails
+        else -> false
     }
 
-    /** Since when the current holding runs (0 = always / not holding). */
-    fun since(store: Store): Long = if (store.trayAlways) 0L else store.traySince
+    /** Is any other notification kept in the bell? */
+    fun keepsOther(store: Store): Boolean = onlyInBell(store) || store.bellKeep == "all"
 
-    fun holdsMessages(store: Store) = mode(store) != HouseRules.Hold.NONE
-    fun holdsEverything(store: Store) = mode(store) == HouseRules.Hold.ALL
+    /** The bell is in use at all (eumeter shows it). */
+    fun inUse(store: Store): Boolean = store.bellKeep != "off" || store.bellOnly || store.followRooms
 
-    /** Waiting in the tray, newest first; [from] = only those held since then. */
+    /** Since when the room's rule runs (0 = no room rule now). */
+    fun since(store: Store): Long = if (store.followRooms && store.roomOnlyInBell) store.traySince else 0L
+
+    /** In the bell, newest first; [from] = only those since then. */
     fun items(ctx: Context, from: Long = 0L): List<Item> = synchronized(lock) { all(ctx).filter { it.at >= from }.sortedByDescending { it.at } }
 
     /**
-     * Never held, whatever the mode: calls, alarms, timers, navigation, media,
-     * anything still running or that wants the whole screen.
+     * Worth keeping in the bell: anything that says something once — calls
+     * and alarms included — but not what merely runs (media, navigation,
+     * progress, a service's standing notification) or a group's summary.
      */
-    fun eligible(sbn: StatusBarNotification): Boolean {
+    fun keepable(sbn: StatusBarNotification): Boolean {
+        val n = sbn.notification ?: return false
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return false
+        if (n.category in TELLS) return true
+        if (sbn.isOngoing || n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0) return false
+        if (n.category in RUNS) return false
+        if (n.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true) return false
+        return true
+    }
+    private val TELLS = setOf(Notification.CATEGORY_CALL, "missed_call", Notification.CATEGORY_ALARM, Notification.CATEGORY_REMINDER, Notification.CATEGORY_EVENT)
+    private val RUNS = setOf(
+        Notification.CATEGORY_NAVIGATION, Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_PROGRESS,
+        Notification.CATEGORY_SERVICE, Notification.CATEGORY_SYSTEM, Notification.CATEGORY_STOPWATCH, Notification.CATEGORY_LOCATION_SHARING,
+    )
+
+    /**
+     * May be taken down while only-in-the-bell: never calls, alarms, timers,
+     * navigation, media, anything still running or wanting the whole screen.
+     */
+    fun takeable(sbn: StatusBarNotification): Boolean {
         val n = sbn.notification ?: return false
         if (sbn.isOngoing || !sbn.isClearable) return false
         if (n.flags and (Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_GROUP_SUMMARY) != 0) return false
@@ -193,10 +216,8 @@ object Tray {
 
     private fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL_BRING) == null)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_BRING, "Held notifications, brought together", NotificationManager.IMPORTANCE_DEFAULT))
         if (nm.getNotificationChannel(CHANNEL_LINE) == null)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_LINE, "What's waiting in the tray", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_LINE, "What's in the bell", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
     }
 
     private fun trayIntent(ctx: Context, code: Int) = PendingIntent.getActivity(
@@ -205,25 +226,22 @@ object Tray {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun heldIntent(ctx: Context, id: Long, code: Int) = PendingIntent.getActivity(
-        ctx, code, Intent(ctx, HeldActivity::class.java).putExtra(HeldActivity.EXTRA_ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-
     /**
-     * The one quiet line at the bottom of the shade while anything waits and
-     * holding runs: no sound, no icon up top — there when pulled down.
+     * While only-in-the-bell runs and something is waiting: one silent line
+     * at the bottom of the shade, no icon up top — the way to the bell for
+     * someone who isn't on eumeter's home.
      */
     @Suppress("MissingPermission")
     fun line(ctx: Context) {
         val store = Store.get(ctx)
         val nmc = NotificationManagerCompat.from(ctx)
-        val waiting = items(ctx, since(store))
-        if (mode(store) == HouseRules.Hold.NONE || waiting.isEmpty() || !Notifier.allowed(ctx)) { nmc.cancel(LINE_ID); return }
+        val from = since(store).takeIf { !store.bellOnly } ?: 0L
+        val waiting = items(ctx, from)
+        if (!onlyInBell(store) || waiting.isEmpty() || !Notifier.allowed(ctx)) { nmc.cancel(LINE_ID); return }
         channels(ctx)
-        val where = store.roomHoldName.takeIf { it.isNotBlank() && !store.trayAlways }
+        val where = store.roomHoldName.takeIf { it.isNotBlank() && !store.bellOnly }
         val b = NotificationCompat.Builder(ctx, CHANNEL_LINE).setSmallIcon(R.drawable.ic_stat_eumessages).setColor(0xFFD4860A.toInt())
-            .setContentTitle(if (waiting.size == 1) "1 waiting in the tray" else "${waiting.size} waiting in the tray")
+            .setContentTitle(if (waiting.size == 1) "1 in the bell" else "${waiting.size} in the bell")
             .setContentText(waiting.take(3).joinToString(" · ") { appLabel(ctx, it.pkg) }.let { if (where != null) "$where · $it" else it })
             .setOngoing(true).setOnlyAlertOnce(true).setSilent(true).setShowWhen(false)
             .setContentIntent(trayIntent(ctx, LINE_ID))
@@ -231,74 +249,38 @@ object Tray {
     }
 
     /**
-     * The holding ended and the room asked for what was held to be brought:
-     * a few come back one by one (each opens where it came from), many come
-     * as one notification listing them, which opens the tray.
-     */
-    @Suppress("MissingPermission")
-    fun bring(ctx: Context, from: Long, where: String) {
-        val held = items(ctx, from)
-        line(ctx)
-        if (held.isEmpty() || !Notifier.allowed(ctx)) return
-        channels(ctx)
-        val nmc = NotificationManagerCompat.from(ctx)
-        val group = "com.eumeter.eumessages.TRAY"
-        val heading = if (where.isNotBlank()) "Held while in $where" else "Held for you"
-        if (held.size <= 4) for ((i, it) in held.withIndex()) {
-            val n = NotificationCompat.Builder(ctx, CHANNEL_BRING).setSmallIcon(R.drawable.ic_stat_eumessages).setColor(0xFFD4860A.toInt())
-                .setContentTitle(it.title.ifBlank { appLabel(ctx, it.pkg) }).setContentText(it.text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(it.text)).setSubText(appLabel(ctx, it.pkg))
-                .setWhen(it.at).setShowWhen(true).setAutoCancel(true).setGroup(group)
-                .setOnlyAlertOnce(true).setSilent(i > 0)
-                .setContentIntent(heldIntent(ctx, it.id, BRING_BASE + i))
-            runCatching { nmc.notify(BRING_BASE + i, n.build()) }
-        } else {
-            val style = NotificationCompat.InboxStyle().setBigContentTitle("${held.size} held · $heading")
-            held.take(6).forEach { style.addLine("${appLabel(ctx, it.pkg)}: ${it.title.ifBlank { it.text }}") }
-            if (held.size > 6) style.setSummaryText("and ${held.size - 6} more")
-            val n = NotificationCompat.Builder(ctx, CHANNEL_BRING).setSmallIcon(R.drawable.ic_stat_eumessages).setColor(0xFFD4860A.toInt())
-                .setContentTitle("${held.size} notifications held").setContentText(heading).setStyle(style)
-                .setAutoCancel(true).setContentIntent(trayIntent(ctx, BRING_BASE))
-            runCatching { nmc.notify(BRING_BASE, n.build()) }
-        }
-    }
-
-    /**
-     * eumeter said where the person is: start or stop holding. Called by
-     * [Later.follow], which keeps the messages' side of it.
+     * eumeter said where the person is: a followed room's "only in the bell"
+     * starts or stops. Nothing is re-posted at the end — it is all in the bell.
      */
     fun follow(ctx: Context, store: Store, now: com.eumeter.common.FamilyContext) {
-        val want = if (store.followRooms) now.holding else HouseRules.Hold.NONE
-        val was = store.roomHoldMode
-        if (want == was) {
-            if (want != HouseRules.Hold.NONE) { store.roomBringAtEnd = now.rules.bringAtEnd; store.roomHoldName = now.roomName.orEmpty() }
-            return
+        val want = store.followRooms && now.onlyInBellNow
+        if (want) store.roomHoldName = now.roomName.orEmpty()
+        if (want != store.roomOnlyInBell) {
+            if (want) store.traySince = now.since.takeIf { it > 0 } ?: System.currentTimeMillis()
+            store.roomOnlyInBell = want
+            if (!want) store.roomHoldName = ""
         }
-        if (want == HouseRules.Hold.NONE) {
-            // the session ended (or the room stopped asking, or following was turned off)
-            val from = store.traySince
-            val where = store.roomHoldName
-            store.roomHoldMode = HouseRules.Hold.NONE
-            store.roomHoldName = ""
-            if (store.roomBringAtEnd) bring(ctx, from, where) else line(ctx)
-            return
-        }
-        // starting, or the room changed what it holds
-        if (was == HouseRules.Hold.NONE) store.traySince = now.since.takeIf { it > 0 } ?: System.currentTimeMillis()
-        store.roomHoldMode = want
-        store.roomHoldName = now.roomName.orEmpty()
-        store.roomBringAtEnd = now.rules.bringAtEnd
+        settle(ctx)
+    }
+
+    /** After any change of the settings: the phone's quiet and the shade's line brought in line. */
+    fun settle(ctx: Context) {
+        InboxService.quiet(ctx, onlyInBell(Store.get(ctx)))
         line(ctx)
     }
 
-    /** The tray for eumeter's bell (FamilyOffers `tray`): what is held, since when, where. */
+    /** The bell for eumeter (FamilyOffers `tray`): what is kept, how the settings stand, whether eumessages hears anything. */
     fun answer(ctx: Context, from: Long?): Bundle {
         val store = Store.get(ctx)
-        val since = from ?: since(store)
-        val list = items(ctx, since)
+        val listening = InboxService.connected
+        if (!listening) InboxService.wake(ctx)      // eumeter asking is the watchdog: a listener let go is asked back
+        val list = items(ctx, from ?: 0L)
         return Bundle().apply {
-            putString("holding", mode(store).name.lowercase())
-            putLong("since", since)
+            putString("keep", store.bellKeep)
+            putBoolean("onlyInBell", onlyInBell(store))
+            putBoolean("listening", listening || InboxService.connected)
+            putBoolean("granted", InboxService.enabled(ctx))
+            putLong("since", since(store))
             putString("room", store.roomHoldName)
             putString("items", JSONArray().apply {
                 list.forEach { put(it.json().put("app", appLabel(ctx, it.pkg))) }

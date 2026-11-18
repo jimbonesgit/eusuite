@@ -53,6 +53,8 @@ class InboxService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         connected = true
+        instance = java.lang.ref.WeakReference(this)
+        runCatching { Tray.settle(this) }   // "only in the bell" may have begun while it wasn't bound
         Later.arm(this)        // alarms do not outlive a restart of the phone; this service starting again is the moment to set them
         Link.start(this)       // the computer, if the person linked one
         // Whatever is in the shade right now: lands the messages that arrived
@@ -62,6 +64,7 @@ class InboxService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         connected = false
+        instance = null
         // The system drops a listener now and then (an update, a doze); ask
         // to be bound again rather than stay deaf until a reboot.
         runCatching { requestRebind(ComponentName(this, InboxService::class.java)) }
@@ -101,10 +104,9 @@ class InboxService : NotificationListenerService() {
         if (sbn.packageName in store.excluded()) return
         val label = appLabel(sbn.packageName)
         val parsed = runCatching { parse(sbn, label) }.getOrNull()
-        // THE TRAY holding everything (a room's session, or the person's baseline): what isn't a message goes there
-        val holdAll = Tray.holdsEverything(store)
+        // EUMETER'S BELL: what isn't a message is kept there (and, only-in-the-bell, taken down)
         if (parsed == null) {
-            if (holdAll) holdOther(sbn)
+            other(store, sbn)
             if (runCatching { hidesContent(sbn, label) }.getOrDefault(false)) io.execute { store.noteHidden(sbn.packageName, sbn.postTime) }
             // looked like a message and was not taken as one: how it described itself is kept for the person to see
             runCatching { passedOver(sbn, label) }.getOrNull()?.let { why -> val what = describe(sbn); io.execute { runCatching { store.noteSkipped(sbn.packageName, why, what) } } }
@@ -113,7 +115,7 @@ class InboxService : NotificationListenerService() {
         // A category that is switched off is not recorded at all: nothing of this notification reaches the store,
         // its app's own notification is left alone, and only how it described itself (no message text) is noted.
         if (!Rules.taken(parsed.kind, store.showMessages, store.showEmails)) {
-            if (holdAll) holdOther(sbn)
+            other(store, sbn)
             val what = runCatching { describe(sbn) }.getOrDefault("")
             io.execute { runCatching { store.noteSkipped(sbn.packageName, Rules.offReason(parsed.kind), what) } }
             return
@@ -143,17 +145,17 @@ class InboxService : NotificationListenerService() {
                 keepFace(store, landed.conv, face, sbn.packageName, parsed.key)
                 learnNumber(store, landed.conv, parsed)
                 if (landed.fresh > 0) Notifier.publish(this, store, landed.conv)
-                // HELD IN THE TRAY (a room's session asks, or the baseline): kept there, nothing pops up, and the
-                // app's own notification is taken down — unless the person marked the conversation "always through".
+                // EUMETER'S BELL keeps it (as the person set it); ONLY IN THE BELL also takes the app's own
+                // notification down and posts nothing — unless the conversation is marked "always through".
                 val through = store.conv(landed.conv)?.notify == 2
-                if (Tray.holdsMessages(store) && !through) {
-                    if (landed.fresh > 0) {
-                        val conv = store.conv(landed.conv)
-                        val last = withPictures.messages.filter { !it.out }.maxByOrNull { it.time }
-                        Tray.takeMessage(this, sbn.packageName, landed.conv, conv?.title ?: parsed.title,
-                            if (landed.fresh > 1) "${landed.fresh} new messages" + (last?.let { ": " + it.text } ?: "") else last?.text.orEmpty(),
-                            last?.time ?: sbn.postTime)
-                    }
+                if (landed.fresh > 0 && Tray.keepsMessage(store, parsed.kind == Rules.EMAILS)) {
+                    val conv = store.conv(landed.conv)
+                    val last = withPictures.messages.filter { !it.out }.maxByOrNull { it.time }
+                    Tray.takeMessage(this, sbn.packageName, landed.conv, conv?.title ?: parsed.title,
+                        if (landed.fresh > 1) "${landed.fresh} new messages" + (last?.let { ": " + it.text } ?: "") else last?.text.orEmpty(),
+                        last?.time ?: sbn.postTime)
+                }
+                if (Tray.onlyInBell(store) && !through) {
                     takeDown(sbn)
                 } else if (store.deliver && Notifier.allowed(this)) {
                     // Straight through, or held for the next round: a conversation the person marked "always through" is never held.
@@ -181,16 +183,21 @@ class InboxService : NotificationListenerService() {
         main.postDelayed(r, TAKE_AFTER)
     }
 
-    /** Any other notification, while the tray holds everything: kept there and taken down; a group's summary just goes. */
-    private fun holdOther(sbn: StatusBarNotification) {
+    /**
+     * Any other notification: kept in the bell when the person keeps
+     * everything (calls and alarms included), and — only in the bell — taken
+     * down unless it must stay (calls, alarms, anything running); a group's
+     * summary just goes then.
+     */
+    private fun other(store: Store, sbn: StatusBarNotification) {
         val n = sbn.notification ?: return
+        if (Tray.keepsOther(store) && Tray.keepable(sbn)) io.execute { runCatching { Tray.take(this, sbn) } }
+        if (!Tray.onlyInBell(store)) return
         if (n.flags and android.app.Notification.FLAG_GROUP_SUMMARY != 0) {
             if (!sbn.isOngoing && sbn.isClearable && n.fullScreenIntent == null) takeDown(sbn)
             return
         }
-        if (!Tray.eligible(sbn)) return
-        io.execute { runCatching { Tray.take(this, sbn) } }
-        takeDown(sbn)
+        if (Tray.takeable(sbn)) takeDown(sbn)
     }
 
     private val labels = ConcurrentHashMap<String, String>()
@@ -300,6 +307,28 @@ class InboxService : NotificationListenerService() {
         /** Whether the system currently has the listener bound. */
         @Volatile var connected: Boolean = false
             private set
+        @Volatile private var instance: java.lang.ref.WeakReference<InboxService>? = null
+
+        /**
+         * ONLY IN THE BELL keeps the phone quiet: do-not-disturb, asked by this
+         * listener itself (no other access needed), put back only if eumessages
+         * turned it on and the person hasn't changed it since. Calls and alarms
+         * then ring as the phone's own do-not-disturb allows. No listener bound
+         * = done when it binds (onListenerConnected).
+         */
+        fun quiet(ctx: Context, want: Boolean) {
+            val svc = instance?.get() ?: return
+            val store = Store.get(ctx)
+            runCatching {
+                val cur = svc.currentInterruptionFilter
+                if (want && !store.quietOurs) {
+                    if (cur == INTERRUPTION_FILTER_ALL) { svc.requestInterruptionFilter(INTERRUPTION_FILTER_PRIORITY); store.quietOurs = true }
+                } else if (!want && store.quietOurs) {
+                    if (cur == INTERRUPTION_FILTER_PRIORITY) svc.requestInterruptionFilter(INTERRUPTION_FILTER_ALL)
+                    store.quietOurs = false
+                }
+            }
+        }
 
         /** Has the person granted eumessages notification access? */
         fun enabled(context: Context): Boolean =

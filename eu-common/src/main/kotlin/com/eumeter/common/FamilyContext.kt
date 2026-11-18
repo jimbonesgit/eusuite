@@ -12,24 +12,23 @@ import org.json.JSONObject
  * own device.
  */
 data class HouseRules(
-    /** What eumessages keeps back while the rules are in force. */
-    val hold: Hold = Hold.NONE,
-    /** When they stop: true = what was held is brought to the person; false = it stays in the tray until looked at. */
-    val bringAtEnd: Boolean = true,
-    /** euhome turns do-not-disturb on. */
-    val quiet: Boolean = false,
+    /**
+     * Notifications reach the person ONLY through eumeter's bell while the
+     * rules are in force: eumessages takes each one down as it comes, keeps it
+     * in the bell, and keeps the phone quiet (Jim, 2026-11-18: the second
+     * of the two axes — "do the notifs show to the user other than this").
+     * Keeping notifications in the bell at all is not a room's business: it
+     * is eumessages' own setting, across eumeter.
+     */
+    val onlyInBell: Boolean = false,
     /** eumeter's own: a session of this room shows what the phone did during it (phone use, messages arrived). Never told to the family. */
     val sessionWindow: Boolean = false,
 ) {
-    enum class Hold { NONE, MESSAGES, ALL }
-
     /** Anything the family apps are asked to do (sessionWindow is eumeter's own). */
-    val asksFamily: Boolean get() = hold != Hold.NONE || quiet
+    val asksFamily: Boolean get() = onlyInBell
 
     fun toJson(withOwn: Boolean = true): JSONObject = JSONObject().apply {
-        if (hold != Hold.NONE) put("hold", hold.name.lowercase())
-        if (!bringAtEnd) put("bringAtEnd", false)
-        if (quiet) put("quiet", true)
+        if (onlyInBell) put("onlyInBell", true)
         if (withOwn && sessionWindow) put("sessionWindow", true)
     }
 
@@ -38,13 +37,9 @@ data class HouseRules(
 
         fun parse(o: JSONObject?): HouseRules {
             o ?: return NONE
-            val hold = when (o.optString("hold").lowercase()) {
-                "messages" -> Hold.MESSAGES
-                "all" -> Hold.ALL
-                // rooms set before 2026-11-18 had one switch for messages
-                else -> if (o.optBoolean("holdMessages")) Hold.MESSAGES else Hold.NONE
-            }
-            return HouseRules(hold, o.optBoolean("bringAtEnd", true), o.optBoolean("quiet"), o.optBoolean("sessionWindow"))
+            // rooms set earlier on 2026-11-18 held messages/everything and/or went quiet: all of that is "only in the bell" now
+            val legacy = o.optString("hold").let { it == "messages" || it == "all" } || o.optBoolean("holdMessages") || o.optBoolean("quiet")
+            return HouseRules(o.optBoolean("onlyInBell") || legacy, o.optBoolean("sessionWindow"))
         }
 
         /** The rules in a room's config JSON (none when absent or unreadable). */
@@ -91,10 +86,8 @@ data class FamilyContext(
     val rules: HouseRules = HouseRules.NONE,
 ) {
     val inRoom: Boolean get() = roomUid != null
-    /** What eumessages holds right now. */
-    val holding: HouseRules.Hold get() = if (rulesOn) rules.hold else HouseRules.Hold.NONE
-    /** euhome keeps do-not-disturb on right now. */
-    val quietNow: Boolean get() = rulesOn && rules.quiet
+    /** Notifications only in the bell, right now. */
+    val onlyInBellNow: Boolean get() = rulesOn && rules.onlyInBell
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("version", 2)
@@ -105,8 +98,8 @@ data class FamilyContext(
         if (since > 0) put("since", since)
         put("rules", rules.toJson(withOwn = false))
         // version 1's words, for a follower built before version 2
-        put("holdMessages", holding != HouseRules.Hold.NONE)
-        put("quiet", quietNow)
+        put("holdMessages", onlyInBellNow)
+        put("quiet", onlyInBellNow)
     }
 
     companion object {
@@ -126,7 +119,7 @@ data class FamilyContext(
                 // version 1: in force while in the room
                 uid, o.optString("roomName").takeIf { it.isNotBlank() }, o.optBoolean("inSession"),
                 rulesOn = uid != null,
-                rules = HouseRules(if (o.optBoolean("holdMessages")) HouseRules.Hold.MESSAGES else HouseRules.Hold.NONE, quiet = o.optBoolean("quiet")),
+                rules = HouseRules(onlyInBell = o.optBoolean("holdMessages") || o.optBoolean("quiet")),
             )
         }.getOrDefault(NONE)
     }

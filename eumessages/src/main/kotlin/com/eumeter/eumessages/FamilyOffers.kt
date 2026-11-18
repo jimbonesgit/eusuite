@@ -22,8 +22,7 @@ import com.eumeter.seam.EuOffers
  *    from (ms; absent = since the current holding began). Answer: `holding`
  *    (none|messages|all), `since`, `room`, `items` (JSON: id, pkg, app,
  *    title, text, at, conv). A window: eumeter shows it and keeps nothing.
- *    Only while "Follow eumeter's rooms" or "Keep notifications in the tray"
- *    is on. Opening one is eumessages' HeldActivity (explicit, FAMILY_SEAM).
+ *    Only while the bell is in use (Settings › eumeter's bell). Opening one is eumessages' HeldActivity (explicit, FAMILY_SEAM).
  *  - `trayClear` — lets everything since arg (or the holding's start) go.
  */
 class FamilyOffers : EuOffers {
@@ -31,16 +30,16 @@ class FamilyOffers : EuOffers {
         val store = Store.get(ctx)
         return buildList {
             if (store.shareWithEumeter) add("use")
-            if (store.followRooms || store.trayAlways) { add("tray"); add("trayClear") }
+            if (Tray.inUse(store)) { add("tray"); add("trayClear") }
         }
     }
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? {
         if (method == "tray" || method == "trayClear") {
             val store = Store.get(ctx)
-            if (!store.followRooms && !store.trayAlways) return null
+            if (!Tray.inUse(store)) return null
             val from = arg?.toLongOrNull()
-            if (method == "trayClear") { Tray.clear(ctx, from ?: Tray.since(store)); return Bundle() }
+            if (method == "trayClear") { Tray.clear(ctx, from ?: 0L); return Bundle() }
             return Tray.answer(ctx, from)
         }
         if (method != "use") return null

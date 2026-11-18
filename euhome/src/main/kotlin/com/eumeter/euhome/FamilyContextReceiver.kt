@@ -7,7 +7,9 @@ import android.content.Intent
 import com.eumeter.common.FamilyContext
 
 /**
- * FOLLOWING EUMETER'S ROOMS (docs/INTEGRATION.md §3.5): a room whose house
+ * FOLLOWING EUMETER'S ROOMS — RETIRED 2026-11-18: eumessages now owns a
+ * room's quiet (with "notifications only in the bell"). What is left puts
+ * back a do-not-disturb euhome turned on under the earlier rule. Was: a room whose house
  * rules ask for quiet turns do-not-disturb on while its session runs (or,
  * in a room without sessions, while the person is in it), and the end puts
  * back exactly what was there — only if euhome was the
@@ -35,7 +37,9 @@ class FamilyContextReceiver : BroadcastReceiver() {
             if (!force && !p.getBoolean("followRooms", false)) return
             val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
             if (!nm.isNotificationPolicyAccessGranted) return
-            val want = now.quietNow && p.getBoolean("followRooms", false)
+            // Since 2026-11-18 eumessages keeps the phone quiet for a room ("only in
+            // the bell"); euhome only puts back a do-not-disturb it turned on before.
+            val want = false
             val ours = p.getBoolean("quietOurs", false)
             runCatching {
                 if (want && !ours) {

@@ -194,14 +194,9 @@ class MainActivity : ComponentActivity() {
                         bluetoothOn,
                     ) { askBluetooth() }
                 }
-                // EUMETER'S ROOMS (docs/INTEGRATION.md §3.5): a room set to "quiet" turns
-                // do-not-disturb on while you're in it; leaving puts back what was there.
-                Spacer(Modifier.height(24.dp))
-                var following by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(FamilyContextReceiver.following(this@MainActivity)) }
-                com.eumeter.look.EuSwitchRow("Follow eumeter's rooms", following, { on ->
-                    FamilyContextReceiver.setFollowing(this@MainActivity, on); following = on
-                }, about = if (dndOn) "A room set to Quiet turns do-not-disturb on while its session runs; when it ends, what was there comes back."
-                    else "Needs do-not-disturb access (above). A room set to Quiet then turns it on while its session runs.")
+                // EUMETER'S ROOMS: a room's "notifications only in the bell" is
+                // eumessages' to carry out, quiet included (one owner for what acts,
+                // INTEGRATION.md §10.1) — euhome no longer follows rooms.
             }
         }
     }

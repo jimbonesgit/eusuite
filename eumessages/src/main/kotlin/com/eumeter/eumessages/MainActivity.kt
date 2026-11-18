@@ -1132,21 +1132,40 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 Spacer(Modifier.height(20.dp))
             }
             item {
-                // THE TRAY (Jim, 2026-11-18): notifications that wait to be looked at instead of popping up
-                Text("Tray", style = MaterialTheme.typography.titleMedium)
-                Text("Notifications that wait for you instead of popping up: taken down as they come and kept here, in eumeter's bell up top, and in one silent line at the bottom of the shade. Calls, alarms, timers and anything still running always come through.", style = MaterialTheme.typography.bodySmall, color = muted)
-                var always by remember { mutableStateOf(store.trayAlways) }
-                EuSwitchRow("Keep notifications in the tray", always, { on ->
-                    store.trayAlways = on; always = on
-                    Tray.line(context)
-                }, about = "Always, room or no room. Android still lets each one sound once as it arrives: make the phone quiet (or its apps' notifications silent) for none at all.")
-                // eumeter's rooms: a room's session can ask for its notifications to be held
+                // EUMETER'S BELL (Jim, 2026-11-18): two settings, apart — what the bell keeps, and
+                // whether notifications show anywhere else
+                Text("eumeter's bell", style = MaterialTheme.typography.titleMedium)
+                Text("A history of your notifications behind the bell at the top of eumeter's home, and on the page below. Clear it whenever you like; it keeps two weeks.", style = MaterialTheme.typography.bodySmall, color = muted)
+                var keep by remember { mutableStateOf(store.bellKeep) }
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((k, label) in listOf("off" to "Off", "messages" to "Messages", "all" to "Everything")) {
+                        androidx.compose.material3.FilterChip(selected = keep == k, onClick = { store.bellKeep = k; keep = k; Tray.settle(context) }, label = { EuLabel(label) })
+                    }
+                }
+                Text(when (keep) {
+                    "messages" -> "The bell keeps the messages eumessages takes in. They still arrive as usual."
+                    "all" -> "The bell keeps every notification that says something — messages, calls, alarms, any app's — but not media, navigation or other things that only run. They still arrive as usual."
+                    else -> "The bell keeps nothing (except while notifications show only in it, below)."
+                }, style = MaterialTheme.typography.bodySmall, color = muted)
+                if (keep == "messages") {
+                    var emails by remember { mutableStateOf(store.bellEmails) }
+                    EuSwitchRow("Emails count as messages", emails, { store.bellEmails = it; emails = it },
+                        about = if (emails) "Emails eumessages takes in are kept too." else "Emails are left out of the bell.")
+                }
+                Spacer(Modifier.height(8.dp))
+                var only by remember { mutableStateOf(store.bellOnly) }
+                EuSwitchRow("Notifications only in the bell", only, { on ->
+                    store.bellOnly = on; only = on
+                    Tray.settle(context)
+                }, about = "Nothing pops up or makes a sound: each notification is taken down as it comes and kept in the bell, and eumessages keeps the phone on do-not-disturb. Calls and alarms ring as your do-not-disturb settings allow; media, navigation and timers stay.")
+                // eumeter's rooms: a room can ask for "only in the bell" during its session
                 var following by remember { mutableStateOf(store.followRooms) }
                 EuSwitchRow("Follow eumeter's rooms", following, { on ->
                     store.followRooms = on; following = on
                     FamilyContextReceiver.askNow(context)
-                }, about = "While a session runs in a room set to hold notifications, they wait in the tray; when it ends they come together, or stay waiting, as the room chose. Only the room's name is told to eumessages.")
-                TextButton(onClick = openTray, contentPadding = PaddingValues(0.dp)) { EuLabel("Open the tray") }
+                    if (!on) { store.roomOnlyInBell = false; Tray.settle(context) }
+                }, about = "A room set to “notifications only in the bell” gets that while its session runs; when it ends, notifications show as before and what came is in the bell. Only the room's name is told to eumessages.")
+                TextButton(onClick = openTray, contentPadding = PaddingValues(0.dp)) { EuLabel("Open the bell's page") }
                 Spacer(Modifier.height(20.dp))
             }
             item {
