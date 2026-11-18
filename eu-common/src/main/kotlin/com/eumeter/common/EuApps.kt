@@ -36,8 +36,10 @@ object EuApps {
     val EUBROWSER = App("eubrowser", "com.eumeter.eubrowser", "eubrowser", "web browser: Firefox and a thin layer")
     /** eulock's application id is com.eumeter.keys (euhome kept com.eumeter.eulock). */
     val EULOCK = App("eulock", "com.eumeter.keys", "eulock", "keys: the recovery words and the vault")
+    /** euclock (docs/EUCLOCK.md): phone only so far (desktop is stage C5). */
+    val EUCLOCK = App("euclock", "com.eumeter.euclock", null, "stopwatches, and one home for every alarm and timer")
 
-    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EULOCK)
+    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EULOCK, EUCLOCK)
 
     fun byName(name: String): App? = ALL.firstOrNull { it.name.equals(name, ignoreCase = true) }
     fun byPackage(pkg: String): App? = ALL.firstOrNull { it.androidPackage == pkg }

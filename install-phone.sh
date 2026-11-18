@@ -8,7 +8,7 @@
 #   ./install-phone.sh eumeter eulock     just those, in the order named
 #
 # Apps: eumeter eusync euhome eumaps euweather euview eufiles eumessages
-# eulock eubrowser. Naming apps is how a new or risky one goes on by itself
+# eulock euclock eubrowser. Naming apps is how a new or risky one goes on by itself
 # (2026-11-16): only the named apps are built and touched; the rest of the
 # phone stays exactly as it was.
 #
@@ -21,12 +21,12 @@
 set -e
 cd "$(dirname "$0")"
 APP_VARIANT=fast
-ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eulock eubrowser)
+ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eulock euclock eubrowser)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
     --debug) APP_VARIANT=debug ;;
-    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eulock|eubrowser) APPS+=("$arg") ;;
+    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eulock|euclock|eubrowser) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (--debug, or apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done

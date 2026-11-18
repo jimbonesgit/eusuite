@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- euclock: the family's home for time. No INTERNET, ever.
+     POST_NOTIFICATIONS  a running stopwatch's notification (Lap, Stop) —
+                         asked, politely, the first time one is started.
+     Nothing else: no foreground service (a stopwatch is moments written
+     down, not a process kept alive) and no boot receiver (after a restart
+     the times are still right; the notifications come back when euclock is
+     next opened). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.Euclock">
+
+        <!-- what euclock offers the family over its door (eu-seam): FamilyOffers.kt -->
+        <meta-data android:name="com.eumeter.seam.offers" android:value=".FamilyOffers" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- family links (eu://euclock/…): a stopwatch, a run. Not BROWSABLE. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="eu" android:host="euclock" />
+            </intent-filter>
+        </activity>
+
+        <!-- Lap / Pause / Resume / Stop from a stopwatch's notification. Only
+             euclock's own notifications can reach it. -->
+        <receiver android:name=".ActionReceiver" android:exported="false" />
+    </application>
+</manifest>

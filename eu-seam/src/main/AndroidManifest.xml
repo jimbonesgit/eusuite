@@ -30,6 +30,7 @@
         <package android:name="com.eumeter.eumessages" />
         <package android:name="com.eumeter.eubrowser" />
         <package android:name="com.eumeter.keys" />
+        <package android:name="com.eumeter.euclock" />
         <!-- an eu:// link is opened by whichever family app takes it -->
         <intent>
             <action android:name="android.intent.action.VIEW" />
