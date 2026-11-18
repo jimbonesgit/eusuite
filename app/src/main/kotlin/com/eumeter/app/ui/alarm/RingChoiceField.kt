@@ -7,7 +7,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloat
+import com.eumeter.ui.panel.drawNotificationOrb
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AlarmOff
@@ -64,9 +64,14 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * THE BALL AND ITS HOLES (rules and geometry: [RingChoice]). The bell, in a
- * filled disc, rests in a drawn seat; Off is a hole in the error colour,
- * each snooze an outlined one, every one named in words and by its icon.
+ * THE BALL AND ITS HOLES (rules and geometry: [RingChoice]). The piece is a
+ * GLOWING ORB — eumeter's notification orb, breathing, the bell faint in its
+ * heart — resting in a drawn seat; every choice is a DARK HOLE sunk into the
+ * page (Jim, 2026-11-18: "make the thing that's moved a glowing orb, and
+ * make the snooze and off circles darker holes to drop the glowing orb
+ * into"). Off is the hole at the top in the middle, the snoozes below; each
+ * is named in words and by its icon, Off's in the error colour. The orb
+ * lights a hole from inside when it is over it.
  * The only thing here that calls [onChoice] is letting the bell go inside a
  * hole — or, for someone who cannot drag (TalkBack, switch access), the
  * bell's accessibility actions, which no plain tap can reach.
@@ -118,8 +123,22 @@ fun RingChoiceField(
         }
 
         val amber = MaterialTheme.colorScheme.primary
-        val onAmber = MaterialTheme.colorScheme.onPrimary
         val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+        // The holes are the page itself, sunk: darker than the background in
+        // either theme, darkest at the bottom of the well.
+        val page = MaterialTheme.colorScheme.background
+        val well = androidx.compose.ui.graphics.lerp(page, Color.Black, 0.62f)
+        val wellDeep = androidx.compose.ui.graphics.lerp(page, Color.Black, 0.85f)
+        // The orb breathes, slowly, so it reads as alive and as the thing to take.
+        val breath by androidx.compose.animation.core.rememberInfiniteTransition(label = "orb")
+            .animateFloat(
+                initialValue = 0f, targetValue = 1f,
+                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                    tween(1_800, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                    androidx.compose.animation.core.RepeatMode.Reverse,
+                ),
+                label = "orb-breath",
+            )
         val stop = MaterialTheme.colorScheme.error
         val words = MaterialTheme.colorScheme.onBackground
 
@@ -152,13 +171,7 @@ fun RingChoiceField(
                     layout.targets.forEach { t ->
                         val c = Offset(t.x * d, t.y * d)
                         val lit = over == t.choice || chosen == t.choice
-                        if (t.choice == RingChoice.OFF) {
-                            drawCircle(stop.copy(alpha = if (lit) 0.55f else 0.16f), r, c)
-                            drawCircle(stop, r, c, style = Stroke((if (lit) 5.dp else 3.dp).toPx()))
-                        } else {
-                            if (lit) drawCircle(amber.copy(alpha = 0.30f), r, c)
-                            drawCircle(if (lit) amber else quiet, r, c, style = Stroke((if (lit) 5.dp else 2.5.dp).toPx()))
-                        }
+                        hole(c, r, well, wellDeep, rim = if (t.choice == RingChoice.OFF) stop else quiet, lit = lit, glow = amber)
                         if (hint && chosen == null) arrow(seat, c, r, quiet.copy(alpha = 0.8f))
                     }
                     if (hint && chosen == null && ghost.value > 0f) {
@@ -167,7 +180,7 @@ fun RingChoiceField(
                         val at = Offset(seat.x + (t.x * d - seat.x) * f, seat.y + (t.y * d - seat.y) * f)
                         // In from nothing, out to nothing: it is a suggestion, not a second bell.
                         val a = 0.38f * min(1f, min(f, 1f - f) * 6f)
-                        drawCircle(amber.copy(alpha = a), layout.pieceRadius * d, at)
+                        drawNotificationOrb(at, layout.pieceRadius * d * ORB_SPREAD, alpha = a)
                     }
                 }
                 .pointerInput(layout) {
@@ -249,7 +262,8 @@ fun RingChoiceField(
                 Icon(
                     if (off) Icons.Outlined.AlarmOff else Icons.Outlined.Snooze,
                     contentDescription = null,
-                    tint = if (off) stop else if (lit) amber else quiet,
+                    // Down in the hole: dim until the orb lights it.
+                    tint = (if (off) stop else if (lit) amber else quiet).copy(alpha = if (lit) 1f else 0.7f),
                     modifier = Modifier.size(32.dp),
                 )
             }
@@ -258,6 +272,7 @@ fun RingChoiceField(
             val lines = if (off || alone) listOf(RingChoice.words(t.choice)) else RingChoice.wordLines(t.choice)
             val base = if (off) 24f else if (lines.size == 1) 18f else 15f
             val beside = t.words == RingChoice.Words.BESIDE
+            val below = t.words == RingChoice.Words.BELOW
             val room = when {
                 beside -> layout.width - (t.x + layout.holeRadius + 12f) - 4f
                 alone -> layout.width - 8f
@@ -271,9 +286,16 @@ fun RingChoiceField(
                     .offset((t.x + layout.holeRadius + 12f).dp, (t.y - layout.holeRadius).dp)
                     .size(room.dp, (layout.holeRadius * 2).dp)
                 else Modifier
-                    .offset((t.x - room / 2f).coerceIn(4f, (layout.width - room - 4f).coerceAtLeast(4f)).dp, (t.y - layout.holeRadius - layout.wordsBand).dp)
+                    .offset(
+                        (t.x - room / 2f).coerceIn(4f, (layout.width - room - 4f).coerceAtLeast(4f)).dp,
+                        (if (below) t.y + layout.holeRadius + 4f else t.y - layout.holeRadius - layout.wordsBand).dp,
+                    )
                     .size(room.dp, (layout.wordsBand - 4f).dp),
-                contentAlignment = if (beside) Alignment.CenterStart else Alignment.BottomCenter,
+                contentAlignment = when {
+                    beside -> Alignment.CenterStart
+                    below -> Alignment.TopCenter
+                    else -> Alignment.BottomCenter
+                },
             ) {
                 Column(
                     horizontalAlignment = if (beside) Alignment.Start else Alignment.CenterHorizontally,
@@ -301,7 +323,14 @@ fun RingChoiceField(
             Modifier
                 .offset { IntOffset((pos.value.x - pr * d).roundToInt(), (pos.value.y - pr * d).roundToInt()) }
                 .size((pr * 2).dp)
-                .background(amber, CircleShape)
+                // The glow spills past the piece's own bounds; the bright
+                // heart is about the piece's size, so where the finger takes
+                // hold is where the light is.
+                .drawBehind {
+                    val c = Offset(size.width / 2f, size.height / 2f)
+                    val spread = ORB_SPREAD * (1f + 0.10f * breath)
+                    drawNotificationOrb(c, size.minDimension / 2f * spread)
+                }
                 .semantics {
                     contentDescription = "Alarm bell. " + RingChoice.hintLine(layout.targets.size - 1) +
                         ". With a screen reader or a switch, choose one of its actions."
@@ -314,9 +343,54 @@ fun RingChoiceField(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Outlined.Alarm, contentDescription = null, tint = onAmber, modifier = Modifier.size((pr * 1.1f).dp))
+            // The bell, faint in the orb's heart: it is still "the bell" the hint names.
+            Icon(Icons.Outlined.Alarm, contentDescription = null, tint = BELL_IN_ORB, modifier = Modifier.size((pr * 0.8f).dp))
         }
     }
+}
+
+/** The orb's light reaches this many piece-radii out; its solid heart is about one. */
+private const val ORB_SPREAD = 1.75f
+
+/** The bell drawn in the orb's cream heart: a warm brown, never black. */
+private val BELL_IN_ORB = Color(0xB34A2C05)
+
+/**
+ * A hole sunk into the page: dark, darkest in its depth, with the shadow of
+ * its upper lip inside and a faint catch of light on its lower edge (light
+ * falls from above, as on the home's tiles). [lit] = the orb is over it: its
+ * depth takes the orb's amber, softly.
+ */
+private fun DrawScope.hole(c: Offset, r: Float, well: Color, deep: Color, rim: Color, lit: Boolean, glow: Color) {
+    drawCircle(
+        androidx.compose.ui.graphics.Brush.radialGradient(
+            0f to deep, 0.7f to deep, 1f to well,
+            center = Offset(c.x, c.y + r * 0.12f), radius = r,
+        ),
+        r, c,
+    )
+    // The inner shadow: thick under the upper lip, gone by the lower.
+    drawCircle(
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.55f), 0.55f to Color.Transparent, 1f to Color.Transparent,
+            startY = c.y - r, endY = c.y + r,
+        ),
+        r - 3.dp.toPx(), c, style = Stroke(6.dp.toPx()),
+    )
+    // The lower lip catching the light.
+    drawArc(
+        Color.White.copy(alpha = 0.10f), startAngle = 30f, sweepAngle = 120f, useCenter = false,
+        topLeft = Offset(c.x - r, c.y - r), size = androidx.compose.ui.geometry.Size(2 * r, 2 * r),
+        style = Stroke(1.5.dp.toPx()),
+    )
+    // Its edge, quietly in its colour (Off's red, a snooze's grey).
+    drawCircle(rim.copy(alpha = if (lit) 0.9f else 0.35f), r, c, style = Stroke((if (lit) 2.5.dp else 1.dp).toPx()))
+    if (lit) drawCircle(
+        androidx.compose.ui.graphics.Brush.radialGradient(
+            0f to glow.copy(alpha = 0.45f), 1f to glow.copy(alpha = 0f), center = c, radius = r,
+        ),
+        r, c,
+    )
 }
 
 /** A dashed line with a head, from the seat's rim to a hole's rim. */

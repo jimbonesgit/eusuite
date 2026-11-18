@@ -134,7 +134,9 @@ fun EumeterTheme(
     val unlit = if (darkTheme) BoolFalseDefault else TileGround.LightUnlit
     if (TileGround.unlit != unlit) TileGround.unlit = unlit
     MaterialTheme(
-        colorScheme = accentRoles(com.eumeter.ui.theme.withAccent(base, accentHex), darkTheme),
+        // The grounds follow the day and the seasons (eu-look EuTide;
+        // Settings › Appearance, on by default); accent and text never do.
+        colorScheme = accentRoles(com.eumeter.ui.theme.withAccent(com.eumeter.look.EuTide.follow(base, darkTheme), accentHex), darkTheme),
         typography  = EumeterTypography,
         shapes      = EumeterShapes,
     ) {

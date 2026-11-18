@@ -152,4 +152,31 @@ class RecentActionsTest {
 
         assertTrue(recent.entries.value.isEmpty())
     }
+
+    /** Jim, 2026-11-18: after editing a time through the list, the line
+     *  "still only shows the old time, doesn't look like it saved". */
+    @Test
+    fun `an edited recorded time shows on the line at once`() {
+        capture("one")
+        capture("two")
+        val first = recent.entries.value.last()
+        val moved = first.at - 3 * 3_600_000L
+
+        recent.edited(first.id, recordedAt = moved)
+
+        val now = recent.entries.value
+        assertEquals("the line keeps its place", listOf("two", "one"), now.map { it.label })
+        assertEquals(moved, now.last().shownAt)
+        assertEquals("the capture moment (merge window) is untouched", first.at, now.last().at)
+    }
+
+    @Test
+    fun `a delete from the edit dialog marks the line gone`() {
+        capture("a note")
+        val id = recent.entries.value.first().id
+
+        recent.deleted(id)
+
+        assertTrue(recent.entries.value.first().undone)
+    }
 }

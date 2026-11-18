@@ -429,6 +429,17 @@ fun SettingsScreen(
             isDarkTheme,
             onChange = { viewModel.setIsDarkTheme(it) },
         )
+        // ── Tones (Jim, 2026-11-18): the grounds drift with the day and
+        // the year — brighter and cooler at midday, dimmer and warmer at
+        // night, a little with the seasons. Never the accent, the text or
+        // anything you chose. On by default, this phone only.
+        var tonesFollow by remember { mutableStateOf(com.eumeter.app.ui.theme.Tones.follows(phoneUseCtx)) }
+        EuSwitchRow(
+            "Tones follow the day and seasons",
+            tonesFollow,
+            onChange = { com.eumeter.app.ui.theme.Tones.setFollows(phoneUseCtx, it); tonesFollow = it },
+            about = "The background shades a touch brighter at midday and warmer at night, and drift a little with the seasons, from the clock alone. Your colours and pictures stay as they are.",
+        )
         // ── Motion (Jim, 2026-10-30, chosen in the animation playground):
         // apps zoom out of their panel, drawers grow from theirs, rooms open
         // through a door, cabinets pull open — or, classic, none of it.

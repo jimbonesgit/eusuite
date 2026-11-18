@@ -56,6 +56,8 @@ class EumeterApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // The grounds follow the day and seasons unless this phone said not (Settings › Appearance).
+        com.eumeter.app.ui.theme.Tones.load(this)
         // Sync stamps (SYNC_ENGINE_SPEC.md §3–4): seed the writer id and the
         // HLC-lite clock floor as early as possible — rows created before the
         // seed lands carry writerId "" and are treated as legacy (harmless,

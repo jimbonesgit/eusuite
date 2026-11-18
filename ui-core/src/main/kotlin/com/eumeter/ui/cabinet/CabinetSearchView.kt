@@ -76,13 +76,17 @@ fun CabinetSearchField(
  * result stays up while the next computes, so nothing flickers.
  */
 @Composable
-fun rememberCabinetSearch(query: String, entries: List<SearchEntry>): CabinetSearchResult {
+fun rememberCabinetSearch(
+    query: String,
+    entries: List<SearchEntry>,
+    uses: Map<String, OpenedLedger.Use> = emptyMap(),
+): CabinetSearchResult {
     var result by remember { mutableStateOf(CabinetSearchResult.NONE) }
-    LaunchedEffect(query, entries) {
+    LaunchedEffect(query, entries, uses) {
         if (query.isBlank()) { result = CabinetSearchResult.NONE; return@LaunchedEffect }
         kotlinx.coroutines.delay(SEARCH_DEBOUNCE_MS)
         result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            CabinetSearch.run(query, entries)
+            CabinetSearch.run(query, entries, uses = uses)
         }
     }
     return result
@@ -129,8 +133,10 @@ fun CabinetSearchResults(
     places: List<DrawerListItem> = emptyList(),
     /** FILES by name (eufiles' folder lists): the query → file rows. Null = no file search here. */
     files: ((String) -> List<DrawerListItem>)? = null,
+    /** This device's opens by entry key ([OpenedLedger.uses]): what you use comes first. */
+    uses: Map<String, OpenedLedger.Use> = emptyMap(),
 ) {
-    val result = rememberCabinetSearch(query.value, entries)
+    val result = rememberCabinetSearch(query.value, entries, uses)
     val fileHits = remember(query.value, files) { if (files == null || query.value.isBlank()) emptyList() else files(query.value.trim()) }
     // A query typed but not yet run shows the recents until the first result
     // lands; CabinetSearchResults keys the empty state on the RESULT's query.

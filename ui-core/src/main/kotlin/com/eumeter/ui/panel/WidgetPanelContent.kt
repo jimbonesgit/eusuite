@@ -361,9 +361,10 @@ fun NotificationDot(modifier: Modifier = Modifier, size: Dp = 50.dp) {
 fun androidx.compose.ui.graphics.drawscope.DrawScope.drawNotificationOrb(
     center: androidx.compose.ui.geometry.Offset,
     radius: Float,
+    alpha: Float = 1f,
 ) = drawCircle(
     brush = androidx.compose.ui.graphics.Brush.radialGradient(*ORB_STOPS, center = center, radius = radius),
-    radius = radius, center = center,
+    radius = radius, center = center, alpha = alpha,
 )
 
 /**

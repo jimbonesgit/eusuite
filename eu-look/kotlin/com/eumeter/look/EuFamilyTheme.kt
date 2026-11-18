@@ -108,7 +108,8 @@ object EuFamilyTheme {
 @Composable
 fun EuFamily(dark: Boolean, accent: Color? = null, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = EuFamilyTheme.withAccent(if (dark) EuFamilyTheme.dark else EuFamilyTheme.light, accent),
+        // The grounds follow the day and the seasons (EuTide); the accent never does.
+        colorScheme = EuFamilyTheme.withAccent(EuTide.follow(if (dark) EuFamilyTheme.dark else EuFamilyTheme.light, dark), accent),
         typography = EuFamilyTheme.typography,
         shapes = EuFamilyTheme.shapes,
         content = content,

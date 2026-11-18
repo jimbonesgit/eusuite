@@ -77,16 +77,20 @@ class RingChoiceTest {
             val l = RingChoice.layout(w, h, s)
             val off = l.targets.first { it.choice == RingChoice.OFF }
             val snoozes = l.targets.filter { it.choice != RingChoice.OFF }
+            // Off top centre, every snooze below it (Jim, 2026-11-18).
+            assertEquals(what, w / 2f, off.x, 0.01f)
+            assertTrue(what, snoozes.all { it.y - off.y >= 2 * l.holeRadius })
             when (l.shape) {
-                // Snoozes above the seat, Off below it.
+                // Off above the seat, the snoozes below it: never the same way.
                 Shape.UP_AND_DOWN -> {
-                    assertTrue(what, off.y > l.seatY)
-                    assertTrue(what, snoozes.all { it.y < l.seatY })
+                    assertTrue(what, off.y < l.seatY)
+                    assertTrue(what, snoozes.all { it.y > l.seatY })
                 }
-                // Off alone on the right, a clear gap before it.
-                Shape.LEFT_AND_RIGHT -> assertTrue(
-                    what, snoozes.all { off.x - it.x >= 2 * l.holeRadius + 40f },
-                )
+                // On its side the snoozes share the seat's row, beside it.
+                Shape.LEFT_AND_RIGHT -> {
+                    assertTrue(what, off.y < l.seatY)
+                    assertTrue(what, snoozes.all { kotlin.math.abs(it.x - l.seatX) >= RingChoice.MIN_TRAVEL_DP })
+                }
             }
         }
     }
@@ -98,7 +102,7 @@ class RingChoiceTest {
         assertEquals(Shape.UP_AND_DOWN, tight.shape)
         assertTrue(tight.targets.all { tight.travel(it) >= 90f })
         assertEquals(Shape.LEFT_AND_RIGHT, RingChoice.layout(520f, 340f, listOf(5, 10, 20)).shape)
-        // A timer's one hole fits under the seat even on its side.
+        // A timer's one hole fits above the seat even on its side.
         assertEquals(Shape.UP_AND_DOWN, RingChoice.layout(520f, 340f, emptyList()).shape)
     }
 

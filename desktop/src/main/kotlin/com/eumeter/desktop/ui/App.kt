@@ -766,6 +766,81 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             }
         }
 
+    // A FAMILY APP ASKS TO DELETE one of eumeter's things (eufiles over the
+    // family socket, docs/EUFILES_RECORD_OPS.md): found here by uid, then
+    // eumeter's OWN confirmation — the phone's words (FamilyDeleteAsk) — and
+    // only on yes the deletion eumeter's own Delete does. The socket waits
+    // for an answer, so the lookup runs on the UI thread with a short cap.
+    var deleteAsk by remember { mutableStateOf<Pair<com.eumeter.ui.files.core.FamilyDeleteAsk.Ask, () -> Unit>?>(null) }
+    fun findDeleteAsk(r: com.eumeter.ui.files.core.FamilyDeleteAsk.Request): Pair<com.eumeter.ui.files.core.FamilyDeleteAsk.Ask, () -> Unit>? {
+        val words = com.eumeter.ui.files.core.FamilyDeleteAsk
+        fun recordOf(roomUid: String?): DesktopStore? =
+            if (roomUid.isNullOrBlank()) store
+            else roomFolderFor(store, roomUid)?.let { acquireRoomStore(it, "") }
+        return when (r.kind) {
+            com.eumeter.ui.files.core.FamilyDeleteAsk.Kind.NOTE -> {
+                val s = recordOf(r.room) ?: return null
+                val row = s.rows(com.eumeter.desktop.model.T.METRICS)
+                    .firstOrNull { it.optString("uid") == r.uid && it.isLive && com.eumeter.desktop.store.CabinetOps.isNote(it) } ?: return null
+                words.noteAsk(r.uid, 0L, row.optString("name").ifBlank { r.label }, todo = row.optString("inputType") == "TODO") to {
+                    com.eumeter.desktop.store.Ops.deleteMetricPermanently(s, row)
+                }
+            }
+            com.eumeter.ui.files.core.FamilyDeleteAsk.Kind.ROOM -> {
+                val row = store.row(com.eumeter.desktop.model.T.ROOMS, r.uid)?.takeIf { it.isLive } ?: return null
+                val name = row.optString("name")
+                val doorStore = row.optString("parentRoomUid").ifBlank { null }
+                    ?.let { roomFolderFor(store, it) }?.let { acquireRoomStore(it, "") } ?: store
+                // Deleting a shared room here IS leaving it (RoomOps.deleteRoom severs the link).
+                val shared = com.eumeter.desktop.store.RoomOps.looksShared(store, r.uid) || EusyncCall.carryOf(name) != null
+                words.roomAsk(r.uid, 0L, name.ifBlank { r.label }, sharedWithYou = shared) to {
+                    com.eumeter.desktop.store.RoomOps.deleteRoom(store, r.uid, doorStore)
+                    if (openRoom?.store?.roomUid == r.uid) leaveRoom()
+                }
+            }
+            com.eumeter.ui.files.core.FamilyDeleteAsk.Kind.CABINET -> {
+                val s = recordOf(r.room) ?: return null
+                val all = com.eumeter.desktop.store.CabinetOps.drawersLive(s)
+                val d = all.firstOrNull { it.optString("uid") == r.uid } ?: return null
+                val doomed = mutableSetOf<String>()
+                fun collect(u: String) { if (doomed.add(u)) all.filter { it.optString("parentUid") == u }.forEach { collect(it.optString("uid")) } }
+                collect(r.uid)
+                val inside = s.rows(com.eumeter.desktop.model.T.METRICS).count {
+                    it.isLive && !it.optBoolean("isArchived") && com.eumeter.desktop.store.CabinetOps.drawerUidOf(it) in doomed
+                }
+                words.cabinetAsk(r.uid, 0L, d.optString("name").ifBlank { r.label }, isCabinet = d.optString("parentUid").isBlank(), inside = inside) to {
+                    com.eumeter.desktop.store.CabinetOps.deleteDrawer(s, r.uid)
+                }
+            }
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(store) {
+        val handler: (com.eumeter.ui.files.core.FamilyDeleteAsk.Request) -> String? = { r ->
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(2_500) {
+                    withContext(Dispatchers.Main) {
+                        when {
+                            deleteAsk != null -> "busy"
+                            else -> runCatching { findDeleteAsk(r) }.getOrNull()?.let { deleteAsk = it; null } ?: "not-found"
+                        }
+                    }
+                } ?: "busy"
+            }
+        }
+        com.eumeter.desktop.FamilyDoor.onDelete = handler
+        onDispose { if (com.eumeter.desktop.FamilyDoor.onDelete === handler) com.eumeter.desktop.FamilyDoor.onDelete = null }
+    }
+    deleteAsk?.let { (ask, run) ->
+        com.eumeter.look.EuConfirm(
+            title = ask.title,
+            text = ask.body,
+            confirm = ask.confirm,
+            destructive = true,
+            onConfirm = { deleteAsk = null; runCatching { run() } },
+            onDismiss = { deleteAsk = null },
+        )
+    }
+
     fun openRoomDir(dir: File, name: String) {
         val rs = acquireRoomStore(dir, name)
         // A room is a ROOM, not its history. Entering one lands on that
@@ -1315,11 +1390,18 @@ IconButton(
 }
                     // SEARCH EVERYTHING: home as a cabinet (§17.6) — the one
                     // cabinet control that earns a place on the strip; the
-                    // list view stays behind the gear.
-                    if (tab == Tab.HOME) {
+                    // list view stays behind the gear. ON EVERY TAB (Jim,
+                    // 2026-11-18: "search button on top bar across more
+                    // screens … to quickly jump somewhere else in a tab you
+                    // might be done with"): from another tab it goes to this
+                    // record's Home with the search open, and Back returns.
+                    run {
                         LabelTooltip("Search everything") {
 IconButton(
-                            onClick = { openSearch = true },
+                            onClick = {
+                                if (tab != Tab.HOME) goTo(Tab.HOME, openRoom, null)
+                                openSearch = true
+                            },
                             modifier = Modifier.size(32.dp).handCursor(),
                         ) {
                             Icon(

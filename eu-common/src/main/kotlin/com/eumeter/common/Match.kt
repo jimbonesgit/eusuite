@@ -36,6 +36,22 @@ object Match {
     fun band(name: String, query: String): Int? =
         band(name.lowercase(), query.trim().lowercase(), terms(query))
 
+    /**
+     * True when every word of the query begins a word of [nameLower] ("tax"
+     * in "my tax return", not in "syntax"): a closer answer than a word
+     * found in the middle of another.
+     */
+    fun wordStarts(nameLower: String, terms: List<String>): Boolean =
+        terms.isNotEmpty() && terms.all { t ->
+            var i = nameLower.indexOf(t)
+            var found = false
+            while (i >= 0 && !found) {
+                found = i == 0 || !nameLower[i - 1].isLetterOrDigit()
+                i = nameLower.indexOf(t, i + 1)
+            }
+            found
+        }
+
     /** True when every word of the query is in [textLower]. */
     fun containsAll(textLower: String, terms: List<String>): Boolean =
         terms.isNotEmpty() && terms.all { textLower.contains(it) }

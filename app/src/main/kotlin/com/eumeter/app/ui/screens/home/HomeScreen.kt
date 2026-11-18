@@ -375,6 +375,7 @@ fun HomeScreen(
     val ingestBusy by viewModel.ingestBusy.collectAsStateWithLifecycle()
     val cabinetSort by viewModel.cabinetSort.collectAsStateWithLifecycle()
     val cabinetOpened by viewModel.cabinetOpened.collectAsStateWithLifecycle()
+    val cabinetUses by viewModel.cabinetUses.collectAsStateWithLifecycle()
     var drawerFiles by remember { mutableStateOf<List<HomeViewModel.CabinetFile>>(emptyList()) }
     var folderPickerOpen by remember { mutableStateOf(false) }
     var filePickOpen by remember { mutableStateOf(false) }
@@ -397,6 +398,14 @@ fun HomeScreen(
     // HOME AS A CABINET (§17.6): the same search from the home header's
     // magnifier covers the whole record — home is the top of the tree.
     var cabinetSearch by rememberSaveable(activeDrawerUid) { mutableStateOf(false) }
+    // Another screen's search button (Log, a metric's history): open it here.
+    // Not in the work task: its home only passes through on the way out,
+    // and the real home must be the one that opens the search.
+    val searchAsked by HomeNudge.openSearch.collectAsStateWithLifecycle()
+    val inWorkTask = androidx.compose.ui.platform.LocalContext.current is com.eumeter.app.WorkTaskActivity
+    LaunchedEffect(searchAsked) {
+        if (searchAsked > 0L && !inWorkTask) { cabinetSearch = true; HomeNudge.openSearch.value = 0L }
+    }
     // every device's folder lists: for a cabinet's linked folder, and for files in search
     LaunchedEffect(activeDrawerUid, folderPickerOpen, cabinetSearch, filePickOpen) {
         if (activeDrawerUid != null || cabinetSearch || filePickOpen) fileCatalog = viewModel.fileCatalog()
@@ -445,7 +454,7 @@ fun HomeScreen(
                     item.key.removePrefix("room:").toLongOrNull()?.let { viewModel.enterRoomView(it) }
                 // A housed metric (search) or a metric panel (list): its data view.
                 item.key.startsWith("metric:") ->
-                    item.key.removePrefix("metric:").toLongOrNull()?.let { onViewMetricLog(it) }
+                    item.key.removePrefix("metric:").toLongOrNull()?.let { viewModel.markCabinetOpened(item.key); onViewMetricLog(it) }
                 item.key.startsWith("panel:") ->
                     item.key.removePrefix("panel:").toLongOrNull()?.let { pid ->
                         (uiState as? HomeUiState.Success)?.panels?.firstOrNull { it.panel.id == pid }
@@ -1427,6 +1436,7 @@ fun HomeScreen(
                         query = cabinetQueryState,
                         entries = searchEntries,
                         recent = recentNotes,
+                        uses = cabinetUses,
                         onOpen = ::openListItem,
                         actionsFor = ::cabinetActions,
                         // Searching home: the record's cabinets are the places
@@ -7351,6 +7361,8 @@ object HomeNudge {
     val goHome = kotlinx.coroutines.flow.MutableStateFlow(0L)
     /** The Home key brought eumeter back from another app or screen (HomeViewModel acts on it, composed or not). */
     val cameBack = kotlinx.coroutines.flow.MutableSharedFlow<Long>(extraBufferCapacity = 4)
+    /** Another screen's search button: home opens its search when next shown (then sets this back to 0). */
+    val openSearch = kotlinx.coroutines.flow.MutableStateFlow(0L)
 }
 
 /** A press this long (no drag) picks any panel in edit mode — a drawer too. */

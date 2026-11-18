@@ -95,6 +95,10 @@ open class MainActivity : ComponentActivity() {
         com.eumeter.app.domain.usecase.EusyncRevivalUseCase
     @Inject lateinit var roomDaoForEusync: com.eumeter.app.data.local.dao.RoomDao
     @Inject lateinit var metricDaoForLinks: com.eumeter.app.data.local.dao.MetricDao
+    @Inject lateinit var familyDeletes: com.eumeter.app.family.FamilyDeletes
+
+    /** A family app's ask to delete one of eumeter's things, awaiting the person's answer. */
+    private val pendingDeleteAsk = MutableStateFlow<com.eumeter.ui.files.core.FamilyDeleteAsk.Ask?>(null)
     @Inject lateinit var sharedRoomSyncForEusync:
         com.eumeter.app.domain.usecase.SharedRoomSyncUseCase
 
@@ -232,10 +236,32 @@ open class MainActivity : ComponentActivity() {
             intent.removeExtra("eumeter_start_move")
             pendingOpenMove.value = true
         }
+        // AN ASK TO DELETE one of eumeter's things (eufiles,
+        // docs/EUFILES_RECORD_OPS.md): checked BEFORE the open path below, so
+        // a do=delete link never just opens. Any app could send this link;
+        // eumeter's own confirmation always comes first, and nothing is
+        // deleted without the person's yes.
+        val familyLink = com.eumeter.common.EuLink.parse(intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString)
+        val deleteRequest = com.eumeter.ui.files.core.FamilyDeleteAsk.request(familyLink)
+        if (deleteRequest != null) {
+            intent?.data = null
+            lifecycleScope.launch(Dispatchers.IO) {
+                val ask = runCatching { familyDeletes.find(deleteRequest) }.getOrNull()
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    if (ask != null) pendingDeleteAsk.value = ask
+                    else android.widget.Toast.makeText(
+                        this@MainActivity,
+                        "eumeter has no ${deleteRequest.kind.name.lowercase()} like that here \u2014 it may already be gone.",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
         // A FAMILY LINK to something of eumeter's (eu://eumeter/note/<uid>,
         // …/metric/<uid>): from a LINK tile, a note's link, another family
         // app. By uid, so a link made on one device opens on every other.
-        com.eumeter.common.EuLink.parse(intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString)
+        familyLink
+            ?.takeIf { deleteRequest == null }
             ?.takeIf { it.app == com.eumeter.common.EuApps.EUMETER.name && it.id.isNotBlank() }
             ?.let { link ->
                 intent?.data = null
@@ -292,6 +318,23 @@ open class MainActivity : ComponentActivity() {
 
     /** The Home key: EumeterRoot pops back to the home screen on it. */
     private val pendingHome = MutableStateFlow(0L)
+
+    /**
+     * ONE BACK = ONE STEP (2026-11-18, the fix eufiles found first). Android
+     * hands Back to the window as a key; Compose reads an unconsumed Back key
+     * as "move focus out" (Key.Back -> FocusDirection.Exit), so while anything
+     * on screen held keyboard focus (a text field after its keyboard closed, a
+     * focusable list) the first Back only dropped that focus. Back goes
+     * straight to the back handlers here. A showing soft keyboard still takes
+     * Back first: the IME sees the key before the window does.
+     */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -423,6 +466,21 @@ open class MainActivity : ComponentActivity() {
                         overridePendingTransition(0, android.R.anim.fade_out)
                     },
                 )
+                }
+                // eumeter's own confirmation for a family app's delete ask.
+                val deleteAsk by pendingDeleteAsk.collectAsState()
+                deleteAsk?.let { ask ->
+                    com.eumeter.look.EuConfirm(
+                        title = ask.title,
+                        text = ask.body,
+                        confirm = ask.confirm,
+                        destructive = true,
+                        onConfirm = {
+                            pendingDeleteAsk.value = null
+                            lifecycleScope.launch(Dispatchers.IO) { runCatching { familyDeletes.carryOut(ask) } }
+                        },
+                        onDismiss = { pendingDeleteAsk.value = null },
+                    )
                 }
                 // FIRST-USE CONSENT for Android's cloud backup (Jim):
                 // most people want it included; nobody gets it silently.

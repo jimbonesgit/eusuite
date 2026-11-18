@@ -50,6 +50,14 @@ class RecentActions {
         val undone: Boolean = false,
         /** Same-key captures within the merge window join this line. */
         val coalesceKey: String? = null,
+        /**
+         * The time the line SHOWS: the row's recorded time. Starts as [at];
+         * an Edit that moves the recorded time moves this too (Jim,
+         * 2026-11-18: after editing a time through the list it "still only
+         * shows the old time, doesn't look like it saved"). [at] stays the
+         * moment of capture, which is what the merge window measures.
+         */
+        val shownAt: Long = at,
     ) {
         /** The LATEST row — what Edit opens, like the phone's ✎. */
         val uid: String get() = uids.last()
@@ -83,7 +91,7 @@ class RecentActions {
             }
             if (idx >= 0) {
                 val merged = _entries.value[idx]
-                    .let { it.copy(label = label, uids = it.uids + uid, at = at) }
+                    .let { it.copy(label = label, uids = it.uids + uid, at = at, shownAt = at) }
                 _entries.value =
                     listOf(merged) + _entries.value.filterIndexed { i, _ -> i != idx }
                 return
@@ -93,6 +101,22 @@ class RecentActions {
             listOf(Entry(nextId++, label, table, listOf(uid), store, at, coalesceKey = coalesceKey)) +
                 _entries.value
             ).take(MAX)
+    }
+
+    /**
+     * The line's row was edited: show its new recorded time (and, when the
+     * edit changed what the line says, its new label). The line keeps its
+     * place, so nothing reshuffles under the cursor.
+     */
+    @Synchronized
+    fun edited(id: Long, recordedAt: Long? = null, label: String? = null) {
+        _entries.value = _entries.value.map { e ->
+            if (e.id != id) e
+            else e.copy(
+                shownAt = recordedAt?.takeIf { it > 0L } ?: e.shownAt,
+                label = label?.takeIf { it.isNotBlank() } ?: e.label,
+            )
+        }
     }
 
     /**
@@ -110,6 +134,18 @@ class RecentActions {
         if (e.undone) return
         // ALL of them — a coalesced line undoes the whole burst at once.
         e.uids.forEach { u -> e.store.tombstone(e.table, u) }
+        markGone(id)
+    }
+
+    /** The line's row was deleted elsewhere (its Edit dialog's Delete): say
+     *  so the way an undo does, rather than standing as "recorded". */
+    @Synchronized
+    fun deleted(id: Long) {
+        if (_entries.value.none { it.id == id && !it.undone }) return
+        markGone(id)
+    }
+
+    private fun markGone(id: Long) {
         _entries.value = _entries.value.map { if (it.id == id) it.copy(undone = true) else it }
         reaper.schedule(
             object : java.util.TimerTask() {

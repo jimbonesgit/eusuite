@@ -38,7 +38,11 @@ object EumeterAutostart {
     fun installed(): Boolean = java.io.File("/opt/eumeter/bin/eumeter").exists()
 }
 
-fun main() {
+fun main(args: Array<String>) {
+    // The grounds follow the day and seasons unless this computer said not.
+    com.eumeter.look.EuTide.enabled = com.eumeter.desktop.store.Prefs.tonesFollow()
+    // `--link=eu://eumeter/…`: open that once up (or hand it to the running one).
+    FamilyDoor.openAtStart(args)
     // ONE EUMETER PER PERSON (the family socket, eu-desk): a second launch
     // brings the running one forward and leaves, instead of a second eumeter
     // writing the same folder under the same writer id.

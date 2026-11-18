@@ -38,14 +38,18 @@ object RingChoice {
     private const val EDGE = 4f
 
     enum class Shape {
-        /** Snoozes in a row above the seat, Off below it: up or down, never the same way. */
+        /** Off at the top in the middle, the seat below it, the snoozes in a row below the seat:
+         *  up or down, never the same way (Jim, 2026-11-18: "Alarm off should be top centre
+         *  and snoozes below"). */
         UP_AND_DOWN,
-        /** Too low for that (a phone on its side): seat at the bottom, snoozes top left, Off top right. */
+        /** Too low for that (a phone on its side): Off still top centre, the seat at the bottom
+         *  in the middle and the snoozes in the bottom row beside it — or all to one side of it
+         *  when the width is short. */
         LEFT_AND_RIGHT,
     }
 
     /** Where a target's words go. */
-    enum class Words { ABOVE, BESIDE }
+    enum class Words { ABOVE, BELOW, BESIDE }
 
     data class Target(val choice: Int, val x: Float, val y: Float, val words: Words)
 
@@ -88,7 +92,7 @@ object RingChoice {
         val mins = snoozes.filter { it > 0 }.distinct().take(3)
         val n = mins.size
         val scale = textScale.coerceIn(1f, 1.5f)
-        // Two lines above a snooze hole ("Snooze" / "10 min"); Off's one
+        // Two lines by a snooze hole ("Snooze" / "10 min"); Off's one
         // larger line needs no less.
         val band = 44f * scale + 6f
 
@@ -97,30 +101,44 @@ object RingChoice {
         var r = HOLE_R
         if (n > 0) r = min(r, (width - 2 * EDGE - 6f * (n - 1)) / (2f * n))
         r = max(r, HOLE_R_MIN)
+        // Off at the top (its words beside it), the seat, then the snoozes
+        // with their words under them.
         fun upDownTravel(rr: Float): Float {
-            val top = if (n > 0) band + rr else rr + EDGE
-            val bottom = height - rr - EDGE
+            val top = rr + EDGE
+            val bottom = if (n > 0) height - band - rr else height - rr - EDGE
             return if (n > 0) (bottom - top) / 2f else bottom - top
         }
         if (upDownTravel(r) < MIN_TRAVEL_DP) r = HOLE_R_MIN
-        // On its side there is the width for a row instead. A field too low
-        // for up-and-down and too narrow for the row (no phone gives one;
-        // a split screen might) stays up-and-down with what travel there is.
-        val gapBeforeOff = 40f
-        val rowFits = 2 * EDGE + 2 * HOLE_R_MIN +
-            (if (n > 0) (n - 1) * (2 * HOLE_R_MIN + 6f) + 2 * HOLE_R_MIN + gapBeforeOff else 0f) <= width
+        // On its side: Off top centre, the seat bottom centre, the snoozes in
+        // the bottom row, each at least the least travel from the seat.
+        // Split either side of the seat when the width allows, else all to
+        // its right. A field too low for up-and-down and too narrow for this
+        // (no phone gives one; a split screen might) stays up-and-down with
+        // what travel there is.
+        val sideR = HOLE_R_MIN
+        val pitchMin = 2 * sideR + 6f
+        val left = n / 2
+        val right = n - left
+        val splitFits = n > 0 &&
+            width / 2f >= MIN_TRAVEL_DP + (max(left, right) - 1) * pitchMin + sideR + EDGE
+        val oneSideFits = n > 0 &&
+            2 * (sideR + EDGE) + MIN_TRAVEL_DP + (n - 1) * pitchMin <= width
+        // The snoozes' words above their holes must stay clear of Off's beside it.
+        val sideTallEnough = height >= 4 * sideR + 2 * EDGE + band &&
+            height - 2 * sideR - 2 * EDGE >= MIN_TRAVEL_DP
+        val rowFits = (splitFits || oneSideFits) && sideTallEnough
         if (upDownTravel(r) >= MIN_TRAVEL_DP || !rowFits) {
             val travel = min(upDownTravel(r), 168f)
-            val block = (if (n > 0) band + 2 * r + 2 * travel else 2 * r + travel) + EDGE
+            val block = (if (n > 0) EDGE + 2 * r + 2 * travel + band else 2 * r + travel + 2 * EDGE)
             val top = (height - block) / 2f
-            val rowY = top + band + r
-            val seatY = if (n > 0) rowY + travel else top + r
-            val offY = seatY + travel
+            val offY = top + EDGE + r
+            val seatY = offY + travel
+            val rowY = seatY + travel
             val pitch = if (n > 1) min((width - 2 * r - 2 * EDGE) / (n - 1), 2 * r + 32f) else 0f
             val first = width / 2f - pitch * (n - 1) / 2f
             val targets = buildList {
                 add(Target(OFF, width / 2f, offY, Words.BESIDE))
-                mins.forEachIndexed { i, m -> add(Target(m, first + i * pitch, rowY, Words.ABOVE)) }
+                mins.forEachIndexed { i, m -> add(Target(m, first + i * pitch, rowY, Words.BELOW)) }
             }
             return Layout(
                 Shape.UP_AND_DOWN, width, height, width / 2f, seatY, r, r - FIT, band,
@@ -129,27 +147,32 @@ object RingChoice {
         }
 
         // ── Left and right ─────────────────────────────────────────────
-        // Seat bottom middle; everything else along the top, Off alone at
-        // the far right with a clear gap before it.
-        r = HOLE_R
-        fun rowWidth(rr: Float, pitch: Float): Float =
-            2 * EDGE + 2 * rr + (if (n > 0) (n - 1) * pitch + 2 * rr + gapBeforeOff else 0f)
-        if (rowWidth(r, 2 * r + 12f) > width) r = HOLE_R_MIN
-        val rowY = band + r
-        // As far down as the field goes: the travel is whatever height is left.
-        val seatY = max(height - r - EDGE, rowY + 2 * r)
-        val offX = width - r - EDGE
-        val pitch = if (n > 1) {
-            val room = offX - (2 * r + gapBeforeOff) - (r + EDGE)
-            (room / (n - 1)).coerceIn(2 * r + 6f, 2 * r + 28f)
-        } else 0f
-        val targets = buildList {
-            add(Target(OFF, offX, rowY, Words.ABOVE))
-            mins.forEachIndexed { i, m -> add(Target(m, r + EDGE + i * pitch, rowY, Words.ABOVE)) }
+        r = sideR
+        val offY = r + EDGE
+        val rowY = height - r - EDGE
+        val targets = mutableListOf(Target(OFF, width / 2f, offY, Words.BESIDE))
+        val seatX: Float
+        val pitch: Float
+        if (splitFits) {
+            seatX = width / 2f
+            val far = max(left, right) - 1
+            pitch = if (far > 0) ((seatX - MIN_TRAVEL_DP - r - EDGE) / far).coerceIn(pitchMin, 2 * r + 28f) else 2 * r + 28f
+            // In the order given, left to right: the first ones left of the seat.
+            mins.forEachIndexed { i, m ->
+                val x = if (i < left) seatX - MIN_TRAVEL_DP - (left - 1 - i) * pitch
+                else seatX + MIN_TRAVEL_DP + (i - left) * pitch
+                targets += Target(m, x, rowY, Words.ABOVE)
+            }
+        } else {
+            val spare = width - 2 * (r + EDGE) - MIN_TRAVEL_DP
+            pitch = if (n > 1) (spare / (n - 1)).coerceIn(pitchMin, 2 * r + 28f) else 2 * r + 28f
+            val span = MIN_TRAVEL_DP + (n - 1) * pitch
+            seatX = max(r + EDGE, (width - span) / 2f)
+            mins.forEachIndexed { i, m -> targets += Target(m, seatX + MIN_TRAVEL_DP + i * pitch, rowY, Words.ABOVE) }
         }
         return Layout(
-            Shape.LEFT_AND_RIGHT, width, height, width / 2f, seatY, r, r - FIT, band,
-            wordsWidth = if (n > 1) pitch - 4f else 2 * r + 24f, targets = targets,
+            Shape.LEFT_AND_RIGHT, width, height, seatX, rowY, r, r - FIT, band,
+            wordsWidth = pitch - 4f, targets = targets,
         )
     }
 

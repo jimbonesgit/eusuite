@@ -151,6 +151,8 @@ fun LogScreen(
     onOpenNoteVersion: (metricId: Long, entryId: Long) -> Unit = { _, _ -> },
     /** When set (jump-from-home), the log opens pre-filtered to this metric. */
     initialMetricId: Long? = null,
+    /** Home's search, opened from here (null = no search button). */
+    onSearchEverything: (() -> Unit)? = null,
     viewModel: LogViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(initialMetricId) {
@@ -191,6 +193,11 @@ fun LogScreen(
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
             Text("Log", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            // SEARCH EVERYTHING from here (Jim, 2026-11-18): home's search,
+            // one tap away from a screen you may be done with.
+            if (onSearchEverything != null) IconButton(onClick = onSearchEverything) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.Search, contentDescription = "Search everything")
+            }
             // Backfill: add data you forgot to record at the time. Entries are
             // flagged isBackfill so analysis can tell them from live logging.
             TextButton(onClick = { showBackfillSheet = true }) {

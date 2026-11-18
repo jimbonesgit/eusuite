@@ -61,6 +61,13 @@ Rules that apply to all of these:
 
 ## 3. The ops (eumeter must add these)
 
+Status 2026-11-18: built on eumeter's side. Phone: `EumeterOffers` lists
+them, `MainActivity` checks `do=delete` before the open path and shows the
+confirmation, `app/…/family/FamilyDeletes.kt` finds and deletes. Computer:
+`FamilyDoor` offers and answers them, `App.kt` confirms and deletes, and
+`--link=` is accepted at start-up. The words of every confirmation are
+shared: `ui-core/…/files/core/FamilyDeleteAsk.kt`.
+
 eufiles asks only for ops that eumeter lists in its `hello` offers. An older
 eumeter is never asked, and the actions just aren't offered.
 

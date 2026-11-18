@@ -287,7 +287,9 @@ fun EumeterTheme(content: @Composable () -> Unit) {
         // Home treated exactly as a room in the chosen colour would be,
         // except the top bar (surface tones, never the accent) — shared
         // rule with the phone (ui-core withAccent).
-        colorScheme = com.eumeter.ui.theme.withAccent(EumeterColors, ThemeAccent.hex),
+        // The grounds follow the day and the seasons (eu-look EuTide;
+        // Settings › Appearance, on by default); accent and text never do.
+        colorScheme = com.eumeter.ui.theme.withAccent(com.eumeter.look.EuTide.follow(EumeterColors, true), ThemeAccent.hex),
         typography = EumeterTypography,
         shapes = EumeterShapes,
     ) {

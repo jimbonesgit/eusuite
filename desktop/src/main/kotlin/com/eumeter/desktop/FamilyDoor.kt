@@ -14,7 +14,12 @@ import org.json.JSONObject
  *  - `show` — the window comes forward;
  *  - `open {link}` — an `eu://eumeter/…` link (a note, a metric) opens here;
  *  - `pin {link, label}` — another family app asks to put one of its things
- *    on the home; eumeter asks the person first (the app never places it).
+ *    on the home; eumeter asks the person first (the app never places it);
+ *  - `delete-note`, `delete-room`, `delete-cabinet` — eufiles asks eumeter
+ *    to delete one of its things (docs/EUFILES_RECORD_OPS.md). eumeter
+ *    shows its OWN confirmation and replies at once: ok = it is showing,
+ *    "not-found" = no such live thing, "busy" = it can't show one now.
+ *    Nothing is deleted until the person says yes.
  *
  * It is also the single-instance lock (2026-11-18). Before it, a second
  * launch started a second eumeter on the same folder under the same writer
@@ -22,8 +27,22 @@ import org.json.JSONObject
  * `-Deu.secondCopy=true` lets a development run sit beside the installed one.
  */
 object FamilyDoor {
-    /** Set by the UI once it is up: opens an eumeter link; false when it can't. */
+    /** Set by the UI once it is up: opens an eumeter link; false when it can't.
+     *  A link given at start-up ([openAtStart]) opens the moment it is set. */
     @Volatile var onOpen: ((EuLink) -> Boolean)? = null
+        set(v) {
+            field = v
+            if (v != null) startLink?.let { startLink = null; runCatching { v(it) } }
+        }
+
+    /** `--link=eu://eumeter/…` given at start-up, waiting for the UI. */
+    @Volatile private var startLink: EuLink? = null
+
+    /**
+     * A delete ask: shows eumeter's own confirmation and returns null, or
+     * returns the error to reply with ("not-found", "busy"). Set by the UI.
+     */
+    @Volatile var onDelete: ((com.eumeter.ui.files.core.FamilyDeleteAsk.Request) -> String?)? = null
     /** Set by the UI once it is up: asks the person, then places the link. */
     @Volatile var onPin: ((EuLink) -> Boolean)? = null
 
@@ -41,7 +60,15 @@ object FamilyDoor {
         }
     }
 
-    private val socket = FamilySocket(EuApps.EUMETER.name, offers = listOf("open", "pin", "context")) { op, req ->
+    private val socket = FamilySocket(
+        EuApps.EUMETER.name,
+        offers = listOf(
+            "open", "pin", "context",
+            com.eumeter.ui.files.core.EumeterAsks.DELETE_NOTE,
+            com.eumeter.ui.files.core.EumeterAsks.DELETE_ROOM,
+            com.eumeter.ui.files.core.EumeterAsks.DELETE_CABINET,
+        ),
+    ) { op, req ->
         when (op) {
             "show" -> { SelfWindow.raise(); FamilySocket.ok() }
             "status" -> FamilySocket.ok()
@@ -59,6 +86,15 @@ object FamilyDoor {
                 SelfWindow.raise()
                 if (onPin?.invoke(labelled) == true) FamilySocket.ok() else FamilySocket.err("not-ready")
             }
+            com.eumeter.ui.files.core.EumeterAsks.DELETE_NOTE,
+            com.eumeter.ui.files.core.EumeterAsks.DELETE_ROOM,
+            com.eumeter.ui.files.core.EumeterAsks.DELETE_CABINET -> {
+                val asked = com.eumeter.ui.files.core.FamilyDeleteAsk.request(op) { k -> req.optString(k).takeIf { it.isNotEmpty() } }
+                    ?: return@FamilySocket FamilySocket.err("not-found")
+                val h = onDelete ?: return@FamilySocket FamilySocket.err("busy")
+                val error = runCatching { h(asked) }.getOrElse { "busy" }
+                if (error == null) { SelfWindow.raise(); FamilySocket.ok() } else FamilySocket.err(error)
+            }
             else -> null
         }
     }
@@ -70,8 +106,27 @@ object FamilyDoor {
     fun start(): Boolean {
         if (socket.start()) return true
         if (SelfWindow.secondCopyAllowed) return true
+        val link = startLink
+        if (link != null) {
+            // "Edit in eumeter" while eumeter already runs: that one opens it.
+            startLink = null
+            FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", "open").put("link", link.format()))
+        }
         FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", "show"))
         return false
+    }
+
+    /**
+     * `--link=eu://eumeter/…` on the command line (eufiles' "Edit in
+     * eumeter" when eumeter isn't running): opened once the UI is up, or
+     * handed to the running eumeter by [start]. Only plain open links: an
+     * ask to delete comes over the socket, never at start-up.
+     */
+    fun openAtStart(args: Array<String>) {
+        val text = args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=") ?: return
+        val link = EuLink.parse(text)?.takeIf { it.app == EuApps.EUMETER.name && it.id.isNotBlank() } ?: return
+        if (com.eumeter.ui.files.core.FamilyDeleteAsk.request(link) != null) return
+        startLink = link
     }
 
     fun stop() = socket.stop()

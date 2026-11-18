@@ -9,11 +9,13 @@ package com.eumeter.ui.cabinet
  * — "by-name matches at the top and within-text matches below":
  *
  *  - [CabinetSearchResult.byName]: anything whose NAME holds every term.
- *    Exact name first, then names that start with the query, then the
- *    rest, alphabetical within each band.
  *  - [CabinetSearchResult.inText]: notes whose TEXT holds every term and
  *    whose name did not (a note is listed once, in the higher section),
- *    newest edit first, each with a snippet around the first term.
+ *    each with a snippet around the first term.
+ *
+ * Within each, [SearchRank] orders them: where it matched, how often and
+ * how lately this device opened it, what it is; alphabetical only as the
+ * last tie-break (2026-11-18).
  *
  * Matching is case-insensitive and term-wise: "tax 2025" finds "2025 tax
  * return" and a note whose text mentions both words anywhere. Terms are
@@ -64,36 +66,48 @@ object CabinetSearch {
     /** The family's matcher (eu-common's Match) began as this search, unchanged. */
     fun terms(query: String): List<String> = com.eumeter.common.Match.terms(query)
 
-    fun run(query: String, entries: List<SearchEntry>, limit: Int = LIMIT): CabinetSearchResult {
+    /**
+     * [uses]: this device's opens ([OpenedLedger.uses]) by entry key —
+     * what [SearchRank] needs to put the things you use first.
+     */
+    fun run(
+        query: String,
+        entries: List<SearchEntry>,
+        limit: Int = LIMIT,
+        uses: Map<String, OpenedLedger.Use> = emptyMap(),
+        now: Long = System.currentTimeMillis(),
+    ): CabinetSearchResult {
         val terms = terms(query)
         if (terms.isEmpty()) return CabinetSearchResult.NONE
         val q = query.trim().lowercase()
-        val byName = ArrayList<Pair<Int, SearchEntry>>()
-        val inText = ArrayList<SearchHit>()
+        val byName = ArrayList<Pair<Double, SearchEntry>>()
+        val inText = ArrayList<Pair<Double, SearchHit>>()
         for (e in entries) {
             val band = com.eumeter.common.Match.band(e.nameLower, q, terms)
             if (band != null) {
-                byName += band to e
+                byName += SearchRank.byName(e, band, terms, uses[e.key], now) to e
                 continue
             }
             val text = e.text ?: continue
             val lower = e.textLower ?: continue
             if (com.eumeter.common.Match.containsAll(lower, terms)) {
-                inText += SearchHit(e, snippet(text, lower, terms))
+                inText += SearchRank.inText(e, lower, terms, uses[e.key], now) to SearchHit(e, snippet(text, lower, terms))
             }
         }
         return CabinetSearchResult(
             query = query.trim(),
             byName = byName
-                .sortedWith(compareBy<Pair<Int, SearchEntry>> { it.first }.thenBy { it.second.name.lowercase() })
+                .sortedWith(compareByDescending<Pair<Double, SearchEntry>> { it.first }.thenBy { it.second.nameLower })
                 .take(limit)
                 .map { SearchHit(it.second) },
             inText = inText
                 .sortedWith(
-                    compareByDescending<SearchHit> { it.entry.modifiedAt ?: 0L }
-                        .thenBy { it.entry.name.lowercase() },
+                    compareByDescending<Pair<Double, SearchHit>> { it.first }
+                        .thenByDescending { it.second.entry.modifiedAt ?: 0L }
+                        .thenBy { it.second.entry.nameLower },
                 )
-                .take(limit),
+                .take(limit)
+                .map { it.second },
         )
     }
 

@@ -507,6 +507,14 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             }) { EuLabel(if (backgroundFile == null) "Choose\u2026" else "Change\u2026") }
         }
         Spacer(Modifier.height(12.dp))
+        // ── Tones (Jim, 2026-11-18): the phone's row, ported.
+        EuSwitchRow(
+            "Tones follow the day and seasons",
+            com.eumeter.look.EuTide.enabled,
+            onChange = { on -> Prefs.setTonesFollow(on) },
+            modifier = Modifier.handCursor(),
+            about = "The background shades a touch brighter at midday and warmer at night, and drift a little with the seasons, from the clock alone. Your colours and pictures stay as they are.",
+        )
         var followLayouts by remember { mutableStateOf(Prefs.followLayouts()) }
         EuSwitchRow(
             "Sync the home layout across my devices",

@@ -33,6 +33,12 @@ import com.eumeter.app.ui.screens.survey.SurveysScreen
 
 @Composable
 fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifier) {
+    // SEARCH EVERYTHING from a screen that isn't home: back to home (in the
+    // work task that is leaving it), and home opens its search.
+    fun searchEverything() {
+        com.eumeter.app.ui.screens.home.HomeNudge.openSearch.value = System.currentTimeMillis()
+        if (!navController.popBackStack(Screen.Home.route, inclusive = false)) navController.navigate(Screen.Home.route)
+    }
     NavHost(
         navController      = navController,
         startDestination   = Screen.Home.route,
@@ -102,6 +108,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                     navController.navigate(Screen.NoteEditor.routeVersion(metricId, entryId))
                 },
                 initialMetricId      = backStack.arguments?.getLong("metricId")?.takeIf { it > 0L },
+                onSearchEverything   = { searchEverything() },
             )
         }
 
@@ -167,6 +174,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             com.eumeter.app.ui.screens.data.MetricDataScreen(
                 onBack         = { navController.popBackStack() },
                 onOpenTimeline = { id -> navController.navigate(Screen.Log.route(id)) },
+                onSearchEverything = { searchEverything() },
             )
         }
 

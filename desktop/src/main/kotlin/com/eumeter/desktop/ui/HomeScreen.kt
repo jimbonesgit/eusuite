@@ -741,8 +741,10 @@ fun LayoutGridScreen(
             ?.let { com.eumeter.ui.files.core.FolderLink.parse(if (it.isNull("folderLink")) null else it.optString("folderLink")) }
             ?.let { searchCatalog.fileSearchItems(q, it) } ?: emptyList()
     }
-    val searchResult = remember(cabinetQuery, searchEntries) {
-        com.eumeter.ui.cabinet.CabinetSearch.run(cabinetQuery, searchEntries)
+    // What this computer opens often and lately comes first (SearchRank).
+    val searchUses = remember(openedTick, cabinetSearch) { com.eumeter.desktop.store.Prefs.cabinetUses() }
+    val searchResult = remember(cabinetQuery, searchEntries, searchUses) {
+        com.eumeter.ui.cabinet.CabinetSearch.run(cabinetQuery, searchEntries, uses = searchUses)
     }
     val recentNotes = remember(revision, openedTick) { com.eumeter.desktop.store.CabinetOps.recentNotes(contentStore) }
     // THE ROW MENU — right-click a row in the list or a search hit: Open,
@@ -785,7 +787,7 @@ fun LayoutGridScreen(
                     roomUidById[rid]?.let { onEnterRoom(it, doorInfo[rid]?.name ?: "room") }
                 }
                 // A housed metric (search) or a metric panel (list): its data view.
-                else -> rowMetricUid(item)?.let(onViewMetric)
+                else -> rowMetricUid(item)?.let { uid -> markOpened("metric:$uid"); onViewMetric(uid) }
             }
             DrawerListItem.Kind.FILE -> com.eumeter.ui.filesmanager.EFileKey.parse(item.key)?.let { (dev, uid, path) ->
                 openInEufilesDesktop(dev, uid, path)
@@ -3414,7 +3416,11 @@ internal fun RecentActionsStrip(recent: com.eumeter.desktop.store.RecentActions)
         mutableStateOf<com.eumeter.desktop.store.RecentActions.Entry?>(null)
     }
     editing?.let { e ->
-        RecentEditDialog(e) { editing = null }
+        RecentEditDialog(
+            e,
+            onSaved = { at, label -> recent.edited(e.id, at, label) },
+            onDeleted = { if (e.uids.size == 1) recent.deleted(e.id) },
+        ) { editing = null }
     }
     if (entries.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
@@ -3424,8 +3430,8 @@ internal fun RecentActionsStrip(recent: com.eumeter.desktop.store.RecentActions)
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    remember(e.at) {
-                        java.text.SimpleDateFormat("HH:mm").format(java.util.Date(e.at))
+                    remember(e.shownAt) {
+                        java.text.SimpleDateFormat("HH:mm").format(java.util.Date(e.shownAt))
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3489,6 +3495,10 @@ internal fun RecentActionsStrip(recent: com.eumeter.desktop.store.RecentActions)
 @Composable
 private fun RecentEditDialog(
     e: com.eumeter.desktop.store.RecentActions.Entry,
+    /** The row was saved: its recorded time now, and a fresh label when the
+     *  score the label shows was changed. */
+    onSaved: (recordedAt: Long?, label: String?) -> Unit,
+    onDeleted: () -> Unit,
     onClose: () -> Unit,
 ) {
     val store = e.store
@@ -3513,7 +3523,7 @@ private fun RecentEditDialog(
         initialTimestamp = row.timestampMs.takeIf { it > 0L },
         tzOffsetMin = row.intOrNull("tzOffsetMin"),
         onDismiss = onClose,
-        onDelete = { store.tombstone(e.table, e.uid); onClose() },
+        onDelete = { store.tombstone(e.table, e.uid); onDeleted(); onClose() },
         onSave = { text, tags, value, timestamp ->
             store.editRow(e.table, e.uid) {
                 if (textField != null) {
@@ -3532,6 +3542,12 @@ private fun RecentEditDialog(
                 }
                 timestamp?.takeIf { it > 0L }?.let { put("timestamp", it) }
             }
+            // The list shows the entry, not the row: tell it what changed,
+            // or the line keeps the old time though the record moved.
+            val newScore = if (pulseScore != null) value.trim().toIntOrNull()?.coerceIn(1, 100) else null
+            val relabel = if (newScore != null && newScore != pulseScore && e.label.endsWith(" $pulseScore"))
+                e.label.removeSuffix(" $pulseScore") + " $newScore" else null
+            onSaved(timestamp?.takeIf { it > 0L }, relabel)
             onClose()
         },
     )

@@ -13,6 +13,7 @@ Shared code, so the values are not copied by hand:
 | The colours themselves (`EuPalette`: grounds, amber, text, the mark's orange → amber) | `eu-look/kotlin/com/eumeter/look/EuPalette.kt` | every theme reads them: the family theme, eumeter's `ui-core/…/theme/Color.kt`, eulock's, eusync's `EuColors`, eumessages' |
 | Palette roles, type scale, shapes (`EuFamilyTheme`, `EuFamily { }`) | `eu-look/kotlin/com/eumeter/look/EuFamilyTheme.kt` | euview, eufiles, eumessages, eusync (phone and desktop), euhome, euweather |
 | Bar, settings rows, confirm dialog, one-line label, icon names (`EuTopBar`, `EuSection`, `EuSwitchRow`, `EuNavRow`, `EuConfirm`, `EuLabel`, `EuDeleteIcon`, `EuIcons`, `EuGearMenu`, `EuGearMenuItems`, `Modifier.euBarBleed`) | `eu-look/kotlin/com/eumeter/look/EuFamilyParts.kt` | the same; eumeter (phone and desktop) uses `EuLabel`, `EuNavRow`, `EuSwitchRow`, `EuGearMenuItems` and `euBarBleed` on its own theme |
+| The tide: grounds follow the day and the seasons (`EuTide`; applied by `EuFamily` and eumeter's two themes; off per device in eumeter's Settings › Appearance) | `eu-look/kotlin/com/eumeter/look/EuTide.kt` | every family app |
 | The hold that throws a sitting away (`HoldToDiscardDialog`) | `ui-core/…/ui/util/HoldToDiscard.kt` | eumeter phone and desktop |
 | The roles as Firefox's accent variables | `eubrowser/desktop/layer/chrome/*.css`; Android: the "home ground, dark" edits in `eubrowser/android/apply.py` | eubrowser |
 | The same roles as CSS variables | `eumaps/web/styles.css` (`:root`) | eumaps |

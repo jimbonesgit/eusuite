@@ -154,6 +154,16 @@ object Prefs {
     /** Launch the eusync tray app alongside eumeter (if installed). */
     fun launchEusync(): Boolean = load().getProperty("launchEusync") == "true"
 
+    /** Tones follow the day and seasons (eu-look EuTide): on unless this computer said not. */
+    fun tonesFollow(): Boolean = load().getProperty("tonesFollow") != "false"
+
+    fun setTonesFollow(on: Boolean) {
+        val p = load()
+        p.setProperty("tonesFollow", on.toString())
+        store(p)
+        com.eumeter.look.EuTide.enabled = on
+    }
+
     fun setLaunchEusync(on: Boolean) {
         val p = load()
         p.setProperty("launchEusync", on.toString())
@@ -603,6 +613,10 @@ object Prefs {
     /** List-item key → epoch ms this machine last opened it. */
     fun cabinetOpened(): Map<String, Long> =
         com.eumeter.ui.cabinet.OpenedLedger.parse(load().getProperty("cabinetOpened"))
+
+    /** The same ledger with how often each was opened, for search (SearchRank). */
+    fun cabinetUses(): Map<String, com.eumeter.ui.cabinet.OpenedLedger.Use> =
+        com.eumeter.ui.cabinet.OpenedLedger.uses(load().getProperty("cabinetOpened"))
 
     fun markCabinetOpened(key: String) {
         val p = load()

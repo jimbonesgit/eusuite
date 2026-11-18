@@ -402,20 +402,49 @@ fun formatListDate(at: Long?, now: Long = System.currentTimeMillis()): String {
  * JSON object of item key → epoch ms, kept in each platform's preferences
  * (never the record — when YOU opened something is not a fact about it).
  * Capped so it can't grow without bound.
+ *
+ * It also keeps HOW OFTEN, for search (2026-11-18, [SearchRank]): under
+ * [USES] a key → a decayed count of opens (each open adds 1, and the whole
+ * count halves every [SearchRank.HALF_LIFE_MS] since the last open). The
+ * last-opened map is unchanged, so an older reader still reads it.
  */
 object OpenedLedger {
     private const val CAP = 400
+    /** The member holding the decayed open counts; never an item key (items are "kind:id"). */
+    const val USES = "~uses"
+
+    /** One item's use: when it was last opened, and its decayed open count as of then. */
+    data class Use(val lastOpened: Long, val count: Double)
 
     fun parse(json: String?): Map<String, Long> {
         if (json.isNullOrBlank()) return emptyMap()
         val o = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return emptyMap()
-        return o.keys().asSequence().associateWith { o.optLong(it) }.filterValues { it > 0L }
+        return o.keys().asSequence().filter { it != USES }.associateWith { o.optLong(it) }.filterValues { it > 0L }
+    }
+
+    /** Every item's last open and decayed count; an item opened before counts were kept counts as one open. */
+    fun uses(json: String?): Map<String, Use> {
+        if (json.isNullOrBlank()) return emptyMap()
+        val o = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return emptyMap()
+        val counts = o.optJSONObject(USES)
+        return parse(json).mapValues { (k, at) -> Use(at, counts?.optDouble(k, 1.0)?.takeIf { !it.isNaN() } ?: 1.0) }
     }
 
     fun withOpened(json: String?, key: String, at: Long = System.currentTimeMillis()): String {
-        val next = parse(json).toMutableMap()
-        next[key] = at
-        val trimmed = if (next.size > CAP) next.entries.sortedByDescending { it.value }.take(CAP).associate { it.key to it.value } else next
-        return org.json.JSONObject(trimmed as Map<*, *>).toString()
+        val last = parse(json).toMutableMap()
+        val uses = uses(json)
+        val before = uses[key]
+        val count = (before?.let { SearchRank.decayed(it, at) } ?: 0.0) + 1.0
+        last[key] = at
+        val kept = if (last.size > CAP) last.entries.sortedByDescending { it.value }.take(CAP).associate { it.key to it.value } else last
+        val out = org.json.JSONObject(kept as Map<*, *>)
+        val c = org.json.JSONObject()
+        kept.keys.forEach { k ->
+            val n = if (k == key) count else uses[k]?.count ?: 1.0
+            // Rounded: a ledger is preferences, not a log.
+            c.put(k, Math.round(n * 1000.0) / 1000.0)
+        }
+        out.put(USES, c)
+        return out.toString()
     }
 }

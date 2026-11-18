@@ -162,6 +162,11 @@ class HomeViewModel @Inject constructor(
         .map { com.eumeter.ui.cabinet.OpenedLedger.parse(it) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
+    /** The same ledger with how often each was opened — search puts what you use first (SearchRank). */
+    val cabinetUses: StateFlow<Map<String, com.eumeter.ui.cabinet.OpenedLedger.Use>> = settingsDataStore.cabinetOpened
+        .map { com.eumeter.ui.cabinet.OpenedLedger.uses(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
     /** Records an open for the ledger — a drawer entered, a note or file opened. */
     fun markCabinetOpened(key: String) {
         viewModelScope.launch { settingsDataStore.markCabinetOpened(key) }

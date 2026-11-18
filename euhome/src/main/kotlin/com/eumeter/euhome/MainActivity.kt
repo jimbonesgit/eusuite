@@ -45,6 +45,23 @@ class MainActivity : ComponentActivity() {
     private var on by mutableStateOf(false)
     private var notifsOn by mutableStateOf(false)
 
+    /**
+     * ONE BACK = ONE STEP (2026-11-18, the fix eufiles found first). Android
+     * hands Back to the window as a key; Compose reads an unconsumed Back key
+     * as "move focus out" (Key.Back -> FocusDirection.Exit), so while anything
+     * on screen held keyboard focus (a text field after its keyboard closed, a
+     * focusable list) the first Back only dropped that focus. Back goes
+     * straight to the back handlers here. A showing soft keyboard still takes
+     * Back first: the IME sees the key before the window does.
+     */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         askFrom(intent)

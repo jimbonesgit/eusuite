@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -246,6 +247,8 @@ class MetricDataViewModel @Inject constructor(
 fun MetricDataScreen(
     onBack        : () -> Unit,
     onOpenTimeline: (Long) -> Unit,
+    /** Home's search, opened from here (null = no search button). */
+    onSearchEverything: (() -> Unit)? = null,
     viewModel     : MetricDataViewModel = hiltViewModel(),
 ) {
     val metric        by viewModel.metric.collectAsStateWithLifecycle()
@@ -372,6 +375,11 @@ fun MetricDataScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    // SEARCH EVERYTHING from here (James, 2026-11-18): home's search,
+                    // one tap away from a screen you may be done with.
+                    if (onSearchEverything != null) IconButton(onClick = onSearchEverything) {
+                        Icon(androidx.compose.material.icons.Icons.Outlined.Search, contentDescription = "Search everything")
                     }
                     TextButton(onClick = { onOpenTimeline(viewModel.metricId) }) { EuLabel("Timeline") }
                 }
