@@ -253,7 +253,18 @@ class Store(private val ctx: Context) {
         keepingHistory = on; prefs.edit().putBoolean("history_keep", on).apply()
         // the forecast already on hand counts at once
         if (on) historyPlace?.let { p -> runCatching { File(cacheFile(p, source).path).takeIf { it.exists() }?.readText()?.let { keepHistory(it, source) } } }
+        // keeping it is a reason for the background refresh in itself (every few hours), and no longer one once off
+        Refresher.arm(ctx)
     }
+
+    /**
+     * May the background refresh move "here" to where the phone last was
+     * before it records? Off until the person turns it on — it is the one
+     * thing in euweather that reads the location while the app is closed,
+     * and that needs its own permission (asked only when this is switched on).
+     */
+    var historyFollows by mutableStateOf(prefs.getBoolean("history_follow", false)); private set
+    fun useHistoryFollows(on: Boolean) { historyFollows = on; prefs.edit().putBoolean("history_follow", on).apply() }
     fun useOfferingHistory(on: Boolean) { offeringHistory = on; prefs.edit().putBoolean("history_offer", on).apply() }
 
     /** Whose weather is kept: "here" when euweather follows the phone, else the first saved place. */
@@ -261,7 +272,14 @@ class Store(private val ctx: Context) {
 
     private fun historyDir() = File(ctx.filesDir, "history")
 
-    private fun keepHistory(json: String, src: Model?) {
+    /**
+     * Lays the passed hours of a /v1/forecast answer over the history files.
+     * Fed by [keep] (every forecast of the history place) and by the
+     * background's own history ask (OpenMeteo.historyUrl) — whose answer goes
+     * here ONLY, never into the forecast cache: a one-day, few-column answer
+     * would leave the app opening on a stunted forecast.
+     */
+    fun keepHistory(json: String, src: Model?) {
         val hours = com.eumeter.euweather.core.History.passed(parseForecast(json, System.currentTimeMillis(), src), System.currentTimeMillis())
         if (hours.isEmpty()) return
         val dir = historyDir().apply { mkdirs() }
@@ -281,6 +299,14 @@ class Store(private val ctx: Context) {
         historyDir().listFiles { f -> f.name.endsWith(".csv") }.orEmpty().sortedBy { it.name }
             .flatMap { f -> runCatching { com.eumeter.euweather.core.History.parse(f.readText()) }.getOrDefault(emptyList()) }
             .filter { it.at in from..to }
+    }
+
+    /** The newest kept hour (epoch ms), or null when none is kept: where the gap to fill begins. Blocking. */
+    fun newestKeptHour(): Long? = synchronized(historyLock) {
+        // month files sort by name; an hour kept under another zone's month can sit in the one before, so look at two
+        historyDir().listFiles { f -> f.name.endsWith(".csv") }.orEmpty().sortedBy { it.name }.takeLast(2)
+            .flatMap { f -> runCatching { com.eumeter.euweather.core.History.parse(f.readText()) }.getOrDefault(emptyList()) }
+            .maxOfOrNull { it.at }
     }
 
     /** Forgets every kept hour. */

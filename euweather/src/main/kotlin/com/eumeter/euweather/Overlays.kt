@@ -380,11 +380,45 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
         }
         Fold("Weather history", if (!keeping) "Off" else if (lived.isEmpty()) "Kept from now on" else "${lived.size} days kept", key = "more-history") {
             SwitchRow("Keep the weather you lived through", keeping) { store.useKeepingHistory(it) }
-            Note("Each forecast starts at midnight, so the hours already gone are the model's own reading of the weather that just was — " +
-                "for the same grid point, about a kilometre across, as the forecast. euweather keeps those hours, one line an hour, " +
+            val forHere = store.historyPlace?.here == true
+            Note("euweather keeps the weather of each hour that has passed, one line an hour, " +
                 "for " + (store.historyPlace?.let { if (it.here) "Here" else it.name } ?: "your first place") + ". " +
-                "A later look at the same hour replaces it. Days euweather never fetched stay empty; nothing is filled in. " +
-                "It is a model's estimate, not a weather station's measurement. Kept on this phone only; no coordinates are written.")
+                "It is the forecast model's own reading of that hour, for a grid point about a kilometre across — an estimate, not a weather station's measurement. " +
+                "While this is on, euweather records in the background about every six hours, whether or not you open it. " +
+                "Days it missed are filled in from the service's recent past when it can, up to about three months back. " +
+                "Those are for the spot " + (if (forHere) "Here" else "the place") + " is at now. A later reading of the same hour replaces it. " +
+                "Kept on this phone only; no coordinates are written to the history.")
+            if (keeping && forHere && store.hereFollows) {
+                // The one switch that reads the location with the app closed: asked for only when turned on, never before.
+                var bgAsked by remember { mutableStateOf(0) }
+                val bgAllowed = remember(bgAsked, store.historyFollows) { backgroundLocationAllowed(ctx) }
+                val askBack = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { bgAsked++ }
+                // From Android 10 the background permission can only be asked for once the ordinary one is held.
+                val askFore = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+                    bgAsked++
+                    if (ok && Build.VERSION.SDK_INT >= 29) askBack.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                }
+                val askForIt = {
+                    when {
+                        backgroundLocationAllowed(ctx) -> Unit
+                        !locationAllowed(ctx) -> askFore.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        // on Android 11+ the system answers this by opening euweather's location page in settings
+                        Build.VERSION.SDK_INT >= 29 -> askBack.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                        else -> Unit
+                    }
+                }
+                SwitchRow("Follow the phone in the background", store.historyFollows) { on ->
+                    store.useHistoryFollows(on)
+                    if (on) askForIt()
+                }
+                if (!store.historyFollows) Note("Off: history is kept where Here was last set, when euweather was last open.")
+                else if (!bgAllowed) {
+                    Note("Location isn't allowed all the time, so history is kept where Here was last set, when euweather was last open. " +
+                        "To follow the phone, allow euweather's location “all the time” in the phone's settings.")
+                    TextButton(onClick = askForIt, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Allow") }
+                } else Note("Before each recording, Here moves to where the phone last was, from the position the phone already has. " +
+                    "No new position is asked for, and it is rounded to about a kilometre as always.")
+            }
             if (keeping) {
                 val eumeter = remember { com.eumeter.seam.EuSeam.installed(ctx, com.eumeter.common.EuApps.EUMETER) }
                 if (eumeter) SwitchRow("Let eumeter record these", store.offeringHistory) { store.useOfferingHistory(it) }

@@ -3,10 +3,17 @@
      INTERNET                 the forecast (Open-Meteo).
      ACCESS_COARSE_LOCATION   "Use my location" — asked the moment it is
                               tapped, never before; rounded before it leaves.
+     ACCESS_BACKGROUND_LOCATION  Weather history › "Follow the phone in the
+                              background" — asked only when that is switched
+                              on. Lets the refresh read the fix the phone
+                              already has (coarse, never a new one) so the
+                              history is kept where the phone is; without it
+                              history stays where "here" was last set.
      POST_NOTIFICATIONS       More › Tell me — asked the moment something is
                               first asked to be told.
-     RECEIVE_BOOT_COMPLETED   so the hourly refresh that does the telling
-                              (and feeds the widget) survives a restart.
+     RECEIVE_BOOT_COMPLETED   so the background refresh that does the telling
+                              (and feeds the widget, and keeps the weather
+                              history) survives a restart.
      ACCESS_NETWORK_STATE     so that refresh can be told to wait for a
                               connection. Android REQUIRES it of any job with
                               a network condition: without it, arming the job
@@ -17,6 +24,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -50,7 +58,7 @@
             </intent-filter>
         </activity>
 
-        <!-- The hourly refresh: runs only while something is to be told or a widget is placed. -->
+        <!-- The background refresh: runs only while something is to be told, a widget is placed (hourly), or weather history is kept (every six hours). -->
         <service
             android:name=".RefreshJob"
             android:exported="false"

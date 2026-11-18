@@ -14,8 +14,11 @@ import kotlin.math.roundToLong
  * just been — the nearest thing to an observation an open model gives, and
  * the same grid point the forecast was for. Those passed hours are kept,
  * one line an hour; a later fetch of the same hour replaces it (closer to
- * the event, a better reading). Hours when euweather fetched nothing for
- * the day stay missing: never filled in, never guessed.
+ * the event, a better reading). When "keep" is on, the background refresh
+ * also asks the service for its own recent past ([pastDays], up to three
+ * months) to fill the days euweather fetched nothing — the same model's
+ * reading of those hours, never a guess of ours. Hours older than the
+ * service keeps stay missing.
  *
  * Kept for one place: the person's own — "here" when euweather follows the
  * location, else the first saved place. No coordinates are written, only
@@ -58,6 +61,26 @@ object History {
         }
         return out
     }
+
+    /** The furthest back the service reads its recent past (/v1/forecast `past_days`). */
+    const val MAX_PAST_DAYS = 92
+
+    /**
+     * FILLING GAPS: how many whole days back to ask for so that everything
+     * after the newest kept hour ([newestKept], epoch ms; null = nothing kept)
+     * comes back. Counted in elapsed time, not calendar days — the place's
+     * zone isn't known here — with an hour spare so a short (DST) day never
+     * leaves the gap's first hours out; asking a day too many costs nothing
+     * (a kept hour is just read again). At least one, at most what the service
+     * keeps; a gap older than that stays a gap.
+     */
+    fun pastDays(newestKept: Long?, now: Long): Int {
+        if (newestKept == null || newestKept >= now) return 1
+        val gap = now - newestKept + HOUR
+        val days = (gap + DAY - 1) / DAY
+        return days.coerceIn(1L, MAX_PAST_DAYS.toLong()).toInt()
+    }
+    private const val DAY = 24 * HOUR
 
     /** Month file name for an hour: "2026-11.csv". */
     fun fileOf(at: Long, tzOffsetMin: Int): String = UseRows.localDate(at, tzOffsetMin).substring(0, 7) + ".csv"

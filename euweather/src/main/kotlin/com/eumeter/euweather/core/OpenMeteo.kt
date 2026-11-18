@@ -45,6 +45,22 @@ object OpenMeteo {
         place.lat, place.lon, HOURLY, DAILY,
     ) + (source?.let { "&models=${it.id}" } ?: "")
 
+    /**
+     * WEATHER HISTORY's own ask (core/History.kt): only the hourly columns
+     * History keeps — the same names as [forecastUrl], so a filled-in hour
+     * reads exactly like one kept from a forecast — for the last [pastDays]
+     * days and today. No daily block, no forecast beyond today: it feeds the
+     * history files and nothing else.
+     */
+    fun historyUrl(place: Place, source: Model? = null, pastDays: Int = 1): String = String.format(
+        Locale.ROOT,
+        "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f&hourly=%s&timezone=auto&past_days=%d&forecast_days=1",
+        place.lat, place.lon, HISTORY_HOURLY, pastDays.coerceIn(1, History.MAX_PAST_DAYS),
+    ) + (source?.let { "&models=${it.id}" } ?: "")
+
+    private const val HISTORY_HOURLY = "temperature_2m,apparent_temperature,precipitation,cloud_cover," +
+        "wind_speed_10m,pressure_msl,relative_humidity_2m"
+
     fun searchUrl(name: String, language: String): String =
         "https://geocoding-api.open-meteo.com/v1/search?name=" + URLEncoder.encode(name.trim(), "UTF-8") +
             "&count=10&format=json&language=" + URLEncoder.encode(language, "UTF-8")
