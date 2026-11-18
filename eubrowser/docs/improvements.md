@@ -116,6 +116,21 @@ autofill (GeckoView `Autofill.java`: page domain, password/email hints), and
 eulock's autofill service answers there. The person may want to turn off
 eubrowser's own "Save passwords" in its settings — not changed for them.
 
+**Other password managers on Android (1Password, 2026-11-18).** eubrowser
+hands over the page's domain exactly as Firefox does, but an autofill
+service only believes that domain from apps on ITS OWN list of known
+browsers (any app could claim any domain). Mozilla's service shows the rule:
+android-components `feature/autofill/.../ParsedStructure.kt`
+`getLookupDomain` uses `webDomain` only when `Browsers.isBrowser(package)`,
+otherwise the package name. `com.eumeter.eubrowser` is on nobody's list, so
+1Password treats eubrowser as an app called eubrowser: no matches for the
+site, and once a login has been filled or saved from it, 1Password ties that
+login to the app and offers it on every site. Not fixable in the layer (the
+app id must stay ours). The person: remove the eubrowser app link 1Password
+added to that login, and ask 1Password to add `com.eumeter.eubrowser` to
+its browsers. Desktop is unaffected by this: there the 1Password extension
+reads real tab addresses as in any Firefox.
+
 ## Waiting on Jim — small but noticeable
 
 | Change | Setting | Note |

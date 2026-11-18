@@ -72,7 +72,11 @@ object FormParser {
             val firstPw = texts.indexOfFirst { it.role == Classifier.Role.PASSWORD }
             texts.subList(0, firstPw).lastOrNull { it.role == null }?.let { usernames = listOf(it.id) }
         }
-        return Form(usernames, passwords, domain, structure.activityComponent?.packageName.orEmpty())
+        val pkg = structure.activityComponent?.packageName.orEmpty()
+        // A page's domain is believed only from a browser: any app can CLAIM a web
+        // domain in its view tree, and a bank's login must never be offered to an app
+        // pretending to be the bank's page. Others are matched by their app id.
+        return Form(usernames, passwords, if (Browsers.isBrowser(pkg)) domain else null, pkg)
     }
 
     /** The text the person typed into [id], for saving. */
@@ -88,4 +92,23 @@ object FormParser {
         visit(node)
         for (i in 0 until node.childCount) walk(node.getChildAt(i), visit)
     }
+}
+
+/**
+ * Apps whose web domain eulock believes — the rule every autofill service
+ * keeps (Mozilla's own: android-components Browsers.isBrowser). The family's
+ * eubrowser first.
+ */
+object Browsers {
+    private val KNOWN = setOf(
+        "com.eumeter.eubrowser",
+        "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix", "org.mozilla.fenix.nightly",
+        "org.mozilla.fennec_fdroid", "org.mozilla.focus", "org.mozilla.klar", "org.mozilla.reference.browser",
+        "io.github.forkmaintainers.iceraven", "org.ironfoxoss.ironfox", "us.spotco.fennec_dos", "org.torproject.torbrowser",
+        "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary", "org.chromium.chrome",
+        "com.brave.browser", "com.brave.browser_beta", "com.microsoft.emmx", "com.opera.browser", "com.opera.mini.native",
+        "com.vivaldi.browser", "com.duckduckgo.mobile.android", "com.sec.android.app.sbrowser", "com.kiwibrowser.browser",
+        "org.bromite.bromite", "app.vanadium.browser", "org.cromite.cromite", "com.ecosia.android",
+    )
+    fun isBrowser(pkg: String): Boolean = pkg in KNOWN
 }
