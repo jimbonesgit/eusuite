@@ -48,6 +48,22 @@ sealed class Screen(val route: String) {
     data object ManageTags : Screen("settings/tags")
     data object ManageCabinets : Screen("settings/cabinets")
 
+    // ── Routines (docs/ROUTINES.md) ──────────────────────────────────────────
+    /** Settings › Routines: every routine, in the order they were made. */
+    data object Routines : Screen("settings/routines")
+
+    /** One routine's editor; no uid = a new one, [alarm] = pre-filled "when this alarm is turned off". */
+    data object RoutineEditor : Screen("settings/routines/edit?uid={uid}&alarm={alarm}") {
+        fun route(uid: String) = "settings/routines/edit?uid=$uid"
+        val newRoute = "settings/routines/edit"
+        fun routeForAlarm(metricId: Long) = "settings/routines/edit?alarm=$metricId"
+    }
+
+    /** A routine's Ask: the metric's input on its own, opened from the routine's notification. */
+    data object RoutineAsk : Screen("routines/ask/{metricId}?routine={routine}") {
+        fun route(metricId: Long, routineUid: String) = "routines/ask/$metricId?routine=$routineUid"
+    }
+
     /** Power-user docs: exactly how each metric type records its rows. */
     data object DataDocs : Screen("settings/how-data-is-recorded")
 

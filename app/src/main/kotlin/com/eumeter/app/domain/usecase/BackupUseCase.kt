@@ -79,6 +79,8 @@ class BackupUseCase @Inject constructor(
     private val syncIngest: SyncIngestUseCase,
     private val repairMissingDoors: RepairMissingDoorsUseCase,
     private val removedPanels: com.eumeter.app.data.local.RemovedPanelsStore,
+    /** Routines (docs/ROUTINES.md): rows of the `settings` array, exported and harvested with it. */
+    private val routineStore: com.eumeter.app.data.routine.RoutineStore,
     private val looseNotes: NewLooseNoteUseCase,
     private val repairArchiveInvariant: RepairArchiveInvariantUseCase,
     private val sharedRoomSync: SharedRoomSyncUseCase,
@@ -1383,6 +1385,9 @@ class BackupUseCase @Inject constructor(
             ?.let { row("widgetLook", settings.widgetLook.first(), it) }
         settings.motionUpdatedAt.first().takeIf { it > 0 }
             ?.let { row("motion", settings.motion.first(), it) }
+        // ROUTINES: one row per routine ("routine:<uid>"), tombstones too,
+        // each with its own stamp — the merge keeps the newer per key.
+        routineStore.exportRows().forEach { put(it) }
     }
 
     /**
@@ -1397,8 +1402,18 @@ class BackupUseCase @Inject constructor(
             c.optJSONArray("settings")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let(rows::add) }
         }
         rows += journalSettingsRows
+        // ROUTINES are settings rows with their own home: every one of them,
+        // tombstones INCLUDED (a deletion must travel), goes to the routine
+        // store, newer-wins by key. They never reach the preference mirror.
+        val (routineRows, plain) = rows.partition {
+            com.eumeter.ui.routine.Routines.isRoutineKey((it.opt("key") as? String) ?: (it.opt("uid") as? String))
+        }
+        if (routineRows.isNotEmpty()) {
+            val moved = runCatching { routineStore.upsertFromSync(routineRows) }.getOrDefault(0)
+            if (moved > 0) diag("ROUTINES applied: $moved routine row(s) from other devices")
+        }
         var changed = 0
-        for (row in rows) {
+        for (row in plain) {
             if (row.has("deletedAt") && !row.isNull("deletedAt")) continue
             val key = (row.opt("key") as? String)?.takeIf { it.isNotBlank() }
                 ?: (row.opt("uid") as? String)?.takeIf { it.isNotBlank() } ?: continue

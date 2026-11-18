@@ -198,6 +198,37 @@ object SyncStamp {
         return IMPORT_PREFIX + body.substring(0, 30)
     }
 
+    private const val ROUTINE_PREFIX = "u0"
+
+    /**
+     * The identity of an entry a ROUTINE records (docs/ROUTINES.md §5.2) —
+     * derived, like a reset's, so every device that fires the same slot
+     * writes the SAME row and the record keeps one.
+     *
+     * [routineUid] is the routine's uid, [stepId] the step's own id inside
+     * it (stable across reordering, so moving a step never re-mints what
+     * it already wrote) and [slot] the firing's label — for a time trigger
+     * the LOCAL CALENDAR DATE and slot time ("t@2026-11-18@17:00"), for an
+     * alarm trigger the alarm metric's uid, the date and the ring's time
+     * ("a@<metricUid>@2026-11-18@07:00"). Never the raw instant: two
+     * devices reach the same slot at different instants (see [periodLabel]).
+     */
+    fun routineFireUid(routineUid: String, stepId: String, slot: String): String {
+        val seed = listOf("routine", routineUid, stepId, slot).joinToString("\u001F")
+        var h1 = -0x340d631b_7bdd_2c77L
+        var h2 = 0x100000001b3L
+        for (c in seed) {
+            h1 = (h1 xor c.code.toLong()) * 0x100000001b3L
+            h2 = (h2 + c.code.toLong()) * -0x61c8864680b583ebL
+        }
+        val body = "%016x%016x".format(h1, h2)
+        return ROUTINE_PREFIX + body.substring(0, 30)
+    }
+
+    /** True when [uid] was derived by [routineFireUid] — an entry a routine wrote. */
+    fun isRoutineUid(uid: String?): Boolean =
+        uid != null && uid.length == 32 && uid.startsWith(ROUTINE_PREFIX)
+
     private const val CABINET_PREFIX = "c0"
 
     /**

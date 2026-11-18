@@ -49,6 +49,7 @@ class EumeterApplication : Application() {
     @Inject lateinit var alarmEngine: AlarmEngine
     @Inject lateinit var timerEngine: com.eumeter.app.data.time.TimerEngine
     @Inject lateinit var reminderEngine: com.eumeter.app.data.time.ReminderEngine
+    @Inject lateinit var routineEngine: com.eumeter.app.data.routine.RoutineEngine
     @Inject lateinit var syncDao: com.eumeter.app.data.local.dao.SyncDao
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -208,6 +209,9 @@ class EumeterApplication : Application() {
             runCatching { timerEngine.restore() }
             runCatching { reminderEngine.rescheduleAll() }
         }
+        // Routines (docs/ROUTINES.md): listen for answered alarms, arm the
+        // next time-triggered routine, and re-arm whenever routines change.
+        runCatching { routineEngine.start() }
         // Any metric change (create/edit/archive/delete) can change what should
         // ring when — re-arm from the source of truth, debounced.
         appScope.launch {

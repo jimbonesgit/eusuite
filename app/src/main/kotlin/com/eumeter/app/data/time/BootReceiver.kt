@@ -37,6 +37,7 @@ class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var alarmEngine: AlarmEngine
     @Inject lateinit var timerEngine: TimerEngine
     @Inject lateinit var reminderEngine: ReminderEngine
+    @Inject lateinit var routineEngine: com.eumeter.app.data.routine.RoutineEngine
 
     override fun onReceive(context: Context, intent: Intent) {
         // AFTER AN UPDATE TOO: the new build's process may not start until
@@ -73,6 +74,7 @@ class BootReceiver : BroadcastReceiver() {
                 alarmEngine.restore()
                 runCatching { timerEngine.restore() }
                 runCatching { reminderEngine.rescheduleAll() }
+                runCatching { routineEngine.rescheduleAll() }
             } finally {
                 pending.finish()
             }

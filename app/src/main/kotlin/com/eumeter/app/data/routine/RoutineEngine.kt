@@ -1,0 +1,200 @@
+package com.eumeter.app.data.routine
+
+import android.content.Context
+import android.content.Intent
+import com.eumeter.app.MainActivity
+import com.eumeter.app.data.time.AlarmAnswers
+import com.eumeter.app.data.time.TimeSignalScheduler
+import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.repository.MetricRepository
+import com.eumeter.app.domain.sync.SyncStamp
+import com.eumeter.app.domain.usecase.LogMetricEntryUseCase
+import com.eumeter.app.domain.usecase.ResolvedSession
+import com.eumeter.app.ui.navigation.Screen
+import com.eumeter.ui.routine.RecordMode
+import com.eumeter.ui.routine.Routine
+import com.eumeter.ui.routine.RoutineStep
+import com.eumeter.ui.routine.RoutineTrigger
+import com.eumeter.ui.routine.Routines
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * FIRES ROUTINES on this phone (docs/ROUTINES.md §5) — R1: time and alarm
+ * triggers, Record and Ask steps, general record only.
+ *
+ * TIME: one exact signal (TimeSignalScheduler.scheduleRoutine) for the
+ * earliest routine due; when it arrives, every routine with a slot since
+ * the last look is fired, and the next signal set. Re-armed from the same
+ * places the alarms and reminders are: app start, boot and app update
+ * (BootReceiver), and whenever the routines change.
+ *
+ * ALARM: AlarmEngine.respond tells [AlarmAnswers] once the ring has stopped
+ * and the answer is in the record; this engine's listener only launches its
+ * work on its own scope, so nothing here can hold or break an alarm.
+ *
+ * CONVERGENCE: every entry a routine records has a uid DERIVED from the
+ * routine, the step and the slot (SyncStamp.routineFireUid) — the phone and
+ * another device firing the same slot write the same row, and the record
+ * keeps one. A slot whose row exists, or ever existed (an Undo is a
+ * tombstone), is never written again.
+ *
+ * NOTHING DESTROYS (§5.4): a routine only adds entries and asks.
+ */
+@Singleton
+class RoutineEngine @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val store: RoutineStore,
+    private val catalog: RoutineCatalog,
+    private val metricRepository: MetricRepository,
+    private val logMetricEntry: LogMetricEntryUseCase,
+    private val scheduler: TimeSignalScheduler,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+    private val prefs = context.getSharedPreferences("routine_engine", Context.MODE_PRIVATE)
+    @Volatile private var started = false
+
+    init {
+        AlarmAnswers.listener = { answer -> scope.launch { runCatching { onAlarmAnswered(answer) } } }
+    }
+
+    /** From app start: arm the next signal, and re-arm whenever the routines change. */
+    fun start() {
+        if (started) return
+        started = true
+        scope.launch {
+            store.routines
+                .map { list -> list.filter { it.enabled }.map { Routines.toJson(it) } }
+                .distinctUntilChanged()
+                .collectLatest { delay(300L); runCatching { rescheduleAll() } }
+        }
+    }
+
+    private fun zone(): ZoneId = ZoneId.systemDefault()
+
+    private fun timeRoutines(): List<Pair<Routine, RoutineTrigger.Time>> =
+        store.routines.value.filter { it.enabled && it.isGeneral }
+            .mapNotNull { r -> (r.trigger as? RoutineTrigger.Time)?.let { r to it } }
+
+    /** Sets the one signal for the earliest routine due (or clears it). */
+    suspend fun rescheduleAll() = mutex.withLock { rescheduleLocked() }
+
+    private fun rescheduleLocked() {
+        val now = System.currentTimeMillis()
+        // The first look on this device: nothing before now is owed.
+        if (prefs.getLong(KEY_HANDLED, 0L) <= 0L) prefs.edit().putLong(KEY_HANDLED, now).apply()
+        val after = maxOf(now, prefs.getLong(KEY_HANDLED, now))
+        val next = timeRoutines().mapNotNull { (_, t) -> Routines.nextFireAt(t, after, zone()) }.minOrNull()
+        if (next != null) scheduler.scheduleRoutine(next) else scheduler.cancelRoutine()
+    }
+
+    /** The routines' signal arrived: fire every slot since the last look. */
+    suspend fun onTimeSignal() = mutex.withLock {
+        val now = System.currentTimeMillis()
+        val handled = prefs.getLong(KEY_HANDLED, 0L).takeIf { it > 0 } ?: (now - 60_000L)
+        // A slot long past (the phone was off, the signal very late) is not
+        // fired after the fact: a "how was your evening?" at breakfast helps
+        // nobody. Its row is simply not there; the next slot fires as usual.
+        val from = maxOf(minOf(handled, now), now - LATE_LIMIT_MS)
+        val zone = zone()
+        for ((routine, t) in timeRoutines()) {
+            // An edit means "from now on": slots before it are not owed.
+            Routines.slotsBetween(t, from, now, zone)
+                .filter { it.at > routine.updatedAt }
+                .forEach { slot -> runCatching { fire(routine, slot.at, slot.date, slot.label, direct = false) } }
+        }
+        prefs.edit().putLong(KEY_HANDLED, now).apply()
+        rescheduleLocked()
+    }
+
+    private suspend fun onAlarmAnswered(a: AlarmAnswers.Answer) {
+        // Off the ring's heels: whatever the alarm screen still does, it does first.
+        delay(400L)
+        mutex.withLock {
+            val alarmUid = catalog.uidOf(a.metricId) ?: return@withLock
+            val metric = metricRepository.getMetricById(a.metricId) ?: return@withLock
+            if (metric.inputType != Metric.InputType.ALARM) return@withLock
+            val zone = zone()
+            val date = Instant.ofEpochMilli(a.ringAt).atZone(zone).toLocalDate()
+            val label = Routines.alarmSlotLabel(alarmUid, a.ringAt, zone)
+            store.routines.value
+                .filter { it.enabled && it.isGeneral }
+                .filter { r -> (r.trigger as? RoutineTrigger.Alarm)?.let { it.alarmUid == null || it.alarmUid == alarmUid } == true }
+                .forEach { r -> runCatching { fire(r, a.offAt, date, label, direct = true) } }
+        }
+    }
+
+    /** Runs [routine]'s steps in order for one firing. [direct] = eumeter is in front (an alarm was just answered on its screen). */
+    private suspend fun fire(routine: Routine, at: Long, date: LocalDate, slot: String, direct: Boolean) {
+        for (step in routine.steps) {
+            when (step) {
+                is RoutineStep.Record -> runCatching { record(routine, step, at, date, slot) }
+                is RoutineStep.Ask -> runCatching { ask(routine, step, slot, direct) }
+                is RoutineStep.Unknown -> Unit
+            }
+        }
+    }
+
+    private suspend fun record(routine: Routine, step: RoutineStep.Record, at: Long, date: LocalDate, slot: String) {
+        val (metric, _) = catalog.generalMetric(step.metricUid) ?: return
+        val uid = SyncStamp.routineFireUid(routine.uid, step.id, slot)
+        if (metricRepository.getEntryByUidIncludingDeleted(uid) != null) return
+        val v = RoutineValues.valueFor(step, metric, routine, at, date, zone()) { metricRepository.getLatestEntry(metric.id) }
+            ?: return
+        logMetricEntry(
+            metricId = metric.id,
+            valueNumeric = v.numeric, valueInt = v.int, valueBool = v.bool, valueText = v.text,
+            note = Routines.NOTE_MARK + routine.name.ifBlank { "Routine" },
+            timestamp = at,
+            uid = uid,
+            // General recording, never part of whatever room session is open.
+            resolvedSession = ResolvedSession(null),
+        )
+        store.addRecent(RoutineStore.Recent(routine.uid, uid, metric.name.ifBlank { "Metric" }, v.describe, System.currentTimeMillis()))
+    }
+
+    private suspend fun ask(routine: Routine, step: RoutineStep.Ask, slot: String, direct: Boolean) {
+        val (route, what) = askRoute(step, routine.uid) ?: return
+        val title = routine.name.ifBlank { "Routine" }
+        val id = (("ask" + routine.uid + step.id + slot).hashCode() and 0x0FFFFFFF) or 0x20000000
+        postRoutineAsk(context, id, title, what, route)
+        // In front (an alarm just answered on its screen, or eumeter open):
+        // straight to the input. The notification stays as the way back if
+        // the system holds the opening; the input clears it when it opens.
+        if (direct || MainActivity.inFront) runCatching {
+            context.startActivity(routineAskIntent(context, id, route).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
+    }
+
+    /** Where an Ask step opens, and what it asks about — null when its target is gone or in a room. */
+    suspend fun askRoute(step: RoutineStep.Ask, routineUid: String): Pair<String, String>? {
+        catalog.survey(step.surveyUid)?.let { return Screen.SurveyTake.route(it.id) to it.title }
+        val (m, _) = catalog.generalMetric(step.metricUid) ?: return null
+        val name = m.name.ifBlank { m.inputType.displayName }
+        return when {
+            m.inputType == Metric.InputType.SURVEY && m.surveyId != null -> Screen.SurveyTake.route(m.surveyId) to name
+            m.inputType.isNoteLike -> Screen.NoteEditor.route(m.id) to name
+            else -> Screen.RoutineAsk.route(m.id, routineUid) to name
+        }
+    }
+
+    private companion object {
+        const val KEY_HANDLED = "handled_through"
+        const val LATE_LIMIT_MS = 30 * 60_000L
+    }
+}

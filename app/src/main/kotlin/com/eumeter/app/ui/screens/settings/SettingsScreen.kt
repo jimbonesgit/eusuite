@@ -81,6 +81,7 @@ fun SettingsScreen(
     onManageTags   : () -> Unit,
     onManageSurveys: () -> Unit,
     onManageCabinets: () -> Unit = {},
+    onRoutines     : () -> Unit = {},
     onHowRecorded  : () -> Unit = {},
     onTutorial     : () -> Unit = {},
     viewModel      : SettingsViewModel = hiltViewModel(),
@@ -602,6 +603,9 @@ fun SettingsScreen(
         // Cabinets too (Jim): every cabinet, the empty ones included,
         // with rename and delete — the door that the home grid cannot be.
         EuNavRow("Manage cabinets", onClick = onManageCabinets)
+
+        // ── Routines (docs/ROUTINES.md) ───────────────────────────────────
+        EuNavRow("Routines", onClick = onRoutines, about = "At a time or when an alarm is turned off: record a value or ask for one")
 
         // ── How data is recorded (power-user transparency docs) ───────────
         EuNavRow("How data is recorded", onClick = onHowRecorded, about = "Field-by-field, per metric type — your rows, transparently")

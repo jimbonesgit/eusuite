@@ -915,13 +915,17 @@ class AlarmEngine @Inject constructor(
         // Snoozes are steps inside this event, never separate alarms.
         val snoozed = if (fire.snoozeTimes.isEmpty()) ""
             else " · snoozed " + fire.snoozeTimes.joinToString(", ") { fmt.format(java.util.Date(it)) }
-        return logMetricEntry(
+        val entryId = logMetricEntry(
             metricId  = metricId,
             valueInt  = latencySecs,
             valueText = "off",
             note      = "⏰ rang ${fire.timeLabel}$snoozed · off at $offAt${soundNote(fire)}",
             timestamp = fire.firedAt,
         )
+        // ROUTINES hear of it only now: silent, answered and written down.
+        // Never waits, never throws (AlarmAnswers).
+        AlarmAnswers.tell(AlarmAnswers.Answer(metricId, fire.firedAt, now))
+        return entryId
     }
 
     /** Explicitly writes a pending ring off as missed (panel ✕ button). */

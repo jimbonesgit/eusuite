@@ -286,6 +286,35 @@ class TimeSignalScheduler @Inject constructor(
         cancel(TimeSignalReceiver.ACTION_REMINDER_FIRE, metricId)
 
     /**
+     * ROUTINES (docs/ROUTINES.md): ONE signal for the earliest time-triggered
+     * routine due — RoutineEngine works out which routines it was for when
+     * it arrives, then sets the next. Exact while idle when the system
+     * allows it, a short window otherwise. Never an alarm clock: a routine
+     * is not "the next alarm", and its own request code keeps it clear of
+     * every metric's signals.
+     */
+    fun scheduleRoutine(atMs: Long): String {
+        val pi = routineIntent()
+        val canExact = Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
+        val ways = buildList<Pair<String, () -> Unit>> {
+            if (canExact) add("exact" to { alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pi) })
+            add("window" to { alarmManager.setWindow(AlarmManager.RTC_WAKEUP, atMs, 60_000L, pi) })
+            add("inexact" to { alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pi) })
+        }
+        for ((name, set) in ways) if (runCatching(set).isSuccess) return name
+        return "NOT SET"
+    }
+
+    fun cancelRoutine() { runCatching { alarmManager.cancel(routineIntent()) } }
+
+    private fun routineIntent(): PendingIntent =
+        PendingIntent.getBroadcast(
+            context, ROUTINE_REQUEST,
+            Intent(context, TimeSignalReceiver::class.java).setAction(TimeSignalReceiver.ACTION_ROUTINE_FIRE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    /**
      * Sets one signal and says how ("alarm clock", "exact", "window"). A
      * refusal by the system is never allowed to end the caller — a snooze
      * that threw here was silenced with nothing to bring it back — so each
@@ -363,6 +392,9 @@ private const val ALARM_CLOCK_SHOW_REQUEST = 0x30000001
 
 /** When the ladder's looks come, after the moment a ring is due. */
 internal val GUARD_LADDER_MS = longArrayOf(20_000L, 75_000L, 180_000L, 480_000L)
+
+/** Request code of the routines' one signal — its own value, clear of every metric's codes. */
+private const val ROUTINE_REQUEST = 0x70000001
 
 /** Request-code space of the ring guard's broadcasts — its own high bits,
  *  so no metric's fire/snooze/reminder code can collide with it. */

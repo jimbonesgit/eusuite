@@ -1,0 +1,190 @@
+package com.eumeter.ui.routine
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+class RoutineTest {
+    private val berlin = ZoneId.of("Europe/Berlin")
+
+    private fun at(y: Int, mo: Int, d: Int, h: Int, mi: Int, zone: ZoneId = berlin): Long =
+        LocalDateTime.of(y, mo, d, h, mi).atZone(zone).toInstant().toEpochMilli()
+
+    private fun evening(created: Long = at(2026, 11, 2, 9, 0)) = Routine(
+        uid = "r1", name = "Evening",
+        trigger = RoutineTrigger.Time(17, 0),
+        steps = listOf(
+            RoutineStep.Record("s1", "m-period", RecordMode.TEXT, textMode = TextMode.CYCLE, list = listOf("morning", "afternoon", "evening")),
+            RoutineStep.Ask("s2", surveyUid = "survey-1"),
+        ),
+        createdAt = created,
+    )
+
+    // ── JSON ──────────────────────────────────────────────────────────────
+
+    @Test
+    fun `json round trip keeps every field`() {
+        val r = evening().copy(trigger = RoutineTrigger.Time(7, 30, setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY)))
+        val back = Routines.fromJson(Routines.toJson(r))!!
+        assertEquals(r.copy(raw = null), back.copy(raw = null, trigger = (back.trigger as RoutineTrigger.Time).copy(raw = null),
+            steps = back.steps.map { when (it) { is RoutineStep.Record -> it.copy(raw = null); is RoutineStep.Ask -> it.copy(raw = null); else -> it } }))
+    }
+
+    @Test
+    fun `unknown fields at every level survive a read and a save`() {
+        val json = JSONObject(Routines.toJson(evening()))
+        json.put("guards", JSONObject().put("notYetToday", true))
+        json.getJSONObject("trigger").put("window", "17:00-19:00")
+        json.getJSONArray("steps").getJSONObject(0).put("futureFlag", 3)
+        json.getJSONArray("steps").put(JSONObject().put("id", "s9").put("kind", "present").put("page", "p1"))
+        val read = Routines.fromJson(json.toString())!!
+        assertTrue(read.steps.last() is RoutineStep.Unknown)
+        val saved = JSONObject(Routines.toJson(read.copy(name = "Evening 2")))
+        assertEquals("Evening 2", saved.getString("name"))
+        assertTrue(saved.getJSONObject("guards").getBoolean("notYetToday"))
+        assertEquals("17:00-19:00", saved.getJSONObject("trigger").getString("window"))
+        assertEquals(3, saved.getJSONArray("steps").getJSONObject(0).getInt("futureFlag"))
+        assertEquals("present", saved.getJSONArray("steps").getJSONObject(2).getString("kind"))
+        assertEquals("p1", saved.getJSONArray("steps").getJSONObject(2).getString("page"))
+    }
+
+    @Test
+    fun `an unknown trigger kind is kept, not turned into a time`() {
+        val json = JSONObject(Routines.toJson(evening())).put("trigger", JSONObject().put("kind", "unlock").put("first", true))
+        val read = Routines.fromJson(json.toString())!!
+        assertTrue(read.trigger is RoutineTrigger.Unknown)
+        assertEquals("unlock", JSONObject(Routines.toJson(read)).getJSONObject("trigger").getString("kind"))
+    }
+
+    @Test
+    fun `alarm trigger any and specific`() {
+        val any = Routines.fromJson(Routines.toJson(evening().copy(trigger = RoutineTrigger.Alarm(null))))!!
+        assertNull((any.trigger as RoutineTrigger.Alarm).alarmUid)
+        val one = Routines.fromJson(Routines.toJson(evening().copy(trigger = RoutineTrigger.Alarm("a1"))))!!
+        assertEquals("a1", (one.trigger as RoutineTrigger.Alarm).alarmUid)
+    }
+
+    @Test
+    fun `settings row carries the routine and a tombstone carries none`() {
+        val row = Routines.rowOf(evening(), 100L, "w")
+        assertEquals("routine:r1", row.getString("uid"))
+        assertEquals("routine:r1", row.getString("key"))
+        assertEquals("Evening", Routines.routineOfRow(row)!!.name)
+        val dead = Routines.tombstoneOf(row, 5L, 200L, "w2")
+        assertNull(Routines.routineOfRow(dead))
+        assertTrue(Routines.isDeletedRow(dead))
+        assertEquals(200L, dead.getLong("updatedAt"))
+        // Another setting is never a routine.
+        assertNull(Routines.routineOfRow(JSONObject().put("uid", "weekStartDay").put("key", "weekStartDay").put("value", "MON")))
+    }
+
+    // ── Next fire ─────────────────────────────────────────────────────────
+
+    @Test
+    fun `next fire today or tomorrow`() {
+        val t = RoutineTrigger.Time(17, 0)
+        assertEquals(at(2026, 11, 18, 17, 0), Routines.nextFireAt(t, at(2026, 11, 18, 9, 0), berlin))
+        assertEquals(at(2026, 11, 19, 17, 0), Routines.nextFireAt(t, at(2026, 11, 18, 17, 0), berlin))
+    }
+
+    @Test
+    fun `next fire skips days not chosen`() {
+        // 2026-11-20 is a Friday.
+        val weekdays = RoutineTrigger.Time(7, 30, setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY))
+        assertEquals(at(2026, 11, 23, 7, 30), Routines.nextFireAt(weekdays, at(2026, 11, 20, 8, 0), berlin))
+        assertNull(Routines.nextFireAt(RoutineTrigger.Time(7, 30, emptySet()), at(2026, 11, 20, 8, 0), berlin))
+    }
+
+    @Test
+    fun `next fire across daylight saving keeps the wall clock`() {
+        val t = RoutineTrigger.Time(17, 0)
+        // Berlin leaves summer time on 2026-10-25: 17:00 is UTC+1 after, UTC+2 before.
+        val before = Routines.nextFireAt(t, at(2026, 10, 24, 18, 0), berlin)!!
+        assertEquals(at(2026, 10, 25, 17, 0), before)
+        assertEquals(25L * 3_600_000L, before - at(2026, 10, 24, 17, 0))
+        // A time inside the spring gap (02:30 on 2026-03-29) moves forward, never vanishes.
+        val gap = Routines.nextFireAt(RoutineTrigger.Time(2, 30), at(2026, 3, 29, 0, 0), berlin)!!
+        assertEquals(at(2026, 3, 29, 3, 30), gap)
+    }
+
+    @Test
+    fun `slots between two looks`() {
+        val t = RoutineTrigger.Time(17, 0)
+        val slots = Routines.slotsBetween(t, at(2026, 11, 16, 18, 0), at(2026, 11, 18, 17, 0), berlin)
+        assertEquals(listOf(LocalDate.of(2026, 11, 17), LocalDate.of(2026, 11, 18)), slots.map { it.date })
+        assertEquals("t@2026-11-18@17:00", slots.last().label)
+        assertTrue(Routines.slotsBetween(t, at(2026, 11, 18, 17, 0), at(2026, 11, 18, 18, 0), berlin).isEmpty())
+    }
+
+    // ── Cycle ─────────────────────────────────────────────────────────────
+
+    @Test
+    fun `cycle index counts firing days from creation, the same on every device`() {
+        val r = evening()  // created Mon 2026-11-02
+        val step = r.steps[0] as RoutineStep.Record
+        fun textOn(d: LocalDate) = Routines.recordText(step, r, at(d.year, d.monthValue, d.dayOfMonth, 17, 0), d, berlin)
+        assertEquals("morning", textOn(LocalDate.of(2026, 11, 2)))
+        assertEquals("afternoon", textOn(LocalDate.of(2026, 11, 3)))
+        assertEquals("evening", textOn(LocalDate.of(2026, 11, 4)))
+        assertEquals("morning", textOn(LocalDate.of(2026, 11, 5)))
+        // A second "device" computing the same day lands on the same value.
+        assertEquals(textOn(LocalDate.of(2026, 11, 17)), Routines.recordText(step, r.copy(), at(2026, 11, 17, 17, 0), LocalDate.of(2026, 11, 17), berlin))
+    }
+
+    @Test
+    fun `cycle index of a weekday trigger counts only its days`() {
+        val weekdays = RoutineTrigger.Time(17, 0, setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY))
+        val created = at(2026, 11, 2, 9, 0) // Monday
+        assertEquals(0L, Routines.cycleIndex(weekdays, created, LocalDate.of(2026, 11, 2), berlin))
+        assertEquals(1L, Routines.cycleIndex(weekdays, created, LocalDate.of(2026, 11, 4), berlin))
+        assertEquals(2L, Routines.cycleIndex(weekdays, created, LocalDate.of(2026, 11, 6), berlin))
+        assertEquals(3L, Routines.cycleIndex(weekdays, created, LocalDate.of(2026, 11, 9), berlin))
+        // Three weeks on: 9 firing days.
+        assertEquals(9L, Routines.cycleIndex(weekdays, created, LocalDate.of(2026, 11, 23), berlin))
+    }
+
+    // ── Text ──────────────────────────────────────────────────────────────
+
+    @Test
+    fun `tokens expand to the firing's time, date and routine`() {
+        val text = Routines.expandTokens("{routine} at {time} on {date}", at(2026, 11, 18, 17, 5), berlin, "Evening")
+        assertEquals("Evening at 17:05 on 2026-11-18", text)
+        assertEquals("plain", Routines.expandTokens("plain", 0L, berlin, "x"))
+    }
+
+    @Test
+    fun `by time of day picks the latest passed value, wrapping before the first`() {
+        val r = evening()
+        val step = RoutineStep.Record("s1", "m", RecordMode.TEXT, textMode = TextMode.BY_TIME,
+            list = listOf("12:00=afternoon", "06:00=morning", "17:00=evening", "junk"))
+        val d = LocalDate.of(2026, 11, 18)
+        assertEquals("morning", Routines.recordText(step, r, at(2026, 11, 18, 6, 0), d, berlin))
+        assertEquals("afternoon", Routines.recordText(step, r, at(2026, 11, 18, 16, 59), d, berlin))
+        assertEquals("evening", Routines.recordText(step, r, at(2026, 11, 18, 23, 0), d, berlin))
+        assertEquals("evening", Routines.recordText(step, r, at(2026, 11, 18, 3, 0), d, berlin))
+    }
+
+    @Test
+    fun `empty texts write nothing`() {
+        val r = evening()
+        val d = LocalDate.of(2026, 11, 18)
+        assertNull(Routines.recordText(RoutineStep.Record("s", "m", RecordMode.TEXT, text = "  "), r, 0L, d, berlin))
+        assertNull(Routines.recordText(RoutineStep.Record("s", "m", RecordMode.TEXT, textMode = TextMode.CYCLE, list = listOf("", " ")), r, 0L, d, berlin))
+        assertNotNull(Routines.recordText(RoutineStep.Record("s", "m", RecordMode.TEXT, text = "{routine}"), r, 0L, d, berlin))
+    }
+
+    @Test
+    fun `alarm slot label is the alarm, the local date and the ring time`() {
+        assertEquals("a@al1@2026-11-18@07:00", Routines.alarmSlotLabel("al1", at(2026, 11, 18, 7, 0, berlin) + 20_000L, berlin))
+        assertFalse(Routines.isRoutineKey("routine:"))
+        assertTrue(Routines.isRoutineKey("routine:abc"))
+    }
+}

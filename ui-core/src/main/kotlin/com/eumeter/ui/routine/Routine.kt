@@ -1,0 +1,397 @@
+package com.eumeter.ui.routine
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+
+/*
+ * ROUTINES (docs/ROUTINES.md): a trigger and its consequences. This file is
+ * the PURE half — the model, its JSON, when a time trigger next fires, which
+ * value a cycling text takes — shared as source by the phone and the
+ * desktop, so both read a routine the same way. Firing (alarms, the
+ * clock, notifications, the database) belongs to each app.
+ *
+ * STORAGE: a routine is record data. It travels as ONE row of the record's
+ * `settings` array (MergeCore.MERGE_IDENTITY "settings"): uid = key =
+ * "routine:<routine uid>", value = the routine's JSON, last writer wins by
+ * updatedAt, carried by data.json and the journal like the calendar
+ * settings. A deleted routine is the same row with `deletedAt` set — a
+ * tombstone that wins by stamp like any other edit, so a deletion reaches
+ * every device and an old copy can never bring it back.
+ *
+ * UNKNOWN FIELDS ARE KEPT. Every level (routine, trigger, step) remembers
+ * the JSON it was read from and writes its own fields over a copy of it, so
+ * a device on an older build never strips what a newer one added (a guard,
+ * a room scope, a new step kind) when it saves.
+ */
+
+/** A routine as the person made it. [raw] is the JSON it was read from (null = new). */
+data class Routine(
+    val uid: String,
+    val name: String,
+    val enabled: Boolean = true,
+    /** "general" in R1; a room's uid later (docs/ROUTINES.md §5.3). */
+    val scope: String = Routines.SCOPE_GENERAL,
+    val trigger: RoutineTrigger,
+    val steps: List<RoutineStep> = emptyList(),
+    val createdAt: Long,
+    val updatedAt: Long = createdAt,
+    val raw: String? = null,
+) {
+    val isGeneral: Boolean get() = scope.isBlank() || scope == Routines.SCOPE_GENERAL
+}
+
+sealed class RoutineTrigger {
+    abstract val raw: String?
+
+    /** "At a time": [hour]:[minute] local time on [days] (every day by default). */
+    data class Time(
+        val hour: Int,
+        val minute: Int,
+        val days: Set<DayOfWeek> = DayOfWeek.values().toSet(),
+        override val raw: String? = null,
+    ) : RoutineTrigger() {
+        val hhmm: String get() = "%02d:%02d".format(hour, minute)
+    }
+
+    /** "When an alarm is turned off": the ALARM metric [alarmUid], or any alarm when null. */
+    data class Alarm(val alarmUid: String?, override val raw: String? = null) : RoutineTrigger()
+
+    /** A trigger kind this build does not know (a later stage's): kept, never fired. */
+    data class Unknown(override val raw: String) : RoutineTrigger()
+}
+
+enum class RecordMode(val key: String) {
+    TRUE("true"), FALSE("false"), NUMBER("number"), ADD("add"), TEXT("text");
+    companion object { fun of(k: String?): RecordMode = values().firstOrNull { it.key == k } ?: TRUE }
+}
+
+enum class TextMode(val key: String) {
+    /** One text, tokens expanded. */
+    FIXED("fixed"),
+    /** The list in order, one value per firing (deterministic — [Routines.cycleIndex]). */
+    CYCLE("cycle"),
+    /** "HH:mm=value" lines: the value whose time the firing has most recently passed. */
+    BY_TIME("byTime");
+    companion object { fun of(k: String?): TextMode = values().firstOrNull { it.key == k } ?: FIXED }
+}
+
+sealed class RoutineStep {
+    /** The step's own id inside its routine — part of what it records' uid. */
+    abstract val id: String
+    abstract val raw: String?
+
+    data class Record(
+        override val id: String,
+        val metricUid: String,
+        val mode: RecordMode = RecordMode.TRUE,
+        val number: Double? = null,
+        val text: String = "",
+        val textMode: TextMode = TextMode.FIXED,
+        val list: List<String> = emptyList(),
+        override val raw: String? = null,
+    ) : RoutineStep()
+
+    /** Ask for [metricUid]'s value with its own input, or start the survey [surveyUid]. */
+    data class Ask(
+        override val id: String,
+        val metricUid: String? = null,
+        val surveyUid: String? = null,
+        override val raw: String? = null,
+    ) : RoutineStep()
+
+    /** A step kind this build does not know: kept in place, skipped when firing. */
+    data class Unknown(override val id: String, override val raw: String) : RoutineStep()
+}
+
+/** One firing slot of a time trigger: the instant, the local date it belongs to, its label. */
+data class RoutineSlot(val at: Long, val date: LocalDate, val label: String)
+
+object Routines {
+    const val SCOPE_GENERAL = "general"
+    /** The `settings` row key of a routine: "routine:<uid>". */
+    const val KEY_PREFIX = "routine:"
+    /** Entries a routine writes carry this at the start of their note. */
+    const val NOTE_MARK = "↻ "
+
+    fun keyOf(uid: String): String = KEY_PREFIX + uid
+    fun isRoutineKey(key: String?): Boolean = key != null && key.startsWith(KEY_PREFIX) && key.length > KEY_PREFIX.length
+    fun uidOfKey(key: String): String = key.removePrefix(KEY_PREFIX)
+
+    // ── JSON ──────────────────────────────────────────────────────────────
+
+    private fun obj(raw: String?): JSONObject =
+        raw?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+
+    private fun str(o: JSONObject, k: String): String? =
+        (o.opt(k) as? String)?.takeIf { it.isNotBlank() }
+
+    fun fromJson(text: String?): Routine? = runCatching {
+        val o = JSONObject(text ?: return null)
+        val uid = str(o, "uid") ?: return null
+        val created = o.optLong("createdAt", 0L)
+        Routine(
+            uid = uid,
+            name = o.optString("name", ""),
+            enabled = o.optBoolean("enabled", true),
+            scope = str(o, "scope") ?: SCOPE_GENERAL,
+            trigger = triggerFrom(o.optJSONObject("trigger")),
+            steps = o.optJSONArray("steps")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(::stepFrom) } }.orEmpty(),
+            createdAt = created,
+            updatedAt = o.optLong("updatedAt", created),
+            raw = text,
+        )
+    }.getOrNull()
+
+    private fun triggerFrom(o: JSONObject?): RoutineTrigger {
+        if (o == null) return RoutineTrigger.Time(17, 0)
+        return when (o.optString("kind")) {
+            "time" -> {
+                val (h, m) = parseHhmm(o.optString("at")) ?: (17 to 0)
+                val days = o.optJSONArray("days")?.let { a ->
+                    (0 until a.length()).mapNotNull { i -> a.optInt(i, 0).takeIf { it in 1..7 }?.let { DayOfWeek.of(it) } }.toSet()
+                }?.takeIf { it.isNotEmpty() } ?: DayOfWeek.values().toSet()
+                RoutineTrigger.Time(h, m, days, o.toString())
+            }
+            "alarm" -> RoutineTrigger.Alarm(str(o, "alarm")?.takeIf { it != "*" }, o.toString())
+            else -> RoutineTrigger.Unknown(o.toString())
+        }
+    }
+
+    private fun stepFrom(o: JSONObject): RoutineStep {
+        val id = str(o, "id") ?: o.toString().hashCode().toUInt().toString(16)
+        return when (o.optString("kind")) {
+            "record" -> RoutineStep.Record(
+                id = id,
+                metricUid = o.optString("metric", ""),
+                mode = RecordMode.of(o.optString("mode")),
+                number = if (o.has("number") && !o.isNull("number")) o.optDouble("number").takeIf { !it.isNaN() } else null,
+                text = o.optString("text", ""),
+                textMode = TextMode.of(o.optString("textMode")),
+                list = o.optJSONArray("list")?.let { a -> (0 until a.length()).map { a.optString(it, "") } }.orEmpty(),
+                raw = o.toString(),
+            )
+            "ask" -> RoutineStep.Ask(id, str(o, "metric"), str(o, "survey"), o.toString())
+            else -> RoutineStep.Unknown(id, o.toString())
+        }
+    }
+
+    fun toJson(r: Routine): String = toJsonObject(r).toString()
+
+    fun toJsonObject(r: Routine): JSONObject = obj(r.raw).apply {
+        put("uid", r.uid)
+        put("name", r.name)
+        put("enabled", r.enabled)
+        put("scope", r.scope.ifBlank { SCOPE_GENERAL })
+        put("trigger", triggerJson(r.trigger))
+        put("steps", JSONArray().also { a -> r.steps.forEach { a.put(stepJson(it)) } })
+        put("createdAt", r.createdAt)
+        put("updatedAt", r.updatedAt)
+    }
+
+    private fun triggerJson(t: RoutineTrigger): JSONObject = when (t) {
+        is RoutineTrigger.Time -> obj(t.raw).apply {
+            put("kind", "time")
+            put("at", t.hhmm)
+            put("days", JSONArray().also { a -> t.days.sortedBy { it.value }.forEach { a.put(it.value) } })
+        }
+        is RoutineTrigger.Alarm -> obj(t.raw).apply {
+            put("kind", "alarm")
+            put("alarm", t.alarmUid ?: "*")
+            put("on", optString("on").ifBlank { "off" })
+        }
+        is RoutineTrigger.Unknown -> obj(t.raw)
+    }
+
+    private fun stepJson(s: RoutineStep): JSONObject = when (s) {
+        is RoutineStep.Record -> obj(s.raw).apply {
+            put("id", s.id)
+            put("kind", "record")
+            put("metric", s.metricUid)
+            put("mode", s.mode.key)
+            if (s.number != null) put("number", s.number) else remove("number")
+            put("text", s.text)
+            put("textMode", s.textMode.key)
+            put("list", JSONArray().also { a -> s.list.forEach { a.put(it) } })
+        }
+        is RoutineStep.Ask -> obj(s.raw).apply {
+            put("id", s.id)
+            put("kind", "ask")
+            if (s.metricUid != null) put("metric", s.metricUid) else remove("metric")
+            if (s.surveyUid != null) put("survey", s.surveyUid) else remove("survey")
+        }
+        is RoutineStep.Unknown -> obj(s.raw).apply { put("id", s.id) }
+    }
+
+    // ── The settings row ──────────────────────────────────────────────────
+
+    /** The `settings` row that carries [r] (live), stamped [stamp] by [writer]. */
+    fun rowOf(r: Routine, stamp: Long, writer: String): JSONObject = JSONObject()
+        .put("uid", keyOf(r.uid)).put("key", keyOf(r.uid))
+        .put("value", toJson(r))
+        .put("updatedAt", stamp).put("writerId", writer)
+
+    /** [row] made a tombstone: the value kept (for the record), deletedAt set. */
+    fun tombstoneOf(row: JSONObject, now: Long, stamp: Long, writer: String): JSONObject =
+        JSONObject(row.toString()).put("deletedAt", now).put("updatedAt", stamp).put("writerId", writer)
+
+    fun isDeletedRow(row: JSONObject): Boolean = row.has("deletedAt") && !row.isNull("deletedAt")
+
+    /** The live routine a row carries; null for a tombstone, another key, or a broken value. */
+    fun routineOfRow(row: JSONObject): Routine? {
+        val key = str(row, "key") ?: str(row, "uid") ?: return null
+        if (!isRoutineKey(key) || isDeletedRow(row)) return null
+        return fromJson(row.opt("value") as? String)?.takeIf { it.uid == uidOfKey(key) }
+    }
+
+    // ── Time ──────────────────────────────────────────────────────────────
+
+    fun parseHhmm(s: String?): Pair<Int, Int>? {
+        val m = Regex("^\\s*(\\d{1,2}):(\\d{2})\\s*$").find(s ?: return null) ?: return null
+        val h = m.groupValues[1].toInt(); val mm = m.groupValues[2].toInt()
+        return if (h in 0..23 && mm in 0..59) h to mm else null
+    }
+
+    private val DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+
+    /** Label of a time trigger's slot — what its entries' uids are derived from. */
+    fun timeSlotLabel(date: LocalDate, t: RoutineTrigger.Time): String = "t@${date.format(DATE)}@${t.hhmm}"
+
+    /** Label of an alarm firing: the alarm, the local date and the ring's time. */
+    fun alarmSlotLabel(alarmMetricUid: String, ringAt: Long, zone: ZoneId): String {
+        val z = Instant.ofEpochMilli(ringAt).atZone(zone)
+        return "a@$alarmMetricUid@${z.toLocalDate().format(DATE)}@%02d:%02d".format(z.hour, z.minute)
+    }
+
+    /** The instant [t] fires on [date] in [zone] (a DST gap moves it forward, an overlap takes the first). */
+    private fun instantOn(date: LocalDate, t: RoutineTrigger.Time, zone: ZoneId): Long =
+        ZonedDateTime.of(date, LocalTime.of(t.hour, t.minute), zone).toInstant().toEpochMilli()
+
+    /** The first firing of [t] strictly after [after], or null when it has no day at all. */
+    fun nextFireAt(t: RoutineTrigger.Time, after: Long, zone: ZoneId): Long? {
+        if (t.days.isEmpty()) return null
+        var d = Instant.ofEpochMilli(after).atZone(zone).toLocalDate()
+        repeat(9) {
+            if (d.dayOfWeek in t.days) instantOn(d, t, zone).let { if (it > after) return it }
+            d = d.plusDays(1)
+        }
+        return null
+    }
+
+    /** Every slot of [t] in (fromExclusive, toInclusive], oldest first. */
+    fun slotsBetween(t: RoutineTrigger.Time, fromExclusive: Long, toInclusive: Long, zone: ZoneId): List<RoutineSlot> {
+        if (toInclusive <= fromExclusive || t.days.isEmpty()) return emptyList()
+        val out = ArrayList<RoutineSlot>()
+        var d = Instant.ofEpochMilli(fromExclusive).atZone(zone).toLocalDate().minusDays(1)
+        val last = Instant.ofEpochMilli(toInclusive).atZone(zone).toLocalDate().plusDays(1)
+        var guard = 0
+        while (!d.isAfter(last) && guard++ < 400) {
+            if (d.dayOfWeek in t.days) {
+                val at = instantOn(d, t, zone)
+                if (at > fromExclusive && at <= toInclusive) out += RoutineSlot(at, d, timeSlotLabel(d, t))
+            }
+            d = d.plusDays(1)
+        }
+        return out
+    }
+
+    /**
+     * WHICH VALUE OF A CYCLE A FIRING TAKES — derived, never stored, so every
+     * device agrees without a shared counter: the number of firing days of
+     * the trigger from the routine's creation date (inclusive) up to the
+     * firing's date (exclusive). A time trigger counts only its chosen
+     * weekdays; any other trigger counts calendar days (an alarm answered
+     * once a day advances once a day). Two devices firing the same slot
+     * compute the same index, and so write the same text into the same row.
+     */
+    fun cycleIndex(trigger: RoutineTrigger, createdAt: Long, date: LocalDate, zone: ZoneId): Long {
+        val start = Instant.ofEpochMilli(createdAt).atZone(zone).toLocalDate()
+        if (!date.isAfter(start)) return 0L
+        val days = ChronoUnit.DAYS.between(start, date)
+        if (trigger !is RoutineTrigger.Time || trigger.days.size == 7) return days
+        if (trigger.days.isEmpty()) return 0L
+        val weeks = days / 7
+        var n = weeks * trigger.days.size
+        var d = start.plusDays(weeks * 7)
+        while (d.isBefore(date)) { if (d.dayOfWeek in trigger.days) n++; d = d.plusDays(1) }
+        return n
+    }
+
+    /** {time} {date} {routine} in [text], for a firing at [at]. */
+    fun expandTokens(text: String, at: Long, zone: ZoneId, routineName: String): String {
+        if ('{' !in text) return text
+        val z = Instant.ofEpochMilli(at).atZone(zone)
+        return text
+            .replace("{time}", "%02d:%02d".format(z.hour, z.minute))
+            .replace("{date}", z.toLocalDate().format(DATE))
+            .replace("{routine}", routineName)
+    }
+
+    /** "HH:mm=value" lines → (minute of day, value), in time order; lines that are not that shape are skipped. */
+    fun parseByTime(list: List<String>): List<Pair<Int, String>> = list.mapNotNull { line ->
+        val i = line.indexOf('=')
+        if (i <= 0) return@mapNotNull null
+        val (h, m) = parseHhmm(line.substring(0, i)) ?: return@mapNotNull null
+        (h * 60 + m) to line.substring(i + 1).trim()
+    }.sortedBy { it.first }
+
+    /**
+     * The text a Record step writes for a firing at [at] on [date]: a fixed
+     * text, the cycle's value for that firing, or the value whose time of
+     * day was most recently passed (before the first, the last — yesterday
+     * evening's value still holds). Tokens expanded. Null = nothing to write.
+     */
+    fun recordText(
+        step: RoutineStep.Record, routine: Routine, at: Long, date: LocalDate, zone: ZoneId,
+    ): String? {
+        val raw = when (step.textMode) {
+            TextMode.FIXED -> step.text
+            TextMode.CYCLE -> {
+                val items = step.list.map { it.trim() }.filter { it.isNotEmpty() }
+                if (items.isEmpty()) return null
+                items[Math.floorMod(cycleIndex(routine.trigger, routine.createdAt, date, zone), items.size.toLong()).toInt()]
+            }
+            TextMode.BY_TIME -> {
+                val table = parseByTime(step.list)
+                if (table.isEmpty()) return null
+                val z = Instant.ofEpochMilli(at).atZone(zone)
+                val minute = z.hour * 60 + z.minute
+                (table.lastOrNull { it.first <= minute } ?: table.last()).second
+            }
+        }
+        return expandTokens(raw, at, zone, routine.name).trim().takeIf { it.isNotEmpty() }
+    }
+
+    // ── Words ─────────────────────────────────────────────────────────────
+
+    private val DAY_SHORT = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+    fun daysLabel(days: Set<DayOfWeek>): String {
+        val v = days.map { it.value }.sorted()
+        return when {
+            v.size == 7 -> "every day"
+            v == listOf(1, 2, 3, 4, 5) -> "weekdays"
+            v == listOf(6, 7) -> "weekends"
+            v.isEmpty() -> "no day"
+            else -> v.joinToString(", ") { DAY_SHORT[it - 1] }
+        }
+    }
+
+    /** One line for a list: "17:00 every day", "When Wake up is turned off". */
+    fun describe(t: RoutineTrigger, alarmName: (String) -> String?): String = when (t) {
+        is RoutineTrigger.Time -> "${t.hhmm} ${daysLabel(t.days)}"
+        is RoutineTrigger.Alarm -> if (t.alarmUid == null) "When any alarm is turned off"
+            else "When ${alarmName(t.alarmUid) ?: "an alarm"} is turned off"
+        is RoutineTrigger.Unknown -> "A trigger this version can't run"
+    }
+
+    /** A short id for a new step. */
+    fun newStepId(): String = com.eumeter.app.domain.sync.SyncStamp.newUid().take(8)
+}

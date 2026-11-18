@@ -179,6 +179,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 metricId  = metricId,
                 onBack    = { navController.popBackStack() },
                 onViewLog = { id -> navController.navigate(Screen.MetricData.route(id)) },
+                onMakeRoutine = { id -> navController.navigate(Screen.RoutineEditor.routeForAlarm(id)) },
             )
         }
 
@@ -192,6 +193,42 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onManageTags    = { navController.navigate(Screen.Manage.route("tags")) },
                 onManageSurveys = { navController.navigate(Screen.Manage.route("surveys")) },
                 onManageCabinets = { navController.navigate(Screen.ManageCabinets.route) },
+                onRoutines = { navController.navigate(Screen.Routines.route) },
+            )
+        }
+
+        // ── Routines (docs/ROUTINES.md) ──────────────────────────────────────
+        composable(Screen.Routines.route) {
+            com.eumeter.app.ui.screens.routine.RoutinesScreen(
+                onBack = { navController.popBackStack() },
+                onOpen = { uid -> navController.navigate(Screen.RoutineEditor.route(uid)) },
+                onNew = { navController.navigate(Screen.RoutineEditor.newRoute) },
+            )
+        }
+        composable(
+            route = Screen.RoutineEditor.route,
+            arguments = listOf(
+                navArgument("uid") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("alarm") { type = NavType.LongType; defaultValue = -1L },
+            ),
+        ) { backStack ->
+            com.eumeter.app.ui.screens.routine.RoutineEditorScreen(
+                uid = backStack.arguments?.getString("uid")?.takeIf { it.isNotBlank() },
+                alarmMetricId = backStack.arguments?.getLong("alarm")?.takeIf { it > 0L },
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(
+            route = Screen.RoutineAsk.route,
+            arguments = listOf(
+                navArgument("metricId") { type = NavType.LongType },
+                navArgument("routine") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
+        ) { backStack ->
+            com.eumeter.app.ui.screens.routine.RoutineAskScreen(
+                metricId = backStack.arguments?.getLong("metricId") ?: return@composable,
+                routineUid = backStack.arguments?.getString("routine"),
+                onBack = { navController.popBackStack() },
             )
         }
 

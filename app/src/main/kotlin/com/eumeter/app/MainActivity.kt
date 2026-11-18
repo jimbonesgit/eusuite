@@ -132,6 +132,18 @@ open class MainActivity : ComponentActivity() {
             intent.removeExtra(EXTRA_OPEN_REMINDERS_METRIC_ID)
             pendingRoute.value = com.eumeter.app.ui.navigation.Screen.ReminderManager.route(it)
         }
+        // A ROUTINE'S ASK (its notification, or opened directly by the
+        // routine engine): straight to the input. Only from eumeter's own
+        // intents — this activity is exported.
+        intent?.getStringExtra(EXTRA_ROUTINE_ROUTE)?.takeIf { it.isNotBlank() }?.let { route ->
+            val notif = intent.getIntExtra(EXTRA_ROUTINE_NOTIFICATION, 0)
+            intent.removeExtra(EXTRA_ROUTINE_ROUTE)
+            intent.removeExtra(EXTRA_ROUTINE_NOTIFICATION)
+            if (OwnIntents.isOwn(this, intent)) {
+                if (notif != 0) com.eumeter.app.data.routine.cancelRoutineAsk(this, notif)
+                pendingRoute.value = route
+            }
+        }
         // RESPONSES WRITE TO THE RECORD: honoured only from eumeter's own
         // notifications (OwnIntents) — this activity is exported, and any app
         // could otherwise log an alarm's or a reminder's response.
@@ -465,6 +477,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        inFront = true
         // A window that still thinks the screen is off draws nothing on
         // return — see DisplayWake (Jim, 2026-11-09: "fully frozen on
         // returning home").
@@ -482,6 +495,11 @@ open class MainActivity : ComponentActivity() {
             val f = alarmEngine.pendingFires.value[id]
             if (f != null && (f.snoozedUntil ?: 0L) <= System.currentTimeMillis()) AlarmRingActivity.show(this)
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        inFront = false
     }
 
     override fun onStop() {
@@ -535,6 +553,10 @@ open class MainActivity : ComponentActivity() {
         const val EXTRA_RESPOND_REMINDER_UID    = "respondReminderUid"
         const val EXTRA_REMINDER_LINK           = "reminderLink"
         const val EXTRA_ALARM_RINGING = "alarmRinging"
+        const val EXTRA_ROUTINE_ROUTE = "routineRoute"
+        const val EXTRA_ROUTINE_NOTIFICATION = "routineNotification"
+        /** True while this activity is resumed — a routine's Ask then opens its input at once. */
+        @Volatile var inFront: Boolean = false
         private var lastOnCloseSync = 0L
     }
 }
