@@ -122,10 +122,13 @@ private object Instance {
      * eumessages' family socket (eu-desk). Until 2026-11-18 "show" was a file
      * this process looked for every 400 ms for as long as it ran.
      */
-    fun watch(home: File, show: () -> Unit, open: (String) -> Boolean) {
+    fun watch(home: File, show: () -> Unit, open: (String) -> Boolean, backup: (java.io.OutputStream) -> Unit = {}) {
         File(home, "show").delete()
-        com.eumeter.desk.FamilySocket("eumessages", offers = listOf("open")) { op, req ->
+        com.eumeter.desk.FamilySocket("eumessages", offers = listOf("open", com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE)) { op, req ->
             when (op) {
+                // eulock's sealed backups (docs/EULOCK_PROTECT.md): written into eulock's work folder; a restore is staged and used at the next start
+                com.eumeter.desk.DeskBackup.BACKUP -> com.eumeter.desk.DeskBackup.answerBackup(req) { out -> backup(out) }
+                com.eumeter.desk.DeskBackup.RESTORE -> com.eumeter.desk.DeskBackup.answerRestore(req) { input -> com.eumeter.desk.DeskBackup.stage(home, input, "eumessages") }
                 "show" -> { show(); com.eumeter.desk.FamilySocket.ok() }
                 "open" -> if (open(req.optString("link"))) com.eumeter.desk.FamilySocket.ok() else com.eumeter.desk.FamilySocket.err("not-found")
                 else -> null
@@ -135,6 +138,8 @@ private object Instance {
 }
 
 fun main(args: Array<String>) {
+    // a backup handed back by eulock is put in place now, before the folder is opened — only when no other copy runs on it
+    if (!com.eumeter.desk.FamilySocket.isRunning("eumessages")) com.eumeter.desk.DeskBackup.applyPending(Store.defaultHome())
     val store = Store(Store.defaultHome())
     // a family link handed in at launch (eumeter's tile, when eumessages wasn't running)
     val linkArg = args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=")
@@ -157,7 +162,7 @@ fun main(args: Array<String>) {
         wanted.value = c.id; shown.value = true; raise.value++
         return true
     }
-    Instance.watch(store.home, show = { shown.value = true; raise.value++ }, open = ::openLink)
+    Instance.watch(store.home, show = { shown.value = true; raise.value++ }, open = ::openLink, backup = store::writeBackup)
     linkArg?.let { openLink(it) }
     bus.onOpen = { wanted.value = it; shown.value = true; raise.value++ }
     application {

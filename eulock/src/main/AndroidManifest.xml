@@ -28,6 +28,9 @@
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules">
 
+        <!-- its family door's offers (eu-seam): only the carry folder of sealed backups, to eusync, when switched on -->
+        <meta-data android:name="com.eumeter.seam.offers" android:value=".FamilyOffers" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

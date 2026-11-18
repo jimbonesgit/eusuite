@@ -33,4 +33,13 @@ interface EuOffers {
      */
     fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? =
         answer(ctx, method, arg, extras)
+
+    /**
+     * This app's backup for eulock, streamed ([EuBackup]); null = it doesn't
+     * offer one ("can't be protected yet" in eulock). Only eulock is let in.
+     */
+    fun backup(ctx: Context): EuBackup.Source? = null
+
+    /** Taking a backup back from eulock ([EuBackup]); null = it doesn't. */
+    fun restore(ctx: Context): EuBackup.Sink? = null
 }

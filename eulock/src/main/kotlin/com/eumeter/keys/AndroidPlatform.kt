@@ -93,6 +93,9 @@ class AndroidPlatform(appContext: Context) : LockPlatform {
     override val quickNote = "If a fingerprint is added to this phone later, the phone switches this off and eulock asks for the 24 words once more."
     override val quickNeedsSecret = false
 
+    /** eulock › Protect: sealed backups of the family's apps (AndroidProtect). */
+    override val protect: com.eumeter.keys.ui.ProtectPlatform by lazy { AndroidProtect(ctx) }
+
     /** Set by the screen's owner: eulock is sending the person out for something it waits on. */
     var errand: () -> Unit = {}
 

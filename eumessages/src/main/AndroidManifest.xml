@@ -43,7 +43,9 @@
         </intent>
     </queries>
 
+    <!-- App: puts a backup handed back by eulock in place before anything opens (EuBackup) -->
     <application
+        android:name=".App"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"

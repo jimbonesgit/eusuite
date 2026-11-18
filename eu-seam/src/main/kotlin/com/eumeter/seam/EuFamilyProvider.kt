@@ -52,17 +52,37 @@ class EuFamilyProvider : ContentProvider() {
                 EuSeam.HELLO -> Bundle().apply {
                     putInt(EuSeam.KEY_VERSION, EuSeam.VERSION)
                     putString(EuSeam.KEY_APP, com.eumeter.common.EuApps.byPackage(ctx.packageName)?.name ?: ctx.packageName)
-                    putStringArrayList(EuSeam.KEY_OFFERS, ArrayList(offers()?.offers(ctx).orEmpty() + com.eumeter.common.TonesFamily.OP))
+                    putStringArrayList(EuSeam.KEY_OFFERS, ArrayList(offers()?.offers(ctx).orEmpty() + com.eumeter.common.TonesFamily.OP + backupOffers(ctx)))
                 }
                 // every app's tones switch, set by eumeter's "Apply to all family apps" (TonesPref)
                 com.eumeter.common.TonesFamily.OP -> TonesPref.answer(ctx, arg, callingPackage)?.apply {
                     putInt(EuSeam.KEY_VERSION, EuSeam.VERSION)
                 }
+                // how a restore handed over by eulock went (EuBackup)
+                EuBackup.RESTORE_STATUS -> EuBackup.answerStatus(callingPackage)
                 else -> offers()?.answer(ctx, method, arg, extras, callingPackage)?.apply {
                     if (!containsKey(EuSeam.KEY_VERSION)) putInt(EuSeam.KEY_VERSION, EuSeam.VERSION)
                 }
             }
         }.getOrNull()
+    }
+
+    /** `backup` / `restore`, listed when the app answers them (EuBackup). */
+    private fun backupOffers(ctx: android.content.Context): List<String> {
+        val o = offers() ?: return emptyList()
+        return buildList {
+            if (runCatching { o.backup(ctx) }.getOrNull() != null) add(EuBackup.BACKUP)
+            if (runCatching { o.restore(ctx) }.getOrNull() != null) add(EuBackup.RESTORE)
+        }
+    }
+
+    /**
+     * THE ONLY FILES THIS DOOR OPENS: `…/backup` (read) and `…/restore`
+     * (write), streamed through a pipe, for eulock alone ([EuBackup]).
+     */
+    override fun openFile(uri: Uri, mode: String): android.os.ParcelFileDescriptor? {
+        val ctx = context ?: throw java.io.FileNotFoundException("absent")
+        return EuBackup.open(ctx, offers(), uri, mode, callingPackage)
     }
 
     override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? = null

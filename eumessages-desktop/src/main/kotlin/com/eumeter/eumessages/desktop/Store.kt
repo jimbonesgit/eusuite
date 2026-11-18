@@ -371,6 +371,25 @@ class Store(val home: File) {
         buildList { while (it.next()) add(Source(it.getString(1), it.getInt(2) != 0, it.getLong(3), it.getLong(4))) }
     }
 
+    /**
+     * Everything kept, as a tar for eulock's sealed backups
+     * (docs/EULOCK_PROTECT.md): a consistent snapshot of messages.db (VACUUM
+     * INTO, SQLite's own), the pictures, faces and settings — file by file,
+     * never whole in memory. Under "data/", which is what a restore puts back.
+     */
+    fun writeBackup(out: java.io.OutputStream) {
+        val snap = File.createTempFile("eumessages-snapshot", ".db", File(home.path + ".restore").apply { mkdirs() })
+        try {
+            snap.delete()
+            synchronized(db) { db.createStatement().use { it.execute("VACUUM INTO '" + snap.absolutePath.replace("'", "''") + "'") } }
+            val tar = com.eumeter.common.TarOut(out)
+            com.eumeter.common.EuTar.writeTree(home, tar, "data/", skip = { p ->
+                p == "lock" || p == "show" || p.startsWith("messages.db") || p.endsWith(".tmp")
+            }, replace = mapOf("messages.db" to snap))
+            tar.finish()
+        } finally { snap.delete() }
+    }
+
     companion object {
         /** Where eumessages keeps its things: the person's data folder, or wherever a test points it. */
         fun defaultHome(): File = System.getProperty("eumessages.home")?.let(::File)

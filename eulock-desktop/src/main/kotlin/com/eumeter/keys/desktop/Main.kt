@@ -76,6 +76,9 @@ class DesktopPlatform(
     override val fillWhere = "eubrowser"
     override fun quickAvailable() = true
 
+    /** eulock › Protect: sealed backups of the family's running apps (DesktopProtect). */
+    override val protect: com.eumeter.keys.ui.ProtectPlatform by lazy { DesktopProtect(dataDir) }
+
     private val recordFile get() = File(configDir, "device.json")
     private val localDir get() = File(dataDir, "local")
 
@@ -232,6 +235,7 @@ fun pickFileNative(): String? {
 fun main() {
     // One eulock per person: opening it again brings the running one forward.
     if (Bridge.showRunning()) return
+    com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eulock") { com.eumeter.look.EuTide.enabled = it }
     application {
         val scope = rememberCoroutineScope()
         var visible by remember { mutableStateOf(true) }

@@ -75,5 +75,7 @@ private val EuLight = lightColorScheme(
 
 @Composable
 fun EuLockTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) EuDark else EuLight, content = content)
+    val dark = isSystemInDarkTheme()
+    // the grounds follow the day and the seasons (eu-look EuTide, eulock's own tones switch); the accent never does
+    MaterialTheme(colorScheme = com.eumeter.look.EuTide.follow(if (dark) EuDark else EuLight, dark), content = content)
 }

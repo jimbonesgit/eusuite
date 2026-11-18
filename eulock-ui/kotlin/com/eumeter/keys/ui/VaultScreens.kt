@@ -127,6 +127,9 @@ sealed interface Route {
     class Import(val fromHome: Boolean = false) : Route
     /** A scanned one-time-code key, waiting to be told which login it belongs to. */
     data object PlaceCode : Route
+    /** eulock › Protect (sealed backups) and its restore. */
+    data object Protect : Route
+    data object Restore : Route
 }
 
 @Composable
@@ -150,6 +153,8 @@ fun OpenVault(model: LockModel) {
         is Route.Device -> DevicePage(model, r.askQuick, back = { route = if (r.fromHome) Route.List else Route.Settings })
         Route.Recovery -> RecoveryPage(model, back = { route = Route.Settings })
         Route.Family -> FamilyPage(model, back = { route = Route.Settings })
+        Route.Protect -> ProtectPage(model, back = { route = Route.Settings }, restore = { route = Route.Restore })
+        Route.Restore -> RestorePage(model, back = { route = Route.Protect })
         is Route.Import -> ImportPage(model, back = { route = if (r.fromHome) Route.List else Route.Settings })
         Route.PlaceCode -> {
             val key = scanned

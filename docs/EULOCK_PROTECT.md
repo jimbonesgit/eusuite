@@ -8,7 +8,8 @@ easy to add new ones. eusync and eulock of course work tightly together."
 
 This builds on [EULOCK.md](EULOCK.md). Its rules stand: never forced,
 manual until trusted, eusync never holds a content key, a lost key is lost
-data. Nothing here is built yet.
+data. Stages P1–P3 are built (2026-11-18, §5); none of it has run on a
+real device yet.
 
 ## 1. What "protect" means here
 
@@ -74,8 +75,86 @@ There are two different things, and they shouldn't be confused:
 | P3 | `backup` offers in eumessages, euweather, eufiles, eusync (settings, without its tokens) |
 | P4 | Sealed carry for eumessages; encrypted rooms (EULOCK.md) |
 
-## 4. Decision for Jim
+## 4. Decided
 
-1. Do sealed backups first (recommended) and leave at-rest encryption of the
-   main record for later, per room? Or did "secure the record" mean
-   encrypting the record itself now?
+Jim, 2026-11-18: sealed versioned backups first, including eumessages;
+and the way to seal the record itself worked out and built, but not
+deployed, behind a developer switch that is off and hidden
+([RECORD_SEAL.md](RECORD_SEAL.md)).
+
+## 5. Built (2026-11-18) — tested on the JVM, not yet on a device
+
+**The door (streaming, never a giant Bundle or socket line).**
+- Phone (`eu-seam` `EuBackup`): eulock opens
+  `content://com.eumeter.<app>.family/backup` ("r"). The app's family door
+  (`EuFamilyProvider.openFile`) returns the read end of a reliable pipe and
+  writes its export into the other end on its own thread, as a plain tar
+  (`eu-common` `EuTar`), through a 64 KB buffer. An export that fails
+  half-way closes the pipe WITH the error, so eulock's read fails too; the
+  tar's end blocks make a cut-off stream evident besides. Restore is the
+  same the other way (`…/restore`, "w"), then a `restoreStatus` call. Only
+  eulock (by the package Android names) is let in. An app offers it by
+  answering `EuOffers.backup` / `restore`; hello lists them by itself.
+- Desktop (`eu-desk` `DeskBackup`): eulock makes a private work folder
+  (`~/.cache/eulock/work/<random>`, 0700) and asks
+  `{"op":"backup","dir":…}` over the family socket; the app writes
+  `backup.tar` there (temp name, renamed when whole) and answers
+  `{ok,file,bytes}`; eulock streams it into sealed pieces and deletes it.
+  Ops are refused for any folder outside eulock's work folder. Only running
+  apps can answer; one that isn't is said so on its row.
+
+**Who offers it.**
+
+| App | Phone | Desktop | What |
+|---|---|---|---|
+| eumeter | `RecordBackup` | `FamilyDoor` `backup` | the record folder as it stands, file by file (DocumentsContract walk, one query per folder; sizes from the opened file); not `eusuite/`, dot-names, temp files |
+| eumessages | `FamilyOffers` | `Store.writeBackup` | messages.db by VACUUM INTO (a consistent snapshot; older phones: a copy under an exclusive lock, log folded in), media, faces, settings |
+| euweather | `FamilyOffers` | — | places and settings (preferences), history, carry folder; not the forecast caches |
+| others | — | — | "can't be protected yet" |
+
+App-data restore (eumessages, euweather) is staged beside the data and put in
+place when the app next starts (`App.onCreate` / eumessages desktop's main),
+the data it replaces set aside (`eu-restore/before-<time>/`), never deleted.
+
+**Sealing, pieces, versions** (`eulock-core` `core/protect/`).
+- Keys from the words by the vault's own HKDF rule, one per purpose:
+  `backup-key` (AES-256-GCM), `backup-chunk-id` (HMAC names), `backup-chunker`
+  (the cutting table). The vault key never opens a backup.
+- Cut by content (a gear rolling hash: 32 KB min, ~128 KB average, 256 KB
+  max, under eusync's 512 KB carry limit after sealing), so an edit only
+  makes new the pieces around it; fixed-size pieces would all shift after an
+  insert. Each piece is deflated if that helps, sealed (`EUB1`, bound to its
+  name), stored once as `<app>/<device>/chunks/<keyed id>.euc`; the version's
+  sealed list (`versions/<UTC stamp>-<rand>.eum`) is written LAST. Every file
+  is written once under a unique name: nothing for eusync to merge or choose.
+- Kept: the newest version of each of 7 days, 4 weeks, 12 months (that have
+  one; adjustable 7/4/12 · 14/8/24 · 3/2/6). Pruning removes lists not kept,
+  then pieces no kept list needs — and no piece at all if any list there
+  can't be opened.
+- Destinations: a picked folder's `backups/` (SAF on the phone, a path on the
+  desktop; never eumeter's record folder itself) and eulock's carry folder
+  `backups/` (phone `files/carry/backups` through `EuCarry`, desktop
+  `~/.local/share/eulock/carry/backups`), carried as `eusuite/eulock/backups/…`.
+  Note: eusync's suite pass never deletes, so pruned files stay on the remote
+  until it learns deletions.
+- Runs: once a day per app, when eulock opens, and on the phone every few
+  hours in the background (`ProtectWorker`). Backups run while eulock is
+  LOCKED: the backup keys (not the vault's) are kept on the device —
+  phone: sealed by a keystore key without fingerprint; desktop: a 0600 file.
+
+**Restore.** Settings › Protect › Restore: every app found in the chosen
+folder and eusync's, its versions (date, device, size). eumeter: into a NEW,
+EMPTY folder the person chooses (eulock writes the files; a non-empty folder
+is refused), then they choose it in eumeter. Others: handed to the app
+through its door. Every piece's seal, name and size and the whole stream's
+keyed check are verified; nothing that fails is passed on.
+
+**Tests**: `EuTarTest`, `DeskBackupTest`, `ProtectTest` (keys, content-defined
+cutting, round trip over two stores, dedupe, tamper/move/other phrase,
+pruning schedule, unreadable list stops pruning, a 96 MB stream piece by piece,
+a failed export writes no version), `ProtectFlowTest` (desktop end to end),
+eumessages desktop `BackupTest`.
+
+**Not yet**: eulock's tray icon showing a failure (the row and a notice on
+opening say it); eusync's suite pass carrying eulock's folder (carrier stage 8);
+Recover.java opening backups; running on a real phone.

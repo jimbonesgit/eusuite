@@ -48,7 +48,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
+        com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         model = Held.attach(this)
+        ProtectWorker.schedule(applicationContext)
         takeCode(intent)
         setContent {
             // Back on a page with a "‹ Back" goes back a page; on the list it leaves eulock.

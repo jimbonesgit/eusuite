@@ -77,6 +77,7 @@ class FillActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
+        com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         model = LockModel(AndroidPlatform(this), scope, offersQuick = false).also { it.start() }
         val save = if (intent.getStringExtra(EXTRA_MODE) == MODE_SAVE) {
             SaveStash.take(intent.getIntExtra(EXTRA_SAVE_TOKEN, -1)) ?: run { finish(); return }

@@ -20,6 +20,8 @@ import org.json.JSONObject
  *    shows its OWN confirmation and replies at once: ok = it is showing,
  *    "not-found" = no such live thing, "busy" = it can't show one now.
  *    Nothing is deleted until the person says yes.
+ *  - `backup {dir}` — eulock asks for the record, written as a tar into
+ *    eulock's private work folder ([com.eumeter.desk.DeskBackup]).
  *
  * It is also the single-instance lock (2026-11-18). Before it, a second
  * launch started a second eumeter on the same folder under the same writer
@@ -67,6 +69,7 @@ object FamilyDoor {
             com.eumeter.ui.files.core.EumeterAsks.DELETE_NOTE,
             com.eumeter.ui.files.core.EumeterAsks.DELETE_ROOM,
             com.eumeter.ui.files.core.EumeterAsks.DELETE_CABINET,
+            com.eumeter.desk.DeskBackup.BACKUP,
         ),
     ) { op, req ->
         when (op) {
@@ -95,8 +98,29 @@ object FamilyDoor {
                 val error = runCatching { h(asked) }.getOrElse { "busy" }
                 if (error == null) { SelfWindow.raise(); FamilySocket.ok() } else FamilySocket.err(error)
             }
+            // the record folder for eulock, as a tar written into eulock's work folder (DeskBackup)
+            com.eumeter.desk.DeskBackup.BACKUP -> {
+                val folder = com.eumeter.desk.EumeterDesktop.folder()?.let { java.io.File(it) }
+                    ?: return@FamilySocket FamilySocket.err("failed").put("why", "eumeter has no folder chosen yet")
+                com.eumeter.desk.DeskBackup.answerBackup(req) { out -> writeRecord(folder, out) }
+            }
             else -> null
         }
+    }
+
+    /**
+     * The record folder as a tar (docs/EULOCK_PROTECT.md): every file, in path
+     * order, each through a small buffer — never the record in memory. Left
+     * out: `eusuite/` (not eumeter's), dot-names (sync tools' own folders) and
+     * the family's in-flight temp files. A restore comes back into a NEW
+     * folder, written by eulock, never over this one.
+     */
+    fun writeRecord(folder: java.io.File, out: java.io.OutputStream) {
+        val tar = com.eumeter.common.TarOut(out)
+        com.eumeter.common.EuTar.writeTree(folder, tar, skip = { p ->
+            p == "eusuite/" || p.trimEnd('/').substringAfterLast('/').startsWith(".")
+        })
+        tar.finish()
     }
 
     /**

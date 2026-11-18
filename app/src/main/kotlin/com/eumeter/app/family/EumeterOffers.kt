@@ -30,4 +30,13 @@ class EumeterOffers : EuOffers {
         "context" -> Bundle().apply { putString(FamilyContext.EXTRA_JSON, FamilyAnnouncer.latest.toJson().toString()) }
         else -> null
     }
+
+    /**
+     * The record folder, streamed to eulock (RecordBackup; EuBackup lets only
+     * eulock in). No `restore` here: eumeter's record comes back into a NEW
+     * folder, which eulock writes and the person then chooses in eumeter —
+     * never over the live record (docs/EULOCK_PROTECT.md).
+     */
+    override fun backup(ctx: Context): com.eumeter.seam.EuBackup.Source? =
+        if (RecordBackup.tree(ctx) == null) null else com.eumeter.seam.EuBackup.Source { out -> RecordBackup.write(ctx, out) }
 }

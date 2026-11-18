@@ -110,6 +110,9 @@ interface LockPlatform {
     /** Where passwords get filled in on this device, for the welcome page's sentence. */
     val fillWhere: String get() = "apps and the browser"
 
+    /** eulock › Protect on this device (sealed backups of the family's apps); null where it isn't built. */
+    val protect: ProtectPlatform? get() = null
+
     companion object { const val CLEAR_SECONDS = DeviceRecord.DEFAULT_CLIP_SECONDS }
 }
 
@@ -163,11 +166,16 @@ class LockModel(
 
     val isOpen: Boolean get() = screen == Screen.Open
 
+    /** Sealed backups (eulock › Protect); null where the platform has none. */
+    val protect: ProtectModel? = platform.protect?.let { ProtectModel(this, ProtectRunner(it, clock = System::currentTimeMillis), scope) }
+
     fun start() {
         scope.launch {
             val r = withContext(Dispatchers.IO) { platform.loadDevice()?.let(::withoutDeadQuick) }
             record = r
             screen = if (r == null) Screen.Welcome else Screen.Locked
+            // backups that are due run now, vault locked or not; a failure since last time is said once
+            if (r != null) protect?.started(r.deviceId)
         }
     }
 
@@ -210,6 +218,7 @@ class LockModel(
         if (platform.localFolder().vaultFiles().isNotEmpty()) platform.setAsideLocal()
         val deviceId = DeviceRecord.newDeviceId()
         val keys = VaultKeys.of(p)
+        protect?.opened(com.eumeter.keys.core.protect.ProtectKeys.of(p))
         val folder = if (folderRef.isEmpty()) null else platform.openFolder(folderRef)
         if (folderRef.isNotEmpty() && folder == null) {
             keys.wipe(); notice = "That folder can't be reached. Choose it again."; return@work
@@ -226,6 +235,7 @@ class LockModel(
         val r = DeviceRecord(deviceId, keys.keyId, folderRef, folderLabel, quickOffered = offer)
         platform.saveDevice(r)
         record = r
+        protect?.started(deviceId)
         adopt(s)
         confirmedAt = clock()
         screen = if (offer) Screen.Quick(p, settingUp = true) else { p.wipe(); Screen.Open }
@@ -315,7 +325,10 @@ class LockModel(
     /** [typed]: the phrase when it was typed for this unlock; wiped here, or handed to the offer screen. */
     private suspend fun openWith(entropy: ByteArray, typed: Phrase? = null) {
         val r = record ?: run { entropy.fill(0); typed?.wipe(); return }
+        // the backup keys, from the same words, held while open (Protect keeps them on the device only once switched on)
+        val pk = if (protect != null && VaultKeys.keyIdOf(entropy) == r.keyId) com.eumeter.keys.core.protect.ProtectKeys.of(entropy) else null
         val keys = try { VaultKeys.of(entropy) } finally { entropy.fill(0) }
+        pk?.let { protect?.opened(it) }
         if (keys.keyId != r.keyId) { keys.wipe(); typed?.wipe(); notice = "That opens a different vault."; return }
         val folder = r.folderRef.takeIf { it.isNotEmpty() }?.let { platform.openFolder(it) }
         val s = VaultSession(keys, r.deviceId, platform.localFolder(), folder)
@@ -537,6 +550,7 @@ class LockModel(
         }
         session?.lock(); session = null
         platform.dropQuick(record?.quick)
+        protect?.forget()
         platform.forgetDevice()
         record = null; vault = VaultState.EMPTY
         screen = Screen.Welcome
@@ -548,6 +562,7 @@ class LockModel(
         if (isOpen && record != null) { vault = VaultState.EMPTY; screen = Screen.Locked }
         importPreview = null
         confirmedAt = null
+        protect?.locked()
         scope.launch {
             mutex.withLock { session?.lock(); session = null }
             vault = VaultState.EMPTY; pending = false; importPreview = null
@@ -582,6 +597,7 @@ class LockModel(
     fun touched() { lastActive = clock() }
 
     fun tick() {
+        protect?.tick()
         val minutes = record?.lockMinutes ?: 5
         if (isOpen && clock() - lastActive > minutes * 60_000L) lock()
     }
@@ -647,7 +663,7 @@ class LockModel(
     }
 
     /** The app is closing: wipe the keys now, without waiting for running work. */
-    fun closeNow() { session?.lock(); session = null; vault = VaultState.EMPTY; importPreview = null; confirmedAt = null; scannedCode = null }
+    fun closeNow() { protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY; importPreview = null; confirmedAt = null; scannedCode = null }
 
     // ---- plumbing -------------------------------------------------------------
 

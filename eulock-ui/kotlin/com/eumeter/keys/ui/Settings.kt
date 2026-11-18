@@ -62,8 +62,11 @@ fun SettingsScreen(model: LockModel, back: () -> Unit, go: (Route) -> Unit = {})
             NavRow("This ${p.deviceWord}", if (p.quickNeedsSecret) "Passphrase, locking by itself, the clipboard" else "Fingerprint, locking by itself, the clipboard") { go(Route.Device()) }
             NavRow("Recovery", "Your 24 words, where the vault is kept, testing your way back") { go(Route.Recovery) }
             NavRow("Family", "What else on this ${p.deviceWord} uses eulock") { go(Route.Family) }
+            if (model.protect != null) NavRow("Protect", "Sealed backups of the family's apps, and restoring them") { go(Route.Protect) }
             NavRow("Bring in passwords", "From 1Password, Bitwarden or a browser") { go(Route.Import()) }
         }
+        HorizontalDivider()
+        com.eumeter.look.EuTonesRow()
         HorizontalDivider()
         Fold("About this vault") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

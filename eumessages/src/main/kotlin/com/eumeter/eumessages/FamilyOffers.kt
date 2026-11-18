@@ -56,4 +56,21 @@ class FamilyOffers : EuOffers {
             putLong("through", minOf(to, System.currentTimeMillis()))
         }
     }
+
+    /**
+     * Everything eumessages keeps, for eulock's sealed backups
+     * (docs/EULOCK_PROTECT.md): a consistent snapshot of messages.db (VACUUM
+     * INTO), the pictures and faces beside it, and its settings — streamed,
+     * for eulock alone (EuBackup).
+     */
+    override fun backup(ctx: Context): com.eumeter.seam.EuBackup.Source = com.eumeter.seam.EuBackup.Source { out ->
+        val store = Store.get(ctx)
+        com.eumeter.seam.EuBackup.writeAppData(ctx, out, mapOf(
+            "messages.db" to { f: java.io.File -> com.eumeter.seam.EuBackup.snapshot(store.writableDatabase, ctx.getDatabasePath("messages.db"), f) },
+        ))
+    }
+
+    /** A backup handed back by eulock: staged, and put in place when eumessages next starts (App). */
+    override fun restore(ctx: Context): com.eumeter.seam.EuBackup.Sink =
+        com.eumeter.seam.EuBackup.Sink { input -> com.eumeter.seam.EuBackup.stageRestore(ctx, input, "eumessages") }
 }

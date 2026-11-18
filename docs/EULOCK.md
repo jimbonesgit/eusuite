@@ -381,3 +381,9 @@ the recovery phrase (needs its own design: the old phrase still opens any
 copy left behind), the public-key parts and everything in §8.2–8.7. Never run
 on a real phone.
 
+
+**Added 2026-11-18 — Protect** (sealed versioned backups of eumeter,
+eumessages and euweather, Settings › Protect; [EULOCK_PROTECT.md](EULOCK_PROTECT.md) §5)
+and the sealed-record codec, built but not deployed ([RECORD_SEAL.md](RECORD_SEAL.md)).
+Mark: candidates L1–L6 (`docs/marks/eulock-candidates.svg`), L2 in place
+provisionally until Jim picks.
