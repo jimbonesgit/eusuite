@@ -20,7 +20,7 @@ what to try on hardware.
 | 5 Use streams | **two streams built** (messages-use, weather-use); one week-by-hour drawing for Mirror and eumeter's data pages | §5.5 |
 | 6 Context out | **built**: house rules while a session runs (all off by default); eumessages' tray + eumeter's bell; euhome goes quiet; Home returns to the session's room; "show what the phone did" per room, phone and desktop | §5.6 |
 | 7 Capture in | **built**: share target; a family app adds a reminder (eumessages' answer-later), asked once | §5.7 |
-| 8 Carrier | **groundwork built and tested** (journal form, apps' carry folders over the seam, the suite tree, euweather's places); not wired into eusync's runs — needs Jim's call on where `eusuite/` lives | §5.8 |
+| 8 Carrier | **built**: journal form, apps' carry folders, the suite tree and pass, wired into eusync's runs on phone and desktop; euweather's places first | §5.8 |
 | 9 Shared grid, desktop faces | not started | §5.9 |
 | From Jim's notes in INTEGRATION.md (2026-11-18) | weather history **built** (§5.5, recorded in the background, gaps filled); device link **planned** ([DEVICE_LINK.md](DEVICE_LINK.md), owner: eusync recommended); routines **designed** ([ROUTINES.md](ROUTINES.md)); `eusuite/` placement **decided** ([EUSUITE.md](EUSUITE.md)); location timeline: in eumaps, not started | INTEGRATION.md §5.1, §5.2, §5.5 |
 
@@ -344,13 +344,28 @@ Built and tested, changing no current sync behaviour:
 
 **Where `eusuite/` lives: decided 2026-11-18**, at `<record>/eusuite/`, on
 the remote side only, with its own pass in the same run. Reasons and shape
-are in [EUSUITE.md](EUSUITE.md). Still to build:
-- eusync offers `carrier`;
-- eusync runs `SuiteTree.adopt()` plus a `MirrorSync` scoped to `eusuite/`
-  after the record's pass, and keeps `eusuite/` out of the record's own
-  listing;
-- the desktop side uses plain folders (`~/.local/share/<app>/carry`) as
-  `FileTree`s.
+are in [EUSUITE.md](EUSUITE.md). **Wired 2026-11-18:**
+- The record's pass leaves `eusuite/` out both ways (`MirrorSync.isSuitePath`),
+  and its skip check ignores it.
+- `SuitePass` (eusync-core): `adopt()`, then a mirror scoped to `eusuite/`
+  over the `SuiteTree`. Its agreements are kept under `"<record>#eusuite"`.
+  - Carry files are never deleted for being missing on one side.
+  - Two versions of a `.jsonl` merge line by line.
+  - An app that stops answering ends only this pass, keeping agreements for
+    what already moved.
+- When it runs: after a successful whole record pass. Always on Full check;
+  at most hourly on timers and eumeter's asks; never on a quick sync.
+  History gets a "family apps" row only when something moved.
+- Phone: `RoomSync.syncSuite`, apps over the seam, absent apps' files in
+  `filesDir/eusuite-elsewhere`. eusync offers `carrier` while it carries a
+  record, so euweather's "Carry places with eusync" switch appears.
+- Desktop: `DeskSuite` over `~/.local/share/<app>/carry` folders (none
+  exist yet); other apps' files wait in
+  `~/.local/share/eusync/eusuite-elsewhere`.
+- Tests: `SuitePassTest` (7), `DeskSuiteTest` (1). eusync-core 222,
+  eusync-desktop 19.
+- Not yet: `eusuite/README.txt`; non-`.jsonl` carry files (eulock's vault)
+  can still get a conflict copy the first time both sides change.
 
 ### 5.9 Shared grid and desktop faces — not started
 
@@ -412,6 +427,10 @@ build). Tests, all passing at the end:
 13. Two rooms with sessions running: Home goes to the one started last;
     inside the other, Home from another app stays there. Settings › Home
     key returns… off: Home behaves as before.
+15. eusync carrying a record + euweather › More › Your other devices ›
+    Carry places with eusync, on two phones (or phone + reinstall): a
+    place added on one shows on the other after a Full check; Drive shows
+    `<record>/eusuite/euweather/places/<device>.jsonl`.
 14. euweather › More › Weather history › Keep: after a fetch, today's
     passed hours are listed; Let eumeter record these → "Weather:
     temperature" etc. under Manage (archived) with today's hours; the
@@ -462,7 +481,7 @@ Every section of [INTEGRATION.md](INTEGRATION.md), and where it stands.
 | §3.3 capture in | share → note; family app → reminder (asked once per app) | todo items, metric entries, euweather condition window → reminder |
 | §3.4 live faces | on the phone, the family widgets (`eu-widget-kit`, another session); no seam-level faces | faces provider, LINK tiles with a face (stage 9) |
 | §3.5 context out | **built**, reworked 2026-11-18 into "only in the bell" + bell history (§5.6) + the end-of-session summary | eubrowser's per-room blocked sites; eusync deferring passes during a session |
-| §4 carrier | groundwork; `eusuite/` placed ([EUSUITE.md](EUSUITE.md)); wiring into eusync **in progress** | eulock vault, family devices / look |
+| §4 carrier | **wired** into eusync on phone and desktop; `eusuite/` placed ([EUSUITE.md](EUSUITE.md)); euweather's places are the first thing carried | README in `eusuite/`; eulock vault; family devices / look |
 | §5.1 the morning | designed as routines ([ROUTINES.md](ROUTINES.md)) | R1–R4 |
 | §5.2 places shared | euweather places carried (when the carrier is on); weather history **built, in the background** | family places list; eumaps saved places; location timeline in eumaps |
 | §5.3 people | not started (open question 1) | |
