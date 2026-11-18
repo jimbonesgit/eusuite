@@ -66,4 +66,4 @@ family.
 
 1. The line above: eumeter keeps the ringing engine, and euclock is the
    home and the editor. (Recommended.)
-2. The name "euclock", and its mark from the candidate sheet.
+2. The name "euclock", and its mark: **C2 chosen by Jim, 2026-11-18** (twelve dial dots as ticks, the four quarter dots larger, two gradient hands; `docs/marks/euclock-candidates.png`).
