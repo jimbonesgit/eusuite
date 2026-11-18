@@ -6,7 +6,7 @@ import com.eumeter.app.domain.model.GoalPeriod
 import com.eumeter.app.domain.model.GoalResult
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.SubPeriodUnit
-import com.eumeter.app.domain.periodAnchorMs
+import com.eumeter.ui.time.periodAnchorMs
 import com.eumeter.ui.time.wallClockMs
 import java.time.DayOfWeek
 import java.time.Instant

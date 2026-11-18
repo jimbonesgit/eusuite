@@ -4773,7 +4773,7 @@ class BackupUseCase @Inject constructor(
             if (e.isReset) {
                 lastContent?.takeIf { it.isNotBlank() }?.let { content ->
                     blocks += Block(
-                        com.eumeter.app.domain.periodLabelFor(anchor, rollingMs, e.timestamp),
+                        com.eumeter.ui.time.periodLabelFor(anchor, rollingMs, e.timestamp),
                         lastName, lastTags, content,
                     )
                 }

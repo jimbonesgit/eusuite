@@ -21,7 +21,7 @@ import com.eumeter.app.data.local.entity.NoteType
 import com.eumeter.ui.survey.SurveyResponse
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PulseRepository
-import com.eumeter.app.domain.periodAnchorMs
+import com.eumeter.ui.time.periodAnchorMs
 import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.repository.TagRepository
 import com.eumeter.app.ui.label

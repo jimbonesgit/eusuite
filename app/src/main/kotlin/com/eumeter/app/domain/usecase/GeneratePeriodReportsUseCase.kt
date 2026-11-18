@@ -8,7 +8,7 @@ import com.eumeter.app.data.local.entity.NoteType
 import com.eumeter.app.domain.effectiveResetMode
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
-import com.eumeter.app.domain.periodAnchorMs
+import com.eumeter.ui.time.periodAnchorMs
 import com.eumeter.app.domain.repository.MetricRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first

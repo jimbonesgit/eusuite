@@ -47,7 +47,7 @@ import com.eumeter.app.data.local.dao.NoteDao
 import com.eumeter.app.data.local.entity.NoteEntity
 import com.eumeter.app.data.local.entity.NoteType
 import com.eumeter.app.domain.formatAtRecordedOffset
-import com.eumeter.app.domain.periodShapeLabel
+import com.eumeter.ui.time.periodShapeLabel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow

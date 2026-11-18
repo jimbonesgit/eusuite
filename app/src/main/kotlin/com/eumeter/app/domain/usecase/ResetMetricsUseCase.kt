@@ -3,7 +3,7 @@ package com.eumeter.app.domain.usecase
 import com.eumeter.app.domain.effectiveResetMode
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
-import com.eumeter.app.domain.periodAnchorMs
+import com.eumeter.ui.time.periodAnchorMs
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.sync.SyncStamp
 import com.eumeter.ui.time.isAutomaticResetUid

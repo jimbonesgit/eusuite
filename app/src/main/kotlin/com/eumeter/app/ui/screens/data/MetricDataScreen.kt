@@ -76,7 +76,7 @@ import com.eumeter.app.data.local.entity.AnnotatedKind
 import com.eumeter.app.data.local.entity.AnnotationEntity
 import com.eumeter.app.domain.effectiveEntrySemantics
 import com.eumeter.app.domain.effectiveResetMode
-import com.eumeter.app.domain.periodAnchorMs
+import com.eumeter.ui.time.periodAnchorMs
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.repository.MetricRepository
@@ -313,7 +313,7 @@ fun MetricDataScreen(
                 for (e in ordered) {
                     if (e.isReset) {
                         lastEntry?.takeIf { !it.valueText.isNullOrBlank() }?.let { fin ->
-                            add(fin to com.eumeter.app.domain.periodLabelFor(anchor2, rollingMs2, e.timestamp))
+                            add(fin to com.eumeter.ui.time.periodLabelFor(anchor2, rollingMs2, e.timestamp))
                         }
                         lastEntry = null
                     } else lastEntry = e
