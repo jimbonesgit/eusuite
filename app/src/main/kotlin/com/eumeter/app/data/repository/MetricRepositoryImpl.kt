@@ -45,14 +45,14 @@ class MetricRepositoryImpl @Inject constructor(
         kotlinx.coroutines.flow.flow { emit(metricDao.getById(metricId)?.config) }
             .flatMapLatest { config ->
                 val key = com.eumeter.app.domain.sync.PhoneUseFormat.keyOf(config)
-                // A FAMILY USE metric (messages-use): read from eumessages as it is shown, each minute.
-                val family = com.eumeter.app.domain.usecase.FamilyUseLive.messagesKey(config)
+                // A FAMILY USE metric (messages-use, weather-use): read from its app as it is shown, each minute.
+                val family = com.eumeter.app.domain.usecase.FamilyUseLive.keyOf(config)
                 if (key != null) phoneUseDao.observeFor(key.kind, key.pkg)
                     .map { rows -> rows.map { r -> r.asEntry(metricId) } }
                 else if (family != null) kotlinx.coroutines.flow.flow {
                     while (true) {
-                        emit(com.eumeter.app.domain.usecase.FamilyUseLive.entries(
-                            com.eumeter.app.domain.usecase.FamilyUseLive.recent(context), family, metricId))
+                        emit(com.eumeter.app.domain.usecase.FamilyUseLive.entries(family.first,
+                            com.eumeter.app.domain.usecase.FamilyUseLive.recent(context, family.first), family.second, metricId))
                         kotlinx.coroutines.delay(60_000L)
                     }
                 }.flowOn(kotlinx.coroutines.Dispatchers.IO)

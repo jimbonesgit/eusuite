@@ -370,8 +370,52 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
             }
         }
 
+        // ── THE WEATHER YOU LIVED THROUGH (core/History.kt): euweather's own page
+        // of it, and the same rows offered to eumeter — each its own switch, off until turned on.
+        val keeping = store.keepingHistory
+        val lived by androidx.compose.runtime.produceState(emptyList<com.eumeter.euweather.core.History.DayLived>(), keeping) {
+            value = if (!keeping) emptyList() else withContext(Dispatchers.IO) {
+                com.eumeter.euweather.core.History.days(store.history(System.currentTimeMillis() - 31 * 86_400_000L, Long.MAX_VALUE))
+            }
+        }
+        Fold("Weather history", if (!keeping) "Off" else if (lived.isEmpty()) "Kept from now on" else "${lived.size} days kept", key = "more-history") {
+            SwitchRow("Keep the weather you lived through", keeping) { store.useKeepingHistory(it) }
+            Note("Each forecast starts at midnight, so the hours already gone are the model's own reading of the weather that just was — " +
+                "for the same grid point, about a kilometre across, as the forecast. euweather keeps those hours, one line an hour, " +
+                "for " + (store.historyPlace?.let { if (it.here) "Here" else it.name } ?: "your first place") + ". " +
+                "A later look at the same hour replaces it. Days euweather never fetched stay empty; nothing is filled in. " +
+                "It is a model's estimate, not a weather station's measurement. Kept on this phone only; no coordinates are written.")
+            if (keeping) {
+                val eumeter = remember { com.eumeter.seam.EuSeam.installed(ctx, com.eumeter.common.EuApps.EUMETER) }
+                if (eumeter) SwitchRow("Let eumeter record these", store.offeringHistory) { store.useOfferingHistory(it) }
+                if (eumeter) Note("eumeter keeps the same hours as its own data (temperature, rain, cloud, wind, pressure, humidity), " +
+                    "to lay beside what you record there. Only the weather crosses, never where you were.")
+                if (lived.isNotEmpty()) SelectionContainer {
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        for (d in lived.take(31)) Text(
+                            "${d.date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())} ${d.date.dayOfMonth} · " +
+                                "${store.units.temp(d.min)} – ${store.units.temp(d.max)} · ${store.units.rainTotal(d.rain)}" +
+                                (if (!d.cloud.isNaN()) " · cloud ${d.cloud.roundToInt()}%" else "") +
+                                (if (d.hours < 24) " · ${d.hours} of 24 hours" else ""),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                // forgetting can't be undone: a second tap, saying so, does it
+                var forgetting by remember { mutableStateOf(false) }
+                if (!forgetting) TextButton(onClick = { forgetting = true }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Forget it all") }
+                else Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Forget every kept hour?", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { forgetting = false }) { EuLabel("Keep") }
+                    FilledTonalButton(onClick = { store.clearHistory(); store.useKeepingHistory(false); forgetting = false }) {
+                        EuLabel("Forget", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+
         val u = store.units
-        Fold("Units", "${u.temp.label} · ${u.wind.label} · ${u.rain.label}", key = "more-units") {
+        Fold("Units","${u.temp.label} · ${u.wind.label} · ${u.rain.label}", key = "more-units") {
             ChipRow {
                 for (t in TempUnit.entries) FilterChip(selected = u.temp == t, onClick = { store.useUnits(u.copy(temp = t)) }, label = { EuLabel(t.label) })
             }

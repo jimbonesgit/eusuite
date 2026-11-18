@@ -241,7 +241,50 @@ class Store(private val ctx: Context) {
         val tmp = File(cacheFile(p, src).path + ".tmp")
         tmp.writeText(json)
         if (!tmp.renameTo(cacheFile(p, src))) tmp.delete()
+        if (keepingHistory && p.page == historyPlace?.page) runCatching { keepHistory(json, src) }
     }
+
+    // ── THE WEATHER YOU LIVED THROUGH (core/History.kt). Two switches, both
+    // off until the person turns them on (docs/INTEGRATION.md §10.6): keeping
+    // it, and letting eumeter record it.
+    var keepingHistory by mutableStateOf(prefs.getBoolean("history_keep", false)); private set
+    var offeringHistory by mutableStateOf(prefs.getBoolean("history_offer", false)); private set
+    fun useKeepingHistory(on: Boolean) {
+        keepingHistory = on; prefs.edit().putBoolean("history_keep", on).apply()
+        // the forecast already on hand counts at once
+        if (on) historyPlace?.let { p -> runCatching { File(cacheFile(p, source).path).takeIf { it.exists() }?.readText()?.let { keepHistory(it, source) } } }
+    }
+    fun useOfferingHistory(on: Boolean) { offeringHistory = on; prefs.edit().putBoolean("history_offer", on).apply() }
+
+    /** Whose weather is kept: "here" when euweather follows the phone, else the first saved place. */
+    val historyPlace: Place? get() = places.firstOrNull { it.here } ?: places.firstOrNull()
+
+    private fun historyDir() = File(ctx.filesDir, "history")
+
+    private fun keepHistory(json: String, src: Model?) {
+        val hours = com.eumeter.euweather.core.History.passed(parseForecast(json, System.currentTimeMillis(), src), System.currentTimeMillis())
+        if (hours.isEmpty()) return
+        val dir = historyDir().apply { mkdirs() }
+        synchronized(historyLock) {
+            for ((name, part) in hours.groupBy { com.eumeter.euweather.core.History.fileOf(it.at, it.tzOffsetMin) }) {
+                val f = File(dir, name)
+                val text = com.eumeter.euweather.core.History.merge(f.takeIf { it.exists() }?.readText(), part)
+                val tmp = File(dir, "$name.tmp")
+                tmp.writeText(text)
+                if (!tmp.renameTo(f)) tmp.delete()
+            }
+        }
+    }
+
+    /** The kept hours between [from] and [to] (epoch ms), oldest first. Blocking. */
+    fun history(from: Long, to: Long): List<com.eumeter.euweather.core.History.Hour> = synchronized(historyLock) {
+        historyDir().listFiles { f -> f.name.endsWith(".csv") }.orEmpty().sortedBy { it.name }
+            .flatMap { f -> runCatching { com.eumeter.euweather.core.History.parse(f.readText()) }.getOrDefault(emptyList()) }
+            .filter { it.at in from..to }
+    }
+
+    /** Forgets every kept hour. */
+    fun clearHistory() = synchronized(historyLock) { historyDir().deleteRecursively() }
 
     private fun loadPlaces(): List<Place> = runCatching {
         val a = JSONArray(prefs.getString("places", "[]"))
@@ -306,3 +349,6 @@ class Store(private val ctx: Context) {
         carryApplied = places.filterNot { it.here }.map { it.key }.toSet()
     }
 }
+
+/** One lock for the history files across every Store (the app, the background refresh and the family door each make their own). */
+private val historyLock = Any()

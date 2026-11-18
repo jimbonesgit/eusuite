@@ -17,15 +17,14 @@ what to try on hardware.
 | 2 `eu-look` | **built** (look moved out of ui-core; one palette; the week-by-hour drawing) | `eu-look/` |
 | 3 `eu-seam`, `eu-desk` | **built**; every phone app has its door, every desktop app its socket | `eu-seam/`, `eu-desk/` |
 | 4 Links + Put on home | **built** for eumessages (person), euweather (place), eufiles (folder), eumeter (note / metric); reminders carry a link | §5.4 |
-| 5 Use streams | **first stream built** (messages-use); one week-by-hour drawing for Mirror and eumeter's data pages | §5.5 |
+| 5 Use streams | **two streams built** (messages-use, weather-use); one week-by-hour drawing for Mirror and eumeter's data pages | §5.5 |
 | 6 Context out | **built**: house rules while a session runs (all off by default); eumessages' tray + eumeter's bell; euhome goes quiet; Home returns to the session's room; "show what the phone did" per room, phone and desktop | §5.6 |
 | 7 Capture in | **built**: share target; a family app adds a reminder (eumessages' answer-later), asked once | §5.7 |
 | 8 Carrier | **groundwork built and tested** (journal form, apps' carry folders over the seam, the suite tree, euweather's places); not wired into eusync's runs — needs Jim's call on where `eusuite/` lives | §5.8 |
 | 9 Shared grid, desktop faces | not started | §5.9 |
 
 A snapshot of the tree before any of it: `git stash list` → "pre-integration
-snapshot 2026-11-18", plus a tar of untracked files in the session scratchpad.
-Nothing was committed.
+snapshot 2026-11-18". Committed from 2026-11-18 on (Jim: "commit as you go").
 
 ## 2. What existed before (and was built on)
 
@@ -189,9 +188,25 @@ eulock entries, eusync rooms; the ghosted look inside notes.
   (messages arrived, unlocks, any tally; 12 entries or more) shows the same
   grid, each entry on the clock it was recorded on.
 
+- **weather-use** (Jim 2026-11-18: "euweather can similarly record weather
+  history"): every forecast starts at the place's midnight, so its passed
+  hours are the model's reading of the weather just gone. euweather keeps
+  them (`core/History.kt`, `history/<yyyy-MM>.csv`, one line an hour; a later
+  reading of the same hour replaces it; unfetched days stay empty) for
+  "here", else the first saved place, with no coordinates. Its own page:
+  More › Weather history (switch off by default; days with min–max, rain,
+  cloud and how many of 24 hours are known; "Forget it all" behind a second
+  tap). A second switch, "Let eumeter record these", offers `use`: one row
+  per hour per quantity (`WeatherKind` in eu-common: temperature, feels like,
+  rain, cloud, wind, pressure, humidity, as whole tenths). eumeter makes
+  archived metrics "Weather: temperature" etc. in the quantity's unit (rain
+  adds up over a period, the rest don't), reads them live on the phone and
+  from the sealed `weather-use/` files on the desktop. `UseRows.matches` /
+  `numeric` are the one rule both sides use for which rows a metric means.
+
 Not yet: eumessages-desktop's own arrivals (they would double-count what the
-phone link already brings); weather-use; re-seating phone-use and
-browser-use readers on one registry.
+phone link already brings); re-seating phone-use and browser-use readers on
+one registry.
 
 ### 5.6 Context out, house rules, the tray
 
@@ -246,6 +261,17 @@ posted, before any listener sees it, so *Everything* alone can't stop the
 first sound — *Quiet* (or the apps' channels made silent) does. An app's
 own "open" for a held notification lives only while eumessages runs; after
 that, opening one opens its app.
+
+What the person meets, case by case (an app's notification arriving while a
+room's session runs, eumessages following rooms):
+
+| Room's rules | At the moment it arrives | A few seconds later | At the session's end |
+|---|---|---|---|
+| Hold Everything, Quiet off | the phone sounds/vibrates as that app set it, the banner may drop down, the icon shows up top | taken down (6 s, so Android doesn't flag eumessages) and kept in the tray; the bell counts it | Bring on: up to 4 come back one by one (one sound for the lot), more as one list. Bring off: stay in the tray, bell reads "waiting from before" |
+| Hold Everything + Quiet (euhome, DND access) | no sound, no vibration, no banner (the phone's priority mode); calls and alarms per the phone's own do-not-disturb exceptions | the same: into the tray | do-not-disturb back off (if euhome turned it on), then as above |
+| Hold Messages | messages: the messaging app's own sound, then taken down into the tray; other apps' notifications untouched | | as above, messages only |
+| Quiet only | the phone's do-not-disturb: silent, left in the shade as usual | nothing taken | do-not-disturb off |
+| Never held, any rules | calls, alarms, timers, navigation, media, ongoing or full-screen ones, conversations marked "always through" | | |
 
 - **Desktop**: a visit opened in the log shows the same "During it" line
   (shared `SessionDuringLine`) for a room with *Show what the phone did*,
@@ -365,6 +391,13 @@ build). Tests, all passing at the end:
     eumeter's home header; the shade has one silent "waiting" line.
 12. A count metric with a dozen entries shows the week-by-hour grid on its
     data page; eumessages' Mirror looks as before.
+13. Two rooms with sessions running: Home goes to the one started last;
+    inside the other, Home from another app stays there. Settings › Home
+    key returns… off: Home behaves as before.
+14. euweather › More › Weather history › Keep: after a fetch, today's
+    passed hours are listed; Let eumeter record these → "Weather:
+    temperature" etc. under Manage (archived) with today's hours; the
+    next day a `weather-use/` file in the record folder.
 
 ## 8. Decisions taken without a sign-off (change any)
 
@@ -378,9 +411,10 @@ ahead; these were taken as recommended:
 3. One signing key per build kind; eubrowser debug-signed by default.
 4. A shared link from a non-family app is never taken as a family link.
 5. A room's house rules sync with the room (shared rooms included); each
-   person's own apps follow them only behind their own switch. A session
-   running in a shared room on any device holds on this phone too, if this
-   phone sees it as active.
+   person's own apps follow them only behind their own switch. Changed
+   2026-11-18: only a session started **on this device** puts them in force
+   here — another person's session in a shared room, or one left running on
+   another device, never holds this phone's notifications (`OwnSessions`).
 7. The tray's items carry notification text to eumeter's bell over the
    seam (shown, never stored). Holding lives in eumessages because it alone
    has notification access; eumeter gets none.
@@ -388,5 +422,9 @@ ahead; these were taken as recommended:
 8. A captured reminder from a family app goes into a reminders tile the
    person picks (or a new one on the home); "without asking" is per app and
    per device, kept in eumeter's local settings, not the record.
-9. Home goes to the running session's room by default, without a switch to
-   turn it off (paused sessions don't count).
+9. Home goes to the running session's room by default. Jim 2026-11-18:
+   it has a switch (Settings › "Home key returns to a session's room",
+   per phone). Several running: the one started last; a running one beats
+   a paused one for the rules too, so Home and the rules name one room.
+   Coming back while inside a room whose own session runs stays there.
+   Deleted or archived rooms are skipped. Paused sessions don't take Home.

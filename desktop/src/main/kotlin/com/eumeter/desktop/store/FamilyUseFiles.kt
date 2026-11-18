@@ -8,8 +8,8 @@ import java.io.File
 /**
  * THE FAMILY'S USE STREAMS on this computer (docs/INTEGRATION.md §3.2):
  * the sealed daily files other family apps' rows become in the record —
- * `messages-use/<writer>/<date>.csv` first (eumessages' mirror rows, sealed
- * by the phone's eumeter). One reader for every stream in the common shape
+ * `messages-use/<writer>/<date>.csv` (eumessages' mirror rows) and
+ * `weather-use/…` (euweather's hours lived through), sealed by the phone's eumeter. One reader for every stream in the common shape
  * (eu-common's UseRows); phone-use and browser-use keep their own readers,
  * their files predating the shape.
  *
@@ -18,7 +18,7 @@ import java.io.File
  */
 object FamilyUseFiles {
     /** The streams in the common shape that eumeter reads. */
-    val STREAMS: List<UseRows.Stream> = listOf(UseRows.MESSAGES)
+    val STREAMS: List<UseRows.Stream> = listOf(UseRows.MESSAGES, UseRows.WEATHER)
 
     private data class Parsed(val sig: String, val rows: List<UseRows.Row>)
     private val cache = HashMap<String, Parsed>()
@@ -48,14 +48,14 @@ object FamilyUseFiles {
     /** The rows as entry rows of [metricRow] — read-only, backfilled, locked; null when it isn't such a metric. */
     fun entryRows(folder: File, metricRow: JSONObject, sinceDate: String? = null): List<JSONObject>? {
         val (stream, key) = keyOf(metricRow.optString("config")) ?: return null
-        val pkg = key.removePrefix("app:").takeIf { key.startsWith("app:") }
-        return rows(folder, stream, sinceDate).filter { pkg == null || it.subject == pkg }.map { r ->
+        return rows(folder, stream, sinceDate).filter { UseRows.matches(stream, key, it) }.map { r ->
+            val numeric = UseRows.numeric(stream, r)
             JSONObject()
                 .put("uid", SyncStamp.importUid(stream.source, r.kind, r.subject, r.start.toString()))
                 .put("metricUid", metricRow.optString("uid"))
                 .put("metricId", metricRow.optLong("id"))
                 .put("timestamp", r.end)
-                .put("valueInt", r.value)
+                .apply { if (numeric != null) put("valueNumeric", numeric) else put("valueInt", r.value) }
                 .put("isBackfill", true)
                 .put("editLockedAt", r.end)
                 .apply { r.tzOffsetMin?.let { put("tzOffsetMin", it) }; r.tzId?.let { put("tzId", it) } }

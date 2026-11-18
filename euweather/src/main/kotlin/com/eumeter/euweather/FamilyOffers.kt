@@ -6,12 +6,28 @@ import com.eumeter.seam.EuCarry
 import com.eumeter.seam.EuOffers
 
 /**
- * WHAT EUWEATHER OFFERS THE FAMILY on the phone (eu-seam): its carry folder
- * to eusync, while "Carry places with eusync" is on (EuCarry). Nothing else.
+ * WHAT EUWEATHER OFFERS THE FAMILY on the phone (eu-seam):
+ *  - its carry folder to eusync, while "Carry places with eusync" is on (EuCarry);
+ *  - `use` — the weather lived through (core/History.kt) as weather-use rows,
+ *    for eumeter to keep as its own data; only while More › Weather history
+ *    keeps it AND "Let eumeter record these" is on. arg = "from..to" (epoch ms).
  */
 class FamilyOffers : EuOffers {
-    override fun offers(ctx: Context): List<String> = EuCarry.offers(ctx)
+    override fun offers(ctx: Context): List<String> {
+        val s = Store(ctx)
+        return EuCarry.offers(ctx) + if (s.keepingHistory && s.offeringHistory) listOf("use") else emptyList()
+    }
+
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
-    override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? =
-        EuCarry.answer(ctx, method, arg, extras, caller)
+
+    override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
+        if (method != "use") return EuCarry.answer(ctx, method, arg, extras, caller)
+        val s = Store(ctx)
+        if (!s.keepingHistory || !s.offeringHistory) return null
+        val now = System.currentTimeMillis()
+        val from = arg?.substringBefore("..")?.toLongOrNull() ?: (now - 14 * 86_400_000L)
+        val to = arg?.substringAfter("..", "")?.toLongOrNull() ?: now
+        val rows = com.eumeter.euweather.core.History.rows(s.history(from, to))
+        return Bundle().apply { putString("rows", com.eumeter.common.UseRows.file(rows)) }
+    }
 }

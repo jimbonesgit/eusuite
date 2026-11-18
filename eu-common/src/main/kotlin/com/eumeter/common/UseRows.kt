@@ -84,4 +84,38 @@ object UseRows {
     val MESSAGES = Stream("messages-use", "messagesUse")
     /** euweather: what the weather was where the person was, hour by hour. */
     val WEATHER = Stream("weather-use", "weatherUse")
+
+    /**
+     * Which of a stream's rows a metric stands for. messages-use: "arrivals"
+     * (all) or "app:<pkg>"; weather-use: the kind ("temp", "rain"…).
+     */
+    fun matches(stream: Stream, key: String, r: Row): Boolean = when (stream.dir) {
+        WEATHER.dir -> r.kind == key
+        else -> !key.startsWith("app:") || r.subject == key.removePrefix("app:")
+    }
+
+    /** A row's value in the metric's own unit: weather's are scaled whole numbers (tenths), null = a plain count. */
+    fun numeric(stream: Stream, r: Row): Double? =
+        if (stream.dir == WEATHER.dir) r.value.toDouble() / (WeatherKind.of(r.kind)?.scale ?: 1) else null
+}
+
+/**
+ * WEATHER-USE's quantities (euweather writes them, eumeter reads them): one
+ * row per passed hour per kind, subject "here", the value a whole number
+ * of 1/[scale] of [unit]. Instant kinds sit at the hour (start == end);
+ * rain covers the hour ending there.
+ */
+enum class WeatherKind(val id: String, val label: String, val unit: String, val scale: Int, val accumulate: Boolean) {
+    TEMP("temp", "Temperature", "°C", 10, false),
+    FEELS("feels", "Feels like", "°C", 10, false),
+    RAIN("rain", "Rain", "mm", 10, true),
+    CLOUD("cloud", "Cloud cover", "%", 1, false),
+    WIND("wind", "Wind", "km/h", 10, false),
+    PRESSURE("pressure", "Pressure", "hPa", 10, false),
+    HUMIDITY("humidity", "Humidity", "%", 1, false),
+    ;
+
+    companion object {
+        fun of(id: String): WeatherKind? = entries.firstOrNull { it.id == id }
+    }
 }

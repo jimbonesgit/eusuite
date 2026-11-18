@@ -49,13 +49,13 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                 panelRepository.observePanelsWithMetrics(),
             ) { lite, phone, ps ->
                 val shown = ps.flatMap { pwm -> pwm.metrics + pwm.childPanels.flatMap { it.metrics } }
-                // FAMILY USE (messages-use): tiles on the home read eumessages live (cached a minute).
-                val familyMetrics = shown.mapNotNull { m -> com.eumeter.app.domain.usecase.FamilyUseLive.messagesKey(m.config)?.let { m.id to it } }
-                val family = if (familyMetrics.isEmpty()) emptyList() else {
-                    val rows = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        com.eumeter.app.domain.usecase.FamilyUseLive.recent(context)
+                // FAMILY USE (messages-use, weather-use): tiles on the home read their app live (cached a minute).
+                val familyMetrics = shown.mapNotNull { m -> com.eumeter.app.domain.usecase.FamilyUseLive.keyOf(m.config)?.let { m.id to it } }
+                val family = if (familyMetrics.isEmpty()) emptyList() else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    familyMetrics.groupBy { it.second.first }.flatMap { (stream, ms) ->
+                        val rows = com.eumeter.app.domain.usecase.FamilyUseLive.recent(context, stream)
+                        ms.flatMap { (id, sk) -> com.eumeter.app.domain.usecase.FamilyUseLive.entries(stream, rows, sk.second, id) }
                     }
-                    familyMetrics.flatMap { (id, key) -> com.eumeter.app.domain.usecase.FamilyUseLive.entries(rows, key, id) }
                 }
                 if (phone.isEmpty()) return@combine lite + family
                 val byKey = HashMap<Pair<String, String>, Long>()

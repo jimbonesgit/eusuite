@@ -60,18 +60,41 @@ class FamilyUseImportUseCase @Inject constructor(
         if (!force && now - prefs.getLong("lastRun", 0L) < THROTTLE_MS) return@withLock
         prefs.edit().putLong("lastRun", now).apply()
         runCatching { messages(now) }
+        runCatching { weather(now) }
+    }
+
+    /** A stream's rows from the day after the last sealed one (a fortnight back at most) to now, or null when its app doesn't answer. */
+    private fun fetch(stream: UseRows.Stream, app: EuApps.App, now: Long): Pair<String, List<UseRows.Row>>? {
+        val sealedThrough = prefs.getString("sealed.${stream.dir}", "").orEmpty()
+        val from = utcMidnight(sealedThrough)?.plus(DAY_MS - 14 * HOUR_MS) ?: (now - LOOKBACK_MS)
+        val reply = EuSeam.call(context, app, "use", "$from..$now", timeoutMs = 4_000) ?: return null
+        return sealedThrough to UseRows.parse(reply.getString("rows").orEmpty())
     }
 
     private suspend fun messages(now: Long) {
         val stream = UseRows.MESSAGES
-        val sealedThrough = prefs.getString("sealed.${stream.dir}", "").orEmpty()
-        // From the day after the last sealed one (a fortnight back at most), to now.
-        val from = utcMidnight(sealedThrough)?.plus(DAY_MS - 14 * HOUR_MS) ?: (now - LOOKBACK_MS)
-        val reply = EuSeam.call(context, EuApps.EUMESSAGES, "use", "$from..$now", timeoutMs = 4_000) ?: return
-        val rows = UseRows.parse(reply.getString("rows").orEmpty())
+        val (sealedThrough, rows) = fetch(stream, EuApps.EUMESSAGES, now) ?: return
         if (rows.isNotEmpty()) {
-            ensureMetric(stream, "arrivals", "Messages arrived")
-            rows.map { it.subject }.distinct().forEach { pkg -> ensureMetric(stream, "app:$pkg", "Messages: " + appLabel(pkg)) }
+            ensureMetric(stream, "arrivals", "Messages arrived", FROM_MESSAGES)
+            rows.map { it.subject }.distinct().forEach { pkg -> ensureMetric(stream, "app:$pkg", "Messages: " + appLabel(pkg), FROM_MESSAGES) }
+        }
+        seal(stream, rows, sealedThrough, now)
+    }
+
+    /**
+     * weather-use: euweather's hours of the weather lived through (its
+     * More › Weather history, with "Let eumeter record these" on). One
+     * metric per quantity, in the quantity's own unit; rain adds up over a
+     * period, the others don't.
+     */
+    private suspend fun weather(now: Long) {
+        val stream = UseRows.WEATHER
+        val (sealedThrough, rows) = fetch(stream, EuApps.EUWEATHER, now) ?: return
+        rows.map { it.kind }.distinct().forEach { id ->
+            val k = com.eumeter.common.WeatherKind.of(id) ?: return@forEach
+            ensureMetric(stream, k.id, "Weather: " + k.label.lowercase(), FROM_WEATHER) {
+                it.copy(unit = k.unit, accumulate = k.accumulate, allowDecimals = k.scale > 1)
+            }
         }
         seal(stream, rows, sealedThrough, now)
     }
@@ -108,20 +131,20 @@ class FamilyUseImportUseCase @Inject constructor(
     }
 
     /** A metric under its derived uid, archived with no panel; a deleted one stays deleted. */
-    private suspend fun ensureMetric(stream: UseRows.Stream, key: String, base: String) {
+    private suspend fun ensureMetric(stream: UseRows.Stream, key: String, base: String, about: String, shape: (MetricForm) -> MetricForm = { it }) {
         val uid = SyncStamp.importUid(stream.source, "metric", key)
         if (metricDao.getAllForBackup().any { it.uid == uid }) return
         var name = base
         var n = 2
         while (metricRepository.getMetricByName(name) != null) name = "$base ·${n++}"
-        val form = MetricForm(name = name, inputType = PanelInputType.NUMERIC, accumulate = true)
+        val form = shape(MetricForm(name = name, inputType = PanelInputType.NUMERIC, accumulate = true))
         val now = System.currentTimeMillis()
         metricDao.insert(
             MetricEntity(
                 name = name,
                 inputType = form.storedInputType.name,
                 config = org.json.JSONObject(form.toConfigJson()).put(stream.configKey, key).toString(),
-                description = "From eumessages (Settings › Mirror › Let eumeter record these).",
+                description = about,
                 isArchived = true,
                 createdAt = now,
                 lifecycleLog = """[{"event":"CREATED","timestamp":$now},{"event":"ARCHIVED","timestamp":$now}]""",
@@ -145,5 +168,7 @@ class FamilyUseImportUseCase @Inject constructor(
         private const val DAY_MS = 24 * HOUR_MS
         private const val THROTTLE_MS = 60 * 60_000L
         private const val LOOKBACK_MS = 14 * DAY_MS
+        private const val FROM_MESSAGES = "From eumessages (Settings › Mirror › Let eumeter record these)."
+        private const val FROM_WEATHER = "From euweather (More › Weather history › Let eumeter record these): the weather model's reading of each hour gone by, where you were."
     }
 }
