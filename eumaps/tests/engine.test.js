@@ -19,6 +19,7 @@ import { RouteServices, serviceOn, hasConsent } from '../web/src/route.js';
 import { routingTests } from './routing.test.js';
 import { generalTests } from './general.test.js';
 import { languageTests } from './languages.test.js';
+import { transitTests } from './transit.test.js';
 
 const out = [];
 let pass = 0, fail = 0;
@@ -459,6 +460,7 @@ async function main() {
   await routingTests({ ok, eq, section, K });
   await generalTests({ ok, eq, section, K, foodPlaces: places, WED_NOON });
   await languageTests({ ok, eq, section, K, WED_NOON });
+  await transitTests({ ok, eq, section });
 
   section('the gear\'s menu');
   {

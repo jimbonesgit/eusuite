@@ -6,7 +6,8 @@
 import { KINDS, DIETS, displayNames, fmtDistance, mapsHandoff, geoUri, streetAddress, osmUrl } from './places.js';
 import { fmtMinutes, ruleFor, inSeason } from './hours.js';
 import { weightDots, weightToDots, dotsToWeight } from './search.js';
-import { ROUTE, MODES, fmtTravel, toMinutes, journeyLine, directionsUrl, hostOf, serviceUrl } from './route.js';
+import { ROUTE, MODES, fmtTravel, toMinutes, journeyLine, directionsUrl, hostOf, serviceUrl, liveServer } from './route.js';
+import { renderTransitPlan } from './transit/view.js';
 
 export function el(tag, attrs = {}, ...children) {
   const n = document.createElement(tag);
@@ -334,7 +335,8 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
   const stated = likelyHere.filter((x) => x.how === 'tagged'), guessed = likelyHere.filter((x) => x.how !== 'tagged');
   const dist = [fmtTravel(result.travel), result.distance != null ? fmtDistance(result.distance, units) : ''].filter(Boolean).join(' · ');
   const lbl = (name, text) => [icon(name), el('span', { class: 'btn-label' }, text)];
-  const routeShown = go?.route && !go.route.busy && !go.route.error ? go.route : null;
+  const planned = go?.transitPlan?.result?.journeys?.[go.transitPlan.sel || 0] || null; // the transit journey drawn on the map
+  const routeShown = go?.mode === 'transit' ? (planned ? { seconds: (planned.arr - planned.dep) / 1000 } : null) : go?.route && !go.route.busy && !go.route.error ? go.route : null;
   const facts = factRows(p, g);
   const contact = contactRows(p, g, addr);
   const cuisines = [...new Set(p.cuisines || [])];
@@ -356,8 +358,8 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
     ),
     el('div', { class: 'card-actions' },
       // The way there, straight from the strip: drawn on the map by the minutes' mode; tapped again, cleared.
-      go ? el('button', { type: 'button', class: 'btn tonal with-icon', dataset: { act: 'route' }, 'aria-pressed': String(!!routeShown), title: routeShown ? 'Clear the way from the map' : `Show the way there ${go.mode === 'bike' ? 'by bike' : 'on foot'}`, onClick: () => go.onQuickRoute?.() },
-        ...lbl(go.mode === 'bike' ? 'bike' : 'walk', go.route?.busy ? 'Finding…' : routeShown ? `${toMinutes(routeShown.seconds)} min` : 'Route')) : null,
+      go ? el('button', { type: 'button', class: 'btn tonal with-icon', dataset: { act: 'route' }, 'aria-pressed': String(!!routeShown), title: routeShown ? 'Clear the way from the map' : `Show the way there ${{ bike: 'by bike', transit: 'by public transport' }[go.mode] || 'on foot'}`, onClick: () => go.onQuickRoute?.() },
+        ...lbl(go.mode === 'bike' ? 'bike' : go.mode === 'transit' ? 'transit' : 'walk', (go.mode === 'transit' ? go.transitPlan?.busy : go.route?.busy) ? 'Finding…' : routeShown ? `${toMinutes(routeShown.seconds)} min` : 'Route')) : null,
       el('a', { class: `btn ${go ? 'text' : 'tonal'} with-icon`, dataset: { act: 'maps', how: handoff.how }, href: handoff.url, target: '_blank', rel: 'noopener', title: 'Open in Google Maps' }, ...lbl('openInNew', 'Google Maps')),
       el('button', { type: 'button', class: 'icon-btn', dataset: { act: 'share' }, 'aria-label': 'Share', title: 'Share', onClick: () => onShare?.(p) }, icon('share')),
       el('button', { type: 'button', class: 'btn text with-icon', dataset: { act: 'more' }, 'aria-expanded': String(!!full), title: full ? 'Less' : 'More about this place', onClick: () => onToggle?.() }, ...lbl(full ? 'down' : 'up', full ? 'Less' : 'More')),
@@ -595,14 +597,16 @@ export function stepLine(step, units = 'metric') {
  *   the route / departures  once asked for; "Clear route"
  *   In Google Maps          the same three ways, handed to the phone's map app
  *
- * go: { mode, times: { walk, bike }, route, transit, routeHint, canTransit, transitHost, isOrigin, canOrigin,
- *       onRoute(mode), onClearRoute(), onTransit(), onOrigin() }
+ * go: { mode, times: { walk, bike, transit? }, route, transit, transitPlan, routeHint, canTransit, canPlan, transitHost, liveHost,
+ *       isOrigin, canOrigin, onRoute(mode), onClearRoute(), onTransit(), onTransitWhen(when), onSelectJourney(i), onOrigin() }
+ *   canPlan: a timetable on this device covers the way (journeys worked out here; transitPlan holds them)
  *   route:   null | { busy, mode } | { error, mode } | { mode, seconds, metres, steps, src, credit }
  *   transit: null | { busy } | { error } | { journeys, walk, credit, host }
  */
 function goSection(p, go, units) {
   const lbl = (name, text) => [icon(name), el('span', { class: 'btn-label' }, text)];
   const shown = go.route && !go.route.busy && !go.route.error ? go.route : null;
+  const planned = go.transitPlan?.result?.journeys?.[go.transitPlan.sel || 0] || null;
   const modeBtn = (mode) => {
     const t = go.times?.[mode];
     const text = shown && shown.mode === mode ? `${toMinutes(shown.seconds)} min` : fmtTravel(t) || MODES[mode];
@@ -612,8 +616,8 @@ function goSection(p, go, units) {
     el('h3', {}, 'Getting there'),
     el('div', { class: 'go-modes' },
       modeBtn('walk'), modeBtn('bike'),
-      go.canTransit ? el('button', { type: 'button', class: 'btn text with-icon small', dataset: { act: 'transit' }, title: 'Departures and journeys by public transport', onClick: () => go.onTransit() }, ...lbl('transit', 'Transit times')) : null),
-    go.routeHint || go.canTransit ? el('p', { class: 'note go-hint' }, [go.routeHint, go.canTransit ? `Transit times asks ${go.transitHost}, once per tap.` : null].filter(Boolean).join(' ')) : null,
+      go.canPlan || go.canTransit ? el('button', { type: 'button', class: `btn ${go.mode === 'transit' ? 'tonal' : 'text'} with-icon small`, dataset: { act: 'transit' }, 'aria-pressed': String(!!planned), title: 'Journeys by public transport', onClick: () => go.onTransit() }, ...lbl('transit', planned ? `${toMinutes((planned.arr - planned.dep) / 1000)} min` : go.times?.transit ? fmtTravel(go.times.transit) : go.canPlan ? 'Transit' : 'Transit times')) : null),
+    go.routeHint || go.canTransit || go.canPlan ? el('p', { class: 'note go-hint' }, [go.routeHint, go.canPlan ? `Transit from the timetable on this device${go.liveHost ? `; live delays are asked of ${go.liveHost}, once per tap` : ''}.` : go.canTransit ? `Transit times asks ${go.transitHost}, once per tap.` : null].filter(Boolean).join(' ')) : null,
   ];
   if (go.route?.busy) out.push(el('div', { class: 'line go-busy' }, 'Finding the way…'));
   if (go.route?.error) out.push(el('div', { class: 'line go-error' }, go.route.error));
@@ -624,6 +628,7 @@ function goSection(p, go, units) {
       shown.credit ? el('div', { class: 'line go-credit' }, shown.credit) : el('div', { class: 'line go-credit' }, 'From OpenStreetMap’s streets, worked out on this device. No hills, no waiting at crossings.'),
       el('button', { type: 'button', class: 'btn text small', dataset: { act: 'clear-route' }, onClick: () => go.onClearRoute() }, 'Clear route')));
   }
+  if (go.transitPlan) out.push(el('div', { class: 'go-transit go-plan' }, ...renderTransitPlan(go.transitPlan, { tz: go.tz, units, fmtDist: fmtDistance, on: { onWhen: go.onTransitWhen, onSelect: go.onSelectJourney, onClear: go.onClearTransit } })));
   const tr = go.transit;
   if (tr?.busy) out.push(el('div', { class: 'line go-busy' }, 'Asking for departures…'));
   if (tr?.error) out.push(el('div', { class: 'line go-error' }, tr.error));
@@ -666,7 +671,7 @@ export function renderLegend(container, lines, { onClose, cats = null }) {
 // "Open settings" is always last, under a divider.
 export const MAP_STYLES = [['dark', 'Dark'], ['liberty', 'Liberty'], ['positron', 'Light'], ['bright', 'Bright']];
 export const DISTANCE_UNITS = [['auto', 'My locale'], ['metric', 'Kilometres'], ['imperial', 'Miles']];
-export const TRAVEL_MODES = [['walk', 'On foot'], ['bike', 'By bike']];
+export const TRAVEL_MODES = [['walk', 'On foot'], ['bike', 'By bike'], ['transit', 'By transit']];
 export function renderGearMenu(container, { prefs, onChange, onOpenSettings, keep = null, saved = null }) {
   let unfolded = null;
   const draw = () => {
@@ -695,7 +700,7 @@ export function renderGearMenu(container, { prefs, onChange, onOpenSettings, kee
 }
 
 // ── settings ──────────────────────────────────────────────────────────────
-export function renderSettings(container, { prefs, usage, usageError, cacheInfo, proxyConfigured, onChange, onClose, onClearCache, onRefreshUsage, onTeach, unknownTerms, kept = [], liveDefaults = [], onRemoveKept = () => {}, graphInfo = '', onWithdraw = () => {}, taught = [], onForget = () => {}, namesInfo = '' }) {
+export function renderSettings(container, { prefs, usage, usageError, cacheInfo, proxyConfigured, onChange, onClose, onClearCache, onRefreshUsage, onTeach, unknownTerms, kept = [], liveDefaults = [], onRemoveKept = () => {}, graphInfo = '', onWithdraw = () => {}, taught = [], onForget = () => {}, namesInfo = '', transitCities = [] }) {
   const field = (label, input) => el('div', {}, el('label', {}, label), input);
   container.replaceChildren(
     el('div', { class: 'grab', 'aria-hidden': 'true' }),
@@ -727,6 +732,13 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
         for (const [v, l] of TRAVEL_MODES) s.append(el('option', { value: v, selected: (prefs.travelMode || 'walk') === v }, l));
         return s;
       })()),
+      // TRANSIT: timetables baked into the app (journeys worked out here), and the one opt-in that asks a server.
+      el('h3', {}, 'Transit'),
+      el('p', { class: 'note', dataset: { line: 'transit-cities' } }, transitCities.length
+        ? `Timetables on this device: ${transitCities.map((c) => `${c.name} (${c.start.slice(6, 8)}.${c.start.slice(4, 6)}. + ${c.days} days${c.sources?.length ? `; ${c.sources.map((x) => `${x.name}, ${x.licence}`).join('; ')}` : ''})`).join(' · ')}. Journeys and “By transit” minutes there are worked out on this device from scheduled times; nothing is sent.`
+        : 'No timetable is on this device: transit journeys need a transit server (below) or the Google Maps hand-off.'),
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!prefs.transitLive, dataset: { pref: 'transitLive' }, onChange: (e) => onChange('transitLive', e.target.checked) }), ' Live delays and alternatives'),
+      el('p', { class: 'note', dataset: { line: 'transit-live' } }, `When you open a transit journey, asks ${hostOf(liveServer({ ...prefs, transitLive: true }) || ROUTE.services.transit.suggest)} once: the journey’s first and last STOP and its time — not where you are, not where you are going, not who you are. It answers with delays, cancellations, platform changes and a live alternative; if it cannot, the scheduled times stay. The server is the “Transit journeys server” below${prefs.transitUrl ? '' : ' (empty: Transitous, a community-run service for open-source apps — transitous.org)'}.`),
       // Servers are asked only on a tap, after saying what is sent. Their addresses are settings, like the live servers'.
       el('details', { class: 'more', open: prefs.routeWalkUrl || prefs.routeBikeUrl || prefs.transitUrl || prefs.nameSearchUrl || Object.keys(prefs.routeConsent || {}).length ? true : null },
         el('summary', {}, 'Routing, transit and place-name servers'),
@@ -809,6 +821,10 @@ export function whatLeaves(prefs = {}, liveDefaults = []) {
     routing.length
       ? `Routes and “real times”: only when you tap for them, and only after you agreed — your starting point and the destination(s) go to ${routing.join(', ')}. One request per tap. ${consent.some((h) => routing.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
       : 'Routes and “real times” from a server: switched off — nothing is sent.',
+    'Nothing, for transit journeys and “By transit” minutes where a timetable is on this device: they are worked out here.',
+    prefs.transitLive
+      ? `Live transit delays: switched on — each time you open a journey from the timetable on this device, its first and last stop and its time go to ${hostOf(liveServer(prefs))}. Not your position, not the place.`
+      : 'Live transit delays: switched off — nothing is sent.',
     transit.length
       ? `Transit times: only when you tap for them, after you agreed — your starting point and the place go to ${transit.join(', ')}. ${consent.some((h) => transit.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
       : 'Transit times from a server: no server is set — nothing is sent.',

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RUNNING eumaps transit</title>
+  <style>body{background:#14110E;color:#E4DACD;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:16px}pre{white-space:pre-wrap}iframe{width:420px;height:760px;border:1px solid #333}</style>
+</head>
+<body>
+  <pre id="out">running…</pre>
+  <iframe id="f"></iframe>
+  <!-- TRANSIT in the real app, on the made-up network of tests/test_bake_transit.py (its timetable is
+       the "food layer" here), with every outside answer scripted and every outside host unresolvable:
+       minutes by transit on the rows, the journey in the card and on the map — all worked out on the
+       device — and live delays asked of a server ONLY with the switch on.
+       The page's clock is held at Monday 16 Nov 2026 08:00 (Berlin), inside the fixture's window.
+       Run: tests/run_offline_app_test.sh tests/transit.app.test.html -->
+  <script type="module">
+    const out = [];
+    let pass = 0, fail = 0;
+    const ok = (c, m) => { if (c) { pass++; out.push(`  ok  ${m}`); } else { fail++; out.push(`FAIL  ${m}`); } document.getElementById('out').textContent = out.join('\n') + '\n…'; document.title = `RUNNING ${pass + fail}: ${m}`; };
+    const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m} — got ${JSON.stringify(a)}`);
+    const finish = () => { out.push(`\n${pass} passed, ${fail} failed`); document.getElementById('out').textContent = out.join('\n'); document.title = `${fail ? 'FAIL' : 'PASS'} ${pass} passed, ${fail} failed${fail ? ' :: ' + out.filter((l) => /^(FAIL|CRASH)/.test(l)).join(' || ') : ''}`; };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const until = async (cond, ms = 8000) => { for (let i = 0; i < ms / 50 && !cond(); i++) await sleep(50); return cond(); };
+    const BASE = new URLSearchParams(location.search).get('base') || '/web/';
+
+    async function main() {
+      const town = await (await fetch('/tests/fixtures/transit/town.json')).json();
+      const S = (id) => ({ lat: town.stops[id][0], lon: town.stops[id][1] });
+      const f = document.getElementById('f');
+      f.src = `${BASE}index.html`;
+      for (let i = 0; i < 300 && !f.contentWindow?.__eumaps; i++) await sleep(100);
+      const w = f.contentWindow, d = w.document, E = w.__eumaps, A = E.app, ov = A.overpass;
+      const $ = (s) => d.querySelector(s), $$ = (s) => [...d.querySelectorAll(s)];
+      w.localStorage.removeItem('eumaps.from');
+      A.prefs.units = 'metric';
+      // Monday 16 Nov 2026, 08:00 in Berlin (07:00 UTC) — the page's clock only.
+      const NOW = Date.UTC(2026, 10, 16, 7, 0, 0);
+      w.Date.now = () => NOW;
+
+      const mem = { tiles: new Map(), areas: new Map(), kv: new Map() };
+      ov.db = { get: async (s, k) => mem[s].get(k), set: async (s, k, v) => { mem[s].set(k, v); }, delete: async (s, k) => { mem[s].delete(k); }, getMany: async (s, keys) => new Map(keys.filter((k) => mem[s].has(k)).map((k) => [k, mem[s].get(k)])), setMany: async (s, entries) => { for (const [k, v] of entries) mem[s].set(k, v); }, keys: async (s) => [...mem[s].keys()] };
+      ov.cfg.minGapMs = 0; ov.online = () => true; ov.forgive();
+      const answer = (status, body) => ({ status, ok: status >= 200 && status < 300, headers: { get: () => null }, text: async () => JSON.stringify(body), json: async () => body });
+      const cafe = (id, at, name) => ({ type: 'node', id, lat: at.lat + 0.0002, lon: at.lon, timestamp: '2026-05-01T00:00:00Z', tags: { amenity: 'cafe', name } });
+      ov.fetch = async () => answer(200, { elements: [cafe(9001, S('B5'), 'South End Café'), cafe(9002, S('A5'), 'East Bar'), cafe(9003, S('A2'), 'Second Bakery'), cafe(9004, { lat: S('A1').lat + 0.3, lon: S('A1').lon }, 'Far Away Inn')] });
+      A.map.querySourceFeatures = () => [];
+      const asked = [];
+      let liveAnswer = null;
+      A.services.sleep = async () => {}; A.services.online = () => true;
+      A.services.fetch = async (url) => { asked.push(String(url)); return liveAnswer ? liveAnswer(String(url)) : answer(503, {}); };
+      const rows = () => $$('#list .row');
+      const row = (name) => rows().find((r) => r.querySelector('.name').textContent.startsWith(name))?.querySelector('.dist').textContent;
+      const openSettings = async () => { $('#brand').click(); await until(() => !$('#settings').hidden); };
+      const closeSettings = async () => { $('#scrim').click(); await sleep(40); };
+
+      // the made-up network's timetable stands where the food layer would be
+      await openSettings();
+      const layer = [...$$('#settings input[type=url]')].find((i) => i.placeholder.includes('example.org/food'));
+      layer.value = '/tests/fixtures/transit/food/'; layer.dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(300);
+      ok(await until(() => A.travel.cities.length === 1), 'a timetable beside the food layer is found');
+      await closeSettings(); await openSettings();
+      ok(/Timetables on this device: Town/.test($('#settings [data-line="transit-cities"]').textContent), `Settings › Transit names it: ${$('#settings [data-line="transit-cities"]').textContent.slice(0, 80)}…`);
+      ok(!$('#settings [data-pref="transitLive"]').checked && /first and last STOP/.test($('#settings [data-line="transit-live"]').textContent) && /api\.transitous\.org/.test($('#settings [data-line="transit-live"]').textContent), 'live delays: off by default, and the switch says what would be sent, to whom');
+      await closeSettings();
+
+      const c = S('C:A');
+      A.map.jumpTo({ center: [c.lon, c.lat], zoom: 14 }); await sleep(260);
+      E.searchHere('around');
+      ok(await until(() => A.areaSettled && rows().length >= 3), `the town's places load: ${rows().length}`);
+      E.openSpot({ lat: S('A1').lat, lng: S('A1').lon }); await sleep(150);
+      if (!$('#sheet').classList.contains('is-full')) { $('#sheet [data-act="more"]').click(); await sleep(120); }
+      $('#sheet [data-act="origin"]').click(); await sleep(200);
+      $('#sheet .icon-btn')?.click(); await sleep(60);
+      const tb = $('#mode-seg [data-mode="transit"]');
+      ok(await until(() => !tb.hidden), '"By transit" appears in the header where a timetable covers the starting point');
+      tb.click();
+      ok(await until(() => row('South End') === '17 min · 1.7 km'), `the rows: South End Café by tram and bus, 16½ min, measured on the device: ${row('South End')}`);
+      ok(/^\d+ min/.test(row('Second Bakery')) && /^about \d+ min/.test(row('Far Away Inn') || 'about 1 min'), `a place near the start: walking or riding, whichever is quicker (${row('Second Bakery')}); one beyond the timetable keeps an estimate`);
+      eq(asked.length, 0, 'nothing was asked of anyone for those minutes');
+      $('#ranked-btn').click(); await sleep(40);
+      ok(/public transport/.test($('#legend [data-line="minutes"]').textContent) && /scheduled times/.test($('#legend [data-line="minutes"]').textContent), 'the legend says: by public transport, scheduled times, worked out on the device');
+      $('#ranked-btn').click();
+
+      // the card: Route draws the journey; the legs with times
+      rows().find((r) => r.querySelector('.name').textContent.startsWith('South End')).click(); await sleep(150);
+      ok(/Route/.test($('#sheet [data-act="route"]').textContent) && $('#sheet [data-act="route"] svg'), 'the strip\'s Route goes by transit (the minutes\' mode)');
+      $('#sheet [data-act="route"]').click();
+      ok(await until(() => A.tplan?.result?.journeys?.length), 'journeys worked out on the device');
+      ok(await until(() => /^15 min/.test($('#sheet [data-act="route"]').textContent)), `the strip shows the chosen journey (the earliest arrival: the 08:02 express, then bus 22) and its minutes: ${$('#sheet [data-act="route"]').textContent}`);
+      if (!$('#sheet').classList.contains('is-full')) { $('#sheet [data-act="more"]').click(); await sleep(150); }
+      const legs = $$('#sheet .transit-legs > li').map((li) => li.textContent.replace(/\s+/g, ' ').trim());
+      ok(legs.some((t) => /Tram 1/.test(t) && /from West/.test(t)) && legs.some((t) => /Bus 22/.test(t) && /platform 2/.test(t)) && legs.some((t) => /Walk 3 min/.test(t) && /platform 2/.test(t)) && /^08:16\s*Arrive$/.test(legs[legs.length - 1]), `the legs: ${legs.join(' / ')}`);
+      const feats = A.map.getSource('eumaps-transit')?._data?.features || A.map.getSource('eumaps-transit')?.serialize?.().data?.features || [];
+      ok(feats.filter((x) => x.properties.kind === 'ride').length === 2 && feats.some((x) => x.properties.color === '#c0392b') && feats.some((x) => x.properties.kind === 'walk'), `on the map: two rides (the tram in its feed colour), the walk between platforms dashed (${feats.length} features)`);
+      ok($$('#sheet .journey-row').length >= 2 && /Timetable on this device: Town/.test($('#sheet .go-plan').textContent), 'the alternatives, and where the times come from');
+      eq([asked.length, $('#ask').hidden], [0, true], 'no ask, no request: the timetable is on the device');
+      // arrive by
+      const sel = $('#sheet [data-act="transit-when"]'); sel.value = 'arrive'; sel.dispatchEvent(new w.Event('change', { bubbles: true }));
+      ok(await until(() => $('#sheet [data-act="transit-time"]')), 'Arrive by asks for a time');
+      const tm = $('#sheet [data-act="transit-time"]'); tm.value = '08:30'; tm.dispatchEvent(new w.Event('change', { bubbles: true }));
+      ok(await until(() => A.tplan?.when?.mode === 'arrive' && A.tplan?.result && $$('#sheet .journey-row').some((r) => /08:02 → 08:16/.test(r.textContent))), `arrive by 08:30: the express at 08:02 (${$$('#sheet .journey-row').map((r) => r.textContent).join(' | ')})`);
+
+      // live delays: only with the switch on; one request per tap; a failure keeps the scheduled times
+      await openSettings();
+      const sw = $('#settings [data-pref="transitLive"]'); sw.checked = true; sw.dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(250);
+      await closeSettings();
+      ok(A.prefs.transitLive && A.prefs.routeConsent['api.transitous.org'], 'the switch on: Transitous (the default address) is agreed to by it');
+      const j = A.tplan.result.journeys[A.tplan.sel];
+      const bus = j.legs.find((l) => l.kind === 'ride' && l.route.short === '22');
+      const tram = j.legs.find((l) => l.kind === 'ride' && l.route.short === '1');
+      const iso = (ms) => new Date(ms).toISOString();
+      const L = (l, dl) => ({ mode: l.route.kind === 'tram' ? 'TRAM' : 'BUS', routeShortName: l.route.short, realTime: true, startTime: iso(l.dep + dl * 1000), scheduledStartTime: iso(l.dep), endTime: iso(l.arr + dl * 1000), scheduledEndTime: iso(l.arr), from: { name: l.from.name, lat: l.from.lat, lon: l.from.lon }, to: { name: l.to.name, lat: l.to.lat, lon: l.to.lon } });
+      liveAnswer = () => answer(200, { itineraries: [{ legs: [L(tram, 0), L(bus, 240)] }] });
+      $('#sheet [data-act="transit"]').click();
+      ok(await until(() => A.tplan?.live?.legs), `the journey asked about once more: live news arrives${A.tplan?.liveFailed ? ` (failed: ${A.tplan.liveFailed})` : ''}`);
+      const sent = asked[asked.length - 1] || '';
+      ok(asked.length === 1 && sent.startsWith('https://api.transitous.org/') && sent.includes(`fromPlace=${S('A1').lat},${S('A1').lon}`) && !sent.includes(`${S('B5').lat + 0.0002}`), `ONE request, stop to stop — not the place's own position: ${sent.slice(0, 120)}…`);
+      ok(await until(() => /\+4 min/.test($('#sheet .transit-legs').textContent)), 'the bus is 4 min late: "+4 min" on its leg');
+      ok(/Live times from api\.transitous\.org/.test($('#sheet .go-plan').textContent), 'and it says who answered');
+      liveAnswer = () => answer(503, {});
+      A.services.rest.clear(); A.services.cache.clear();
+      $$('#sheet .journey-row')[1]?.click();
+      await until(() => asked.length === 2);
+      ok(await until(() => A.tplan && !A.tplan.live?.busy), 'a server that fails …');
+      ok(A.tplan.result.journeys.length && !$('#sheet .go-plan .go-error') && $$('#sheet .transit-legs > li').length > 2, '… changes nothing: the scheduled journey stays, quietly');
+      $('#sheet [data-act="clear-transit"]').click(); await sleep(80);
+      ok(!A.tplan && !(A.map.getSource('eumaps-transit')?._data?.features || []).length, 'Clear route takes it off the map');
+      finish();
+    }
+    main().catch((e) => { out.push(`CRASH ${e.stack || e}`); fail++; finish(); });
+  </script>
+</body>
+</html>

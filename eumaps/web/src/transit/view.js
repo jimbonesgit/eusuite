@@ -1,0 +1,168 @@
+// What a transit journey looks like: on the map (each leg in its line's colour, walks dashed,
+// stops as rings) and in the place card (when to go, the alternatives, the legs with times,
+// live delays where they were asked for). Pure builders: main.js owns the state.
+
+import { el, icon } from '../ui.js';
+import { delayWords } from './live.js';
+
+const KIND_WORD = { tram: 'Tram', metro: 'Metro', rail: 'Train', bus: 'Bus', ferry: 'Ferry', cable: 'Cable car', funicular: 'Funicular', coach: 'Coach' };
+// A line the feed gives no colour: a muted colour by kind, never the accent (amber is for what can be tapped).
+const KIND_COLOR = { tram: '#C46A4A', metro: '#6C8EBF', rail: '#8FA3B8', bus: '#9C8BB0', ferry: '#4FA3A5', cable: '#A89F91', funicular: '#A89F91', coach: '#9C8BB0' };
+
+export function lineColor(route) { return route?.color || KIND_COLOR[route?.kind] || '#A89F91'; }
+
+/** A line as a rider says it: "Tram 11", "Metro 14", "Train B", "S1", "RE50". */
+export function lineLabel(route) {
+  const n = String(route?.short || route?.long || '').trim();
+  const word = KIND_WORD[route?.kind] || 'Line';
+  if (!n) return word;
+  return /^\d+[a-z]?$/i.test(n) || /^[A-Z]$/.test(n) ? `${word} ${n}` : n;
+}
+
+/** Readable text on a line's colour: the feed's text colour, else black or white by brightness. */
+function textOn(route) {
+  if (route?.text && route?.color) return route.text;
+  const c = lineColor(route).slice(1);
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#14110E' : '#FFFFFF';
+}
+
+/** The journey as map features: one line per leg (ride: through its stops; walk: straight, dashed) and its stops. */
+export function journeyFeatures(j) {
+  const features = [];
+  if (!j) return { type: 'FeatureCollection', features };
+  for (const l of j.legs) {
+    if (l.kind === 'walk') {
+      if ((l.m || 0) < 5) continue;
+      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[l.from.lon, l.from.lat], [l.to.lon, l.to.lat]] }, properties: { kind: 'walk' } });
+    } else {
+      const color = lineColor(l.route);
+      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.stops.map((s) => [s.lon, s.lat]) }, properties: { kind: 'ride', color } });
+      l.stops.forEach((s, i) => features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lon, s.lat] }, properties: { kind: i === 0 || i === l.stops.length - 1 ? 'end' : 'stop', color } }));
+    }
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+/** Every coordinate of a journey (to bring it into view). */
+export function journeyCoords(j) {
+  const out = [];
+  for (const l of j?.legs || []) { if (l.kind === 'walk') out.push([l.from.lon, l.from.lat], [l.to.lon, l.to.lat]); else for (const s of l.stops) out.push([s.lon, s.lat]); }
+  return out;
+}
+
+export function hm(ms, tz) {
+  try { return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...(tz ? { timeZone: tz } : {}) }).format(new Date(ms)); } catch { return new Date(ms).toTimeString().slice(0, 5); }
+}
+const mins = (ms) => Math.max(1, Math.round(ms / 60000));
+const changes = (n) => (n === 0 ? 'no change' : `${n} change${n === 1 ? '' : 's'}`);
+
+function chip(route) {
+  return el('span', { class: 'line-chip', style: `background:${lineColor(route)};color:${textOn(route)}`, title: [lineLabel(route), route.long && route.long !== route.short ? route.long : '', route.agency].filter(Boolean).join(' · ') }, lineLabel(route));
+}
+
+/** "18 Nov" from "20261118". */
+function dayWords(ymd, plus = 0) {
+  const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8) + plus));
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+/** The credit and the window of a baked timetable, in one line. */
+export function timetableCredit(city) {
+  if (!city) return '';
+  const src = (city.sources || []).map((s) => `${s.name}${s.licence ? ` (${s.licence})` : ''}`).join('; ');
+  return `Timetable on this device: ${city.name}${src ? ` — ${src}` : ''}. Scheduled times for ${dayWords(city.start)} – ${dayWords(city.start, city.days - 1)}; walks are estimates (straight line × 1.3 at 4.8 km/h).`;
+}
+
+/** One journey as the line of an alternatives list. */
+function summary(j, tz, live) {
+  const rides = j.legs.filter((l) => l.kind === 'ride');
+  const late = live && live.arr != null ? live.arr - j.arr : 0;
+  const cancelled = live?.legs?.some((x) => x.cancelled);
+  return [
+    el('span', { class: 'j-times' }, `${hm(j.dep, tz)} → ${hm(j.arr, tz)}`),
+    el('span', { class: 'j-mins' }, `${mins(j.arr - j.dep)} min`),
+    el('span', { class: 'j-chips' }, ...rides.map((l) => chip(l.route))),
+    el('span', { class: 'j-changes' }, changes(j.changes)),
+    cancelled ? el('span', { class: 'live is-bad' }, 'cancelled') : late ? el('span', { class: `live${late > 0 ? ' is-late' : ''}` }, delayWords(late / 1000)) : live?.anyLive ? el('span', { class: 'live' }, 'on time') : null,
+  ];
+}
+
+/** The legs of the chosen journey, with times, platforms, the stops passed, and live news per leg. */
+function legsList(j, tz, units, live, fmtDist) {
+  const byLeg = new Map((live?.legs || []).map((x) => [x.leg, x]));
+  const risk = new Set(live?.risk || []);
+  const items = [];
+  j.legs.forEach((l, i) => {
+    if (l.kind === 'walk') {
+      if ((l.seconds || 0) < 45 && l.edge !== 'end') return;
+      const to = l.edge === 'end' ? 'the place' : l.to.name + (l.to.platform ? `, platform ${l.to.platform}` : '');
+      items.push(el('li', { class: 'leg walk' }, el('span', { class: 'leg-time' }, hm(l.dep, tz)), el('span', { class: 'leg-what' }, icon('walk'), ` Walk ${mins(l.seconds * 1000)} min${l.m ? ` (${fmtDist(l.m, units)})` : ''} to ${to}`)));
+      return;
+    }
+    const lv = byLeg.get(i);
+    const news = [];
+    if (lv?.cancelled) news.push(el('span', { class: 'live is-bad' }, 'cancelled'));
+    else if (lv?.matched) {
+      news.push(el('span', { class: `live${lv.depDelay > 59 ? ' is-late' : ''}`, title: lv.live ? 'Live running information' : 'The server has this trip, but no live data for it' }, lv.live ? delayWords(lv.depDelay) : 'scheduled'));
+      if (lv.track && lv.plannedTrack && lv.track !== lv.plannedTrack) news.push(el('span', { class: 'live is-late' }, `platform ${lv.track} (not ${lv.plannedTrack})`));
+    }
+    if (risk.has(i)) news.push(el('span', { class: 'live is-bad' }, 'connection at risk'));
+    const passed = l.stops.slice(1, -1);
+    items.push(el('li', { class: 'leg ride', style: `--line:${lineColor(l.route)}` },
+      el('span', { class: 'leg-time' }, hm(l.dep, tz)),
+      el('div', { class: 'leg-what' },
+        el('div', {}, chip(l.route), l.head ? ` → ${l.head}` : '', ...news.map((n) => [' ', n])),
+        el('div', { class: 'sub' }, `from ${l.from.name}${l.from.platform ? `, platform ${l.from.platform}` : ''}`),
+        passed.length
+          ? el('details', { class: 'leg-stops' }, el('summary', {}, `${passed.length + 1} stop${passed.length ? 's' : ''} · ${mins(l.arr - l.dep)} min`), el('ol', {}, ...passed.map((s) => el('li', {}, `${hm(s.arr, tz)} ${s.name}`))))
+          : el('div', { class: 'sub' }, `1 stop · ${mins(l.arr - l.dep)} min`),
+        el('div', { class: 'sub' }, `${hm(l.arr, tz)} at ${l.to.name}${l.to.platform ? `, platform ${l.to.platform}` : ''}${lv?.matched && lv.live && lv.arrDelay ? ` (${delayWords(lv.arrDelay)})` : ''}`))));
+  });
+  items.push(el('li', { class: 'leg end' }, el('span', { class: 'leg-time' }, hm(j.arr, tz)), el('span', { class: 'leg-what' }, live && live.arr != null && live.arr !== j.arr ? `Arrive (live ${hm(live.arr, tz)})` : 'Arrive')));
+  return el('ol', { class: 'transit-legs' }, ...items);
+}
+
+/**
+ * The transit part of "Getting there".
+ *   t: { busy, error, result: engine.plan answer, sel, when: { mode: 'now'|'leave'|'arrive', time: 'HH:MM' }, live: null | { busy } | { error } | merged, liveHost }
+ *   on: { onWhen(when), onSelect(i), onClear() }
+ */
+export function renderTransitPlan(t, { tz, units, fmtDist, on }) {
+  const out = [];
+  const when = t.when || { mode: 'now', time: '' };
+  const picker = el('div', { class: 'transit-when' },
+    (() => {
+      const s = el('select', { 'aria-label': 'When', dataset: { act: 'transit-when' }, onChange: (e) => on.onWhen({ mode: e.target.value, time: when.time || hm(Date.now(), tz) }) });
+      for (const [v, l] of [['now', 'Leave now'], ['leave', 'Leave at'], ['arrive', 'Arrive by']]) s.append(el('option', { value: v, selected: when.mode === v }, l));
+      return s;
+    })(),
+    when.mode === 'now' ? null : el('input', { type: 'time', value: when.time || hm(Date.now(), tz), 'aria-label': when.mode === 'arrive' ? 'Arrive by' : 'Leave at', dataset: { act: 'transit-time' }, onChange: (e) => on.onWhen({ mode: when.mode, time: e.target.value }) }));
+  out.push(picker);
+  if (t.busy) { out.push(el('div', { class: 'line go-busy' }, 'Finding journeys on this device…')); return out; }
+  if (t.error) { out.push(el('div', { class: 'line go-error' }, t.error)); return out; }
+  const r = t.result;
+  if (!r) return out;
+  if (r.outside) out.push(el('div', { class: 'line go-error' }, `The timetable on this device runs ${dayWords(r.city.start)} – ${dayWords(r.city.start, r.city.days - 1)}; this day is outside it.`));
+  else if (!r.journeys.length) out.push(el('div', { class: 'line' }, 'No journey by public transport within reach at this time.'));
+  const sel = Math.min(t.sel || 0, Math.max(0, r.journeys.length - 1));
+  if (r.journeys.length) {
+    out.push(el('div', { class: 'transit-alts', role: 'listbox', 'aria-label': 'Journeys' },
+      ...r.journeys.map((j, i) => el('button', { type: 'button', class: `journey-row${i === sel ? ' is-on' : ''}`, role: 'option', 'aria-selected': String(i === sel), dataset: { act: 'journey', i: String(i) }, onClick: () => on.onSelect(i) }, ...summary(j, tz, i === sel && t.live?.legs ? t.live : null)))));
+    const j = r.journeys[sel];
+    out.push(legsList(j, tz, units, t.live?.legs ? t.live : null, fmtDist));
+  }
+  if (r.walk) out.push(el('div', { class: 'line sub' }, `On foot all the way: about ${mins(r.walk.seconds * 1000)} min.`));
+  // live: said only when it was asked
+  const lv = t.live;
+  if (lv?.busy) out.push(el('div', { class: 'line sub go-busy' }, `Checking live times with ${t.liveHost}…`));
+  else if (lv?.error) out.push(el('div', { class: 'line sub' }, `Live times could not be checked (${lv.error}) — scheduled times shown.`));
+  else if (lv?.legs) {
+    out.push(el('div', { class: 'line sub' }, `Live times from ${lv.host} at ${hm(lv.at, tz)}${lv.anyLive ? '' : ' — it has no live data for this journey'}.`));
+    if (lv.alt) out.push(el('div', { class: 'line live-alt' }, el('b', {}, 'Live alternative: '), `${hm(lv.alt.start, tz)} → ${hm(lv.alt.end, tz)} · ${lv.alt.line} · ${changes(lv.alt.changes)}${lv.alt.from ? ` · from ${lv.alt.from}${lv.alt.track ? `, platform ${lv.alt.track}` : ''}` : ''}`));
+    out.push(el('div', { class: 'line go-credit' }, lv.credit));
+  }
+  out.push(el('div', { class: 'line go-credit' }, timetableCredit(r.city)));
+  out.push(el('button', { type: 'button', class: 'btn text small', dataset: { act: 'clear-transit' }, onClick: () => on.onClear() }, 'Clear route'));
+  return out;
+}

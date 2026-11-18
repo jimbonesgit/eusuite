@@ -10,13 +10,17 @@
 // No DOM in here.
 
 import { ROUTE, estimate, toMinutes, bundlesFor, GraphIndex, Sweeper } from './route.js';
+import { TransitClient } from './transit/engine.js';
 
 export class Travel {
-  constructor({ onChange = () => {}, sweeper = null, fetchImpl, cfg = ROUTE, delayMs = 120 } = {}) {
+  constructor({ onChange = () => {}, sweeper = null, transit = null, fetchImpl, cfg = ROUTE, delayMs = 120, now = () => Date.now() } = {}) {
     this.onChange = onChange;
     this.cfg = cfg;
     this.fetchImpl = fetchImpl;
     this.sweeper = sweeper || new Sweeper(fetchImpl ? { fetchImpl } : {});
+    // Transit: the baked timetables beside the food layer (<layer>/transit/), planned in their own worker.
+    this.transit = transit || new TransitClient(fetchImpl ? { fetchImpl } : {});
+    this.transitBase = ''; this.cities = []; this.now = now;
     this.delayMs = delayMs;
     this.graph = null;        // GraphIndex of the food layer in use
     this.base = '';
@@ -34,6 +38,9 @@ export class Travel {
     this.base = new URL(`${baseUrl.replace(/\/?$/, '/')}graph/`, globalThis.location?.href || 'http://localhost/').href;
     this.graph = new GraphIndex({ baseUrl, ...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}) });
     this.forget();
+    this.transitBase = new URL(`${baseUrl.replace(/\/?$/, '/')}transit/`, globalThis.location?.href || 'http://localhost/').href;
+    this.cities = [];
+    this.transit.index({ base: this.transitBase }).then((idx) => { this.cities = idx?.cities || []; if (this.cities.length) this.onChange('transit-index'); }).catch(() => {});
     return this.graph.load().then((idx) => { if (idx) this.onChange('index'); return idx; });
   }
 
@@ -46,6 +53,16 @@ export class Travel {
     return keys && keys.length ? keys : null;
   }
 
+  /** The baked city whose timetable covers a point (≈ 2 km beyond its stops), or null. */
+  cityAt(p) {
+    if (!p) return null;
+    const g = 0.02;
+    return this.cities.find((c) => p.lon >= c.bbox[0] - g && p.lon <= c.bbox[2] + g && p.lat >= c.bbox[1] - g && p.lat <= c.bbox[3] + g) || null;
+  }
+
+  /** Can minutes by transit be worked out here (a timetable covers where they are measured from)? */
+  get transitHere() { return !!this.cityAt(this.origin); }
+
   /** Is a street network on this device for where the minutes are measured from? */
   get onDevice() { return !!this.bundles(); }
 
@@ -57,12 +74,38 @@ export class Travel {
     const key = origin ? `${mode}|${origin.lat.toFixed(5)},${origin.lon.toFixed(5)}` : '';
     if (key !== this.key) { this.forget(); this.key = key; }
     this.origin = origin || null; this.area = area || null; this.mode = mode;
+    if (mode === 'transit') {
+      if (!origin || !this.cityAt(origin)) return;
+      const want = places.filter((p) => !this.graphTimes.has(p.key) && !this.tried.has(p.key));
+      if (!want.length) return;
+      clearTimeout(this.timer);
+      const token = this.token;
+      this.timer = setTimeout(() => this.measureTransit(want, token), this.delayMs);
+      return;
+    }
     if (!origin || !this.bundles()) return;
     const want = places.filter((p) => !this.graphTimes.has(p.key) && !this.tried.has(p.key));
     if (!want.length) return;
     clearTimeout(this.timer);
     const token = this.token;
     this.timer = setTimeout(() => this.measure(want, token), this.delayMs);
+  }
+
+  /** Minutes by transit from the origin to these places, leaving now, from the timetable on this device. */
+  async measureTransit(places, token) {
+    const targets = new Float64Array(places.length * 2);
+    places.forEach((p, i) => { targets[2 * i] = p.lat; targets[2 * i + 1] = p.lon; });
+    this.busy = true;
+    let r = null;
+    try { r = await this.transit.many({ base: this.transitBase, from: { lat: this.origin.lat, lon: this.origin.lon }, at: this.now(), targets }); } catch { r = null; }
+    this.busy = false;
+    if (token !== this.token || !r) return;
+    let fresh = 0;
+    places.forEach((p, i) => {
+      if (r.ok && !Number.isNaN(r.seconds[i])) { this.graphTimes.set(p.key, { min: toMinutes(r.seconds[i]), m: null, src: 'transit' }); fresh++; }
+      else this.tried.add(p.key);
+    });
+    if (fresh) this.onChange('times');
   }
 
   async measure(places, token) {
@@ -87,7 +130,7 @@ export class Travel {
 
   /** Minutes to a place, right now: measured on the device, else by the server asked, else estimated. */
   lookup(place, distanceM) {
-    return this.graphTimes.get(place.key) || this.serverTimes.get(place.key) || estimate(distanceM, this.mode, this.cfg);
+    return this.graphTimes.get(place.key) || this.serverTimes.get(place.key) || estimate(distanceM, this.mode === 'transit' ? 'walk' : this.mode, this.cfg);
   }
 
   /** Times a routing server gave (main.js asked, on a tap): Map(place key → { s, m }). */
@@ -101,7 +144,7 @@ export class Travel {
   /** How a list of results got their minutes: { measured, server, estimated }. */
   stats(results) {
     const n = { measured: 0, server: 0, estimated: 0 };
-    for (const r of results) { const s = r.travel?.src; if (s === 'graph') n.measured++; else if (s === 'server') n.server++; else if (s) n.estimated++; }
+    for (const r of results) { const s = r.travel?.src; if (s === 'graph' || s === 'transit') n.measured++; else if (s === 'server') n.server++; else if (s) n.estimated++; }
     return n;
   }
 
@@ -112,6 +155,7 @@ export class Travel {
    */
   both(place, distanceM) {
     const out = {};
+    if (this.mode === 'transit' && this.graphTimes.has(place.key)) out.transit = this.graphTimes.get(place.key);
     for (const mode of ['walk', 'bike']) {
       // The list's own mode: what the list already has (a place that is not on the list — a marked spot — is measured like the other mode).
       const listed = mode === this.mode ? this.graphTimes.get(place.key) || this.serverTimes.get(place.key) : null;

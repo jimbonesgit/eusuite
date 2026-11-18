@@ -68,7 +68,12 @@ where the spec left them open.
   a pan or a timer. Everything about those servers is the `ROUTE` object in
   `web/src/route.js`. The place card stands in the list's place (Jim,
   2026-11-18) with its strip Route · Google Maps · Share · More; the rest of
-  routing lives in its details. Transit plan: `docs/TRANSIT_PLAN.md`. Tests: the made-up town of
+  routing lives in its details. Transit: `docs/TRANSIT_PLAN.md` (plan, and › Built) — baked
+  city timetables (`bake/bake_transit.py` → `web/src/transit/`, RAPTOR in a worker; feeds in the
+  gitignored `data/gtfs-src/`, downloaded once by hand, never by a script), live delays ONLY behind
+  the off-by-default switch (`liveServer`), sending stops, never the person; tests
+  `tests/test_bake_transit.py` (rewrites `tests/fixtures/transit/`), the "transit:" sections,
+  `tests/transit.app.test.html`. Walk/bike tests: the made-up town of
   `tests/test_bake_graph.py` (run it with `bake/.venv/bin/python` after any
   change to the baker — it rewrites `tests/fixtures/route/`), the "routing"
   sections of the engine suite, and `tests/route.test.html`.

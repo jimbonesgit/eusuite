@@ -18,6 +18,7 @@
 import { SPEEDS, GraphEngine, bundleKeysFor, BUNDLE_ZOOM } from './graph.js';
 import { evaluate } from './hours.js';
 import { regionLookupUrl, codesFromReverse } from './region.js';
+import { liveUrl, mergeLive } from './transit/live.js';
 
 export const ROUTE = {
   speeds: SPEEDS,
@@ -136,6 +137,9 @@ export function minutesLegend({ mode = 'walk', measured = 0, estimated = 0, serv
     ? `${s.bikeKmh} km/h, ${s.bikeUnpavedKmh} on tracks and loose ground, pushed at walking pace where cycling is not allowed`
     : `${s.walkKmh} km/h, stairs at half that`;
   const est = `“about N min” is an estimate: the straight-line distance × ${cfg.detour} at ${mode === 'bike' ? s.bikeKmh : s.walkKmh} km/h`;
+  if (mode === 'transit') {
+    return `Minutes by public transport, leaving now from ${originName}: worked out on this device from the scheduled times of the baked timetable (no live delays), walking to and from the stops at ${s.walkKmh} km/h on the straight line × ${cfg.detour} — or on foot all the way when that is quicker.${estimated ? ` Places beyond the timetable’s reach: ${est}.` : ''}`;
+  }
   const parts = [];
   if (measured) parts.push(`Minutes without “about” are measured on this device along OpenStreetMap’s streets and paths from ${originName} (${pace}; no hills, no waiting at crossings).`);
   if (server) parts.push(`${server} at the head of the list ${server === 1 ? 'was' : 'were'} measured by the routing server you asked.`);
@@ -257,6 +261,18 @@ export function serviceUrl(prefs, id, cfg = ROUTE) {
 export function serviceOn(prefs, id, cfg = ROUTE) {
   if (id === 'names' ? prefs?.nameAsk === false : id === 'transit' ? prefs?.transitAsk === false : prefs?.routeAsk === false) return false;
   return !!serviceUrl(prefs, id, cfg);
+}
+
+/**
+ * Where live delays are asked (Settings › Transit): the transit server's address, else the
+ * suggested one (Transitous) — but only while the person's "Live delays" switch is on
+ * (prefs.transitLive, off by default). '' = not asked.
+ */
+export function liveServer(prefs, cfg = ROUTE) {
+  if (!prefs?.transitLive) return '';
+  const mine = String(prefs.transitUrl || '').trim().replace(/\/+$/, '');
+  const url = mine || cfg.services.transit.suggest;
+  return /^https:\/\//i.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(url) ? url : '';
 }
 
 export function hasConsent(prefs, host) { return !!prefs?.routeConsent?.[host]; }
@@ -608,6 +624,27 @@ export class RouteServices {
     await this.ready;
     const url = serviceUrl(this.prefs(), 'names', this.cfg);
     return (url && this.recall(`names|${url}|${lang}|${String(query).trim().toLowerCase().replace(/\s+/g, ' ')}`, this.cfg.cacheTtlMs.names)) || null;
+  }
+
+  /**
+   * Live running information for a journey planned on the device, in ONE request (stop → stop,
+   * around its first departure) → transit/live.js mergeLive's answer + { host, credit, at }.
+   * Throws 'off' when the switch is off; the caller keeps the offline journey on any failure.
+   */
+  async live(journey) {
+    await this.ready;
+    const url = liveServer(this.prefs(), this.cfg);
+    if (!url) throw new RouteError('off', '');
+    const host = hostOf(url), full = liveUrl(url, journey);
+    const key = `live|${full}|${journey.sig || ''}`;
+    let r = this.recall(key, this.cfg.cacheTtlMs.transit);
+    if (r === undefined) {
+      const json = await this.getJson(full);
+      if (!json || !Array.isArray(json.itineraries)) throw new RouteError('bad', host, 'no journeys field');
+      r = { ...mergeLive(journey, json, this.now()), at: this.now() };
+      this.remember(key, r);
+    }
+    return { ...r, host, credit: this.cfg.services.transit.credit };
   }
 
   /** Transit from origin to one place, leaving now, in one request → { journeys, walk, host, credit, at }. */

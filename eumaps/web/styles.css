@@ -364,6 +364,30 @@ details.more[open] > summary::before { content: '▾ '; }
 .sheet .line.sub { font-size: 13px; }
 .live { margin-left: 8px; padding: 0 6px; border: 1px solid var(--green); border-radius: 4px; color: var(--green); font-size: 11px; font-weight: 500; }
 .card-state:empty::before { content: none; }
+/* A transit journey (transit/view.js): when to go, the alternatives as one-line rows, the legs with times. */
+.transit-when { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 2px 0 8px; }
+.transit-when select, .transit-when input { min-height: 36px; padding: 4px 10px; border: 1px solid var(--outline); border-radius: 18px; background: var(--elevated); color: var(--text); font: inherit; font-size: 14px; }
+.transit-alts { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 8px; }
+.journey-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; min-height: 40px; padding: 6px 8px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; user-select: text; }
+.journey-row.is-on { border-color: var(--amber); background: rgba(212, 134, 10, 0.10); }
+.journey-row .j-times { font-variant-numeric: tabular-nums; font-weight: 500; white-space: nowrap; }
+.journey-row .j-mins, .journey-row .j-changes { color: var(--muted); white-space: nowrap; }
+.journey-row .j-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.journey-row .live { margin-left: 0; }
+.line-chip { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12px; font-weight: 600; line-height: 20px; white-space: nowrap; }
+.transit-legs { list-style: none; margin: 6px 0; padding: 0; font-size: 14px; user-select: text; }
+.transit-legs .leg { display: grid; grid-template-columns: 46px 1fr; gap: 8px; padding: 4px 0; }
+.transit-legs .leg-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.transit-legs .leg.ride .leg-what { border-left: 4px solid var(--line, var(--muted)); padding-left: 8px; }
+.transit-legs .leg.walk .leg-what { color: var(--muted); }
+.transit-legs .leg.walk .ic { width: 16px; height: 16px; vertical-align: -3px; }
+.transit-legs .leg.end .leg-what { font-weight: 500; }
+.transit-legs .sub { color: var(--muted); font-size: 13px; }
+.leg-stops summary { color: var(--muted); font-size: 13px; cursor: pointer; }
+.leg-stops ol { margin: 2px 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+.live.is-late { border-color: var(--gold); color: var(--gold); }
+.live.is-bad { border-color: var(--error); color: var(--error); }
+.sheet .live-alt { font-size: 13px; }
 /* The ask before something leaves the phone: a dialog on surfaceContainerHigh, both buttons text (FAMILY_UI §7). */
 .ask { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.55); }
 .ask[hidden] { display: none; }

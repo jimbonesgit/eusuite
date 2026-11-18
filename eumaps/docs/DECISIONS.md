@@ -4,6 +4,75 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2026-11-18 (night) — transit: baked city timetables, RAPTOR on the device, live delays opt-in
+
+Jim: "I'm not an expert on transit servers; MOTIS sounds promising, as does Transitous.
+Having these available offline but also live checking delays etc would be huge huge. City
+for a baked timetable to try would be Leipzig; let's try Paris also for a harder challenge
+that a user will likely need soon." What was built, measured and tested:
+`docs/TRANSIT_PLAN.md` › Built.
+
+**Downloaded (once each, 2026-11-18, generic User-Agent, no retries; kept in the gitignored
+`data/gtfs-src/`):**
+
+| City | File | Source URL | Size | Licence | Publisher's dates |
+|---|---|---|---|---|---|
+| Leipzig | `mdv_mastscharf_gtfs.zip` (stops per mast/platform) | `https://www.mdv.de/media/file/ec70a5a9`, linked from `https://www.mdv.de/service/downloads/` (Open Data) | 15.4 MB | **CC BY 4.0 DE** (as the download page states) — credit "Mitteldeutscher Verkehrsverbund (MDV)" | feed version 2026-11-13, valid 2026-11-12 – 2027-11-11; updated about weekly |
+| Paris | `IDFM-gtfs.zip` | `https://www.data.gouv.fr/api/1/datasets/r/413988ed-d340-467b-8be2-7b999fcd207a` (transport.data.gouv.fr resource 80921, "Horaires prévus sur les lignes de transport en commun d'Île-de-France (GTFS Datahub)"), redirecting to `https://eu.ftp.opendatasoft.com/stif/GTFS/IDFM-gtfs.zip` | 113.7 MB | **Licence Mobilités** (IDFM's ODbL-based licence; the Mobility Database lists the older entry as ODbL 1.0) *(verify the exact attribution wording on IDFM's page)* — credit "Île-de-France Mobilités" | last-modified 2026-11-18 15:24 GMT; services 2026-11-18 – 2026-12-17; republished about twice a week |
+
+Not used: Leipzig's own LVB feed on opendata.leipzig.de (last published 2022-12-28, stale);
+the national DELFI feed (needs a login at opendata-oepnv.de) — MDV covers Leipzig and its
+region (S-Bahn Mitteldeutschland, Halle, LVB trams and buses) without one.
+
+Chosen while building (each small to overturn):
+
+- **RAPTOR, not CSA**: rounds give the "time vs changes" Pareto set for free, arrive-by is the
+  same rounds backwards, and one forward run gives minutes to every listed place. Checked
+  against a brute-force search on a made-up network (393 identical cases).
+- **The whole feed area is baked** (MDV area, all of Île-de-France), not a city box: the sizes
+  allow it (0.56 MB and 2.24 MB gzip) and a trip to Halle or Versailles works. `--bbox` cuts
+  when a feed is too big.
+- **Window**: 60 days from the bake date, cut to the feed's end (Paris: 30 days). Trips are
+  stored once, so the window costs one bit per service per day.
+- **Walks are estimates** (straight line × 1.3 at 4.8 km/h, the app's stated estimate) for the
+  way to and from stops and for walking links the feed does not time itself; access/egress
+  stops within 1 km (2 km if none), at most 80. The baked walk graph could replace this in
+  baked regions later.
+- **Ride lines drawn stop to stop**: no shapes are baked (MDV has none; IDFM's would add ~10 MB).
+- **Minutes by transit on the rows are a third minutes mode** ("By transit"), offered only where a
+  baked city covers the starting point; elsewhere it falls back to on foot. Leaving now; no live
+  data in the rows (live is for one journey, on a tap).
+- **The first journey shown** is the earliest arrival (fewest changes on a tie); arrive-by: the
+  latest departure. A journey with more changes is listed only if it arrives ≥ 2 min sooner.
+- **Live delays: a switch, off by default** (Settings › Transit). The switch is the agreement:
+  the words beside it say what is sent to whom (the journey's first and last STOP and its time —
+  never the person's position, the place, or an identity). With it on, opening a journey (a tap)
+  sends ONE `plan` request; the answer is matched to the offline journey by line name, scheduled
+  departure and stop; every failure leaves the scheduled journey, quietly. Withdrawing the
+  server's agreement in Settings also switches it off.
+- **Transitous as the default live server — only once the person switches it on.** The transit
+  slot's address stays empty; `liveServer` uses Transitous when the switch is on and no other
+  address is set. This is a softer default than 2a's (where "Use Transitous" is a separate
+  button) and is **Jim's call** to confirm, given Transitous's conditions below.
+- **Transitous's usage terms as known** *(verify on transitous.org/api before release — read on
+  2026-11-17 for ROUTING.md §12, not re-read today)*: for open-source, non-commercial apps; light
+  use (more than ~720 heavy requests a day: talk to them first); identify the app (User-Agent with
+  name, version, contact — a page cannot set its User-Agent; the Android app appends
+  `eumaps-android/<version>`, without a contact yet); credit the data with a link to
+  `transitous.org/sources` (the live credit line says so); best effort, may stop serving anyone.
+  eumaps keeps to "reasonable rate" by construction: one request per tap, 1.5 s apart at least,
+  one in flight, answers kept 60 s, a failing server left alone for 2 → 30 min.
+- **Data placement — recommendation: download on demand, from our own static host; bundle at
+  most one.** Today `bake/out` rides in the APK, so both cities are in it (+2.8 MB; the APK
+  is 94 MB with the walk graph). Timetables go stale (Paris's feed covers four weeks), so a
+  bundled one is out of date within weeks of a release. Better: a per-city file on the same
+  static host as the food layer (HOSTING.md), re-baked on a schedule (weekly for IDFM), which
+  the phone downloads when the person opens Settings › Transit › "Get Paris" or when a search
+  lands in a city with a timetable (one file, shown size, on a tap) and keeps like a kept area;
+  the app already reads `<food layer>/transit/index.json`. Nothing was uploaded anywhere.
+- Never run against a live transit server: every server answer in the tests is scripted from
+  MOTIS's documented shape.
+
 ## 2026-11-17 (late) — place names local first; the country found on the device
 
 **Jim, 2026-11-17:** "eumaps: your language for display but prioritize
@@ -874,6 +943,11 @@ Decided and built (`docs/KNOWLEDGE.md` › Across languages):
   strings is in (`Knowledge.t`, `ui` in each language file).
 
 ## Open for the owner
+
+- Transit (2026-11-18): confirm Transitous as the live server behind the switch (their terms want
+  published source, non-commercial use, a contact in the app's identification); choose how
+  timetables ship (recommended: downloaded per city from our static host, re-baked weekly);
+  which cities next.
 
 - Create the Google Cloud project, enable Places API (New), restrict the key,
   set console quotas, deploy the Worker, share the group key.

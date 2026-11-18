@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RUNNING transit bench</title>
+  <style>body{background:#14110E;color:#E4DACD;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:16px}pre{white-space:pre-wrap}</style>
+</head>
+<body>
+  <pre id="out">running…</pre>
+  <!-- The REAL baked timetables (bake/out/food/transit/, baked by bake/bake_transit.py) loaded
+       and planned in the page, timed. Nothing leaves the machine. Run:
+         tests/run_transit_bench.sh            (serves the repo's eumaps/ folder) -->
+  <script type="module">
+    import { TransitEngine } from '../web/src/transit/engine.js';
+    import { momentOf } from '../web/src/transit/timetable.js';
+    const out = [];
+    const log = (s) => { out.push(s); document.getElementById('out').textContent = out.join('\n'); };
+    const base = '/bake/out/food/transit/';
+    const hm = (ms, tz) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
+    const line = (j, tz) => `${hm(j.dep, tz)}→${hm(j.arr, tz)} ${Math.round((j.arr - j.dep) / 60000)} min, ${j.changes} ch: ` + j.legs.map((l) => l.kind === 'walk' ? `walk ${Math.round(l.seconds / 60)}′` : `${l.route.short || l.route.kind} ${l.from.name}${l.from.platform ? ` [${l.from.platform}]` : ''} ${hm(l.dep, tz)} → ${l.to.name} ${hm(l.arr, tz)}`).join(' · ');
+    const CASES = {
+      leipzig: { tz: 'Europe/Berlin', pts: { 'Hbf': [51.3455, 12.3821], 'Connewitz Kreuz': [51.3080, 12.3740], 'Grünau Allee-Center': [51.3209, 12.2847], 'Halle Hbf': [51.4774, 11.9870], 'Augustusplatz': [51.3389, 12.3807] },
+        q: [['Hbf', 'Connewitz Kreuz'], ['Grünau Allee-Center', 'Augustusplatz'], ['Connewitz Kreuz', 'Halle Hbf']] },
+      paris: { tz: 'Europe/Paris', pts: { 'Gare du Nord': [48.8809, 2.3553], 'Tour Eiffel': [48.8584, 2.2945], 'La Défense': [48.8919, 2.2380], 'Orly': [48.7262, 2.3652], 'Versailles château': [48.8049, 2.1204], 'Châtelet': [48.8584, 2.3470] },
+        q: [['Gare du Nord', 'Tour Eiffel'], ['La Défense', 'Orly'], ['Châtelet', 'Versailles château'], ['Versailles château', 'Gare du Nord']] },
+    };
+    (async () => {
+      try {
+        const idx = await (await fetch(`${base}index.json`)).json();
+        for (const c of idx.cities) log(`${c.id}: ${(c.bytes / 1e6).toFixed(2)} MB gzip, ${(c.rawBytes / 1e6).toFixed(2)} MB raw, window ${c.start} + ${c.days} d — ${JSON.stringify(c.counts)}`);
+        for (const [id, C] of Object.entries(CASES)) {
+          if (!idx.cities.find((c) => c.id === id)) { log(`(${id} not baked)`); continue; }
+          const eng = new TransitEngine();
+          const P = (n) => ({ lat: C.pts[n][0], lon: C.pts[n][1], name: n });
+          let t = performance.now();
+          const city = idx.cities.find((c) => c.id === id);
+          await eng.table(base, city);
+          log(`\n## ${id}: fetch + gunzip + decode + index ${Math.round(performance.now() - t)} ms; JS heap ${performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) + ' MB' : '?'}`);
+          for (const [when, label] of [[momentOf(2026, 11, 19, 8 * 3600, C.tz), 'Thu 08:00'], [momentOf(2026, 11, 22, 23 * 3600 + 30 * 60, C.tz), 'Sun 23:30']]) {
+            for (const [a, b] of C.q) {
+              t = performance.now();
+              const r = await eng.plan({ base, from: P(a), to: P(b), at: when });
+              const ms = performance.now() - t;
+              log(`${label} ${a} → ${b}: ${Math.round(ms)} ms (3 runs), ${r.journeys.length} journeys${r.walk ? `, walk ${Math.round(r.walk.seconds / 60)} min` : ''}`);
+              for (const j of r.journeys.slice(0, 4)) log(`   ${line(j, C.tz)}`);
+            }
+            t = performance.now();
+            const [a, b] = C.q[0];
+            const r = await eng.plan({ base, from: P(a), to: P(b), at: when + 2 * 3600e3, arriveBy: true });
+            log(`${label} ARRIVE BY +2h ${a} → ${b}: ${Math.round(performance.now() - t)} ms, ${r.journeys.length} journeys`);
+            for (const j of r.journeys.slice(0, 3)) log(`   ${line(j, C.tz)}`);
+          }
+          // the list's rows: one point to 500 places around
+          const o = P(C.q[0][0]); const targets = [];
+          for (let i = 0; i < 500; i++) targets.push(o.lat + (Math.sin(i * 7.1) * 0.03), o.lon + (Math.cos(i * 3.3) * 0.045));
+          t = performance.now();
+          const many = await eng.many({ base, from: o, at: momentOf(2026, 11, 19, 12 * 3600, C.tz), targets });
+          const v = [...many.seconds].filter((x) => !Number.isNaN(x)).sort((x, y) => x - y);
+          log(`rows: 500 places from ${C.q[0][0]} in ${Math.round(performance.now() - t)} ms; median ${Math.round(v[v.length >> 1] / 60)} min`);
+        }
+        document.title = 'PASS bench done';
+      } catch (e) { log(`CRASH ${e.stack || e}`); document.title = 'FAIL bench'; }
+    })();
+  </script>
+</body>
+</html>

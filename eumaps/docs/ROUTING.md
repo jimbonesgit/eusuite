@@ -206,7 +206,8 @@ timetable bake; hand off guidance (**3**) and never build car navigation.
 | **1b** route line + steps | done | baked regions, from the same sweep | `pathTo` (graph.js); the line is the map source `eumaps-route`; steps in the card (`goSection`, ui.js) |
 | **1c** one route from a hosted engine | done, **never run against the live server** | anywhere the server has data (OSM: the world) | `RouteServices.route`, `parseOsrmRoute` |
 | **2a** transit for one place | done, **no server by default**, never run against a live server | wherever the server set in Settings has timetables | `RouteServices.transit`, `parseMotisPlan`, `journeyLine` |
-| 2b, 3 | not built | | as §6 says |
+| **2b** transit minutes on every row, journeys on the device | done 2026-11-18 for **baked cities** (Leipzig · MDV, Paris · IDFM); live delays opt-in | where a timetable is baked; elsewhere 2a | `bake/bake_transit.py`, `web/src/transit/` — `docs/TRANSIT_PLAN.md` › Built |
+| 3 | not built | | as §6 says |
 
 **What a person sees.**
 

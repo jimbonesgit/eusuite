@@ -1,0 +1,40 @@
+{
+ "format": 1,
+ "cities": [
+  {
+   "id": "town",
+   "name": "Town",
+   "tz": "Europe/Berlin",
+   "start": "20261116",
+   "days": 14,
+   "bbox": [
+    12.3,
+    51.328,
+    12.34,
+    51.352
+   ],
+   "baked": "2026-11-18",
+   "counts": {
+    "stations": 12,
+    "stops": 13,
+    "routes": 4,
+    "patterns": 7,
+    "trips": 518,
+    "profiles": 8,
+    "services": 2,
+    "footpaths": 3
+   },
+   "file": "town.bin",
+   "bytes": 1156,
+   "rawBytes": 8556,
+   "sources": [
+    {
+     "name": "made up",
+     "url": "",
+     "licence": "none",
+     "date": "2026-11-18"
+    }
+   ]
+  }
+ ]
+}

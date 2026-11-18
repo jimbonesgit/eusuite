@@ -16,7 +16,9 @@ import { FoodLayer } from './foodlayer.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
 import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT } from './markers.js';
 import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
-import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend } from './route.js';
+import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer } from './route.js';
+import { journeyFeatures, journeyCoords } from './transit/view.js';
+import { localOf, momentOf } from './transit/timetable.js';
 import { Travel } from './travel.js';
 
 const STYLE_URLS = {
@@ -34,6 +36,7 @@ const PLACES_HIT = 'eumaps-places-hit';
 const LABEL_LAYERS = ['eumaps-places-label', 'eumaps-places-label-lead', 'eumaps-places-label-active'];
 const ME_SRC = 'eumaps-me';
 const ROUTE_SRC = 'eumaps-route'; // the way to one place, in the family's accent
+const TRANSIT_SRC = 'eumaps-transit'; // a transit journey: each leg in its line's colour, walks dashed
 const SPOT_SRC = 'eumaps-spot';   // a spot marked by a long press, and the spot the minutes are measured from
 /** A plain ground for when no tile style can load: the dots still mean something. */
 const EMPTY_STYLE = { version: 8, sources: {}, layers: [{ id: 'eumaps-ground', type: 'background', paint: { 'background-color': '#1C1815' } }] };
@@ -64,7 +67,7 @@ const app = {
   prefs: { mapStyle: 'dark', units: 'auto', proxyUrl: '', proxyKey: '', googleSearch: true, lazyRatings: true, foodLayerUrl: '', liveEndpoints: '',
     // Getting there (route.js): whose minutes the rows show; whether servers may be asked at all (each still
     // needs a tap and, the first time, a yes); their addresses ('' = built in); which servers were agreed to.
-    travelMode: 'walk', routeAsk: true, transitAsk: true, routeWalkUrl: '', routeBikeUrl: '', transitUrl: '', routeConsent: {},
+    travelMode: 'walk', routeAsk: true, transitAsk: true, routeWalkUrl: '', routeBikeUrl: '', transitUrl: '', transitLive: false, routeConsent: {},
     // Finding a place by name where no gazetteer is baked: may a server be asked (on its own tap, after the ask), and which.
     nameAsk: true, nameSearchUrl: '' },
   names: null,            // the baked gazetteer: towns, streets and major features by name, on the device (names.js)
@@ -81,7 +84,8 @@ const app = {
   originName: '',
   spot: null,             // a spot marked by a long press: its card is up
   route: null,            // the way shown on the map: { key, mode, coords, seconds, metres, steps, src }
-  transit: null,          // departures asked for the open place
+  transit: null,          // departures asked for the open place (a transit server)
+  tplan: null,            // journeys to the open place from the timetable on this device: { key, when, busy | error | result, sel, live }
   state: readState(),
   places: new Map(),      // key → Place (OSM + Google-only), for the current loaded area
   area: { country: null, subdivision: null, countryName: null, subdivisionName: null, subdivisions: [] },
@@ -194,7 +198,7 @@ async function boot() {
     return false;
   };
   // A hook for the UI smoke test (tests/app.test.html): inject an Overpass fixture and read results.
-  window.__eumaps = { app, absorbElements, runSearch, setStatus, searchHere, loadView, keepHere, openSpot, showRoute, showTransit, realTimes, setFrom, explicitSearch, goTo, searchNamesOnline, openLoose, openKinds, teachWord, onArea, moreLanguages };
+  window.__eumaps = { app, absorbElements, runSearch, setStatus, searchHere, loadView, keepHere, openSpot, showRoute, showTransit, planTransit, selectJourney, realTimes, setFrom, explicitSearch, goTo, searchNamesOnline, openLoose, openKinds, teachWord, onArea, moreLanguages };
   window.addEventListener('hashchange', () => {
     forgetWritten();
     app.state = readState();
@@ -353,6 +357,12 @@ function ensureLayers() {
   if (!m.getSource(ROUTE_SRC)) m.addSource(ROUTE_SRC, { type: 'geojson', data: routeFeatures() });
   if (!m.getLayer('eumaps-route-edge')) m.addLayer({ id: 'eumaps-route-edge', type: 'line', source: ROUTE_SRC, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#14110E', 'line-width': 7, 'line-opacity': 0.85 } });
   if (!m.getLayer('eumaps-route')) m.addLayer({ id: 'eumaps-route', type: 'line', source: ROUTE_SRC, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#D4860A', 'line-width': 4 } });
+  // A transit journey, also under the dots: walks dashed in cream, each ride in its line's colour on a dark edge, stops as rings.
+  if (!m.getSource(TRANSIT_SRC)) m.addSource(TRANSIT_SRC, { type: 'geojson', data: transitFeatures() });
+  if (!m.getLayer('eumaps-transit-walk')) m.addLayer({ id: 'eumaps-transit-walk', type: 'line', source: TRANSIT_SRC, filter: ['==', ['get', 'kind'], 'walk'], layout: { 'line-cap': 'round' }, paint: { 'line-color': '#E4DACD', 'line-width': 3, 'line-dasharray': [0.6, 1.6], 'line-opacity': 0.9 } });
+  if (!m.getLayer('eumaps-transit-edge')) m.addLayer({ id: 'eumaps-transit-edge', type: 'line', source: TRANSIT_SRC, filter: ['==', ['get', 'kind'], 'ride'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#14110E', 'line-width': 8, 'line-opacity': 0.85 } });
+  if (!m.getLayer('eumaps-transit-ride')) m.addLayer({ id: 'eumaps-transit-ride', type: 'line', source: TRANSIT_SRC, filter: ['==', ['get', 'kind'], 'ride'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 5 } });
+  if (!m.getLayer('eumaps-transit-stops')) m.addLayer({ id: 'eumaps-transit-stops', type: 'circle', source: TRANSIT_SRC, filter: ['any', ['==', ['get', 'kind'], 'stop'], ['==', ['get', 'kind'], 'end']], paint: { 'circle-radius': ['case', ['==', ['get', 'kind'], 'end'], 5.5, 3], 'circle-color': '#F3E9DC', 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': ['case', ['==', ['get', 'kind'], 'end'], 3, 2] } });
   if (!m.getSource(PLACES_SRC)) m.addSource(PLACES_SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: app.placeFeatures } });
   if (!m.getSource(ME_SRC)) m.addSource(ME_SRC, { type: 'geojson', data: meFeatures() });
   // A wide invisible disc under each dot: a finger lands on it.
@@ -448,7 +458,7 @@ function onMapLabelTap(e) {
     if (ours.length && m.queryRenderedFeatures(e.point, { layers: ours }).length) return; // a result: onMapTap has it
     feats = m.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]]);
   } catch { return; }
-  const own = new Set([PLACES_SRC, ME_SRC, ROUTE_SRC, SPOT_SRC]);
+  const own = new Set([PLACES_SRC, ME_SRC, ROUTE_SRC, SPOT_SRC, TRANSIT_SRC]);
   const f = feats.find((x) => !own.has(x.source) && x.layer?.type === 'symbol' && MAP_LABEL_LAYERS.has(x.sourceLayer) && (x.properties?.name || x.properties?.['name:latin']));
   const place = f && placeFromLabel(f, e.lngLat);
   if (!place) return;
@@ -556,6 +566,9 @@ function applyStateToControls() {
   const within = $('#within');
   within.value = String(s.filters.withinMin || 0); within.classList.toggle('is-on', !!s.filters.withinMin);
   for (const b of document.querySelectorAll('#mode-seg .seg-btn')) { const on = b.dataset.mode === travelMode(); b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); }
+  // "By transit" is offered only where a timetable on this device covers where the minutes are measured from.
+  const tb = $('#mode-seg [data-mode="transit"]');
+  if (tb) tb.hidden = !app.travel?.cityAt(app.originUsed || app.from || (app.map ? { lat: app.map.getCenter().lat, lon: app.map.getCenter().lng } : null));
   $('#from-pill').hidden = !app.from;
   $('#from-name').textContent = app.from ? `From ${app.from.name}` : '';
   const ownPill = new Set(['openNow', 'openArrive', 'openFor', 'withinMin']); // these have their own controls in the header
@@ -1320,6 +1333,7 @@ function runSearch() {
       app.originKey = originKey;
       if (app.route) { app.route = null; drawRoute(); }
       app.transit = null;
+      if (app.tplan) { app.tplan = null; drawTransit(); }
       if (origin) app.services?.knownTimes(travelMode(), origin).then((known) => { if (known.size && app.originKey === originKey) app.travel.setServerTimes(known); }).catch(() => {});
     }
   }
@@ -1539,15 +1553,17 @@ function orbImage(size = 128) {
 }
 
 // ── getting there: minutes, the way to one place, transit for one place ───
-function travelMode() { return app.prefs.travelMode === 'bike' ? 'bike' : 'walk'; }
+/** The list's minutes: on foot, by bike, or by transit where a timetable on this device covers the starting point (else on foot). */
+function travelMode() { const m = app.prefs.travelMode; return m === 'bike' ? 'bike' : m === 'transit' && app.travel?.cityAt(app.originUsed || app.from) ? 'transit' : 'walk'; }
 
 /** Measured minutes landed (a sweep finished, a server answered, the graph's index arrived): the list takes them in. */
-function onTravelChange() { app.cardDirty = true; scheduleSearch(); }
+function onTravelChange(why) { app.cardDirty = true; if (why === 'transit-index') applyStateToControls(); scheduleSearch(); }
 
 /** "Get real times" shows only where it would do something: estimates at the head of the list, no street network here, a server allowed. */
 function syncTravelUi() {
   const top = app.results.slice(0, ROUTE.tableMax);
-  $('#real-times').hidden = !(app.originUsed && top.some((r) => r.travel?.src === 'estimate') && !app.travel?.onDevice && serviceOn(app.prefs, travelMode()));
+  const mode = travelMode();
+  $('#real-times').hidden = mode === 'transit' || !(app.originUsed && top.some((r) => r.travel?.src === 'estimate') && !app.travel?.onDevice && serviceOn(app.prefs, mode));
 }
 
 const FROM_KEY = 'eumaps.from';
@@ -1727,8 +1743,21 @@ async function showRoute(mode = travelMode()) {
 
 function clearRoute() { app.route = null; drawRoute(); redrawCard(); }
 
-/** Departures and journeys to the open place: ONE request to the transit server, on this tap, after the ask. */
+/**
+ * Journeys by public transport to the open place. Where a timetable on this device covers the
+ * way, they are worked out HERE (nothing is sent) — and, only if "Live delays" is switched on,
+ * one request then asks the transit server about the chosen journey's trips. Elsewhere: ONE
+ * request to the transit server, on this tap, after the ask.
+ */
 async function showTransit() {
+  const res = app.openResult, origin = app.originUsed;
+  if (!res || !origin) return;
+  if (app.travel?.cityAt(origin) && app.travel.cityAt(res.place)) return planTransit();
+  return askTransitServer();
+}
+
+/** Departures and journeys from the transit server: ONE request, on this tap, after the ask. */
+async function askTransitServer() {
   const res = app.openResult, origin = app.originUsed;
   if (!res || !origin || !serviceOn(app.prefs, 'transit')) return;
   const p = res.place, key = p.key;
@@ -1738,6 +1767,88 @@ async function showTransit() {
   try { app.transit = { key, ...(await app.services.transit(origin, { lat: p.lat, lon: p.lon })) }; }
   catch (e) { app.transit = { key, error: routeMessage(e) }; }
   redrawCard();
+}
+
+/** "Leave now" / "Leave at HH:MM" / "Arrive by HH:MM" → the moment, on the clocks of the timetable's city (today, or tomorrow when that time has passed). */
+function whenMoment(when, tz) {
+  const now = Date.now();
+  if (!when || when.mode === 'now' || !/^\d\d:\d\d$/.test(when.time || '')) return now;
+  const { y, m, d } = localOf(now, tz);
+  const [hh, mm] = when.time.split(':').map(Number);
+  let t = momentOf(y, m, d, hh * 3600 + mm * 60, tz);
+  if (t < now - 3600000) t = momentOf(y, m, d + 1, hh * 3600 + mm * 60, tz);
+  return t;
+}
+
+/** The journey chosen first: the earliest arrival (fewest changes on a tie) — for arrive-by, the latest departure. */
+function bestJourney(list, arriveBy) {
+  let b = 0;
+  list.forEach((j, i) => { const o = list[b]; if (arriveBy ? j.dep > o.dep || (j.dep === o.dep && j.changes < o.changes) : j.arr < o.arr || (j.arr === o.arr && j.changes < o.changes)) b = i; });
+  return b;
+}
+
+function transitFeatures() { const t = app.tplan; return journeyFeatures(t?.result?.journeys?.[t.sel || 0] || null); }
+function drawTransit() { app.map?.getSource(TRANSIT_SRC)?.setData(transitFeatures()); }
+function clearTransit() { app.tplan = null; drawTransit(); redrawCard(); }
+
+/** Bring a set of coordinates into view when part of it is off the window (only the camera moves). */
+function bringIntoView(coords) {
+  if (!coords?.length) return;
+  if (stackedLayout() && app.divider && app.divider.height() < 140) app.divider.settle(Math.round($('.main').clientHeight * 0.42), { remember: false });
+  try {
+    const b = currentBounds();
+    if (!coords.some(([lon, lat]) => lon < b.west || lon > b.east || lat < b.south || lat > b.north) || $('#map-wrap').classList.contains('is-collapsed')) return;
+    const lons = coords.map((c) => c[0]), lats = coords.map((c) => c[1]);
+    const r = windowRect();
+    app.selfMove = true;
+    app.map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: { top: 48 + r.top, bottom: 48 + (r.mapH - r.bottom), left: 48, right: 64 }, duration: 350, maxZoom: 16 });
+  } catch { /* a map with no size yet */ }
+}
+
+/** Journeys from the timetable on this device to the open place, for `when`; the first drawn; live news asked if switched on. */
+async function planTransit(when = null) {
+  const res = app.openResult, origin = app.originUsed;
+  if (!res || !origin) return;
+  const p = res.place, key = p.key;
+  when = when || (app.tplan?.key === key ? app.tplan.when : null) || { mode: 'now', time: '' };
+  const city = app.travel.cityAt(origin);
+  const t = { key, when, busy: true, sel: 0 };
+  app.tplan = t; drawTransit(); redrawCard();
+  let r = null;
+  try {
+    r = await app.travel.transit.plan({ base: app.travel.transitBase, from: { lat: origin.lat, lon: origin.lon, name: app.originName || '' }, to: { lat: p.lat, lon: p.lon, name: p.name || '' }, at: whenMoment(when, city?.tz), arriveBy: when.mode === 'arrive' });
+  } catch (e) { r = { ok: false, why: String(e?.message || e) }; }
+  if (app.tplan !== t) return; // another place, another time, or cleared meanwhile
+  if (!r.ok) {
+    app.tplan = null;
+    if (serviceOn(app.prefs, 'transit') && r.why === 'none') return askTransitServer();
+    app.tplan = { key, when, error: r.why === 'none' ? 'No timetable on this device covers this journey.' : `Could not work out journeys here (${r.why}).` };
+    redrawCard(); return;
+  }
+  app.tplan = { key, when, result: r, sel: bestJourney(r.journeys, when.mode === 'arrive'), live: null };
+  drawTransit(); redrawCard();
+  bringIntoView(journeyCoords(r.journeys[app.tplan.sel]));
+  checkLive();
+}
+
+function selectJourney(i) {
+  const t = app.tplan;
+  if (!t?.result || i === t.sel) return;
+  t.sel = i; t.live = null;
+  drawTransit(); redrawCard();
+  bringIntoView(journeyCoords(t.result.journeys[i]));
+  checkLive();
+}
+
+/** Live delays for the chosen journey: ONE request, only with the switch on and a connection; any failure keeps the scheduled times, quietly. */
+async function checkLive() {
+  const t = app.tplan, j = t?.result?.journeys?.[t.sel || 0];
+  if (!j || !liveServer(app.prefs) || navigator.onLine === false) return;
+  t.liveHost = serverHost(liveServer(app.prefs));
+  t.live = { busy: true }; redrawCard();
+  try { const lv = await app.services.live(j); if (app.tplan === t && t.result.journeys[t.sel] === j) t.live = lv; }
+  catch (e) { if (app.tplan === t) { t.live = null; t.liveFailed = String(e?.message || e); } } // kept for a look in the console, never shown
+  if (app.tplan === t) redrawCard();
 }
 
 /**
@@ -1990,6 +2101,7 @@ function openPlace(result, { reveal = true } = {}) {
   // The way drawn to another place goes with that place's card.
   if (app.route && app.route.key !== result.place.key) { app.route = null; drawRoute(); }
   if (app.transit && app.transit.key !== result.place.key) app.transit = null;
+  if (app.tplan && app.tplan.key !== result.place.key) { app.tplan = null; drawTransit(); }
   app.openKey = result.place.key;
   if (!result.place.loose && app.spot) { app.spot = null; drawSpots(); } // a marked spot (or a place off the list) lasts as long as its card
   app.state.place = result.place.loose ? null : result.place.key; // …and is not something a link can reopen
@@ -2035,7 +2147,8 @@ function showCard(result) {
   const body = card.querySelector('.sheet-body');
   const keep = body && card.dataset.key === result.place.key ? body.scrollTop : 0;
   const p = result.place, mode = travelMode();
-  const onDevice = !!app.travel?.onDevice, mayAsk = serviceOn(app.prefs, mode), canTransit = serviceOn(app.prefs, 'transit');
+  const onDevice = !!app.travel?.onDevice, mayAsk = serviceOn(app.prefs, mode === 'transit' ? 'walk' : mode), canTransit = serviceOn(app.prefs, 'transit');
+  const canPlan = !!(app.originUsed && app.travel?.cityAt(app.originUsed) && app.travel.cityAt(p));
   renderPlaceCard(card, result, {
     // Getting there: minutes both ways, what a tap on them will do (and whom it would ask), what was asked for.
     go: app.originUsed && app.travel ? {
@@ -2043,12 +2156,18 @@ function showCard(result) {
       times: app.travel.both(p, result.distance),
       route: app.route?.key === p.key ? app.route : null,
       transit: app.transit?.key === p.key ? app.transit : null,
-      routeHint: onDevice ? 'A tap shows the way, from the street map on this device.' : mayAsk ? `No street map on this device here: a tap asks ${serverHost(serviceUrl(app.prefs, mode))} for that one route.` : 'No street map on this device here: the minutes are estimates.',
+      transitPlan: app.tplan?.key === p.key ? app.tplan : null,
+      canPlan, liveHost: canPlan && liveServer(app.prefs) ? serverHost(liveServer(app.prefs)) : '',
+      onTransitWhen: (when) => planTransit(when), onSelectJourney: selectJourney, onClearTransit: clearTransit,
+      routeHint: mode === 'transit' ? '' : onDevice ? 'A tap shows the way, from the street map on this device.' : mayAsk ? `No street map on this device here: a tap asks ${serverHost(serviceUrl(app.prefs, mode))} for that one route.` : 'No street map on this device here: the minutes are estimates.',
       canTransit, transitHost: canTransit ? serverHost(serviceUrl(app.prefs, 'transit')) : '',
       canOrigin: true, isOrigin: !!app.from && app.from.key === p.key,
       onRoute: showRoute, onClearRoute: clearRoute, onTransit: showTransit,
       // The strip's own "Route": the way there by the minutes' mode, drawn on the map; a second tap clears it.
-      onQuickRoute: () => { if (app.route?.key === p.key && !app.route.busy) clearRoute(); else showRoute(mode); },
+      onQuickRoute: () => {
+        if (mode === 'transit') { if (app.tplan?.key === p.key && !app.tplan.busy) clearTransit(); else showTransit(); return; }
+        if (app.route?.key === p.key && !app.route.busy) clearRoute(); else showRoute(mode);
+      },
       onOrigin: () => setFrom(app.from && app.from.key === p.key ? null : p),
     } : null,
     // The words to look for in reviews: the terms this place matched, or all of them.
@@ -2127,6 +2246,7 @@ function closePlace() {
   // The way to this place goes with its card.
   if (app.route && (!app.openKey || app.route.key === app.openKey)) { app.route = null; drawRoute(); }
   if (app.transit && app.transit.key === app.openKey) app.transit = null;
+  if (app.tplan && (!app.openKey || app.tplan.key === app.openKey)) { app.tplan = null; drawTransit(); }
   // Raised for the card: back where the list stood.
   if (app.paneBeforeCard != null && app.divider && stackedLayout()) app.divider.settle(app.paneBeforeCard, { remember: false });
   app.paneBeforeCard = null;
@@ -2172,6 +2292,9 @@ async function applyPref(k, v) {
   if (k === 'googleSearch') scheduleGoogle();
   if (k === 'units') { try { app.scale?.setUnit(units()); } catch { /* no scale on this map */ } }
   if (k === 'travelMode') applyStateToControls();
+  // The live switch IS the agreement for its server: the words beside it say what is sent to whom.
+  if (k === 'transitLive' && v) { const host = serverHost(liveServer(app.prefs)); if (host && !hasConsent(app.prefs, host)) { app.prefs.routeConsent = { ...(app.prefs.routeConsent || {}), [host]: new Date().toISOString().slice(0, 10) }; await settings.set('prefs', app.prefs); } }
+  if (k === 'transitLive') app.cardDirty = true;
   if (k === 'routeAsk' || k === 'transitAsk' || k === 'transitUrl' || k === 'routeWalkUrl' || k === 'routeBikeUrl' || k === 'routeConsent') app.cardDirty = true;
   if (k === 'nameAsk' || k === 'nameSearchUrl') { app.remote = null; app.listSig = ''; }
 }
@@ -2228,7 +2351,8 @@ async function openSettings() {
       taught: app.taught.map((t) => ({ token: t.token, label: KINDS[t.kind] || t.kind })),
       onForget: async (token) => { app.taught = app.taught.filter((t) => t.token !== token); await settings.set('taught', app.taught); app.knowledge.forgetLearned(token); draw(); runSearch(); },
       namesInfo: app.names?.ready ? `Towns, streets and major places of the baked regions are found by name on this device (${app.names.places.length} towns and villages, ${app.names.features.length} features): nobody is asked.` : 'No gazetteer is on this device.',
-      onWithdraw: async (host) => { const c = { ...(app.prefs.routeConsent || {}) }; delete c[host]; await applyPref('routeConsent', c); draw(); },
+      transitCities: app.travel?.cities || [],
+      onWithdraw: async (host) => { const c = { ...(app.prefs.routeConsent || {}) }; delete c[host]; await applyPref('routeConsent', c); if (host === serverHost(liveServer(app.prefs))) await applyPref('transitLive', false); draw(); },
       onRemoveKept: async (id) => { await removeKept(id, app.overpass.db); draw(); },
       onClose: closeModals,
       onChange: async (k, v) => {
