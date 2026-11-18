@@ -249,7 +249,8 @@ one registry.
   anywhere in eumeter or another app, the Home key lands in the session's
   room (its main page if pressed while home is in front; where it was if
   already inside the room). Paused sessions don't count; several running =
-  the newest. The in-app home button still leaves rooms.
+  the one started last; only this phone's own sessions; a switch in
+  Settings turns it off (§8 item 9). The in-app home button still leaves rooms.
 - euhome (**Follow eumeter's rooms**): do-not-disturb on while a quiet
   room's rules are in force; put back only if euhome changed it.
 - Desktop: `context` op and `$XDG_RUNTIME_DIR/eu/context.json`.
