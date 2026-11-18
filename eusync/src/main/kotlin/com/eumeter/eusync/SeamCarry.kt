@@ -15,9 +15,9 @@ import com.eumeter.seam.EuSeam
  * folder, reached over its family door (eu-seam EuCarry answers eusync and
  * nothing else), as one [SuiteTree] eusync can mirror like a room.
  *
- * BUILT, NOT YET RUN: no pass of eusync's uses it until Jim decides where
- * `eusuite/` lives on the Drive or server (docs/INTEGRATION_BUILD.md §5.8).
- * Until then eusync doesn't offer "carrier", so no app shows its switch.
+ * Run by [RoomSync.syncSuite] after the record's pass, mirrored to
+ * `<record>/eusuite/` (docs/EUSUITE.md); eusync offers "carrier"
+ * ([FamilyOffers]) while it carries a record, so apps show their switch.
  */
 class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : CarryPort {
     override fun list(): Map<String, String>? =

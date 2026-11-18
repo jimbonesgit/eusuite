@@ -43,6 +43,12 @@ class RoomSync(
         @Volatile var lastOp: String = ""
             private set
 
+        /** The family's pass, on the live line and in the history. */
+        const val SUITE_SUBJECT = "Family apps"
+        const val SUITE_SUBJECT_ROW = "family apps"
+        /** eusync's keeping for apps not on this phone (SuiteTree.elsewhere), under filesDir. */
+        const val SUITE_ELSEWHERE_DIR = "eusuite-elsewhere"
+
         /** How often every room is walked in full regardless of the cheap
          *  check — the foolproof backstop behind the fast path. */
         const val FULL_WALK_EVERY_MS = 24 * 60 * 60_000L
@@ -254,6 +260,62 @@ class RoomSync(
 
     private fun reportToEumeter(ok: Boolean, note: String, pulled: Int = 0) =
         reportToEumeter(context, ok, note, pulled)
+
+    /**
+     * THE FAMILY'S PASS (docs/EUSUITE.md): the apps' carry folders to
+     * `<record>/eusuite/` and back, on this record's endpoint, with the
+     * suite's OWN agreements ([SuitePass.stateKey]). The worker calls it
+     * after the record's pass succeeded, in the same run.
+     *
+     * Never throws for a failure of its own (an app that stops answering, a
+     * dropped connection): the record's pass has already counted, and the
+     * outcome says what stopped. Returns null when it did not run — not the
+     * record, a stood-down device, or another sync holding the lock (an
+     * unattended pass; the next one carries it). A Stop is passed on.
+     *
+     * History: one row under "family apps", only when something moved or it
+     * stopped — a quiet suite adds nothing to the list.
+     */
+    fun syncSuite(room: EusyncStore.Room): com.eumeter.eusync.core.SuitePass.Outcome? {
+        if (room.kind != "main" || !room.mirrored) return null
+        // Stood down for this record = stood down for the family's folder too.
+        if (store.revoked(room.key) != null) return null
+        if (!LOCK.tryLock()) return null
+        try {
+            runningSince = System.currentTimeMillis()
+            currentOp = "$SUITE_SUBJECT \u2014 starting"
+            lastOp = currentOp
+            val key = com.eumeter.eusync.core.SuitePass.stateKey(room.key)
+            val state = store.loadSyncState(key)
+            // Files of apps not on this phone, kept until they arrive: eusync's own private folder.
+            val elsewhere = com.eumeter.eusync.core.FileTree(
+                java.io.File(context.filesDir, SUITE_ELSEWHERE_DIR).apply { mkdirs() },
+            )
+            val outcome = com.eumeter.eusync.core.SuitePass(
+                SeamCarryPort.suite(context, elsewhere), endpoint,
+                onProgress = { op -> currentOp = "$SUITE_SUBJECT \u2014 $op"; lastOp = currentOp },
+                onCheckpoint = { store.saveSyncState(key, it) },
+            ).run(state)
+            store.saveSyncState(key, state)
+            store.setLastSuiteAt(room.key, System.currentTimeMillis())
+            outcome.error?.let { android.util.Log.w("eusync", "family apps' pass stopped", it) }
+            if (outcome.moved || outcome.failed) {
+                val r = outcome.result
+                store.addSyncEvent(
+                    SUITE_SUBJECT_ROW, ok = !outcome.failed, note = outcome.note(),
+                    pulled = r?.pulledPaths.orEmpty(), pushed = r?.pushedPaths.orEmpty(),
+                    deleted = r?.deletedPaths.orEmpty(), conflicts = r?.conflictPaths.orEmpty(),
+                    tookMs = System.currentTimeMillis() - runningSince,
+                    digest = outcome.digest(),
+                )
+            }
+            return outcome
+        } finally {
+            runningSince = 0L
+            currentOp = ""
+            LOCK.unlock()
+        }
+    }
 
     /**
      * Per-journal byte offsets captured at state load — where THIS RUN's

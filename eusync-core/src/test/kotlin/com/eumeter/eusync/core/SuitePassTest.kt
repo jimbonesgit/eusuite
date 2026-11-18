@@ -1,0 +1,314 @@
+package com.eumeter.eusync.core
+
+import com.eumeter.common.CarryJournal
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * `eusuite/` inside the record, remote side only (docs/EUSUITE.md): the
+ * record's own pass leaves it out both ways, and the suite's pass carries
+ * it with its own agreements, after the record's, in the same run.
+ */
+class SuitePassTest {
+
+    /** In-memory endpoint: path → bytes; refs are "mem:<path>". Folders exist once made or once holding a file. */
+    private class MemEndpoint : Endpoint {
+        val files = sortedMapOf<String, ByteArray>()
+        val dirs = mutableSetOf<String>()
+        var lists = 0
+        override val rootRef = "mem:"
+
+        private fun pathOf(ref: String) = ref.removePrefix("mem:").trimStart('/')
+
+        override fun list(dirRef: String): List<Endpoint.Entry> {
+            lists++
+            val dir = pathOf(dirRef)
+            val out = mutableListOf<Endpoint.Entry>()
+            val seenDirs = mutableSetOf<String>()
+            for (path in files.keys + dirs.map { "$it/" }) {
+                if (dir.isNotEmpty() && !path.startsWith("$dir/")) continue
+                val rest = if (dir.isEmpty()) path else path.removePrefix("$dir/")
+                if (rest.isEmpty()) continue
+                val name = rest.substringBefore('/')
+                if (rest.contains('/')) {
+                    if (seenDirs.add(name)) out += Endpoint.Entry("mem:" + (if (dir.isEmpty()) name else "$dir/$name"), name, true, null)
+                } else {
+                    out += Endpoint.Entry("mem:$path", name, false, Digest.md5(files.getValue(path)))
+                }
+            }
+            return out
+        }
+
+        override fun download(ref: String): ByteArray = files.getValue(pathOf(ref))
+
+        override fun uploadNew(dirRef: String, name: String, bytes: ByteArray): Pair<String, String?> {
+            val dir = pathOf(dirRef)
+            val path = if (dir.isEmpty()) name else "$dir/$name"
+            files[path] = bytes
+            return "mem:$path" to Digest.md5(bytes)
+        }
+
+        override fun uploadUpdate(ref: String, bytes: ByteArray): String? {
+            files[pathOf(ref)] = bytes
+            return Digest.md5(bytes)
+        }
+
+        override fun createDir(parentRef: String, name: String): String {
+            val dir = pathOf(parentRef)
+            val path = if (dir.isEmpty()) name else "$dir/$name"
+            dirs += path
+            return "mem:$path"
+        }
+
+        override fun delete(ref: String) {
+            files.remove(pathOf(ref))
+        }
+
+        fun text(p: String) = files[p]?.let { String(it) }
+    }
+
+    /** Strict in-memory tree with real stats (size:counter). */
+    private class MemTree : LocalTree {
+        val files = sortedMapOf<String, ByteArray>()
+        private val stamps = HashMap<String, Long>()
+        private var clock = 0L
+        override fun files() = files.keys.toSet()
+        override fun read(relpath: String) = files[relpath]
+        override fun write(relpath: String, bytes: ByteArray) { files[relpath] = bytes; stamps[relpath] = ++clock }
+        override fun delete(relpath: String) { files.remove(relpath); stamps.remove(relpath) }
+        override fun siblingNames(relpath: String): Set<String> {
+            val dir = relpath.substringBeforeLast('/', "")
+            return files.keys.filter { it.substringBeforeLast('/', "") == dir }.map { it.substringAfterLast('/') }.toSet()
+        }
+        override fun stat(relpath: String) = files[relpath]?.let { "${it.size}:${stamps[relpath]}" }
+        override fun listDir(relpath: String): List<Pair<String, Boolean>>? {
+            val prefix = if (relpath.isEmpty()) "" else "$relpath/"
+            val kids = files.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }
+            if (kids.isEmpty()) return null
+            return kids.map { it.substringBefore('/') to it.contains('/') }.distinct()
+        }
+        fun text(p: String) = files[p]?.let { String(it) }
+    }
+
+    /** An app's carry folder over a port that can be told to stop answering. */
+    private class FlakyPort(val folder: MemTree) : CarryPort {
+        var silent = false
+        /** Writes accepted before the app stops taking them; null = always. */
+        var writesLeft: Int? = null
+        override fun list(): Map<String, String>? = if (silent) null else folder.files.keys.associateWith { folder.stat(it)!! }
+        override fun read(relpath: String): ByteArray? = if (silent) null else folder.read(relpath)
+        override fun write(relpath: String, bytes: ByteArray): Boolean {
+            if (silent) return false
+            writesLeft?.let { if (it <= 0) return false; writesLeft = it - 1 }
+            folder.write(relpath, bytes); return true
+        }
+        override fun delete(relpath: String) { if (!silent) folder.delete(relpath) }
+    }
+
+    private fun place(uid: String, name: String, at: Long, by: String) =
+        CarryJournal.line(uid, at, by, JSONObject().put("name", name)) + "\n"
+
+    private fun record(vararg files: Pair<String, String>) = MemTree().apply { files.forEach { (p, t) -> write(p, t.toByteArray()) } }
+
+    // ── The record's pass leaves eusuite/ out, both ways ──────────────────
+
+    @Test fun recordPassNeitherPullsNorDeletesTheSuite() {
+        val remote = MemEndpoint()
+        remote.files["data.json"] = "{}".toByteArray()
+        remote.files["journal/w1.jsonl"] = "{\"kind\":\"header\"}\n".toByteArray()
+        remote.files["eusuite/euweather/places/A.jsonl"] = place("home", "Home", 1, "A").toByteArray()
+        remote.files["eusuite/README.txt"] = "the family's folder".toByteArray()
+        val local = MemTree()
+        // An agreement for a suite path (as if a buggy earlier build had made
+        // one) must not make the record's pass delete it remotely either.
+        val state = mutableMapOf(
+            "eusuite/README.txt" to FileState("mem:eusuite/README.txt", Digest.md5("the family's folder".toByteArray()), "x"),
+        )
+        val r = MirrorSync(local, remote).sync(state)
+        assertEquals(setOf("data.json", "journal/w1.jsonl"), local.files())
+        assertTrue(r.pulledPaths.none { MirrorSync.isSuitePath(it) })
+        assertTrue(r.deletedPaths.isEmpty())
+        assertNotNull(remote.files["eusuite/euweather/places/A.jsonl"])
+        assertNotNull(remote.files["eusuite/README.txt"])
+
+        // A local eusuite/ (never written by anything, but say one appeared)
+        // is not pushed by the record either.
+        local.write("eusuite/stray.txt", "x".toByteArray())
+        MirrorSync(local, remote).sync(state)
+        assertNull(remote.files["eusuite/stray.txt"])
+        // …nor by the quick lane's push, nor a named one.
+        assertTrue(MirrorSync(local, remote).pushLocalChanges(state)!!.pushedPaths.isEmpty())
+        assertTrue(MirrorSync(local, remote).syncOnePath(state, "eusuite/stray.txt")!!.skipped)
+        assertNull(remote.files["eusuite/stray.txt"])
+    }
+
+    @Test fun suiteChangesNeverMakeTheRecordWalk() {
+        val remote = MemEndpoint()
+        val local = record("data.json" to "{}", "journal/w1.jsonl" to "{\"kind\":\"header\"}\n")
+        val state = mutableMapOf<String, FileState>()
+        val sig = MirrorSync(local, remote).sync(state).signature
+        // the family's folder appears and changes under the record
+        remote.files["eusuite/euweather/places/B.jsonl"] = place("work", "Work", 2, "B").toByteArray()
+        val again = MirrorSync(local, remote).sync(state, priorSignature = sig)
+        assertTrue("the record's skip must not see eusuite/", again.skipped)
+    }
+
+    // ── The suite's pass, composed the way the run composes it ────────────
+
+    /** One device: its record folder, its apps' carry folders, eusync's keeping, two agreement sets. */
+    private inner class Device(val name: String, apps: Map<String, MemTree>) {
+        val record = record("data.json" to "{}")
+        val recordState = mutableMapOf<String, FileState>()
+        val suiteState = mutableMapOf<String, FileState>()
+        val elsewhere = MemTree()
+        val ports = apps.mapValues { FlakyPort(it.value) }.toMutableMap()
+
+        fun suite() = SuiteTree(ports.mapValues { PortTree(it.value) as LocalTree }, elsewhere)
+
+        /** The run: record first, then the suite (unless the record failed). */
+        fun run(remote: MemEndpoint): SuitePass.Outcome {
+            MirrorSync(record, remote).sync(recordState)
+            return SuitePass(suite(), remote).run(suiteState)
+        }
+    }
+
+    @Test fun twoDevicesCarryThroughTheRecordsRemoteWithSeparateAgreements() {
+        val remote = MemEndpoint()
+        val phoneWeather = MemTree().apply { write("places/phone.jsonl", place("home", "Home", 100, "phone").toByteArray()) }
+        val phone = Device("phone", mapOf("euweather" to phoneWeather))
+        val laptop = Device("laptop", emptyMap())   // no euweather here
+
+        val first = phone.run(remote)
+        assertFalse(first.failed)
+        assertEquals(listOf("eusuite/euweather/places/phone.jsonl"), first.result!!.pushedPaths)
+        assertEquals("euweather: 1 up", first.digest())
+
+        val l1 = laptop.run(remote)
+        assertEquals("euweather: 1 down", l1.digest())
+        // kept aside for an app that isn't here, never in the record folder
+        assertEquals(setOf("euweather/places/phone.jsonl"), laptop.elsewhere.files())
+        assertTrue(laptop.record.files().none { MirrorSync.isSuitePath(it) })
+        assertTrue(phone.record.files().none { MirrorSync.isSuitePath(it) })
+        // two agreement sets, never mixed
+        for (d in listOf(phone, laptop)) {
+            assertTrue(d.recordState.keys.none { MirrorSync.isSuitePath(it) })
+            assertTrue(d.suiteState.keys.filter { it != MirrorSync.ROOT_SIG_KEY }.all { MirrorSync.isSuitePath(it) })
+            assertFalse(d.suiteState.containsKey("data.json"))
+        }
+        // nothing moves twice
+        assertNull(laptop.run(remote).digest())
+        assertNull(phone.run(remote).digest())
+
+        // euweather arrives on the laptop: adopted, then it adds its own place
+        val laptopWeather = MemTree()
+        laptop.ports["euweather"] = FlakyPort(laptopWeather)
+        val adopt = laptop.run(remote)
+        assertEquals(1, adopt.adopted)
+        assertTrue(laptop.elsewhere.files().isEmpty())
+        laptopWeather.write("places/laptop.jsonl", place("work", "Work", 200, "laptop").toByteArray())
+        assertEquals("euweather: 1 up", laptop.run(remote).digest())
+        assertEquals("euweather: 1 down", phone.run(remote).digest())
+
+        val onPhone = CarryJournal.live(phoneWeather.files.values.map { String(it) })
+        val onLaptop = CarryJournal.live(laptopWeather.files.values.map { String(it) })
+        assertEquals(setOf("home", "work"), onPhone.keys)
+        assertEquals(onPhone.keys, onLaptop.keys)
+        assertTrue(remote.files.keys.none { "conflict" in it })
+        // the record is untouched by any of it
+        assertTrue(remote.files.keys.filter { !MirrorSync.isSuitePath(it) }.all { it == "data.json" })
+    }
+
+    @Test fun anAppSwitchedOffOrEmptiedNeverTakesFilesOffTheRemote() {
+        val remote = MemEndpoint()
+        val weather = MemTree().apply { write("places/phone.jsonl", place("home", "Home", 100, "phone").toByteArray()) }
+        val phone = Device("phone", mapOf("euweather" to weather))
+        phone.run(remote)
+        val carried = "eusuite/euweather/places/phone.jsonl"
+        assertNotNull(remote.files[carried])
+
+        // switched off: no longer a part — its files go to eusync's keeping, not away
+        phone.ports.remove("euweather")
+        val off = phone.run(remote)
+        assertFalse(off.failed)
+        assertNotNull(remote.files[carried])
+        assertEquals(setOf("euweather/places/phone.jsonl"), phone.elsewhere.files())
+
+        // back on, but reinstalled with an empty folder: handed back, not deleted
+        val fresh = MemTree()
+        phone.ports["euweather"] = FlakyPort(fresh)
+        phone.run(remote)
+        assertNotNull(remote.files[carried])
+        assertEquals(setOf("places/phone.jsonl"), fresh.files())
+
+        // the remote copy lost (someone tidied the Drive): put back, the local one kept
+        remote.files.remove(carried)
+        phone.run(remote)
+        assertNotNull(remote.files[carried])
+        assertEquals(setOf("places/phone.jsonl"), fresh.files())
+    }
+
+    @Test fun twoVersionsOfACarryFileCombineInsteadOfConflicting() {
+        val remote = MemEndpoint()
+        val carried = "eusuite/euweather/places/phone.jsonl"
+        remote.files[carried] = place("home", "Home", 100, "phone").toByteArray()
+        // first sight with different bytes (state wiped, folder re-picked)
+        val weather = MemTree().apply { write("places/phone.jsonl", place("work", "Work", 200, "phone").toByteArray()) }
+        val phone = Device("phone", mapOf("euweather" to weather))
+        val out = phone.run(remote)
+        assertEquals(0, out.result!!.conflicts)
+        assertEquals(setOf("home", "work"), CarryJournal.live(listOf(weather.text("places/phone.jsonl")!!)).keys)
+        assertEquals(setOf("home", "work"), CarryJournal.live(listOf(remote.text(carried)!!)).keys)
+        assertTrue(weather.files().none { "conflict" in it })
+    }
+
+    @Test fun anAppThatStopsAnsweringEndsOnlyTheSuitesPassAndKeepsWhatTransferred() {
+        val remote = MemEndpoint()
+        remote.files["eusuite/euweather/places/a.jsonl"] = place("a", "A", 1, "a").toByteArray()
+        remote.files["eusuite/euweather/places/b.jsonl"] = place("b", "B", 2, "b").toByteArray()
+        val weather = MemTree()
+        val phone = Device("phone", mapOf("euweather" to weather))
+        phone.ports.getValue("euweather").writesLeft = 1   // takes one file, then refuses
+        val saved = mutableListOf<Map<String, FileState>>()
+        MirrorSync(phone.record, remote).sync(phone.recordState)
+        val out = SuitePass(phone.suite(), remote, onCheckpoint = { saved += HashMap(it) }).run(phone.suiteState)
+        assertTrue(out.failed)
+        assertTrue(out.note().startsWith("family apps: stopped"))
+        // the record's pass counted, the one file that went in is agreed
+        assertEquals(setOf("data.json"), remote.files.keys.filter { !MirrorSync.isSuitePath(it) }.toSet())
+        assertEquals(setOf("places/a.jsonl"), weather.files())
+        assertTrue(saved.isNotEmpty())
+        assertTrue("eusuite/euweather/places/a.jsonl" in saved.last())
+        assertFalse("eusuite/euweather/places/b.jsonl" in saved.last())
+
+        // silent from the start: stops before touching anything
+        phone.ports.getValue("euweather").silent = true
+        val silent = SuitePass(phone.suite(), remote).run(phone.suiteState)
+        assertTrue(silent.failed)
+        assertEquals(2, remote.files.keys.count { MirrorSync.isSuitePath(it) })
+
+        // answering again: the rest arrives, nothing pulled twice
+        phone.ports.getValue("euweather").silent = false
+        phone.ports.getValue("euweather").writesLeft = null
+        val next = SuitePass(phone.suite(), remote).run(phone.suiteState)
+        assertFalse(next.failed)
+        assertEquals(listOf("eusuite/euweather/places/b.jsonl"), next.result!!.pulledPaths)
+    }
+
+    @Test fun aStopIsPassedOnNotSwallowed() {
+        val remote = MemEndpoint()
+        remote.files["eusuite/euweather/places/a.jsonl"] = place("a", "A", 1, "a").toByteArray()
+        SyncInterrupt.request()
+        try {
+            SuitePass(SuiteTree(emptyMap(), MemTree()), remote).run(mutableMapOf())
+            org.junit.Assert.fail("a Stop must stop the whole run")
+        } catch (_: SyncInterruptedException) {
+        } finally {
+            SyncInterrupt.reset()
+        }
+    }
+}

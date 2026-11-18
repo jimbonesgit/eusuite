@@ -563,6 +563,14 @@ object DeskPrefs {
     fun setLastFullWalkAt(key: String, at: Long) =
         set("fullwalk-${key.hashCode()}", at.toString())
 
+    /** When the family's pass (docs/EUSUITE.md, SuitePass) last ran beside
+     *  this record — unattended quick passes carry it at most hourly. */
+    fun lastSuiteAt(key: String): Long =
+        get("suiteat-${key.hashCode()}")?.toLongOrNull() ?: 0L
+
+    fun setLastSuiteAt(key: String, at: Long) =
+        set("suiteat-${key.hashCode()}", at.toString())
+
     /** Last run's local signature — the cheap unchanged-check. */
     fun syncSignature(key: String): String? = get("sig-${key.hashCode()}")
 

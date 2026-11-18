@@ -450,6 +450,9 @@ class SyncManager {
          *  partial: it never records a whole-run signature or a full-walk
          *  stamp, and it walks the subtree rather than exchanging journals. */
         scope: String? = null,
+        /** A run nobody is waiting on (the heartbeat): it may carry the
+         *  family's pass too when one is due (see [syncSuite]). */
+        unattended: Boolean = false,
     ): String = synchronized(syncLock) {
         // Shared-in-place rooms have no local mirror of their own — they are
         // carried through the record's mirror, scoped (syncSharedRoom); a
@@ -628,10 +631,58 @@ class SyncManager {
             skipped = result.skipped,
             digest = digest,
         )
+        // THE FAMILY'S PASS (docs/EUSUITE.md): after the record's, in the
+        // same run, on the same endpoint — the record has carried, and a
+        // stood-down machine never got this far. Only on the record's whole
+        // runs, never a room's scoped one. A full check always carries it;
+        // non-quick and unattended runs at most hourly; a hand-asked QUICK
+        // sync never (it stays seconds). Its own failure never fails the run.
+        if (room.kind == "main" && scope == null) {
+            val due = System.currentTimeMillis() - DeskPrefs.lastSuiteAt(room.key) >=
+                com.eumeter.eusync.core.SuitePass.QUICK_EVERY_MS
+            if (thorough || ((!quick || unattended) && due)) syncSuite(room)
+        }
         refresh()
         return note
         } finally {
             carryDepth.decrementAndGet()
+        }
+    }
+
+    /**
+     * The family apps' carry folders (DeskSuite: `~/.local/share/<app>/carry`)
+     * to `<record>/eusuite/` and back, with the suite's OWN agreements. Called
+     * under [syncLock] from [syncRoom]. Never throws for a failure of its own;
+     * a Stop is passed on. History: one "family apps" row, only when
+     * something moved or it stopped.
+     */
+    private fun syncSuite(room: DeskPrefs.Room) {
+        val key = com.eumeter.eusync.core.SuitePass.stateKey(room.key)
+        val state = DeskPrefs.loadSyncState(key)
+        val startedAt = System.currentTimeMillis()
+        val outcome = runCatching {
+            com.eumeter.eusync.core.SuitePass(
+                DeskSuite.tree(com.eumeter.desk.XdgPaths.data), endpointFor(room),
+                onProgress = { op -> status.value = com.eumeter.eusync.core.ChangeSummary.progressLine("Family apps", op) },
+                onCheckpoint = { DeskPrefs.saveSyncState(key, it) },
+            ).run(state)
+        }.getOrElse { e ->
+            if (e is com.eumeter.eusync.core.SyncInterruptedException) throw e
+            // Building the endpoint or the tree failed: the record still counted.
+            com.eumeter.eusync.core.SuitePass.Outcome(null, 0, e)
+        }
+        DeskPrefs.saveSyncState(key, state)
+        DeskPrefs.setLastSuiteAt(room.key, System.currentTimeMillis())
+        outcome.error?.let { Forensics.note("family apps' pass stopped: ${it.stackTraceToString()}") }
+        if (outcome.moved || outcome.failed) {
+            val r = outcome.result
+            DeskPrefs.addSyncEvent(
+                SUITE_HISTORY_ROW, ok = !outcome.failed, note = outcome.note(),
+                pulled = r?.pulledPaths.orEmpty(), pushed = r?.pushedPaths.orEmpty(),
+                deleted = r?.deletedPaths.orEmpty(), conflicts = r?.conflictPaths.orEmpty(),
+                tookMs = System.currentTimeMillis() - startedAt,
+                digest = outcome.digest(),
+            )
         }
     }
 
@@ -670,7 +721,7 @@ class SyncManager {
      *  all — the record is not a room, and saying so confused the one
      *  thing most people are actually here for with a feature they may
      *  never use. */
-    fun syncAll(thorough: Boolean = false, quick: Boolean = false): Outcome {
+    fun syncAll(thorough: Boolean = false, quick: Boolean = false, unattended: Boolean = false): Outcome {
         // ROOMS FIRST, NEWEST FIRST, THE RECORD LAST — a shared room is
         // what another person is waiting on; the record only ever serves
         // this person's other devices. Same order as the phone's worker.
@@ -689,7 +740,7 @@ class SyncManager {
             if (stopped) break
             val isRecord = room.kind == "main"
             if (isRecord) hasRecord = true else roomsTotal++
-            runCatching { syncRoom(room, thorough, quick) }
+            runCatching { syncRoom(room, thorough, quick, unattended = unattended) }
                 .onSuccess {
                     ok++
                     if (isRecord) recordOk = true else roomsOk++
@@ -1022,6 +1073,9 @@ private val syncRequests = MutableStateFlow(0L to true)
 /** A single run moving this much is abnormal — say so in the UI rather
  *  than reporting a silent "syncing" for hours (2026-09-10). */
 private const val HEAVY_SYNC_BYTES = 25L * 1_048_576
+
+/** The family's pass in the sync history (docs/EUSUITE.md). */
+private const val SUITE_HISTORY_ROW = "family apps"
 
 /** A FULL check asked for while a run is in flight must not be lost to
  *  conflation behind a later quick ask — remembered here until a run
@@ -1569,7 +1623,7 @@ private fun runApp(args: Array<String>) = application {
                     com.eumeter.eusync.core.WalkSchedule.due(DeskPrefs.lastFullWalkAt(it.key))
             }
             manager.carry(if (walkDue) "full check…" else "quick sync…") {
-                manager.syncAll(quick = !walkDue)
+                manager.syncAll(quick = !walkDue, unattended = true)
             }
         }
     }

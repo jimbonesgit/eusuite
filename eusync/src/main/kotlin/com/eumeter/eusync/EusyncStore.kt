@@ -600,6 +600,15 @@ class EusyncStore private constructor(private val context: Context) {
         edit { it.put("fullwalk-${key.hashCode()}", at) }
     }
 
+    // When the family's pass (docs/EUSUITE.md, SuitePass) last ran beside
+    // this record — the unattended quick tick carries it at most hourly.
+    fun lastSuiteAt(key: String): Long =
+        load().optLong("suiteat-${key.hashCode()}", 0L)
+
+    fun setLastSuiteAt(key: String, at: Long) {
+        edit { it.put("suiteat-${key.hashCode()}", at) }
+    }
+
     // When a full walk was last ATTEMPTED, whether or not it finished. A
     // walk that dies partway (Doze, a dropped connection) leaves no
     // completion stamp, and every path that asks for one — the daily

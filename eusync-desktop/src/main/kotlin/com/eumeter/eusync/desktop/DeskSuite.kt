@@ -1,0 +1,35 @@
+package com.eumeter.eusync.desktop
+
+import com.eumeter.common.EuApps
+import com.eumeter.eusync.core.CarryFolderTree
+import com.eumeter.eusync.core.FileTree
+import com.eumeter.eusync.core.LocalTree
+import com.eumeter.eusync.core.SuiteTree
+import java.io.File
+
+/**
+ * THE CARRIER'S COMPUTER HALF (docs/EUSUITE.md): each family app's carry
+ * folder is a plain folder, `<data>/<app>/carry` (`~/.local/share/<app>/carry`),
+ * picked up when it exists — no app needs to be running, and an app gains a
+ * part the first time it makes its folder. Every other app's files wait in
+ * eusync's own `<data>/eusync/eusuite-elsewhere` and are handed over when
+ * the app's folder appears (SuiteTree.adopt).
+ */
+object DeskSuite {
+    const val ELSEWHERE_DIR = "eusuite-elsewhere"
+
+    /** The apps whose carry folders eusync looks for: the family, less eusync and eumeter (whose record has its own pass). */
+    val APPS: List<EuApps.App> = EuApps.ALL.filter { it != EuApps.EUSYNC && it != EuApps.EUMETER }
+
+    fun carryDir(data: File, app: EuApps.App): File = File(File(data, app.name), "carry")
+
+    fun elsewhereDir(data: File): File = File(File(data, EuApps.EUSYNC.name), ELSEWHERE_DIR)
+
+    /** The suite as this computer has it now, under [data] (XDG data home). */
+    fun tree(data: File): SuiteTree {
+        val parts = APPS.mapNotNull { app ->
+            carryDir(data, app).takeIf { it.isDirectory }?.let { app.name to (CarryFolderTree(it) as LocalTree) }
+        }.toMap()
+        return SuiteTree(parts, FileTree(elsewhereDir(data).apply { mkdirs() }))
+    }
+}

@@ -109,16 +109,37 @@ class MirrorSync(
      * record it as a whole-run signature or a full walk.
      */
     private val scope: String? = null,
+    /**
+     * THE FAMILY'S CARRY FILES (docs/EUSUITE.md): set only for the suite's
+     * own pass over `eusuite/`. Every carry file is one device's append-only
+     * journal (CarryJournal), so:
+     *  - absence proves nothing, in either direction — a file missing on one
+     *    side is copied back, never deleted on the other (an app reinstalled
+     *    with an empty folder, or switched off for a while, must not take
+     *    every device's places off the remote);
+     *  - two versions of a `.jsonl` combine by line union, never a conflict
+     *    copy (latest line per uid wins in the reader, so the union is
+     *    exactly right).
+     */
+    private val carry: Boolean = false,
 ) {
     private val scopeDir: String? = scope?.trim('/')?.takeIf { it.isNotBlank() }
 
-    /** Is [path] inside the scope (everything, when there is none)? */
+    /**
+     * Is [path] inside the scope? With no scope: everything except
+     * `eusuite/` — the family's folder is never part of the record's own
+     * pass (docs/EUSUITE.md rule 2): it is not pulled into the local record,
+     * and its absence there never deletes it from the remote. The suite has
+     * a pass of its own, scoped to it.
+     */
     private fun inScope(path: String): Boolean =
-        scopeDir == null || path == scopeDir || path.startsWith("$scopeDir/")
+        if (scopeDir == null) !isSuitePath(path)
+        else path == scopeDir || path.startsWith("$scopeDir/")
 
     /** Should the remote walk descend into directory [path] — on the way to the scope, or inside it? */
     private fun onScopePath(path: String): Boolean =
-        scopeDir == null || inScope(path) || scopeDir.startsWith("$path/")
+        if (scopeDir == null) !isSuitePath(path)
+        else inScope(path) || scopeDir.startsWith("$path/")
 
     /** Last time a checkpoint actually reached the caller. */
     private var lastCheckpointAt = 0L
@@ -209,6 +230,9 @@ class MirrorSync(
      * a real conflict copy must be kept.
      */
     private fun selfResolve(path: String, mine: ByteArray, theirs: ByteArray): ByteArray? {
+        if (carry && path.endsWith(".jsonl")) {
+            return ConflictSet.mergeJournals(String(mine), String(theirs)).toByteArray()
+        }
         if (!ConflictSet.isJournalPath(path)) return null
         return ConflictSet.mergeJournals(String(mine), String(theirs)).toByteArray()
     }
@@ -236,7 +260,9 @@ class MirrorSync(
     private fun remoteProbe(): String? {
         val root = runCatching { endpoint.list(endpoint.rootRef) }.getOrNull() ?: return null
         val sb = StringBuilder()
-        root.sortedBy { it.name }.forEach {
+        // `eusuite/` is not the record's (see inScope): its appearance must
+        // not read as the record having moved.
+        root.filter { scopeDir != null || !isSuitePath(it.name) }.sortedBy { it.name }.forEach {
             sb.append(it.name).append(':').append(it.isDir).append(':')
                 .append(it.sig ?: "").append('\n')
         }
@@ -346,6 +372,8 @@ class MirrorSync(
         state: MutableMap<String, FileState>,
         path: String,
     ): Result? {
+        // Never a family carry file through the record's mirror.
+        if (scopeDir == null && isSuitePath(path)) return Result(0, 0, 0, 0, skipped = true)
         // STAT BEFORE READ. The agreement records this stat as "the file
         // as it stood when we hashed it". Taken AFTER the upload, an
         // append that landed between the read and the stat gave the
@@ -1013,7 +1041,7 @@ class MirrorSync(
             // writer retires one on purpose, once a carried snapshot holds
             // its rows, and that deletion must travel; a live journal's
             // absence still proves nothing.
-            val journalNeverDeleted = isJournalPath(path) &&
+            val journalNeverDeleted = carry || isJournalPath(path) &&
                 !com.eumeter.app.domain.sync.Journal.isSegmentName(path.substringAfterLast('/'))
             /**
              * A GENERATED PROJECTION IS NEVER PUSHED.
@@ -1268,7 +1296,11 @@ class MirrorSync(
         // never disagree about what "unchanged" means. Recorded only when it
         // can be taken in full: a half-answer here would authorise a skip on
         // evidence the next run never actually had.
-        if (skippedUnreadable == 0) {
+        // (The suite's pass never skips — it is scoped — so it takes no
+        // probe: two requests for nothing.)
+        if (carry) {
+            Unit
+        } else if (skippedUnreadable == 0) {
             remoteProbe()?.let { state[ROOT_SIG_KEY] = FileState("", it, "") }
         } else {
             state.remove(ROOT_SIG_KEY)
@@ -1303,6 +1335,16 @@ class MirrorSync(
 
         /** The folder that holds a record's rooms, each one a sync surface. */
         const val ROOMS_DIR = "rooms"
+
+        /**
+         * THE FAMILY'S FOLDER inside the record, on the remote side only
+         * (docs/EUSUITE.md). Every unscoped pass leaves it out; the suite's
+         * own pass is the only one that touches it.
+         */
+        const val SUITE_DIR = "eusuite"
+
+        /** Is [path] `eusuite` or anything under it? */
+        fun isSuitePath(path: String): Boolean = path == SUITE_DIR || path.startsWith("$SUITE_DIR/")
 
         /** How deep rooms may nest before the quick paths stop looking. */
         const val ROOM_DEPTH = 2

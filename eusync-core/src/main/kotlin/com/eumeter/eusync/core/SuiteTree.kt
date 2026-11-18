@@ -11,8 +11,8 @@ package com.eumeter.eusync.core
  * first time it is here ([adopt]). So a phone without euweather neither
  * drops euweather's places nor pulls them again on every run.
  *
- * Not yet wired into eusync's runs: where `eusuite/` lives on the person's
- * Drive or server is Jim's call (docs/INTEGRATION_BUILD.md §5.8).
+ * Carried by [SuitePass], at `<record>/eusuite/` on the remote side only
+ * (docs/EUSUITE.md).
  */
 class SuiteTree(
     /** app name → its carry folder on this device. */
@@ -113,4 +113,146 @@ class PortTree(private val port: CarryPort) : LocalTree {
     }
     override fun stat(relpath: String): String? = last[relpath] ?: listing()[relpath]
     override fun statAll(): Map<String, String>? = runCatching { listing() }.getOrNull()
+}
+
+/**
+ * [inner] seen from one folder up: every path gains `<prefix>/`. The suite
+ * tree knows only `<app>/<path>`; the scoped mirror that carries it speaks
+ * in paths from the record's root (`eusuite/<app>/<path>`), the same way a
+ * room's scoped run does. Paths outside the prefix don't exist here.
+ */
+class UnderTree(prefix: String, private val inner: LocalTree) : LocalTree {
+    private val dir = prefix.trim('/')
+
+    private fun strip(relpath: String): String? =
+        relpath.takeIf { it.startsWith("$dir/") }?.substring(dir.length + 1)?.takeIf { it.isNotEmpty() }
+
+    override fun files(): Set<String> = inner.files().mapTo(HashSet()) { "$dir/$it" }
+    override fun read(relpath: String): ByteArray? = strip(relpath)?.let { inner.read(it) }
+    override fun write(relpath: String, bytes: ByteArray) { strip(relpath)?.let { inner.write(it, bytes) } }
+    override fun delete(relpath: String) { strip(relpath)?.let { inner.delete(it) } }
+    override fun siblingNames(relpath: String): Set<String> = strip(relpath)?.let { inner.siblingNames(it) } ?: emptySet()
+    override fun stat(relpath: String): String? = strip(relpath)?.let { inner.stat(it) }
+    override fun statAll(): Map<String, String>? = inner.statAll()?.mapKeys { "$dir/${it.key}" }
+}
+
+/**
+ * THE SUITE'S OWN PASS (docs/EUSUITE.md §2): after the record's pass, in the
+ * same run, on the same connection — the family's carry folders mirrored to
+ * `<record>/eusuite/` and back.
+ *
+ *  - [SuiteTree.adopt] first, so files kept for an app that has since
+ *    arrived are handed to it before anything is compared;
+ *  - then [MirrorSync] scoped to `eusuite/` (the scoping rooms use), in its
+ *    carry mode: carry files are never deleted by absence and never
+ *    conflict;
+ *  - the state passed in is the suite's OWN agreements (never the record's),
+ *    so a suite change never makes the record walk again;
+ *  - it never throws for a failure of its own: an app that stops answering,
+ *    a refused write, a dropped connection end the suite's pass with
+ *    [Outcome.error], every agreement made until then checkpointed — the
+ *    record's pass has already counted. A Stop ([SyncInterruptedException])
+ *    is the one thing passed on, since it stops the whole run.
+ *
+ * The record is never read: the suite tree is the apps' folders only.
+ */
+class SuitePass(
+    private val suite: SuiteTree,
+    private val endpoint: Endpoint,
+    private val onProgress: (String) -> Unit = {},
+    private val onCheckpoint: (Map<String, FileState>) -> Unit = {},
+) {
+    data class Outcome(
+        /** Null when the pass failed before or during the mirror. */
+        val result: MirrorSync.Result?,
+        /** Files handed from eusync's keeping to their app before the mirror. */
+        val adopted: Int,
+        val error: Throwable? = null,
+    ) {
+        val failed: Boolean get() = error != null
+        val moved: Boolean get() = adopted > 0 || (result != null && !SyncNote.isQuiet(result.pulled, result.pushed, result.conflicts, result.deleted))
+
+        /**
+         * What moved, per app, in a line: "euweather: 2 down, 1 up". Null
+         * when nothing moved. Paths are `eusuite/<app>/…`.
+         */
+        fun digest(): String? {
+            val r = result ?: return null
+            val apps = LinkedHashMap<String, IntArray>()
+            fun app(path: String) = path.removePrefix("${MirrorSync.SUITE_DIR}/").substringBefore('/')
+            for (p in r.pulledPaths) apps.getOrPut(app(p)) { IntArray(2) }[0]++
+            for (p in r.pushedPaths) apps.getOrPut(app(p)) { IntArray(2) }[1]++
+            if (apps.isEmpty()) return null
+            return apps.entries.sortedBy { it.key }.joinToString("; ") { (name, n) ->
+                name + ": " + SyncNote.summarise(pulled = n[0], pushed = n[1], conflicts = 0, deleted = 0)
+            }
+        }
+
+        /** One line for the sync history. */
+        fun note(): String = when {
+            error != null -> "family apps: stopped \u2014 ${error.message ?: error.javaClass.simpleName}; the next run carries on"
+            else -> "family apps: " + (digest() ?: result?.note() ?: "nothing to carry")
+        }
+    }
+
+    fun run(state: MutableMap<String, FileState>): Outcome {
+        var adopted = 0
+        return try {
+            adopted = suite.adopt()
+            val result = MirrorSync(
+                UnderTree(MirrorSync.SUITE_DIR, suite), endpoint,
+                onProgress = onProgress,
+                onCheckpoint = onCheckpoint,
+                scope = MirrorSync.SUITE_DIR,
+                carry = true,
+            ).sync(state)
+            Outcome(result, adopted)
+        } catch (e: SyncInterruptedException) {
+            onCheckpoint(state)
+            throw e
+        } catch (e: Exception) {
+            onCheckpoint(state)
+            Outcome(null, adopted, e)
+        }
+    }
+
+    companion object {
+        /** The suite's agreements key beside a record's: its own state, never the record's. */
+        fun stateKey(recordKey: String): String = "$recordKey#${MirrorSync.SUITE_DIR}"
+
+        /**
+         * How often an UNATTENDED quick pass also carries the suite. Carry
+         * files are a device's places and settings, not something a person
+         * waits on by the second; full and ordinary passes always carry it,
+         * hand-pressed quick syncs never do (they stay seconds).
+         */
+        const val QUICK_EVERY_MS = 60 * 60_000L
+    }
+}
+
+/**
+ * A computer's carry folder (`~/.local/share/<app>/carry`) as a [LocalTree]:
+ * a plain [FileTree] that doesn't list a write in flight (`.<name>.part`,
+ * SafeFile's temp, or FileTree's own `<name>.part`) or any dot-file — the
+ * same files eu-seam's EuCarry leaves out on the phone.
+ */
+class CarryFolderTree(root: java.io.File) : LocalTree {
+    private val inner = FileTree(root)
+
+    private fun listed(relpath: String): Boolean {
+        val name = relpath.substringAfterLast('/')
+        return !name.startsWith(".") && !name.endsWith(".part")
+    }
+
+    override fun files(): Set<String> = inner.files().filterTo(HashSet(), ::listed)
+    override fun read(relpath: String): ByteArray? = inner.read(relpath)
+    override fun write(relpath: String, bytes: ByteArray) = inner.write(relpath, bytes)
+    override fun delete(relpath: String) = inner.delete(relpath)
+    override fun siblingNames(relpath: String): Set<String> = inner.siblingNames(relpath)
+    override fun stat(relpath: String): String? = inner.stat(relpath)
+    override fun statAll(): Map<String, String>? {
+        val out = HashMap<String, String>()
+        for (f in files()) out[f] = inner.stat(f) ?: return null
+        return out
+    }
 }

@@ -352,6 +352,7 @@ class EusyncWorker(
                     ),
                 )
             }
+            var recordCarried = false
             runCatching {
                 // A FULL CHECK EXCHANGES JOURNALS FIRST. The walk over a big
                 // record (thousands of cabinet files) can take minutes, and
@@ -396,6 +397,7 @@ class EusyncWorker(
                         }
                 }
                 anySucceeded = true
+                recordCarried = true
             }.onFailure { e ->
                 // Colliding with a running sync is normal — skip quietly.
                 // A REAL failure must not leave the previous "up to date"
@@ -449,6 +451,27 @@ class EusyncWorker(
                     if (consent || declinedQuick) permanentFailed = true else anyFailed = true
                 }
                 if (isNetworkTrouble(e)) networkFailed = true
+            }
+            // THE FAMILY'S PASS (docs/EUSUITE.md): after the record's, in the
+            // same run, on the same endpoint — only once the record carried
+            // (a stood-down device never gets here), and only on the record's
+            // whole runs, never a room's scoped one. A hand-asked Full check
+            // always carries it; the timers and eumeter's ordinary asks at
+            // most hourly (SuitePass.QUICK_EVERY_MS); a hand-pressed or
+            // eumeter-asked QUICK sync never — it stays seconds. Its own
+            // failure never fails the run: the record already counted.
+            if (recordCarried && room.kind == "main" && scope == null && !stopped) {
+                val due = System.currentTimeMillis() - store.lastSuiteAt(room.key) >=
+                    com.eumeter.eusync.core.SuitePass.QUICK_EVERY_MS
+                if (thorough || ((!quick || isPeriodic()) && due)) {
+                    try {
+                        RoomSync(applicationContext, endpoint, store, background = true).syncSuite(room)
+                    } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
+                        stopped = true
+                    } catch (e: Exception) {
+                        android.util.Log.w("eusync", "family apps' pass failed", e)
+                    }
+                }
             }
         }
         // The pass is over: the watchdog must not outlive it, or the

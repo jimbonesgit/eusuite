@@ -49,6 +49,9 @@
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
+        <!-- what eusync offers the family over its door (eu-seam): "carrier", FamilyOffers.kt -->
+        <meta-data android:name="com.eumeter.seam.offers" android:value=".FamilyOffers" />
+
         <receiver
             android:name=".SyncRequestReceiver"
             android:exported="true"
