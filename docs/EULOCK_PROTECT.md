@@ -82,6 +82,11 @@ and the way to seal the record itself worked out and built, but not
 deployed, behind a developer switch that is off and hidden
 ([RECORD_SEAL.md](RECORD_SEAL.md)).
 
+Jim, 2026-11-19: backups must run without unlocking the whole vault
+(so the backup keys stay on each device, as built). Old pieces left on the
+remote are no worry: as with the record's journals, only what changed is
+new — eulock only seals and opens; otherwise it works like the record.
+
 ## 5. Built (2026-11-18) — tested on the JVM, not yet on a device
 
 **The door (streaming, never a giant Bundle or socket line).**
