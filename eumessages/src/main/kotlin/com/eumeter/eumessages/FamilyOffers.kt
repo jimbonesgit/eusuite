@@ -22,22 +22,34 @@ import com.eumeter.seam.EuOffers
  *    from (ms; absent = since the current holding began). Answer: `holding`
  *    (none|messages|all), `since`, `room`, `items` (JSON: id, pkg, app,
  *    title, text, at, conv). A window: eumeter shows it and keeps nothing.
- *    Only while the bell is in use (Settings › eumeter's bell). Opening one is eumessages' HeldActivity (explicit, FAMILY_SEAM).
+ *    Always answered: with the bell off, `keep` = off and no items. Opening one is eumessages' HeldActivity (explicit, FAMILY_SEAM).
  *  - `trayClear` — lets everything since arg (or the holding's start) go.
+ *  - `trayKeep` — eumeter's bell sets what it keeps (arg off|messages|all); eumeter only.
  */
 class FamilyOffers : EuOffers {
     override fun offers(ctx: Context): List<String> {
         val store = Store.get(ctx)
         return buildList {
             if (store.shareWithEumeter) add("use")
-            if (Tray.inUse(store)) { add("tray"); add("trayClear") }
+            // the bell is always answered, so eumeter's bell is always there (Jim, 2026-11-19);
+            // with the bell off it says so and offers to turn it on
+            add("tray"); add("trayClear"); add("trayKeep")
         }
     }
 
-    override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? {
-        if (method == "tray" || method == "trayClear") {
+    override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
+
+    override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
+        if (method == "trayKeep") {
+            // what the bell keeps, chosen from eumeter's bell itself — eumeter only
+            if (caller != com.eumeter.common.EuApps.EUMETER.androidPackage) return null
+            val k = arg?.takeIf { it in setOf("off", "messages", "all") } ?: return null
             val store = Store.get(ctx)
-            if (!Tray.inUse(store)) return null
+            store.bellKeep = k
+            Tray.settle(ctx)
+            return Bundle()
+        }
+        if (method == "tray" || method == "trayClear") {
             val from = arg?.toLongOrNull()
             if (method == "trayClear") { Tray.clear(ctx, from ?: 0L); return Bundle() }
             return Tray.answer(ctx, from)

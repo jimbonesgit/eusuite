@@ -129,8 +129,10 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     val bellOnlySince: Long get() = prefs.getLong("bellOnlySince", 0L)
 
     /** Follow eumeter's rooms: a room that asks for "only in the bell" gets it during its session. Off unless asked. */
+    // ON unless turned off (Jim, 2026-11-19: the room's own "only in the bell" IS the asking;
+    // a second switch here, off by default, made rooms do nothing at all)
     var followRooms: Boolean
-        get() = prefs.getBoolean("followRooms", false)
+        get() = prefs.getBoolean("followRooms", true)
         set(v) { prefs.edit().putBoolean("followRooms", v).apply(); bump() }
     /** eumeter's room asks for "only in the bell" right now (set from its announcement; Tray.follow). */
     var roomOnlyInBell: Boolean

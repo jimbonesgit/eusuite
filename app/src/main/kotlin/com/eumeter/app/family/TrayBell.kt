@@ -58,7 +58,10 @@ import org.json.JSONArray
  * settings; this is a WINDOW onto its `tray` offer: read while shown, kept
  * nowhere in eumeter — eumeter still reads no notification itself.
  *
- * Absent when eumessages is missing or its bell is off. The count is what
+ * ALWAYS THERE when eumessages is installed (Jim, 2026-11-19: "I expected
+ * it at the top bar"); with the bell off it says so and offers Messages /
+ * Everything right there (eumessages' `trayKeep`). Absent only without
+ * eumessages. The count is what
  * came since the bell was last opened (only that moment is kept here). Asking
  * every few seconds is also the watchdog: eumessages wakes its listener when
  * asked, and the bell says so plainly when it still isn't hearing anything.
@@ -70,7 +73,8 @@ object TrayBellModel {
         val keep: String, val onlyInBell: Boolean, val listening: Boolean, val granted: Boolean,
         val since: Long, val room: String, val items: List<Item>,
     ) {
-        val shown: Boolean get() = keep != "off" || onlyInBell || items.isNotEmpty()
+        /** The bell keeps nothing now. */
+        val off: Boolean get() = keep == "off" && !onlyInBell
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("family-bell", Context.MODE_PRIVATE)
@@ -107,6 +111,14 @@ object TrayBellModel {
     }.isSuccess
 
     fun clear(ctx: Context) { EuSeam.call(ctx, EuApps.EUMESSAGES, "trayClear") }
+
+    /** What the bell keeps (off | messages | all), set in eumessages. */
+    fun keep(ctx: Context, what: String) { EuSeam.call(ctx, EuApps.EUMESSAGES, "trayKeep", what) }
+
+    /** eumessages is on this phone (the bell then always shows, even before it answers). */
+    fun installed(ctx: Context): Boolean = runCatching {
+        ctx.packageManager.getPackageInfo(EuApps.EUMESSAGES.androidPackage!!, 0); true
+    }.getOrDefault(false)
 }
 
 @Composable
@@ -124,7 +136,10 @@ fun TrayBell(tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, size: Dp 
             }
         }
     }
-    val s = state?.takeIf { it.shown } ?: return
+    val installed = remember { TrayBellModel.installed(ctx) }
+    if (!installed) return
+    // installed but not answering (an older eumessages, or not started yet): the bell still shows, and says so
+    val s = state ?: TrayBellModel.State("off", false, listening = false, granted = true, since = 0L, room = "", items = emptyList())
     var open by remember { mutableStateOf(false) }
     var seenAt by remember { mutableStateOf(TrayBellModel.seenAt(ctx)) }
     val fresh = s.items.count { it.at > seenAt }
@@ -167,7 +182,20 @@ fun TrayBell(tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, size: Dp 
                 style = MaterialTheme.typography.labelMedium, color = muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
-            if (s.items.isEmpty()) Text(
+            // the bell keeps nothing: said, with the choice right here
+            if (s.off) {
+                Text(
+                    "The bell keeps nothing yet. Keep a history of:",
+                    style = MaterialTheme.typography.bodyMedium, color = muted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                DropdownMenuItem(text = { EuLabel("Messages") }, onClick = {
+                    state = s.copy(keep = "messages"); Thread { TrayBellModel.keep(ctx, "messages") }.start(); poke++
+                })
+                DropdownMenuItem(text = { EuLabel("Everything, calls included") }, onClick = {
+                    state = s.copy(keep = "all"); Thread { TrayBellModel.keep(ctx, "all") }.start(); poke++
+                })
+            } else if (s.items.isEmpty()) Text(
                 "Nothing yet.", style = MaterialTheme.typography.bodyMedium, color = muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
