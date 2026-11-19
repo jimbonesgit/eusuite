@@ -53,6 +53,14 @@ import javax.inject.Singleton
  * keeps one. A slot whose row exists, or ever existed (an Undo is a
  * tombstone), is never written again.
  *
+ * FAMILY (R2): another family app fires one of its triggers through
+ * eumeter's door (EumeterOffers → [onFamilyFire]); the door has already
+ * named the caller (Android's calling package, signed alike). Matching
+ * routines run here, on this engine's own scope, with the firing's slot
+ * (FamilyTriggers.slotLabel) — so the same firing delivered twice, or seen
+ * on two devices, records one row — and a ledger of firings already run
+ * keeps a re-delivery from asking twice.
+ *
  * NOTHING DESTROYS (§5.4): a routine only adds entries and asks.
  */
 @Singleton
@@ -120,6 +128,36 @@ class RoutineEngine @Inject constructor(
         }
         prefs.edit().putLong(KEY_HANDLED, now).apply()
         rescheduleLocked()
+    }
+
+    // ── Family triggers (R2) ─────────────────────────────────────────────
+
+    private val ledger = com.eumeter.common.FamilyTriggers.Ledger().apply { load(prefs.getString(KEY_LEDGER, null)) }
+
+    /** What [app]'s triggers routines use here (answered to that app alone: EumeterOffers). */
+    fun wantedBy(app: String): List<com.eumeter.common.FamilyTriggers.Want> = Routines.wantsOf(store.routines.value, app)
+
+    /**
+     * A firing from a family app, already vetted (FamilyTriggers.vet) by the
+     * door. Returns how many routines it runs — at once; the running happens
+     * on this engine's scope, never on the caller's binder thread.
+     */
+    fun onFamilyFire(f: com.eumeter.common.FamilyTriggers.Fire): Int {
+        val matching = Routines.routinesFor(store.routines.value, f)
+        if (matching.isEmpty()) return 0
+        if (!ledger.first(com.eumeter.common.FamilyTriggers.ledgerKey(f), System.currentTimeMillis())) return 0
+        prefs.edit().putString(KEY_LEDGER, ledger.toJson()).apply()
+        scope.launch {
+            mutex.withLock {
+                val zone = zone()
+                val date = Instant.ofEpochMilli(f.at).atZone(zone).toLocalDate()
+                val slot = com.eumeter.common.FamilyTriggers.slotLabel(f)
+                // read again under the lock: an edit or a delete since the door counted wins
+                Routines.routinesFor(store.routines.value, f)
+                    .forEach { r -> runCatching { fire(r, f.at, date, slot, direct = false) } }
+            }
+        }
+        return matching.size
     }
 
     private suspend fun onAlarmAnswered(a: AlarmAnswers.Answer) {
@@ -195,6 +233,7 @@ class RoutineEngine @Inject constructor(
 
     private companion object {
         const val KEY_HANDLED = "handled_through"
+        const val KEY_LEDGER = "family_fired"
         const val LATE_LIMIT_MS = 30 * 60_000L
     }
 }

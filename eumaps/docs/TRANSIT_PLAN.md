@@ -130,10 +130,10 @@ dates in `DECISIONS.md`, 2026-11-18 (night)).
 
 | Piece | Where | What it does |
 |---|---|---|
-| Bake | `bake/bake_transit.py` | GTFS zip → `bake/out/food/transit/<id>.bin` + `index.json`. Stops (platforms) under their station, routes (names, kind, colours), patterns split so no trip overtakes another, trips as (first departure, shared time profile, service, headsign), services as one bit per day of the window, footpaths from `transfers.txt` (type 2 times, type 3 forbidden, station rows applied to their platforms) plus walking links to the 12 nearest stops within 300 m. Byte-shuffled typed columns, gzip — the walk graph's conventions. The file format is in the script's docstring; `decode()` is the reference reader. |
+| Bake | `bake/bake_transit.py` | GTFS zip → `bake/timetables/transit/<id>-<version>.bin` + `catalogue.json` (since 2026-11-19; was `bake/out/food/transit/`, bundled — see › Per city, on demand). Stops (platforms) under their station, routes (names, kind, colours), patterns split so no trip overtakes another, trips as (first departure, shared time profile, service, headsign), services as one bit per day of the window, footpaths from `transfers.txt` (type 2 times, type 3 forbidden, station rows applied to their platforms) plus walking links to the 12 nearest stops within 300 m. Byte-shuffled typed columns, gzip — the walk graph's conventions. The file format is in the script's docstring; `decode()` is the reference reader. |
 | Timetable | `web/src/transit/timetable.js` | Reads the file into typed arrays; builds stop → (pattern, position), reverse footpaths, a 250 m grid for "stops near a point"; local time in the city's zone (`localOf`, `momentOf`). |
 | Router | `web/src/transit/raptor.js` | **RAPTOR** (round k = at most k vehicles): earliest arrival from a POINT to a POINT, depart-at or arrive-by (backward rounds), up to 5 vehicles, the Pareto set time × changes per run, three runs for later (earlier) alternatives, `tidy` drops repeats and journeys beaten on every count (a journey with more changes must gain ≥ 2 min). Trips of the day before / after are offset by ∓ 24 h, so night journeys work. `reachMany`: one forward run → minutes to every listed place (or on foot when quicker). |
-| Engine + worker | `transit/engine.js`, `transit/worker.js` | Finds the city whose box holds the points, loads its file once, plans in a Web Worker (`TransitClient`, falls back to the page like the walk `Sweeper`). |
+| Engine + worker | `transit/engine.js`, `transit/worker.js` | Finds the kept city whose box holds the points, loads its file once from the device's shelf, plans in a Web Worker (`TransitClient`, falls back to the page like the walk `Sweeper`). |
 | Live | `transit/live.js`, `RouteServices.live` (route.js) | See below. |
 | View | `transit/view.js` | Map features (rides in the feed's line colour on a dark edge, walks dashed cream, stops as rings) and the card's transit part. |
 
@@ -225,11 +225,108 @@ outside it gives "this day is outside it" and the server / hand-off.
 
     bake/.venv/bin/python bake/bake_transit.py data/gtfs-src/leipzig/mdv_mastscharf_gtfs.zip \
       --id leipzig --name "Leipzig · MDV" --days 60 \
-      --source "Mitteldeutscher Verkehrsverbund (MDV), mdv_mastscharf_gtfs.zip|https://www.mdv.de/service/downloads/|CC BY 4.0 DE|2026-11-18" -o bake/out
+      --source "Mitteldeutscher Verkehrsverbund (MDV), mdv_mastscharf_gtfs.zip|https://www.mdv.de/service/downloads/|CC BY 4.0 DE|2026-11-18"
     bake/.venv/bin/python bake/bake_transit.py data/gtfs-src/paris/idfm_gtfs.zip \
       --id paris --name "Paris · Île-de-France" --days 60 \
-      --source "Île-de-France Mobilités, IDFM-gtfs.zip|https://transport.data.gouv.fr/resources/80921|Licence Mobilités (ODbL-based)|2026-11-18" -o bake/out
+      --source "Île-de-France Mobilités, IDFM-gtfs.zip|https://transport.data.gouv.fr/resources/80921|Licence Mobilités (ODbL-based)|2026-11-18"
+
+Both write into the shelf `bake/timetables/transit/` (the default `-o bake/timetables`; `-o bake/out`
+is refused, it rides in the APK). `--drop <id>` takes a city off the shelf.
 
 `--start YYYYMMDD` fixes the first day (default today). The feeds live in the gitignored
 `data/gtfs-src/`. Any GTFS feed works the same way; the stop_times file must be grouped by
 trip (the baker checks).
+
+---
+
+## Per city, on demand (2026-11-19)
+
+Jim: "that definitely fits transitious, motif or whatever also sounded good, we def open source
+non commercial and can give an email. timetables per city yes, paris is test case not to be
+downloaded weekly by everyone." So the timetables left the app: nothing is bundled, nothing is
+fetched for everyone, and nothing refreshes by itself unless a person asks for it, city by city.
+
+### How a city gets onto a phone
+
+1. **Jim bakes it by hand** (› Baking a city) into the shelf `bake/timetables/transit/`:
+   `<id>-<version>.bin` (version = the first 12 hex digits of the file's SHA-256, so a new bake
+   never reuses a name) and `catalogue.json`:
+
+       { "format": 1, "updated": "2026-11-19",
+         "cities": [ { "id": "paris", "name": "Paris · Île-de-France", "tz": "Europe/Paris",
+                       "start": "20261118", "days": 30, "end": "20261217", "bbox": [w, s, e, n],
+                       "baked": "2026-11-18", "version": "7b91d05ff7c0", "file": "paris-7b91d05ff7c0.bin",
+                       "bytes": 2243915, "rawBytes": 17747483, "sha256": "…64 hex…",
+                       "sources": [ { "name", "url", "licence", "date" } ], "counts": { … } } ] }
+
+2. **Jim publishes the shelf folder** beside the web app's static files (`docs/HOSTING.md` ›
+   Timetables). The app's built-in list address is `TIMETABLES.catalogue` in
+   `web/src/transit/shelf.js`; Settings › "Routing, transit and place-name servers" ›
+   **Timetables address** replaces it on a device.
+3. **A person opens Settings › Transit › "Timetables for a city".** Only then is the list read
+   (one small request to the timetables host — not in the background, not at start).
+   Each city not yet on the device: **"Get Paris · Île-de-France timetable · 2.2 MB"**, its window
+   and its credit.
+4. **Get** downloads that one file (progress shown), checks its length and SHA-256 against the
+   list, and only then stores it (Cache Storage `eumaps-timetables`) and points the shelf's record
+   at it. If anything fails — no connection, a cut-off download, a wrong checksum — nothing changes
+   and the row says so. The city is then planned offline exactly as before (the transit worker
+   reads its file from Cache Storage itself).
+5. **The city's row** (Settings › Transit): `Paris · Until 17 Dec`, its size and credit, **Remove**,
+   and **Keep up to date** (off). In its last 7 days: **"Ends 17 Dec — Refresh"**; after its last
+   day: **"Ended 17 Dec — Refresh"**; when a list read on a tap shows a newer bake: "— a newer one
+   runs to …" with Refresh. **Refresh** reads the list (a tap) and fetches the newer file the same
+   checked way; the old copy is used until the new one is whole, then deleted. "No newer timetable is
+   on the list yet; this one stays" when there is none.
+6. **Keep up to date** (per city, OFF by default): when on, at most once a day at start the list
+   is read and that city's newer file fetched (checked, same as Refresh). Only for the person who
+   switched it on, only for that city.
+
+Paris is treated like any city — and it is the test case: IDFM's feed covers about four weeks, so a
+Paris timetable ends within a month of its bake and its row says so; it is never refreshed for
+everyone.
+
+### Pieces
+
+| Piece | Where |
+|---|---|
+| Shelf (catalogue, download + check, replace-when-whole, remove, keep up to date, the row's dates) | `web/src/transit/shelf.js` |
+| Engine reads a kept city by its key (the page passes the shelf's list; the worker reads Cache Storage) | `transit/engine.js`, `transit/worker.js` |
+| The list's minutes follow the shelf | `travel.js` `setCities` |
+| Settings › Transit rows and picker | `ui.js` `renderTimetables`; actions in `main.js` `timetablesView` |
+| Service worker never sweeps the shelf's cache | `web/sw.js` (`KEEP`) |
+| Catalogue + versioned files; refuses `bake/out` | `bake/bake_transit.py` (`write`, `drop`, `end_day`) |
+
+Tests: `tests/test_bake_transit.py` (catalogue, file named by its hash, size/hash match, the end
+day, the old file of a city replaced, `bake/out` refused); `tests/run.html` "transit: city
+timetables on demand (the shelf)" (nothing asked until the picker, catalogue read once, checked
+download, a corrupt refresh refused with the old copy kept, a whole one replacing it and the old
+bytes deleted, an older bake not offered, the window's words, keep up to date off → nothing asked /
+on → once a day, stray files swept, Remove, a list that cannot be read); and
+`tests/transit.app.test.html` (none on the device at first, setting the address reads nothing,
+the picker offers "Get Town timetable · 1 KB", Get, "Until 29 Nov" without Refresh, "Ends 29 Nov"
+with Refresh a week before, the whole journey flow on the downloaded city, Remove takes "By transit"
+away).
+
+**Not yet:** the shelf is not published anywhere, so on a phone the picker says the list could not
+be read until Jim publishes it (or sets another address). Not run on a phone (Cache Storage
+under the WebView's asset origin, the worker reading it there).
+
+### Transitous
+
+Transitous (a volunteer-run MOTIS) serves **open-source, non-commercial** apps that identify
+themselves with a contact, are light on it, and link to `transitous.org/sources` (its terms as read
+on 2026-11-17 for `ROUTING.md` §12 — not re-read since; nothing was fetched from it). eumaps fits:
+it is open source and non-commercial (Jim, 2026-11-19), it asks only on a tap with the live switch
+on, one request per journey, kept 60 s, one in flight, a failing server set aside for 2 → 30 min.
+The credit line under live times reads "Timetables through this server — for Transitous:
+transitous.org/sources · © OpenStreetMap contributors" (`ROUTE.services.transit.credit`).
+
+**Identification:** ONE constant, `TRANSITOUS_CONTACT` in `web/src/route.js` — **a placeholder
+(`CONTACT-NOT-SET`) until Jim chooses the address** (the project's contact, never the person's).
+`TRANSIT_CLIENT` builds the line `eumaps/0.1 (open source, non-commercial; contact: …)`. A web page
+cannot set its own User-Agent, so the Android app takes that line from the page at start
+(`EumapsAndroid.transitClient`) and sends it as the User-Agent of GET requests to
+`api.transitous.org` only (`MainActivity.transitous`; any failure answers 502, which the page reads
+as a busy server and keeps the scheduled times). On the web build Transitous sees the page's address
+(Referer): the hosted page should name the same contact.

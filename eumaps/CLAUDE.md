@@ -68,11 +68,20 @@ where the spec left them open.
   a pan or a timer. Everything about those servers is the `ROUTE` object in
   `web/src/route.js`. The place card stands in the list's place (Jim,
   2026-11-18) with its strip Route · Google Maps · Share · More; the rest of
-  routing lives in its details. Transit: `docs/TRANSIT_PLAN.md` (plan, and › Built) — baked
-  city timetables (`bake/bake_transit.py` → `web/src/transit/`, RAPTOR in a worker; feeds in the
-  gitignored `data/gtfs-src/`, downloaded once by hand, never by a script), live delays ONLY behind
-  the off-by-default switch (`liveServer`), sending stops, never the person; tests
-  `tests/test_bake_transit.py` (rewrites `tests/fixtures/transit/`), the "transit:" sections,
+  routing lives in its details. Transit: `docs/TRANSIT_PLAN.md` (plan, › Built, › Per city, on demand) — baked
+  city timetables (`bake/bake_transit.py` → the shelf `bake/timetables/transit/` = versioned
+  `<id>-<hash>.bin` + `catalogue.json`; RAPTOR in a worker; feeds in the gitignored
+  `data/gtfs-src/`, downloaded once by hand, never by a script). **Per city, on demand, never
+  bundled** (Jim, 2026-11-19): Jim publishes the shelf beside the web app (HOSTING.md §6a); a
+  person opens Settings › Transit › "Timetables for a city" (only then is the catalogue read), taps
+  "Get <city> timetable · N MB", the file is checked (size + SHA-256) before it replaces the old
+  copy, kept in Cache Storage, removable (`web/src/transit/shelf.js`). Nothing refreshes by itself:
+  the row says "Ends 12 Dec — Refresh"; "Keep up to date" per city is OFF by default. Never put a
+  timetable under `bake/out` (it rides in the APK; the baker refuses). Live delays ONLY behind the
+  off-by-default switch (`liveServer`), sending stops, never the person; Transitous (open source,
+  non-commercial — eumaps is both) identified by ONE constant, `TRANSITOUS_CONTACT` in `route.js`
+  (placeholder until Jim picks it), sent as User-Agent by the Android app to that host only;
+  tests `tests/test_bake_transit.py` (rewrites `tests/fixtures/transit/`), the "transit:" sections,
   `tests/transit.app.test.html`. Walk/bike tests: the made-up town of
   `tests/test_bake_graph.py` (run it with `bake/.venv/bin/python` after any
   change to the baker — it rewrites `tests/fixtures/route/`), the "routing"

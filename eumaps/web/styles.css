@@ -479,3 +479,6 @@ bdi { unicode-bidi: isolate; }
 .place-card .grab { display: none; }
 .card-actions .btn[data-act=more] { flex: 0 0 auto; }
 .card-actions .btn[data-act=maps] { flex: 0 1 auto; min-width: 0; }
+/* Settings › Transit: a city timetable on this device, or one on the list to get */
+.tt-city { padding: 4px 0 6px; border-bottom: 1px solid var(--outline); }
+.tt-acts { display: inline-flex; gap: 6px; flex-shrink: 0; }

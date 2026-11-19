@@ -4,7 +4,8 @@
     bake/.venv/bin/python tests/test_bake_transit.py
 
 Writes the network as a GTFS zip, bakes it with bake/bake_transit.py, checks the file with the
-baker's own reference reader, and leaves it in tests/fixtures/transit/ — the SAME file the
+baker's own reference reader, and leaves it on a shelf in tests/fixtures/transit/transit/ (catalogue.json
++ town-<version>.bin, exactly as a phone downloads it) — the SAME file the
 browser tests (tests/transit.test.js, part of tests/run.html) plan on and check against a
 brute-force search, so the Python writer and the JavaScript reader are held to one fixture.
 
@@ -108,13 +109,30 @@ def main():
     src = os.path.join(OUT, 'town-gtfs.zip')
     n_trips = write_gtfs(src)
     raw, meta = bt.bake(src, city_id='town', name='Town', start='20261116', days=14, log=lambda *_: None)
-    gz = bt.write(raw, meta, OUT, [{'name': 'made up', 'url': '', 'licence': 'none', 'date': '2026-11-18'}])
-    os.remove(src)
-    m, a = bt.decode(open(os.path.join(OUT, 'food', 'transit', 'town.bin'), 'rb').read())
+    credit = [{'name': 'made up', 'url': '', 'licence': 'none', 'date': '2026-11-18'}]
     fails = []
     def check(cond, msg):
         print(('  ok  ' if cond else 'FAIL  ') + msg)
         if not cond: fails.append(msg)
+    # the shelf: a stale file of the same city is replaced, another city's is left alone
+    shelf = os.path.join(OUT, 'transit')
+    os.makedirs(shelf)
+    for n in ('town-000000000000.bin', 'other-111111111111.bin'): open(os.path.join(shelf, n), 'wb').write(b'old')
+    gz, entry = bt.write(raw, meta, OUT, credit)
+    os.remove(src)
+    body = open(os.path.join(shelf, entry['file']), 'rb').read()
+    cat = json.load(open(os.path.join(shelf, 'catalogue.json'), encoding='utf-8'))
+    import hashlib
+    check(cat['format'] == 1 and [c['id'] for c in cat['cities']] == ['town'] and cat['cities'][0] == entry, 'the catalogue lists the city once, as written')
+    check(entry['sha256'] == hashlib.sha256(body).hexdigest() and entry['bytes'] == len(body) == gz and entry['file'] == f'town-{entry["sha256"][:12]}.bin' and entry['version'] == entry['sha256'][:12], 'its file is named by its SHA-256; size and hash match the bytes')
+    check(entry['end'] == '20261129', f'its window ends on the last baked day, 29 Nov (16 Nov + 14 days − 1) — got {entry["end"]}')
+    check(sorted(os.listdir(shelf)) == sorted(['catalogue.json', entry['file'], 'other-111111111111.bin']), f'the city\'s older file is gone, another city\'s stays — {sorted(os.listdir(shelf))}')
+    os.remove(os.path.join(shelf, 'other-111111111111.bin'))
+    try:
+        bt.main(['x.zip', '--id', 'x', '--name', 'x', '-o', os.path.join(ROOT, 'bake', 'out')]); refused = False
+    except SystemExit: refused = True
+    check(refused, 'baking into bake/out (the APK\'s assets) is refused')
+    m, a = bt.decode(body)
     c = m['counts']
     check(c['trips'] == n_trips, f'every trip runs in the window and is kept ({c["trips"]} of {n_trips})')
     check(c['stops'] == 13 and c['stations'] == 12, f'13 stops (Centre has two platforms) in 12 stations — got {c["stops"]} / {c["stations"]}')

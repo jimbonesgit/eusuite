@@ -14,6 +14,8 @@ import com.eumeter.ui.routine.RoutineStep
 import com.eumeter.ui.routine.RoutineTrigger
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -23,6 +25,7 @@ import javax.inject.Inject
 /** Settings › Routines, a routine's editor and a routine's Ask (docs/ROUTINES.md). */
 @HiltViewModel
 class RoutinesViewModel @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val store: RoutineStore,
     private val catalog: RoutineCatalog,
     private val metricRepository: MetricRepository,
@@ -38,12 +41,26 @@ class RoutinesViewModel @Inject constructor(
     private val _surveys = MutableStateFlow<List<RoutineCatalog.SurveyChoice>>(emptyList())
     val surveys: StateFlow<List<RoutineCatalog.SurveyChoice>> = _surveys
 
+    private val _familyOffers = MutableStateFlow<List<com.eumeter.common.FamilyTriggers.Offers>>(emptyList())
+    /**
+     * Triggers other family apps offer (R2), one entry per installed app that
+     * lists any, in the family's own order (EuApps.ALL) — apps that offer
+     * none are simply not here.
+     */
+    val familyOffers: StateFlow<List<com.eumeter.common.FamilyTriggers.Offers>> = _familyOffers
+
     init { refresh() }
 
     fun refresh() {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { _choices.value = catalog.choices() }
             runCatching { _surveys.value = catalog.surveys() }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            // asked side by side: each absent or slow app costs at most the seam's timeout, once
+            val apps = com.eumeter.common.EuApps.ALL.filter { it != com.eumeter.common.EuApps.EUMETER && it.androidPackage != null }
+            val found = apps.map { app -> async { runCatching { com.eumeter.seam.EuTriggers.offersOf(appContext, app) }.getOrNull() } }.awaitAll()
+            _familyOffers.value = found.filterNotNull()
         }
     }
 

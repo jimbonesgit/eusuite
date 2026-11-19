@@ -25,6 +25,11 @@
         android:allowBackup="false"
         android:supportsRtl="true">
 
+        <!-- What eumaps offers the family (FamilyOffers.kt): "Arrive at a place" / "Leave a place"
+             for eumeter's routines, answered to eumeter alone, places only while the person's
+             switch in Settings is on. No new permission: the fixes are the map's own (◎). -->
+        <meta-data android:name="com.eumeter.seam.offers" android:value=".FamilyOffers" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

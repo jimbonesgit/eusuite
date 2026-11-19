@@ -6,8 +6,9 @@
 import { decodeTimetable, gunzipBytes, Timetable, momentOf, localOf, NO_BOARD, NO_ALIGHT } from '../web/src/transit/timetable.js';
 import { plan, forward, backward, endStops, reachMany, walkSeconds, tidy, TRANSIT } from '../web/src/transit/raptor.js';
 import { TransitEngine } from '../web/src/transit/engine.js';
+import { Shelf, MemoryShelfStore, parseCatalogue, cityState, newerIn, endOf, sizeWords, dayWords, sha256Hex, TIMETABLES } from '../web/src/transit/shelf.js';
 import { liveUrl, mergeLive, delayWords } from '../web/src/transit/live.js';
-import { RouteServices, liveServer, ROUTE, minutesLegend } from '../web/src/route.js';
+import { RouteServices, liveServer, ROUTE, minutesLegend, TRANSITOUS_CONTACT, TRANSIT_CLIENT } from '../web/src/route.js';
 import { journeyFeatures, journeyCoords, lineLabel, lineColor, renderTransitPlan, timetableCredit } from '../web/src/transit/view.js';
 import { whatLeaves } from '../web/src/ui.js';
 import { fmtDistance } from '../web/src/places.js';
@@ -55,7 +56,10 @@ export async function transitTests({ ok, eq, section }) {
   const hm = (ms) => new Intl.DateTimeFormat('en-GB', { timeZone: town.tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
 
   section('transit: the baked timetable is read');
-  const u = await gunzipBytes(await (await fetch(`${FIX}food/transit/town.bin`)).arrayBuffer());
+  const catalogue = await (await fetch(`${FIX}transit/catalogue.json`)).json();
+  const townEntry = catalogue.cities[0];
+  const townBytes = await (await fetch(`${FIX}transit/${townEntry.file}`)).arrayBuffer();
+  const u = await gunzipBytes(townBytes);
   const tt = new Timetable(decodeTimetable(u));
   eq([tt.nStops, tt.meta.counts.stations, tt.meta.start, tt.meta.days, tt.meta.tz], [13, 12, '20261116', 14, 'Europe/Berlin'], 'stops, stations, window and zone as the baker wrote them');
   const nameOf = (id) => ({ A1: 'West', A2: 'Second', 'C:A': 'Centre', 'C:B': 'Centre', A4: 'Fourth', A5: 'East', B1: 'North End', B2: 'North', B4: 'South', B5: 'South End', Dm: 'Mill', E1: 'Harbour', E2: 'Lighthouse' }[id]);
@@ -172,13 +176,17 @@ export async function transitTests({ ok, eq, section }) {
     const targets = [town.stops.B5[0], town.stops.B5[1], town.stops.A2[0], town.stops.A2[1], from.lat + 0.3, from.lon];
     const s = reachMany(tt, from, at(2026, 11, 16, 8), targets);
     eq([Math.round(s[0]), Math.round(s[1]) === walkSeconds(tt.distM(from.lat, from.lon, town.stops.A2[0], town.stops.A2[1])) || s[1] <= 330, s[2] > 3 * 3600], [990, true, true], 'South End in 16½ min (the change at Centre); Second no later than walking or riding; a place 33 km off only on foot');
-    const eng = new TransitEngine();
-    const r = await eng.many({ base: `${FIX}food/transit/`, from, at: at(2026, 11, 16, 8), targets });
-    ok(r.ok && Math.round(r.seconds[0]) === 990 && r.city.id === 'town', 'the engine finds the city by its box and answers the same');
-    const none = await eng.plan({ base: `${FIX}food/transit/`, from: { lat: -12.05, lon: -77.04 }, to: P('B5'), at: Date.now() });
-    eq([none.ok, none.why], [false, 'none'], 'a journey that leaves the baked city: "none" (the card offers the server or the hand-off)');
-    const gone = await new TransitEngine().index({ base: `${FIX}nowhere/` });
-    eq(gone, null, 'no timetables beside the food layer: none, quietly');
+    const reads = [];
+    const eng = new TransitEngine({ read: (c) => { reads.push(c.key); return townBytes.slice(0); } });
+    const kept = [{ ...townEntry, key: 'town-a.bin' }];
+    const r = await eng.many({ cities: kept, from, at: at(2026, 11, 16, 8), targets });
+    ok(r.ok && Math.round(r.seconds[0]) === 990 && r.city.id === 'town', 'the engine finds the kept city by its box and answers the same');
+    const none = await eng.plan({ cities: kept, from: { lat: -12.05, lon: -77.04 }, to: P('B5'), at: Date.now() });
+    eq([none.ok, none.why], [false, 'none'], 'a journey that leaves the kept city: "none" (the card offers the server or the hand-off)');
+    await eng.many({ cities: kept, from, at: at(2026, 11, 16, 8), targets });
+    await eng.many({ cities: [{ ...townEntry, key: 'town-b.bin' }], from, at: at(2026, 11, 16, 8), targets });
+    eq([reads, [...eng.tables.keys()]], [['town-a.bin', 'town-b.bin'], ['town-b.bin']], 'read once while kept; a refreshed file is read anew and the old one let go');
+    eq((await new TransitEngine({ read: () => { throw new Error('x'); } }).plan({ cities: [], from, to: P('B5'), at: Date.now() })).why, 'none', 'no timetable on this device: none, quietly');
   }
 
   section('transit: what a journey looks like');
@@ -243,5 +251,75 @@ export async function transitTests({ ok, eq, section }) {
     const failing = new RouteServices({ prefs: () => ({ transitLive: true }), sleep: async () => {}, fetchImpl: async () => ({ status: 503, json: async () => ({}) }) });
     let kind = null; try { await failing.live(j); } catch (e) { kind = e.kind; }
     eq(kind, 'busy', 'a server error is an error the card swallows (it keeps the offline journey)');
+  }
+
+  section('transit: city timetables on demand (the shelf)');
+  {
+    const CAT = 'https://maps.example/transit/catalogue.json';
+    const NOW = Date.UTC(2026, 10, 18, 12);
+    const bad = new Uint8Array(townBytes.byteLength); bad.set(new Uint8Array(townBytes)); bad[100] ^= 0xff;
+    const v2 = { ...townEntry, version: 'bbbbbbbbbbbb', file: 'town-bbbbbbbbbbbb.bin', start: '20261123', end: '20261206', days: 14 };
+    let list = { format: 1, cities: [townEntry] }, body = townBytes, status = 200;
+    const asked = [];
+    const fetchImpl = async (url) => {
+      asked.push(String(url));
+      if (String(url).endsWith('catalogue.json')) return { ok: status === 200, status, json: async () => list };
+      return { ok: true, status: 200, arrayBuffer: async () => body.slice(0) };
+    };
+    const store = new MemoryShelfStore();
+    const shelf = new Shelf({ store, fetchImpl, catalogueUrl: () => CAT, now: () => NOW });
+    eq([await shelf.list(), asked.length], [[], 0], 'nothing is kept and nothing is asked until a person opens the picker');
+    const cat = await shelf.catalogue();
+    ok(cat.ok && cat.cities.length === 1 && cat.cities[0].url === `https://maps.example/transit/${townEntry.file}` && asked.length === 1, 'opening the picker reads the catalogue once; the file\'s address is beside it');
+    eq(sizeWords(cat.cities[0].bytes) + ' · ' + sizeWords(2243915), '1 KB · 2.2 MB', 'sizes as a person reads them ("Get Paris timetable · 2.2 MB")');
+    eq(await sha256Hex(townBytes), townEntry.sha256, 'the catalogue\'s SHA-256 is the file\'s');
+    const g = await shelf.get(cat.cities[0]);
+    const k1 = (await shelf.list())[0];
+    ok(g.ok && !g.replaced && k1.id === 'town' && k1.key === `town-${townEntry.version}.bin` && !k1.keepUp && (await store.getBytes(k1.key)).byteLength === townEntry.bytes, 'Get: downloaded, checked, kept — "Keep up to date" off');
+    // a refresh whose file is corrupt: the old copy stays
+    list = { format: 1, cities: [v2] }; body = bad.buffer;
+    const c2 = await shelf.catalogue();
+    const nv = newerIn(c2, k1);
+    ok(nv && nv.version === 'bbbbbbbbbbbb', 'a newer bake on the list is seen as newer');
+    const g2 = await shelf.get(nv);
+    ok(!g2.ok && /checksum|bytes long/.test(g2.why) && (await shelf.list())[0].key === k1.key && (await store.getBytes(k1.key)), `a file that does not match is refused and the old timetable stays: ${g2.why}`);
+    // a whole, right file replaces it and the old bytes go
+    const right = { ...nv, sha256: townEntry.sha256 }; body = townBytes;
+    const g3 = await shelf.get(right);
+    const k2 = (await shelf.list())[0];
+    ok(g3.ok && g3.replaced && k2.key === 'town-bbbbbbbbbbbb.bin' && !(await store.getBytes(k1.key)) && (await store.names()).filter((n) => n.endsWith('.bin')).length === 1, 'once the new file is whole and right it replaces the old, which is deleted');
+    eq(newerIn({ cities: [k1] }, k2), null, 'an OLDER bake on the list is not offered as newer');
+    // the city row's words
+    const st = (now) => cityState(k2, now);
+    eq([endOf({ start: '20261116', days: 14 }), st(Date.UTC(2026, 10, 25, 12)).state, st(Date.UTC(2026, 10, 30, 12)).state, st(Date.UTC(2026, 11, 6, 12)).state, st(Date.UTC(2026, 11, 7, 12)).state, st(Date.UTC(2026, 10, 20, 12)).state],
+      ['20261129', 'ok', 'ending', 'ending', 'ended', 'early'], 'the window: fine, then "Ends …" in its last week, "Ended …" after its last day (6 Dec), and not yet begun');
+    eq(dayWords('20261212', NOW), '12 Dec', '"Ends 12 Dec"');
+    // keep up to date: off → nothing asked; on → once a day
+    asked.length = 0;
+    eq([await shelf.keepUpToDate(), asked.length], [[], 0], '"Keep up to date" off (the default): nothing is asked at start');
+    await shelf.setKeepUp('town', true);
+    let t = NOW;
+    const s2 = new Shelf({ store, fetchImpl, catalogueUrl: () => CAT, now: () => t });
+    list = { format: 1, cities: [{ ...v2, version: 'cccccccccccc', file: 'town-c.bin', sha256: townEntry.sha256 }] };
+    const done = await s2.keepUpToDate();
+    const k3 = (await s2.list())[0];
+    ok(done.join() === 'town' && k3.key === 'town-cccccccccccc.bin' && k3.keepUp, 'switched on: the catalogue is read at start and the newer file fetched (still checked), the switch kept');
+    asked.length = 0; t += 3600e3;
+    eq([await s2.keepUpToDate(), asked.length], [[], 0], '… at most once a day');
+    // removing, stray files, a broken list
+    await store.putBytes('town-stray.bin', new ArrayBuffer(4));
+    await s2.sweep();
+    eq((await store.names()).sort(), ['shelf.json', 'town-cccccccccccc.bin'], 'a file nothing points at (a download cut off) is swept');
+    ok(await s2.remove('town') && !(await s2.list()).length && !(await store.names()).some((n) => n.endsWith('.bin')), 'Remove: the city and its file are gone from this device');
+    status = 404;
+    const c404 = await s2.catalogue();
+    ok(!c404.ok && /404/.test(c404.why), `a list that cannot be read says why: ${c404.why}`);
+    eq(parseCatalogue({ format: 1, cities: [{ id: 'x', name: 'X' }, townEntry] }, CAT).map((c) => c.id), ['town'], 'catalogue entries without size, checksum or window are left out');
+    ok(/^https:\/\//.test(TIMETABLES.catalogue) && TIMETABLES.endingDays === 7, 'the catalogue address is one setting (TIMETABLES.catalogue), https');
+  }
+
+  section('transit: who eumaps says it is to Transitous');
+  {
+    ok(TRANSIT_CLIENT.includes(TRANSITOUS_CONTACT) && /^eumaps\/[\d.]+ \(open source, non-commercial; contact: /.test(TRANSIT_CLIENT), `one identification line, from ONE contact constant: ${TRANSIT_CLIENT}`);
   }
 }

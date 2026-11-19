@@ -1,5 +1,6 @@
 package com.eumeter.ui.routine
 
+import com.eumeter.common.FamilyTriggers
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DayOfWeek
@@ -63,6 +64,22 @@ sealed class RoutineTrigger {
 
     /** "When an alarm is turned off": the ALARM metric [alarmUid], or any alarm when null. */
     data class Alarm(val alarmUid: String?, override val raw: String? = null) : RoutineTrigger()
+
+    /**
+     * "When another family app says so" (R2, eu-common FamilyTriggers): the
+     * trigger [trigger] that [app] offers, with the parameter values the
+     * routine asks for ([params]; absent or "*" = any). [label] and
+     * [paramLabels] (value → words) are kept from the app's offer when it
+     * was chosen, so the routine reads well even while the app is absent.
+     */
+    data class Family(
+        val app: String,
+        val trigger: String,
+        val params: Map<String, String> = emptyMap(),
+        val label: String = "",
+        val paramLabels: Map<String, String> = emptyMap(),
+        override val raw: String? = null,
+    ) : RoutineTrigger()
 
     /** A trigger kind this build does not know (a later stage's): kept, never fired. */
     data class Unknown(override val raw: String) : RoutineTrigger()
@@ -161,9 +178,23 @@ object Routines {
                 RoutineTrigger.Time(h, m, days, o.toString())
             }
             "alarm" -> RoutineTrigger.Alarm(str(o, "alarm")?.takeIf { it != "*" }, o.toString())
+            "family" -> {
+                val app = str(o, "app"); val trig = str(o, "trigger")
+                if (app == null || trig == null) RoutineTrigger.Unknown(o.toString())
+                else RoutineTrigger.Family(app, trig, strMap(o.optJSONObject("params")), o.optString("label", ""), strMap(o.optJSONObject("paramLabels")), o.toString())
+            }
             else -> RoutineTrigger.Unknown(o.toString())
         }
     }
+
+    private fun strMap(o: JSONObject?): Map<String, String> {
+        o ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for (k in o.keys()) (o.opt(k) as? String)?.let { out[k] = it }
+        return out
+    }
+
+    private fun mapJson(m: Map<String, String>): JSONObject = JSONObject().also { o -> m.forEach { (k, v) -> o.put(k, v) } }
 
     private fun stepFrom(o: JSONObject): RoutineStep {
         val id = str(o, "id") ?: o.toString().hashCode().toUInt().toString(16)
@@ -206,6 +237,14 @@ object Routines {
             put("kind", "alarm")
             put("alarm", t.alarmUid ?: "*")
             put("on", optString("on").ifBlank { "off" })
+        }
+        is RoutineTrigger.Family -> obj(t.raw).apply {
+            put("kind", "family")
+            put("app", t.app)
+            put("trigger", t.trigger)
+            put("params", mapJson(t.params))
+            put("label", t.label)
+            put("paramLabels", mapJson(t.paramLabels))
         }
         is RoutineTrigger.Unknown -> obj(t.raw)
     }
@@ -389,8 +428,37 @@ object Routines {
         is RoutineTrigger.Time -> "${t.hhmm} ${daysLabel(t.days)}"
         is RoutineTrigger.Alarm -> if (t.alarmUid == null) "When any alarm is turned off"
             else "When ${alarmName(t.alarmUid) ?: "an alarm"} is turned off"
+        is RoutineTrigger.Family -> familyLine(t)
         is RoutineTrigger.Unknown -> "A trigger this version can't run"
     }
+
+    /** "eumaps · Arrive at a place · Home" — the app, the trigger, the values chosen (any = left out). */
+    fun familyLine(t: RoutineTrigger.Family): String {
+        val values = t.params.values.filter { it.isNotBlank() && it != FamilyTriggers.ANY }.map { t.paramLabels[it] ?: it }
+        return (listOf(t.app, t.label.ifBlank { t.trigger }) + values).joinToString(" · ")
+    }
+
+    // ── Family triggers (R2) ──────────────────────────────────────────────
+
+    /**
+     * Does [r] run on [fire]? On, general (rooms come with R3's scopes), and
+     * triggered by exactly that app's trigger with its parameters holding.
+     */
+    fun matchesFire(r: Routine, fire: FamilyTriggers.Fire): Boolean {
+        val t = r.trigger as? RoutineTrigger.Family ?: return false
+        return r.enabled && r.isGeneral && FamilyTriggers.matches(t.app, t.trigger, t.params, fire)
+    }
+
+    /** The routines [fire] runs, in the store's order. */
+    fun routinesFor(all: List<Routine>, fire: FamilyTriggers.Fire): List<Routine> = all.filter { matchesFire(it, fire) }
+
+    /** What [app]'s routines want of it ([FamilyTriggers.OP_WANTED]): each live general routine's trigger and parameters, once. */
+    fun wantsOf(all: List<Routine>, app: String): List<FamilyTriggers.Want> =
+        all.asSequence().filter { it.enabled && it.isGeneral }
+            .mapNotNull { it.trigger as? RoutineTrigger.Family }
+            .filter { it.app == app }
+            .map { FamilyTriggers.Want(it.trigger, it.params.filterValues { v -> v.isNotBlank() && v != FamilyTriggers.ANY }) }
+            .distinct().toList()
 
     /** A short id for a new step. */
     fun newStepId(): String = com.eumeter.app.domain.sync.SyncStamp.newUid().take(8)

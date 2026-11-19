@@ -22,7 +22,7 @@ what to try on hardware.
 | 7 Capture in | **built**: share target; a family app adds a reminder (eumessages' answer-later), asked once | §5.7 |
 | 8 Carrier | **built**: journal form, apps' carry folders, the suite tree and pass, wired into eusync's runs on phone and desktop; euweather's places first | §5.8 |
 | 9 Shared grid, desktop faces | not started | §5.9 |
-| From Jim's notes in INTEGRATION.md (2026-11-18) | weather history **built** (§5.5, recorded in the background, gaps filled); device link **planned** ([DEVICE_LINK.md](DEVICE_LINK.md), owner: eusync recommended); routines **designed** ([ROUTINES.md](ROUTINES.md)); `eusuite/` placement **decided** ([EUSUITE.md](EUSUITE.md)); location timeline: in eumaps, not started | INTEGRATION.md §5.1, §5.2, §5.5 |
+| From Jim's notes in INTEGRATION.md (2026-11-18) | weather history **built** (§5.5, recorded in the background, gaps filled); device link **planned** ([DEVICE_LINK.md](DEVICE_LINK.md), owner: eusync recommended); routines **R1 built; triggers from any family app built 2026-11-19** ([ROUTINES.md](ROUTINES.md) §7: eumaps arrive/leave a saved place, euclock stopwatch start/stop; not on a phone yet); `eusuite/` placement **decided** ([EUSUITE.md](EUSUITE.md)); location timeline: in eumaps, not started | INTEGRATION.md §5.1, §5.2, §5.5 |
 
 A snapshot of the tree before any of it: `git stash list` → "pre-integration
 snapshot 2026-11-18". Committed from 2026-11-18 on (Jim: "commit as you go").
@@ -69,6 +69,15 @@ that replaced it.
   Link filters are **not BROWSABLE**, so a web page can't fire them.
 - eumeter's room context goes out as a broadcast guarded by FAMILY_SEAM both
   ways, and `context` answers an app that starts late.
+- **Routine triggers** (2026-11-19, [ROUTINES.md](ROUTINES.md) §7; shape in
+  eu-common `FamilyTriggers`, phone helper eu-seam `EuTriggers`, desktop
+  eu-desk `DeskTriggers`): an app answers `triggers` (to eumeter only);
+  eumeter answers `triggers-wanted` (to the calling app only) and takes
+  `trigger`. Firings go through eumeter's door as a provider **call**, not a
+  broadcast: a call is where Android names the caller, so eumeter can refuse
+  a firing that isn't from the app it names (a broadcast's sender is known
+  only from Android 14, and only when the sender opts in). An app sends a
+  firing only when a routine wants it.
 
 **Desktop**
 
@@ -482,7 +491,7 @@ Every section of [INTEGRATION.md](INTEGRATION.md), and where it stands.
 | §3.4 live faces | on the phone, the family widgets (`eu-widget-kit`, another session); no seam-level faces | faces provider, LINK tiles with a face (stage 9) |
 | §3.5 context out | **built**, reworked 2026-11-18 into "only in the bell" + bell history (§5.6) + the end-of-session summary | eubrowser's per-room blocked sites; eusync deferring passes during a session |
 | §4 carrier | **wired** into eusync on phone and desktop; `eusuite/` placed ([EUSUITE.md](EUSUITE.md)); euweather's places are the first thing carried | README in `eusuite/`; eulock vault; family devices / look |
-| §5.1 the morning | designed as routines ([ROUTINES.md](ROUTINES.md)) | R1–R4 |
+| §5.1 the morning | routines ([ROUTINES.md](ROUTINES.md)): R1 and family triggers built; Present / Change the home to come | R1–R4 |
 | §5.2 places shared | euweather places carried (when the carrier is on); weather history **built, in the background** | family places list; eumaps saved places; location timeline in eumaps |
 | §5.3 people | not started (open question 1) | |
 | §5.4 verification codes | not started | rides the device link (L3) |

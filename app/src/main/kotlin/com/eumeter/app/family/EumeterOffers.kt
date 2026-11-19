@@ -2,9 +2,24 @@ package com.eumeter.app.family
 
 import android.content.Context
 import android.os.Bundle
+import com.eumeter.app.data.routine.RoutineEngine
+import com.eumeter.common.EuApps
 import com.eumeter.common.FamilyContext
+import com.eumeter.common.FamilyTriggers
 import com.eumeter.seam.EuOffers
+import com.eumeter.seam.EuTriggers
 import com.eumeter.ui.files.core.EumeterAsks
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+
+/** The routine engine, for the door (the offers class is made by name, outside Hilt). */
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface RoutineDoorEntryPoint {
+    fun routineEngine(): RoutineEngine
+}
 
 /**
  * WHAT EUMETER OFFERS THE FAMILY over its door on the phone (eu-seam; named
@@ -16,6 +31,13 @@ import com.eumeter.ui.files.core.EumeterAsks
  *  - `delete-note`, `delete-room`, `delete-cabinet` — listed only: the ask
  *    itself arrives as a link to MainActivity (a provider can't open a
  *    window), and eumeter always confirms it first ([FamilyDeleteAsk]).
+ *  - `triggers-wanted` / `trigger` — routines triggered by another family
+ *    app (docs/ROUTINES.md R2, eu-common FamilyTriggers): which of the
+ *    CALLER's triggers routines use, and one firing. The caller is the
+ *    package Android names, signed alike; a firing must be from the app it
+ *    says it is from ([FamilyTriggers.vet]). Nothing else of the record is
+ *    told: a want is a trigger id and the parameter values the person chose
+ *    from that same app's offer.
  */
 class EumeterOffers : EuOffers {
     override fun offers(ctx: Context): List<String> = listOf(
@@ -24,11 +46,34 @@ class EumeterOffers : EuOffers {
         // eu://eumeter link with do=delete, which MainActivity always
         // confirms in eumeter's own words before anything is deleted.
         EumeterAsks.DELETE_NOTE, EumeterAsks.DELETE_ROOM, EumeterAsks.DELETE_CABINET,
+        FamilyTriggers.OP_WANTED, FamilyTriggers.OP_FIRE,
     )
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = when (method) {
         "context" -> Bundle().apply { putString(FamilyContext.EXTRA_JSON, FamilyAnnouncer.latest.toJson().toString()) }
         else -> null
+    }
+
+    override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? = when (method) {
+        FamilyTriggers.OP_WANTED, FamilyTriggers.OP_FIRE -> runCatching { triggers(ctx, method, arg, caller) }.getOrNull()
+        else -> answer(ctx, method, arg, extras)
+    }
+
+    private fun triggers(ctx: Context, method: String, arg: String?, caller: String?): Bundle? {
+        val app = caller?.let { EuApps.byPackage(it) } ?: return null
+        if (app == EuApps.EUMETER || !EuTriggers.signedAlike(ctx, caller)) return null
+        val engine = EntryPointAccessors.fromApplication(ctx.applicationContext, RoutineDoorEntryPoint::class.java).routineEngine()
+        return when (method) {
+            FamilyTriggers.OP_WANTED -> Bundle().apply {
+                putString(FamilyTriggers.KEY_JSON, FamilyTriggers.toJson(engine.wantedBy(app.name)).toString())
+            }
+            else -> {
+                val fire = FamilyTriggers.parseFire(arg)
+                val verdict = FamilyTriggers.vet(fire, app, EuApps.EUMETER, System.currentTimeMillis())
+                if (verdict != FamilyTriggers.Verdict.OK || fire == null) Bundle().apply { putBoolean("ok", false); putString("why", verdict.name.lowercase()) }
+                else Bundle().apply { putBoolean("ok", true); putInt("ran", engine.onFamilyFire(fire)) }
+            }
+        }
     }
 
     /**

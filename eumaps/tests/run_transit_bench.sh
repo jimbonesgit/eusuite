@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Times the REAL baked timetables (bake/out/food/transit/) in headless Chrome on real time
+# Times the REAL baked timetables (the shelf bake/timetables/transit/) in headless Chrome on real time
 # (not virtual time): load, journeys, arrive-by, a list's worth of rows. Bake first:
 # bake/bake_transit.py (docs/TRANSIT_PLAN.md › Built). Every outside host is unresolvable for the
 # browser; nothing leaves the machine.

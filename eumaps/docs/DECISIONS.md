@@ -4,6 +4,41 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2026-11-19 — transit: timetables per city, on demand; Transitous identified
+
+Jim: "that definitely fits transitious, motif or whatever also sounded good, we def open source
+non commercial and can give an email. timetables per city yes, paris is test case not to be
+downloaded weekly by everyone." Built (docs/TRANSIT_PLAN.md › Per city, on demand):
+
+- **Nothing is bundled, nothing is sent to everyone.** The two baked cities left `bake/out` (which
+  rides in the APK as `./food/`); the baker now writes a SHELF, `bake/timetables/transit/`
+  (gitignored), and refuses `-o bake/out`. The app no longer looks for `<food layer>/transit/`.
+- **One city at a time, on a tap.** Settings › Transit › "Timetables for a city": opening it reads
+  `catalogue.json` (city, window start/days/end, version, file, bytes, SHA-256, credits) from the
+  timetables address — `TIMETABLES.catalogue` in `web/src/transit/shelf.js`, a setting
+  ("Timetables address"). Each row: "Get Leipzig · MDV timetable · 0.6 MB". The file is checked
+  (length and SHA-256) and only then stored and pointed at; the old copy stays until then and stays
+  if anything fails. Kept in Cache Storage (`eumaps-timetables`, which the transit worker reads
+  directly; the service worker never sweeps it); Remove takes it off.
+- **No automatic refresh for everyone.** A kept city's row says "Until 16 Jan", then "Ends 17 Dec —
+  Refresh" in its last 7 days and "Ended 17 Dec — Refresh" after; Refresh reads the list (a tap) and
+  fetches a newer bake if there is one. Per city, "Keep up to date" (OFF by default): then at most
+  once a day, at start, the list is read and that city's newer file fetched the same checked way.
+- **File names carry the version** (`<id>-<first 12 hex of SHA-256>.bin`), so neither the host's nor
+  the phone's caches can hand out an old file under a new catalogue entry.
+- **Host:** the shelf folder is published by hand beside the web app's static files (HOSTING.md ›
+  Timetables). The built-in address follows HOSTING.md §4's example
+  (`https://the private account.github.io/eumaps-layer/transit/catalogue.json`) and is **not published yet**:
+  until it is, the picker says the list could not be read. Jim's call: that host, or another.
+- **Transitous:** eumaps is open source and non-commercial (Jim). The contact is ONE constant,
+  `TRANSITOUS_CONTACT` in `web/src/route.js` — a placeholder (`CONTACT-NOT-SET`) until Jim picks
+  the address; `TRANSIT_CLIENT` = `eumaps/0.1 (open source, non-commercial; contact: …)`. A page
+  cannot set its User-Agent, so the Android app takes the line from the page at start
+  (`EumapsAndroid.transitClient`) and sends it as the User-Agent of GET requests to
+  `api.transitous.org` only (it makes that request itself in `shouldInterceptRequest`; any failure
+  answers 502, which the page treats as a busy server). On the web build the page's address is
+  what Transitous sees: the hosted page should carry the contact too.
+
 ## 2026-11-18 (night) — transit: baked city timetables, RAPTOR on the device, live delays opt-in
 
 Jim: "I'm not an expert on transit servers; MOTIS sounds promising, as does Transitous.
@@ -944,9 +979,9 @@ Decided and built (`docs/KNOWLEDGE.md` › Across languages):
 
 ## Open for the owner
 
-- Transit (2026-11-18): confirm Transitous as the live server behind the switch (their terms want
-  published source, non-commercial use, a contact in the app's identification); choose how
-  timetables ship (recommended: downloaded per city from our static host, re-baked weekly);
+- Transit (2026-11-19; settled by Jim that day: Transitous fits, open source + non-commercial,
+  timetables per city on demand): still open — the contact for Transitous (`TRANSITOUS_CONTACT`,
+  a placeholder), publishing the timetable shelf and confirming its address (`TIMETABLES.catalogue`),
   which cities next.
 
 - Create the Google Cloud project, enable Places API (New), restrict the key,

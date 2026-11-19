@@ -22,6 +22,10 @@ import org.json.JSONObject
  *    Nothing is deleted until the person says yes.
  *  - `backup {dir}` — eulock asks for the record, written as a tar into
  *    eulock's private work folder ([com.eumeter.desk.DeskBackup]).
+ *  - `triggers-wanted`, `trigger` — routine triggers from family desktop
+ *    apps (docs/ROUTINES.md R2, [com.eumeter.desk.DeskTriggers]). Routines
+ *    are not run on this computer yet, so nothing is wanted and a firing
+ *    runs none; the ops are here so a desktop app can fire the day they are.
  *
  * It is also the single-instance lock (2026-11-18). Before it, a second
  * launch started a second eumeter on the same folder under the same writer
@@ -70,6 +74,7 @@ object FamilyDoor {
             com.eumeter.ui.files.core.EumeterAsks.DELETE_ROOM,
             com.eumeter.ui.files.core.EumeterAsks.DELETE_CABINET,
             com.eumeter.desk.DeskBackup.BACKUP,
+            com.eumeter.common.FamilyTriggers.OP_WANTED, com.eumeter.common.FamilyTriggers.OP_FIRE,
         ),
     ) { op, req ->
         when (op) {
@@ -104,6 +109,8 @@ object FamilyDoor {
                     ?: return@FamilySocket FamilySocket.err("failed").put("why", "eumeter has no folder chosen yet")
                 com.eumeter.desk.DeskBackup.answerBackup(req) { out -> writeRecord(folder, out) }
             }
+            com.eumeter.common.FamilyTriggers.OP_WANTED, com.eumeter.common.FamilyTriggers.OP_FIRE ->
+                com.eumeter.desk.DeskTriggers.answer(op, req, wantedBy = { emptyList() }, run = { 0 })
             else -> null
         }
     }

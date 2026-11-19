@@ -20,6 +20,21 @@ import { evaluate } from './hours.js';
 import { regionLookupUrl, codesFromReverse } from './region.js';
 import { liveUrl, mergeLive } from './transit/live.js';
 
+/**
+ * WHO eumaps IS, to the transit server it asks for live delays. Transitous asks every client to
+ * identify itself — app name, version and a CONTACT — and serves open-source, non-commercial
+ * apps (transitous.org/api, as read 2026-11-17; docs/ROUTING.md §12). eumaps is both (Jim,
+ * 2026-11-19: "we def open source non commercial and can give an email").
+ *
+ * FILL IN before release: the contact address Jim chooses (an e-mail or a project page). It is
+ * the PROJECT's contact, never the person's, and it is the only place it is written.
+ */
+export const TRANSITOUS_CONTACT = 'CONTACT-NOT-SET';
+/** The identification line built from it. A web page cannot set its own User-Agent, so the Android
+ * app takes this line from the page (EumapsAndroid.transitClient) and sends it as the User-Agent of
+ * requests to Transitous's host only; on the web build the page's address (Referer) identifies it. */
+export const TRANSIT_CLIENT = `eumaps/0.1 (open source, non-commercial; contact: ${TRANSITOUS_CONTACT})`;
+
 export const ROUTE = {
   speeds: SPEEDS,
   /** An estimate is the straight-line distance times this (streets are not straight). */
@@ -61,9 +76,10 @@ export const ROUTE = {
       operator: 'FOSSGIS e.V.', about: 'https://routing.openstreetmap.de/about.html',
       credit: 'Route by OSRM on routing.openstreetmap.de (FOSSGIS) · © OpenStreetMap contributors',
     },
-    // No default: Transitous asks that apps using it be open source, non-commercial and name a
-    // contact (transitous.org/api). Until eumaps' source is published it is a suggestion a
-    // person can accept in Settings, not something the app does by itself.
+    // No default for asking from a tap (2a): the address is empty and Settings offers "Use
+    // Transitous". The live-delays switch (liveServer) uses Transitous when it is on and no other
+    // address is set. Transitous serves open-source, non-commercial apps that identify themselves
+    // with a contact — eumaps is one (TRANSIT_CLIENT above; docs/TRANSIT_PLAN.md › Transitous).
     transit: {
       id: 'transit', kind: 'motis', pref: 'transitUrl', label: 'Transit journeys',
       url: '', suggest: 'https://api.transitous.org/api/v6/plan',

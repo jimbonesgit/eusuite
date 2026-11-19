@@ -2,13 +2,26 @@
 """Bake a city's public-transport timetable (GTFS) into the compact file the app plans with.
 
     bake/.venv/bin/python bake/bake_transit.py data/gtfs-src/leipzig/mdv_mastscharf_gtfs.zip \
-        --id leipzig --name "Leipzig · MDV" --days 60 -o bake/out
+        --id leipzig --name "Leipzig · MDV" --days 60
 
 Reads the GTFS zip directly (nothing is fetched), keeps the trips that run on some day of
-the window, and writes, beside the food layer and its walk/bike graph:
+the window, and writes the city into the TIMETABLE SHELF (default bake/timetables/transit/,
+gitignored, NOT under bake/out — nothing here rides in the APK):
 
-    out/food/transit/index.json     which cities have a timetable: box, window, sizes, credits
-    out/food/transit/<id>.bin       one city (gzip-wrapped), read by web/src/transit/timetable.js
+    transit/catalogue.json          which cities can be downloaded: box, window (start, days,
+                                    end), version, file, size, SHA-256, credits
+    transit/<id>-<version>.bin      one city (gzip-wrapped), read by web/src/transit/timetable.js;
+                                    the version is the start of the file's SHA-256, so a new
+                                    bake never reuses a name (no host or phone cache can hand
+                                    out a stale copy under it); the city's older file is removed
+
+TIMETABLES PER CITY, ON DEMAND (Jim, 2026-11-19). Nothing is bundled with the app or sent to
+everyone: the shelf folder is published by hand beside the web app's static files
+(docs/HOSTING.md › Timetables), and a person who wants a city taps "Get" in Settings › Transit.
+The phone reads catalogue.json only then (or when they tap Refresh), downloads the one file,
+checks its size and SHA-256 against the catalogue, and only then replaces its old copy
+(web/src/transit/shelf.js). Re-bake a city when its window runs out; nobody's phone
+refreshes by itself unless that person switched "Keep up to date" on for that city.
 
 The app plans journeys on the device with RAPTOR (web/src/transit/raptor.js): no server is
 asked for a baked city. Times are SCHEDULED times; live delays are a separate, opt-in layer.
@@ -70,7 +83,7 @@ THE FILE (little-endian; gzip-wrapped):
     fpStart u32[N+1]         CSR: footpaths out of each stop
     fpTo u32[sum]  fpSec u16[sum]
 """
-import argparse, csv, datetime, gzip, io, json, math, os, sys, time, zipfile
+import argparse, csv, datetime, glob, gzip, hashlib, io, json, math, os, sys, time, zipfile
 from collections import defaultdict
 
 FORMAT = 1
@@ -465,41 +478,78 @@ def decode(data):
     return meta, out
 
 
+CATALOGUE_FORMAT = 1
+
+
+def end_day(meta):
+    """The window's last day, YYYYMMDD (start + days - 1): the day after it, the city row says "Ended"."""
+    d = datetime.datetime.strptime(meta['start'], '%Y%m%d').date() + datetime.timedelta(days=meta['days'] - 1)
+    return d.strftime('%Y%m%d')
+
+
 def write(raw, meta, out_root, sources):
-    d = os.path.join(out_root, 'food', 'transit')
+    """Put one city on the shelf: <out_root>/transit/<id>-<version>.bin + its catalogue.json entry → (bytes, entry)."""
+    d = os.path.join(out_root, 'transit')
     os.makedirs(d, exist_ok=True)
     gz = gzip.compress(raw, 9, mtime=0)
-    with open(os.path.join(d, f'{meta["id"]}.bin'), 'wb') as f: f.write(gz)
-    ip = os.path.join(d, 'index.json')
+    sha = hashlib.sha256(gz).hexdigest()
+    version = sha[:12]
+    name = f'{meta["id"]}-{version}.bin'
+    for old in glob.glob(os.path.join(d, f'{glob.escape(meta["id"])}-*.bin')):
+        if os.path.basename(old) != name: os.remove(old)
+    with open(os.path.join(d, name), 'wb') as f: f.write(gz)
+    cp = os.path.join(d, 'catalogue.json')
     try:
-        with open(ip, encoding='utf-8') as f: idx = json.load(f)
-    except (OSError, ValueError): idx = {'format': FORMAT, 'cities': []}
+        with open(cp, encoding='utf-8') as f: cat = json.load(f)
+    except (OSError, ValueError): cat = {}
+    if cat.get('format') != CATALOGUE_FORMAT: cat = {'format': CATALOGUE_FORMAT, 'cities': []}
     entry = {k: meta[k] for k in ('id', 'name', 'tz', 'start', 'days', 'bbox', 'baked', 'counts')}
-    entry.update({'file': f'{meta["id"]}.bin', 'bytes': len(gz), 'rawBytes': len(raw), 'sources': sources})
-    idx['cities'] = [c for c in idx.get('cities', []) if c.get('id') != meta['id']] + [entry]
-    with open(ip, 'w', encoding='utf-8') as f: json.dump(idx, f, ensure_ascii=False, indent=1)
-    return len(gz)
+    entry.update({'end': end_day(meta), 'version': version, 'file': name, 'bytes': len(gz), 'rawBytes': len(raw), 'sha256': sha, 'sources': sources})
+    cat['cities'] = sorted([c for c in cat.get('cities', []) if c.get('id') != meta['id']] + [entry], key=lambda c: c['id'])
+    cat['updated'] = datetime.date.today().isoformat()
+    tmp = cp + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f: json.dump(cat, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, cp)
+    return len(gz), entry
+
+
+def drop(out_root, city_id):
+    """Take a city off the shelf (its file and its catalogue entry)."""
+    d = os.path.join(out_root, 'transit')
+    for old in glob.glob(os.path.join(d, f'{glob.escape(city_id)}-*.bin')): os.remove(old)
+    cp = os.path.join(d, 'catalogue.json')
+    with open(cp, encoding='utf-8') as f: cat = json.load(f)
+    cat['cities'] = [c for c in cat.get('cities', []) if c.get('id') != city_id]
+    with open(cp, 'w', encoding='utf-8') as f: json.dump(cat, f, ensure_ascii=False, indent=1)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('gtfs', help='a GTFS zip on disk')
-    ap.add_argument('--id', required=True, help='short file name: leipzig, paris …')
-    ap.add_argument('--name', required=True, help='what the app calls it')
+    ap.add_argument('gtfs', nargs='?', help='a GTFS zip on disk')
+    ap.add_argument('--id', help='short file name: leipzig, paris …')
+    ap.add_argument('--name', help='what the app calls it')
     ap.add_argument('--start', help='first day of the window, YYYYMMDD (default today)')
     ap.add_argument('--days', type=int, default=60, help='window length in days, cut to the feed\'s end (default 60)')
     ap.add_argument('--walk-m', type=int, default=300, help='walking links to stops within this many metres (default 300)')
     ap.add_argument('--walk-k', type=int, default=12, help='at most this many walking links per stop to other stations (default 12)')
     ap.add_argument('--bbox', help='keep only stops inside west,south,east,north')
     ap.add_argument('--source', action='append', default=[], help='credit line(s): "name|url|licence|date"')
-    ap.add_argument('-o', '--out', default='bake/out')
+    ap.add_argument('--drop', metavar='ID', help='take this city off the shelf instead of baking')
+    ap.add_argument('-o', '--out', default='bake/timetables', help='the shelf folder; the city goes into <out>/transit/ (default bake/timetables)')
     a = ap.parse_args(argv)
+    if a.drop:
+        drop(a.out, a.drop); print(f'dropped {a.drop} from {a.out}/transit/catalogue.json'); return
+    if not (a.gtfs and a.id and a.name): ap.error('a GTFS zip, --id and --name are needed')
+    apk = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out'))
+    if os.path.realpath(a.out) == apk or os.path.realpath(a.out).startswith(apk + os.sep):
+        ap.error('bake/out rides in the Android app (its assets); timetables are downloaded per city, never bundled — use the default bake/timetables')
     bbox = [float(x) for x in a.bbox.split(',')] if a.bbox else None
     print(f'baking {a.gtfs} → {a.id}')
     raw, meta = bake(a.gtfs, city_id=a.id, name=a.name, start=a.start, days=a.days, walk_m=a.walk_m, walk_k=a.walk_k, bbox=bbox)
     sources = [dict(zip(('name', 'url', 'licence', 'date'), s.split('|'))) for s in a.source]
-    gz = write(raw, meta, a.out, sources)
-    print(f'  wrote {a.out}/food/transit/{a.id}.bin  {gz / 1e6:.2f} MB gzip ({len(raw) / 1e6:.2f} MB raw); window {meta["start"]} + {meta["days"]} days')
+    gz, entry = write(raw, meta, a.out, sources)
+    print(f'  wrote {a.out}/transit/{entry["file"]}  {gz / 1e6:.2f} MB gzip ({len(raw) / 1e6:.2f} MB raw); window {meta["start"]} + {meta["days"]} days (ends {entry["end"]}); sha256 {entry["sha256"][:16]}…')
+    print(f'  catalogue: {a.out}/transit/catalogue.json — publish the transit/ folder beside the web app (docs/HOSTING.md › Timetables)')
 
 
 if __name__ == '__main__':

@@ -9,7 +9,7 @@
   <pre id="out">running…</pre>
   <iframe id="f"></iframe>
   <!-- TRANSIT in the real app, on the made-up network of tests/test_bake_transit.py (its timetable is
-       the "food layer" here), with every outside answer scripted and every outside host unresolvable:
+       downloaded from a fixture "host" through Settings › Transit, exactly as a person gets a city), with every outside answer scripted and every outside host unresolvable:
        minutes by transit on the rows, the journey in the card and on the map — all worked out on the
        device — and live delays asked of a server ONLY with the switch on.
        The page's clock is held at Monday 16 Nov 2026 08:00 (Berlin), inside the fixture's window.
@@ -54,14 +54,27 @@
       const openSettings = async () => { $('#brand').click(); await until(() => !$('#settings').hidden); };
       const closeSettings = async () => { $('#scrim').click(); await sleep(40); };
 
-      // the made-up network's timetable stands where the food layer would be
+      // the made-up network's timetable is on a "host" (the fixture shelf): nothing is on the device until a person gets it
       await openSettings();
-      const layer = [...$$('#settings input[type=url]')].find((i) => i.placeholder.includes('example.org/food'));
-      layer.value = '/tests/fixtures/transit/food/'; layer.dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(300);
-      ok(await until(() => A.travel.cities.length === 1), 'a timetable beside the food layer is found');
-      await closeSettings(); await openSettings();
-      ok(/Timetables on this device: Town/.test($('#settings [data-line="transit-cities"]').textContent), `Settings › Transit names it: ${$('#settings [data-line="transit-cities"]').textContent.slice(0, 80)}…`);
+      ok(/No timetable is on this device yet/.test($('#settings [data-line="transit-cities"]').textContent) && !A.travel.cities.length, 'at first no timetable is on the device (none is bundled)');
+      const addr = $('#settings [data-pref="timetablesUrl"]');
+      addr.value = '/tests/fixtures/transit/transit/catalogue.json'; addr.dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(200);
+      ok(!w.performance.getEntriesByType('resource').some((e) => /catalogue\.json/.test(e.name)), 'setting the address reads nothing: the list is read only when the picker is opened');
+      $('#settings [data-line="tt-picker"] summary').click();
+      ok(await until(() => $('#settings [data-act="tt-get"]')), 'opening "Timetables for a city" reads the list and offers the city');
+      const getBtn = $('#settings [data-act="tt-get"]');
+      ok(/^Get Town timetable · 1 KB$/.test(getBtn.textContent), `the offer names the city and its size: ${getBtn.textContent}`);
+      getBtn.click();
+      ok(await until(() => A.travel.cities.length === 1), 'Get: downloaded, checked, kept on this device');
+      ok(await until(() => /Kept on this device/.test($('#settings').textContent) && $('#settings [data-city="town"] [data-act="tt-remove"]')), 'its row: kept, with Remove');
+      const rowText = $('#settings .tt-city[data-city="town"]').textContent;
+      ok(/Until 29 Nov/.test(rowText) && !$('#settings [data-city="town"] [data-act="tt-refresh"]') && !$('#settings [data-act="tt-keep"]').checked, `two weeks left: "Until 29 Nov", no Refresh yet, "Keep up to date" off — ${rowText.slice(0, 90)}`);
       ok(!$('#settings [data-pref="transitLive"]').checked && /first and last STOP/.test($('#settings [data-line="transit-live"]').textContent) && /api\.transitous\.org/.test($('#settings [data-line="transit-live"]').textContent), 'live delays: off by default, and the switch says what would be sent, to whom');
+      await closeSettings();
+      w.Date.now = () => Date.UTC(2026, 10, 25, 12);
+      await openSettings();
+      ok(/Ends 29 Nov/.test($('#settings .tt-city[data-city="town"]').textContent) && $('#settings [data-city="town"] [data-act="tt-refresh"]'), 'in its last week the row says "Ends 29 Nov" with Refresh');
+      w.Date.now = () => NOW;
       await closeSettings();
 
       const c = S('C:A');
@@ -126,6 +139,12 @@
       ok(A.tplan.result.journeys.length && !$('#sheet .go-plan .go-error') && $$('#sheet .transit-legs > li').length > 2, '… changes nothing: the scheduled journey stays, quietly');
       $('#sheet [data-act="clear-transit"]').click(); await sleep(80);
       ok(!A.tplan && !(A.map.getSource('eumaps-transit')?._data?.features || []).length, 'Clear route takes it off the map');
+      // Remove: off the device, and "By transit" goes with it
+      await openSettings();
+      $('#settings [data-city="town"] [data-act="tt-remove"]').click();
+      ok(await until(() => !A.travel.cities.length && /No timetable is on this device yet/.test($('#settings [data-line="transit-cities"]').textContent)), 'Remove takes the city off this device');
+      await closeSettings();
+      ok(await until(() => $('#mode-seg [data-mode="transit"]').hidden), '… and "By transit" is no longer offered there');
       finish();
     }
     main().catch((e) => { out.push(`CRASH ${e.stack || e}`); fail++; finish(); });

@@ -11,7 +11,8 @@ Alarms are only one possible trigger. Two examples:
   period as "evening" (cycling morning / afternoon / evening) → a health
   survey is asked → the day's business news is presented.
 
-Nothing here is built yet.
+R1 (time and alarm triggers, Record and Ask) is built; triggers from any
+family app are built as well (§7). Neither has run on a phone yet.
 
 ## 1. Shape
 
@@ -92,3 +93,80 @@ just wrote.
 
 R1 alone already covers the morning case: alarm off → "awake" true → the
 survey asked.
+
+## 7. Triggers from any family app (built 2026-11-19)
+
+Jim, 2026-11-19: "eumaps can have place based routines, all apps in the
+family can trigger routines." This pulls the family half of R4 forward; the
+table's R2 (Present, Change the home) is still to come. Built, compiled and
+unit-tested; **not run on a phone**.
+
+**The mechanism** (one shape for every app: eu-common `FamilyTriggers`):
+
+| Step | Phone (eu-seam `EuTriggers`) | Computer (eu-desk `DeskTriggers`) |
+|---|---|---|
+| An app offers triggers | answers `triggers` on its door, **to eumeter alone** (the caller as Android names it): `{app, triggers:[{id, label, note, params:[{key, label, any, choices:[{value, label}]}]}], note}` | `triggers` on its socket |
+| eumeter says what routines use | answers `triggers-wanted` to the calling app: `[{trigger, params}]` | `triggers-wanted {app}` on eumeter's socket |
+| An app fires | `EuTriggers.fire`: asks `triggers-wanted` first and sends `trigger` only when a routine wants it: `{app, trigger, params, at, fire, label}` | `DeskTriggers.fire`, the same two steps |
+
+**What eumeter accepts** (`EumeterOffers` → `RoutineEngine.onFamilyFire`):
+the caller is the package Android names, must be a family app in `EuApps`,
+signed alike (FAMILY_SEAM on the door, and `checkSignatures` again), and the
+firing must name that same app (`FamilyTriggers.vet`: no app can fire another
+app's trigger). A firing older than 30 minutes (R1's late limit) or more than
+5 minutes ahead is refused. Matching (`Routines.matchesFire`): the routine is
+on and general, its trigger is `family` with the same app and trigger id, and
+every parameter it names has the firing's value (none, or "*", = any).
+
+**Convergence** as R1: the firing's slot is `f@<app>@<trigger>@<fire id>`,
+and each Record step's entry uid is derived from routine, step and slot
+(`SyncStamp.routineFireUid`). The same firing delivered twice, or seen on
+two devices (a fire id the app derives from the event, e.g. a run's id),
+writes one row. A ledger of firings already run (two days, on the device)
+keeps a re-delivery from asking twice.
+
+**Stored** as a routine trigger `{"kind":"family", "app", "trigger",
+"params":{…}, "label", "paramLabels":{value: words}}` — the words are kept so
+the routine reads well while the app is absent. Older builds keep it as an
+unknown trigger and never fire it.
+
+**The editor** (Settings › Routines › a routine): a third chip, "From an
+app", appears only when an installed family app offers a trigger (or the
+routine already has one). Its chooser is folded by app in the family's order
+(`EuApps.ALL`), never A–Z; each parameter is one button with "any" first and
+the app's choices in its own order; the app's note says when it fires.
+
+**Providers built:**
+
+- **eumaps — "Arrive at a place", "Leave a place"** for the person's saved
+  places. eumaps has no background location and no geofencing access, and
+  none was added: the fixes are the ones the map already receives while it
+  follows the person (◎, app in front), so the triggers fire **only while
+  that runs** — the editor says so. Arriving = within 100 m, leaving = beyond
+  160 m, fixes vaguer than 150 m ignored, and a watch resumed after more than
+  30 minutes starts again without events (eu-common `PlaceWatch`). Off until
+  the person turns on eumaps › Settings › "Saved places for eumeter's
+  routines"; off, the triggers are offered with no places and a line saying
+  where to turn it on. Only a place's id and name cross; coordinates stay in
+  eumaps.
+- **euclock — "A stopwatch starts", "A stopwatch stops"**: the moment and
+  the run's id only (never its name, tags or laps).
+
+**Desktop:** the ops and shape exist and eumeter's socket answers them, but
+routines are not run on the computer yet, so it wants nothing and runs
+nothing.
+
+**Open for Jim:**
+
+1. eumaps' triggers only work while the map is open and following. True
+   background arrival needs either Android's geofencing (Google Play
+   services, a new dependency) or background location
+   (`ACCESS_BACKGROUND_LOCATION`, a new permission for eumaps): both are his
+   call.
+2. Content-free triggers (euclock's) are sent whenever a routine uses them,
+   with no switch in euclock; eumaps' carry place names, so they sit behind
+   eumaps' own switch. Is a routine naming a trigger enough consent for
+   content-free triggers?
+3. Room-scoped routines (R3) will need the same matching with the room's
+   scope; family triggers fire general routines only for now.
+

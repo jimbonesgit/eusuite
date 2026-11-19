@@ -23,6 +23,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * eumaps on Android: the one eumaps engine (eumaps/web, bundled as this APK's
@@ -38,6 +40,8 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var root: FrameLayout
     private var pendingGeo: Pair<String, GeolocationPermissions.Callback>? = null
+    /** The page's identification for Transitous (route.js TRANSIT_CLIENT), handed over at start. */
+    @Volatile private var transitClient: String? = null
     private val ground = Color.parseColor("#14110E")
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -200,6 +204,9 @@ class MainActivity : Activity() {
                 u.host == HOST -> asset((u.path ?: "/").trimStart('/').ifEmpty { "index.html" }, cors = false)
                 // The pinned MapLibre the page names (same bytes its integrity hashes check).
                 u.host == "unpkg.com" && (u.path ?: "").startsWith("/maplibre-gl@5.6.0/dist/") -> asset("vendor" + u.path, cors = true)
+                // Live delays from Transitous (only ever asked by the page, on a tap, with its switch on):
+                // sent with the app's identification as User-Agent, which Transitous asks for and a page cannot set.
+                u.host == TRANSITOUS_HOST && request.method == "GET" -> transitClient?.let { transitous(request, it) }
                 else -> null
             }
         }
@@ -224,6 +231,27 @@ class MainActivity : Activity() {
             if (request.url.host == HOST) return false
             openOutside(request.url)
             return true
+        }
+    }
+
+    /** The same GET the page made, with User-Agent = the page's identification line; any failure answers 502 (the page sets the server aside). */
+    private fun transitous(request: WebResourceRequest, client: String): WebResourceResponse {
+        val headers = mutableMapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-store")
+        return try {
+            val c = URL(request.url.toString()).openConnection() as HttpURLConnection
+            c.connectTimeout = 10_000
+            c.readTimeout = 20_000
+            c.setRequestProperty("User-Agent", client)
+            c.setRequestProperty("Accept", request.requestHeaders["Accept"] ?: "application/json")
+            val code = c.responseCode
+            if (code in 300..399 || code < 100) { c.disconnect(); return WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", headers, "".byteInputStream()) }
+            val type = c.contentType ?: "application/json"
+            val mime = type.substringBefore(';').trim()
+            val charset = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE).find(type)?.groupValues?.get(1)?.trim() ?: "utf-8"
+            val body = (if (code >= 400) c.errorStream else c.inputStream) ?: "".byteInputStream()
+            WebResourceResponse(mime, charset, code, c.responseMessage?.takeIf { it.isNotBlank() } ?: "Status", headers, body)
+        } catch (_: IOException) {
+            WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", headers, "".byteInputStream())
         }
     }
 
@@ -318,6 +346,28 @@ class MainActivity : Activity() {
             }
         }
 
+        /** The identification line Transitous asks clients for (route.js TRANSIT_CLIENT: app, version, contact — never the person's). */
+        @JavascriptInterface
+        fun transitClient(line: String) {
+            if (line.length in 1..300 && line.all { it in ' '..'~' }) transitClient = line
+        }
+
+        /**
+         * eumeter's routines (FamilyOffers.kt, PlaceTriggers): the saved places and the
+         * Settings switch, handed over whenever either changes. The places' coordinates stay
+         * in eumaps; only ids and names are ever told to eumeter, and only while [on].
+         */
+        @JavascriptInterface
+        fun familyPlaces(json: String, on: Boolean) {
+            runCatching { PlaceTriggers.handOver(applicationContext, json, on) }
+        }
+
+        /** A fix the map's location dot received (only while ◎ follows, the app in front): arrivals and departures. */
+        @JavascriptInterface
+        fun position(lat: Double, lon: Double, accuracy: Double) {
+            runCatching { PlaceTriggers.position(applicationContext, lat, lon, accuracy, System.currentTimeMillis()) }
+        }
+
         /** Copy, the phone's way (the web clipboard needs focus a WebView may not have). */
         @JavascriptInterface
         fun copy(text: String) {
@@ -335,6 +385,7 @@ class MainActivity : Activity() {
         private const val GOOGLE_MAPS = "com.google.android.apps.maps"
         private const val HOST = "appassets.androidplatform.net"
         private const val ORIGIN = "https://$HOST"
+        private const val TRANSITOUS_HOST = "api.transitous.org"
         private const val KEY_URL = "last_url"
         private const val KEY_URL_AT = "last_url_at"
         /** How long after its last use a rebuilt activity still counts as a return (see [startUrl]). */

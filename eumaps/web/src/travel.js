@@ -13,14 +13,15 @@ import { ROUTE, estimate, toMinutes, bundlesFor, GraphIndex, Sweeper } from './r
 import { TransitClient } from './transit/engine.js';
 
 export class Travel {
-  constructor({ onChange = () => {}, sweeper = null, transit = null, fetchImpl, cfg = ROUTE, delayMs = 120, now = () => Date.now() } = {}) {
+  constructor({ onChange = () => {}, sweeper = null, transit = null, transitRead, fetchImpl, cfg = ROUTE, delayMs = 120, now = () => Date.now() } = {}) {
     this.onChange = onChange;
     this.cfg = cfg;
     this.fetchImpl = fetchImpl;
     this.sweeper = sweeper || new Sweeper(fetchImpl ? { fetchImpl } : {});
-    // Transit: the baked timetables beside the food layer (<layer>/transit/), planned in their own worker.
-    this.transit = transit || new TransitClient(fetchImpl ? { fetchImpl } : {});
-    this.transitBase = ''; this.cities = []; this.now = now;
+    // Transit: the city timetables kept on this device (transit/shelf.js — downloaded per city on a
+    // person's tap, never bundled), planned in their own worker. main.js hands the shelf's list in.
+    this.transit = transit || new TransitClient(transitRead ? { read: transitRead } : {});
+    this.cities = []; this.now = now;
     this.delayMs = delayMs;
     this.graph = null;        // GraphIndex of the food layer in use
     this.base = '';
@@ -38,10 +39,16 @@ export class Travel {
     this.base = new URL(`${baseUrl.replace(/\/?$/, '/')}graph/`, globalThis.location?.href || 'http://localhost/').href;
     this.graph = new GraphIndex({ baseUrl, ...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}) });
     this.forget();
-    this.transitBase = new URL(`${baseUrl.replace(/\/?$/, '/')}transit/`, globalThis.location?.href || 'http://localhost/').href;
-    this.cities = [];
-    this.transit.index({ base: this.transitBase }).then((idx) => { this.cities = idx?.cities || []; if (this.cities.length) this.onChange('transit-index'); }).catch(() => {});
     return this.graph.load().then((idx) => { if (idx) this.onChange('index'); return idx; });
+  }
+
+  /** The city timetables on this device changed (start, a download, a removal). */
+  setCities(cities) {
+    const sig = (l) => (l || []).map((c) => c.key).join('|');
+    if (sig(cities) === sig(this.cities)) return;
+    this.cities = [...(cities || [])];
+    this.forget();
+    this.onChange('transit-index');
   }
 
   forget() { this.key = ''; this.graphTimes.clear(); this.serverTimes.clear(); this.tried.clear(); this.other.clear(); this.token++; }
@@ -97,7 +104,7 @@ export class Travel {
     places.forEach((p, i) => { targets[2 * i] = p.lat; targets[2 * i + 1] = p.lon; });
     this.busy = true;
     let r = null;
-    try { r = await this.transit.many({ base: this.transitBase, from: { lat: this.origin.lat, lon: this.origin.lon }, at: this.now(), targets }); } catch { r = null; }
+    try { r = await this.transit.many({ cities: this.cities, from: { lat: this.origin.lat, lon: this.origin.lon }, at: this.now(), targets }); } catch { r = null; }
     this.busy = false;
     if (token !== this.token || !r) return;
     let fresh = 0;

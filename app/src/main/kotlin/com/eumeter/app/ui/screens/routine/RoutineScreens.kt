@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -160,6 +161,7 @@ fun RoutineEditorScreen(
 ) {
     val choices by viewModel.choices.collectAsStateWithLifecycle()
     val surveys by viewModel.surveys.collectAsStateWithLifecycle()
+    val familyOffers by viewModel.familyOffers.collectAsStateWithLifecycle()
     val recentAll by viewModel.recent.collectAsStateWithLifecycle()
     val names = remember(choices) { choices.associate { it.uid to it.name } }
     val surveyNames = remember(surveys) { surveys.associate { it.uid to it.title } }
@@ -175,6 +177,8 @@ fun RoutineEditorScreen(
     var askDelete by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Pair<Int, RoutineStep>?>(null) }
     var pickAlarm by remember { mutableStateOf(false) }
+    var pickFamily by remember { mutableStateOf(false) }
+    var pickParam by remember { mutableStateOf<com.eumeter.common.FamilyTriggers.Param?>(null) }
 
     fun leave() {
         val r = draft
@@ -216,6 +220,12 @@ fun RoutineEditorScreen(
                     onClick = { if (d.trigger !is RoutineTrigger.Alarm) draft = d.copy(trigger = RoutineTrigger.Alarm(null)) },
                     label = { EuLabel("When an alarm is turned off") },
                 )
+                // Another family app's trigger (R2): only when an installed app offers one.
+                if (familyOffers.isNotEmpty() || d.trigger is RoutineTrigger.Family) FilterChip(
+                    selected = d.trigger is RoutineTrigger.Family,
+                    onClick = { pickFamily = true },
+                    label = { EuLabel("From an app") },
+                )
             }
             when (val t = d.trigger) {
                 is RoutineTrigger.Time -> {
@@ -244,6 +254,28 @@ fun RoutineEditorScreen(
                     }
                     Text(
                         "Fires on this phone once the alarm is turned off — never while it rings, never on a snooze.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                is RoutineTrigger.Family -> {
+                    val offer = remember(familyOffers, t.app, t.trigger) {
+                        familyOffers.firstOrNull { it.app == t.app }?.triggers?.firstOrNull { it.id == t.trigger }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = { pickFamily = true }, modifier = Modifier.fillMaxWidth()) {
+                        EuLabel(t.app + " · " + (offer?.label ?: t.label.ifBlank { t.trigger }))
+                    }
+                    offer?.params?.forEach { p ->
+                        val v = t.params[p.key]?.takeIf { it.isNotBlank() && it != com.eumeter.common.FamilyTriggers.ANY }
+                        OutlinedButton(onClick = { pickParam = p }, modifier = Modifier.fillMaxWidth()) {
+                            EuLabel(v?.let { x -> p.choices.firstOrNull { it.value == x }?.label ?: t.paramLabels[x] ?: x } ?: p.anyLabel)
+                        }
+                    }
+                    val note = offer?.note ?: familyOffers.firstOrNull { it.app == t.app }?.note
+                    Text(
+                        if (offer == null) "${t.app} doesn't offer this on this phone right now; the routine waits until it does."
+                        else note ?: "Fires on this phone when ${t.app} says so.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -315,6 +347,30 @@ fun RoutineEditorScreen(
             onExtraTop = { draft = d.copy(trigger = RoutineTrigger.Alarm(null)); pickAlarm = false },
             onPick = { c -> draft = d.copy(trigger = RoutineTrigger.Alarm(c.uid)); pickAlarm = false },
             onDismiss = { pickAlarm = false },
+        )
+    }
+    if (pickFamily) {
+        FamilyTriggerPickDialog(
+            offers = familyOffers,
+            onPick = { app, offer ->
+                draft = d.copy(trigger = RoutineTrigger.Family(app, offer.id, label = offer.label))
+                pickFamily = false
+            },
+            onDismiss = { pickFamily = false },
+        )
+    }
+    pickParam?.let { p ->
+        val t = d.trigger as? RoutineTrigger.Family
+        if (t == null) pickParam = null
+        else ParamPickDialog(
+            param = p,
+            onPick = { c ->
+                val params = if (c == null) t.params - p.key else t.params + (p.key to c.value)
+                val labels = if (c == null) t.paramLabels else t.paramLabels + (c.value to c.label)
+                draft = d.copy(trigger = t.copy(params = params, paramLabels = labels.filterKeys { it in params.values }))
+                pickParam = null
+            },
+            onDismiss = { pickParam = null },
         )
     }
     if (askDelete) {
@@ -551,6 +607,78 @@ private fun MetricPickDialog(
                         is RoutineCatalog.Choice -> FoldRow(item.name, detail = item.type.displayName, onClick = { onPick(item) })
                         is RoutineCatalog.SurveyChoice -> FoldRow(item.title, detail = "Survey", onClick = { onPickSurvey(item) })
                     }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
+    )
+}
+
+/**
+ * TRIGGERS FROM THE FAMILY (R2), in the family's folded shape: one group per
+ * app that offers any, in the family's order (EuApps.ALL, never A–Z), its
+ * triggers in the order the app lists them; a search opens what matches.
+ */
+@Composable
+private fun FamilyTriggerPickDialog(
+    offers: List<com.eumeter.common.FamilyTriggers.Offers>,
+    onPick: (String, com.eumeter.common.FamilyTriggers.Offer) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val q = query.trim()
+    val groups = remember(offers, q) {
+        offers.mapNotNull { o ->
+            val shown = o.triggers.filter { foldMatches(q, it.label, o.app) }.map { o.app to it }
+            if (shown.isEmpty()) null else FoldGroup(o.app, o.app, shown)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("When an app says so") },
+        text = {
+            Column {
+                if (offers.sumOf { it.triggers.size } > 6) {
+                    FoldSearchField(query, { query = it })
+                    Spacer(Modifier.height(6.dp))
+                }
+                FoldedGroups(
+                    groups = groups, query = q,
+                    itemKey = { (app, t) -> app + ":" + t.id },
+                    maxHeight = 380.dp,
+                    emptyText = "No family app on this phone offers a trigger yet.", noMatchText = "Nothing matches “$q”.",
+                ) { (app, t) -> FoldRow(t.label, onClick = { onPick(app, t) }) }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
+    )
+}
+
+/** One parameter of a family trigger: "any" first, then the app's choices in its own order. */
+@Composable
+private fun ParamPickDialog(
+    param: com.eumeter.common.FamilyTriggers.Param,
+    onPick: (com.eumeter.common.FamilyTriggers.Choice?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val q = query.trim()
+    val shown = remember(param, q) { param.choices.filter { foldMatches(q, it.label) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(param.label) },
+        text = {
+            Column {
+                FoldRow(param.anyLabel, onClick = { onPick(null) })
+                HorizontalDivider()
+                if (param.choices.size > 8) {
+                    FoldSearchField(query, { query = it })
+                    Spacer(Modifier.height(6.dp))
+                }
+                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                    shown.forEach { c -> FoldRow(c.label, onClick = { onPick(c) }) }
                 }
             }
         },

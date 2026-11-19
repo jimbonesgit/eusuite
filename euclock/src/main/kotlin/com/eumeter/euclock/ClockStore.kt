@@ -61,7 +61,10 @@ class ClockStore private constructor(private val app: Context) {
 
     fun start(): String {
         val id = UUID.randomUUID().toString()
-        apply { it.start(id, now()) }
+        val at = now()
+        apply { it.start(id, at) }
+        // eumeter's routines (R2): sent only when a routine uses it, never with the run's name
+        ClockTriggers.fire(app, ClockTriggers.START, id, at.wall)
         return id
     }
 
@@ -69,9 +72,14 @@ class ClockStore private constructor(private val app: Context) {
     fun pause(id: String) = apply { it.pause(id, now()) }
     fun resume(id: String) = apply { it.resume(id, now()) }
 
-    fun end(id: String) = apply { b ->
-        val started = b.stopwatch(id)?.started?.wall ?: System.currentTimeMillis()
-        b.end(id, now(), TimeZone.getDefault().getOffset(started) / 60_000)
+    fun end(id: String) {
+        val running = _book.value.stopwatch(id) != null
+        val at = now()
+        apply { b ->
+            val started = b.stopwatch(id)?.started?.wall ?: System.currentTimeMillis()
+            b.end(id, at, TimeZone.getDefault().getOffset(started) / 60_000)
+        }
+        if (running) ClockTriggers.fire(app, ClockTriggers.STOP, id, at.wall)
     }
 
     fun label(id: String, name: String, tags: List<String>) = apply { it.label(id, name, tags) }

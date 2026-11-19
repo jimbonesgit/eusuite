@@ -372,6 +372,12 @@ routing or transit API**, from this machine or any other):
    default later: publish the source, put a contact address after
    `eumaps-android/<version>` in `MainActivity.kt`'s user agent, add
    eumaps' contact to the web page, then set `ROUTE.services.transit.url`.
+   **2026-11-19 (Jim):** eumaps is open source and non-commercial and will
+   name a contact. The identification is ONE constant, `TRANSITOUS_CONTACT`
+   in `web/src/route.js` (still a placeholder), built into `TRANSIT_CLIENT`;
+   the Android app sends that line as the `User-Agent` of requests to
+   `api.transitous.org` only (`MainActivity.transitous`). See
+   `docs/TRANSIT_PLAN.md` › Transitous.
 7. **Nothing here has run on a phone**: the Web Worker under the Android
    WebView's asset origin (if it does not start, the same sweep runs in the
    page — `Sweeper.fallBack`), the long press on a touch screen, sweep time

@@ -16,10 +16,12 @@ import { FoodLayer } from './foodlayer.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
 import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT } from './markers.js';
 import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
-import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer } from './route.js';
+import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer, TRANSIT_CLIENT } from './route.js';
 import { journeyFeatures, journeyCoords } from './transit/view.js';
 import { localOf, momentOf } from './transit/timetable.js';
 import { Travel } from './travel.js';
+import { tellFamilyPlaces, tellFamilyPosition, canOfferRoutines, ROUTINE_PLACES_PREF } from './family.js';
+import { Shelf, TIMETABLES, readStored, newerIn } from './transit/shelf.js';
 
 const STYLE_URLS = {
   dark: 'https://tiles.openfreemap.org/styles/dark',
@@ -68,6 +70,8 @@ const app = {
     // Getting there (route.js): whose minutes the rows show; whether servers may be asked at all (each still
     // needs a tap and, the first time, a yes); their addresses ('' = built in); which servers were agreed to.
     travelMode: 'walk', routeAsk: true, transitAsk: true, routeWalkUrl: '', routeBikeUrl: '', transitUrl: '', transitLive: false, routeConsent: {},
+    // City timetables (transit/shelf.js): where their list is read from ('' = TIMETABLES.catalogue).
+    timetablesUrl: '',
     // Finding a place by name where no gazetteer is baked: may a server be asked (on its own tap, after the ask), and which.
     nameAsk: true, nameSearchUrl: '' },
   names: null,            // the baked gazetteer: towns, streets and major features by name, on the device (names.js)
@@ -85,6 +89,8 @@ const app = {
   spot: null,             // a spot marked by a long press: its card is up
   route: null,            // the way shown on the map: { key, mode, coords, seconds, metres, steps, src }
   transit: null,          // departures asked for the open place (a transit server)
+  shelf: null,            // the city timetables kept on this device (transit/shelf.js)
+  tt: { catalogue: null, busy: {}, notes: {} }, // Settings › Transit: the list as read on a tap, downloads under way, what each row says
   tplan: null,            // journeys to the open place from the timetable on this device: { key, when, busy | error | result, sel, live }
   state: readState(),
   places: new Map(),      // key → Place (OSM + Google-only), for the current loaded area
@@ -158,7 +164,13 @@ async function boot() {
     if (!serviceOn(app.prefs, 'names') || !hasConsent(app.prefs, serverHost(url))) return null;
     return app.services.region(lat, lon, phoneLanguages()[0].split('-')[0]);
   };
-  app.travel = new Travel({ onChange: onTravelChange });
+  // City timetables: kept on this device, one city at a time, each downloaded on a person's tap (Settings › Transit).
+  app.shelf = new Shelf({ catalogueUrl: timetablesUrl });
+  app.travel = new Travel({ onChange: onTravelChange, ...(app.shelf.store.shared ? {} : { transitRead: (c) => readStored(c, app.shelf.store) }) });
+  refreshShelf().then(() => app.shelf.sweep()).then(() => app.shelf.keepUpToDate()).then((done) => {
+    if (done?.length) { refreshShelf(); setStatus(`Timetable kept up to date: ${done.length} cit${done.length === 1 ? 'y' : 'ies'} refreshed.`); }
+  }).catch(() => {});
+  if (IN_ANDROID_APP) { try { window.EumapsAndroid?.transitClient?.(TRANSIT_CLIENT); } catch { /* an older app */ } }
   app.from = readFrom();
   setFoodLayer();
   app.ratings = new RatingsLoader(app.proxy, { enabled: app.prefs.lazyRatings !== false, onUpdate: onRatings });
@@ -174,6 +186,7 @@ async function boot() {
   app.names = new Gazetteer({ layer: app.overpass.layer, kindLabel: (k) => KINDS[k] || 'Place', abbr: app.knowledge });
   app.names.load().then((d) => { if (d) scheduleSearch(); });
   app.saved = await settings.get('saved', []);
+  tellFamilyPlaces(app.saved, app.prefs); // eumeter's routines (family.js): the phone side learns the saved places
   app.taught = await settings.get('taught', []);
   app.cats = await settings.get('categories', []);
   if (app.taught.length) app.knowledge.addLearned(app.taught.map(taughtEntry));
@@ -1203,6 +1216,7 @@ function isSaved(p) { return app.saved.some((x) => x.key === p.key); }
 async function toggleSaved(p) {
   app.saved = isSaved(p) ? app.saved.filter((x) => x.key !== p.key) : [...app.saved, { key: p.key, name: p.name || p.label || `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`, what: p.kind === 'spot' ? 'Marked spot' : p.kind === 'named_place' ? p.label || 'Place' : KINDS[p.kind] || p.label || 'Place', kind: p.kind, lat: p.lat, lon: p.lon }];
   await settings.set('saved', app.saved);
+  tellFamilyPlaces(app.saved, app.prefs);
   setStatus(isSaved(p) ? 'Saved on this device — the gear lists your saved places.' : 'Taken off your saved places.');
   redrawCard();
 }
@@ -1234,7 +1248,7 @@ function openKinds({ teach = '', saved = false } = {}) {
   renderKindsSheet($('#kinds'), saved ? {
     title: 'Saved places', groups: [], onClose: closeModals,
     note: 'Kept on this device only. A tap goes there; its card offers “Minutes from here”.',
-    saved: app.saved.map((p) => ({ ...p, onGo: () => { closeModals(); goTo({ name: p.name, what: p.what, kind: p.kind === 'spot' ? null : p.kind, key: p.key, lat: p.lat, lon: p.lon, zoom: 16.5 }); }, onRemove: async () => { app.saved = app.saved.filter((x) => x.key !== p.key); await settings.set('saved', app.saved); if (app.saved.length) openKinds({ saved: true }); else closeModals(); } })),
+    saved: app.saved.map((p) => ({ ...p, onGo: () => { closeModals(); goTo({ name: p.name, what: p.what, kind: p.kind === 'spot' ? null : p.kind, key: p.key, lat: p.lat, lon: p.lon, zoom: 16.5 }); }, onRemove: async () => { app.saved = app.saved.filter((x) => x.key !== p.key); await settings.set('saved', app.saved); tellFamilyPlaces(app.saved, app.prefs); if (app.saved.length) openKinds({ saved: true }); else closeModals(); } })),
   } : teach ? {
     title: `What is “${teach}”?`, groups: [...food, ...general], onClose: closeModals,
     note: 'Pick the kind of place it means. eumaps remembers it on this device; Settings lists what you taught.',
@@ -1816,7 +1830,7 @@ async function planTransit(when = null) {
   app.tplan = t; drawTransit(); redrawCard();
   let r = null;
   try {
-    r = await app.travel.transit.plan({ base: app.travel.transitBase, from: { lat: origin.lat, lon: origin.lon, name: app.originName || '' }, to: { lat: p.lat, lon: p.lon, name: p.name || '' }, at: whenMoment(when, city?.tz), arriveBy: when.mode === 'arrive' });
+    r = await app.travel.transit.plan({ cities: app.travel.cities, from: { lat: origin.lat, lon: origin.lon, name: app.originName || '' }, to: { lat: p.lat, lon: p.lon, name: p.name || '' }, at: whenMoment(when, city?.tz), arriveBy: when.mode === 'arrive' });
   } catch (e) { r = { ok: false, why: String(e?.message || e) }; }
   if (app.tplan !== t) return; // another place, another time, or cleared meanwhile
   if (!r.ok) {
@@ -2281,6 +2295,49 @@ function toggleLegend() {
   $('#legend-btn').setAttribute('aria-expanded', 'true');
 }
 
+// ── city timetables (transit/shelf.js) ────────────────────────────────────
+function timetablesUrl() { return app.prefs.timetablesUrl?.trim() || TIMETABLES.catalogue; }
+
+/** The shelf's list → the minutes and the card. */
+async function refreshShelf() {
+  const kept = await app.shelf.list();
+  app.travel?.setCities(kept);
+  app.cardDirty = true;
+  return kept;
+}
+
+/** What Settings › Transit draws, with its actions; `draw` redraws Settings. */
+function timetablesView(draw) {
+  const tt = app.tt;
+  const readList = async () => { tt.catalogue = { busy: true }; draw(); tt.catalogue = await app.shelf.catalogue(); draw(); return tt.catalogue; };
+  const fetchCity = async (entry, done) => {
+    tt.busy = { ...tt.busy, [entry.id]: 0 }; delete tt.notes[entry.id]; draw();
+    let last = 0;
+    const r = await app.shelf.get(entry, { onProgress: (f) => { tt.busy[entry.id] = f; if (f - last >= 0.1) { last = f; draw(); } } });
+    const { [entry.id]: _gone, ...rest } = tt.busy; tt.busy = rest;
+    tt.notes[entry.id] = r.ok ? done(r) : r.why;
+    if (r.ok) await refreshShelf();
+    draw();
+  };
+  return {
+    kept: app.travel?.cities || [], catalogue: tt.catalogue, busy: tt.busy, notes: tt.notes, host: serverHost(timetablesUrl()), home: TIMETABLES.catalogue, now: Date.now(),
+    onOpen: () => readList(),
+    onGet: (entry) => fetchCity(entry, (r) => `Kept on this device (${entry.name}). It works with no connection.`),
+    onRemove: async (id) => { await app.shelf.remove(id); delete tt.notes[id]; await refreshShelf(); draw(); },
+    onKeepUp: async (id, on) => { await app.shelf.setKeepUp(id, on); await refreshShelf(); draw(); },
+    // Refresh: read the list (a tap), fetch the city's newer file if there is one; the old one stays until the new one is whole.
+    onRefresh: async (id) => {
+      const city = (app.travel?.cities || []).find((c) => c.id === id);
+      if (!city) return;
+      const cat = await readList();
+      if (!cat.ok) { tt.notes[id] = `The list could not be read: ${cat.why}. The timetable here stays as it is.`; draw(); return; }
+      const newer = newerIn(cat, city);
+      if (!newer) { tt.notes[id] = 'No newer timetable is on the list yet; this one stays.'; draw(); return; }
+      await fetchCity(newer, () => `Refreshed: ${newer.name}.`);
+    },
+  };
+}
+
 /** One preference changed — in Settings or in the gear's menu: kept, and what it governs brought into line. */
 async function applyPref(k, v) {
   app.prefs[k] = v;
@@ -2296,7 +2353,9 @@ async function applyPref(k, v) {
   if (k === 'transitLive' && v) { const host = serverHost(liveServer(app.prefs)); if (host && !hasConsent(app.prefs, host)) { app.prefs.routeConsent = { ...(app.prefs.routeConsent || {}), [host]: new Date().toISOString().slice(0, 10) }; await settings.set('prefs', app.prefs); } }
   if (k === 'transitLive') app.cardDirty = true;
   if (k === 'routeAsk' || k === 'transitAsk' || k === 'transitUrl' || k === 'routeWalkUrl' || k === 'routeBikeUrl' || k === 'routeConsent') app.cardDirty = true;
+  if (k === 'timetablesUrl') app.tt.catalogue = null; // a list read from the old address no longer applies
   if (k === 'nameAsk' || k === 'nameSearchUrl') { app.remote = null; app.listSig = ''; }
+  if (k === ROUTINE_PLACES_PREF) tellFamilyPlaces(app.saved, app.prefs);
 }
 
 /**
@@ -2350,8 +2409,9 @@ async function openSettings() {
       graphInfo: app.travel?.graph?.index ? `A street network for walking and cycling is on this device where the food layer is baked (${app.travel.graph.index.tiles.length} map tiles, baked ${app.travel.graph.index.baked}): there, minutes and routes are worked out here and nobody is asked.` : 'No street network is on this device.',
       taught: app.taught.map((t) => ({ token: t.token, label: KINDS[t.kind] || t.kind })),
       onForget: async (token) => { app.taught = app.taught.filter((t) => t.token !== token); await settings.set('taught', app.taught); app.knowledge.forgetLearned(token); draw(); runSearch(); },
+      routinePlaces: canOfferRoutines() ? { on: !!app.prefs[ROUTINE_PLACES_PREF], count: app.saved.length } : null,
       namesInfo: app.names?.ready ? `Towns, streets and major places of the baked regions are found by name on this device (${app.names.places.length} towns and villages, ${app.names.features.length} features): nobody is asked.` : 'No gazetteer is on this device.',
-      transitCities: app.travel?.cities || [],
+      timetables: timetablesView(draw),
       onWithdraw: async (host) => { const c = { ...(app.prefs.routeConsent || {}) }; delete c[host]; await applyPref('routeConsent', c); if (host === serverHost(liveServer(app.prefs))) await applyPref('transitLive', false); draw(); },
       onRemoveKept: async (id) => { await removeKept(id, app.overpass.db); draw(); },
       onClose: closeModals,
@@ -2408,6 +2468,7 @@ function meFeatures() {
 const ME_RESORT_M = 100;
 function setMe(pos) {
   app.me = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, at: Date.now() };
+  tellFamilyPosition(app.me, app.prefs); // arriving at / leaving saved places, for eumeter's routines (family.js)
   app.map?.getSource(ME_SRC)?.setData(meFeatures());
   if (!app.meAtRun || distanceM(app.meAtRun.lat, app.meAtRun.lon, app.me.lat, app.me.lon) > ME_RESORT_M) scheduleSearch();
 }

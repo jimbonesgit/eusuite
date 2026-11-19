@@ -7,7 +7,7 @@
 </head>
 <body>
   <pre id="out">running…</pre>
-  <!-- The REAL baked timetables (bake/out/food/transit/, baked by bake/bake_transit.py) loaded
+  <!-- The REAL baked timetables (the shelf bake/timetables/transit/, baked by bake/bake_transit.py) loaded
        and planned in the page, timed. Nothing leaves the machine. Run:
          tests/run_transit_bench.sh            (serves the repo's eumaps/ folder) -->
   <script type="module">
@@ -15,7 +15,7 @@
     import { momentOf } from '../web/src/transit/timetable.js';
     const out = [];
     const log = (s) => { out.push(s); document.getElementById('out').textContent = out.join('\n'); };
-    const base = '/bake/out/food/transit/';
+    const base = '/bake/timetables/transit/';
     const hm = (ms, tz) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms));
     const line = (j, tz) => `${hm(j.dep, tz)}→${hm(j.arr, tz)} ${Math.round((j.arr - j.dep) / 60000)} min, ${j.changes} ch: ` + j.legs.map((l) => l.kind === 'walk' ? `walk ${Math.round(l.seconds / 60)}′` : `${l.route.short || l.route.kind} ${l.from.name}${l.from.platform ? ` [${l.from.platform}]` : ''} ${hm(l.dep, tz)} → ${l.to.name} ${hm(l.arr, tz)}`).join(' · ');
     const CASES = {
@@ -26,27 +26,28 @@
     };
     (async () => {
       try {
-        const idx = await (await fetch(`${base}index.json`)).json();
+        const idx = await (await fetch(`${base}catalogue.json`)).json();
         for (const c of idx.cities) log(`${c.id}: ${(c.bytes / 1e6).toFixed(2)} MB gzip, ${(c.rawBytes / 1e6).toFixed(2)} MB raw, window ${c.start} + ${c.days} d — ${JSON.stringify(c.counts)}`);
         for (const [id, C] of Object.entries(CASES)) {
           if (!idx.cities.find((c) => c.id === id)) { log(`(${id} not baked)`); continue; }
-          const eng = new TransitEngine();
+          const eng = new TransitEngine({ read: (c) => fetch(`${base}${c.file}`).then((r) => r.arrayBuffer()) });
           const P = (n) => ({ lat: C.pts[n][0], lon: C.pts[n][1], name: n });
           let t = performance.now();
           const city = idx.cities.find((c) => c.id === id);
-          await eng.table(base, city);
+          const cities = [city];
+          await eng.table(city);
           log(`\n## ${id}: fetch + gunzip + decode + index ${Math.round(performance.now() - t)} ms; JS heap ${performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) + ' MB' : '?'}`);
           for (const [when, label] of [[momentOf(2026, 11, 19, 8 * 3600, C.tz), 'Thu 08:00'], [momentOf(2026, 11, 22, 23 * 3600 + 30 * 60, C.tz), 'Sun 23:30']]) {
             for (const [a, b] of C.q) {
               t = performance.now();
-              const r = await eng.plan({ base, from: P(a), to: P(b), at: when });
+              const r = await eng.plan({ cities, from: P(a), to: P(b), at: when });
               const ms = performance.now() - t;
               log(`${label} ${a} → ${b}: ${Math.round(ms)} ms (3 runs), ${r.journeys.length} journeys${r.walk ? `, walk ${Math.round(r.walk.seconds / 60)} min` : ''}`);
               for (const j of r.journeys.slice(0, 4)) log(`   ${line(j, C.tz)}`);
             }
             t = performance.now();
             const [a, b] = C.q[0];
-            const r = await eng.plan({ base, from: P(a), to: P(b), at: when + 2 * 3600e3, arriveBy: true });
+            const r = await eng.plan({ cities, from: P(a), to: P(b), at: when + 2 * 3600e3, arriveBy: true });
             log(`${label} ARRIVE BY +2h ${a} → ${b}: ${Math.round(performance.now() - t)} ms, ${r.journeys.length} journeys`);
             for (const j of r.journeys.slice(0, 3)) log(`   ${line(j, C.tz)}`);
           }
@@ -54,7 +55,7 @@
           const o = P(C.q[0][0]); const targets = [];
           for (let i = 0; i < 500; i++) targets.push(o.lat + (Math.sin(i * 7.1) * 0.03), o.lon + (Math.cos(i * 3.3) * 0.045));
           t = performance.now();
-          const many = await eng.many({ base, from: o, at: momentOf(2026, 11, 19, 12 * 3600, C.tz), targets });
+          const many = await eng.many({ cities, from: o, at: momentOf(2026, 11, 19, 12 * 3600, C.tz), targets });
           const v = [...many.seconds].filter((x) => !Number.isNaN(x)).sort((x, y) => x - y);
           log(`rows: 500 places from ${C.q[0][0]} in ${Math.round(performance.now() - t)} ms; median ${Math.round(v[v.length >> 1] / 60)} min`);
         }

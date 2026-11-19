@@ -8,6 +8,7 @@ import { fmtMinutes, ruleFor, inSeason } from './hours.js';
 import { weightDots, weightToDots, dotsToWeight } from './search.js';
 import { ROUTE, MODES, fmtTravel, toMinutes, journeyLine, directionsUrl, hostOf, serviceUrl, liveServer } from './route.js';
 import { renderTransitPlan } from './transit/view.js';
+import { cityState, newerIn, dayWords as shelfDay, sizeWords } from './transit/shelf.js';
 
 export function el(tag, attrs = {}, ...children) {
   const n = document.createElement(tag);
@@ -700,7 +701,64 @@ export function renderGearMenu(container, { prefs, onChange, onOpenSettings, kee
 }
 
 // ── settings ──────────────────────────────────────────────────────────────
-export function renderSettings(container, { prefs, usage, usageError, cacheInfo, proxyConfigured, onChange, onClose, onClearCache, onRefreshUsage, onTeach, unknownTerms, kept = [], liveDefaults = [], onRemoveKept = () => {}, graphInfo = '', onWithdraw = () => {}, taught = [], onForget = () => {}, namesInfo = '', transitCities = [] }) {
+/**
+ * Settings › Transit: the city timetables kept on this device, and the picker that gets one.
+ * Downloaded one city at a time on a tap (transit/shelf.js); the list of cities is read only when
+ * the picker is opened. Nothing refreshes by itself — a city in its last week says so, with Refresh.
+ * t: { kept, catalogue: null | { busy } | { ok, url, cities } | { ok: false, url, why }, host,
+ *      busy: { id: 0–1 }, notes: { id: text }, now, onOpen(), onGet(entry), onRemove(id), onRefresh(id), onKeepUp(id, on) }
+ */
+export function renderTimetables(t) {
+  if (!t) return [];
+  const now = t.now || Date.now();
+  const busy = t.busy || {}, notes = t.notes || {};
+  const credit = (c) => (c.sources || []).map((x) => `${x.name}${x.licence ? `, ${x.licence}` : ''}`).join('; ');
+  const progress = (id) => (id in busy ? el('p', { class: 'note', dataset: { line: `tt-busy-${id}` } }, busy[id] > 0 ? `Downloading… ${Math.round(busy[id] * 100)} %` : 'Downloading…') : null);
+  const note = (id) => (notes[id] ? el('p', { class: 'note', dataset: { line: `tt-note-${id}` } }, notes[id]) : null);
+  const cat = t.catalogue && t.catalogue.ok ? t.catalogue : null;
+  const out = [];
+  for (const c of t.kept || []) {
+    const st = cityState(c, now), newer = cat ? newerIn(cat, c) : null;
+    const until = shelfDay(st.end, now);
+    const when = st.state === 'ended' ? `Ended ${until}` : st.state === 'ending' ? `Ends ${until}` : st.state === 'early' ? `From ${shelfDay(c.start, now)} to ${until}` : `Until ${until}`;
+    const wantsRefresh = st.state === 'ending' || st.state === 'ended' || !!newer;
+    out.push(el('div', { class: 'tt-city', dataset: { city: c.id } },
+      el('div', { class: 'kept-row' },
+        el('span', { class: 'kept-name' }, el('strong', {}, c.name), ` · ${when}${newer ? ` — a newer one runs to ${shelfDay(newer.end, now)}` : ''}`),
+        el('span', { class: 'tt-acts' },
+          wantsRefresh ? el('button', { type: 'button', class: 'btn tonal small', dataset: { act: 'tt-refresh', city: c.id }, disabled: c.id in busy ? true : null, onClick: () => t.onRefresh(c.id) }, 'Refresh') : null,
+          el('button', { type: 'button', class: 'btn text small', dataset: { act: 'tt-remove', city: c.id }, disabled: c.id in busy ? true : null, onClick: () => t.onRemove(c.id) }, 'Remove'))),
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!c.keepUp, dataset: { act: 'tt-keep', city: c.id }, onChange: (e) => t.onKeepUp(c.id, e.target.checked) }), ' Keep up to date'),
+      el('p', { class: 'note' }, `${sizeWords(c.bytes)} on this device${credit(c) ? ` · ${credit(c)}` : ''}`),
+      progress(c.id), note(c.id)));
+  }
+  out.push(el('p', { class: 'note', dataset: { line: 'transit-cities' } }, (t.kept || []).length
+    ? 'Journeys and “By transit” minutes in these cities are worked out on this device from scheduled times; nothing is sent. A timetable is not refreshed by itself — its row says when it ends.'
+    : 'No timetable is on this device yet. Get one for a city and journeys there are worked out on this device, with no connection; elsewhere transit needs a transit server (below) or the Google Maps hand-off.'));
+  const keptIds = new Set((t.kept || []).map((c) => c.id));
+  const pick = el('details', { class: 'more', dataset: { line: 'tt-picker' }, open: t.catalogue ? true : null },
+    el('summary', { onClick: () => { if (!t.catalogue) t.onOpen(); } }, 'Timetables for a city'));
+  if (!t.catalogue) pick.append(el('p', { class: 'note' }, `Opening this reads the list of cities from ${t.host}.`));
+  else if (t.catalogue.busy) pick.append(el('p', { class: 'note' }, `Reading the list from ${t.host}…`));
+  else if (!t.catalogue.ok) pick.append(el('p', { class: 'note', dataset: { line: 'tt-error' } }, `The list of timetables could not be read from ${t.host}: ${t.catalogue.why}.`),
+    el('button', { type: 'button', class: 'btn text small', dataset: { act: 'tt-retry' }, onClick: () => t.onOpen() }, 'Try again'));
+  else {
+    const rows = cat.cities.filter((c) => !keptIds.has(c.id));
+    if (!rows.length) pick.append(el('p', { class: 'note' }, cat.cities.length ? 'Every city on the list is on this device.' : 'The list is empty.'));
+    for (const c of rows) {
+      const st = cityState(c, now);
+      pick.append(el('div', { class: 'tt-city', dataset: { offer: c.id } },
+        el('button', { type: 'button', class: 'btn tonal small', dataset: { act: 'tt-get', city: c.id }, disabled: c.id in busy ? true : null, onClick: () => t.onGet(c) }, `Get ${c.name} timetable · ${sizeWords(c.bytes)}`),
+        el('p', { class: 'note' }, `${st.state === 'ended' ? `Ended ${shelfDay(st.end, now)}` : `Until ${shelfDay(st.end, now)}`}${credit(c) ? ` · ${credit(c)}` : ''}`),
+        progress(c.id), note(c.id)));
+    }
+    pick.append(el('p', { class: 'note' }, `Downloaded once from ${t.host} when you tap Get, checked, then kept on this device.`));
+  }
+  out.push(pick);
+  return out;
+}
+
+export function renderSettings(container, { prefs, usage, usageError, cacheInfo, proxyConfigured, onChange, onClose, onClearCache, onRefreshUsage, onTeach, unknownTerms, kept = [], liveDefaults = [], onRemoveKept = () => {}, graphInfo = '', onWithdraw = () => {}, taught = [], onForget = () => {}, namesInfo = '', timetables = null, routinePlaces = null }) {
   const field = (label, input) => el('div', {}, el('label', {}, label), input);
   container.replaceChildren(
     el('div', { class: 'grab', 'aria-hidden': 'true' }),
@@ -734,9 +792,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
       })()),
       // TRANSIT: timetables baked into the app (journeys worked out here), and the one opt-in that asks a server.
       el('h3', {}, 'Transit'),
-      el('p', { class: 'note', dataset: { line: 'transit-cities' } }, transitCities.length
-        ? `Timetables on this device: ${transitCities.map((c) => `${c.name} (${c.start.slice(6, 8)}.${c.start.slice(4, 6)}. + ${c.days} days${c.sources?.length ? `; ${c.sources.map((x) => `${x.name}, ${x.licence}`).join('; ')}` : ''})`).join(' · ')}. Journeys and “By transit” minutes there are worked out on this device from scheduled times; nothing is sent.`
-        : 'No timetable is on this device: transit journeys need a transit server (below) or the Google Maps hand-off.'),
+      ...renderTimetables(timetables),
       el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!prefs.transitLive, dataset: { pref: 'transitLive' }, onChange: (e) => onChange('transitLive', e.target.checked) }), ' Live delays and alternatives'),
       el('p', { class: 'note', dataset: { line: 'transit-live' } }, `When you open a transit journey, asks ${hostOf(liveServer({ ...prefs, transitLive: true }) || ROUTE.services.transit.suggest)} once: the journey’s first and last STOP and its time — not where you are, not where you are going, not who you are. It answers with delays, cancellations, platform changes and a live alternative; if it cannot, the scheduled times stay. The server is the “Transit journeys server” below${prefs.transitUrl ? '' : ' (empty: Transitous, a community-run service for open-source apps — transitous.org)'}.`),
       // Servers are asked only on a tap, after saying what is sent. Their addresses are settings, like the live servers'.
@@ -751,6 +807,8 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
         field('Transit journeys server', el('input', { type: 'url', value: prefs.transitUrl || '', placeholder: 'none set', dataset: { pref: 'transitUrl' }, onChange: (e) => onChange('transitUrl', e.target.value.trim()) })),
         el('p', { class: 'note' }, 'The address of a MOTIS “plan” service. None is built in: the community-run Transitous asks the apps that use it to be open source, non-commercial, and to name a contact — your call to make for this device.'),
         prefs.transitUrl ? null : el('button', { type: 'button', class: 'btn text small', dataset: { act: 'use-transitous' }, onClick: () => onChange('transitUrl', ROUTE.services.transit.suggest) }, 'Use Transitous'),
+        field('Timetables address', el('input', { type: 'url', value: prefs.timetablesUrl || '', placeholder: timetables?.home || '', dataset: { pref: 'timetablesUrl' }, onChange: (e) => onChange('timetablesUrl', e.target.value.trim()) })),
+        el('p', { class: 'note' }, 'Where the list of city timetables (catalogue.json, written by bake/bake_transit.py) is read from — only when you open “Timetables for a city” or tap Refresh. Empty = eumaps’ own.'),
         // Finding a town, a street or a place by name where no gazetteer is on the device (names.js).
         el('label', { class: 'check', style: 'margin-top:10px' }, el('input', { type: 'checkbox', checked: prefs.nameAsk !== false, dataset: { pref: 'nameAsk' }, onChange: (e) => onChange('nameAsk', e.target.checked) }), ' Allow asking a place-name server'),
         field('Place-name search server', el('input', { type: 'url', value: prefs.nameSearchUrl || '', placeholder: 'none set', dataset: { pref: 'nameSearchUrl' }, onChange: (e) => onChange('nameSearchUrl', e.target.value.trim()) })),
@@ -781,6 +839,12 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
       ...taught.map((t) => el('div', { class: 'kept-row', dataset: { taught: t.token } },
         el('span', { class: 'kept-name' }, `“${t.token}” means ${t.label}`),
         el('button', { type: 'button', class: 'btn text small', onClick: () => onForget(t.token) }, 'Forget'))),
+      // eumeter's routines (Android app only, family.js): off until the person turns it on.
+      ...(routinePlaces ? [
+        el('h3', {}, 'eumeter'),
+        el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!routinePlaces.on, dataset: { pref: 'routinePlaces' }, onChange: (e) => onChange('routinePlaces', e.target.checked) }), ' Saved places for eumeter’s routines'),
+        el('p', { class: 'note', dataset: { line: 'routine-places' } }, `eumeter can run a routine when you arrive at or leave one of your saved places${routinePlaces.count ? ` (${routinePlaces.count} now)` : ''}. Only a place’s name and the moment are told to eumeter on this phone — never where it is or where you are. It works while the map follows you (◎, with eumaps open): eumaps has no location of its own in the background.`),
+      ] : []),
       el('h3', {}, 'On this device'),
       el('p', { class: 'note' }, cacheInfo),
       el('button', { type: 'button', class: 'btn text small', onClick: onClearCache }, 'Clear cached map data'),

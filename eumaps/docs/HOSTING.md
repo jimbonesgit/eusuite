@@ -421,6 +421,42 @@ above.
 
 ---
 
+## 6a. Timetables (per city, on demand — 2026-11-19)
+
+City transit timetables are **not** part of the food layer and never ride in the APK
+(`docs/TRANSIT_PLAN.md` › Per city, on demand). They are a separate small folder, the SHELF,
+written by `bake/bake_transit.py` into `bake/timetables/transit/`:
+
+    transit/catalogue.json            the list a phone reads when a person opens the picker
+    transit/<id>-<version>.bin        one file per city (Leipzig 0.6 MB, Paris 2.2 MB)
+
+**Publish it beside the web app's static files**, on the same Pages site as the layer (§4):
+
+    cp -r bake/timetables/transit /tmp/eumaps-layer/transit      # in the "every bake" step, before git add
+
+giving `https://the private account.github.io/eumaps-layer/transit/catalogue.json` — the address built into the
+app (`TIMETABLES.catalogue` in `web/src/transit/shelf.js`; Settings › Timetables address replaces
+it per device). Change the constant if the host differs. Pages answers with open CORS (to verify,
+§4), which the phone's download needs.
+
+- **Re-bake a city when its window runs out** (the catalogue's `end`; IDFM's Paris feed covers
+  about four weeks, MDV's Leipzig a year) and push. Nobody's phone fetches it by itself: a city's
+  row says "Ends …  — Refresh" in its last week, and only the person who switched "Keep up to
+  date" on for that city gets it at start (at most once a day).
+- **File names change with every bake** (the version is the file's hash), so the 10-minute cache
+  of a host never serves an old file under a new list. Publish the whole folder at once; a phone
+  that read the old list just before gets "could not be downloaded" and tries again.
+- **Traffic**: one download per person per city per refresh — a few MB, only for people who want
+  that city.
+- **Credits**: each city carries its feed's licence in the catalogue and shows it on its row and
+  under every journey. Add to the published README: "Public-transport timetables for eumaps,
+  baked from the operators' GTFS feeds; licences per city in transit/catalogue.json."
+- **The page itself** (if `web/` is published there too) should name eumaps' contact, the same
+  as `TRANSITOUS_CONTACT` in `web/src/route.js`: Transitous identifies browser clients by the page
+  they come from.
+
+---
+
 ## 7. The Google side
 
 README's order stands: coverage first, Google after. This section is what
