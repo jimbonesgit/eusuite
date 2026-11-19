@@ -395,6 +395,22 @@ object Prefs {
         store(p)
     }
 
+    /**
+     * A room's START SURVEY FILLED IN AHEAD, by room uid — on this machine
+     * only, never in any record (com.eumeter.ui.room.PreparedStartSurvey:
+     * Start makes it the session's one real response, and only then).
+     */
+    fun preparedStartSurvey(roomUid: String): com.eumeter.ui.room.PreparedStartSurvey? =
+        com.eumeter.ui.room.PreparedStartSurveys.decode(load().getProperty("preparedStartSurvey.$roomUid"))
+
+    fun setPreparedStartSurvey(roomUid: String, prepared: com.eumeter.ui.room.PreparedStartSurvey?) {
+        val p = load()
+        val key = "preparedStartSurvey.$roomUid"
+        if (prepared == null) p.remove(key)
+        else p.setProperty(key, com.eumeter.ui.room.PreparedStartSurveys.encode(prepared))
+        store(p)
+    }
+
     /** JSON ledger of File-in destination key → when last used here. */
     fun filingRecents(): String? = load().getProperty("filingRecents")
 

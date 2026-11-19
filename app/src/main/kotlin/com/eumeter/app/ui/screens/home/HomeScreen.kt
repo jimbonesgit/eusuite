@@ -777,6 +777,7 @@ fun HomeScreen(
         }
         val chromeRoom = activeRoomId?.let { rooms[it] }
         var roomSettingsOpen by remember { mutableStateOf(false) }
+        val preparedSurveys by viewModel.preparedSurveys.collectAsStateWithLifecycle()
         if (chromeRoom != null) {
             // The room's own Unsorted (§17.8), reachable as home's is from the
             // gear — only when it exists, never made by looking for it.
@@ -792,6 +793,14 @@ fun HomeScreen(
                 onNoPanel  = if (noPanelHere.isNotEmpty()) ({ noPanelOpen = true }) else null,
                 onRemovedPanels = if (removedPanels.isNotEmpty()) ({ removedOpen = true }) else null,
                 onStart   = { viewModel.requestStartSession(chromeRoom.id) },
+                // A note in THIS room's own Unsorted (or the room cabinet you
+                // stand in) — the room's record, never the general one —
+                // session running or not (Jim, 2026-11-19).
+                onNewNote = { viewModel.createLooseNote { id -> onOpenNote(id) } },
+                preparedAt = preparedSurveys[chromeRoom.uid]
+                    ?.takeIf { it.surveyKey == HomeViewModel.startSurveyKeyOf(chromeRoom) }?.answeredAt,
+                onPrepare = if (HomeViewModel.roomHasStartSurvey(chromeRoom))
+                    ({ viewModel.requestPrepareSurvey(chromeRoom.id) }) else null,
                 onPause   = { viewModel.pauseSession(chromeRoom.id) },
                 onResume  = { viewModel.resumeSession(chromeRoom.id) },
                 onEnd     = { viewModel.endSession(chromeRoom.id) },
@@ -1925,11 +1934,15 @@ fun HomeScreen(
     }
     val startSurveyRequest by viewModel.startSurveyRequest.collectAsStateWithLifecycle()
     startSurveyRequest?.let { req ->
-        RoomStartSurveySheet(
-            room      = req.room,
-            survey    = req.survey,
-            onConfirm = { answers -> viewModel.startSessionWithSurvey(req.room.id, req.survey, answers) },
-            onDismiss = { viewModel.dismissStartSurvey() },
+        com.eumeter.ui.room.StartSurveySheet(
+            roomName   = req.room.name,
+            survey     = req.survey,
+            initial    = req.initial,
+            preparedAt = req.preparedAt,
+            onStart    = { answers -> viewModel.startSessionWithSurvey(req.room.id, req.survey, answers) },
+            onSaveForLater = { answers -> viewModel.savePreparedSurvey(req.room, req.survey, answers) },
+            onDiscardPrepared = { viewModel.discardPreparedSurvey(req.room) },
+            onDismiss  = { viewModel.dismissStartSurvey() },
         )
     }
 
@@ -6328,6 +6341,12 @@ private fun RoomModeHeader(
     onNoPanel: (() -> Unit)? = null,
     /** Open the "Removed panels" shelf; null while it is empty. */
     onRemovedPanels: (() -> Unit)? = null,
+    /** NEW NOTE into this room's own Unsorted (or the room cabinet stood in). */
+    onNewNote: (() -> Unit)? = null,
+    /** When the start survey was filled in ahead; null = nothing prepared. */
+    preparedAt: Long? = null,
+    /** Fill in (or look over) the start survey ahead; null = the room has none. */
+    onPrepare: (() -> Unit)? = null,
 ) {
     val accent = parseColorOrNull(HomeViewModel.roomBannerColor(room))
         ?: MaterialTheme.colorScheme.primary
@@ -6387,7 +6406,16 @@ private fun RoomModeHeader(
                         else            -> "session active · $clock"
                     },
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            // NEW NOTE — the home header's own icon: made in this room's
+            // Unsorted (the cabinet you stand in, if any), editor open.
+            if (onNewNote != null) IconButton(onClick = onNewNote) {
+                Icon(
+                    Icons.Outlined.EditNote,
+                    contentDescription = "New note",
+                    tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
             // SYNC THIS ROOM — the same circular arrows the home header has,
@@ -6470,11 +6498,23 @@ private fun RoomModeHeader(
         ) {
             if (session == null) {
                 FilledTonalButton(onClick = onStart) { Text("Start session", maxLines = 1) }
-                Spacer(Modifier.width(10.dp))
-                Text(
+                Spacer(Modifier.width(if (onPrepare != null) 4.dp else 10.dp))
+                // PREPARE AHEAD: the start survey can be filled in before
+                // starting, so Start is then just Start. Once prepared, this
+                // says when, and a tap looks it over (change, or discard).
+                if (onPrepare != null) TextButton(onClick = onPrepare) {
+                    Text(
+                        if (preparedAt != null)
+                            "Prepared \u00B7 ${com.eumeter.ui.room.PreparedStartSurveys.whenLabel(preparedAt)}"
+                        else "Prepare",
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (onPrepare == null || preparedAt == null) Text(
                     text  = "Nothing records until you start.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
             } else {
                 TextButton(onClick = if (paused) onResume else onPause) {
@@ -6505,129 +6545,6 @@ private fun RoomModeHeader(
             )
         }
     }
-}
-
-/**
- * The room's START SURVEY, asked inline when a session begins — preliminary
- * data about the new sitting (condition, subject, context…). Each question's
- * own type decides its input: Likert and multiple choice are forced choices,
- * free response is text, numeric is a number. Answers save as a REAL survey
- * response so they analyze with every other sitting of that survey.
- */
-@Composable
-private fun RoomStartSurveySheet(
-    room     : RoomEntity,
-    survey   : com.eumeter.ui.survey.Survey,
-    onConfirm: (List<com.eumeter.ui.survey.SurveyAnswer>) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val numeric = remember(survey.id) { mutableStateMapOf<Long, Double>() }
-    val texts   = remember(survey.id) { mutableStateMapOf<Long, String>() }
-    val requiredMet = survey.questions.filter { it.isRequired }.all { q ->
-        numeric.containsKey(q.id) || !texts[q.id].isNullOrBlank()
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title            = { Text("${room.name} — ${survey.title}") },
-        text             = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier            = Modifier.verticalScroll(rememberScrollState()),
-            ) {
-                survey.questions.forEach { q ->
-                    Column {
-                        Text(
-                            text  = q.prompt + if (q.isRequired) " *" else "",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        when (q.type) {
-                            com.eumeter.ui.survey.SurveyQuestion.Type.LIKERT -> {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                ) {
-                                    (q.scaleMin..q.scaleMax).forEach { v ->
-                                        FilterChip(
-                                            selected = numeric[q.id] == v.toDouble(),
-                                            onClick  = { numeric[q.id] = v.toDouble() },
-                                            label    = { EuLabel(v.toString()) },
-                                        )
-                                    }
-                                }
-                                numeric[q.id]?.let { sel ->
-                                    q.pointLabels.getOrNull(sel.toInt() - q.scaleMin)?.let {
-                                        Text(it, style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                }
-                            }
-                            com.eumeter.ui.survey.SurveyQuestion.Type.MULTIPLE_CHOICE -> {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                ) {
-                                    q.options.forEach { opt ->
-                                        val selected = texts[q.id]?.split("|")?.contains(opt) == true
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick  = {
-                                                texts[q.id] = if (q.allowMultiple) {
-                                                    val cur = texts[q.id]?.split("|")?.filter { it.isNotBlank() }.orEmpty()
-                                                    (if (selected) cur - opt else cur + opt).joinToString("|")
-                                                } else opt
-                                            },
-                                            label    = { EuLabel(opt) },
-                                        )
-                                    }
-                                }
-                            }
-                            com.eumeter.ui.survey.SurveyQuestion.Type.NUMERIC -> {
-                                OutlinedTextField(
-                                    value         = texts[q.id] ?: "",
-                                    onValueChange = { t ->
-                                        texts[q.id] = t
-                                        t.toDoubleOrNull()?.let { numeric[q.id] = it } ?: numeric.remove(q.id)
-                                    },
-                                    singleLine = true,
-                                    modifier   = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            else -> { // FREE_RESPONSE, DATE, TIME — free text
-                                OutlinedTextField(
-                                    value         = texts[q.id] ?: "",
-                                    onValueChange = { texts[q.id] = it },
-                                    minLines      = 1,
-                                    maxLines      = 4,
-                                    modifier      = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            FilledTonalButton(
-                enabled = requiredMet,
-                onClick = {
-                    val answers = survey.questions.mapNotNull { q ->
-                        val num = if (q.type == com.eumeter.ui.survey.SurveyQuestion.Type.LIKERT ||
-                                      q.type == com.eumeter.ui.survey.SurveyQuestion.Type.NUMERIC)
-                            numeric[q.id] else null
-                        val txt = if (num == null) texts[q.id]?.takeIf { it.isNotBlank() } else null
-                        if (num == null && txt == null) null
-                        else com.eumeter.ui.survey.SurveyAnswer(
-                            questionId = q.id, valueNumeric = num, valueText = txt,
-                        )
-                    }
-                    onConfirm(answers)
-                },
-            ) { EuLabel("Start session") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
-    )
 }
 
 /**

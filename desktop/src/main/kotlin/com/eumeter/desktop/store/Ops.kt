@@ -65,7 +65,14 @@ object Ops {
             .filter { it.isLive && it.isNull("endedAt") }
             .maxByOrNull { it.optLong("startedAt") }
 
-    fun startSession(store: DesktopStore, roomUid: String): JSONObject =
+    /**
+     * [startResponse] is the room's START SURVEY response for this sitting,
+     * linked the phone's way: `startSurveyResponseUid` on the row (what
+     * RoomScope closes over, so the response travels with the room) plus
+     * the `startSurveyResponseId` key in paramsJson, which the phone's
+     * ingest rewrites to its own local id.
+     */
+    fun startSession(store: DesktopStore, roomUid: String, startResponse: JSONObject? = null): JSONObject =
         store.newRow(T.SESSIONS) {
             val (offMin, zone) = nowTz()
             put("roomUid", roomUid)
@@ -73,7 +80,38 @@ object Ops {
             put("pausedAccumMs", 0L)
             put("tzOffsetMin", offMin)
             put("tzId", zone)
+            if (startResponse != null) {
+                put("paramsJson", JSONObject().put("startSurveyResponseId", startResponse.optLong("id")).toString())
+                put("startSurveyResponseUid", startResponse.optString("uid"))
+            }
         }
+
+    /**
+     * Start with the room's start survey answered: ONE response row (at
+     * [answeredAt], the time it was filled in — earlier than now when it
+     * was prepared ahead), then the session linked to it. Nothing is
+     * written when a session is already running.
+     */
+    fun startSessionWithSurvey(
+        store: DesktopStore,
+        roomUid: String,
+        surveyRow: JSONObject,
+        answers: List<com.eumeter.ui.survey.SurveyAnswer>,
+        answeredAt: Long = System.currentTimeMillis(),
+    ): JSONObject? {
+        if (activeSession(store) != null) return null
+        val questionUidOf = store.rows(T.QUESTIONS)
+            .filter { it.optString("surveyUid") == surveyRow.optString("uid") }
+            .associate { it.optLong("id") to it.optString("uid") }
+        val response = SurveyOps.submitResponse(
+            store = store,
+            survey = surveyRow,
+            answers = answers,
+            questionUidOf = questionUidOf,
+            completedAt = answeredAt,
+        )
+        return startSession(store, roomUid, response)
+    }
 
     fun pauseSession(store: DesktopStore, session: JSONObject) {
         store.editRow(T.SESSIONS, session.optString("uid")) {

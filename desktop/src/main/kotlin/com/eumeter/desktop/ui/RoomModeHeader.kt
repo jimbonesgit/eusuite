@@ -83,6 +83,46 @@ fun RoomModeHeader(
             JSONObject(room?.strOrNull("config") ?: "{}").optBoolean("requireSession", true)
         }.getOrDefault(true)
     }
+    // THE START SURVEY (the phone's, ported 2026-11-19): asked when a
+    // session starts, and fillable AHEAD so Start is then just Start.
+    val startSurvey = remember(revision, room) {
+        room?.strOrNull("startSurveyUid")
+            ?.let { SurveyAdapter(store).surveyByUid(it) }
+            ?.takeIf { it.questions.isNotEmpty() }
+    }
+    val surveyKey = startSurvey?.let { "uid:" + room?.strOrNull("startSurveyUid") }
+    var prepared by remember(store.roomUid) {
+        mutableStateOf(com.eumeter.desktop.store.Prefs.preparedStartSurvey(store.roomUid))
+    }
+    /** The sheet open: what refills it and when that was prepared. */
+    var surveyAsk by remember { mutableStateOf<Pair<List<com.eumeter.ui.survey.SurveyAnswer>, Long?>?>(null) }
+    fun setPrepared(p: com.eumeter.ui.room.PreparedStartSurvey?) {
+        prepared = p
+        com.eumeter.desktop.store.Prefs.setPreparedStartSurvey(store.roomUid, p)
+    }
+    fun startWith(answers: List<com.eumeter.ui.survey.SurveyAnswer>, answeredAt: Long) {
+        val survey = startSurvey ?: return
+        val surveyRow = SurveyAdapter(store).rowOf(survey) ?: return
+        if (Ops.startSessionWithSurvey(store, store.roomUid, surveyRow, answers, answeredAt) != null) {
+            setPrepared(null)
+        }
+    }
+    fun onStart() {
+        val survey = startSurvey
+        if (survey == null || surveyKey == null) { Ops.startSession(store, store.roomUid); return }
+        when (val d = com.eumeter.ui.room.PreparedStartSurveys.decide(prepared, surveyKey, survey)) {
+            is com.eumeter.ui.room.PreparedStartSurveys.Decision.StartNow -> startWith(d.answers, d.answeredAt)
+            is com.eumeter.ui.room.PreparedStartSurveys.Decision.Ask -> surveyAsk = d.initial to d.preparedAt
+        }
+    }
+    fun onPrepare() {
+        val survey = startSurvey ?: return
+        val p = prepared?.takeIf { it.surveyKey == surveyKey }
+        val initial = p?.let { com.eumeter.ui.room.PreparedStartSurveys.fit(it, survey) }.orEmpty()
+        surveyAsk = initial to p?.answeredAt?.takeIf { initial.isNotEmpty() }
+    }
+    val preparedAt = prepared?.takeIf { it.surveyKey == surveyKey }?.answeredAt
+
     val paused = session?.lngOrNull("pauseStartedAt") != null
     var confirmDiscard by remember(session?.optString("uid")) { mutableStateOf(false) }
 
@@ -210,11 +250,21 @@ fun RoomModeHeader(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             if (session == null) {
-                FilledTonalButton(onClick = { Ops.startSession(store, store.roomUid) }) {
+                FilledTonalButton(onClick = { onStart() }, modifier = Modifier.handCursor()) {
                     EuLabel("Start session")
                 }
-                Spacer(Modifier.width(10.dp))
-                Text(
+                Spacer(Modifier.width(if (startSurvey != null) 4.dp else 10.dp))
+                // PREPARE AHEAD: the start survey filled in before starting,
+                // so Start is then just Start. Once prepared, this says when,
+                // and a click looks it over (change, or discard).
+                if (startSurvey != null) TextButton(onClick = { onPrepare() }, modifier = Modifier.handCursor()) {
+                    EuLabel(
+                        if (preparedAt != null)
+                            "Prepared \u00B7 ${com.eumeter.ui.room.PreparedStartSurveys.whenLabel(preparedAt)}"
+                        else "Prepare",
+                    )
+                }
+                if (startSurvey == null || preparedAt == null) Text(
                     "Nothing records until you start.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -231,6 +281,24 @@ fun RoomModeHeader(
                     Text("Discard", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+        val ask = surveyAsk
+        if (ask != null && startSurvey != null && session == null) {
+            com.eumeter.ui.room.StartSurveySheet(
+                roomName   = roomName,
+                survey     = startSurvey,
+                initial    = ask.first,
+                preparedAt = ask.second,
+                onStart    = { answers -> surveyAsk = null; startWith(answers, System.currentTimeMillis()) },
+                onSaveForLater = { answers ->
+                    surveyAsk = null
+                    if (answers.isNotEmpty() && surveyKey != null) setPrepared(
+                        com.eumeter.ui.room.PreparedStartSurvey(surveyKey, System.currentTimeMillis(), answers),
+                    )
+                },
+                onDiscardPrepared = { surveyAsk = null; setPrepared(null) },
+                onDismiss  = { surveyAsk = null },
+            )
         }
         // Throwing a sitting away is a HOLD in its own dialog, as on the phone
         // (Jim, 2026-11-17: "extra super sure") — never a second click

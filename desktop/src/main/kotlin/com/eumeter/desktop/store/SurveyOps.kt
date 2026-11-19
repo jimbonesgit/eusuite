@@ -126,12 +126,14 @@ object SurveyOps {
         answers: List<SurveyAnswer>,
         questionUidOf: Map<Long, String>,
         metric: JSONObject? = null,
+        /** When it was answered — earlier than now for a start survey prepared ahead. */
+        completedAt: Long = System.currentTimeMillis(),
     ): JSONObject {
         val response = store.newRow(T.RESPONSES) {
             stampTz()
             put("surveyId", survey.optLong("id"))
             put("surveyUid", survey.optString("uid"))
-            put("completedAt", System.currentTimeMillis())
+            put("completedAt", completedAt)
             if (metric != null) {
                 put("metricId", metric.optLong("id"))
                 put("metricUid", metric.optString("uid"))

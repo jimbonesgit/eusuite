@@ -366,10 +366,32 @@ class HomeViewModel @Inject constructor(
     val roomParamsRequest: StateFlow<RoomEntity?> = _roomParamsRequest.asStateFlow()
 
     /** Start-survey flow: the room + its loaded survey, awaiting answers. */
-    data class StartSurveyRequest(val room: RoomEntity, val survey: Survey)
+    /** The start survey to show: [initial] refills it with what was
+     *  prepared ahead, [preparedAt] says when (null = nothing prepared). */
+    data class StartSurveyRequest(
+        val room: RoomEntity,
+        val survey: Survey,
+        val initial: List<SurveyAnswer> = emptyList(),
+        val preparedAt: Long? = null,
+    )
     private val _startSurveyRequest = MutableStateFlow<StartSurveyRequest?>(null)
     val startSurveyRequest: StateFlow<StartSurveyRequest?> = _startSurveyRequest.asStateFlow()
     fun dismissStartSurvey() { _startSurveyRequest.value = null }
+
+    // ── Start surveys PREPARED AHEAD (Jim, 2026-11-19) ────────────────────
+    // On this device only, by room uid; Start turns one into the session's
+    // single real response (com.eumeter.ui.room.PreparedStartSurvey).
+    private val preparedStore by lazy { PreparedStartSurveyStore(appContext) }
+    private val _preparedSurveys =
+        MutableStateFlow<Map<String, com.eumeter.ui.room.PreparedStartSurvey>>(emptyMap())
+    /** room uid → the start survey filled in ahead there. */
+    val preparedSurveys: StateFlow<Map<String, com.eumeter.ui.room.PreparedStartSurvey>> =
+        _preparedSurveys.asStateFlow()
+    init {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { preparedStore.all() }.getOrNull()?.let { _preparedSurveys.value = it }
+        }
+    }
 
     /** Active surveys, for the room-settings start-survey picker. */
     val activeSurveys: StateFlow<List<Survey>> = surveyRepository.observeActiveSurveys()
@@ -1413,41 +1435,117 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             if (roomDao.getActiveSession(roomId) != null) return@launch
             val room = roomDao.getRoomById(roomId) ?: return@launch
-            val startSurveyId = runCatching {
-                JSONObject(room.config).optLong("startSurveyId", -1L).takeIf { it > 0 }
-            }.getOrNull()
-            val survey = startSurveyId?.let { surveyRepository.getSurvey(it) }
+            val survey = roomStartSurvey(room)
             when {
-                survey != null && survey.questions.isNotEmpty() ->
-                    _startSurveyRequest.value = StartSurveyRequest(room, survey)
+                survey != null -> {
+                    // PREPARED AHEAD: Start is then just Start — unless the
+                    // room's survey changed so what was prepared no longer
+                    // answers it, when the survey shows, refilled.
+                    val decision = com.eumeter.ui.room.PreparedStartSurveys.decide(
+                        _preparedSurveys.value[room.uid], surveyKey(survey), survey,
+                    )
+                    when (decision) {
+                        is com.eumeter.ui.room.PreparedStartSurveys.Decision.StartNow ->
+                            startSessionWithSurvey(roomId, survey, decision.answers, decision.answeredAt)
+                        is com.eumeter.ui.room.PreparedStartSurveys.Decision.Ask ->
+                            _startSurveyRequest.value =
+                                StartSurveyRequest(room, survey, decision.initial, decision.preparedAt)
+                    }
+                }
                 roomPrompts(room).isNotEmpty() -> _roomParamsRequest.value = room
                 else -> startSession(roomId, null)
             }
         }
     }
 
+    /** The room's start survey, when it has one with questions. */
+    private suspend fun roomStartSurvey(room: RoomEntity): Survey? {
+        val startSurveyId = runCatching {
+            JSONObject(room.config).optLong("startSurveyId", -1L).takeIf { it > 0 }
+        }.getOrNull() ?: return null
+        return surveyRepository.getSurvey(startSurveyId)?.takeIf { it.questions.isNotEmpty() }
+    }
+
+    /** This device's handle for a start survey, as prepared answers name it. */
+    private fun surveyKey(survey: Survey) = "id:${survey.id}"
+
+    /** "Prepare": the start survey, to fill in (or change) ahead of starting. */
+    fun requestPrepareSurvey(roomId: Long) {
+        viewModelScope.launch {
+            val room = roomDao.getRoomById(roomId) ?: return@launch
+            val survey = roomStartSurvey(room) ?: return@launch
+            val prepared = _preparedSurveys.value[room.uid]?.takeIf { it.surveyKey == surveyKey(survey) }
+            val initial = prepared?.let { com.eumeter.ui.room.PreparedStartSurveys.fit(it, survey) }.orEmpty()
+            _startSurveyRequest.value = StartSurveyRequest(
+                room, survey, initial, prepared?.answeredAt?.takeIf { initial.isNotEmpty() },
+            )
+        }
+    }
+
+    /** "Save for later": keep the answers, stamped now, until Start. */
+    fun savePreparedSurvey(room: RoomEntity, survey: Survey, answers: List<SurveyAnswer>) {
+        _startSurveyRequest.value = null
+        if (answers.isEmpty()) return
+        val prepared = com.eumeter.ui.room.PreparedStartSurvey(
+            surveyKey = surveyKey(survey),
+            answeredAt = System.currentTimeMillis(),
+            answers = answers,
+        )
+        _preparedSurveys.value = _preparedSurveys.value + (room.uid to prepared)
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { preparedStore.put(room.uid, prepared) }
+        }
+    }
+
+    /** Throw the prepared answers away (nothing was ever recorded from them). */
+    fun discardPreparedSurvey(room: RoomEntity) {
+        _startSurveyRequest.value = null
+        clearPrepared(room.uid)
+    }
+
+    private fun clearPrepared(roomUid: String) {
+        if (roomUid !in _preparedSurveys.value) return
+        _preparedSurveys.value = _preparedSurveys.value - roomUid
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { preparedStore.remove(roomUid) }
+        }
+    }
+
     /**
      * Completes the start survey: the answers are saved as a REAL survey
      * response (analyzable with every other sitting of that survey), and the
-     * session records the linkage in its params.
+     * session records the linkage in its params. [answeredAt] is when they
+     * were given — earlier than now when they were prepared ahead.
+     *
+     * The response is written INSIDE the start lock, after the no-session
+     * check: a second tap (or a prepared Start racing a sheet's Start) must
+     * find the first one's session and write nothing — before, the response
+     * was saved first and a lost race left an orphan answer set behind.
      */
-    fun startSessionWithSurvey(roomId: Long, survey: Survey, answers: List<SurveyAnswer>) {
+    fun startSessionWithSurvey(
+        roomId: Long,
+        survey: Survey,
+        answers: List<SurveyAnswer>,
+        answeredAt: Long? = null,
+    ) {
         _startSurveyRequest.value = null
         viewModelScope.launch {
-            val responseId = surveyRepository.saveResponse(
-                SurveyResponse(
-                    surveyId    = survey.id,
-                    completedAt = System.currentTimeMillis(),
-                    answers     = answers,
+            val started = startSessionLocked(roomId) {
+                val responseId = surveyRepository.saveResponse(
+                    SurveyResponse(
+                        surveyId    = survey.id,
+                        completedAt = answeredAt ?: System.currentTimeMillis(),
+                        answers     = answers,
+                    )
                 )
-            )
-            startSession(
-                roomId,
                 JSONObject()
                     .put("startSurveyId", survey.id)
                     .put("startSurveyResponseId", responseId)
-                    .toString(),
-            )
+                    .toString()
+            }
+            // Used (or overtaken by a fresh filling-in): either way the
+            // sitting has its answers now, so nothing stays prepared.
+            if (started) roomDao.getRoomById(roomId)?.uid?.let { clearPrepared(it) }
         }
     }
 
@@ -1501,23 +1599,28 @@ class HomeViewModel @Inject constructor(
 
     fun startSession(roomId: Long, paramsJson: String?) {
         _roomParamsRequest.value = null
-        viewModelScope.launch {
-            sessionStartMutex.withLock {
-                if (roomDao.getActiveSession(roomId) != null) return@withLock
-                writeCleanSlateResets(roomId)
-                // Re-check after the resets — the second tap of a double-tap
-                // must find the first one's session, not slip past it.
-                if (roomDao.getActiveSession(roomId) != null) return@withLock
-                roomDao.insertSession(
-                    RoomSessionEntity(
-                        roomId     = roomId,
-                        startedAt  = System.currentTimeMillis(),
-                        paramsJson = paramsJson,
-                    )
-                )
-            }
-        }
+        viewModelScope.launch { startSessionLocked(roomId) { paramsJson } }
     }
+
+    /** The one way a session row is made; [params] runs only once it is
+     *  certain this call starts the session. True when it did. */
+    private suspend fun startSessionLocked(roomId: Long, params: suspend () -> String?): Boolean =
+        sessionStartMutex.withLock {
+            if (roomDao.getActiveSession(roomId) != null) return@withLock false
+            writeCleanSlateResets(roomId)
+            // Re-check after the resets — the second tap of a double-tap
+            // must find the first one's session, not slip past it.
+            if (roomDao.getActiveSession(roomId) != null) return@withLock false
+            val paramsJson = params()
+            roomDao.insertSession(
+                RoomSessionEntity(
+                    roomId     = roomId,
+                    startedAt  = System.currentTimeMillis(),
+                    paramsJson = paramsJson,
+                )
+            )
+            true
+        }
 
     /**
      * Discard: the session ends AND is tombstoned — it is not a data point.
@@ -1769,6 +1872,16 @@ class HomeViewModel @Inject constructor(
         fun roomUsesSessions(room: RoomEntity): Boolean = runCatching {
             JSONObject(room.config).optBoolean("requireSession", true)
         }.getOrDefault(true)
+
+        /** The handle prepared answers carry for [room]'s start survey (see surveyKey). */
+        fun startSurveyKeyOf(room: RoomEntity): String? = runCatching {
+            JSONObject(room.config).optLong("startSurveyId", -1L).takeIf { it > 0 }?.let { "id:$it" }
+        }.getOrNull()
+
+        /** Does this room name a start survey (so it can be prepared ahead)? */
+        fun roomHasStartSurvey(room: RoomEntity): Boolean = runCatching {
+            JSONObject(room.config).optLong("startSurveyId", -1L) > 0
+        }.getOrDefault(false)
 
         /** Tags go anywhere, on anything — rooms carry theirs in config. */
         fun roomTags(room: RoomEntity): String? = runCatching {
