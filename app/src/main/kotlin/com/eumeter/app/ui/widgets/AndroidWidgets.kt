@@ -213,8 +213,10 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
             .let { if (it == androidx.compose.ui.graphics.Color.Unspecified) 0 else it.toArgb() }
         Box(modifier) {
             key(spec.hostedId, ground) {
+                // The view, for a touch that finds its surface dead (below).
+                val shownView = remember { arrayOfNulls<HostedWidgetView>(1) }
                 androidx.compose.ui.viewinterop.AndroidView(
-                    factory  = { c -> HostedWidgetView(c, spec.hostedId, ground) { problem = it } },
+                    factory  = { c -> HostedWidgetView(c, spec.hostedId, ground) { problem = it }.also { shownView[0] = it } },
                     modifier = Modifier.fillMaxSize()
                         // TOUCHES REACH THE WIDGET (2026-10-31: "taps don't
                         // seem to access them"): watched after everyone else
@@ -228,7 +230,12 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
                                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
                                 val downTime = android.os.SystemClock.uptimeMillis()
                                 fun send(action: Int, p: androidx.compose.ui.geometry.Offset) =
-                                    com.eumeter.app.data.launcher.Euhome.touchWidget(ctx, spec.hostedId, action, p.x, p.y, downTime, android.os.SystemClock.uptimeMillis())
+                                    com.eumeter.app.data.launcher.Euhome.touchWidget(
+                                        ctx, spec.hostedId, action, p.x, p.y, downTime, android.os.SystemClock.uptimeMillis(),
+                                        // A press on a widget euhome no longer holds: its surface is
+                                        // dead — ask for a new one at once, not on the next return.
+                                        onDead = if (action == android.view.MotionEvent.ACTION_DOWN) ({ shownView[0]?.let { v -> v.post { v.recheck() } } }) else null,
+                                    )
                                 send(android.view.MotionEvent.ACTION_DOWN, down.position)
                                 while (true) {
                                     val ev = awaitPointerEvent(PointerEventPass.Final)
@@ -1871,9 +1878,15 @@ private class HostedWidgetView(
 ) : android.view.SurfaceView(context) {
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
     private var surface: android.view.SurfaceControlViewHost.SurfacePackage? = null
+    /** The name of the attach that gave [surface]; its detach carries it, so euhome lets go of that one only. */
+    private var ticket: String? = null
     private var sentW = 0
     private var sentH = 0
     private var asking = false
+    private var checking = false
+    private var watch: kotlinx.coroutines.Job? = null
+    // Every call to euhome for a widget goes through one ordered lane (Euhome.widgetLane).
+    private val lane get() = com.eumeter.app.data.launcher.Euhome.widgetLane
 
     init { holder.setFormat(android.graphics.PixelFormat.TRANSLUCENT) }
 
@@ -1881,6 +1894,17 @@ private class HostedWidgetView(
         super.onAttachedToWindow()
         com.eumeter.app.data.launcher.Euhome.holdWidgets(context)   // euhome awake while its widget shows
         fetch()
+        // WHILE EUMETER STAYS IN FRONT the surface can still die (euhome's
+        // process ended and started anew); this used to be noticed only on
+        // leaving and coming back. A cheap look now and then — one small
+        // call, only while the window is on screen — catches it.
+        watch?.cancel()
+        watch = scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(WATCH_MS)
+                if (windowVisibility == VISIBLE && surface != null) recheck()
+            }
+        }
     }
 
     private var resizeJob: kotlinx.coroutines.Job? = null
@@ -1892,13 +1916,21 @@ private class HostedWidgetView(
     // anew when euhome no longer knows the widget.
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility != VISIBLE || surface == null) return
+        if (visibility == VISIBLE) recheck()
+    }
+
+    /** Does euhome still hold this widget? If it says no, the surface here is dead: a new one is asked for. */
+    fun recheck() {
+        if (checking || surface == null || !isAttachedToWindow) return
+        checking = true
         scope.launch {
-            val alive = withContext(Dispatchers.IO) { com.eumeter.app.data.launcher.Euhome.widgetShown(context, widgetId) }
-            if (alive == false && isAttachedToWindow && surface != null) {
-                surface?.release(); surface = null
-                fetch()
-            }
+            try {
+                val alive = withContext(lane) { com.eumeter.app.data.launcher.Euhome.widgetShown(context, widgetId) }
+                if (alive == false && isAttachedToWindow && surface != null) {
+                    surface?.release(); surface = null; ticket = null
+                    fetch()
+                }
+            } finally { checking = false }
         }
     }
 
@@ -1912,7 +1944,7 @@ private class HostedWidgetView(
             resizeJob = scope.launch {
                 kotlinx.coroutines.delay(120)
                 sentW = w; sentH = h
-                withContext(Dispatchers.IO) { com.eumeter.app.data.launcher.Euhome.resizeWidget(context, widgetId, w, h) }
+                withContext(lane) { com.eumeter.app.data.launcher.Euhome.resizeWidget(context, widgetId, w, h) }
             }
         }
     }
@@ -1924,14 +1956,24 @@ private class HostedWidgetView(
         val token = hostToken
         val displayId = display?.displayId ?: 0
         val density = resources.displayMetrics.density
+        val mine = java.util.UUID.randomUUID().toString()
         scope.launch {
-            val (pkg, err) = withContext(Dispatchers.IO) {
-                com.eumeter.app.data.launcher.Euhome.attachWidget(context, widgetId, w, h, displayId, token, density, ground)
-            }
-            asking = false
+            val (pkg, err) = try {
+                // Not cancellable: an answer that comes after the view left is still given back (below).
+                withContext(lane + kotlinx.coroutines.NonCancellable) {
+                    com.eumeter.app.data.launcher.Euhome.attachWidget(context, widgetId, w, h, displayId, token, density, ground, mine)
+                }
+            } finally { asking = false }
             val p = pkg as? android.view.SurfaceControlViewHost.SurfacePackage
-            if (p == null || !isAttachedToWindow) { onProblem(err ?: "Widget unavailable"); return@launch }
-            surface = p; sentW = w; sentH = h
+            if (p != null && !isAttachedToWindow) {
+                // Left the screen while asking: give back what came, or euhome keeps it.
+                p.release()
+                kotlinx.coroutines.CoroutineScope(lane).launch { com.eumeter.app.data.launcher.Euhome.detachWidget(context, widgetId, mine) }
+                return@launch
+            }
+            if (p == null) { onProblem(err ?: "Widget unavailable"); return@launch }
+            surface?.release()   // an earlier answer: euhome's newest attach is the live one
+            surface = p; ticket = mine; sentW = w; sentH = h
             setChildSurfacePackage(p)
             onProblem(null)
         }
@@ -1941,10 +1983,22 @@ private class HostedWidgetView(
         super.onDetachedFromWindow()
         com.eumeter.app.data.launcher.Euhome.releaseWidgets()
         val had = surface != null
-        surface?.release(); surface = null
-        if (had) kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-            com.eumeter.app.data.launcher.Euhome.detachWidget(context, widgetId)
+        val mine = ticket
+        surface?.release(); surface = null; ticket = null
+        // Queued NOW, on the lane, so it reaches euhome before any attach
+        // asked after it; and with this attach's ticket, so arriving after a
+        // newer view's attach (a crossfade keeps the old view a moment) it
+        // releases nothing of the newer one.
+        if (had) kotlinx.coroutines.CoroutineScope(lane).launch {
+            com.eumeter.app.data.launcher.Euhome.detachWidget(context, widgetId, mine)
         }
+        watch?.cancel(); watch = null
+        asking = false; checking = false   // a call cancelled before it ran must not bar the next attach
         scope.coroutineContext[kotlinx.coroutines.Job]?.cancelChildren()
+    }
+
+    private companion object {
+        /** How often a shown widget's surface is looked at while eumeter stays in front. */
+        const val WATCH_MS = 20_000L
     }
 }

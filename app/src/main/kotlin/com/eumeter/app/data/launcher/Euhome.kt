@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
+import kotlinx.coroutines.asCoroutineDispatcher
 
 /**
  * EUHOME (was eulock; renamed — label, module, seam, authorities — while
@@ -192,15 +193,29 @@ object Euhome {
     /** A hosted widget's OWN set-up screen (its colours, what it shows), opened again through its host. */
     fun widgetConfigureIntent(id: Int): Intent = widgetPickIntent().putExtra("com.eumeter.euhome.widget.CONFIGURE", id)
 
+    /**
+     * THE WIDGET LANE: every attach, resize, look and detach of a hosted
+     * widget goes to euhome through this one thread, in the order asked.
+     * They used to go out on whatever IO thread came free, so a view leaving
+     * the screen could have its detach arrive after the attach of the view
+     * replacing it — releasing the new, live surface (2026-11-19). Callers
+     * hand work to it AT THE MOMENT they decide (a launch on this
+     * dispatcher queues at once), never via another thread first.
+     */
+    val widgetLane: kotlinx.coroutines.CoroutineDispatcher =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "euhome-widgets").apply { isDaemon = true } }
+            .asCoroutineDispatcher()
+
     /** Asks euhome for widget [id]'s live surface at [w]×[h] px, embedded
-     *  under [hostToken] on [displayId]. Off the main thread. Null + reason
-     *  when it cannot be had. */
-    fun attachWidget(context: Context, id: Int, w: Int, h: Int, displayId: Int, hostToken: android.os.IBinder?, density: Float, ground: Int = 0): Pair<android.os.Parcelable?, String?> =
+     *  under [hostToken] on [displayId]. On [widgetLane]. Null + reason
+     *  when it cannot be had. [ticket] names this attach; the matching
+     *  detach passes it back, and euhome lets go of nothing else. */
+    fun attachWidget(context: Context, id: Int, w: Int, h: Int, displayId: Int, hostToken: android.os.IBinder?, density: Float, ground: Int = 0, ticket: String? = null): Pair<android.os.Parcelable?, String?> =
         runCatching {
             val out = context.contentResolver.call(WIDGETS_URI, "attach", null, android.os.Bundle().apply {
                 putInt("id", id); putInt("width", w); putInt("height", h)
                 putInt("display", displayId); putBinder("token", hostToken); putFloat("density", density)
-                putInt("ground", ground)
+                putInt("ground", ground); ticket?.let { putString("ticket", it) }
             })
             @Suppress("DEPRECATION")
             (out?.getParcelable<android.os.Parcelable>("surface")) to out?.getString("error")
@@ -248,20 +263,27 @@ object Euhome {
 
     /** A touch on a live widget, handed to euhome to feed it (its surface
      *  sits under eumeter's window, so Android gives eumeter every touch). */
-    fun touchWidget(context: Context, id: Int, action: Int, x: Float, y: Float, downTime: Long, eventTime: Long) {
+    /** [onDead]: called (on the touch lane) when euhome answers that it does
+     *  not hold this widget at all — its surface here is dead. An older
+     *  euhome does not say; then nothing is called. */
+    fun touchWidget(context: Context, id: Int, action: Int, x: Float, y: Float, downTime: Long, eventTime: Long, onDead: (() -> Unit)? = null) {
         val app = context.applicationContext
         touchLane.execute {
             runCatching {
-                app.contentResolver.call(WIDGETS_URI, "touch", null, android.os.Bundle().apply {
+                val out = app.contentResolver.call(WIDGETS_URI, "touch", null, android.os.Bundle().apply {
                     putInt("id", id); putInt("action", action); putFloat("x", x); putFloat("y", y)
                     putLong("downTime", downTime); putLong("eventTime", eventTime)
                 })
+                if (onDead != null && out != null && out.containsKey("shown") && !out.getBoolean("shown")) onDead()
             }
         }
     }
 
-    fun detachWidget(context: Context, id: Int) {
-        runCatching { context.contentResolver.call(WIDGETS_URI, "detach", null, android.os.Bundle().apply { putInt("id", id) }) }
+    /** On [widgetLane]. [ticket]: the one its attach got (null = whatever euhome holds). */
+    fun detachWidget(context: Context, id: Int, ticket: String? = null) {
+        runCatching { context.contentResolver.call(WIDGETS_URI, "detach", null, android.os.Bundle().apply {
+            putInt("id", id); ticket?.let { putString("ticket", it) }
+        }) }
     }
 
     /** The notification shade — a launcher's swipe-down (James, 2026-10-28). */

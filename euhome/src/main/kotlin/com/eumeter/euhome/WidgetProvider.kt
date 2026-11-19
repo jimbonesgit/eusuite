@@ -30,7 +30,8 @@ import java.util.concurrent.TimeUnit
  * Over the HOME_SEAM signature seam, like the other providers:
  *  - "attach"  (id, width, height px, displayId, hostToken) → the surface
  *  - "resize"  (id, width, height px)
- *  - "detach"  (id) — eumeter stopped showing it
+ *  - "detach"  (id, ticket) — eumeter stopped showing it; only the
+ *    surface handed out under that ticket is let go (see Hosted.detach)
  *  - "delete"  (id) — the panel is gone; the binding is released
  *  - "touch"   (id, action, x, y, downTime, eventTime) — a touch on the
  *    widget, fed to it here. The embedded surface sits under eumeter's own
@@ -51,7 +52,10 @@ class WidgetProvider : ContentProvider() {
             Handler(Looper.getMainLooper()).post {
                 Hosted.touch(id, e.getInt(KEY_ACTION), e.getFloat(KEY_X), e.getFloat(KEY_Y), e.getLong(KEY_DOWN_TIME), e.getLong(KEY_EVENT_TIME))
             }
-            return Bundle()
+            // Whether the widget is on show here at all: a touch for one this
+            // process does not hold (it was ended and started anew) tells
+            // eumeter its surface is dead, so it asks for a new one.
+            return Bundle().apply { putBoolean(KEY_SHOWN, Hosted.isShown(id)) }
         }
         // The view work belongs on the main thread; the binder thread waits.
         return onMain {
@@ -62,9 +66,10 @@ class WidgetProvider : ContentProvider() {
                     extras.getInt(KEY_DISPLAY), extras.getBinder(KEY_TOKEN),
                     extras.getFloat(KEY_DENSITY, ctx.resources.displayMetrics.density),
                     extras.getInt(KEY_GROUND, 0),
+                    extras.getString(KEY_TICKET),
                 )
                 METHOD_RESIZE -> { Hosted.resize(id, extras!!.getInt(KEY_WIDTH), extras.getInt(KEY_HEIGHT)); Bundle() }
-                METHOD_DETACH -> { Hosted.detach(id); Bundle() }
+                METHOD_DETACH -> { Hosted.detach(id, extras!!.getString(KEY_TICKET)); Bundle() }
                 // Is this widget's surface still alive HERE? Android may end this process while eumeter is away;
                 // the surfaces it had handed out die with it, and eumeter asks on its return so it can attach anew.
                 METHOD_SHOWN -> Bundle().apply { putBoolean(KEY_SHOWN, Hosted.isShown(id)) }
@@ -114,6 +119,8 @@ class WidgetProvider : ContentProvider() {
         const val KEY_DENSITY = "density"
         /** The panel's colour (ARGB), painted where the widget is clear; 0 = none. */
         const val KEY_GROUND = "ground"
+        /** eumeter's name for one attach; a detach carrying another ticket leaves the surface alone. */
+        const val KEY_TICKET = "ticket"
         const val KEY_SURFACE = "surface"
         const val KEY_ERROR = "error"
     }
@@ -123,7 +130,9 @@ class WidgetProvider : ContentProvider() {
 internal object Hosted {
     private const val HOST_ID = 0x6575   // "eu"
     private var host: AppWidgetHost? = null
-    private val shown = HashMap<Int, SurfaceControlViewHost>()
+    private class Shown(val host: SurfaceControlViewHost, val ticket: String?)
+    // Written on the main thread only; concurrent so a touch can ask isShown from its binder thread.
+    private val shown = java.util.concurrent.ConcurrentHashMap<Int, Shown>()
 
     fun host(ctx: Context): AppWidgetHost =
         host ?: AppWidgetHost(ctx.applicationContext, HOST_ID).also {
@@ -132,7 +141,7 @@ internal object Hosted {
             runCatching { it.startListening() }
         }
 
-    fun attach(ctx: Context, id: Int, w: Int, h: Int, displayId: Int, token: android.os.IBinder?, density: Float, ground: Int = 0): Bundle {
+    fun attach(ctx: Context, id: Int, w: Int, h: Int, displayId: Int, token: android.os.IBinder?, density: Float, ground: Int = 0, ticket: String? = null): Bundle {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return Bundle()
         val info = AppWidgetManager.getInstance(ctx).getAppWidgetInfo(id)
             ?: return Bundle().apply { putString(WidgetProvider.KEY_ERROR, "This widget is no longer here") }
@@ -149,13 +158,13 @@ internal object Hosted {
         sizeOptions(view, id, w, h, density)
         val scvh = SurfaceControlViewHost(app, display, token)
         scvh.setView(view, w.coerceAtLeast(1), h.coerceAtLeast(1))
-        shown[id] = scvh
+        shown[id] = Shown(scvh, ticket)
         return Bundle().apply { putParcelable(WidgetProvider.KEY_SURFACE, scvh.surfacePackage) }
     }
 
     fun resize(id: Int, w: Int, h: Int) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        val scvh = shown[id] ?: return
+        val scvh = shown[id]?.host ?: return
         scvh.relayout(w.coerceAtLeast(1), h.coerceAtLeast(1))
         (scvh.view as? android.appwidget.AppWidgetHostView)?.let { v ->
             sizeOptions(v, id, w, h, v.resources.displayMetrics.density)
@@ -166,7 +175,7 @@ internal object Hosted {
     /** A touch eumeter saw on the widget, in the widget's own pixels. */
     fun touch(id: Int, action: Int, x: Float, y: Float, downTime: Long, eventTime: Long) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        val view = shown[id]?.view ?: return
+        val view = shown[id]?.host?.view ?: return
         val ev = android.view.MotionEvent.obtain(downTime, eventTime, action, x, y, 0)
         ev.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
         runCatching { view.dispatchTouchEvent(ev) }
@@ -175,9 +184,21 @@ internal object Hosted {
 
     fun isShown(id: Int): Boolean = shown.containsKey(id)
 
-    fun detach(id: Int) {
+    /**
+     * Let widget [id]'s surface go. With a [ticket], only the surface handed
+     * out under that same ticket: eumeter's calls are not ordered across its
+     * views, so a view that has just left the screen could say "detach"
+     * AFTER the view replacing it (the same widget, a new attach) had its
+     * surface — and that live surface was released, leaving a black box that
+     * no touch reached until eumeter was left and come back to (2026-11-19).
+     * No ticket (an older eumeter, a delete, a new attach): whatever is there.
+     */
+    fun detach(id: Int, ticket: String? = null) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        shown.remove(id)?.release()
+        val now = shown[id] ?: return
+        if (ticket != null && now.ticket != ticket) return
+        shown.remove(id)
+        now.host.release()
     }
 
     /**
