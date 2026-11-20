@@ -100,7 +100,11 @@ object Office {
 }
 
 /** One open office file: the decoded file, its document (when it has one), and its pages. */
-private class OfficeDoc(val file: DecodedFile, val doc: Document?, val service: HtmlService, val views: List<Pair<String, String>>, val copy: File) : AutoCloseable {
+private class OfficeDoc(
+    val file: DecodedFile, val doc: Document?, val service: HtmlService, val views: List<Pair<String, String>>, val copy: File,
+    /** The engine laid the pages out for editing (it can edit and save this kind): only then is Edit offered. */
+    val editable: Boolean,
+) : AutoCloseable {
     val lock = Any()
     override fun close() {
         runCatching { service.close() }; runCatching { doc?.close() }; runCatching { file.close() }; copy.delete()
@@ -231,7 +235,7 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
             Spacer(Modifier.weight(1f))
             if (!textView && ready != null) {
                 EuIconAction(EuIcons.Search, "Find", onClick = { find.open = !find.open })
-                if (ready.doc != null && canSave) EuIconAction(
+                if (ready.doc != null && ready.editable) EuIconAction(
                     EuIcons.Edit, if (editing) "Stop editing" else "Edit",
                     onClick = { call(if (editing) "odr.editing.disable()" else "odr.editing.enable()"); editing = !editing },
                     tint = if (editing) scheme.primary else Color.Unspecified,
@@ -366,7 +370,7 @@ private fun openOffice(ctx: android.content.Context, source: FileSource, passwor
         val service = if (doc != null) Html.translate(doc, config) else Html.translate(file, config)
         val views = service.listViews().map { v -> v.name() to v.path() }
         if (views.isEmpty()) { service.close(); doc?.close(); file.close(); copy.delete(); return OfficeState.Failed("Nothing in this file can be shown as pages.") }
-        OfficeState.Ready(OfficeDoc(file, doc, service, views, copy))
+        OfficeState.Ready(OfficeDoc(file, doc, service, views, copy, editable = config.editable))
     } catch (e: Throwable) {
         copy.delete()
         OfficeState.Failed("The office engine couldn't lay this file out" + (e.message?.let { ": $it" } ?: "."))
