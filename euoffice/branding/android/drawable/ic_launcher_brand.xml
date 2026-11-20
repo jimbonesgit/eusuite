@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- euoffice: the mark for upstream's About dialog, which asks for a DRAWABLE named
+     ic_launcher_brand when the build is branded (AboutDialogFragment: getIdentifier(…, "drawable", …));
+     without it the dialog shows no icon. The same as the launcher icon (mipmap-anydpi-v26). -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/eu_launcher_ground" />
+    <foreground android:drawable="@drawable/eu_mark" />
+    <monochrome android:drawable="@drawable/eu_mark" />
+</adaptive-icon>

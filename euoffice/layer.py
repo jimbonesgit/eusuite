@@ -84,6 +84,13 @@ class Tree:
             sys.exit(f"overlay '{rel}' would replace an upstream file: that is a patch, not an overlay")
         self.write(rel, open(source, encoding="utf-8").read())
 
+    def lay(self, rel, text):
+        """A layer-only file whose content the layer makes (from layer.py's lists), laid beside upstream's."""
+        r = subprocess.run(["git", "-C", self.src, "cat-file", "-e", f"HEAD:{rel}"], capture_output=True)
+        if r.returncode == 0:
+            sys.exit(f"'{rel}' would replace an upstream file: that is a patch, not an overlay")
+        self.write(rel, text)
+
     def copy_upstream(self, src_rel, rel):
         """A layer-only file whose content is another upstream file (binary-safe), laid beside theirs."""
         r = subprocess.run(["git", "-C", self.src, "cat-file", "-e", f"HEAD:{rel}"], capture_output=True)

@@ -65,7 +65,8 @@ lay_engine() {
 # 1 · the layer
 python3 -I "$HERE/apply.py" "$TREE"
 
-# 2 · the engine (Collabora's LibreOffice core), cross-built for the phone, in engine/.
+# 2 · the engine (Collabora's LibreOffice core), cross-built for the phone, in engine/, with
+#     euoffice as its product name (its dialogs say %PRODUCTNAME; desktop/build.sh says why now).
 #     autogen.input is rewritten only when it changes, so a rerun does not reconfigure.
 cd "$TREE/engine"
 want="$(cat <<EOF
@@ -75,6 +76,7 @@ want="$(cat <<EOF
 --with-distro=$DISTRO
 --with-lang=$LANGS
 --with-vendor=$VENDOR
+--with-product-name=$NAME
 --with-parallelism=$JOBS
 EOF
 )"

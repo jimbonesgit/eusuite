@@ -15,9 +15,11 @@ What it lays (docs/EUOFFICE.md has the why):
   LAYER-ONLY (new files beside upstream's)
   - the family seam provider com.eumeter.euoffice.family (hello, recent)
     and the eu://euoffice links (doc, home), in Java as the app module is
+  - the app's languages for Android's per-app language setting
+    (res/xml/eu_locales.xml, from layer.LANGS)
   PATCHES TO UPSTREAM FILES (small, named, re-laid each release)
   - the app module's manifest: the seam permission, the family <queries>,
-    the provider and the link activity
+    the provider and the link activity, the app's languages
   - the native screens' accent: LibreOfficeTheme takes the family amber
     (the colour values live in the branding folder: eu_family.xml)
   - Microsoft formats first: a new document is .docx / .xlsx / .pptx
@@ -61,6 +63,10 @@ def main(src):
          '    <queries>\n'
          + "".join(f'        <package android:name="{p}" />\n' for p in layer.FAMILY) +
          '    </queries>\n'),
+        ("the app's languages (Settings › Apps › euoffice › Language)",
+         '        android:theme="@style/LibreOfficeTheme">\n',
+         '        android:theme="@style/LibreOfficeTheme"\n'
+         '        android:localeConfig="@xml/eu_locales">\n'),
         ("the provider and the link activity",
          "\n    </application>",
          "\n        <!-- euoffice: the family's door (EuofficeFamilyProvider) and links (EuofficeLinkActivity) -->\n"
@@ -81,6 +87,17 @@ def main(src):
          "        </activity>\n"
          "    </application>"),
     ])
+
+    # 1b · the app's own language (Jim 2026-11-20: English, French, Japanese, German): with the
+    #      languages listed, Android 13+ offers Settings › Apps › euoffice › Language, so the person
+    #      can run euoffice in French on an English phone. The list is layer.LANGS, nothing else; the
+    #      editor and the engine follow the app's language (LOActivity passes it on as &lang=).
+    t.lay(f"{APP}/src/main/res/xml/eu_locales.xml",
+          '<?xml version="1.0" encoding="utf-8"?>\n'
+          '<!-- euoffice: written by euoffice/android/apply.py from layer.LANGS; do not edit here -->\n'
+          '<locale-config xmlns:android="http://schemas.android.com/apk/res/android">\n'
+          + "".join(f'    <locale android:name="{l}" />\n' for l in layer.LANGS) +
+          '</locale-config>\n')
 
     # 2 · the native screens' accent (values from the branding folder, copied in by upstream's copyBrandFiles)
     t.patch(THEMES, [
