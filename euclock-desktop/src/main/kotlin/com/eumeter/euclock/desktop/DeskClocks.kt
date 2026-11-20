@@ -5,6 +5,7 @@ import com.eumeter.common.EuLink
 import com.eumeter.common.FamilyClock
 import com.eumeter.desk.FamilySocket
 import com.eumeter.euclock.Clocks
+import com.eumeter.euclock.EumeterView
 import com.eumeter.euclock.core.OwnAlarm
 import com.eumeter.euclock.core.OwnBook
 import com.eumeter.euclock.core.OwnTimer
@@ -62,9 +63,14 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
         FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", "hello"), 800)
             ?.optJSONArray("offers")?.let { a -> (0 until a.length()).any { a.optString(it) == FamilyClock.OP_LIST } } == true
 
-    /** Asks eumeter to open one of its links (its own editor, its data page). False when it isn't running. */
-    fun openInEumeter(uid: String, label: String?, edit: Boolean): Boolean {
-        val link = EuLink(EuApps.EUMETER.name, "metric", uid, label, if (edit) mapOf("do" to "edit") else emptyMap())
+    /**
+     * Asks eumeter to open one of its links (its own editor, its reminder
+     * manager, its data page: the phone's `do=edit` / `do=reminders` / none).
+     * False when it isn't running.
+     */
+    fun openInEumeter(uid: String, label: String?, view: EumeterView): Boolean {
+        val act = when (view) { EumeterView.EDIT -> "edit"; EumeterView.REMINDERS -> "reminders"; EumeterView.DATA -> null }
+        val link = EuLink(EuApps.EUMETER.name, "metric", uid, label, act?.let { mapOf("do" to it) } ?: emptyMap())
         return FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", "open").put("link", link.format())) != null
     }
 

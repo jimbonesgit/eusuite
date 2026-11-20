@@ -75,6 +75,16 @@ fun ClockApp(
 ) {
     val ctx = LocalContext.current
     val ringing = remember { Ringing.get(ctx) }
+    // the one editor's phone words and ways into eumeter (shared/Editor.kt; the desktop gives its own)
+    val editorPlace = remember(ctx) {
+        EditorPlace.phone(android.text.format.DateFormat.is24HourFormat(ctx)) { item, view ->
+            when (view) {
+                EumeterView.EDIT -> Eumeter.openEditor(ctx, item.uid, item.name)
+                EumeterView.REMINDERS -> Eumeter.openReminders(ctx, item.uid, item.name)
+                EumeterView.DATA -> Eumeter.openData(ctx, item.uid, item.name)
+            }
+        }
+    }
     val book by store.book.collectAsState()
     val listing by ringing.listing.collectAsState()
     val eumeter by ringing.eumeter.collectAsState()
@@ -120,7 +130,7 @@ fun ClockApp(
                 }
                 Page.Settings -> SettingsPage(theme, setTheme, notificationsOn, { prefs.notifications = it; notificationsOn = it }, store, eumeter, onBack = { page = Page.Home })
                 Page.Data -> DataPage(store, prefs, eumeter, onBack = { page = Page.Home })
-                is Page.Edit -> EditorPage(p.item, p.kind, eumeter == true, ringing, onBack = { page = Page.Home })
+                is Page.Edit -> EditorPage(p.item, p.kind, eumeter == true, ringing, editorPlace, onBack = { page = Page.Home })
                 Page.Home -> {
                     EuTopBar("euclock", onBack = null) {
                         when (tab) {

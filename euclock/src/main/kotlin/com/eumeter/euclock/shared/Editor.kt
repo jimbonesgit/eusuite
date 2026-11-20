@@ -34,11 +34,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.eumeter.common.FamilyClock
 import com.eumeter.common.FamilyClock.Kind
-import com.eumeter.euclock.core.TimeText
 import com.eumeter.look.EuConfirm
 import com.eumeter.look.EuDeleteIcon
 import com.eumeter.look.EuLabel
@@ -67,10 +65,58 @@ import kotlinx.coroutines.withContext
 
 private val DAY_LETTERS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
+/** Which of eumeter's own pages "… in eumeter" opens. */
+enum class EumeterView { EDIT, REMINDERS, DATA }
+
+/**
+ * WHAT DIFFERS AROUND THE ONE EDITOR between the phone and the desktop:
+ * the words for whose alarm it is (the phone rings; the desktop notifies,
+ * the phone rings), the clock's 12/24 h, and how eumeter's own pages are
+ * opened (the phone's seam link, the desktop's family socket). The fields,
+ * checks and saving are the same code ([EditorPage]).
+ */
+class EditorPlace(
+    /** The line at the top when the item is eumeter's. */
+    val whoseEumeter: String,
+    /** …and when it is euclock's own (eumeter absent). */
+    val whoseOwn: String,
+    /** What deleting an own alarm does, said in the ask. */
+    val ownDeleted: String,
+    /** eumeter answered before but not now: "Is it still installed?" / "…running?" */
+    val eumeterGone: String,
+    /** A reminder or named timer asked for while eumeter is absent (only eumeter keeps those). */
+    val needsEumeter: String,
+    val is24Hour: Boolean,
+    val openInEumeter: (FamilyClock.Item, EumeterView) -> Unit,
+) {
+    companion object {
+        /** The phone's words (they were the editor's own before it was shared). */
+        fun phone(is24Hour: Boolean, open: (FamilyClock.Item, EumeterView) -> Unit) = EditorPlace(
+            whoseEumeter = "In eumeter's record — the same alarm eumeter shows. eumeter rings it.",
+            whoseOwn = "euclock's own: eumeter isn't on this phone, so euclock rings it.",
+            ownDeleted = "It stops ringing and is removed from euclock.",
+            eumeterGone = "eumeter didn't take the change. Is it still installed?",
+            needsEumeter = "Reminders and named timers are eumeter's: install eumeter to add one.",
+            is24Hour = is24Hour, openInEumeter = open,
+        )
+        /** The desktop's: a notification here (eumeter desktop's ticker, or euclock's own while eumeter isn't running). */
+        fun desktop(open: (FamilyClock.Item, EumeterView) -> Unit) = EditorPlace(
+            whoseEumeter = "In eumeter's record — the same alarm eumeter shows. eumeter notifies for it here; the phone rings it.",
+            whoseOwn = "euclock's own: eumeter isn't running, so euclock notifies for it while euclock is open.",
+            ownDeleted = "It stops and is removed from euclock.",
+            eumeterGone = "eumeter didn't take the change. Is it still running?",
+            needsEumeter = "Reminders and named timers are eumeter's: start eumeter to add one.",
+            is24Hour = true, openInEumeter = open,
+        )
+    }
+}
+
 /**
  * EUCLOCK'S EDITOR for one alarm, reminder or timer — eumeter's (written
- * through eumeter's door; eumeter's engine re-arms from it) or, on a phone
- * without eumeter, euclock's own. [item] null = a new one of [kind].
+ * through eumeter's door; eumeter's engine re-arms from it) or, without
+ * eumeter, euclock's own. [item] null = a new one of [kind]. ONE EDITOR on
+ * the phone and the desktop (shared/, compiled by both): only [place]
+ * differs.
  *
  * ONE ALARM, ONE EDITOR (Jim, 2026-11-20: "they are shared and the same"):
  * an alarm and a timer are edited with EUMETER'S OWN FIELDS (ui-core
@@ -85,8 +131,7 @@ private val DAY_LETTERS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean, ringing: Ringing, onBack: () -> Unit) {
-    val ctx = LocalContext.current
+fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean, clocks: Clocks, place: EditorPlace, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val c = MaterialTheme.colorScheme
     var name by remember { mutableStateOf(item?.name.orEmpty()) }
@@ -116,11 +161,12 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
     }
     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).imePadding()) {
         // WHOSE ALARM THIS IS, said once, at the top (the lists say it too)
-        Text(
-            if (eumeter) "In eumeter's record — the same alarm eumeter shows. eumeter rings it."
-            else "euclock's own: eumeter isn't on this phone, so euclock rings it.",
-            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
-        )
+        Text(if (eumeter) place.whoseEumeter else place.whoseOwn, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+        // only eumeter keeps reminders and named timers: said before the fields, not after a failed save
+        if (!eumeter && kind != Kind.ALARM) {
+            Spacer(Modifier.height(4.dp))
+            Text(place.needsEumeter, style = MaterialTheme.typography.bodySmall, color = c.error)
+        }
         Spacer(Modifier.height(8.dp))
         when (kind) {
             Kind.ALARM -> AlarmFormFields(
@@ -180,10 +226,10 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
             HorizontalDivider()
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { if (manager) Eumeter.openReminders(ctx, item.uid, item.name) else Eumeter.openEditor(ctx, item.uid, item.name) }) {
+                TextButton(onClick = { place.openInEumeter(item, if (manager) EumeterView.REMINDERS else EumeterView.EDIT) }) {
                     EuLabel(if (manager) "Manage in eumeter" else "Edit in eumeter")
                 }
-                TextButton(onClick = { Eumeter.openData(ctx, item.uid, item.name) }) { EuLabel("Data in eumeter") }
+                TextButton(onClick = { place.openInEumeter(item, EumeterView.DATA) }) { EuLabel("Data in eumeter") }
             }
         }
     }
@@ -213,24 +259,24 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
                     stopwatch = timerMode == TIMER_MODE_STOPWATCH, sound = sound)
             }
             scope.launch {
-                val ok = ringing.save(edit)
-                if (ok) onBack() else problem = if (eumeter) "eumeter didn't take the change. Is it still installed?" else "Couldn't save."
+                val ok = clocks.save(edit)
+                if (ok) onBack() else problem = if (eumeter) place.eumeterGone else "Couldn't save."
             }
         }) { EuLabel("Save") }
     }
 
     picking?.let { i ->
         val t = times.getOrNull(i)
-        if (t == null) picking = null else TimeDialog(t.hour, t.minute, onPick = { h, m ->
+        if (t == null) picking = null else TimeDialog(t.hour, t.minute, place.is24Hour, onPick = { h, m ->
             times = times.toMutableList().also { l -> l[i] = t.copy(hour = h, minute = m) }; picking = null
         }, onDismiss = { picking = null })
     }
     if (deleting && item != null) EuConfirm(
         title = "Delete ${itemTitle(item)}?",
         text = if (eumeter) "It is archived in eumeter and stops ringing. It can be brought back from eumeter's archive, with its history."
-            else "It stops ringing and is removed from euclock.",
+            else place.ownDeleted,
         confirm = "Delete", destructive = true,
-        onConfirm = { deleting = false; scope.launch { withContext(Dispatchers.IO) { ringing.delete(item) }; onBack() } },
+        onConfirm = { deleting = false; scope.launch { withContext(Dispatchers.IO) { clocks.delete(item) }; onBack() } },
         onDismiss = { deleting = false },
     )
 }
@@ -252,8 +298,8 @@ private fun alarmItemsOf(item: FamilyClock.Item?): List<AlarmEditItem> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimeDialog(hour: Int, minute: Int, onPick: (Int, Int) -> Unit, onDismiss: () -> Unit) {
-    val state = rememberTimePickerState(hour, minute, is24Hour = android.text.format.DateFormat.is24HourFormat(LocalContext.current))
+fun TimeDialog(hour: Int, minute: Int, is24Hour: Boolean, onPick: (Int, Int) -> Unit, onDismiss: () -> Unit) {
+    val state = rememberTimePickerState(hour, minute, is24Hour = is24Hour)
     AlertDialog(
         onDismissRequest = onDismiss,
         text = { TimePicker(state) },
@@ -262,4 +308,3 @@ fun TimeDialog(hour: Int, minute: Int, onPick: (Int, Int) -> Unit, onDismiss: ()
     )
 }
 
-fun parseLength(text: String): Long? = TimeText.parseLength(text)

@@ -68,6 +68,15 @@ class DeskPrefs {
         get() = get("notifications") != "false"
         set(v) = set("notifications", v.toString())
 
+    /**
+     * "Let eumeter record these" (Data page): offer the clock-use rows to
+     * eumeter desktop over euclock's family socket (`use`, DeskUse.kt), the
+     * phone's switch. Off until turned on, as every app's `use` is.
+     */
+    var shareWithEumeter: Boolean
+        get() = get("shareWithEumeter") == "true"
+        set(v) = set("shareWithEumeter", v.toString())
+
     val listMemory: com.eumeter.look.EuListMemory = com.eumeter.look.EuListMemory.of(read = { get("list.$it") }, write = { k, v -> set("list.$k", v) })
 
     companion object {
