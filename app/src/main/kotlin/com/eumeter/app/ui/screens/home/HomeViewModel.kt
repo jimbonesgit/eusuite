@@ -324,6 +324,26 @@ class HomeViewModel @Inject constructor(
             .map { list -> list.associateBy { it.roomId } }
             .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
+    // ── ONE SESSION, EVERY DEVICE (docs/SESSIONS_ACROSS_DEVICES.md) ───────
+    /** roomId → whose its active session is, as this phone sees it, and the
+     *  quiet words saying so ("on Desktop", "Anna's"); null words = followed here. */
+    val sessionWhere: StateFlow<Map<Long, com.eumeter.app.family.OwnSessions.SessionWhere>> =
+        combine(activeSessions, com.eumeter.app.family.OwnSessions.followed, settingsDataStore.knownWriters, rooms) { sessions, followed, writersJson, roomMap ->
+            com.eumeter.app.family.OwnSessions.describe(
+                appContext, sessions, roomMap, followed, writersJson,
+                runCatching { settingsDataStore.getOrCreateUserUid() }.getOrNull(),
+            )
+        }.stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+
+    /** "Join on this phone": this phone follows the session running in
+     *  [roomId] on another of the person's devices — its Home key and its
+     *  room's house rules, as if started here. Never another person's. */
+    fun joinSession(roomId: Long) {
+        val s = activeSessions.value[roomId] ?: return
+        if (sessionWhere.value[roomId]?.whose != com.eumeter.ui.room.SessionsAcross.Whose.MY_OTHER_DEVICE) return
+        com.eumeter.app.family.OwnSessions.follow(appContext, s.uid)
+    }
+
     // ── Session gate ────────────────────────────────────────────────────────
     // Inside a room, data only records DURING a session — otherwise the tap
     // becomes a gentle nudge to start one. Outside rooms, never gates.
@@ -437,7 +457,7 @@ class HomeViewModel @Inject constructor(
         // or another of several running — stays there: that is the room in use.
         val inside = activeRoomStore.activeRoomId.value
         if (cameBack && inside != null && (inside == roomId ||
-                activeSessions.value[inside]?.let { it.pauseStartedAt == null && it.writerId == com.eumeter.app.domain.sync.SyncStamp.writerId } == true)) return true
+                activeSessions.value[inside]?.let { it.pauseStartedAt == null && com.eumeter.app.family.OwnSessions.follows(it) } == true)) return true
         com.eumeter.app.FreezeWatch.note("room-home-session $roomId")
         activeRoomStore.homeToRoom(roomId)
         return true
@@ -1612,13 +1632,14 @@ class HomeViewModel @Inject constructor(
             // must find the first one's session, not slip past it.
             if (roomDao.getActiveSession(roomId) != null) return@withLock false
             val paramsJson = params()
-            roomDao.insertSession(
-                RoomSessionEntity(
-                    roomId     = roomId,
-                    startedAt  = System.currentTimeMillis(),
-                    paramsJson = paramsJson,
-                )
+            val session = RoomSessionEntity(
+                roomId     = roomId,
+                startedAt  = System.currentTimeMillis(),
+                paramsJson = paramsJson,
             )
+            roomDao.insertSession(session)
+            // Started here = followed here (docs/SESSIONS_ACROSS_DEVICES.md).
+            com.eumeter.app.family.OwnSessions.follow(appContext, session.uid)
             true
         }
 
@@ -1671,6 +1692,8 @@ class HomeViewModel @Inject constructor(
             val s = roomDao.getActiveSession(roomId) ?: return@launch
             if (s.pauseStartedAt == null) {
                 roomDao.updateSession(s.copy(pauseStartedAt = System.currentTimeMillis()))
+                // The session may be running on another device too: carry it.
+                quickPush.request("session-pause")
             }
         }
     }
@@ -1683,6 +1706,7 @@ class HomeViewModel @Inject constructor(
                 pauseStartedAt = null,
                 pausedAccumMs  = s.pausedAccumMs + (System.currentTimeMillis() - pausedAt),
             ))
+            quickPush.request("session-resume")
         }
     }
 

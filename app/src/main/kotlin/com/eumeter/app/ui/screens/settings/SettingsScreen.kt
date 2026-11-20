@@ -638,6 +638,13 @@ fun SettingsScreen(
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
 
+        // ── Notifications: every switch of the bell (Jim, 2026-11-20) ───
+        com.eumeter.app.family.NotificationsSettings()
+
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(16.dp))
+
         // ── Tag management ────────────────────────────────────
         EuNavRow("Manage tags", onClick = onManageTags)
 

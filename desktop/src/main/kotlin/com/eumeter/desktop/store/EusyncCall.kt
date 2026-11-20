@@ -408,6 +408,15 @@ object EusyncCall {
         )
     }.getOrNull()
 
+    /** When eusync last carried the personal record (its "main" row); 0 = never / not set up. */
+    fun mainLastSyncAt(): Long = runCatching {
+        val f = File(portFile().parentFile, "rooms.json")
+        if (!f.isFile) return 0L
+        val arr = org.json.JSONArray(f.readText())
+        (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+            .firstOrNull { it.optString("kind", "room") == "main" }?.optLong("lastSyncAt") ?: 0L
+    }.getOrDefault(0L)
+
     fun describe(c: Carry): String {
         val where = if (c.recipe == "webdav") "your own server" else "Google Drive"
         val role = if (c.hosting) "you host it" else "you joined it"

@@ -398,6 +398,31 @@ fun NoteEditorScreen(
                 }
             }
 
+            // ── Another device in a session (docs/SESSIONS_ACROSS_DEVICES.md) ──
+            // Asked once, quietly; the editor stays usable beneath it.
+            val elsewhereAsk by viewModel.elsewhere.collectAsStateWithLifecycle()
+            val elsewhereSyncing by viewModel.elsewhereSyncing.collectAsStateWithLifecycle()
+            if (!versionMode) elsewhereAsk?.let { ask ->
+                com.eumeter.ui.note.NoteElsewhereStrip(
+                    text = ask.text,
+                    syncing = elsewhereSyncing,
+                    onSyncFirst = { viewModel.elsewhereSyncFirst() },
+                    onOpenHere = { viewModel.elsewhereOpenHere() },
+                    onNewPage = { viewModel.saveIfDirty(); viewModel.elsewhereNewPage(onOpenNote) },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+            // ── Joined pages: a note and its pages, shown together ──────────
+            val joined by viewModel.joined.collectAsStateWithLifecycle()
+            if (!versionMode) com.eumeter.ui.note.JoinedPagesStrip(
+                joinedToName = joined.joinedTo?.second,
+                onOpenOriginal = joined.joinedTo?.let { (id, _) -> { viewModel.saveIfDirty(); onOpenNote(id) } },
+                pages = joined.pages.map { (id, name) -> id.toString() to name },
+                onOpenPage = { id -> viewModel.saveIfDirty(); id.toLongOrNull()?.let(onOpenNote) },
+                onMergeIn = { id -> id.toLongOrNull()?.let { viewModel.mergeInJoined(it) } },
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+
             // ── Concurrent-edit fork banner ──────────────────────────────────
             // A parallel version from another device exists that this text
             // does NOT include (VersionGraph). Shown until the next save,

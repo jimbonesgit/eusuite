@@ -18,7 +18,7 @@ what to try on hardware.
 | 3 `eu-seam`, `eu-desk` | **built**; every phone app has its door, every desktop app its socket | `eu-seam/`, `eu-desk/` |
 | 4 Links + Put on home | **built** for eumessages (person), euweather (place), eufiles (folder), eumeter (note / metric); reminders carry a link | §5.4 |
 | 5 Use streams | **two streams built** (messages-use, weather-use); one week-by-hour drawing for Mirror and eumeter's data pages | §5.5 |
-| 6 Context out | **built**: house rules while a session runs (all off by default); eumessages' tray + eumeter's bell; euhome goes quiet; Home returns to the session's room; "show what the phone did" per room, phone and desktop | §5.6 |
+| 6 Context out | **built**: house rules while a session runs (all off by default); eumeter's bell (euhome listens, eumeter's switches); Home returns to the session's room; "show what the phone did" per room, phone and desktop | §5.6 |
 | 7 Capture in | **built**: share target; a family app adds a reminder (eumessages' answer-later), asked once | §5.7 |
 | 8 Carrier | **built**: journal form, apps' carry folders, the suite tree and pass, wired into eusync's runs on phone and desktop; euweather's places first | §5.8 |
 | 9 Shared grid, desktop faces | not started | §5.9 |
@@ -246,43 +246,64 @@ one registry.
     use and messages that arrived. It used to be always on; now it is off by
     default, per room.
 - **Notifications: two settings, apart** (Jim 2026-11-18, replacing the
-  earlier hold / bring / quiet). Both are in eumessages › Settings ›
-  eumeter's bell.
+  earlier hold / bring / quiet). **One owner per part** (Jim 2026-11-20:
+  "why is it being controlled in both eumessages and eumeter by different
+  switches — that's exactly the nonsensical redundancy we are trying to
+  trim"): **euhome is the bell's listener, eumeter holds every switch,
+  eumessages is messages only.**
+  - The switches: eumeter › Settings › **Notifications** ("The bell keeps",
+    "Emails count as messages", "Notifications only in the bell"), plus the
+    bell's own Messages / Everything choice while it is off. Device
+    behaviour, not the record: eumeter's `family-bell` prefs, never synced.
+    eumeter pushes them to euhome's HOME_SEAM provider (`NotifProvider`
+    `bellSettings`) on every change and again with every read of the bell
+    (`bell`), so euhome holds the latest and acts while eumeter sleeps.
+  - The rules are shared, tested and Android-free: eu-common `NotifBell`
+    (message / email / other, keepable, takeable, the settings line).
+    eumessages' `Rules.kind` reads messages and emails through it too.
   1. **What the bell keeps.** Off · Messages (with "Emails count as
      messages") · Everything (calls and alarms included; not media,
      navigation or progress).
      - It keeps a clearable history for two weeks, at most 1000 items, in
-       eumessages' private `tray.json`.
+       euhome's private `bell.json` (owner-only).
      - It isn't tied to rooms, and keeping takes nothing away: notifications
-       still arrive as usual.
-  2. **Notifications only in the bell.** Each notification is taken down
-     (after 6 s), kept in the bell, and the phone is kept on do-not-disturb
-     priority. eumessages' own listener asks for that with
-     `requestInterruptionFilter`, and puts it back only if eumessages turned
-     it on. On whenever any of these holds:
-     - *always*, as its own switch;
-     - while a session runs in a room set to it, with *Follow eumeter's
-       rooms* on.
+       still arrive as usual. With the bell off and nothing only in the
+       bell, euhome's listener reads presence only, as before.
+  2. **Notifications only in the bell.** Each notification that may go is
+     taken down (after 6 s), kept in the bell, and the phone is kept on
+     do-not-disturb priority. euhome's listener asks for that with
+     `requestInterruptionFilter` and puts it back only if euhome turned it
+     on. On whenever any of these holds:
+     - *always*, as its own switch in eumeter;
+     - while a session started on this phone runs in a room set to it.
+       euhome hears it from `FamilyAnnouncer`'s broadcast (and asks
+       eumeter's `context` when its listener binds). There is no second
+       "follow rooms" switch: the room's own is the consent.
 
      Never taken down: calls, alarms, timers, navigation, media, anything
-     ongoing or full-screen, conversations marked "always through". Nothing
-     is re-posted at the end. While it is on and something waits, one silent
-     line sits at the bottom of the shade.
-  - euhome no longer follows rooms: one owner for the quiet. It only puts
-    back a do-not-disturb it had turned on under the earlier rule.
-- **eumeter's bell** (`app/family/TrayBell.kt`): on the home header and in
-  the room banner whenever eumessages' bell is in use.
+     ongoing or full-screen. Nothing is re-posted at the end: when it ends
+     and anything came, euhome posts ONE notification on its own channel
+     ("7 notifications came while you were in Work"); a tap opens eumeter
+     with the bell's drop-down open.
+- **eumeter's bell** (`app/family/TrayBell.kt`): always on the home header
+  and in the room banner.
   - It shows a count of what came since the bell was last opened (only that
     moment is kept in eumeter).
-  - A drop-down lists the items, with "All of them in eumessages" and Clear.
-  - It is a window on eumessages' `tray` offer, read every 4 s while eumeter
-    is in front. eumeter stores nothing and reads no notification itself.
-  - **Watchdog:** eumeter asking makes eumessages wake its listener if the
-    system let it go (`InboxService.wake`). If it still isn't listening, or
-    has no access, the bell turns red and says so, with a tap to open it.
-- Opening an item hands it to eumessages' `HeldActivity` (explicit,
-  FAMILY_SEAM), which uses the app's own intent while eumessages still
-  holds it, and otherwise opens the app.
+  - A drop-down lists the items, with Clear.
+  - It is a window on euhome's `bell`, read every 4 s while eumeter is in
+    front. eumeter stores nothing and reads no notification itself.
+  - **Watchdog:** eumeter asking makes euhome ask Android to bind its
+    listener again if it was let go. While the bell is in use (or a room
+    asks for it), the bell turns red when euhome is missing, too old, has
+    no notification access or isn't hearing, and says so with the way to
+    fix it (euhome's grant, or its screen).
+- Opening an item hands it to euhome's `BellOpenActivity` (explicit,
+  HOME_SEAM), which uses the app's own intent while euhome still holds it,
+  and otherwise opens the app.
+- eumessages kept the bell 2026-11-18..20. It lets it go on its first run:
+  its line and channels, `tray.json`, its bell settings; a do-not-disturb
+  it had turned on is put back when its listener binds. Its own messaging
+  features (delivering, taking over, rounds) are unchanged.
 - **Home goes to the running session's room** (Jim 2026-11-18): from
   anywhere in eumeter or another app, the Home key lands in the session's
   room (its main page if pressed while home is in front; where it was if
@@ -293,16 +314,20 @@ one registry.
 - The arithmetic of the session window is `ui-core`'s `SessionUse`
   (tested), ready for the desktop's session view.
 
-The one limit left: in *only in the bell*, a notification that the phone's
+The limits left: in *only in the bell*, a notification that the phone's
 do-not-disturb settings let through (a starred contact, say) still sounds
-before it is taken down.
+before it is taken down; with eumessages delivering, its own notification
+of a message is taken down too (its "always through" conversations no
+longer pass the bell); euhome's one notification needs Android's
+"allow notifications" for euhome (it asks on euhome's screen).
 
 - **Desktop**: a visit opened in the log shows the same "During it" line
   (shared `SessionDuringLine`) for a room with *Show what the phone did*,
   read from the record's sealed `phone-use/` and `messages-use/` files.
 
 Not yet: the desktop bell (the desktop notification bus can be watched by
-eumessages-desktop, not held).
+eumessages-desktop, not held; eumessages-desktop has no bell, hold or room
+rule today).
 
 ### 5.7 Capture in
 
@@ -412,12 +437,13 @@ build). Tests, all passing at the end:
 5. eumessages › Settings › Mirror › Let eumeter record these → next day a
    `messages-use/` file in the record folder; "Messages arrived" under
    Manage (archived) → bring to home.
-6. A room with *Notifications only in the bell* + eumessages › Settings ›
-   eumeter's bell › Follow eumeter's rooms: start a session → the phone goes
+6. A room with *Notifications only in the bell* (euhome with notification
+   access): start a session → the phone goes
    on do-not-disturb, notifications are taken down after a few seconds and
    the bell counts them; tap one → it opens in its app; Home from another
    app → back in the room; end the session → do-not-disturb off, nothing
-   re-posted, all of it still in the bell. Calls and alarms still ring.
+   re-posted, all of it still in the bell, one "N came while you were in …"
+   notification from euhome. Calls and alarms still ring.
 7. A room with *Show what the phone did* on: a past session shows
    "During it: …"; without it, nothing.
 8. Share text from a browser → "New note in eumeter".
@@ -426,11 +452,11 @@ build). Tests, all passing at the end:
 10. eumessages › a conversation › Answer later › "Also in eumeter's
     reminders" → eumeter asks once (where, and "without asking") → the
     reminder rings at the time and opens the conversation when tapped.
-11. eumessages › Settings › eumeter's bell › Everything: notifications
-    arrive as usual and are also in the bell on eumeter's home (count = new
-    since last opened). Messages + "Emails count as messages" off: an email
-    isn't kept. Turn off eumessages' notification access → the bell turns
-    red and says so.
+11. eumeter › Settings › Notifications › The bell keeps › Everything:
+    notifications arrive as usual and are also in the bell on eumeter's
+    home (count = new since last opened). Messages + "Emails count as
+    messages" off: an email isn't kept. Turn off euhome's notification
+    access → the bell turns red and says so; tap → euhome's grant.
 12. A count metric with a dozen entries shows the week-by-hour grid on its
     data page; eumessages' Mirror looks as before.
 13. Two rooms with sessions running: Home goes to the one started last;
@@ -462,8 +488,9 @@ ahead; these were taken as recommended:
    here — another person's session in a shared room, or one left running on
    another device, never holds this phone's notifications (`OwnSessions`).
 7. The bell's items carry notification text to eumeter's bell over the
-   seam (shown, never stored). Holding lives in eumessages because it alone
-   has notification access; eumeter gets none.
+   seam (shown, never stored). Keeping lives in euhome because it holds
+   notification access; eumeter gets none (moved from eumessages
+   2026-11-20; every switch in eumeter).
 6. messages-use has one consent, on eumessages' side; eumeter adds no switch.
 8. A captured reminder from a family app goes into a reminders tile the
    person picks (or a new one on the home); "without asking" is per app and

@@ -40,7 +40,148 @@ class NoteEditorViewModel @Inject constructor(
     private val looseNotes: com.eumeter.app.domain.usecase.NewLooseNoteUseCase,
     private val archiveNoteUseCase: com.eumeter.app.domain.usecase.ArchiveNoteUseCase,
     ingestBusy: com.eumeter.app.domain.usecase.IngestBusy,
+    private val roomDao: com.eumeter.app.data.local.dao.RoomDao,
+    private val metricDao: com.eumeter.app.data.local.dao.MetricDao,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
+
+    // ── ANOTHER DEVICE IN A SESSION (docs/SESSIONS_ACROSS_DEVICES.md §3) ──
+    // Asked once, quietly, when the person's other device has written this
+    // note during a session still running there: Sync first, write here
+    // and merge later (the three-way merge does the rest), or a new page
+    // joined to it. Every other note just opens.
+    data class ElsewhereAsk(val text: String, val sessionUid: String, val noteUid: String)
+    private val _elsewhere = MutableStateFlow<ElsewhereAsk?>(null)
+    val elsewhere: StateFlow<ElsewhereAsk?> = _elsewhere.asStateFlow()
+    private val _elsewhereSyncing = MutableStateFlow(false)
+    val elsewhereSyncing: StateFlow<Boolean> = _elsewhereSyncing.asStateFlow()
+
+    private suspend fun decideElsewhere() {
+        val noteUid = metricRepository.getMetricUid(metricId)?.takeIf { it.isNotBlank() } ?: return
+        val active = roomDao.observeActiveSessions().first()
+        if (active.isEmpty()) return
+        val rooms = roomDao.observeRooms().first().associateBy { it.id }
+        val writersJson = settings.knownWriters.first()
+        val myUser = runCatching { settings.getOrCreateUserUid() }.getOrNull()
+        val described = com.eumeter.app.family.OwnSessions.describe(
+            appContext, active.associateBy { it.roomId }, rooms,
+            com.eumeter.app.family.OwnSessions.followed.value, writersJson, myUser,
+        )
+        val others = active.filter { described[it.roomId]?.whose == com.eumeter.ui.room.SessionsAcross.Whose.MY_OTHER_DEVICE }
+        if (others.isEmpty()) return
+        val known = runCatching { org.json.JSONObject(writersJson) }.getOrDefault(org.json.JSONObject())
+        val decision = com.eumeter.ui.note.NoteElsewhere.decide(
+            noteUid = noteUid,
+            touches = periodVersions().map { com.eumeter.ui.note.NoteElsewhere.Touch(it.writerId, it.timestamp) },
+            others = others.map { com.eumeter.ui.note.NoteElsewhere.OtherSession(it.uid, it.startedAt) },
+            myWriterId = com.eumeter.app.domain.sync.SyncStamp.writerId,
+            foreignWriters = com.eumeter.app.family.OwnSessions.foreignWriters(known, myUser),
+            answered = com.eumeter.ui.note.NoteElsewhere.answeredSet(),
+        )
+        val ask = decision as? com.eumeter.ui.note.NoteElsewhere.Decision.Ask ?: return
+        val roomName = others.firstOrNull { it.uid == ask.sessionUid }?.let { rooms[it.roomId]?.name }
+        val now = System.currentTimeMillis()
+        _elsewhere.value = ElsewhereAsk(
+            text = com.eumeter.ui.note.NoteElsewhere.sentence(
+                com.eumeter.app.family.OwnSessions.writerOf(known, ask.writerId)?.deviceName, ask.at, now,
+                com.eumeter.ui.room.SessionsAcross.syncGap(
+                    com.eumeter.app.ui.EusyncRooms.lastSyncAtFor(appContext, roomName), now,
+                ),
+            ),
+            sessionUid = ask.sessionUid,
+            noteUid = noteUid,
+        )
+    }
+
+    private fun answerElsewhere() {
+        _elsewhere.value?.let { com.eumeter.ui.note.NoteElsewhere.markAnswered(it.noteUid, it.sessionUid) }
+        _elsewhere.value = null
+        _elsewhereSyncing.value = false
+    }
+
+    /** "Sync first": a quick exchange of everything; what arrives reloads a
+     *  clean editor or merges three-way into typed text — never replaces it. */
+    fun elsewhereSyncFirst() {
+        _elsewhereSyncing.value = true
+        runCatching {
+            appContext.sendBroadcast(
+                android.content.Intent("com.eumeter.eusync.action.SYNC_NOW")
+                    .setPackage("com.eumeter.eusync")
+                    .addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                    .putExtra("quick", true),
+            )
+        }
+        viewModelScope.launch {
+            // The strip goes once something arrives, or after a minute regardless.
+            kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+                com.eumeter.app.domain.SyncEvents.ingestTick.drop(1).first()
+            }
+            answerElsewhere()
+        }
+    }
+
+    /** "Write here, merge later": the editor as it is. */
+    fun elsewhereOpenHere() = answerElsewhere()
+
+    /** "New page, joined to it": a page beside this note, opened at once. */
+    fun elsewhereNewPage(onOpen: (Long) -> Unit) {
+        answerElsewhere()
+        viewModelScope.launch {
+            val id = runCatching { looseNotes.createJoined(metricId) }.getOrNull() ?: return@launch
+            onOpen(id)
+        }
+    }
+
+    // ── JOINED PAGES (ui-core JoinedPages): shown together ─────────────
+    data class JoinedInfo(
+        /** (id, name) of the note this one is a page of. */
+        val joinedTo: Pair<Long, String>? = null,
+        /** (id, name) of the pages joined to this note. */
+        val pages: List<Pair<Long, String>> = emptyList(),
+    )
+    private val _joined = MutableStateFlow(JoinedInfo())
+    val joined: StateFlow<JoinedInfo> = _joined.asStateFlow()
+    /** Started from init once metricId is set (declared further down). */
+    private fun observeJoined() {
+        viewModelScope.launch {
+            val myUid = metricRepository.getMetricUid(metricId)?.takeIf { it.isNotBlank() } ?: return@launch
+            metricDao.observeConfigMentioning(myUid).collect { rows ->
+                val me = metricRepository.getMetricById(metricId)
+                val to = com.eumeter.ui.note.JoinedPages.joinedTo(me?.config)
+                    ?.let { metricDao.getByUidLive(it) }?.let { it.id to it.name }
+                _joined.value = JoinedInfo(
+                    joinedTo = to,
+                    pages = rows.filter { com.eumeter.ui.note.JoinedPages.isPageOf(it.config, myUid) && it.id != metricId }
+                        .sortedBy { it.createdAt }.map { it.id to it.name },
+                )
+            }
+        }
+    }
+
+    /** "Merge in": the page's words at the end of this note, saved on this
+     *  editor's own chain; then the page is archived, marked merged — every
+     *  word stays in its history. */
+    fun mergeInJoined(pageId: Long) {
+        viewModelScope.launch {
+            val pageText = metricRepository.getLatestEntry(pageId)?.takeIf { !it.isReset }?.valueText.orEmpty()
+            val doc = buildDoc(_pages.value)
+            val merged = com.eumeter.ui.note.JoinedPages.mergeIn(doc, pageText)
+            if (merged != doc) {
+                _pages.value = parsePages(merged)
+                _selectedPageIndex.value = _selectedPageIndex.value.coerceIn(0, _pages.value.lastIndex)
+                save()
+            }
+            saveScope.launch {
+                runCatching {
+                    looseNotes.finish(pageId, deleteEmpty = false)
+                    metricRepository.getMetricById(pageId)?.let { m ->
+                        metricRepository.updateMetric(m.copy(config = com.eumeter.ui.note.JoinedPages.markMerged(m.config)))
+                    }
+                    archiveNoteUseCase(pageId)
+                }
+            }
+        }
+    }
 
     // ── Filing (FILING_CABINET_SPEC.md §16) ─────────────────────────────
     // Where this note lives, as the chip under the title shows it, and the
@@ -666,6 +807,8 @@ class NoteEditorViewModel @Inject constructor(
             savedContent = text
             _pages.value = parsePages(text)
             _contentLoaded.value = true
+            runCatching { decideElsewhere() }
+            observeJoined()
             // MERGE AT OPEN, before asking. Merge-on-arrival normally did
             // this already; when it did not (the ingest that brought the
             // fork ran without it, or the fork formed on this device) the

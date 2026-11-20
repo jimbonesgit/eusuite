@@ -12,7 +12,8 @@ import android.os.Bundle
  * The seam eumeter reads notification PRESENCE over: one column, the
  * packages that have a notification right now. Protected by HOME_SEAM
  * (signature), like the action receiver — only our own apps may ask.
- * Read-only; writes are refused.
+ * Read-only; writes are refused. Also the door to eumeter's bell (Bell.kt):
+ * `bell`, `bellSettings`, `bellClear`.
  */
 class NotifProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
@@ -29,6 +30,15 @@ class NotifProvider : ContentProvider() {
      *  rebuilds its set first (or is asked to bind), then the same. */
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val ctx = context ?: return null
+        // EUMETER'S BELL (Bell.kt): eumeter's switches come with every ask, so
+        // euhome always holds the latest and acts on them while eumeter sleeps.
+        when (method) {
+            METHOD_BELL, METHOD_BELL_SETTINGS -> {
+                if (arg != null) Bell.setSettings(ctx, com.eumeter.common.NotifBell.Settings.parse(arg))
+                return if (method == METHOD_BELL) Bell.answer(ctx) else Bundle()
+            }
+            METHOD_BELL_CLEAR -> { Bell.clear(ctx, arg?.toLongOrNull() ?: 0L); return Bundle() }
+        }
         if (method == METHOD_REFRESH) NotifService.refreshNow(ctx)
         else if (method != METHOD_STATE) return null
         return Bundle().apply {
@@ -52,5 +62,11 @@ class NotifProvider : ContentProvider() {
         const val KEY_ENABLED = "enabled"
         const val KEY_CONNECTED = "connected"
         const val KEY_COUNT = "count"
+        /** The bell: arg = eumeter's settings (NotifBell.Settings.format), answer = Bell.answer. */
+        const val METHOD_BELL = "bell"
+        /** eumeter's settings alone (arg as above). */
+        const val METHOD_BELL_SETTINGS = "bellSettings"
+        /** Lets everything (since arg ms) go from the bell. */
+        const val METHOD_BELL_CLEAR = "bellClear"
     }
 }

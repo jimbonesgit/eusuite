@@ -37,6 +37,7 @@ import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +91,14 @@ object EuIcons {
     val OpenWith: ImageVector get() = EuGlyphs.OpenWith
     /** Drag to reorder: the grip on a row of [EuDragColumn]. */
     val Drag: ImageVector get() = EuGlyphs.Drag
+    /** A list in ascending order (A→Z, oldest first): the arrow beside the sort key ([EuSortButton]). */
+    val Ascending: ImageVector get() = EuGlyphs.Up
+    /** A list in descending order (Z→A, newest first). */
+    val Descending: ImageVector get() = EuGlyphs.Down
+    /** Shown as a list ([EuViewToggle]): the same glyph as eumeter's cabinet list view (Material's ViewList). */
+    val ListView: ImageVector get() = EuGlyphs.ListView
+    /** Shown as a grid ([EuViewToggle]): Material's GridView, as eumeter's cabinets use it. */
+    val GridView: ImageVector get() = EuGlyphs.GridView
 }
 
 /**
@@ -231,7 +240,8 @@ fun EuConfirm(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = text?.let { { Text(it) } },
+        // a long ask (a list of what goes) scrolls: an AlertDialog's text slot doesn't by itself
+        text = text?.let { { Text(it, modifier = androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) } },
         confirmButton = {
             TextButton(onClick = onConfirm) { EuLabel(confirm, color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified) }
         },
@@ -340,6 +350,59 @@ class EuGearMenuScope internal constructor(private val style: TextStyle, private
                 onClick = { onSelect(i); unfolded = false },
                 trailingIcon = if (i == selected) {
                     { Icon(EuIcons.Done, contentDescription = "Chosen", tint = MaterialTheme.colorScheme.primary) }
+                } else null,
+            )
+        }
+    }
+
+    /**
+     * HOW A LIST IS SHOWN, in the gear: "View" and the two view glyphs at
+     * the end, the chosen one lit ([EuViewPick]). Never the words "List" /
+     * "Grid" — the family shows a view by its icon everywhere (FAMILY_UI.md §12).
+     */
+    @Composable
+    fun View(listView: Boolean, label: String = "View", onChange: (listView: Boolean) -> Unit) {
+        DropdownMenuItem(
+            text = { EuLabel(label, style = style) },
+            onClick = { onChange(!listView) },
+            trailingIcon = { EuViewPick(listView = listView, onChange = onChange) },
+        )
+    }
+
+    /**
+     * THE ORDER A LIST STANDS IN, in the gear: "Sort by   Modified ↓". A tap
+     * unfolds the keys; picking the chosen one again flips its direction,
+     * another starts its own way ([EuSorts.pick]) — the same rule as
+     * [EuSortButton] and [EuSortHead].
+     */
+    @Composable
+    fun <K> Sort(sort: EuSort<K>, keys: List<EuSortKey<K>>, label: String = "Sort by", onSort: (EuSort<K>) -> Unit) {
+        var unfolded by remember { mutableStateOf(false) }
+        val current = keys.firstOrNull { it.key == sort.key }
+        DropdownMenuItem(
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    EuLabel(label, style = style)
+                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width(24.dp))
+                    EuLabel(current?.label.orEmpty(), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                    EuSortArrow(sort.ascending, tint = MaterialTheme.colorScheme.primary)
+                }
+            },
+            onClick = { if (keys.size == 1) onSort(EuSorts.pick(sort, keys[0])) else unfolded = !unfolded },
+            trailingIcon = if (keys.size > 1) {
+                { Icon(if (unfolded) EuIcons.Previous else EuIcons.Next, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            } else null,
+        )
+        if (unfolded) keys.forEach { k ->
+            val on = k.key == sort.key
+            DropdownMenuItem(
+                text = {
+                    EuLabel(k.label, color = if (on) MaterialTheme.colorScheme.primary else Color.Unspecified, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 16.dp))
+                },
+                onClick = { onSort(EuSorts.pick(sort, k)); unfolded = false },
+                trailingIcon = if (on) {
+                    { EuSortArrow(sort.ascending, tint = MaterialTheme.colorScheme.primary) }
                 } else null,
             )
         }

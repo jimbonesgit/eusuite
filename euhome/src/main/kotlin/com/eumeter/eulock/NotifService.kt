@@ -5,6 +5,7 @@ package com.eumeter.eulock
 // old package while the app is euhome everywhere else — the same app,
 // renamed (Jim, 2026-10-29). See euhome/build.gradle.kts.
 
+import com.eumeter.euhome.Bell
 import com.eumeter.euhome.NotifProvider
 import android.content.ComponentName
 import android.content.Context
@@ -13,17 +14,26 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
 /**
- * NOTIFICATION PRESENCE, and nothing else (Jim, 2026-10-29: "don't even
- * want to read the notifs exactly, only presence/absence of notifs for any
- * given app"). This listener keeps ONE thing: the set of packages that
- * currently have a clearable notification. No titles, no text, no
- * extras are read or kept; ongoing ones (a player, a download) don't
- * count — they are not news. eumeter reads the set through
- * [NotifProvider] over the signature seam and draws a quiet dot.
+ * NOTIFICATION PRESENCE (Jim, 2026-10-29: "don't even want to read the
+ * notifs exactly, only presence/absence of notifs for any given app"): the
+ * set of packages that currently have a clearable notification; ongoing
+ * ones (a player, a download) don't count — they are not news. eumeter
+ * reads the set through [NotifProvider] over the signature seam and draws
+ * a quiet dot.
+ *
+ * AND EUMETER'S BELL (Jim, 2026-11-20), but only once the person turns it
+ * on in eumeter's Settings: then this one listener also keeps what the bell
+ * keeps and takes down what shows "only in the bell" ([Bell]). With the
+ * bell off nothing but presence is read, as before.
  */
 class NotifService : NotificationListenerService() {
 
-    override fun onListenerConnected() { live = this; connected = true; rebuild() }
+    override fun onListenerConnected() {
+        live = this; connected = true; rebuild()
+        // the bell: a do-not-disturb owed since before, and where eumeter's person is now
+        runCatching { Bell.adoptEarlierQuiet(this); Bell.settle(this) }
+        Bell.askEumeter(this)
+    }
     override fun onListenerDisconnected() {
         connected = false
         if (live === this) live = null
@@ -34,8 +44,14 @@ class NotifService : NotificationListenerService() {
         runCatching { requestRebind(ComponentName(this, NotifService::class.java)) }
     }
     override fun onDestroy() { if (live === this) live = null; super.onDestroy() }
-    override fun onNotificationPosted(sbn: StatusBarNotification?) { rebuild() }
-    override fun onNotificationRemoved(sbn: StatusBarNotification?) { rebuild() }
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        rebuild()
+        if (sbn != null) runCatching { Bell.posted(this, sbn) }
+    }
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        rebuild()
+        if (sbn != null) Bell.removed(sbn)
+    }
 
     private fun rebuild() {
         // A failed read (the listener mid-unbind returns null or throws) is
@@ -64,6 +80,9 @@ class NotifService : NotificationListenerService() {
 
         /** The bound service, while there is one. */
         @Volatile private var live: NotifService? = null
+        /** The bound listener, for what only it may do (do-not-disturb, taking down). */
+        fun bound(): NotifService? = live
+
         /** Whether the system currently has the listener bound. */
         @Volatile var connected: Boolean = false
             private set

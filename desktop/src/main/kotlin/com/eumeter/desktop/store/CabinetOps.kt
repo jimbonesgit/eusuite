@@ -552,6 +552,34 @@ object CabinetOps {
         return store.rows(T.METRICS).first { it.optString("uid") == metric.optString("uid") }
     }
 
+    /**
+     * A NEW PAGE, JOINED TO A NOTE — the phone's NewLooseNoteUseCase.createJoined:
+     * a loose note in the ORIGINAL's cabinet of the same store (so a room's
+     * page stays in the room's record), its config naming the original
+     * (ui-core JoinedPages). Untitled like every compose-button note.
+     */
+    fun createJoined(store: DesktopStore, original: JSONObject): JSONObject {
+        val dest = drawerUidOf(original)
+        val taken = store.rows(T.METRICS).filter { it.isLive }.map { it.optString("name").lowercase() }.toSet()
+        var name = UNTITLED_NAME
+        var n = 2
+        while (name.lowercase() in taken) name = "$UNTITLED_NAME ·${n++}"
+        val type = if (original.optString("inputType") == "TODO") "TODO" else "NOTE"
+        val metric = Ops.createMetric(store, name, type)
+        store.editRow(T.METRICS, metric.optString("uid")) {
+            put(
+                "config",
+                com.eumeter.ui.note.JoinedPages.join(
+                    JSONObject().apply { if (dest != null) put("drawerUid", dest) }.put("untitled", true).toString(),
+                    original.optString("uid"),
+                ),
+            )
+            put("editLockMode", "ALWAYS_EDITABLE")
+        }
+        PanelOps.addPanelForMetric(store, metric.optString("uid"), metric.optLong("id"), drawerUid = dest)
+        return store.rows(T.METRICS).first { it.optString("uid") == metric.optString("uid") }
+    }
+
     /** The naming rule of [finishUntitled] over every live note; never deletes. */
     fun settleNames(store: DesktopStore) {
         store.rows(T.METRICS).filter { it.isLive && isNote(it) && !it.optBoolean("isArchived") }

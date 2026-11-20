@@ -236,6 +236,7 @@ fun HomeScreen(
     }
     val rooms                  by viewModel.rooms.collectAsStateWithLifecycle()
     val activeSessions         by viewModel.activeSessions.collectAsStateWithLifecycle()
+    val sessionWhere           by viewModel.sessionWhere.collectAsStateWithLifecycle()
     val roomParamsRequest      by viewModel.roomParamsRequest.collectAsStateWithLifecycle()
     val alarmRings             by viewModel.alarmRings.collectAsStateWithLifecycle()
     // Close app when back is pressed on the home screen (root destination).
@@ -805,6 +806,9 @@ fun HomeScreen(
                 onResume  = { viewModel.resumeSession(chromeRoom.id) },
                 onEnd     = { viewModel.endSession(chromeRoom.id) },
                 onDiscard = { viewModel.discardSession(chromeRoom.id) },
+                where     = sessionWhere[chromeRoom.id]?.where,
+                onJoin    = if (sessionWhere[chromeRoom.id]?.whose == com.eumeter.ui.room.SessionsAcross.Whose.MY_OTHER_DEVICE)
+                    ({ viewModel.joinSession(chromeRoom.id) }) else null,
             )
             // Removing a SHARED room's door asks what was meant: leave, or tidy.
 
@@ -1258,8 +1262,9 @@ fun HomeScreen(
                 ) {
                     Text(
                         text     = room.name +
-                            if (session.pauseStartedAt != null) "  ·  session paused — tap to return"
-                            else "  ·  session active — tap to return",
+                            (if (session.pauseStartedAt != null) "  ·  session paused" else "  ·  session active") +
+                            (sessionWhere[session.roomId]?.where?.let { " $it" } ?: "") +
+                            " — tap to return",
                         style    = MaterialTheme.typography.labelMedium,
                         color    = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -2536,7 +2541,7 @@ private fun HomeHeader(
                 tint               = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // THE BELL: eumessages' tray, when it keeps one (room holds, or the tray as baseline); absent otherwise
+        // THE BELL: always here; what euhome keeps, every switch in eumeter's Settings (family/TrayBell.kt)
         com.eumeter.app.family.TrayBell(size = 34.dp)
         // SYNC, between the + and the gear — the same place, and the same
         // circular arrows, the desktop puts it. It is the one control eumeter
@@ -6347,6 +6352,11 @@ private fun RoomModeHeader(
     preparedAt: Long? = null,
     /** Fill in (or look over) the start survey ahead; null = the room has none. */
     onPrepare: (() -> Unit)? = null,
+    /** Whose the session is when this phone does not follow it ("on Desktop",
+     *  "Anna's"); null = followed here (docs/SESSIONS_ACROSS_DEVICES.md). */
+    where: String? = null,
+    /** "Join on this phone" — the person's own session on another device. */
+    onJoin: (() -> Unit)? = null,
 ) {
     val accent = parseColorOrNull(HomeViewModel.roomBannerColor(room))
         ?: MaterialTheme.colorScheme.primary
@@ -6402,8 +6412,7 @@ private fun RoomModeHeader(
                     text  = when {
                         session == null && !usesSessions -> "room"
                         session == null -> "room · no session running"
-                        paused          -> "session paused · $clock"
-                        else            -> "session active · $clock"
+                        else            -> com.eumeter.ui.room.SessionsAcross.headline(paused, clock, where)
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -6468,7 +6477,7 @@ private fun RoomModeHeader(
                     )
                 }
             }
-            // THE BELL (2026-11-18): what eumessages is holding for this session, on a tap — never pushed
+            // THE BELL (2026-11-18): what euhome keeps (this session's "only in the bell" included), on a tap — never pushed
             com.eumeter.app.family.TrayBell(tint = MaterialTheme.colorScheme.onSurface)
             IconButton(onClick = onGear) {
                 Icon(
@@ -6528,6 +6537,35 @@ private fun RoomModeHeader(
                     Text("Discard", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+        // THE SESSION RUNS ELSEWHERE (docs/SESSIONS_ACROSS_DEVICES.md): how
+        // old this phone's picture of it is, past a couple of minutes, with
+        // the room's quick sync beside it; and Join for the person's own.
+        if (session != null && where != null) {
+            val gapContext = androidx.compose.ui.platform.LocalContext.current
+            var gapNow by remember { mutableStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(session.id) { while (true) { delay(15_000L); gapNow = System.currentTimeMillis() } }
+            val gap = remember(gapNow, room.name) {
+                com.eumeter.ui.room.SessionsAcross.syncGap(
+                    com.eumeter.app.ui.EusyncRooms.lastSyncAtFor(gapContext, room.name), gapNow,
+                )
+            }
+            com.eumeter.ui.note.SessionElsewhereRow(
+                gap = gap,
+                onSyncNow = {
+                    runCatching {
+                        gapContext.sendBroadcast(
+                            android.content.Intent("com.eumeter.eusync.action.SYNC_NOW")
+                                .setPackage("com.eumeter.eusync")
+                                .addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                                .putExtra("room_name", room.name)
+                                .putExtra("quick", true),
+                        )
+                    }
+                },
+                joinLabel = "Join on this phone",
+                onJoin = onJoin,
+            )
         }
         // Throwing a sitting away is a HOLD in its own dialog, never a second
         // tap beside the first (Jim, 2026-11-17: "extra super sure").

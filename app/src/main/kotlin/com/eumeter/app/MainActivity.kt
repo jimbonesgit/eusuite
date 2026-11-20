@@ -99,6 +99,9 @@ open class MainActivity : ComponentActivity() {
 
     /** A family app's ask to delete one of eumeter's things, awaiting the person's answer. */
     private val pendingDeleteAsk = MutableStateFlow<com.eumeter.ui.files.core.FamilyDeleteAsk.Ask?>(null)
+    @Inject lateinit var familyRecordOps: com.eumeter.app.family.FamilyRecordOps
+    /** eufiles' record navigator asked something (rename, move, archive, delete…): eumeter's own confirmation, pending. */
+    private val pendingRecordAsk = MutableStateFlow<com.eumeter.app.family.FamilyRecordOps.Plan?>(null)
     @Inject lateinit var sharedRoomSyncForEusync:
         com.eumeter.app.domain.usecase.SharedRoomSyncUseCase
 
@@ -121,6 +124,11 @@ open class MainActivity : ComponentActivity() {
     private val pendingOpenMove = MutableStateFlow(false)
 
     private fun readSurveyExtra(intent: Intent?) {
+        // euhome's "N came while you were in Work": the bell's drop-down opens
+        if (intent?.getBooleanExtra(com.eumeter.app.family.TrayBellModel.EXTRA_OPEN_BELL, false) == true) {
+            intent.removeExtra(com.eumeter.app.family.TrayBellModel.EXTRA_OPEN_BELL)
+            com.eumeter.app.family.TrayBellModel.openRequest.value = true
+        }
         intent?.getLongExtra(EXTRA_OPEN_SURVEY_ID, -1L)?.takeIf { it > 0 }?.let {
             pendingSurveyId.value = it
         }
@@ -242,6 +250,23 @@ open class MainActivity : ComponentActivity() {
         // eumeter's own confirmation always comes first, and nothing is
         // deleted without the person's yes.
         val familyLink = com.eumeter.common.EuLink.parse(intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString)
+        // eufiles' RECORD NAVIGATOR (docs/EUFILES_RECORD_OPS.md §5): eu://eumeter/ask/<op>?items=…
+        // — never an open; found, worded and confirmed here before anything changes.
+        val recordRequest = com.eumeter.ui.files.core.RecordAsk.request(familyLink)
+        if (recordRequest != null) {
+            intent?.data = null
+            lifecycleScope.launch(Dispatchers.IO) {
+                val plan = runCatching { familyRecordOps.find(recordRequest) }.getOrNull()
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    if (plan != null) pendingRecordAsk.value = plan
+                    else android.widget.Toast.makeText(
+                        this@MainActivity,
+                        "eumeter can't do that here \u2014 what was named may already be gone, or be in another record.",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
         val deleteRequest = com.eumeter.ui.files.core.FamilyDeleteAsk.request(familyLink)
         if (deleteRequest != null) {
             intent?.data = null
@@ -261,7 +286,7 @@ open class MainActivity : ComponentActivity() {
         // …/metric/<uid>): from a LINK tile, a note's link, another family
         // app. By uid, so a link made on one device opens on every other.
         familyLink
-            ?.takeIf { deleteRequest == null }
+            ?.takeIf { deleteRequest == null && recordRequest == null }
             ?.takeIf { it.app == com.eumeter.common.EuApps.EUMETER.name && it.id.isNotBlank() }
             ?.let { link ->
                 intent?.data = null
@@ -480,6 +505,21 @@ open class MainActivity : ComponentActivity() {
                             lifecycleScope.launch(Dispatchers.IO) { runCatching { familyDeletes.carryOut(ask) } }
                         },
                         onDismiss = { pendingDeleteAsk.value = null },
+                    )
+                }
+                // eumeter's own confirmation for the record navigator's ask.
+                val recordAsk by pendingRecordAsk.collectAsState()
+                recordAsk?.let { plan ->
+                    com.eumeter.look.EuConfirm(
+                        title = plan.ask.title,
+                        text = plan.ask.body,
+                        confirm = plan.ask.confirm,
+                        destructive = plan.ask.destructive,
+                        onConfirm = {
+                            pendingRecordAsk.value = null
+                            lifecycleScope.launch(Dispatchers.IO) { runCatching { familyRecordOps.carryOut(plan) } }
+                        },
+                        onDismiss = { pendingRecordAsk.value = null },
                     )
                 }
                 // FIRST-USE CONSENT for Android's cloud backup (Jim):

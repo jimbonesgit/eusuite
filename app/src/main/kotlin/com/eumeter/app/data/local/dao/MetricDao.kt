@@ -64,6 +64,15 @@ interface MetricDao {
     @Query("SELECT uid FROM metrics WHERE id = :id")
     suspend fun getUid(id: Long): String?
 
+    /** A live metric by its sync identity (joined pages name their original by uid). */
+    @Query("SELECT * FROM metrics WHERE uid = :uid AND deletedAt IS NULL LIMIT 1")
+    suspend fun getByUidLive(uid: String): MetricEntity?
+
+    /** Live, unarchived metrics whose config mentions [uid] — the candidates
+     *  for pages joined to it (ui-core JoinedPages; the caller checks the key). */
+    @Query("SELECT * FROM metrics WHERE deletedAt IS NULL AND isArchived = 0 AND config LIKE '%' || :uid || '%'")
+    fun observeConfigMentioning(uid: String): kotlinx.coroutines.flow.Flow<List<MetricEntity>>
+
     @Query("SELECT * FROM metrics WHERE surveyId = :surveyId AND deletedAt IS NULL LIMIT 1")
     suspend fun getBySurveyId(surveyId: Long): MetricEntity?
 

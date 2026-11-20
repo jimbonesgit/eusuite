@@ -1,7 +1,10 @@
 package com.eumeter.ui.cabinet
 
 import com.eumeter.look.EuLabel
-import androidx.compose.foundation.clickable
+import com.eumeter.look.EuSort
+import com.eumeter.look.EuSortButton
+import com.eumeter.look.EuSortHead
+import com.eumeter.look.EuSortKey
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
@@ -12,12 +15,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,7 +31,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,6 +71,9 @@ enum class DrawerSort(val label: String) {
 
     companion object {
         fun fromName(name: String?): DrawerSort = entries.firstOrNull { it.name == name } ?: NAME
+
+        /** The columns as the family's sort keys: names and kinds start A→Z, dates and sizes newest/largest first. */
+        val keys: List<EuSortKey<DrawerSort>> = entries.map { EuSortKey(it, it.label, startsAscending = it == NAME || it == KIND) }
     }
 }
 
@@ -125,7 +127,7 @@ fun sortDrawerItems(
  * notes, other panels, then the folder's own files — as a sortable list.
  * Wide enough, it lays out as columns under a clickable header (a file
  * manager); narrower, the attributes fold under the name and the header
- * becomes a row of sort chips. Shared by both platforms; the host builds
+ * becomes the family's sort button (eu-look EuSortButton). Shared by both platforms; the host builds
  * the items, remembers the sort, and handles taps.
  */
 /**
@@ -154,19 +156,17 @@ fun DrawerListView(
 ) {
     val sorted = remember(items, sort, ascending, keepOrder) { sortDrawerItems(items, sort, ascending, keepOrder) }
     var menuFor by remember { mutableStateOf<String?>(null) }
-    fun pick(column: DrawerSort) {
-        // Clicking the active column flips its direction; a new column
-        // starts the way a file manager does — names A→Z, dates newest first.
-        if (column == sort) onSortChange(column, !ascending)
-        else onSortChange(column, column == DrawerSort.NAME || column == DrawerSort.KIND)
-    }
+    // The family's sort controls (eu-look EuListControls): clicking the
+    // active column flips it; a new one starts its own way (DrawerSort.keys).
+    val current = EuSort(sort, ascending)
+    val pick: (EuSort<DrawerSort>) -> Unit = { onSortChange(it.key, it.ascending) }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val wide = maxWidth >= 560.dp
         Column(Modifier.fillMaxWidth()) {
             if (wide) {
-                ColumnHeader(sort, ascending, ::pick)
+                ColumnHeader(current, pick)
             } else {
-                SortChips(sort, ascending, ::pick)
+                EuSortButton(current, DrawerSort.keys, pick, Modifier.padding(horizontal = 4.dp))
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             if (sorted.isEmpty()) {
@@ -310,53 +310,19 @@ private fun Cell(text: String, width: androidx.compose.ui.unit.Dp, alignEnd: Boo
 }
 
 @Composable
-private fun ColumnHeader(sort: DrawerSort, ascending: Boolean, onPick: (DrawerSort) -> Unit) {
-    @Composable
-    fun Head(column: DrawerSort, modifier: Modifier, alignEnd: Boolean = false) {
-        val active = column == sort
-        Text(
-            text = column.label + if (active) (if (ascending) " ▲" else " ▼") else "",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
-            maxLines = 1,
-            modifier = modifier.clickable { onPick(column) }.padding(vertical = 6.dp),
-        )
-    }
+private fun ColumnHeader(sort: EuSort<DrawerSort>, onPick: (EuSort<DrawerSort>) -> Unit) {
+    val keys = DrawerSort.keys.associateBy { it.key }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
     ) {
         // The glyph column's width, so the header lines up with the rows.
         Spacer(Modifier.width(26.dp))
-        Head(DrawerSort.NAME, Modifier.weight(1f))
-        Head(DrawerSort.KIND, Modifier.width(KIND_W).padding(start = 8.dp))
-        Head(DrawerSort.MODIFIED, Modifier.width(DATE_W).padding(start = 8.dp))
-        Head(DrawerSort.OPENED, Modifier.width(DATE_W).padding(start = 8.dp))
-        Head(DrawerSort.SIZE, Modifier.width(SIZE_W).padding(start = 8.dp), alignEnd = true)
-    }
-}
-
-@Composable
-private fun SortChips(sort: DrawerSort, ascending: Boolean, onPick: (DrawerSort) -> Unit) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).horizontalScroll(rememberScrollState()),
-    ) {
-        Text(
-            "Sort", style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        DrawerSort.entries.forEach { column ->
-            val active = column == sort
-            FilterChip(
-                selected = active,
-                onClick = { onPick(column) },
-                label = { EuLabel(column.label + if (active) (if (ascending) " ▲" else " ▼") else "") },
-            )
-        }
+        EuSortHead(keys.getValue(DrawerSort.NAME), sort, onPick, Modifier.weight(1f))
+        EuSortHead(keys.getValue(DrawerSort.KIND), sort, onPick, Modifier.width(KIND_W).padding(start = 8.dp))
+        EuSortHead(keys.getValue(DrawerSort.MODIFIED), sort, onPick, Modifier.width(DATE_W).padding(start = 8.dp))
+        EuSortHead(keys.getValue(DrawerSort.OPENED), sort, onPick, Modifier.width(DATE_W).padding(start = 8.dp))
+        EuSortHead(keys.getValue(DrawerSort.SIZE), sort, onPick, Modifier.width(SIZE_W).padding(start = 8.dp), alignEnd = true)
     }
 }
 

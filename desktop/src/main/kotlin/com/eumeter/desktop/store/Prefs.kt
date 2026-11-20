@@ -411,6 +411,25 @@ object Prefs {
         store(p)
     }
 
+    /**
+     * The sessions THIS COMPUTER follows (docs/SESSIONS_ACROSS_DEVICES.md):
+     * started here, or joined here ("Join on this computer"). Null = never
+     * kept (the old rule — the row's writer — stands in until seeded).
+     */
+    fun followedSessions(): Set<String>? =
+        load().getProperty("followedSessions")?.split(',')?.filter { it.isNotBlank() }?.toSet()
+
+    fun setFollowedSessions(uids: Set<String>) {
+        val p = load()
+        p.setProperty("followedSessions", uids.joinToString(","))
+        store(p)
+    }
+
+    fun followSession(uid: String) {
+        if (uid.isBlank()) return
+        setFollowedSessions(followedSessions().orEmpty() + uid)
+    }
+
     /** JSON ledger of File-in destination key → when last used here. */
     fun filingRecents(): String? = load().getProperty("filingRecents")
 
@@ -603,6 +622,16 @@ object Prefs {
         p.setProperty("cabinetSort", sort.name + ":" + (if (ascending) "asc" else "desc"))
         store(p)
     }
+
+    /**
+     * EACH LIST'S ORDER AND VIEW (eu-look EuListMemory, FAMILY_UI.md §12):
+     * the family's sort and view controls remember per screen here, under
+     * "list.<screen>.sort" / "list.<screen>.view".
+     */
+    val listMemory: com.eumeter.look.EuListMemory = com.eumeter.look.EuListMemory.of(
+        read = { load().getProperty(it) },
+        write = { slot, value -> val p = load(); p.setProperty(slot, value); store(p) },
+    )
 
     /**
      * WHICH LINES ARE FOLDED, per note.

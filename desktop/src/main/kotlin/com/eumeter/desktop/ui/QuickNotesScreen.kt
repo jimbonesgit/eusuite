@@ -1,6 +1,10 @@
 package com.eumeter.desktop.ui
 
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSort
+import com.eumeter.look.EuSortButton
+import com.eumeter.look.EuSortKey
+import com.eumeter.look.rememberEuSort
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -83,6 +86,9 @@ private enum class NoteWindow(val label: String, val ms: Long?) {
 /** The capture grace window — the phone's default of 5 minutes. */
 private const val GRACE_MS = 5L * 60_000L
 
+/** Quick notes sort by one key: when they were written (the phone's, word for word). */
+private val QUICK_NOTES_SORT = listOf(EuSortKey("date", "Date", startsAscending = false))
+
 @Composable
 fun QuickNotesScreen(store: DesktopStore) {
     var draft by remember { mutableStateOf("") }
@@ -93,7 +99,9 @@ fun QuickNotesScreen(store: DesktopStore) {
     var query by remember { mutableStateOf("") }
     var tagFilter by remember { mutableStateOf(emptySet<String>()) }
     var window by remember { mutableStateOf(NoteWindow.ALL) }
-    var newestFirst by remember { mutableStateOf(true) }
+    // The phone's order, remembered the same way (eu-look, FAMILY_UI.md §12).
+    val order = rememberEuSort("quick-notes", QUICK_NOTES_SORT, EuSort("date", false), com.eumeter.desktop.store.Prefs.listMemory)
+    val newestFirst = !order.value.ascending
     var includeRoomKept by remember { mutableStateOf(false) }
 
     val revision by store.revision.collectAsState()
@@ -154,13 +162,7 @@ fun QuickNotesScreen(store: DesktopStore) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            IconButton(onClick = { newestFirst = !newestFirst }) {
-                Icon(
-                    Icons.Outlined.SwapVert,
-                    contentDescription = if (newestFirst) "Newest first" else "Oldest first",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            EuSortButton(order.value, QUICK_NOTES_SORT, onSort = { order.set(it) }, modifier = Modifier.handCursor())
         }
 
         // Composer — capture first.

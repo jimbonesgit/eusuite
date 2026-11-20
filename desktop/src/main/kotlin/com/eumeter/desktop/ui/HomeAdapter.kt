@@ -369,8 +369,11 @@ class HomeAdapter(
         }
     }
 
-    /** Door-panel identity, for rooms the record still holds. */
-    fun roomDoorInfo(): Map<Long, RoomDoorInfo> {
+    /** Door-panel identity, for rooms the record still holds. [running]:
+     *  room uid → its running session, read from the room folders
+     *  (SessionsHere.runningByRoom) — a room's sessions live only there, so
+     *  the main store alone never showed one started on the phone. */
+    fun roomDoorInfo(running: Map<String, JSONObject> = emptyMap()): Map<Long, RoomDoorInfo> {
         val sessions = store.rows(T.SESSIONS).filter { it.isLive && it.isNull("endedAt") }
             .mapNotNull { it.strOrNull("roomUid") }.toSet()
         return roomsStore.rows(T.ROOMS)
@@ -389,8 +392,8 @@ class HomeAdapter(
                         JSONObject(row.strOrNull("config") ?: "{}")
                             .optString("bannerColorHex").takeIf { it.isNotBlank() }
                     }.getOrNull(),
-                    sessionActive = row.optString("uid") in sessions,
-                    sessionPaused = false,
+                    sessionActive = row.optString("uid") in sessions || row.optString("uid") in running,
+                    sessionPaused = running[row.optString("uid")]?.let { it.has("pauseStartedAt") && !it.isNull("pauseStartedAt") } == true,
                 )
             }.toMap()
     }

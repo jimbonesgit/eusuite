@@ -420,17 +420,52 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     run {
         val roomRev = openRoom?.store?.revision?.collectAsState()?.value
         val enteredAt = remember(openRoom) { System.currentTimeMillis() }
-        androidx.compose.runtime.LaunchedEffect(openRoom, roomRev) {
+        // Joining (or starting) moves what this computer follows; a session
+        // followed here holds its room's rules even with no room open — the
+        // phone's "hold until session ends" (docs/SESSIONS_ACROSS_DEVICES.md).
+        val followRev by com.eumeter.desktop.store.SessionsHere.followRev.collectAsState()
+        var sessionsTick by remember { mutableStateOf(0) }
+        LaunchedEffect(Unit) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    com.eumeter.desktop.store.SessionsHere.seedIfNeeded(
+                        com.eumeter.desktop.store.SessionsHere.runningByRoom(store).values.toList(), store.writerId,
+                    )
+                }
+            }
+            while (true) { kotlinx.coroutines.delay(20_000L); sessionsTick++ }
+        }
+        androidx.compose.runtime.LaunchedEffect(openRoom, roomRev, followRev, sessionsTick) {
             val h = openRoom
-            val row = h?.store?.rows(com.eumeter.desktop.model.T.ROOMS)?.firstOrNull { it.isLive }
+            if (h == null) {
+                // No room open: a session this computer follows still speaks for it.
+                val held = withContext(Dispatchers.IO) {
+                    runCatching {
+                        com.eumeter.desktop.store.SessionsHere.runningByRoom(store).entries
+                            .filter { com.eumeter.desktop.store.SessionsHere.follows(it.value, store.writerId) }
+                            .sortedWith(compareBy<Map.Entry<String, org.json.JSONObject>> { it.value.isNull("pauseStartedAt") }.thenBy { it.value.optLong("startedAt") })
+                            .lastOrNull()
+                    }.getOrNull()
+                }
+                val roomRow = held?.let { store.row(com.eumeter.desktop.model.T.ROOMS, it.key) }?.takeIf { it.isLive }
+                com.eumeter.desktop.FamilyDoor.setContext(
+                    if (held == null || roomRow == null) com.eumeter.common.FamilyContext.NONE
+                    else com.eumeter.common.FamilyContext(held.key, roomRow.optString("name"),
+                        inSession = true, rulesOn = true, since = held.value.optLong("startedAt"),
+                        rules = com.eumeter.common.HouseRules.of(roomRow.optString("config"))),
+                )
+                return@LaunchedEffect
+            }
+            val row = h.store.rows(com.eumeter.desktop.model.T.ROOMS).firstOrNull { it.isLive }
             com.eumeter.desktop.FamilyDoor.setContext(
-                if (h == null || row == null) com.eumeter.common.FamilyContext.NONE
+                if (row == null) com.eumeter.common.FamilyContext.NONE
                 else {
                     val cfg = row.optString("config")
-                    // only a session started on THIS computer: in a shared room another
-                    // person's session must never hold this person's notifications
+                    // only a session this computer FOLLOWS (started or joined here): in a
+                    // shared room another person's session must never hold this person's
+                    // notifications
                     val session = runCatching { com.eumeter.desktop.store.Ops.activeSession(h.store) }.getOrNull()
-                        ?.takeIf { it.optString("writerId") == h.store.writerId }
+                        ?.takeIf { com.eumeter.desktop.store.SessionsHere.follows(it, h.store.writerId) }
                     val usesSessions = runCatching { org.json.JSONObject(cfg).optBoolean("requireSession", true) }.getOrDefault(true)
                     val rulesOn = session != null || !usesSessions
                     com.eumeter.common.FamilyContext(row.optString("uid").ifBlank { null }, h.name,
@@ -838,6 +873,43 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             destructive = true,
             onConfirm = { deleteAsk = null; runCatching { run() } },
             onDismiss = { deleteAsk = null },
+        )
+    }
+
+    // EUFILES' RECORD NAVIGATOR ASKS (rename, move, archive, unarchive, delete —
+    // docs/EUFILES_RECORD_OPS.md §5): planned against eumeter's own rows,
+    // worded by eumeter, and done only on the person's yes (FamilyRecordDesk).
+    var recordAsk by remember { mutableStateOf<com.eumeter.desktop.store.FamilyRecordDesk.Plan?>(null) }
+    androidx.compose.runtime.DisposableEffect(store) {
+        val handler: (com.eumeter.ui.files.core.RecordAsk.Request) -> String? = { r ->
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(2_500) {
+                    withContext(Dispatchers.Main) {
+                        if (recordAsk != null || deleteAsk != null) "busy"
+                        else runCatching {
+                            com.eumeter.desktop.store.FamilyRecordDesk.plan(
+                                store, r,
+                                recordOf = { roomUid -> if (roomUid.isNullOrBlank()) store else roomFolderFor(store, roomUid)?.let { acquireRoomStore(it, "") } ?: store },
+                                shared = { uid, name -> com.eumeter.desktop.store.RoomOps.looksShared(store, uid) || EusyncCall.carryOf(name) != null },
+                                doorStoreOf = { row -> row.optString("parentRoomUid").ifBlank { null }?.let { roomFolderFor(store, it) }?.let { acquireRoomStore(it, "") } ?: store },
+                                afterRoomGone = { uid -> if (openRoom?.store?.roomUid == uid) leaveRoom() },
+                            )
+                        }.getOrNull()?.let { recordAsk = it; null } ?: "not-found"
+                    }
+                } ?: "busy"
+            }
+        }
+        com.eumeter.desktop.FamilyDoor.onRecordAsk = handler
+        onDispose { if (com.eumeter.desktop.FamilyDoor.onRecordAsk === handler) com.eumeter.desktop.FamilyDoor.onRecordAsk = null }
+    }
+    recordAsk?.let { plan ->
+        com.eumeter.look.EuConfirm(
+            title = plan.ask.title,
+            text = plan.ask.body,
+            confirm = plan.ask.confirm,
+            destructive = plan.ask.destructive,
+            onConfirm = { recordAsk = null; runCatching { plan.run() } },
+            onDismiss = { recordAsk = null },
         )
     }
 
@@ -1775,6 +1847,7 @@ androidx.compose.material3.Icon(
                 if (inRoom) {
                     RoomModeHeader(
                         store = room!!.store,
+                        mainStore = store,
                         roomName = room.name,
                         onExit = { leaveRoom() },
                         onGear = { roomSettingsOpen = true },
@@ -1923,6 +1996,7 @@ androidx.compose.material3.Icon(
                         Tab.QUICK_NOTES -> QuickNotesScreen(contentStore)
                         Tab.STANDING -> StandingNotesScreen(
                             contentStore,
+                            mainStore = store,
                             initialUid = openStandingUid,
                             onConsumedInitial = { openStandingUid = null },
                             onResolveRoomStore = { roomUid, roomName ->

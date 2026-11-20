@@ -36,18 +36,22 @@ class FamilyAnnouncer @Inject constructor(
     private val activeRoomStore: ActiveRoomStore,
 ) {
     fun start(scope: CoroutineScope) {
-        combine(activeRoomStore.activeRoomId, roomDao.observeRooms(), roomDao.observeActiveSessions()) { viewing, rooms, sessions ->
+        // The sessions this phone FOLLOWS (started here or joined here) are
+        // kept on the phone; settle them against every change of the rows.
+        roomDao.observeActiveSessions().onEach { OwnSessions.settle(context, it) }.launchIn(scope)
+        combine(activeRoomStore.activeRoomId, roomDao.observeRooms(), roomDao.observeActiveSessions(), OwnSessions.followed) { viewing, rooms, sessions, followed ->
             val live = rooms.filter { it.deletedAt == null }.associateBy { it.id }
             // A RUNNING SESSION'S ROOM comes first (Jim, 2026-11-18: "hold
             // until session ends"): its rules stay in force while the person
             // looks at another room, the general home or another app. Paused
             // still counts — the session has not ended.
-            // Only sessions started ON THIS PHONE: in a shared room another
+            // Only sessions this phone FOLLOWS (started here, or joined here
+            // — docs/SESSIONS_ACROSS_DEVICES.md): in a shared room another
             // person's session (or one left running on another device) must
             // never hold this phone's notifications. With several, a running
             // one beats a paused one, then the newest — the same room the
             // Home key goes to (HomeViewModel.sessionHomeRoomId).
-            val session = OwnSessions.pick(sessions.filter { it.roomId in live && !live[it.roomId]!!.isArchived })
+            val session = OwnSessions.pick(sessions.filter { it.roomId in live && !live[it.roomId]!!.isArchived }, followed = followed)
             val room = session?.let { live[it.roomId] } ?: live[viewing]
             if (room == null) { enteredRoom = null; FamilyContext.NONE }
             else {

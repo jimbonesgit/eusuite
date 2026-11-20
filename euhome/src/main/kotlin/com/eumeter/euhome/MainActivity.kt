@@ -87,7 +87,15 @@ class MainActivity : ComponentActivity() {
             checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         dndOn = (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).isNotificationPolicyAccessGranted
         settingsOn = Settings.System.canWrite(this)
+        // eumeter's bell in use: its one notification's channel exists, so
+        // Android can ask here (once) whether euhome may post it
+        val bell = Bell.settings(this)
+        bellInUse = bell.keep != com.eumeter.common.NotifBell.KEEP_OFF || Bell.onlyInBell(this) || bell.always
+        if (bellInUse) Bell.prepareChannel(this)
+        canTell = Bell.canTell(this)
     }
+    private var bellInUse by mutableStateOf(false)
+    private var canTell by mutableStateOf(true)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -102,6 +110,8 @@ class MainActivity : ComponentActivity() {
             "dnd" -> runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
             "settings" -> askWriteSettings()
             "service" -> runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            // eumeter's bell, when euhome hears nothing
+            "notifs" -> runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         }
     }
     private fun askBluetooth() {
@@ -116,7 +126,7 @@ class MainActivity : ComponentActivity() {
     private var settingsOn by mutableStateOf(false)
 
     companion object {
-        /** Extra naming the one grant to go to: "bluetooth" | "dnd" | "settings" | "service". */
+        /** Extra naming the one grant to go to: "bluetooth" | "dnd" | "settings" | "service" | "notifs". */
         const val EXTRA_ASK = "com.eumeter.euhome.ASK"
     }
     private var notifCount by mutableStateOf(0)
@@ -156,12 +166,14 @@ class MainActivity : ComponentActivity() {
                         TextButton(onClick = { LockService.power() }, contentPadding = PaddingValues(0.dp)) { EuLabel("Power menu") }
                     }
                 }
-                // NOTIFICATION DOTS: presence only, never content.
+                // NOTIFICATION DOTS (presence only) AND EUMETER'S BELL (Bell.kt):
+                // what the bell keeps is read only once it is turned on in eumeter.
                 Spacer(Modifier.height(24.dp))
                 EuSection(
-                    "Notification dots",
+                    "Notification dots and eumeter's bell",
                     "Lets eumeter show a quiet dot on an app's tile while that app has a notification. " +
-                        "euhome keeps only which apps have one — never what they say.",
+                        "Only which apps have one is kept — unless you turn eumeter's bell on (eumeter › Settings › Notifications): " +
+                        "then euhome also keeps what it says, two weeks at most, on this phone only, and takes notifications down while they show only in the bell.",
                 )
                 Spacer(Modifier.height(12.dp))
                 State(notifsOn, "Switched on.", "Switched off — allow “euhome” under Notification access.")
@@ -176,6 +188,15 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(8.dp))
                 Open(notifsOn, "Notification access settings", "Allow…") {
                     runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                }
+                // the one notification euhome posts: what came while notifications showed only in the bell
+                if (bellInUse && !canTell) {
+                    Spacer(Modifier.height(8.dp))
+                    Grant("Saying what came while notifications were only in the bell", "its notifications", false) {
+                        runCatching {
+                            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                        }
+                    }
                 }
                 // PHONE USE: Android's own log of screen time and app use,
                 // handed to eumeter as data when its Phone use switch is on.
@@ -213,9 +234,8 @@ class MainActivity : ComponentActivity() {
                         bluetoothOn,
                     ) { askBluetooth() }
                 }
-                // EUMETER'S ROOMS: a room's "notifications only in the bell" is
-                // eumessages' to carry out, quiet included (one owner for what acts,
-                // INTEGRATION.md §10.1) — euhome no longer follows rooms.
+                // EUMETER'S ROOMS: a room's "notifications only in the bell" is carried
+                // out here (Bell.kt) — no switch: the room's own is the consent.
                 Spacer(Modifier.height(24.dp))
                 EuSection("Appearance")
                 com.eumeter.look.EuTonesRow()

@@ -494,7 +494,17 @@ fun LayoutGridScreen(
         runCatching { com.eumeter.desktop.store.CabinetOps.ensure(contentStore) }
     }
     val allPanels = remember(revision, own) { adapter.panels(own) }
-    val doorInfo = remember(revision) { adapter.roomDoorInfo() }
+    // Sessions running in any room, on any device — read off the room
+    // folders in the background (docs/SESSIONS_ACROSS_DEVICES.md).
+    val runningSessions by androidx.compose.runtime.produceState(emptyMap<String, org.json.JSONObject>(), store) {
+        while (true) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { com.eumeter.desktop.store.SessionsHere.runningByRoom(store) }.getOrDefault(value)
+            }
+            kotlinx.coroutines.delay(15_000L)
+        }
+    }
+    val doorInfo = remember(revision, runningSessions) { adapter.roomDoorInfo(runningSessions) }
     val drawerInfo = remember(revision) { adapter.drawerDoorInfo() }
     val drawerRows = remember(revision) { com.eumeter.desktop.store.CabinetOps.drawersLive(contentStore) }
     val roomUidById = remember(revision) { adapter.roomUidById() }

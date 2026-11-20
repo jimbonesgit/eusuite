@@ -55,6 +55,12 @@
         <package android:name="com.eumeter.eufiles" />
         <package android:name="com.eumeter.eumaps" />
         <package android:name="com.eumeter.eusync" />
+        <!-- eumeter's bell (Bell.kt): each kept notification's app, by name,
+             and opened when its own "open" has gone -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application
@@ -62,7 +68,7 @@
         android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false">
-        <!-- eumeter's word on where the person is (a room asking for quiet): signed-alike senders only -->
+        <!-- eumeter's word on where the person is (a room's "only in the bell", Bell.kt): signed-alike senders only -->
         <receiver
             android:name=".FamilyContextReceiver"
             android:exported="true"
@@ -115,8 +121,10 @@
         </service>
 
         <!-- NOTIFICATION PRESENCE (Jim, 2026-10-29): which apps have a
-             notification right now — never what it says. Off until the
-             person grants euhome notification access. -->
+             notification right now. AND EUMETER'S BELL (2026-11-20), only
+             once the person turns it on in eumeter's Settings: what the bell
+             keeps, and taking down what shows only in the bell (Bell.kt).
+             Off until the person grants euhome notification access. -->
         <service
             android:name="com.eumeter.eulock.NotifService"
             android:exported="true"
@@ -127,12 +135,23 @@
             </intent-filter>
         </service>
 
-        <!-- eumeter reads the presence set here — signature seam only. -->
+        <!-- eumeter reads the presence set here, and its bell (Bell.kt) — signature seam only. -->
         <provider
             android:name=".NotifProvider"
             android:authorities="com.eumeter.euhome.notifs"
             android:exported="true"
             android:permission="com.eumeter.permission.HOME_SEAM" />
+
+        <!-- Opens one notification from eumeter's bell where it came from
+             (Bell.kt). No screen of its own; eumeter only (HOME_SEAM). -->
+        <activity
+            android:name=".BellOpenActivity"
+            android:exported="true"
+            android:permission="com.eumeter.permission.HOME_SEAM"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- OTHER APPS' WIDGETS (Jim, 2026-10-30): euhome hosts them and
              hands eumeter a live surface; the binding and Android's consent

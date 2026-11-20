@@ -7,6 +7,7 @@ import com.eumeter.app.data.local.dao.RoomDao
 import com.eumeter.app.domain.model.Filing
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.Panel
+import com.eumeter.app.domain.model.allMetricIds
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
 import com.eumeter.ui.cabinet.FilingKeys
@@ -78,6 +79,50 @@ class NewLooseNoteUseCase @Inject constructor(
                 gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2,
                 gridPage = page, roomId = roomId, drawerUid = dest,
             ),
+            listOf(id),
+        )
+        return id
+    }
+
+    /**
+     * A NEW PAGE, JOINED TO A NOTE (ui-core JoinedPages;
+     * docs/SESSIONS_ACROSS_DEVICES.md §3): a loose note filed in the
+     * ORIGINAL's cabinet — so it lives in the same record, a room's page in
+     * the room — whose config names the original. Born untitled like the
+     * compose button's notes: named from its first line on leaving, or gone
+     * if nothing was written. Returns the new metric id.
+     */
+    suspend fun createJoined(originalId: Long): Long? {
+        val orig = metricRepository.getMetricById(originalId) ?: return null
+        val origUid = metricRepository.getMetricUid(originalId)?.takeIf { it.isNotBlank() } ?: return null
+        val dest = Filing.drawerUidOf(orig.config)
+        val roomId: Long? = if (dest != null) {
+            val roomUid = RoomSyncSupport.cabinetOf(dest, drawerDao.getLive())?.roomUid
+            roomUid?.let { u -> roomDao.observeRooms().first().firstOrNull { it.uid == u }?.id }
+        } else {
+            // On a floor: the room of the original's own tile, if any.
+            panelRepository.observePanelsWithMetrics().first()
+                .firstOrNull { pwm -> orig.id in pwm.allMetricIds() }?.panel?.roomId
+        }
+        var name = Filing.UNTITLED_NAME
+        var n = 2
+        while (nameScope.nameTaken(name, roomId)) name = "${Filing.UNTITLED_NAME} \u00B7${n++}"
+        val config = com.eumeter.ui.note.JoinedPages.join(
+            Filing.withUntitled(if (dest == null) Filing.fileAtHome("{}") else Filing.file("{}", dest), untitled = true),
+            origUid,
+        )
+        val id = metricRepository.insertMetric(
+            Metric(
+                name = name,
+                inputType = orig.inputType.takeIf { it == Metric.InputType.TODO } ?: Metric.InputType.NOTE,
+                config = config,
+                editLockMode = Metric.EditLockMode.ALWAYS_EDITABLE,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+        val (col, row) = freeCell(roomId, dest, 0)
+        panelRepository.insertPanel(
+            Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2, gridPage = 0, roomId = roomId, drawerUid = dest),
             listOf(id),
         )
         return id

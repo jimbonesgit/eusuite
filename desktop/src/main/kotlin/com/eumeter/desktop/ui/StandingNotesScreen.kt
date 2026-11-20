@@ -82,6 +82,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -152,6 +153,10 @@ fun StandingNotesScreen(
     /** Which way is "out" for the app's back button while a trail of followed
      *  links stands: back to the note the link was followed FROM. */
     onInnerBackChange: ((() -> Unit)?) -> Unit = {},
+    /** The personal record when [store] is a room's: its writers registry
+     *  and its room folders tell whose sessions run where
+     *  (docs/SESSIONS_ACROSS_DEVICES.md). Null = [store] is the personal record. */
+    mainStore: DesktopStore? = null,
 ) {
     // MEMOISED, and without the per-row waste. This scanned the whole
     // METRICS table on every recomposition; the setOf(...) was allocated
@@ -519,6 +524,7 @@ IconButton(
                     },
                     onDiscarded = { selectedUid = null },
                     refocusKey = focusTick,
+                    mainStore = mainStore ?: store,
                 )
             }
         } }
@@ -549,6 +555,8 @@ private fun StandingEditor(
     onDiscarded: () -> Unit = {},
     /** Changes when the host wants the editor to take the focus back. */
     refocusKey: Int = 0,
+    /** The personal record (see StandingNotesScreen.mainStore). */
+    mainStore: DesktopStore = store,
 ) {
     val metricId = metric.optLong("id")
     // NOTHING SAVES ITSELF UNTIL THE PERSON HAS TYPED. The autosave and the
@@ -1099,6 +1107,66 @@ private fun StandingEditor(
         }
     }
 
+    // ── ANOTHER DEVICE IN A SESSION (docs/SESSIONS_ACROSS_DEVICES.md §3) ──
+    // The phone's NoteEditorViewModel.decideElsewhere, ported: asked once
+    // per note per session, only when the person's other device has
+    // written this note during a session still running there.
+    var elsewhereAsk by remember(metric.rowUid) { mutableStateOf<Pair<String, Pair<String, String>>?>(null) }
+    var elsewhereSyncing by remember(metric.rowUid) { mutableStateOf(false) }
+    val elsewhereScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun answerElsewhere() {
+        elsewhereAsk?.second?.let { (noteUid, sessionUid) -> com.eumeter.ui.note.NoteElsewhere.markAnswered(noteUid, sessionUid) }
+        elsewhereAsk = null
+        elsewhereSyncing = false
+    }
+    LaunchedEffect(metric.rowUid) {
+        val touches = versions.map { com.eumeter.ui.note.NoteElsewhere.Touch(it.optString("writerId"), it.timestampMs) }
+        elsewhereAsk = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val me = mainStore.writerId
+                val running = com.eumeter.desktop.store.SessionsHere.runningByRoom(mainStore)
+                val folders = com.eumeter.desktop.store.SessionsHere.roomFolders(mainStore)
+                val others = running.filter { (roomUid, s) ->
+                    if (com.eumeter.desktop.store.SessionsHere.follows(s, me)) return@filter false
+                    val w = com.eumeter.desktop.store.SessionsHere.writerOf(mainStore, store, s.optString("writerId"))
+                    val shared = folders[roomUid]?.let { roomLooksShared(it, mainStore.userUid) } ?: false
+                    com.eumeter.ui.room.SessionsAcross.whose(false, s.optString("writerId"), me, w, mainStore.userUid, shared) ==
+                        com.eumeter.ui.room.SessionsAcross.Whose.MY_OTHER_DEVICE
+                }
+                if (others.isEmpty()) return@runCatching null
+                val foreign = (store.rows("writers") + mainStore.rows("writers")).filter {
+                    val u = it.optString("userUid"); u.isNotBlank() && mainStore.userUid.isNotBlank() && u != mainStore.userUid
+                }.map { it.optString("writerId") }.toSet()
+                val d = com.eumeter.ui.note.NoteElsewhere.decide(
+                    noteUid = metricUid,
+                    touches = touches,
+                    others = others.values.map { com.eumeter.ui.note.NoteElsewhere.OtherSession(it.optString("uid"), it.optLong("startedAt")) },
+                    myWriterId = me,
+                    foreignWriters = foreign,
+                    answered = com.eumeter.ui.note.NoteElsewhere.answeredSet(),
+                ) as? com.eumeter.ui.note.NoteElsewhere.Decision.Ask ?: return@runCatching null
+                val roomName = others.entries.firstOrNull { it.value.optString("uid") == d.sessionUid }
+                    ?.let { mainStore.row(T.ROOMS, it.key)?.optString("name") }.orEmpty()
+                val now = System.currentTimeMillis()
+                com.eumeter.ui.note.NoteElsewhere.sentence(
+                    com.eumeter.desktop.store.SessionsHere.writerOf(mainStore, store, d.writerId)?.deviceName, d.at, now,
+                    com.eumeter.ui.room.SessionsAcross.syncGap(com.eumeter.desktop.store.SessionsHere.lastSyncAt(roomName), now),
+                ) to (metricUid to d.sessionUid)
+            }.getOrNull()
+        }
+    }
+    // ── JOINED PAGES (ui-core JoinedPages): this note's pages, or its original ──
+    val joinedTo = remember(storeRev, metric.rowUid) {
+        com.eumeter.ui.note.JoinedPages.joinedTo(metric.strOrNull("config"))
+            ?.let { o -> store.rows(T.METRICS).firstOrNull { it.optString("uid") == o && it.isLive } }
+    }
+    val joinedPages = remember(storeRev, metric.rowUid) {
+        store.rows(T.METRICS).filter {
+            it.isLive && !it.optBoolean("isArchived") &&
+                com.eumeter.ui.note.JoinedPages.isPageOf(it.strOrNull("config"), metricUid)
+        }
+    }
+
     // THE PAGE: a step lighter than the chrome, ink a step dimmer than the
     // record's off-white — the Obsidian/VS Code pair (ui-core NoteColors).
     // The list beside it keeps the record's colours, so this pane reads as
@@ -1108,6 +1176,64 @@ private fun StandingEditor(
             .background(com.eumeter.ui.theme.notePaperColor())
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
+        // ── Another device in a session (docs/SESSIONS_ACROSS_DEVICES.md) ──
+        // Asked once, quietly; the editor stays usable beneath it — the
+        // phone's NoteEditorScreen strip, the same ui-core view.
+        elsewhereAsk?.let { ask ->
+            com.eumeter.ui.note.NoteElsewhereStrip(
+                text = ask.first,
+                syncing = elsewhereSyncing,
+                onSyncFirst = {
+                    elsewhereSyncing = true
+                    elsewhereScope.launch {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { store.save() }
+                            runCatching { com.eumeter.desktop.store.EusyncCall.requestSync(thorough = false) }
+                        }
+                        // Gone once something arrives (the record moves), or after a minute.
+                        val rev0 = store.revision.value
+                        kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+                            while (store.revision.value == rev0) kotlinx.coroutines.delay(500)
+                        }
+                        answerElsewhere()
+                    }
+                },
+                onOpenHere = { answerElsewhere() },
+                onNewPage = {
+                    answerElsewhere()
+                    leaveGuard.saveIfDirty()
+                    val page = runCatching { com.eumeter.desktop.store.CabinetOps.createJoined(store, metric) }.getOrNull()
+                    page?.let { onFollowNote(it.optString("uid")) }
+                },
+            )
+        }
+        // ── Joined pages: a note and its pages, shown together ──────────
+        com.eumeter.ui.note.JoinedPagesStrip(
+            joinedToName = joinedTo?.metricLabel(),
+            onOpenOriginal = joinedTo?.let { o -> { leaveGuard.saveIfDirty(); onFollowNote(o.optString("uid")) } },
+            pages = joinedPages.map { it.optString("uid") to it.metricLabel() },
+            onOpenPage = { uid -> leaveGuard.saveIfDirty(); onFollowNote(uid) },
+            onMergeIn = { uid ->
+                // The page's words at the end of this note, saved on this
+                // editor's own chain; the page archived, marked merged.
+                val pageText = store.entriesOf(uid)
+                    .filter { it.isLive && !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
+                    .maxByOrNull { it.timestampMs }?.strOrNull("valueText").orEmpty()
+                val merged = com.eumeter.ui.note.JoinedPages.mergeIn(docNow(), pageText)
+                if (merged != docNow()) { setDoc(merged); userEdited = true; doSave() }
+                runCatching {
+                    com.eumeter.desktop.store.CabinetOps.finishUntitled(store, uid, deleteEmpty = false)
+                    store.rows(T.METRICS).firstOrNull { it.optString("uid") == uid }?.let { m ->
+                        store.editRow(T.METRICS, uid) {
+                            put("config", com.eumeter.ui.note.JoinedPages.markMerged(m.strOrNull("config")))
+                        }
+                        Ops.removePanelsOf(store, uid)
+                        store.rows(T.METRICS).firstOrNull { it.optString("uid") == uid }
+                            ?.let { Ops.setMetricArchived(store, it, true) }
+                    }
+                }
+            },
+        )
         // ── Newer version arrived mid-edit ──────────────────────────────
         // Deliberately the SAME calm surface as the auto-merge offer
         // below, not the error colour: two devices editing is the normal

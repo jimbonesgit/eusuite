@@ -50,6 +50,17 @@ object EusyncRooms {
                 }
         }
 
+    /**
+     * When this device last carried the room's surface: the room's own
+     * carry, else the record's (a personal room travels inside it). 0 when
+     * eusync never carried anything — local-only, nothing to say.
+     */
+    fun lastSyncAtFor(context: Context, roomName: String?): Long {
+        val all = all(context)
+        val own = roomName?.let { carryOf(context, it) }?.lastSyncAt ?: 0L
+        return if (own > 0L) own else all.firstOrNull { it.kind == "main" }?.lastSyncAt ?: 0L
+    }
+
     fun describe(c: Carry): String {
         val where = if (c.recipe == "webdav") "your own server" else "Google Drive"
         val role = if (c.hosting) "you host it" else "you joined it"

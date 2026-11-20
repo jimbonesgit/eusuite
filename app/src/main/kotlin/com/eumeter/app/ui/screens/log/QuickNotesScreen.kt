@@ -1,6 +1,11 @@
 package com.eumeter.app.ui.screens.log
 
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSort
+import com.eumeter.look.EuSortButton
+import com.eumeter.look.EuSortKey
+import com.eumeter.look.rememberEuSort
+import com.eumeter.app.ui.util.rememberAppListMemory
 import com.eumeter.look.euBarBleed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,7 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -32,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,7 +114,7 @@ class QuickNotesViewModel @Inject constructor(
     val filters: StateFlow<Filters> = _filters.asStateFlow()
     fun setQuery(q: String)       { _filters.value = _filters.value.copy(query = q) }
     fun setWindow(w: Window)      { _filters.value = _filters.value.copy(window = w) }
-    fun toggleSort()              { _filters.value = _filters.value.copy(newestFirst = !_filters.value.newestFirst) }
+    fun setNewestFirst(on: Boolean) { if (_filters.value.newestFirst != on) _filters.value = _filters.value.copy(newestFirst = on) }
     fun toggleTag(tag: String) {
         val cur = _filters.value.tags
         _filters.value = _filters.value.copy(tags = if (tag in cur) cur - tag else cur + tag)
@@ -192,6 +197,9 @@ class QuickNotesViewModel @Inject constructor(
     }
 }
 
+/** Quick notes sort by one key: when they were written. */
+private val QUICK_NOTES_SORT = listOf(EuSortKey("date", "Date", startsAscending = false))
+
 @Composable
 fun QuickNotesScreen(
     onBack: () -> Unit,
@@ -202,6 +210,9 @@ fun QuickNotesScreen(
     val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
     var openNote by remember { mutableStateOf<NoteEntity?>(null) }
     val graceMs by viewModel.graceMs.collectAsStateWithLifecycle()
+    // Newest first unless this phone was left showing oldest first.
+    val order = rememberEuSort("quick-notes", QUICK_NOTES_SORT, EuSort("date", false), rememberAppListMemory())
+    LaunchedEffect(order.value) { viewModel.setNewestFirst(!order.value.ascending) }
 
     Column(
         modifier = Modifier
@@ -226,13 +237,8 @@ fun QuickNotesScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            IconButton(onClick = { viewModel.toggleSort() }) {
-                Icon(
-                    Icons.Outlined.SwapVert,
-                    contentDescription = if (filters.newestFirst) "Newest first" else "Oldest first",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            // The family's sort button (eu-look, FAMILY_UI.md §12): one key, a tap flips it.
+            EuSortButton(order.value, QUICK_NOTES_SORT, onSort = { order.set(it) })
         }
 
         OutlinedTextField(

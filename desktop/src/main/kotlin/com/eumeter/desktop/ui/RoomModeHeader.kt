@@ -58,6 +58,8 @@ import org.json.JSONObject
 @Composable
 fun RoomModeHeader(
     store: DesktopStore,
+    /** The personal record — its writers registry names this person's devices. */
+    mainStore: DesktopStore? = null,
     roomName: String,
     onExit: () -> Unit,
     /** The ROOM's settings — the phone's gear in this banner. */
@@ -68,6 +70,14 @@ fun RoomModeHeader(
         store.rows(T.ROOMS).firstOrNull { it.optString("uid") == store.roomUid }
     }
     val session = remember(revision) { Ops.activeSession(store) }
+    // ONE SESSION, EVERY DEVICE (docs/SESSIONS_ACROSS_DEVICES.md): whose it
+    // is as this computer sees it — null words = followed here.
+    val followRev by com.eumeter.desktop.store.SessionsHere.followRev.collectAsState()
+    val where = remember(revision, followRev, session?.optString("uid"), session?.optString("writerId")) {
+        session?.let { s ->
+            runCatching { com.eumeter.desktop.store.SessionsHere.describe(mainStore ?: store, store, roomName, s) }.getOrNull()
+        }
+    }
     val accent = remember(room) {
         runCatching {
             JSONObject(room?.strOrNull("config") ?: "{}")
@@ -168,8 +178,7 @@ fun RoomModeHeader(
                     when {
                         session == null && !requireSession -> "room"
                         session == null -> "room · no session running"
-                        paused -> "session paused · $clock"
-                        else -> "session active · $clock"
+                        else -> com.eumeter.ui.room.SessionsAcross.headline(paused, clock, where?.where)
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -281,6 +290,34 @@ fun RoomModeHeader(
                     Text("Discard", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+        // THE SESSION RUNS ELSEWHERE: how old this computer's picture of it
+        // is, past a couple of minutes, with the room's quick sync beside it;
+        // and Join for the person's own (the phone's banner, ported).
+        if (session != null && where?.where != null) {
+            var gapNow by remember { mutableStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(session.optString("uid")) {
+                while (true) { kotlinx.coroutines.delay(15_000L); gapNow = System.currentTimeMillis() }
+            }
+            val gap = remember(gapNow, roomName) {
+                com.eumeter.ui.room.SessionsAcross.syncGap(
+                    com.eumeter.desktop.store.SessionsHere.lastSyncAt(roomName), gapNow,
+                )
+            }
+            val gapScope = androidx.compose.runtime.rememberCoroutineScope()
+            com.eumeter.ui.note.SessionElsewhereRow(
+                gap = gap,
+                onSyncNow = {
+                    gapScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { store.save() }
+                        runCatching { com.eumeter.desktop.store.EusyncCall.requestRoomSync(roomName) }
+                    }
+                },
+                joinLabel = "Join on this computer",
+                onJoin = if (where.whose == com.eumeter.ui.room.SessionsAcross.Whose.MY_OTHER_DEVICE)
+                    ({ com.eumeter.desktop.store.SessionsHere.join(session.optString("uid")) }) else null,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
         val ask = surveyAsk
         if (ask != null && startSurvey != null && session == null) {

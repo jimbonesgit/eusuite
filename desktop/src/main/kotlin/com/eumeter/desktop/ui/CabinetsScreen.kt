@@ -72,6 +72,11 @@ fun CabinetsScreen(
             walk(null, 0)
         }
     }
+    val order = com.eumeter.look.rememberEuSort(
+        "cabinets", com.eumeter.ui.cabinet.DrawerSort.keys,
+        com.eumeter.look.EuSort(com.eumeter.ui.cabinet.DrawerSort.NAME, true),
+        com.eumeter.desktop.store.Prefs.listMemory,
+    )
     var renameItem by remember { mutableStateOf<DrawerListItem?>(null) }
     var deleteItem by remember { mutableStateOf<DrawerListItem?>(null) }
     fun uidOf(item: DrawerListItem) = item.key.removePrefix("drawer:")
@@ -109,6 +114,11 @@ fun CabinetsScreen(
                 // The items ARE the tree, parents before children; a flat
                 // re-sort by name floated deep drawers up between cabinets.
                 keepOrder = true,
+                // The header used to draw sortable but did nothing on a click;
+                // it sorts now, remembered like every family list.
+                sort = order.value.key,
+                ascending = order.value.ascending,
+                onSortChange = { col, asc -> order.set(com.eumeter.look.EuSort(col, asc)) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }

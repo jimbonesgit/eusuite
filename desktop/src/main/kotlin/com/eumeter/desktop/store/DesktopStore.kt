@@ -316,6 +316,30 @@ class DesktopStore(
         // The bump goes out after BOTH locks are released (see bumpRevision).
         val changed = synchronized(loadLock) { loadHoldingLock() }
         if (changed) bumpRevision()
+        keepSessionEnds()
+    }
+
+    /** Ended session versions this load saw (uid → the ended row) — see [keepSessionEnds]. */
+    private val endedSessionsSeen = HashMap<String, JSONObject>()
+
+    /**
+     * AN END IS STICKY (core-sync SessionEnd; docs/SESSIONS_ACROSS_DEVICES.md):
+     * a session ended on one device and paused on another before the end
+     * arrived must stay ended. Any version this load saw ended, where the
+     * winning row is not, is ended again here — a fresh write, so it
+     * travels and the other devices take it.
+     */
+    private fun keepSessionEnds() {
+        val seen = synchronized(endedSessionsSeen) { endedSessionsSeen.toMap().also { endedSessionsSeen.clear() } }
+        for ((uid, ended) in seen) {
+            val winner = synchronized(this) { tables[com.eumeter.desktop.model.T.SESSIONS]?.get(uid) } ?: continue
+            val fixed = com.eumeter.app.domain.sync.SessionEnd.keepEnd(winner, ended) ?: continue
+            editRow(com.eumeter.desktop.model.T.SESSIONS, uid) {
+                put("endedAt", fixed.opt("endedAt"))
+                put("pauseStartedAt", JSONObject.NULL)
+                put("pausedAccumMs", fixed.optLong("pausedAccumMs"))
+            }
+        }
     }
 
     /** [load] under loadLock; true when memory moved. */
@@ -361,14 +385,19 @@ class DesktopStore(
 
         var uidless = 0
         var maxStamp = 0L
+        var sessionsMap: LinkedHashMap<String, JSONObject>? = null
         fun offer(map: LinkedHashMap<String, JSONObject>, row: JSONObject) {
             val uid = MergeCore.uidOf(row) ?: run { uidless++; return }
             maxStamp = maxOf(maxStamp, MergeCore.stampOf(row))
+            if (map === sessionsMap && row.has("endedAt") && !row.isNull("endedAt")) {
+                synchronized(endedSessionsSeen) { endedSessionsSeen.putIfAbsent(uid, row) }
+            }
             val cur = map[uid]
             if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) map[uid] = row
         }
 
         val fresh = tableKeys.associateWith { LinkedHashMap<String, JSONObject>() }
+        sessionsMap = fresh[com.eumeter.desktop.model.T.SESSIONS]
         for ((_, src) in copies) {
             for (t in tableKeys) {
                 val arr = src.optJSONArray(t) ?: continue

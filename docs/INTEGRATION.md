@@ -30,7 +30,7 @@ eumeter.
 | eumeter ↔ eusync | phone | `SYNC_SEAM` broadcasts (signature) | sync now, flush, status, identity |
 | eusync → eumeter | phone | `com.eumeter.app.action.EUSYNC` activity extras | add a room door, leave / unshare a room, purge a writer |
 | eumeter ↔ eusync | desktop | loopback socket, one-line commands | sync, status, share a room |
-| eumeter → euhome | phone | `HOME_SEAM` providers + receiver (signature) | lock, shade, quick settings, hosted widgets, notification presence, usage stretches |
+| eumeter → euhome | phone | `HOME_SEAM` providers + receiver (signature) | lock, shade, quick settings, hosted widgets, notification presence, eumeter's bell (history + "only in the bell", 2026-11-20), usage stretches |
 | eumessages → eumeter | phone | `MESSAGES_SEAM` provider (signature) | conversation shortcuts only the home app can see |
 | eumeter → eufiles | both | `OPEN_PLACE` intent / `--place=` argument | open this folder |
 | eufiles → euview | phone | VIEW / EDIT with a read grant | open this file |
@@ -670,8 +670,8 @@ written twice**, not a good idea appearing in more than one app.
 | **Weather, maps, messages, browser, files on the home** | eumeter's weather basic opens one vendor's app and shows nothing; euweather has its own widget, reachable only as a hosted widget | the person's choice | each basic lets the person pick which app it opens, as the browser basic does; the family app is listed among the others and never forced. If the chosen app offers a face (§3.4) the tile shows it. The Android widget stays for people using another home screen |
 | **Logins in the browser** | eulock's fill and Firefox's own password manager both on unless the "eulock only" switch is set | eulock | stays a switch ("custom is king"); the fill switch can point at it |
 | **Web bookmarks** | imported once into eumeter as tiles, then held in both with no link | eubrowser | a tile is a link to a page, not a second bookmark store |
-| **Holding interruptions** | euhome's do-not-disturb switch, eumessages' rounds and quiet modes, eumeter's rooms | the room decides; eumessages holds; euhome flips (§3.5) | no app grows a second "focus mode" |
-| **Notification access** | euhome (which apps have one: dots) and eumessages (content: the inbox). Different jobs, two grants | keep both | open question 2 |
+| **Holding interruptions** | eumeter's bell ("only in the bell", always or per room session), eumessages' rounds | eumeter holds every switch, the room decides; euhome's listener keeps the bell and takes down (2026-11-20, INTEGRATION_BUILD §5.6); eumessages' rounds are its own messages feature | no app grows a second "focus mode" |
+| **Notification access** | euhome (dots, and eumeter's bell once turned on) and eumessages (content: the inbox). Different jobs, two grants | keep both | open question 2 |
 | **"Lock"** | euhome locks the screen (its id is still `com.eumeter.eulock`, fixed by its grants); eulock plans app locks | wording only | "lock the screen" is euhome, "app locks" and "vault lock" are eulock |
 
 Already clean, worth keeping so: one Drive / WebDAV client (eusync only;

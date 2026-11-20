@@ -84,6 +84,9 @@ object Ops {
                 put("paramsJson", JSONObject().put("startSurveyResponseId", startResponse.optLong("id")).toString())
                 put("startSurveyResponseUid", startResponse.optString("uid"))
             }
+        }.also {
+            // Started here = followed here (docs/SESSIONS_ACROSS_DEVICES.md).
+            runCatching { Prefs.followSession(it.optString("uid")) }
         }
 
     /**

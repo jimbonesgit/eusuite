@@ -14,6 +14,7 @@ Shared code, so the values are not copied by hand:
 | Palette roles, type scale, shapes (`EuFamilyTheme`, `EuFamily { }`) | `eu-look/kotlin/com/eumeter/look/EuFamilyTheme.kt` | euview, eufiles, eumessages, eusync (phone and desktop), euhome, euweather |
 | Bar, settings rows, confirm dialog, one-line label, icon names (`EuTopBar`, `EuSection`, `EuSwitchRow`, `EuNavRow`, `EuConfirm`, `EuLabel`, `EuDeleteIcon`, `EuIcons`, `EuGearMenu`, `EuGearMenuItems`, `Modifier.euBarBleed`) | `eu-look/kotlin/com/eumeter/look/EuFamilyParts.kt` | the same; eumeter (phone and desktop) uses `EuLabel`, `EuNavRow`, `EuSwitchRow`, `EuGearMenuItems` and `euBarBleed` on its own theme |
 | The tide: grounds follow the day and the seasons (`EuTide`; applied by `EuFamily` and eumeter's two themes). Each app keeps its own switch (`EuTones` + `EuTonesRow` in its appearance settings, stored by eu-seam / eu-desk `TonesPref`, bound before the first frame); eumeter's "Apply to all family apps" sets every app's switch once (seam method / socket op `tones`, eumeter only; `TonesFamily` in eu-common) | `eu-look/kotlin/com/eumeter/look/EuTide.kt`, `EuTones.kt` | every family app but eumaps and eubrowser |
+| A list's order and view (`EuSortButton`, `EuSortHead`, `EuViewToggle`, `EuViewPick`, `EuListBar`, gear `Sort` / `View`, `EuSortRow` / `EuViewRow`, remembered per screen by `rememberEuSort` / `rememberEuListView`) — §12 | `eu-look/kotlin/com/eumeter/look/EuListControls.kt` | eumeter phone and desktop (cabinet lists, quick notes, Cabinets page); the rest adopting (§12) |
 | The hold that throws a sitting away (`HoldToDiscardDialog`) | `ui-core/…/ui/util/HoldToDiscard.kt` | eumeter phone and desktop |
 | The roles as Firefox's accent variables | `eubrowser/desktop/layer/chrome/*.css`; Android: the "home ground, dark" edits in `eubrowser/android/apply.py` | eubrowser |
 | The same roles as CSS variables | `eumaps/web/styles.css` (`:root`) | eumaps |
@@ -147,7 +148,8 @@ One icon per meaning:
 | Keep / bookmark | `Bookmark` (`BookmarkBorder` when not kept) | |
 | Star | `Star` (`StarOutline` when not) | |
 | Tags | `Sell` | |
-| List / grid view | `AutoMirrored.ViewList` / `GridView` | |
+| List / grid view | `EuIcons.ListView` / `EuIcons.GridView` (Material's `AutoMirrored.ViewList` / `GridView`) | never the words "List" / "Grid" (§12) |
+| Sort direction | `EuIcons.Ascending` / `EuIcons.Descending` (Material's `ArrowUpward` / `ArrowDownward`) | beside the key's word, never `▲ ▼ ↑ ↓` typed in a label (§12) |
 | Resize | `OpenInFull` | |
 | Drag | `DragHandle` | |
 | Expand / collapse, previous / next | `KeyboardArrowDown` / `KeyboardArrowUp` | a fold shows Down while closed, Up while open — in lists and trees alike |
@@ -474,8 +476,7 @@ What is still open, each with its reason:
   default, the same in every eumeter menu on the phone and the desktop.
   The family's shared menus are bodyLarge. Changing eumeter's is one
   decision for all of its menus (the desktop's would grow), not made here.
-- **Marks inside content stay text**: sort direction in a list header
-  (`▲` / `▼` after the column's name), a tile's or home-screen widget's
+- **Marks inside content stay text**: a tile's or home-screen widget's
   face ("room ▸", "drawer ▸", "note ▸"), an annotation's `✎` in a row,
   and `›` between the parts of a path ("Work › Invoices"). They are part
   of what is read, not controls; a widget's face is drawn as text by the
@@ -486,3 +487,78 @@ What is still open, each with its reason:
   a warning). Built on the sensible reading of §10; Jim has not said.
 - **Metric type names** ("Text Entry") stay Title Case: they are written
   into the record's history (§3).
+
+## 12. Lists: sort, filter, view
+
+Jim, 2026-11-20: "when we have several places across the apps with lists
+we have sort by versions of, why the f*** is it like 20 bespoke versions of
+that? the whole angle is internal consistency in design" — and on eufiles'
+"View: List | Grid" written out in words: "the same icons every other
+source uses everywhere".
+
+**The rule.** A control appears the same way in every app: the same icon
+for the same meaning, or the same word where there is no icon — never an
+icon in one app and a word in another. Lists' order and view controls come
+from `eu-look/kotlin/com/eumeter/look/EuListControls.kt` and nowhere else:
+**no app builds its own.**
+
+### The parts
+
+| Part | Looks like | Where it goes |
+|---|---|---|
+| `EuSortButton(sort, keys, onSort)` | a quiet text button: the key's word and the arrow ("Modified ↓"); a tap opens the keys (the chosen one in the accent, with its arrow). One key only (a list sorted by date): a tap flips it | above a list, at the start of its row |
+| `EuSortHead(key, sort, onSort)` | a table's column heading: the word, and on the sorted column the accent, semibold, and the arrow | the header row of a table (the host keeps its column widths) |
+| `EuViewToggle(listView, onChange)` | ONE icon button showing the view a tap goes TO (grid glyph while you look at a list); its words `euViewToggleLabel` are the tooltip and the content description | a bar or a list's row, at the end |
+| `EuViewPick(listView, onChange)` | both glyphs in one soft pill, the chosen one lit | where a view is chosen rather than flipped: a setting |
+| `EuListBar(sort, keys, onSort, listView, onListView, actions)` | the order at the start, the screen's own actions, the view toggle at the end | the row above a list |
+| `EuGearMenuScope.Sort` / `.View` | the gear's rows: "Sort by   Modified ↓" (unfolds the keys) and "View" + `EuViewPick` | an app's gear (§6) |
+| `EuSortRow` / `EuViewRow` | a settings row: label (and muted about) on the left, `EuSortButton` / `EuViewPick` at the end | settings pages (§8) |
+
+- **The pick rule** (`EuSorts.pick`), in every part: picking the key the
+  list is already sorted by flips its direction; a new key starts its own
+  way — `EuSortKey.startsAscending`: names and kinds A→Z, dates and sizes
+  newest / largest first.
+- **Direction is the arrow** (`EuIcons.Ascending` / `Descending`): never
+  `▲ ▼ ↑ ↓` typed into a label, never the words "Ascending / Descending"
+  or "Order" as a separate choice.
+- **A view is its icon** (`EuIcons.ListView` / `GridView`), never the word.
+- **Remembered per screen, on the device** (`rememberEuSort(screen, …)`,
+  `rememberEuListView(screen, …)`): under `list.<screen>.sort` (`"NAME:asc"`,
+  the form eumeter's cabinets already stored) and `list.<screen>.view`
+  (`list` / `grid`) in the app's `EuListMemory` — two calls over the app's
+  own preferences (eumeter phone: `appListMemory`, SharedPreferences
+  `eu_lists`; eumeter desktop: `Prefs.listMemory`). Never the record.
+  A screen that must keep an older store (eumeter's cabinet sort) passes its
+  own value and `onSort` instead.
+- **Filters are `FilterChip`s** in a row that scrolls sideways, labels
+  through `EuLabel`, "All" first where there is one — as eumeter's log
+  does. Not a control of their own here: Material's chip already is one
+  look; what drifted is the apps that drew their own (eumessages' `Chip`).
+- **Several views that are not list/grid** (eumeter's log: Browse ·
+  Timeline · Grid) stay `FilterChip`s with words for now: Browse and
+  Timeline have no icon in the family. Giving them icons is Jim's call.
+
+### Inventory (2026-11-20)
+
+What every list in the family showed before this section, and where it stands.
+
+| App · screen | Control | Sorts / shows | Was | Now |
+|---|---|---|---|---|
+| eumeter phone + desktop · cabinet list (`ui-core/…/cabinet/DrawerListView.kt`) | table header (wide) / sort chips (narrow) | Name, Kind, Modified, Opened, Size | `▲ ▼` typed after the word; narrow: "Sort" + a chip per column | `EuSortHead` (wide), `EuSortButton` (narrow) |
+| eumeter desktop · Cabinets page (`desktop/…/ui/CabinetsScreen.kt`) | the same table | the same | drawn sortable but a click did nothing | sorts, remembered (`list.cabinets.sort`) |
+| eumeter phone · Quick notes (`app/…/log/QuickNotesScreen.kt`) | icon button `SwapVert` | newest / oldest | not remembered | `EuSortButton` ("Date ↓"), remembered (`list.quick-notes.sort`) |
+| eumeter desktop · Quick notes (`desktop/…/ui/QuickNotesScreen.kt`) | the same `SwapVert` | the same | the same | the same as the phone |
+| eumeter phone · cabinet header (`app/…/home/HomeScreen.kt` ~5817) | `GridView` / `ViewList` icon, the view a tap goes to | list ⇄ grid | the model | to adopt `EuViewToggle` (adoption list) |
+| eumeter desktop · cabinet bar (`desktop/…/ui/HomeScreen.kt` ~1127) | the same | the same | the model | to adopt `EuViewToggle` |
+| eumeter phone + desktop · gear "View home as a list / grid" | a menu action in words | home as list ⇄ grid | words | open: §11 says it is an action, not a `Choice`; a `View` item would make it one |
+| eumeter phone · edit mode "Arrange A–Z" (`SortByAlpha`) | icon | arranges a page's tiles once | an act, not a sort | unchanged |
+| eumeter phone + desktop · Log | `FilterChip`s Browse / Timeline / Grid; kind, metric, date filters as chips | views; filters | words | unchanged (see the last rule) |
+| eumeter · Metric data, Period reports, Standing note history | `FilterChip`s (grouping, aggregate, "Final states / All edits", report shapes) | filters, not order | chips | unchanged: already the family's filters |
+| eufiles + eufiles-desktop · folder (`ui-core/…/filesmanager/BrowseScreen.kt` 543, 567) | text button "Modified ↓" + menu (`↑ ↓` typed); view `IconButton` | Name, Modified, Size, Type; list ⇄ grid | own copy | to adopt `EuSortButton` + `EuViewToggle` |
+| eufiles · gear (`ManagerUi.kt` 479, 481) | `Choice("View", ["List","Grid"])`, `Choice("Sort by", …)` | default view, default order | **words for the view**; no direction | to adopt `View` / `Sort` gear items |
+| eufiles · settings page (`ManagerUi.kt` 1059–1062) | chips "View: List · Grid", "Sort by: …", "Order: Ascending · Descending" | the same | **words for the view and the direction** | to adopt `EuViewRow` + `EuSortRow` |
+| eumessages · inbox row (`MainActivity.kt` ~461) | two-icon pill (`ViewList` / `GridView`), chosen one lit | home as list / grid | its own pill (the model for `EuViewPick`) | to adopt `EuViewToggle` in the row |
+| eumessages · gear (`MainActivity.kt` ~434) | `Choice("Home", ["List","Grid"])` | the same | **words for the view** | to adopt `View(label = "Home")` |
+| eumessages · inbox filters | own `Chip` (pill, accent border) | All, kinds, unread, to answer, spaces, sources, archived | its own chip | open: to `FilterChip` (the family's filter) — the inbox's look, Jim's call |
+| eumessages-desktop, eulock (+ui, desktop), eusync (+desktop), euclock, euview, euhome, euweather | — | no list in them is sortable or switches view | — | nothing to change (euweather's chips choose settings, not a list's order) |
+| eumaps (web) · results (`index.html` 99–101) | pill buttons "Best match / Nearest / Google rank" | result order | words in pills, no direction | noted only: eumaps is web; it should take the same words and the `ArrowDownward` path when it next changes |

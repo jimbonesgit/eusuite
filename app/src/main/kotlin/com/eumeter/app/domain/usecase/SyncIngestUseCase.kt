@@ -583,9 +583,24 @@ class SyncIngestUseCase @Inject constructor(
                                 "startSurveyResponseId",
                                 res("surveyResponses", row, "startSurveyResponseUid"),
                             )
+                            val incoming = SyncRowCodec.roomSession(row, req(t, row, "roomUid", "rooms"), params, u.uid)
+                                .copy(id = u.localId)
+                            val old = sessionById[u.localId]
+                            // AN END IS STICKY (core-sync SessionEnd): ended
+                            // here, paused/resumed there before the end
+                            // arrived — the session stays ended, restamped
+                            // so the other device takes it.
                             roomDao.updateSessionRaw(
-                                SyncRowCodec.roomSession(row, req(t, row, "roomUid", "rooms"), params, u.uid)
-                                    .copy(id = u.localId),
+                                if (old != null && com.eumeter.app.domain.sync.SessionEnd.mustKeepEnd(
+                                        incoming.endedAt, incoming.deletedAt != null, old.endedAt,
+                                    )
+                                ) incoming.copy(
+                                    endedAt = old.endedAt,
+                                    pauseStartedAt = null,
+                                    pausedAccumMs = maxOf(incoming.pausedAccumMs, old.pausedAccumMs),
+                                    updatedAt = com.eumeter.app.domain.sync.SyncStamp.now(),
+                                    writerId = com.eumeter.app.domain.sync.SyncStamp.writerId,
+                                ) else incoming,
                             )
                         }
                         "annotations" -> {
