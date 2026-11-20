@@ -55,6 +55,13 @@ jetbrains-compose = "1.7.3"
 jaad            = "0.8.7"
 dbus-java       = "5.1.1"
 
+# euview's borrowed viewers (docs/EUVIEW.md). Pinned to the last releases built with Kotlin <= 2.1 and
+# Compose 1.7, which this build uses; newer ones need the Kotlin / Compose upgrade first.
+telephoto       = "0.15.1"
+coil3           = "3.1.0"
+highlights      = "1.0.0"
+androidx-webkit = "1.12.1"
+
 [libraries]
 # Core
 core-ktx                    = { group = "androidx.core",        name = "core-ktx",              version.ref = "core-ktx" }
@@ -115,6 +122,15 @@ jaad                        = { group = "de.sfuhrm", name = "jaad", version.ref 
 jna                         = { group = "net.java.dev.jna", name = "jna", version = "5.6.0" }
 dbus-java-core              = { group = "com.github.hypfvieh", name = "dbus-java-core", version.ref = "dbus-java" }
 dbus-java-unixsocket        = { group = "com.github.hypfvieh", name = "dbus-java-transport-native-unixsocket", version.ref = "dbus-java" }
+
+# euview (docs/EUVIEW.md)
+telephoto-zoomable-image-coil3 = { group = "me.saket.telephoto", name = "zoomable-image-coil3", version.ref = "telephoto" }
+coil3-compose               = { group = "io.coil-kt.coil3",     name = "coil-compose",          version.ref = "coil3" }
+coil3-gif                   = { group = "io.coil-kt.coil3",     name = "coil-gif",              version.ref = "coil3" }
+coil3-svg                   = { group = "io.coil-kt.coil3",     name = "coil-svg",              version.ref = "coil3" }
+coil3-video                 = { group = "io.coil-kt.coil3",     name = "coil-video",            version.ref = "coil3" }
+highlights                  = { group = "dev.snipme",           name = "highlights",            version.ref = "highlights" }
+androidx-webkit             = { group = "androidx.webkit",      name = "webkit",                version.ref = "androidx-webkit" }
 androidx-test-ext-junit     = { group = "androidx.test.ext",    name = "junit",                 version.ref = "androidx-test-ext" }
 espresso-core               = { group = "androidx.test.espresso", name = "espresso-core",       version.ref = "espresso" }
 

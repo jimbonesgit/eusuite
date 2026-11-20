@@ -103,6 +103,21 @@ class FilePlatform(
      * composition, so a host backing it with Compose state is followed.
      */
     val immersive: () -> Boolean = { false },
+    /**
+     * A HOST'S OWN VIEWER for some kinds (euview: deep-zoom pictures, PDFium
+     * pages, books), shown in the shared frame — the same name line, Open
+     * with and menu — and for files opened from inside another (an archive's
+     * picture) too. Returns null to leave a file to the shared viewers.
+     * Asked once per file. null = the shared viewers show everything.
+     */
+    val bodyFor: ((FileSource, FileKind) -> (@Composable (Modifier) -> Unit)?)? = null,
+    /**
+     * Code in colour: [code] (one stretch of a file named with [ext]) with
+     * its syntax coloured, for the [dark] or light ground; null leaves it
+     * plain. Called off nothing heavier than a remember, a chunk at a time.
+     * null = code is shown plain (eumeter).
+     */
+    val highlight: ((code: String, ext: String, dark: Boolean) -> AnnotatedString?)? = null,
 )
 
 /** A remembered place in a file, per [what] ("pdf-page", "media-ms"): see [FilePlatform.resume]. */

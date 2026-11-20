@@ -101,7 +101,10 @@ fun FileViewer(source: FileSource, modifier: Modifier = Modifier, edit: Boolean 
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalOpenInner provides { inner = it }) {
                     val ext = remember(source) { FileKinds.extensionOf(source.name) }
+                    // the host's own viewer for this kind, when it has one (FilePlatform.bodyFor)
+                    val hostBody = remember(source, kind) { platform.bodyFor?.invoke(source, kind) }
                     when {
+                        hostBody != null -> hostBody(Modifier.fillMaxSize())
                         // a picture that is text underneath: drawn, or its source
                         ext == "svg" || source.mime?.startsWith("image/svg") == true -> SvgBody(source, edit, saved)
                         kind == FileKind.TEXT || kind == FileKind.CODE || kind == FileKind.JSON -> TextBody(source, kind, edit, saved)
@@ -278,6 +281,9 @@ internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean,
     }
     val hitBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
     val currentBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    val colour = LocalFilePlatform.current.highlight.takeIf { kind != FileKind.TEXT }
+    val colourExt = remember(source) { FileKinds.extensionOf(source.name) }
+    val darkGround = MaterialTheme.colorScheme.background.let { (it.red + it.green + it.blue) / 3f < 0.5f }
     val style = (if (mono) MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
                  else MaterialTheme.typography.bodyLarge).scaled(prefs.textScale)
     Column(Modifier.fillMaxSize()) {
@@ -308,10 +314,13 @@ internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean,
             ) {
                 itemsIndexed(chunks) { i, chunk ->
                     val hits = byChunk[i]
-                    val text = if (hits == null) AnnotatedString(chunk) else remember(chunk, hits, find.current, hitBg) {
+                    // code in colour, where the host colours it (FilePlatform.highlight); plain text stays plain
+                    val base = if (colour == null) AnnotatedString(chunk)
+                        else remember(chunk, colourExt, darkGround) { runCatching { colour(chunk, colourExt, darkGround) }.getOrNull() ?: AnnotatedString(chunk) }
+                    val text = if (hits == null) base else remember(base, hits, find.current, hitBg) {
                         val cur = hits.firstOrNull { it.index == find.current }?.value
                         highlightMatches(
-                            AnnotatedString(chunk),
+                            base,
                             hits.map { it.value.start until it.value.end },
                             cur?.let { it.start until it.end },
                             hitBg, currentBg,

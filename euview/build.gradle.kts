@@ -99,5 +99,22 @@ dependencies {
     // euview was handed (content://, file://, or bytes from inside an archive).
     implementation("androidx.media3:media3-exoplayer:1.5.1")
 
+    // THE BORROWED VIEWERS (docs/EUVIEW.md, docs/EUVIEW_BASE.md route C: open source over home-made).
+    // Pictures: Telephoto (Apache-2.0) zooms and pans and SUB-SAMPLES — only the tiles on screen are
+    // decoded, at the resolution the zoom needs — so a deep zoom stays sharp and never draws a too-big
+    // bitmap (the old viewer's "goes dark"). Coil 3 (Apache-2.0) decodes: the platform's formats
+    // (HEIF/AVIF where the phone has them), GIF and animated WebP, SVG, a video's frame for thumbnails.
+    // No network module: Coil here only ever reads local files.
+    implementation(libs.telephoto.zoomable.image.coil3)
+    implementation(libs.coil3.compose)
+    implementation(libs.coil3.gif)
+    implementation(libs.coil3.svg)
+    implementation(libs.coil3.video)
+    // Code in colour: Highlights (Apache-2.0), a small pure-Kotlin highlighter (CodeColours.kt).
+    implementation(libs.highlights)
+    // The web engines' host (pdf.js, foliate-js): WebViewAssetLoader serves their files and the open
+    // document from inside the app — never a socket, never the network (Engines.kt).
+    implementation(libs.androidx.webkit)
+
     testImplementation(libs.junit)
 }

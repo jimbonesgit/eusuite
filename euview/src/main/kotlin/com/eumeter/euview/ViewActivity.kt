@@ -103,6 +103,7 @@ class ViewActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         settings = SettingsStore(this)
+        Pictures.install()
         resumeStore = PrefsResumeStore(this)
         playerHost.pipAvailable = android.os.Build.VERSION.SDK_INT >= 26 &&
             packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -258,6 +259,9 @@ class ViewActivity : ComponentActivity() {
         saveCopy = { name, _, bytes -> copyToSave = bytes; runCatching { saveCopyTo.launch(name) } },
         resume = resumeStore,
         immersive = { playerHost.fullscreen || playerHost.inPip },
+        // euview's own engines for the kinds they do better (Viewers.kt): deep-zoom pictures, pdf.js, foliate-js
+        bodyFor = { src, kind -> Viewers.bodyFor(src, kind) },
+        highlight = { code, ext, dark -> CodeColours.colour(code, ext, dark) },
     )
 
     // ── picture-in-picture ──────────────────────────────────────────────────
