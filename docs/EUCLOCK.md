@@ -67,3 +67,61 @@ family.
 1. The line above: eumeter keeps the ringing engine, and euclock is the
    home and the editor. (Recommended.)
 2. The name "euclock", and its mark: **C2 chosen by Jim, 2026-11-18** (twelve dial dots as ticks, the four quarter dots larger, two gradient hands; `docs/marks/euclock-candidates.png`).
+
+## 6. Built (2026-11-20) — honest status
+
+Jim, 2026-11-20: "eumeter should be able to do alarms and stuff as before,
+but installing euclock makes it work in euclock style and provides more
+options." C1 had been built alone; C2–C4 are now built, phone only. **Nothing
+below has run on a device.** Verified: everything compiles (`:euclock:assembleDebug`,
+`:app:compileFastKotlin`) and the unit tests pass (`:eu-common:test`,
+`:euclock:testDebugUnitTest`, `:app:testFastUnitTest`).
+
+**The line, as built.** eumeter alone: its ALARM / TIMER / REMINDER metrics and
+tiles behave exactly as before; its engine (exact scheduling, ring service,
+snooze, boot) was not changed. With euclock installed: the same items are
+listed, edited and started in euclock, through new seam ops on eumeter's door
+(eu-common `FamilyClock`; eumeter `family/ClockDoor.kt`, answered to euclock
+alone). A change is a patch of the metric's config (`family/ClockConfig.kt`,
+every other key and every richer time kept), after which eumeter's engines
+re-arm from the saved row as after any save. One ringing engine per phone:
+eumeter's. Uninstalling euclock leaves eumeter's items as they are.
+
+| Op | What |
+|---|---|
+| `clock-list` | every live alarm, timer, reminder: next ring, rings in a window (the strip), plain times + count of richer ones, snoozes, words, timer run, reminder lines, ringing |
+| `clock-edit` | create (alarm/reminder get a tile on the main home's first page; timers none) or change |
+| `clock-arm` | the switch (a reminder line by index, through ReminderEngine.setArmed) |
+| `clock-delete` | ARCHIVES in eumeter (ArchiveNoteUseCase: back from the archive with history); euclock asks first |
+| `clock-timer` | start / pause / resume / stop / discard / extend through TimerEngine; `quick` = one of euclock's quick timers, a TIMER metric marked `euclockQuick` with no tile, reused when idle |
+| `clock-answers` | each alarm ring in a window from eumeter's alarm entries (outcome, latency, snoozes from the ring's note) |
+
+Also in eumeter: a tile's **double-tap** on an alarm, timer or reminder opens
+euclock at that item (`family/Euclock.kt`, through `onViewMetricLog`; other
+tiles, or no euclock, go to the data page as before) — Settings › "Open alarms,
+timers and reminders in euclock" (on, shown only with euclock installed) turns
+it off; the metric editor has **"In euclock"**; `eu://eumeter/metric/<uid>?do=edit`
+opens eumeter's own editor (`do=reminders` the reminder manager); capture took
+an **`entry`** kind (`CaptureActivity`: a length of time for a DURATION metric,
+chooser + one ask the first time, "without asking" per app in Settings ›
+Family; logged through LogMetricEntryUseCase, which decides the room); and
+**clock-use** is a stream eumeter seals like messages-use (`FamilyUseImportUseCase`).
+Not done: a double-tap *menu item* in edit mode (the double-tap itself is the way in).
+
+| §1 / §4 item | Status |
+|---|---|
+| Stopwatches, laps, notification each, history, tags (C1) | built before; kept |
+| Assign a run or any lap to an eumeter metric, during or after (C2) | built: during = chosen while it runs, sent when stopped from the screen (a stop from the notification leaves it "waiting", one tap on the run sends it); after = from the run page, per run or per lap |
+| `clock-use` rows, one per run and per lap | built (eu-common `ClockUse`; euclock `use` op behind "Let eumeter record these", off by default) |
+| Its own data page on shared code | built: figures from `ClockUse.summary` over the same rows, the week drawn by eu-look `EuWeekHours`; alarm answers from eumeter (`clock-answers`) or from the own engine's rows; export as CSV |
+| One list of everything that rings, next ring first | built (Alarms tab; `EuSortButton` Next ring / Name) |
+| The day ahead as a strip | built (Alarms tab) |
+| Edit through eumeter's editor, or euclock's richer one | built: euclock's editor (several times, days or once, words, snoozes, on) writes through eumeter; "Edit in eumeter" / "Manage in eumeter" / "Data in eumeter" open eumeter |
+| Double-tap / menu from eumeter's tiles opens euclock | double-tap built; editor button built; edit-mode menu item not built |
+| Timers: several at once, presets, countdowns that ring (C4) | built (Timers tab: presets, other length + keep as preset, pause / +1 min / stop / Off); with eumeter they are eumeter TIMER metrics ringing through its alarm path |
+| Standalone plain alarm and timer engine | built (`OwnEngine`, `RingService`, `RingActivity`, `BootReceiver`): exact `setAlarmClock`, foreground ring service with a sound chain to a generated tone, volume lift, vibration, 1 h cap then missed, guard signal + screen restart a silent ring, Off/Snooze stop the service first, boot restore, `alarm.log` (Settings › Share alarm log). Stands aside (schedules nothing) when eumeter answers, and hands its alarms and running countdowns over |
+| Clock face in the family look, other time zones | built (Clock tab) |
+| Desktop (C5) | not started |
+
+Open: the mark C2 is still the launcher icon from C0; the own engine has no
+sound picker (it rings the phone's default alarm sound).
