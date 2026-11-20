@@ -20,7 +20,7 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
     resource file that overrides the theme library's colour names
   - the family seam provider com.eumeter.eumail.family (accounts, inbox,
     search) and the eu://eumail links (thread, reply, compose)
-  - a placeholder launcher mark (Jim picks the real one from candidates)
+  - the launcher mark (M12, Jim 2026-11-20)
   PATCHES TO UPSTREAM FILES (small, named, re-applied each release)
   - app id com.eumeter.eumail, name "eumail" (system and every text shown)
   - the client name sent to mail servers (IMAP ID): "eumail"
@@ -160,7 +160,7 @@ def main(src):
     overlay(f"{APP}/src/main/res/values/eu_colors.xml", colours_xml())
     recolour_bolt(src)
 
-    # 5 · the placeholder mark (until Jim picks one: eumail/art)
+    # 5 · the mark (M12, chosen by Jim 2026-11-20; eumail/art)
     overlay(f"{APP}/src/main/res/drawable/eu_mark_placeholder.xml", source=os.path.join(layer, "res", "drawable", "eu_mark_placeholder.xml"))
     overlay(f"{APP}/src/main/res/values/eu_launcher.xml", '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
             f'    <color name="eu_launcher_ground">{GROUND}</color>\n</resources>\n')

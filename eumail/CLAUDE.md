@@ -24,12 +24,9 @@ what keeps taking a new Thunderbird release one command.
   the next `apply.py` resets it.
 - **It has internet, obviously** (it is a mail client).
 - Nothing we ship may be called "Thunderbird" or carry its logo (MZLA's
-  trademarks): the name is **eumail**, lowercase; the mark is a placeholder
-  until Jim picks one from the candidate sheet
-  (`art/mark-candidates.png`, M1–M8 beside the family; round 2 around
-  Jim's favourites M4 + M8: `art/mark-candidates-2.png`, M9–M16; **mark:
-  candidates made 2026-11-20 — Jim picks**; the pick's `art/mark-Mn.xml` then
-  replaces `android/layer/res/drawable/eu_mark_placeholder.xml`). Texts that speak truly of Thunderbird (its
+  trademarks): the name is **eumail**, lowercase; the mark is **M12** (Jim, 2026-11-20; from
+  `art/mark-candidates-2.png`), laid as
+  `android/layer/res/drawable/eu_mark_placeholder.xml` (old file name kept). Texts that speak truly of Thunderbird (its
   authors, its desktop program, donating to it) keep the name
   (`KEEP_THUNDERBIRD` / `KEEP_PREFIXES` / `KEEP_MODULES` in apply.py).
 - **Never force a family app** (Jim, 2026-11-20): attachments, files and
