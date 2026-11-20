@@ -24,6 +24,17 @@ data class RunRow(
 /** One lap of an ended run, one row. [at] = wall-clock ms when it was taken. */
 data class LapRow(val run: String, val n: Int, val at: Long, val totalMs: Long, val splitMs: Long)
 
+/**
+ * A RUN OR A LAP GIVEN TO AN EUMETER METRIC (C2): [target] is the run's id,
+ * or "<run id>#<lap n>" for a lap. [at] = 0: chosen while it ran, sent when
+ * it stops (a blank [metricUid] then = "choose in eumeter's chooser"). [metricUid] is eumeter's record uid for
+ * the duration metric (what its capture chooser returned), [metricName] its
+ * name then, [at] when it was given. The entry itself is eumeter's.
+ */
+data class Assigned(val target: String, val metricUid: String, val metricName: String, val at: Long) {
+    companion object { fun lapTarget(run: String, n: Int) = "$run#$n" }
+}
+
 /** Tags as euclock keeps them: trimmed, no separators inside, no blanks, no repeats (first spelling wins). */
 object Tags {
     fun clean(tags: List<String>): List<String> {
@@ -47,7 +58,21 @@ data class Book(
     val live: List<Stopwatch> = emptyList(),
     val runs: List<RunRow> = emptyList(),
     val laps: List<LapRow> = emptyList(),
+    val assigned: List<Assigned> = emptyList(),
 ) {
+    /** What [target] (a run id, or [Assigned.lapTarget]) was given to, most recent first. */
+    fun assignedTo(target: String): List<Assigned> = assigned.filter { it.target == target }.sortedByDescending { it.at }
+
+    /** Records [a]; a done one replaces the pending one (at = 0) for the same target. */
+    fun assign(a: Assigned): Book =
+        copy(assigned = assigned.filter { !(it.target == a.target && it.at == 0L) } + a)
+
+    /** The metrics runs were given to before (done ones only). */
+    private val done get() = assigned.filter { it.at > 0L && it.metricUid.isNotBlank() }
+
+    /** The metrics runs were given to before, most recently used first (one per uid): the quick picks. */
+    fun knownMetrics(): List<Assigned> = done.sortedByDescending { it.at }.distinctBy { it.metricUid }
+
     fun stopwatch(id: String): Stopwatch? = live.firstOrNull { it.id == id }
     fun run(id: String): RunRow? = runs.firstOrNull { it.id == id }
     fun lapsOf(run: String): List<LapRow> = laps.filter { it.run == run }.sortedBy { it.n }
@@ -85,7 +110,8 @@ data class Book(
     }
 
     /** Deletes an ended run and its laps (the screen asks first). */
-    fun delete(run: String): Book = copy(runs = runs.filter { it.id != run }, laps = laps.filter { it.run != run })
+    fun delete(run: String): Book = copy(runs = runs.filter { it.id != run }, laps = laps.filter { it.run != run },
+        assigned = assigned.filter { it.target != run && !it.target.startsWith("$run#") })
 
     /** Every tag used, most used first (for the tag suggestions). */
     fun knownTags(): List<String> =
@@ -157,6 +183,20 @@ object BookFiles {
         listOf(it.run, it.n.toString(), it.at.toString(), it.totalMs.toString(), it.splitMs.toString())
     })
 
+    val ASSIGNED_HEADER = listOf("target", "metric_uid", "metric_name", "at")
+
+    fun writeAssigned(rows: List<Assigned>): String = file(ASSIGNED_HEADER, rows.map {
+        listOf(it.target, it.metricUid, it.metricName, it.at.toString())
+    })
+
+    fun readAssigned(text: String?): List<Assigned> = body(text).mapNotNull { r ->
+        if (r.size < 4) return@mapNotNull null
+        val at = r[3].toLongOrNull() ?: return@mapNotNull null
+        // a blank uid only on a pending one (at = 0: "choose in eumeter when it stops")
+        if (r[1].isBlank() && at != 0L) return@mapNotNull null
+        Assigned(r[0], r[1], r[2], at)
+    }
+
     fun readLaps(text: String?): List<LapRow> = body(text).mapNotNull { r ->
         if (r.size < 5) return@mapNotNull null
         LapRow(r[0], r[1].toIntOrNull() ?: return@mapNotNull null, r[2].toLongOrNull() ?: return@mapNotNull null,
@@ -175,6 +215,19 @@ object TimeText {
         val s = (t / 1000) % 60
         val core = if (h > 0) f("%d:%02d:%02d", h, m, s) else f("%d:%02d", m, s)
         return if (tenths) core + "." + ((t / 100) % 10) else core
+    }
+
+    /** A typed length in seconds: a bare number is minutes ("10", "2.5"); "m:ss", "h:mm:ss"; null when it isn't one. */
+    fun parseLength(text: String): Long? {
+        val t = text.trim().replace(',', '.')
+        if (t.isEmpty()) return null
+        if (':' in t) {
+            val p = t.split(':').map { it.trim().toLongOrNull() ?: return null }
+            if (p.any { it < 0 }) return null
+            val s = when (p.size) { 2 -> p[0] * 60 + p[1]; 3 -> p[0] * 3600 + p[1] * 60 + p[2]; else -> return null }
+            return s.takeIf { it > 0 }
+        }
+        return t.toDoubleOrNull()?.let { (it * 60).toLong() }?.takeIf { it > 0 }
     }
 
     /** A spoken-style length for lists: "1 h 02 min", "4 min 07 s", "12 s". */

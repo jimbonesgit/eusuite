@@ -14,16 +14,32 @@ import com.eumeter.seam.EuTriggers
  *    carries only the moment and the run's own id — never its name, tags or
  *    laps — and is sent only while a routine uses that trigger ([ClockTriggers]).
  *
- * The runs and laps go to eumeter as `clock-use` rows in C2 (docs/EUCLOCK.md
- * §4), behind a switch that is off until the person turns it on, as every
- * app's `use` is.
+ *  - `use` — the `clock-use` rows (eu-common ClockUse: one per stopwatch
+ *    run and per lap; where euclock rings alone, its own timers and alarm
+ *    rings) for "<fromMs>..<toMs>", for eumeter to keep as its own data —
+ *    only while "Let eumeter record these" is on (Data page), off until the
+ *    person turns it on, as every app's `use` is. The very rows euclock's
+ *    own data page reads. Answered to eumeter alone.
  */
 class FamilyOffers : EuOffers {
-    override fun offers(ctx: Context): List<String> = listOf(FamilyTriggers.OP_OFFER)
+    override fun offers(ctx: Context): List<String> =
+        listOf(FamilyTriggers.OP_OFFER) + if (Prefs(ctx).shareWithEumeter) listOf("use") else emptyList()
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? = when (method) {
         FamilyTriggers.OP_OFFER -> EuTriggers.answerOffer(ClockTriggers.OFFERS, caller)
+        "use" -> use(ctx, arg, caller)
         else -> null
+    }
+
+    private fun use(ctx: Context, arg: String?, caller: String?): Bundle? {
+        if (caller != com.eumeter.common.EuApps.EUMETER.androidPackage || !Prefs(ctx).shareWithEumeter) return null
+        val (from, to) = com.eumeter.common.FamilyClock.parseWindow(arg) ?: return null
+        val rows = com.eumeter.euclock.core.ClockRows.inWindow(
+            com.eumeter.euclock.core.ClockRows.all(ClockStore.get(ctx).book.value, OwnEngine.get(ctx).events.value), from, to)
+        return Bundle().apply {
+            putString("rows", com.eumeter.common.UseRows.file(rows))
+            putLong("through", minOf(to, System.currentTimeMillis()))
+        }
     }
 }
 

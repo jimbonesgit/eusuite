@@ -29,6 +29,7 @@ class ClockStore private constructor(private val app: Context) {
     private val liveFile = File(dir, "live.csv")
     private val runsFile = File(dir, "runs.csv")
     private val lapsFile = File(dir, "laps.csv")
+    private val assignedFile = File(dir, "assigned.csv")
 
     private val _book = MutableStateFlow(load())
     val book: StateFlow<Book> = _book
@@ -39,6 +40,7 @@ class ClockStore private constructor(private val app: Context) {
         live = BookFiles.readLive(read(liveFile)),
         runs = BookFiles.readRuns(read(runsFile)),
         laps = BookFiles.readLaps(read(lapsFile)),
+        assigned = BookFiles.readAssigned(read(assignedFile)),
     )
 
     /** This moment, by both clocks (core/Mark.kt says why both). */
@@ -55,6 +57,7 @@ class ClockStore private constructor(private val app: Context) {
         if (after.live != before.live) SafeFile.writeText(liveFile, BookFiles.writeLive(after.live))
         if (after.runs != before.runs) SafeFile.writeText(runsFile, BookFiles.writeRuns(after.runs))
         if (after.laps != before.laps) SafeFile.writeText(lapsFile, BookFiles.writeLaps(after.laps))
+        if (after.assigned != before.assigned) SafeFile.writeText(assignedFile, BookFiles.writeAssigned(after.assigned))
         _book.value = after
         Notifier.sync(app, after)
     }
@@ -84,6 +87,8 @@ class ClockStore private constructor(private val app: Context) {
 
     fun label(id: String, name: String, tags: List<String>) = apply { it.label(id, name, tags) }
     fun delete(run: String) = apply { it.delete(run) }
+    /** A run or lap given to an eumeter metric (the entry itself was added by eumeter's capture). */
+    fun assign(a: com.eumeter.euclock.core.Assigned) = apply { it.assign(a) }
 
     companion object {
         @Volatile private var one: ClockStore? = null
