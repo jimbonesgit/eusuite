@@ -144,9 +144,10 @@ run on the desktop module too, against the same captured answers.
 | Home-screen widgets, "Put on home screen" | yes | no, on purpose | phone launcher things |
 | Telling while closed, history while closed | yes | no, on purpose | no background job on the desktop |
 
-Not yet on the desktop side of eumeter: eumeter desktop's
-`DesktopFamilyUse` asks only euclock so far; asking euweather's `use`
-(the same `weather-use` rows) is a few lines there (another agent's file).
+eumeter desktop's `DesktopFamilyUse` asks euweather desktop's `use` as it
+asks euclock's (one list of streams, `SOURCES`): the same sealed
+`weather-use/<writer>/<date>.csv` files and the same metrics and uids as
+the phone; euweather not running or its switches off writes nothing.
 
 ## eumessages
 
@@ -232,7 +233,6 @@ Missing on the desktop, compared with the phone:
 | # | What | Apps | Size |
 |---|---|---|---|
 | 4 | `ArrangedGrid`'s showing mode onto `PanelGridLayout` (needs a lazy mode, or Jim's word that folders stay lazy) | ui-core (eufiles both) | M |
-| 5 | eumeter desktop asks euweather desktop's `use` (weather-use rows), as it asks euclock's | eumeter desktop | S |
 | 9 | euweather desktop: Explore's map (needs a web view in Compose Desktop, or the map drawn natively) | euweather | L |
 | 8 | eumail desktop (Thunderbird + layer), when Jim wants it | eumail | L |
 

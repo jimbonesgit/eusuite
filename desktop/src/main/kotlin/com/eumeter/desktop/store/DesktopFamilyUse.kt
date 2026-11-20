@@ -5,6 +5,7 @@ import com.eumeter.common.ClockUse
 import com.eumeter.common.EuApps
 import com.eumeter.common.SafeFile
 import com.eumeter.common.UseRows
+import com.eumeter.common.WeatherKind
 import com.eumeter.desk.FamilySocket
 import com.eumeter.desktop.model.T
 import com.eumeter.ui.model.MetricForm
@@ -20,20 +21,22 @@ import java.io.File
 /**
  * WHAT THE FAMILY APPS ON THIS COMPUTER KNOW, KEPT AS EUMETER'S OWN DATA —
  * the desktop half of the phone's FamilyUseImportUseCase (docs/INTEGRATION.md
- * §3.2). First (and so far only) stream here: clock-use from euclock
- * desktop, asked over its family socket (`use`, its DeskUse), answered only
- * while "Let eumeter record these" is on in euclock's Data page — that switch
- * is the consent; eumeter asks for nothing more.
+ * §3.2). Each stream in [SOURCES] is asked of its app over the app's family
+ * socket (`use`), answered only while that app's own switch is on ("Let
+ * eumeter record these": euclock's Data page; euweather's Settings › Weather
+ * history, which must also be keeping it) — that switch is the consent;
+ * eumeter asks for nothing more. An app not running, or its switch off,
+ * answers nothing, and nothing is written.
  *
  * The rows become the SAME SEALED DAILY FILES the phone writes,
  *
- *     clock-use/<this computer's writerId>/<yyyy-MM-dd>.csv
+ *     <stream dir>/<this computer's writerId>/<yyyy-MM-dd>.csv
  *
- * a day sealed once it is over everywhere (the phone's rule), never
- * rewritten, main record only — which [FamilyUseFiles] already reads on
- * every device. The metrics are the phone's: one archived row per kind
- * under the same derived uid (SyncStamp.importUid), so the phone's and this
- * computer's rows land on one metric.
+ * (clock-use/, weather-use/), a day sealed once it is over everywhere (the
+ * phone's rule), never rewritten, main record only — which [FamilyUseFiles]
+ * already reads on every device. The metrics are the phone's: one archived
+ * row per kind under the same derived uid (SyncStamp.importUid), name, unit
+ * and description, so the phone's and this computer's rows land on one metric.
  *
  * Asked a day at a time (the socket carries 64 KB a line), at most a
  * fortnight back, from the day after the newest file this computer sealed.
@@ -42,14 +45,47 @@ object DesktopFamilyUse {
     private const val HOUR_MS = 3_600_000L
     private const val DAY_MS = 24 * HOUR_MS
     private const val LOOKBACK_DAYS = 14L
-    private const val FROM_CLOCK = "From euclock (Data › Let eumeter record these): one row per stopwatch run and per lap."
+
+    /** One app's stream: where it is asked, and the phone's metric for each kind of row (null = not a kind it knows). */
+    class Source(
+        val stream: UseRows.Stream,
+        val app: EuApps.App,
+        val about: String,
+        val form: (kind: String) -> MetricForm?,
+    )
+
+    /** The phone's metrics for euclock's rows (FamilyUseImportUseCase.clock): lengths in seconds. */
+    val CLOCK = Source(
+        UseRows.CLOCK, EuApps.EUCLOCK,
+        "From euclock (Data › Let eumeter record these): one row per stopwatch run and per lap.",
+    ) { kind ->
+        val base = MetricForm(name = ClockUse.label(kind), inputType = PanelInputType.NUMERIC, accumulate = true)
+        if (ClockUse.isDuration(kind)) base.copy(unit = "s") else base
+    }
+
+    /** The phone's metrics for euweather's hours (FamilyUseImportUseCase.weather): one per quantity, in its own unit. */
+    val WEATHER = Source(
+        UseRows.WEATHER, EuApps.EUWEATHER,
+        "From euweather (More › Weather history › Let eumeter record these): the weather model's reading of each hour gone by, where you were.",
+    ) { id ->
+        WeatherKind.of(id)?.let { k ->
+            MetricForm(name = "Weather: " + k.label.lowercase(), inputType = PanelInputType.NUMERIC, accumulate = true)
+                .copy(unit = k.unit, accumulate = k.accumulate, allowDecimals = k.scale > 1)
+        }
+    }
+
+    val SOURCES: List<Source> = listOf(CLOCK, WEATHER)
 
     /** Every hour while the record is open; the first look a minute after start. Cancelled with the record. */
     suspend fun loop(store: DesktopStore) {
         delay(60_000L)
         while (true) {
-            val kinds = withContext(Dispatchers.IO) { runCatching { sealClock(store.folder, store.writerId, System.currentTimeMillis()) }.getOrDefault(emptySet()) }
-            if (kinds.isNotEmpty()) runCatching { ensureClockMetrics(store, kinds) }
+            for (src in SOURCES) {
+                val kinds = withContext(Dispatchers.IO) {
+                    runCatching { seal(src.stream, store.folder, store.writerId, System.currentTimeMillis()) { f, t -> askApp(src.app, f, t) } }.getOrDefault(emptySet())
+                }
+                if (kinds.isNotEmpty()) runCatching { ensureMetrics(store, src, kinds) }
+            }
             delay(HOUR_MS)
         }
     }
@@ -59,15 +95,12 @@ object DesktopFamilyUse {
         java.time.LocalDate.ofEpochDay(Math.floorDiv(now - DAY_MS - 12 * HOUR_MS, DAY_MS))
 
     /**
-     * Seals each finished, unsealed day euclock offers; returns the kinds of
-     * row seen (for their metrics). Nothing when euclock isn't running or its
-     * switch is off. [ask] is the socket (tests hand in their own).
+     * Seals each finished, unsealed day the app offers for [stream]; returns
+     * the kinds of row seen (for their metrics). Nothing when [ask] answers
+     * null (the app isn't running or its switch is off).
      */
-    internal fun sealClock(
-        folder: File, writer: String, now: Long,
-        ask: (from: Long, to: Long) -> String? = { from, to -> askEuclock(from, to) },
-    ): Set<String> {
-        val dir = File(File(folder, UseRows.CLOCK.dir), writer)
+    internal fun seal(stream: UseRows.Stream, folder: File, writer: String, now: Long, ask: (from: Long, to: Long) -> String?): Set<String> {
+        val dir = File(File(folder, stream.dir), writer)
         val have = dir.listFiles { f -> f.isFile }.orEmpty().mapNotNull { UseRows.dateOfFile(it.name) }.toSet()
         val last = lastOver(now)
         val newest = have.maxOrNull()?.let { java.time.LocalDate.parse(it) }
@@ -78,7 +111,7 @@ object DesktopFamilyUse {
             // every row whose local date is this day starts within 14 h of its UTC edges
             val from = day.toEpochDay() * DAY_MS - 14 * HOUR_MS
             val to = (day.toEpochDay() + 1) * DAY_MS + 14 * HOUR_MS
-            val text = ask(from, to) ?: return kinds           // euclock absent or its switch off: try again later
+            val text = ask(from, to) ?: return kinds           // the app absent or its switch off: try again later
             val rows = UseRows.parse(text).filter { it.localDate == date }
             if (rows.isNotEmpty() && date !in have) {
                 dir.mkdirs()
@@ -90,26 +123,25 @@ object DesktopFamilyUse {
         return kinds
     }
 
-    private fun askEuclock(from: Long, to: Long): String? =
-        FamilySocket.ask(EuApps.EUCLOCK, JSONObject().put("op", "use").put("arg", "$from..$to"), 4_000)
+    private fun askApp(app: EuApps.App, from: Long, to: Long): String? =
+        FamilySocket.ask(app, JSONObject().put("op", "use").put("arg", "$from..$to"), 4_000)
             ?.takeIf { it.optBoolean("ok") }?.optString("rows")
 
     /** One archived metric per kind, under the phone's derived uid; a deleted one stays deleted. */
-    fun ensureClockMetrics(store: DesktopStore, kinds: Set<String>) {
-        val stream = UseRows.CLOCK
+    fun ensureMetrics(store: DesktopStore, src: Source, kinds: Set<String>) {
+        val stream = src.stream
         val have = store.rows(T.METRICS).map { it.optString("uid") }.toSet()      // every row, deleted ones too
         for (kind in kinds.sorted()) {
             val uid = SyncStamp.importUid(stream.source, "metric", kind)
             if (uid in have) continue
-            val base = MetricForm(name = ClockUse.label(kind), inputType = PanelInputType.NUMERIC, accumulate = true)
-            val form = if (ClockUse.isDuration(kind)) base.copy(unit = "s") else base
+            val form = src.form(kind) ?: continue
             store.newRow(T.METRICS) {
                 val now = System.currentTimeMillis()
                 put("uid", uid)
                 put("name", Ops.freeMetricName(store, form.name))
                 put("inputType", form.storedInputType.name)
                 put("config", JSONObject(form.toConfigJson()).put(stream.configKey, kind).toString())
-                put("description", FROM_CLOCK)
+                put("description", src.about)
                 put("isArchived", true)
                 put("createdAt", now)
                 put("lifecycleLog", JSONArray()
