@@ -195,6 +195,9 @@ data class DrawerDoorInfo(
 data class RoomDoorInfo(
     val name: String,
     val bannerColorHex: String? = null,
+    /** The person's OWN session runs here (another person's never counts — see [othersRunning]). */
     val sessionActive: Boolean = false,
     val sessionPaused: Boolean = false,
+    /** Other people's sessions running here at the same time (shared rooms; view only). */
+    val othersRunning: Int = 0,
 )

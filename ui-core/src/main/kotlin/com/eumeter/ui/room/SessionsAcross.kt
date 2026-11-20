@@ -16,7 +16,12 @@ package com.eumeter.ui.room
  * the row's writer) never moves the phone's Home.
  *
  * Shared rooms: another PERSON's session shows as theirs and can never be
- * followed — it never drives this device.
+ * followed — it never drives this device. And it is VIEW ONLY (Jim,
+ * 2026-11-20: "other peoples sessions are definitely view only 100%"): no
+ * pause, end, discard or survey, and nothing recorded here is stamped into
+ * it ([canControl], [mine]). Several people may run their own sessions in
+ * the same room at once; none of them ends, blocks or hides another's
+ * ([displayOrder]: the person's own first).
  */
 object SessionsAcross {
 
@@ -58,6 +63,48 @@ object SessionsAcross {
             roomShared -> Whose.SOMEONE_ELSE
             else -> Whose.MY_OTHER_DEVICE
         }
+    }
+
+    /** Pause, resume, end, discard, survey, stamping: never another person's session. */
+    fun canControl(whose: Whose): Boolean = whose != Whose.SOMEONE_ELSE
+
+    /** The short reason beside a session that cannot be touched. */
+    const val VIEW_ONLY = "view only"
+
+    /**
+     * Of one room's running sessions, the one THIS device acts on (its
+     * controls, the stamp on what is recorded, the session gate): never
+     * someone else's. Followed here first, then the person's own on another
+     * device; a running one before a paused one; then the newest. Null =
+     * the person has none running in the room, whatever others run.
+     */
+    fun <S> mine(sessions: Collection<S>, whose: (S) -> Whose, paused: (S) -> Boolean, startedAt: (S) -> Long): S? =
+        sessions.filter { canControl(whose(it)) }
+            .sortedWith(compareBy<S> { whose(it) == Whose.HERE }.thenBy { !paused(it) }.thenBy { startedAt(it) })
+            .lastOrNull()
+
+    /** How a room shows several sessions at once: the person's own first (here, then elsewhere), then other people's by start. */
+    fun <S> displayOrder(sessions: Collection<S>, whose: (S) -> Whose, startedAt: (S) -> Long): List<S> =
+        sessions.sortedWith(compareBy<S> { whose(it).ordinal }.thenBy { startedAt(it) })
+
+    /** "Anna’s session · 0:12:03 · view only" — another person's session, as a quiet line under the person's own. */
+    fun othersLine(paused: Boolean, clock: String, where: String?): String =
+        "${where ?: "someone else’s"} session${if (paused) " (paused)" else ""} · $clock · $VIEW_ONLY"
+
+    /**
+     * The door's session line, several sessions at once, the person's own
+     * first: "session active" · "session active · +1 other" · "2 others’
+     * sessions" — null when nothing runs.
+     */
+    fun doorLine(mine: Boolean, minePaused: Boolean, others: Int): String? {
+        val own = if (mine) (if (minePaused) "session paused" else "session active") else null
+        val rest = when {
+            others <= 0 -> null
+            own != null -> "+$others other${if (others == 1) "" else "s"}"
+            others == 1 -> "1 other’s session"
+            else -> "$others others’ sessions"
+        }
+        return listOfNotNull(own, rest).joinToString(" · ").ifEmpty { null }
     }
 
     /** Only the person's own sessions elsewhere can be joined. */

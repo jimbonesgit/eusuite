@@ -77,8 +77,14 @@ interface RoomDao {
         updateSessionRaw(session.copy(uid = old.uid, updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId))
     }
 
-    @Query("SELECT * FROM room_sessions WHERE roomId = :roomId AND endedAt IS NULL AND deletedAt IS NULL LIMIT 1")
-    suspend fun getActiveSession(roomId: Long): RoomSessionEntity?
+    /**
+     * Every running (or paused) session of a room — a shared room may run
+     * several at once, one per person. Never pick one of these to ACT on by
+     * hand: MySessions.active returns the person's own (never another
+     * person's, which is view only).
+     */
+    @Query("SELECT * FROM room_sessions WHERE roomId = :roomId AND endedAt IS NULL AND deletedAt IS NULL ORDER BY startedAt ASC")
+    suspend fun getActiveSessions(roomId: Long): List<RoomSessionEntity>
 
     @Query("SELECT * FROM room_sessions WHERE deletedAt IS NULL ORDER BY startedAt DESC")
     fun observeSessions(): Flow<List<RoomSessionEntity>>

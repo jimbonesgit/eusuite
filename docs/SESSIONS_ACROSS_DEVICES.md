@@ -142,12 +142,45 @@ these tools have to cover.
    running the session. To name the device that *started* it in every case,
    the row would need a `startedBy` field, which means a phone DB migration.
    That was left out on purpose. Say if you want it.
-2. **Other people's sessions in shared rooms** show as theirs and never
-   drive this device. Pause and end stay available to everyone in the room,
-   as they were before. Say if they should be read-only for the person who
-   did not start the session.
+2. **Other people's sessions in shared rooms** — DECIDED 2026-11-20 (Jim:
+   "other peoples sessions are definitely view only 100%, multiple people can
+   record a session simultaneously in the same room, the sessions dont
+   conflict, interfere or compete at all"). See §6.
 3. **No "stop following here".** Following ends when the session ends. Kept
    sleek until asked for.
 4. **The desktop has no session strip on Home** (the phone has one). The
    desktop's doors show the session instead. Not ported, so that nothing is
    added unasked.
+
+## 6. Several people, one room (2026-11-20)
+
+- **View only.** Another person's session (`Whose.SOMEONE_ELSE`) shows as a
+  quiet line under the person's own — "Anna’s session · 0:12:03 · view only"
+  — with no controls (`SessionsAcross.canControl`, `othersLine`). Nothing
+  recorded here is stamped into it, and it never opens the session gate.
+- **The person's own session** is what every acting path picks
+  (`SessionsAcross.mine`: followed here, then theirs on another device;
+  running before paused; newest). Phone: `MySessions.active` replaces the
+  DAO's old one-row pick for start's refusal, pause, resume, end, discard,
+  the gate and every capture stamp; `HomeViewModel.activeSessions` holds only
+  the person's own, `othersSessions` the rest. Desktop: `Ops.activeSession`
+  (judged in the room's own store by `SessionsHere.whoseIn`), and Ops'
+  pause/resume/end/discard refuse a session that is not the person's.
+- **Simultaneous sessions.** Start is refused only by the person's OWN
+  running session, so two people each run theirs. The merge keeps both (rows
+  differ by uid; core-sync `ConcurrentSessionsTest`). The phone's start-up
+  repair (`RepairDuplicateSessionsUseCase`, planned by core-sync
+  `SessionTwins`) only ever touches rows this phone wrote, per room and
+  writer — it used to end later "twins" across everyone's rows. (It also
+  measured a room's first session against `Long.MIN_VALUE`, which
+  overflowed and took that session for a twin; fixed.)
+- **Clean slate** (the reset rows written at start, end and discard) is
+  skipped while another person's session runs in the room: the desk is
+  shared, so one person's start or end never clears the other's.
+- **Doors and banner**, mine first: the door says "session active · +1
+  other" or "2 others’ sessions" (`SessionsAcross.doorLine`); the banner
+  shows the person's own controls, then one line per other session.
+- Ownership is read from the row's writer plus the device's follow list
+  (there is still no `startedBy`, §5.1). Now that nobody else writes a
+  person's session, its writer stays one of theirs; the sticky-end restamp
+  only ever writes an already-ended row.

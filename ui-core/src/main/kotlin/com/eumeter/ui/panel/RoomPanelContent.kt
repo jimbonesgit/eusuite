@@ -42,6 +42,8 @@ fun RoomPanelContent(
     /** Double-tap: straight to the room's data space in the log. */
     onViewRoomData: (Long) -> Unit = {},
     modifier      : Modifier = Modifier,
+    /** Other people's sessions running here at once (view only); shown after the person's own. */
+    othersRunning : Int = 0,
 ) {
     val accent = parseRoomColor(bannerColorHex) ?: MaterialTheme.colorScheme.primary
     val onAccent = com.eumeter.ui.util.contrastingContentColor(accent)
@@ -78,17 +80,20 @@ fun RoomPanelContent(
                 style = MaterialTheme.typography.labelSmall,
                 color = onAccent.copy(alpha = 0.75f),
             )
-            if (sessionActive) {
+            val sessionLine = com.eumeter.ui.room.SessionsAcross.doorLine(sessionActive, sessionPaused, othersRunning)
+            if (sessionLine != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(if (sessionPaused) onAccent.copy(alpha = 0.5f) else onAccent),
+                            .background(if (sessionPaused || !sessionActive) onAccent.copy(alpha = 0.5f) else onAccent),
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text  = if (sessionPaused) "session paused" else "session active",
+                        text  = sessionLine,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelSmall,
                         color = onAccent.copy(alpha = 0.8f),
                     )

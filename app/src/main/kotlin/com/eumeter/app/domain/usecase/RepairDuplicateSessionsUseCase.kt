@@ -15,12 +15,17 @@ import javax.inject.Inject
  * visible in-app and as duplicate session files in the backup; the race
  * itself is now closed by a mutex in HomeViewModel.startSession).
  *
- * Conservative by design:
+ * Conservative by design, and planned by core-sync SessionTwins (tested
+ * there): only rows THIS phone wrote are ever touched, judged per room and
+ * writer — so another person's session running beside the person's own in
+ * a shared room is never ended or discarded (Jim, 2026-11-20: sessions
+ * "dont conflict, interfere or compete at all").
  *  - A session is tombstoned ONLY when it is provably a race artifact: same
- *    room, started within 10 seconds of a kept session, and ZERO linked data
- *    (no entries, pulses, notes, hues or audio carry its id).
- *  - If a room somehow still has several ACTIVE sessions, the earliest keeps
- *    running and the later ones are ENDED (never deleted) — their data stays.
+ *    room and writer, started within 10 seconds of a kept session, and ZERO
+ *    linked data (no entries, pulses, notes, hues or audio carry its id).
+ *  - If this phone still has several ACTIVE sessions of its own in a room,
+ *    the earliest keeps running and the later ones are ENDED (never
+ *    deleted) — their data stays.
  */
 class RepairDuplicateSessionsUseCase @Inject constructor(
     private val roomDao: RoomDao,
@@ -43,26 +48,14 @@ class RepairDuplicateSessionsUseCase @Inject constructor(
             addAll(hueDao.linkedSessionIds())
             addAll(audioDao.linkedSessionIds())
         }
+        val byId = sessions.associateBy { it.id }
+        val plan = com.eumeter.app.domain.sync.SessionTwins.plan(
+            sessions.map { com.eumeter.app.domain.sync.SessionTwins.Row(it.id, it.roomId, it.startedAt, it.endedAt, it.writerId, it.id in linkedIds) },
+            com.eumeter.app.domain.sync.SyncStamp.writerId,
+        )
+        if (plan.isEmpty) return
         val now = System.currentTimeMillis()
-        val tombstoned = mutableSetOf<Long>()
-        sessions.groupBy { it.roomId }.values.forEach { roomSessions ->
-            val sorted = roomSessions.sortedBy { it.startedAt }
-            var keptStart = Long.MIN_VALUE
-            for (s in sorted) {
-                if (s.startedAt - keptStart <= 10_000 && s.id !in linkedIds) {
-                    roomDao.updateSession(
-                        s.copy(deletedAt = now, endedAt = s.endedAt ?: s.startedAt),
-                    )
-                    tombstoned += s.id
-                } else {
-                    keptStart = s.startedAt
-                }
-            }
-            // Invariant: at most one active session per room. Data survives —
-            // later twins are ended, never removed.
-            sorted.filter { it.id !in tombstoned && it.endedAt == null }
-                .drop(1)
-                .forEach { roomDao.updateSession(it.copy(endedAt = now)) }
-        }
+        plan.discard.forEach { id -> byId[id]?.let { s -> roomDao.updateSession(s.copy(deletedAt = now, endedAt = s.endedAt ?: s.startedAt)) } }
+        plan.end.forEach { id -> byId[id]?.let { s -> roomDao.updateSession(s.copy(endedAt = now)) } }
     }
 }

@@ -24,6 +24,7 @@ class FamilyDeletes @Inject constructor(
     private val metricRepository: MetricRepository,
     private val panelRepository: PanelRepository,
     private val roomDao: RoomDao,
+    private val mySessions: MySessions,
     private val drawerDao: DrawerDao,
     private val drawerAdmin: DrawerAdminUseCase,
     private val leaveRoom: LeaveRoomUseCase,
@@ -78,7 +79,7 @@ class FamilyDeletes @Inject constructor(
             // link is severed (deleting a shared room IS leaving it).
             FamilyDeleteAsk.Kind.ROOM -> {
                 val room = roomDao.getRoomById(a.rowId) ?: return
-                roomDao.getActiveSession(room.id)?.let { s ->
+                mySessions.active(room.id)?.let { s -> // the person's own; another person's session in a shared room is theirs (view only)
                     val now = System.currentTimeMillis()
                     roomDao.updateSession(s.copy(
                         endedAt = now,

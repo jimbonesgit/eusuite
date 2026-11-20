@@ -69,10 +69,17 @@ fun RoomModeHeader(
     val room = remember(revision) {
         store.rows(T.ROOMS).firstOrNull { it.optString("uid") == store.roomUid }
     }
-    val session = remember(revision) { Ops.activeSession(store) }
+    val followRev by com.eumeter.desktop.store.SessionsHere.followRev.collectAsState()
+    // The person's OWN session (never another person's — view only, Jim 2026-11-20) …
+    val session = remember(revision, followRev) { Ops.activeSession(store) }
+    // … and other people's running here at the same time: shown, never touched.
+    val others = remember(revision, followRev) {
+        Ops.othersSessions(store).map { o ->
+            o to runCatching { com.eumeter.desktop.store.SessionsHere.describe(mainStore ?: store, store, roomName, o).where }.getOrNull()
+        }
+    }
     // ONE SESSION, EVERY DEVICE (docs/SESSIONS_ACROSS_DEVICES.md): whose it
     // is as this computer sees it — null words = followed here.
-    val followRev by com.eumeter.desktop.store.SessionsHere.followRev.collectAsState()
     val where = remember(revision, followRev, session?.optString("uid"), session?.optString("writerId")) {
         session?.let { s ->
             runCatching { com.eumeter.desktop.store.SessionsHere.describe(mainStore ?: store, store, roomName, s) }.getOrNull()
@@ -139,8 +146,8 @@ fun RoomModeHeader(
     // A live clock while the session runs, so the elapsed time is true
     // rather than frozen at whatever it was when the screen last drew.
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(session?.optString("uid"), paused) {
-        while (session != null && !paused) {
+    LaunchedEffect(session?.optString("uid"), paused, others.isEmpty()) {
+        while ((session != null && !paused) || others.isNotEmpty()) {
             now = System.currentTimeMillis()
             kotlinx.coroutines.delay(1_000)
         }
@@ -290,6 +297,20 @@ fun RoomModeHeader(
                     Text("Discard", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+        // OTHER PEOPLE'S SESSIONS here at the same time: one quiet line each,
+        // under the person's own, never a control — "Anna’s session · 0:12:03 · view only".
+        others.forEach { (o, whose) ->
+            val oPaused = o.lngOrNull("pauseStartedAt") != null
+            val oPausedMs = o.optLong("pausedAccumMs") + (o.lngOrNull("pauseStartedAt")?.let { now - it } ?: 0L)
+            val secs = ((now - o.optLong("startedAt") - oPausedMs) / 1000).coerceAtLeast(0)
+            Text(
+                com.eumeter.ui.room.SessionsAcross.othersLine(oPaused, "%d:%02d:%02d".format(secs / 3600, (secs % 3600) / 60, secs % 60), whose),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 16.dp, end = 8.dp, bottom = 4.dp),
+            )
         }
         // THE SESSION RUNS ELSEWHERE: how old this computer's picture of it
         // is, past a couple of minutes, with the room's quick sync beside it;

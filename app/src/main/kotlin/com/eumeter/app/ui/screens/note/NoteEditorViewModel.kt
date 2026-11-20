@@ -63,11 +63,11 @@ class NoteEditorViewModel @Inject constructor(
         val rooms = roomDao.observeRooms().first().associateBy { it.id }
         val writersJson = settings.knownWriters.first()
         val myUser = runCatching { settings.getOrCreateUserUid() }.getOrNull()
-        val described = com.eumeter.app.family.OwnSessions.describe(
-            appContext, active.associateBy { it.roomId }, rooms,
-            com.eumeter.app.family.OwnSessions.followed.value, writersJson, myUser,
+        // each session classified on its own: a shared room may run several at once, one per person
+        val split = com.eumeter.app.family.OwnSessions.split(
+            appContext, active, rooms, com.eumeter.app.family.OwnSessions.followed.value, writersJson, myUser,
         )
-        val others = active.filter { described[it.roomId]?.whose == com.eumeter.ui.room.SessionsAcross.Whose.MY_OTHER_DEVICE }
+        val others = active.filter { split.whose[it.uid] == com.eumeter.ui.room.SessionsAcross.Whose.MY_OTHER_DEVICE }
         if (others.isEmpty()) return
         val known = runCatching { org.json.JSONObject(writersJson) }.getOrDefault(org.json.JSONObject())
         val decision = com.eumeter.ui.note.NoteElsewhere.decide(

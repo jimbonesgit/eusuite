@@ -56,6 +56,22 @@ object SessionsHere {
         room.rows("writers").any { val u = it.optString("userUid"); u.isNotBlank() && myUserUid.isNotBlank() && u != myUserUid } ||
             runCatching { EusyncCall.carryOf(roomName) != null }.getOrDefault(false)
 
+    /**
+     * Whose [session] is, judged inside one room's own store (its writers
+     * registry and the person's identity) — cheap enough for every stamp
+     * and control: followed here, the row's writer is this computer or one
+     * of the person's devices, or an unknown writer in a room nobody else
+     * writes in = the person's own; otherwise someone else's (view only).
+     */
+    fun whoseIn(room: DesktopStore, session: JSONObject, followed: Set<String>? = Prefs.followedSessions()): SessionsAcross.Whose {
+        val writerId = session.optString("writerId")
+        val row = room.rows("writers").firstOrNull { it.optString("writerId") == writerId }
+        val w = row?.let { SessionsAcross.Writer(it.optString("name").ifBlank { null }, it.optString("userUid").ifBlank { null }, it.optString("userName").ifBlank { null }) }
+        val me = room.userUid
+        val shared = room.rows("writers").any { val u = it.optString("userUid"); u.isNotBlank() && me.isNotBlank() && u != me }
+        return SessionsAcross.whose(follows(session, room.writerId, followed), writerId, room.writerId, w, me, shared)
+    }
+
     data class Where(val whose: SessionsAcross.Whose, val where: String?, val deviceName: String?)
 
     fun describe(main: DesktopStore, room: DesktopStore, roomName: String, session: JSONObject): Where {
@@ -78,7 +94,7 @@ object SessionsHere {
 
     // ── Running sessions of every room, from the folders ────────────────
 
-    private class Cached(val key: String, val open: List<JSONObject>)
+    private class Cached(val key: String, val open: List<JSONObject>, val writers: List<JSONObject>)
     private val byFolder = HashMap<String, Cached>()
     private var foldersAt = 0L
     private var folders: Map<String, File> = emptyMap()
@@ -107,34 +123,86 @@ object SessionsHere {
      * file moved.
      */
     @Synchronized
-    fun openSessionsIn(dir: File): List<JSONObject> {
+    fun openSessionsIn(dir: File): List<JSONObject> = readFolder(dir).open
+
+    /** The room folder's writers registry (newest row per writer), read alongside its sessions. */
+    @Synchronized
+    fun writersIn(dir: File): List<JSONObject> = readFolder(dir).writers
+
+    private fun readFolder(dir: File): Cached {
         val files = listOf(File(dir, "data.json")) +
             (File(dir, Journal.DIR_NAME).listFiles()?.filter { it.isFile && it.name.endsWith(".jsonl") }.orEmpty())
         val key = files.filter { it.isFile }.joinToString("|") { "${it.name}:${it.length()}:${it.lastModified()}" }
-        byFolder[dir.absolutePath]?.takeIf { it.key == key }?.let { return it.open }
+        byFolder[dir.absolutePath]?.takeIf { it.key == key }?.let { return it }
         val newest = HashMap<String, JSONObject>()
+        val writers = HashMap<String, JSONObject>()
         fun offer(row: JSONObject) {
             val uid = MergeCore.uidOf(row) ?: return
             val cur = newest[uid]
             if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) newest[uid] = row
         }
+        fun offerWriter(row: JSONObject) {
+            val id = row.optString("writerId").ifBlank { return }
+            val cur = writers[id]
+            if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) writers[id] = row
+        }
         runCatching {
             val f = files.first()
-            if (f.isFile) JSONObject(f.readText()).optJSONArray(T.SESSIONS)?.let { arr ->
-                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let(::offer)
+            if (f.isFile) JSONObject(f.readText()).let { rec ->
+                rec.optJSONArray(T.SESSIONS)?.let { arr -> for (i in 0 until arr.length()) arr.optJSONObject(i)?.let(::offer) }
+                rec.optJSONArray("writers")?.let { arr -> for (i in 0 until arr.length()) arr.optJSONObject(i)?.let(::offerWriter) }
             }
         }
         files.drop(1).forEach { f ->
-            runCatching { Journal.parse(f.readText()).filter { it.first == T.SESSIONS }.forEach { offer(it.second) } }
+            runCatching {
+                Journal.parse(f.readText()).forEach { (table, row) ->
+                    if (table == T.SESSIONS) offer(row) else if (table == "writers") offerWriter(row)
+                }
+            }
         }
         val open = newest.values.filter { (it.isNull("endedAt") || !it.has("endedAt")) && (it.isNull("deletedAt") || !it.has("deletedAt")) }
-        byFolder[dir.absolutePath] = Cached(key, open)
-        return open
+        return Cached(key, open, writers.values.toList()).also { byFolder[dir.absolutePath] = it }
     }
 
-    /** room uid → its running session (the newest), across every room folder. */
-    fun runningByRoom(main: DesktopStore): Map<String, JSONObject> =
-        roomFolders(main).mapNotNull { (uid, dir) ->
-            openSessionsIn(dir).maxByOrNull { it.optLong("startedAt") }?.let { uid to it }
+    /** Field set on [runningByRoom]'s rows: how many OTHER people's sessions run in that room too. */
+    const val OTHERS_RUNNING = "_othersRunning"
+    /** Field set on [runningByRoom]'s rows: the row is the person's own session (false = only others run there). */
+    const val MINE = "_mine"
+
+    /**
+     * Whose a session read off a room folder is: followed here, written by
+     * this computer or one of the person's devices (the main registry names
+     * them), else judged by the room folder's own registry.
+     */
+    fun whoseInFolder(main: DesktopStore, folderWriters: List<JSONObject>, session: JSONObject, followed: Set<String>? = Prefs.followedSessions()): SessionsAcross.Whose {
+        val writerId = session.optString("writerId")
+        val row = main.rows("writers").firstOrNull { it.optString("writerId") == writerId }
+            ?: folderWriters.firstOrNull { it.optString("writerId") == writerId }
+        val w = row?.let { SessionsAcross.Writer(it.optString("name").ifBlank { null }, it.optString("userUid").ifBlank { null }, it.optString("userName").ifBlank { null }) }
+        val me = main.userUid
+        val shared = folderWriters.any { val u = it.optString("userUid"); u.isNotBlank() && me.isNotBlank() && u != me }
+        return SessionsAcross.whose(follows(session, main.writerId, followed), writerId, main.writerId, w, me, shared)
+    }
+
+    /**
+     * room uid → its running session across every room folder: the
+     * PERSON'S OWN when they have one (followed here first, running before
+     * paused, newest), else another person's (the oldest) — never one
+     * chosen over the other by start time alone. Each returned row is a
+     * copy carrying [MINE] and [OTHERS_RUNNING] (other people's sessions
+     * running there at once, view only) for the doors.
+     */
+    fun runningByRoom(main: DesktopStore): Map<String, JSONObject> {
+        val followed = Prefs.followedSessions()
+        return roomFolders(main).mapNotNull { (uid, dir) ->
+            val open = openSessionsIn(dir)
+            if (open.isEmpty()) return@mapNotNull null
+            val writers = writersIn(dir)
+            val whose = open.associateWith { whoseInFolder(main, writers, it, followed) }
+            val mine = SessionsAcross.mine(open, { whose.getValue(it) }, { !it.isNull("pauseStartedAt") && it.has("pauseStartedAt") }, { it.optLong("startedAt") })
+            val others = SessionsAcross.displayOrder(open.filter { !SessionsAcross.canControl(whose.getValue(it)) }, { whose.getValue(it) }, { it.optLong("startedAt") })
+            val pick = mine ?: others.first()
+            uid to JSONObject(pick.toString()).put(MINE, mine != null).put(OTHERS_RUNNING, others.size)
         }.toMap()
+    }
 }

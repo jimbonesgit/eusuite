@@ -23,6 +23,8 @@ class LogMetricEntryUseCase @Inject constructor(
     private val activeRoomStore: ActiveRoomStore,
     private val roomDao: RoomDao,
     private val panelDao: PanelDao,
+    /** The person's own session in a room — never another person's (view only). */
+    private val mySessions: com.eumeter.app.family.MySessions,
 ) {
 
     /** The session [metricId] would be stamped with RIGHT NOW — for callers
@@ -32,7 +34,7 @@ class LogMetricEntryUseCase @Inject constructor(
         ResolvedSession(
             activeRoomStore.activeRoomId.value
                 ?.takeIf { rid -> metricBelongsToRoom(metricId, rid) }
-                ?.let { roomDao.getActiveSession(it)?.id },
+                ?.let { mySessions.active(it)?.id },
         )
     // Note on SURVEY metrics: completing a survey logs a binary companion entry
     // (valueBool = true, "survey entered") through here. These entries power
@@ -72,7 +74,7 @@ class LogMetricEntryUseCase @Inject constructor(
             resolvedSession != null -> resolvedSession.sessionId
             else -> activeRoomStore.activeRoomId.value
                 ?.takeIf { rid -> metricBelongsToRoom(metricId, rid) }
-                ?.let { roomDao.getActiveSession(it)?.id }
+                ?.let { mySessions.active(it)?.id }
         }
         val entry = MetricEntry(
             metricId = metricId,

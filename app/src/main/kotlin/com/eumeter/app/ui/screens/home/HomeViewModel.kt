@@ -67,6 +67,8 @@ class HomeViewModel @Inject constructor(
     private val archiveNoteUseCase: com.eumeter.app.domain.usecase.ArchiveNoteUseCase,
     private val resetMetrics: ResetMetricsUseCase,
     private val roomDao: RoomDao,
+    /** The person's own session in a room (never another person's — view only). */
+    private val mySessions: com.eumeter.app.family.MySessions,
     private val drawerDao: com.eumeter.app.data.local.dao.DrawerDao,
     private val metricEntryDao: com.eumeter.app.data.local.dao.MetricEntryDao,
     private val repairCabinets: com.eumeter.app.domain.usecase.RepairCabinetsUseCase,
@@ -318,10 +320,26 @@ class HomeViewModel @Inject constructor(
         .map { list -> list.associateBy { it.id } }
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
-    /** roomId → active session (running or paused). Drives door indicators + home strip. */
+    /**
+     * Every running session, split per room: the person's own (what this
+     * phone acts on) and other people's (shared rooms; view only — Jim,
+     * 2026-11-20). Several people may run sessions in one room at once.
+     */
+    private val roomSessions: StateFlow<com.eumeter.app.family.OwnSessions.RoomSessions> =
+        combine(roomDao.observeActiveSessions(), com.eumeter.app.family.OwnSessions.followed, settingsDataStore.knownWriters, rooms) { list, followed, writersJson, roomMap ->
+            com.eumeter.app.family.OwnSessions.split(
+                appContext, list, roomMap, followed, writersJson,
+                runCatching { settingsDataStore.getOrCreateUserUid() }.getOrNull(),
+            )
+        }.stateIn(viewModelScope, SharingStarted.Lazily, com.eumeter.app.family.OwnSessions.RoomSessions(emptyMap(), emptyMap(), emptyMap(), emptyMap()))
+
+    /** roomId → the person's own active session (running or paused) — never another person's. Drives the banner's controls, door indicators + home strip. */
     val activeSessions: StateFlow<Map<Long, RoomSessionEntity>> =
-        roomDao.observeActiveSessions()
-            .map { list -> list.associateBy { it.roomId } }
+        roomSessions.map { it.mine }.stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+
+    /** roomId → other people's running sessions there, with whose words ("Anna’s"), in display order. View only. */
+    val othersSessions: StateFlow<Map<Long, List<Pair<RoomSessionEntity, String?>>>> =
+        roomSessions.map { r -> r.others.mapValues { (_, l) -> l.map { it to r.words[it.uid] } } }
             .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
     // ── ONE SESSION, EVERY DEVICE (docs/SESSIONS_ACROSS_DEVICES.md) ───────
@@ -356,6 +374,7 @@ class HomeViewModel @Inject constructor(
      *  them is general recording, so the room's gate has no say. */
     fun sessionGateOk(metricId: Long? = null): Boolean {
         val roomId = activeRoomStore.activeRoomId.value ?: return true
+        // the person's OWN session opens the gate; another person's never does (theirs is view only)
         if (activeSessions.value.containsKey(roomId)) return true
         if (metricId != null && !metricInRoom(metricId, roomId)) return true
         // Rooms choose their own discipline: session-required rooms nudge and
@@ -1453,7 +1472,7 @@ class HomeViewModel @Inject constructor(
      */
     fun requestStartSession(roomId: Long) {
         viewModelScope.launch {
-            if (roomDao.getActiveSession(roomId) != null) return@launch
+            if (mySessions.active(roomId) != null) return@launch
             val room = roomDao.getRoomById(roomId) ?: return@launch
             val survey = roomStartSurvey(room)
             when {
@@ -1584,6 +1603,9 @@ class HomeViewModel @Inject constructor(
             JSONObject(room?.config ?: "{}").optBoolean("sessionCleanSlate", true)
         }.getOrDefault(true)
         if (!cleanSlate) return
+        // Another person's session runs here too: the room's desk is theirs as much as the person's,
+        // so neither one's start or end clears it (sessions never interfere — Jim, 2026-11-20).
+        if (mySessions.othersRunning(roomId)) return
         val now = System.currentTimeMillis()
         fun metricsOf(p: com.eumeter.app.domain.model.PanelWithMetrics): List<Metric> =
             if (runCatching { JSONObject(p.panel.displayConfig).optBoolean("superRoom") }
@@ -1626,11 +1648,11 @@ class HomeViewModel @Inject constructor(
      *  certain this call starts the session. True when it did. */
     private suspend fun startSessionLocked(roomId: Long, params: suspend () -> String?): Boolean =
         sessionStartMutex.withLock {
-            if (roomDao.getActiveSession(roomId) != null) return@withLock false
+            if (mySessions.active(roomId) != null) return@withLock false
             writeCleanSlateResets(roomId)
             // Re-check after the resets — the second tap of a double-tap
             // must find the first one's session, not slip past it.
-            if (roomDao.getActiveSession(roomId) != null) return@withLock false
+            if (mySessions.active(roomId) != null) return@withLock false
             val paramsJson = params()
             val session = RoomSessionEntity(
                 roomId     = roomId,
@@ -1650,7 +1672,7 @@ class HomeViewModel @Inject constructor(
      */
     fun discardSession(roomId: Long) {
         viewModelScope.launch {
-            val sess = roomDao.getActiveSession(roomId) ?: return@launch
+            val sess = mySessions.active(roomId) ?: return@launch
             val now = System.currentTimeMillis()
             val extraPause = sess.pauseStartedAt?.let { now - it } ?: 0L
             roomDao.updateSession(sess.copy(
@@ -1689,7 +1711,7 @@ class HomeViewModel @Inject constructor(
 
     fun pauseSession(roomId: Long) {
         viewModelScope.launch {
-            val s = roomDao.getActiveSession(roomId) ?: return@launch
+            val s = mySessions.active(roomId) ?: return@launch
             if (s.pauseStartedAt == null) {
                 roomDao.updateSession(s.copy(pauseStartedAt = System.currentTimeMillis()))
                 // The session may be running on another device too: carry it.
@@ -1700,7 +1722,7 @@ class HomeViewModel @Inject constructor(
 
     fun resumeSession(roomId: Long) {
         viewModelScope.launch {
-            val s = roomDao.getActiveSession(roomId) ?: return@launch
+            val s = mySessions.active(roomId) ?: return@launch
             val pausedAt = s.pauseStartedAt ?: return@launch
             roomDao.updateSession(s.copy(
                 pauseStartedAt = null,
@@ -1713,7 +1735,7 @@ class HomeViewModel @Inject constructor(
     /** Save & end: closes the session (folding any open pause) and returns home. */
     fun endSession(roomId: Long) {
         viewModelScope.launch {
-            val s = roomDao.getActiveSession(roomId) ?: return@launch
+            val s = mySessions.active(roomId) ?: return@launch
             val now = System.currentTimeMillis()
             val extraPause = s.pauseStartedAt?.let { now - it } ?: 0L
             roomDao.updateSession(s.copy(
@@ -1752,7 +1774,7 @@ class HomeViewModel @Inject constructor(
     fun archiveRoom(roomId: Long) {
         viewModelScope.launch {
             val room = roomDao.getRoomById(roomId) ?: return@launch
-            roomDao.getActiveSession(roomId)?.let { endSessionRow(it) }
+            mySessions.active(roomId)?.let { endSessionRow(it) }
             roomDao.updateRoom(room.copy(isArchived = true))
             doorPanelsFor(roomId).forEach { panelRepository.deletePanel(it) }
             if (activeRoomStore.activeRoomId.value == roomId) exitRoomView()
@@ -1768,7 +1790,7 @@ class HomeViewModel @Inject constructor(
     fun deleteRoom(roomId: Long) {
         viewModelScope.launch {
             val room = roomDao.getRoomById(roomId) ?: return@launch
-            roomDao.getActiveSession(roomId)?.let { endSessionRow(it) }
+            mySessions.active(roomId)?.let { endSessionRow(it) }
             val allPanels = panelRepository.observePanelsWithMetrics().first()
             val interior  = allPanels.filter { it.panel.roomId == roomId }
             val interiorMetricIds = interior.allMetricIds()
@@ -1844,7 +1866,7 @@ class HomeViewModel @Inject constructor(
             // (Jim: "turned off repeatedly, the top bar still shows
             // sessions"). A room without sessions cannot have one open.
             if (!roomUsesSessions(room)) {
-                roomDao.getActiveSession(room.id)?.let { endSessionRow(it) }
+                mySessions.active(room.id)?.let { endSessionRow(it) }
             }
             // Keep door panels' displayed name in sync with the room's name.
             panelRepository.observePanelsWithMetrics().first()

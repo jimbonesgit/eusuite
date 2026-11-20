@@ -59,11 +59,27 @@ object Ops {
     // gate — so the desktop having no way to start one meant a room could
     // be entered but never used.
 
-    /** The room's running session, if any. */
+    /** Every running (or paused) session of the room — several people may run their own at once. */
+    fun openSessions(store: DesktopStore): List<JSONObject> =
+        store.rows(T.SESSIONS).filter { it.isLive && it.isNull("endedAt") }
+
+    /**
+     * The person's OWN running session in the room, if any — what this
+     * computer acts on (controls, stamps, the gate). Another person's
+     * session is never returned: it is view only (Jim, 2026-11-20).
+     */
     fun activeSession(store: DesktopStore): JSONObject? =
-        store.rows(T.SESSIONS)
-            .filter { it.isLive && it.isNull("endedAt") }
-            .maxByOrNull { it.optLong("startedAt") }
+        com.eumeter.ui.room.SessionsAcross.mine(openSessions(store), { SessionsHere.whoseIn(store, it) },
+            { it.lngOrNull("pauseStartedAt") != null }, { it.optLong("startedAt") })
+
+    /** Other people's sessions running in the room now, oldest first: shown, never touched. */
+    fun othersSessions(store: DesktopStore): List<JSONObject> =
+        openSessions(store).filter { !com.eumeter.ui.room.SessionsAcross.canControl(SessionsHere.whoseIn(store, it)) }
+            .sortedBy { it.optLong("startedAt") }
+
+    /** May this computer pause, end or discard [session]? Never another person's. */
+    fun mayControl(store: DesktopStore, session: JSONObject): Boolean =
+        com.eumeter.ui.room.SessionsAcross.canControl(SessionsHere.whoseIn(store, session))
 
     /**
      * [startResponse] is the room's START SURVEY response for this sitting,
@@ -117,12 +133,14 @@ object Ops {
     }
 
     fun pauseSession(store: DesktopStore, session: JSONObject) {
+        if (!mayControl(store, session)) return
         store.editRow(T.SESSIONS, session.optString("uid")) {
             put("pauseStartedAt", System.currentTimeMillis())
         }
     }
 
     fun resumeSession(store: DesktopStore, session: JSONObject) {
+        if (!mayControl(store, session)) return
         val startedPause = session.lngOrNull("pauseStartedAt") ?: return
         val accrued = session.optLong("pausedAccumMs") + (System.currentTimeMillis() - startedPause)
         store.editRow(T.SESSIONS, session.optString("uid")) {
@@ -136,6 +154,7 @@ object Ops {
      * recorded duration counts only what the session was actually awake for.
      */
     fun endSession(store: DesktopStore, session: JSONObject) {
+        if (!mayControl(store, session)) return
         val now = System.currentTimeMillis()
         val extraPause = session.lngOrNull("pauseStartedAt")?.let { now - it } ?: 0L
         store.editRow(T.SESSIONS, session.optString("uid")) {
@@ -147,6 +166,7 @@ object Ops {
 
     /** Throw the visit away — it was not a data point. */
     fun discardSession(store: DesktopStore, session: JSONObject) {
+        if (!mayControl(store, session)) return
         store.tombstone(T.SESSIONS, session.optString("uid"))
     }
 

@@ -392,8 +392,13 @@ class HomeAdapter(
                         JSONObject(row.strOrNull("config") ?: "{}")
                             .optString("bannerColorHex").takeIf { it.isNotBlank() }
                     }.getOrNull(),
-                    sessionActive = row.optString("uid") in sessions || row.optString("uid") in running,
-                    sessionPaused = running[row.optString("uid")]?.let { it.has("pauseStartedAt") && !it.isNull("pauseStartedAt") } == true,
+                    // the person's OWN session; other people's (shared rooms) are counted beside it, view only
+                    sessionActive = row.optString("uid") in sessions ||
+                        running[row.optString("uid")]?.optBoolean(com.eumeter.desktop.store.SessionsHere.MINE, true) == true,
+                    sessionPaused = running[row.optString("uid")]?.let {
+                        it.optBoolean(com.eumeter.desktop.store.SessionsHere.MINE, true) && it.has("pauseStartedAt") && !it.isNull("pauseStartedAt")
+                    } == true,
+                    othersRunning = running[row.optString("uid")]?.optInt(com.eumeter.desktop.store.SessionsHere.OTHERS_RUNNING, 0) ?: 0,
                 )
             }.toMap()
     }

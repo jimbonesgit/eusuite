@@ -74,6 +74,61 @@ object OwnSessions {
         }.toSet()
     }
 
+    /** Whose [s] is, as this phone sees it ([known] = the writers registry). */
+    fun whoseOf(
+        s: RoomSessionEntity,
+        me: String,
+        followed: Set<String>?,
+        known: org.json.JSONObject,
+        myUserUid: String?,
+        shared: Boolean,
+    ): SessionsAcross.Whose =
+        SessionsAcross.whose(follows(s, me, followed), s.writerId, me, writerOf(known, s.writerId), myUserUid, shared)
+
+    /** A room other people may write in: shared live, or carried by eusync. */
+    fun roomShared(context: Context, room: com.eumeter.app.data.local.entity.RoomEntity): Boolean =
+        runCatching { org.json.JSONObject(room.config).optBoolean("sharedLive") }.getOrDefault(false) ||
+            runCatching { com.eumeter.app.ui.EusyncRooms.carryOf(context, room.name) != null }.getOrDefault(false)
+
+    /** Every running session, split per room into the person's own pick and other people's (view only, in display order). */
+    data class RoomSessions(
+        /** roomId → the session this phone acts on (never someone else's). */
+        val mine: Map<Long, RoomSessionEntity>,
+        /** roomId → other people's running sessions, oldest first. */
+        val others: Map<Long, List<RoomSessionEntity>>,
+        /** session uid → whose. */
+        val whose: Map<String, SessionsAcross.Whose>,
+        /** session uid → the quiet words ("on Desktop", "Anna’s"); null = followed here. */
+        val words: Map<String, String?>,
+    )
+
+    fun split(
+        context: Context,
+        active: Collection<RoomSessionEntity>,
+        rooms: Map<Long, com.eumeter.app.data.local.entity.RoomEntity>,
+        followed: Set<String>?,
+        writersJson: String,
+        myUserUid: String?,
+    ): RoomSessions {
+        val known = runCatching { org.json.JSONObject(writersJson) }.getOrDefault(org.json.JSONObject())
+        val me = SyncStamp.writerId
+        val live = active.filter { it.endedAt == null && it.deletedAt == null }
+        val sharedByRoom = HashMap<Long, Boolean>()
+        val whose = live.associate { s ->
+            val shared = sharedByRoom.getOrPut(s.roomId) { rooms[s.roomId]?.let { roomShared(context, it) } ?: false }
+            s.uid to whoseOf(s, me, followed, known, myUserUid, shared)
+        }
+        val byRoom = live.groupBy { it.roomId }
+        val mine = byRoom.mapNotNull { (roomId, list) ->
+            SessionsAcross.mine(list, { whose.getValue(it.uid) }, { it.pauseStartedAt != null }, { it.startedAt })?.let { roomId to it }
+        }.toMap()
+        val others = byRoom.mapValues { (_, list) ->
+            SessionsAcross.displayOrder(list.filter { !SessionsAcross.canControl(whose.getValue(it.uid)) }, { whose.getValue(it.uid) }, { it.startedAt })
+        }.filterValues { it.isNotEmpty() }
+        val words = live.associate { s -> s.uid to SessionsAcross.where(whose.getValue(s.uid), s.writerId, me, writerOf(known, s.writerId)) }
+        return RoomSessions(mine, others, whose, words)
+    }
+
     /** roomId → whose its active session is. */
     fun describe(
         context: Context,

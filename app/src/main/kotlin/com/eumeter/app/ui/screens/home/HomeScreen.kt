@@ -237,6 +237,8 @@ fun HomeScreen(
     val rooms                  by viewModel.rooms.collectAsStateWithLifecycle()
     val activeSessions         by viewModel.activeSessions.collectAsStateWithLifecycle()
     val sessionWhere           by viewModel.sessionWhere.collectAsStateWithLifecycle()
+    /** Other people's sessions per room (shared rooms): shown, never touched. */
+    val othersSessions         by viewModel.othersSessions.collectAsStateWithLifecycle()
     val roomParamsRequest      by viewModel.roomParamsRequest.collectAsStateWithLifecycle()
     val alarmRings             by viewModel.alarmRings.collectAsStateWithLifecycle()
     // Close app when back is pressed on the home screen (root destination).
@@ -807,6 +809,7 @@ fun HomeScreen(
                 onEnd     = { viewModel.endSession(chromeRoom.id) },
                 onDiscard = { viewModel.discardSession(chromeRoom.id) },
                 where     = sessionWhere[chromeRoom.id]?.where,
+                others    = othersSessions[chromeRoom.id].orEmpty(),
                 onJoin    = if (sessionWhere[chromeRoom.id]?.whose == com.eumeter.ui.room.SessionsAcross.Whose.MY_OTHER_DEVICE)
                     ({ viewModel.joinSession(chromeRoom.id) }) else null,
             )
@@ -1551,6 +1554,7 @@ fun HomeScreen(
                                         bannerColorHex = HomeViewModel.roomBannerColor(room),
                                         sessionActive  = activeSessions.containsKey(roomId),
                                         sessionPaused  = activeSessions[roomId]?.pauseStartedAt != null,
+                                        othersRunning  = othersSessions[roomId]?.size ?: 0,
                                     )
                                 }
                             },
@@ -2052,6 +2056,7 @@ fun HomeScreen(
                             bannerColorHex = HomeViewModel.roomBannerColor(room),
                             sessionActive  = activeSessions.containsKey(roomId),
                             sessionPaused  = activeSessions[roomId]?.pauseStartedAt != null,
+                            othersRunning  = othersSessions[roomId]?.size ?: 0,
                         )
                     }
                 },
@@ -4340,6 +4345,7 @@ private fun CompoundFolderAccessOverlay(
                                         bannerColorHex = info?.bannerColorHex,
                                         sessionActive  = info?.sessionActive == true,
                                         sessionPaused  = info?.sessionPaused == true,
+                                        othersRunning  = info?.othersRunning ?: 0,
                                         onOpenRoom     = { rid -> onClose(); onOpenRoom(rid) },
                                         onViewRoomData = {},
                                         onLongPress    = { editing = true },
@@ -5618,6 +5624,8 @@ private fun RoomModeHeader(
     where: String? = null,
     /** "Join on this phone" — the person's own session on another device. */
     onJoin: (() -> Unit)? = null,
+    /** Other people's sessions running here at once, with whose words: shown, VIEW ONLY (no controls). */
+    others: List<Pair<RoomSessionEntity, String?>> = emptyList(),
 ) {
     val accent = parseColorOrNull(HomeViewModel.roomBannerColor(room))
         ?: MaterialTheme.colorScheme.primary
@@ -5630,8 +5638,8 @@ private fun RoomModeHeader(
     var confirmDiscard by remember(session?.id) { mutableStateOf(false) }
 
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(session?.id, paused) {
-        if (session == null) return@LaunchedEffect
+    LaunchedEffect(session?.id, paused, others.isEmpty()) {
+        if (session == null && others.isEmpty()) return@LaunchedEffect
         while (true) { nowMs = System.currentTimeMillis(); delay(1_000L) }
     }
     val elapsedMs = session?.let { sess ->
@@ -5798,6 +5806,21 @@ private fun RoomModeHeader(
                     Text("Discard", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+        // OTHER PEOPLE'S SESSIONS here at the same time (Jim, 2026-11-20): one quiet line each,
+        // under the person's own, never a control — "Anna’s session · 12:03 · view only".
+        others.forEach { (o, whose) ->
+            val oPaused = o.pauseStartedAt != null
+            val oMs = (nowMs - o.startedAt - o.pausedAccumMs - (o.pauseStartedAt?.let { nowMs - it } ?: 0L)).coerceAtLeast(0L)
+            val oh = oMs / 3_600_000
+            val oClock = if (oh > 0) "%d:%02d:%02d".format(oh, (oMs / 60_000) % 60, (oMs / 1_000) % 60) else "%02d:%02d".format((oMs / 60_000) % 60, (oMs / 1_000) % 60)
+            Text(
+                text  = com.eumeter.ui.room.SessionsAcross.othersLine(oPaused, oClock, whose),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 16.dp, top = 2.dp),
+            )
         }
         // THE SESSION RUNS ELSEWHERE (docs/SESSIONS_ACROSS_DEVICES.md): how
         // old this phone's picture of it is, past a couple of minutes, with

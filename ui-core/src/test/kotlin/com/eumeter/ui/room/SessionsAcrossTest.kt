@@ -64,4 +64,44 @@ class SessionsAcrossTest {
         assertEquals("Last synced 3 min ago", SessionsAcross.syncGap(now - 3 * 60_000L, now))
         assertEquals("Last synced 2 h ago", SessionsAcross.syncGap(now - 125 * 60_000L, now))
     }
+
+    // ── other people's sessions are view only; several run at once (Jim, 2026-11-20) ──
+
+    private data class S(val name: String, val whose: Whose, val paused: Boolean, val startedAt: Long)
+
+    @Test fun anotherPersonsSessionIsViewOnly() {
+        assertFalse(SessionsAcross.canControl(Whose.SOMEONE_ELSE))
+        assertTrue(SessionsAcross.canControl(Whose.HERE))
+        assertTrue(SessionsAcross.canControl(Whose.MY_OTHER_DEVICE))
+        assertEquals("Anna’s session · 0:12:03 · view only", SessionsAcross.othersLine(false, "0:12:03", "Anna’s"))
+        assertEquals("someone else’s session (paused) · 0:01:00 · view only", SessionsAcross.othersLine(true, "0:01:00", null))
+    }
+
+    @Test fun mineIsNeverSomeoneElses() {
+        val anna = S("anna", Whose.SOMEONE_ELSE, false, 500)
+        // only Anna runs a session: I have none to act on (and may start my own)
+        assertNull(SessionsAcross.mine(listOf(anna), { it.whose }, { it.paused }, { it.startedAt }))
+        val mineHere = S("me", Whose.HERE, true, 100)
+        val mineElsewhere = S("pixel", Whose.MY_OTHER_DEVICE, false, 900)
+        // followed here beats my other device's, even paused; Anna's newer one never wins
+        assertEquals("me", SessionsAcross.mine(listOf(anna, mineHere, mineElsewhere), { it.whose }, { it.paused }, { it.startedAt })?.name)
+        assertEquals("pixel", SessionsAcross.mine(listOf(anna, mineElsewhere), { it.whose }, { it.paused }, { it.startedAt })?.name)
+    }
+
+    @Test fun severalSessionsShowMineFirst() {
+        val list = listOf(
+            S("ben", Whose.SOMEONE_ELSE, false, 100), S("anna", Whose.SOMEONE_ELSE, false, 50),
+            S("pixel", Whose.MY_OTHER_DEVICE, false, 10), S("me", Whose.HERE, false, 900),
+        )
+        assertEquals(listOf("me", "pixel", "anna", "ben"), SessionsAcross.displayOrder(list, { it.whose }, { it.startedAt }).map { it.name })
+    }
+
+    @Test fun theDoorSaysMineFirstThenOthers() {
+        assertNull(SessionsAcross.doorLine(false, false, 0))
+        assertEquals("session active", SessionsAcross.doorLine(true, false, 0))
+        assertEquals("session paused · +1 other", SessionsAcross.doorLine(true, true, 1))
+        assertEquals("session active · +2 others", SessionsAcross.doorLine(true, false, 2))
+        assertEquals("1 other’s session", SessionsAcross.doorLine(false, false, 1))
+        assertEquals("3 others’ sessions", SessionsAcross.doorLine(false, false, 3))
+    }
 }

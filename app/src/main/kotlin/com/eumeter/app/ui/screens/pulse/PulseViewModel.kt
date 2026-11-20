@@ -66,6 +66,7 @@ class PulseViewModel @Inject constructor(
     private val settings: SettingsDataStore,
     private val tagRepository: TagRepository,
     private val roomDao: com.eumeter.app.data.local.dao.RoomDao,
+    private val mySessions: com.eumeter.app.family.MySessions,
     private val activeRoomStore: com.eumeter.app.ui.ActiveRoomStore,
     /** Process-owned recording session — survives sheets, navigation, screen-off. */
     val audioRecorder: com.eumeter.app.data.audio.AudioRecorderController,
@@ -196,7 +197,7 @@ class PulseViewModel @Inject constructor(
         if (scope == "general") return CaptureStamp()
         return CaptureStamp(
             roomId     = roomId,
-            sessionId  = roomDao.getActiveSession(roomId)?.id,
+            sessionId  = mySessions.active(roomId)?.id, // the person's own — never another person's session
             inRoomOnly = scope == "room",
         )
     }
