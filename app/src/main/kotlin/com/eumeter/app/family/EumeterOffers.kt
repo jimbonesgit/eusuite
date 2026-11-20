@@ -46,6 +46,8 @@ class EumeterOffers : EuOffers {
         // eu://eumeter link with do=delete, which MainActivity always
         // confirms in eumeter's own words before anything is deleted.
         EumeterAsks.DELETE_NOTE, EumeterAsks.DELETE_ROOM, EumeterAsks.DELETE_CABINET,
+        // the record navigator's asks (RecordAsk): the same link-borne, always-confirmed path
+        *com.eumeter.ui.files.core.RecordAsk.OPS.toTypedArray(),
         FamilyTriggers.OP_WANTED, FamilyTriggers.OP_FIRE,
     )
 

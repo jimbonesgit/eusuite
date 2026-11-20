@@ -33,6 +33,18 @@ class FolderLayoutTest {
         assertNull(FolderLayout.place(listOf("b"), arranged)["c"])
     }
 
+    @Test fun `a tile dropped back where it stood is no move - nothing to store, nothing to say`() {
+        // a flowing tile picked up and put down on its own cell: the stored map would differ, the grid wouldn't
+        val back = FolderLayout.move(abc, emptyMap(), "b", Cell(2, 0))
+        assertTrue(back.isNotEmpty())
+        assertTrue(!FolderLayout.changes(abc, emptyMap(), back))
+        // an arranged tile put back on its cell
+        val arr = mapOf("f" to Cell(0, 0))
+        assertTrue(!FolderLayout.changes(abc, arr, FolderLayout.move(abc, arr, "f", Cell(0, 0))))
+        // a real move is one
+        assertTrue(FolderLayout.changes(abc, emptyMap(), FolderLayout.move(abc, emptyMap(), "f", Cell(0, 0))))
+    }
+
     @Test fun `moving stores only the mover - unarranged tiles flow around it`() {
         val m = FolderLayout.move(abc, emptyMap(), "f", Cell(0, 0))
         assertEquals(mapOf("f" to Cell(0, 0)), m)

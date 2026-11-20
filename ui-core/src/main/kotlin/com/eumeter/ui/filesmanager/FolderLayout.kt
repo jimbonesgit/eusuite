@@ -90,6 +90,10 @@ internal object FolderLayout {
         return out
     }
 
+    /** Does going from arrangement [before] to [after] move anything on screen? (A drop back on its own cell doesn't.) */
+    fun changes(order: List<String>, before: Map<String, Cell>, after: Map<String, Cell>): Boolean =
+        place(order, before) != place(order, after)
+
     /** Rows the placement takes (0 for an empty folder). */
     fun rows(placed: Map<String, Cell>): Int = (placed.values.maxOfOrNull { it.row } ?: -1) + 1
 

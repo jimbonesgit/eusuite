@@ -30,6 +30,9 @@ class FamilyDeletes @Inject constructor(
     private val sharedRoomSync: SharedRoomSyncUseCase,
     private val activeRoomStore: ActiveRoomStore,
 ) {
+    /** Linked (shared) rooms: room uid → true when this person owns it (false = shared WITH them: deleting is leaving). */
+    suspend fun sharedLinks(): Map<String, Boolean> = sharedRoomSync.links().associate { it.roomUid to it.owned }
+
     /** The confirmation for [r], or null when there is no such live thing. */
     suspend fun find(r: FamilyDeleteAsk.Request): FamilyDeleteAsk.Ask? = when (r.kind) {
         FamilyDeleteAsk.Kind.NOTE -> metricDao.getAllLiveSuspend()

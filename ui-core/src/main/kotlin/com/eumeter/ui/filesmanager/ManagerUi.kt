@@ -61,6 +61,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.MeetingRoom
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Code
@@ -139,6 +140,8 @@ private sealed interface Screen {
     data object Duplicates : Screen
     data object Recent : Screen
     data object Starred : Screen
+    /** eumeter's record, by eumeter's own model (RecordScreen, RecordNav places). */
+    data class Record(val place: String) : Screen
 }
 
 /**
@@ -240,7 +243,8 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
     if (wide) {
         Sidebar(lib, prefs, here = (pane.top as? Screen.Browse)?.loc, atHome = pane.top == Screen.Home,
             onHome = pane::home, onRecent = { pane.go(Screen.Recent) }, onBrowse = { pane.go(Screen.Browse(it)) }, onTrash = { pane.go(Screen.Trash) },
-            onStarred = { pane.go(Screen.Starred) }, onRoot = { openRoot(it, pane) })
+            onStarred = { pane.go(Screen.Starred) }, onRoot = { openRoot(it, pane) },
+            onRecord = { pane.go(Screen.Record(com.eumeter.ui.files.core.RecordNav.TOP)) }, inRecord = pane.top is Screen.Record)
         androidx.compose.material3.VerticalDivider()
     }
     Column(Modifier.weight(1f).fillMaxSize()) {
@@ -259,7 +263,23 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
         }
         // TABS — the strip shows only once there are two
         if (tabs.size > 1) TabStrip(tabs.map { t -> screenTitle(lib, t.pane.top) }, current, onPick = { current = it }, onClose = ::closeTab, onNew = { newTab() })
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        // THE NAVIGATION DRAWER on a narrow window (Jim, 2026-11-20: "a hamburger menu top left the way standard file
+        // explorers have"): the wide window's sidebar, slid in — eumeter's record, Recent, Starred, places, folders, Trash.
+        val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+        val drawerScope = androidx.compose.runtime.rememberCoroutineScope()
+        fun closeThen(f: () -> Unit) { f(); drawerScope.launch { drawer.close() } }
+        lib.BackHandler(enabled = drawer.isOpen) { drawerScope.launch { drawer.close() } }
+        val openMenu: (() -> Unit)? = if (wide) null else ({ drawerScope.launch { drawer.open() } })
+        androidx.compose.material3.ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = !wide && (drawer.isOpen || pane.top == Screen.Home),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            drawerContent = { if (!wide) androidx.compose.material3.ModalDrawerSheet(Modifier.width(280.dp)) {
+                Sidebar(lib, prefs, here = (pane.top as? Screen.Browse)?.loc, atHome = pane.top == Screen.Home,
+                    onHome = { closeThen(pane::home) }, onRecent = { closeThen { pane.go(Screen.Recent) } },
+                    onBrowse = { l -> closeThen { pane.go(Screen.Browse(l)) } }, onTrash = { closeThen { pane.go(Screen.Trash) } },
+                    onStarred = { closeThen { pane.go(Screen.Starred) } }, onRoot = { r -> closeThen { openRoot(r, pane) } },
+                    onRecord = { closeThen { pane.go(Screen.Record(com.eumeter.ui.files.core.RecordNav.TOP)) } }, inRecord = pane.top is Screen.Record)
+            } }) {
+        Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()) {
             tab.panes.forEachIndexed { i, p ->
                 if (i > 0) androidx.compose.material3.VerticalDivider()
@@ -277,13 +297,15 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
                 }) {
                     androidx.compose.runtime.key(p.id) {
                         PaneView(lib, prefs, p, wide, clip, onClip = { clip = it }, onNewTab = ::newTabAt, openRoot = { openRoot(it, p) },
-                            split = if (wide) ::toggleSplit else null, splitOn = tab.panes.size > 1, active = i == tab.active || tab.panes.size == 1)
+                            split = if (wide) ::toggleSplit else null, splitOn = tab.panes.size > 1, active = i == tab.active || tab.panes.size == 1,
+                            onMenu = openMenu)
                     }
                     if (tab.panes.size > 1 && i == tab.active) Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.primary))
                 }
             }
         }
         StatusBars(lib, prefs, Modifier.align(Alignment.BottomCenter))
+        }
         }
     }
     }
@@ -345,6 +367,7 @@ private fun screenTitle(lib: FilesHost, s: Screen): String = when (s) {
     is Screen.Browse -> if (Virtual.isVirtual(s.loc)) Virtual.label(lib, s.loc) else lib.label(s.loc)
     Screen.Home -> "eufiles"; Screen.Trash -> "Trash"; Screen.Recent -> "Recent"; Screen.Starred -> "Starred"
     Screen.Duplicates -> "Duplicates"; is Screen.Archive -> s.item.name; Screen.Settings -> "Settings"
+    is Screen.Record -> com.eumeter.ui.files.core.RecordNav.title(com.eumeter.ui.files.core.RecordMap.last, s.place)
     else -> "eufiles"
 }
 
@@ -375,7 +398,9 @@ private fun TabStrip(titles: List<String>, current: Int, onPick: (Int) -> Unit, 
 /** One pane: whatever screen is on top of its stack. */
 @Composable
 private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, clip: Clip?, onClip: (Clip?) -> Unit, onNewTab: (Loc) -> Unit,
-                     openRoot: (BrowseRoot) -> Unit, split: (() -> Unit)?, splitOn: Boolean, active: Boolean = true) {
+                     openRoot: (BrowseRoot) -> Unit, split: (() -> Unit)?, splitOn: Boolean, active: Boolean = true,
+                     /** Opens the navigation drawer (narrow windows; null where the sidebar shows). */
+                     onMenu: (() -> Unit)? = null) {
     val back: () -> Unit = { p.back() }
     when (val s = p.top) {
         // keyed by the place: each folder is its own screen, with its own selection, search and scroll
@@ -386,6 +411,10 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
                 onNewTab = onNewTab, split = split, splitOn = splitOn, memory = p.memoryOf(s), active = active)
         }
         is Screen.Archive -> ArchiveScreen(lib, s.item, onBack = back)
+        is Screen.Record -> androidx.compose.runtime.key(s) {
+            RecordScreen(lib, s.place, onGo = { p.go(Screen.Record(it)) }, onUp = { up -> p.up(up?.let { Screen.Record(it) } ?: Screen.Home) },
+                onFiles = recordFilesLoc(lib)?.let { l -> { p.go(Screen.Browse(l)) } }, active = active)
+        }
         Screen.Duplicates -> DuplicatesScreen(lib, onBack = back, onFolder = { p.go(Screen.Browse(it)) })
         Screen.Trash -> TrashScreen(lib, onBack = back)
         Screen.Recent -> RecentScreen(lib, onBack = back, onFolder = { p.go(Screen.Browse(it)) })
@@ -398,7 +427,8 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
             onPlace = { pl -> p.go(Screen.Folder(pl.source.deviceId, pl.source.uid, if (pl.entry.isDir) pl.entry.path else pl.entry.parent)) },
             onReport = { p.go(Screen.Report(it)) }, onSettings = { p.go(Screen.Settings) },
             onLink = { lib.link(null) }, onConnectRecord = { lib.connectRecordEasily() },
-            onPhone = { p.go(Screen.Phone) }, onRoot = openRoot, onStarred = { p.go(Screen.Starred) })
+            onPhone = { p.go(Screen.Phone) }, onRoot = openRoot, onStarred = { p.go(Screen.Starred) },
+            onRecord = { p.go(Screen.Record(com.eumeter.ui.files.core.RecordNav.TOP)) }, onMenu = onMenu)
         is Screen.Folder -> androidx.compose.runtime.key(s) { FolderScreen(lib, s, onBack = back, onDir = { p.go(s.copy(dir = it)) },
             onUp = { p.up(s.copy(dir = it)) }, memory = p.memoryOf(s),
             onCopyMove = { op -> p.go(Screen.Pick(op)) }, onRecover = { p.go(Screen.Recover(s.deviceId, s.uid)) },
@@ -448,7 +478,8 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                        memory: IntArray = IntArray(4), onRecent: () -> Unit, onOpenFolder: (String, String) -> Unit, onPlace: (Catalog.Place) -> Unit,
                        onReport: (String) -> Unit, onSettings: () -> Unit, onLink: () -> Unit, onConnectRecord: () -> Unit,
                        onPhone: () -> Unit, onBrowse: (Loc) -> Unit = {}, onTrash: () -> Unit = {}, onDuplicates: () -> Unit = {},
-                       onMarks: () -> Unit = {}, onRoot: (BrowseRoot) -> Unit = { onBrowse(it.loc) }, onStarred: () -> Unit = {}) {
+                       onMarks: () -> Unit = {}, onRoot: (BrowseRoot) -> Unit = { onBrowse(it.loc) }, onStarred: () -> Unit = {},
+                       onRecord: () -> Unit = {}, onMenu: (() -> Unit)? = null) {
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var more by remember { mutableStateOf(false) }
@@ -457,7 +488,9 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
     val me = lib.deviceId
     lib.BackHandler(enabled = searching) { searching = false; query = "" }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onMenu != null) 0.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // the drawer's door, top left, where every file explorer keeps it
+            if (onMenu != null) IconButton(onClick = onMenu) { Icon(Icons.Outlined.Menu, "Places", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text("eufiles", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, softWrap = false)
             val tint = MaterialTheme.colorScheme.onSurfaceVariant
             IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
@@ -476,9 +509,9 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
             // The family's gear, last in the bar: how folders are shown, then the full settings.
             com.eumeter.look.EuGearMenu(onOpenSettings = onSettings, tint = tint) {
                 Switch("Show hidden files", prefs.showHidden) { prefs.chooseHidden(it) }
-                Choice("View", listOf("List", "Grid"), if (prefs.grid) 1 else 0) { prefs.chooseGrid(it == 1) }
-                val sort = runCatching { SortBy.valueOf(prefs.sort) }.getOrDefault(SortBy.NAME)
-                Choice("Sort by", SortBy.entries.map { it.label }, sort.ordinal) { i -> SortBy.entries[i].let { prefs.sortBy(it.name, it == SortBy.DATE || it == SortBy.SIZE) } }
+                // the family's view and order (FileSort → eu-look): the glyphs and the arrow, never the words
+                View(listView = !prefs.grid) { list -> prefs.chooseGrid(!list) }
+                Sort(FileSort.current(prefs), FileSort.KEYS) { FileSort.choose(prefs, it) }
             }
         }
         if (searching) {
@@ -527,7 +560,8 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                     "Allow eufiles all-files access — it still has no internet", accent = true) { lib.requestFullAccess() }
             }
             // the usual folders as tiles (Downloads, Pictures…) — the sidebar has them on a wide window
-            if (!wide && lib.quickPlaces.isNotEmpty()) item { PlaceTiles(lib.quickPlaces, onBrowse) }
+            // HOME FOLLOWS THE VIEW TOO (Jim, 2026-11-20: "the list/grid button does nothing on home"): tiles, or rows
+            if (!wide && lib.quickPlaces.isNotEmpty()) item { PlacesAs(prefs.grid, lib.quickPlaces, onBrowse) }
             items(lib.browseRoots, key = { "root" + it.loc + it.device }) { r -> RootRow(r, onEject = { lib.unmount(r) }) { onRoot(r) } }
             val mine = lib.folders.map { f -> lib.localInventory(f.uid) ?: Inventory(
                 com.eumeter.ui.files.core.InvSource(f.uid, f.name, me, lib.deviceName, f.provider, f.cloud, backup = f.backup, backedUpAt = f.backedUpAt), emptyList()) }
@@ -544,7 +578,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                 }
             }
             // ── every file of a kind (Files by Google's categories) ──
-            if (!wide && lib.categories.isNotEmpty()) { item { Section("By kind") }; item { PlaceTiles(lib.categories, onBrowse) } }
+            if (!wide && lib.categories.isNotEmpty()) { item { Section("By kind") }; item { PlacesAs(prefs.grid, lib.categories, onBrowse) } }
             // ── starred ──
             if (!wide && prefs.starred.isNotEmpty()) item { NavRow(Icons.Outlined.Star, "Starred", "%,d".format(prefs.starred.size), onClick = onStarred) }
             // ── bookmarks ──
@@ -552,21 +586,18 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
                 item { Section("Bookmarks") }
                 items(prefs.bookmarks, key = { "bm" + it.loc }) { b -> NavRow(Icons.Outlined.Bookmark, b.label, null) { onBrowse(b.loc) } }
             }
-            // ── eumeter: its cabinets and rooms (read-only) ──
+            // ── eumeter: its RECORD, as eumeter models it (RecordScreen) — home, cabinets, rooms, tidy up ──
             if (lib.recordAccess != null) item {
-                val scopes by produceState(Virtual.lastScopes, lib.browseVersion, lib.recordConnected) {
-                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Virtual.scopes(lib) }.getOrDefault(emptyList()) }
+                val m by produceState(com.eumeter.ui.files.core.RecordMap.last, lib.browseVersion, lib.recordConnected) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        lib.recordAccess?.let { a -> runCatching { com.eumeter.ui.files.core.RecordMap.load(a) }.getOrNull() } } ?: value
                 }
-                if (scopes.isNotEmpty()) Column {
+                Column {
                     Section("eumeter")
-                    scopes.forEach { sc ->
-                        val n = sc.children(null).size
-                        NavRow(if (sc.key.isEmpty()) Icons.Outlined.Inventory2 else Icons.Outlined.MeetingRoom,
-                            if (sc.key.isEmpty()) "Cabinets" else sc.name,
-                            (if (sc.key.isEmpty()) "" else "room · ") + counted(n, "cabinet")) {
-                            onBrowse(Loc("eumeter:${sc.key}", ""))
-                        }
-                    }
+                    NavRow(Icons.Outlined.Inventory2, "Your record",
+                        m?.let { r -> listOf(counted(r.things.count { !it.archived }, "thing"), counted(r.cabinets.size, "cabinet"),
+                            counted(r.rooms.count { !it.deleted }, "room")).joinToString(" · ") } ?: "Home, cabinets, rooms — everything in it",
+                        onClick = onRecord)
                 }
             }
             // ── every other device ──
@@ -1050,16 +1081,9 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 com.eumeter.look.EuSwitchRow("Show hidden files", prefs.showHidden, { prefs.chooseHidden(it) }, about = "Names that start with a dot")
-                val chips: @Composable (String, List<String>, Int, (Int) -> Unit) -> Unit = { label, options, chosen, pick ->
-                    Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        options.forEachIndexed { i, o -> androidx.compose.material3.FilterChip(selected = i == chosen, onClick = { pick(i) }, label = { EuLabel(o) }) }
-                    }
-                }
-                chips("View", listOf("List", "Grid"), if (prefs.grid) 1 else 0) { prefs.chooseGrid(it == 1) }
-                val sort = runCatching { SortBy.valueOf(prefs.sort) }.getOrDefault(SortBy.NAME)
-                chips("Sort by", SortBy.entries.map { it.label }, sort.ordinal) { i -> SortBy.entries[i].let { prefs.sortBy(it.name, it == SortBy.DATE || it == SortBy.SIZE) } }
-                chips("Order", listOf("Ascending", "Descending"), if (prefs.descending) 1 else 0) { prefs.sortBy(prefs.sort, it == 1) }
+                // the family's settings rows (FileSort → eu-look): the view's glyphs, the order with its arrow — never the words
+                com.eumeter.look.EuViewRow(listView = !prefs.grid, onChange = { list -> prefs.chooseGrid(!list) }, about = "For every folder you haven't set yourself")
+                com.eumeter.look.EuSortRow(FileSort.current(prefs), FileSort.KEYS, onSort = { FileSort.choose(prefs, it) })
             }
         }
         item { Section("eumeter folder") }
@@ -1259,4 +1283,22 @@ private fun MarksScreen(onBack: () -> Unit) {
         item { line(MarkKind.ONLY_HERE, "Only here", "Not kept anywhere else eufiles can see. If this device is lost, so is this. Turn on “Back up with eusync” for its folder to keep a copy. Shown on a folder kept nowhere else, and on a file left out of a folder that is kept — not on every file of a folder that is only here.") }
         item { Spacer(Modifier.height(32.dp)) }
     }
+}
+
+/**
+ * eumeter's folder as FILES — the raw view behind the record navigator's ⋮ ›
+ * Files: the folder by path where eufiles can reach it that way (so every
+ * file's role is known, RecordParts), else eumeter's readable-copies view.
+ */
+internal fun recordFilesLoc(lib: FilesHost): Loc? = when {
+    lib.recordAccess == null -> null
+    lib.recordPath != null -> Loc("fs", lib.recordPath!!)
+    else -> Loc("eumeter:", "")
+}
+
+/** Home's usual places and kinds: as tiles in the grid view, as rows in the list view. */
+@Composable
+private fun PlacesAs(grid: Boolean, places: List<BrowseRoot>, onBrowse: (Loc) -> Unit) {
+    if (grid) PlaceTiles(places, onBrowse)
+    else Column { places.forEach { r -> NavRow(rootIcon(r.kind), r.label, r.note.ifBlank { null }) { onBrowse(r.loc) } } }
 }

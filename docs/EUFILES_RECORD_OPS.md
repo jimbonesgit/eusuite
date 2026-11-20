@@ -128,7 +128,11 @@ eumeter shows its own name for the thing.
 - "Edit in eumeter" sends the plain `eu://eumeter/note/<uid>`, which works today.
   A note in a room the phone doesn't hold opens nothing, so eumeter could say so.
 
-## 4. In eufiles
+## 4. In eufiles (the files view)
+
+Since 2026-11-20 this is the *raw* view, one quiet step behind the record
+navigator (§5: its ⋮ › Files). eufiles' home no longer lists "Cabinets" and
+each room as folders; it has one row, **eumeter › Your record**.
 
 - **Notes.** In eumeter's cabinet view, and when browsing eumeter's folder as files, a note copy offers:
   - **Edit in eumeter**, from the menu and from a pencil on its row;
@@ -138,3 +142,126 @@ eumeter shows its own name for the thing.
 - **Mixed selection.** If a selection mixes the person's files with eumeter's,
   eumeter's are kept and the rest can be deleted. Ask eumeter about its things
   one at a time.
+
+## 5. The record navigator (2026-11-20)
+
+Jim: "we want to navigate whole record, anything in it … why are cabinets
+just as cabinets yet rooms are each room separately, and the cabinet top
+layer has the notes that are on home … stuff is just lying about where it
+is … long press on things to edit/move/delete, like old dead rooms with no
+doors … let me delete them and clean up my record in this navigator."
+
+The cause: eufiles showed eumeter's *folder*, where only notes have files
+(the readable copies), and home-filed notes are projected at
+`cabinets/<note>.md` because home is the top of the cabinet tree. So the
+file layout misrepresented the house model, and every metric, entry and
+room interior was invisible.
+
+eufiles now shows the **record**, read the way eumeter reads it (house
+model: rooms separate, cabinets house, home is the top, Unsorted is a
+cabinet, a tile is where a thing is shown).
+
+```
+eumeter
+  Home        things housed at home (no cabinet) — every kind, with its icon
+  Cabinets    the record's cabinets, nested (cabinet › drawer › …)
+  Unsorted
+  Rooms       each room → its Home, Cabinets, Unsorted, Rooms (rooms nest)
+  Tidy up     Archived · Removed tiles (30 days) · No tile anywhere ·
+              Rooms with no door (archived, forgotten, a folder left behind) ·
+              Empty cabinets · Leftovers (old "Standing notes" cabinets,
+              untitled notes never written in, things filed in a cabinet that's gone)
+```
+
+Code: `ui-core/…/files/core/RecordScan.kt` (one streamed pass per data.json:
+the small tables as text + a per-metric tally of `metricEntries` — count and
+newest time — without holding that table), `RecordMap.kt` (the model; pure
+`build`, cached `load`), `RecordNav.kt` (places, rows, what a selection can
+do, move destinations), `RecordAsk.kt` (the ask, both sides), and the screen
+`filesmanager/RecordScreen.kt`. Tests: `RecordMapTest` (fixture records only).
+
+- **Where a thing lives.** Main record: a thing in a cabinet belongs to that
+  cabinet's record (an in-record room's cabinet → that room); a thing on the
+  floor whose every tile stands in one room belongs to that room (eumeter's
+  roomOwned rule); otherwise the main record. A room folder's things are the
+  room's. A room whose row the main record tombstoned keeps no things here:
+  its folder is listed under Tidy up › Rooms with no door, "deleted — only
+  its folder is left", and nothing can be asked about it.
+- **Order** (no-alphabetical rule): tiles on that surface first, by the
+  newest layout's page, row, column (a tile inside a drawer takes its
+  drawer's place); then the most recently changed; names only to break ties.
+  Cabinets and rooms by their door's place, then recency.
+- **Each row** says what it is (its kind), where it lives (in Tidy up and
+  search), how many entries (versions, for notes), archived / no tile / no
+  door, and when it last changed (the newer of its row's stamp and its
+  newest entry).
+- **Search** (the bar's magnifier) finds things, cabinets and rooms anywhere
+  in the record by name, each with where it lives.
+- **Acting.** A tap opens a place, or a thing in eumeter (`eu://eumeter/note/…`
+  for notes and to-dos, `eu://eumeter/metric/…` otherwise). A long press
+  selects (taps then add); every row has a ⋮ (and a right-click) with its
+  actions; the selection bar acts on all selected with ONE eumeter
+  confirmation. Actions: Open in eumeter · Rename… · Move to… · Archive ·
+  Bring back from the archive · Delete in eumeter…
+- **Move to** offers only the same record: Home, Unsorted, and the record's
+  cabinet tree (a drawer never into itself or below itself, a cabinet stays a
+  cabinet — only drawers move). The chooser says how to move into another
+  room: in eumeter, by dropping the tile on the room's door — eumeter's own
+  informed move, the only way content crosses between records.
+- **Never done by eufiles.** Every act is an ask (§5.1). An eumeter that
+  doesn't list the new ops is asked a single delete the old way (§3) where
+  one fits; otherwise eufiles says to update eumeter.
+
+### 5.1 The asks (`RecordAsk`)
+
+| op | `items` | `to` | eumeter does (its own operation) |
+|---|---|---|---|
+| `rename` | exactly one | the new name | metric rename (stamped) · cabinet admin rename (doors follow) · room rename (main row + the room's own record; doors follow; the folder is never renamed) |
+| `move` | things and/or drawers, one record | `home` · `unsorted` · a cabinet uid | the filing move (FileNoteUseCase / CabinetOps.moveNoteToDrawer: the filing tile follows, windows stay) · the drawer re-parent (door follows); Unsorted minted if needed |
+| `archive` | things | — | the archive use case (tiles come off; device "no tile" mark lifts) |
+| `unarchive` | things | — | out of the archive + a tile where it is housed (archive ⇔ no tile) |
+| `delete` | any mix of things, cabinets, rooms (≤ 500) | — | Manage's delete (thing + entries tombstoned, its lone tiles go) · cabinet admin delete (contents archived) · the room delete (a room shared with you is left) |
+
+`items` is a JSON array: `{"k":"thing|cabinet|room","u":"<uid>","r":"<room uid or empty>","n":"<name>"}`
+(`r` is empty for a room). Carried as the socket op with args `items`, `to`,
+`from` (computer), or `eu://eumeter/ask/<op>?items=…&to=…&from=eufiles` sent
+to eumeter's package (phone). Both sides run `RecordAsk.vet`: a known op,
+1–500 items, none twice; rename exactly one with a name ≤ 200; move with a
+destination, no rooms, one record, no cabinet to Home, nothing into itself;
+archive/unarchive things only.
+
+**eumeter's side.** Phone: `EumeterOffers` lists the five ops;
+`MainActivity` checks `RecordAsk.request(link)` before the open path, asks
+`app/…/family/FamilyRecordOps.find` (which finds each item by uid, drops what
+isn't there or doesn't apply, refuses a move whose destination or items are
+in another record) and shows `EuConfirm` with eumeter's own words
+(`RecordAsk.ask`: every name listed — 12 shown, then "and N more" — what
+goes with each, how many named things are already gone, "on every device",
+"cannot be undone" for a delete). Only on yes does `carryOut` run. Computer:
+`FamilyDoor` offers the ops and hands them to `App.kt`, which plans them with
+`desktop/…/store/FamilyRecordDesk.plan` against the right store (the main
+record or the room's) and confirms the same way. Socket replies as §3
+(`ok` = the confirmation is showing; `not-found`; `busy`).
+
+## 6. Should the readable copies move? (recommendation, not done)
+
+Home-filed notes are projected at `cabinets/<note>.md`, beside the cabinet
+folders. In the files view that reads as "notes lying in the cabinets
+folder". The navigator (§5) no longer depends on it, so **leave the
+projection as it is for now**. If Jim wants the folder itself to read
+right, the change would be: home notes at `home/<note>.md` (rooms:
+`rooms/<room>/home/…`), cabinets unchanged. It is not a local change:
+
+- both apps' projection writers (phone BackupUseCase projection,
+  desktop CabinetFiles / CabinetPaths in core-sync) must move together,
+  because the prune is manifest-driven and one app would otherwise keep
+  re-creating what the other moves (the same lockstep rule as the v3.3 lift);
+- the manifest has to carry the move, so the old `cabinets/<note>.md` files
+  are pruned exactly once and never re-created by an older build;
+- eusync carries the move as a delete + add on every device (fine, but one
+  big change set on a large record);
+- an Obsidian vault pointed at the folder sees every home note move;
+- eufiles' `RecordParts` / `RecordRefs` learn `home/` as a NOTE_COPY place.
+
+Recommended only together with the next projection change, behind Jim's
+sign-off (where data appears on disk is his call).

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Eject
 import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Computer
@@ -186,12 +187,15 @@ internal fun rootIcon(k: RootKind): ImageVector = when (k) {
 /** Where the sidebar can take you; [here] is the folder being browsed, for the highlight. */
 @Composable
 internal fun Sidebar(lib: FilesHost, prefs: UiPrefs, here: Loc?, atHome: Boolean, onHome: () -> Unit, onRecent: () -> Unit,
-                     onBrowse: (Loc) -> Unit, onTrash: () -> Unit, onStarred: () -> Unit = {}, onRoot: (BrowseRoot) -> Unit = { onBrowse(it.loc) }) {
+                     onBrowse: (Loc) -> Unit, onTrash: () -> Unit, onStarred: () -> Unit = {}, onRoot: (BrowseRoot) -> Unit = { onBrowse(it.loc) },
+                     /** eumeter's record (RecordScreen), when its folder is connected. */
+                     onRecord: (() -> Unit)? = null, inRecord: Boolean = false) {
     Column(Modifier.width(232.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface)
         .verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
         SideRow(Icons.Outlined.Home, "eufiles", atHome, bold = true, onClick = onHome)
         SideRow(Icons.Outlined.Schedule, "Recent", false, onClick = onRecent)
         if (prefs.starred.isNotEmpty()) SideRow(Icons.Outlined.Star, "Starred", false, onClick = onStarred)
+        if (onRecord != null && lib.recordAccess != null) SideRow(Icons.Outlined.Inventory2, "eumeter", inRecord, onClick = onRecord)
         val places = lib.quickPlaces + lib.browseRoots
         if (places.isNotEmpty()) SideHead("Places")
         places.forEach { r ->

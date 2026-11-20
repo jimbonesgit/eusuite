@@ -42,6 +42,8 @@ object EumeterAsks {
      * eumeter's activity takes it and shows its own confirmation.
      */
     fun askLink(op: String, args: Map<String, String>): EuLink? {
+        // the record navigator's asks (rename, move, archive, unarchive, delete — RecordAsk)
+        if (op in RecordAsk.OPS) return RecordAsk.request(op) { args[it] }?.let(RecordAsk::link)
         val (kind, id) = when (op) {
             DELETE_NOTE -> "note" to args[ARG_NOTE]
             DELETE_ROOM -> "room" to args[ARG_ROOM]

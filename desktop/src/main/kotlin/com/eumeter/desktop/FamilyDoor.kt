@@ -49,6 +49,8 @@ object FamilyDoor {
      * returns the error to reply with ("not-found", "busy"). Set by the UI.
      */
     @Volatile var onDelete: ((com.eumeter.ui.files.core.FamilyDeleteAsk.Request) -> String?)? = null
+    /** The record navigator's ask (RecordAsk: rename, move, archive, unarchive, delete): the same contract as [onDelete]. */
+    @Volatile var onRecordAsk: ((com.eumeter.ui.files.core.RecordAsk.Request) -> String?)? = null
     /** Set by the UI once it is up: asks the person, then places the link. */
     @Volatile var onPin: ((EuLink) -> Boolean)? = null
 
@@ -73,6 +75,7 @@ object FamilyDoor {
             com.eumeter.ui.files.core.EumeterAsks.DELETE_NOTE,
             com.eumeter.ui.files.core.EumeterAsks.DELETE_ROOM,
             com.eumeter.ui.files.core.EumeterAsks.DELETE_CABINET,
+            *com.eumeter.ui.files.core.RecordAsk.OPS.toTypedArray(),
             com.eumeter.desk.DeskBackup.BACKUP,
             com.eumeter.common.FamilyTriggers.OP_WANTED, com.eumeter.common.FamilyTriggers.OP_FIRE,
         ),
@@ -100,6 +103,14 @@ object FamilyDoor {
                 val asked = com.eumeter.ui.files.core.FamilyDeleteAsk.request(op) { k -> req.optString(k).takeIf { it.isNotEmpty() } }
                     ?: return@FamilySocket FamilySocket.err("not-found")
                 val h = onDelete ?: return@FamilySocket FamilySocket.err("busy")
+                val error = runCatching { h(asked) }.getOrElse { "busy" }
+                if (error == null) { SelfWindow.raise(); FamilySocket.ok() } else FamilySocket.err(error)
+            }
+            // eufiles' record navigator (docs/EUFILES_RECORD_OPS.md §5): eumeter confirms in its own window first
+            in com.eumeter.ui.files.core.RecordAsk.OPS -> {
+                val asked = com.eumeter.ui.files.core.RecordAsk.request(op) { k -> req.optString(k).takeIf { it.isNotEmpty() } }
+                    ?: return@FamilySocket FamilySocket.err("not-found")
+                val h = onRecordAsk ?: return@FamilySocket FamilySocket.err("busy")
                 val error = runCatching { h(asked) }.getOrElse { "busy" }
                 if (error == null) { SelfWindow.raise(); FamilySocket.ok() } else FamilySocket.err(error)
             }

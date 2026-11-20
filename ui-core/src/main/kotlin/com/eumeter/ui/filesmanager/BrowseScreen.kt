@@ -113,7 +113,6 @@ import kotlinx.coroutines.withContext
 /** What Copy / Cut picked up, waiting to be pasted. */
 data class Clip(val items: List<Item>, val move: Boolean)
 
-internal enum class SortBy(val label: String) { NAME("Name"), DATE("Modified"), SIZE("Size"), KIND("Type") }
 
 /** A place's contents, whichever kind of place it is. */
 internal suspend fun listAny(lib: FilesHost, loc: Loc, showHidden: Boolean): List<Item> =
@@ -537,20 +536,11 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             deepNote?.takeIf { deepOn }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
         } else {
-            // ── sort and view: one quiet strip ──
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    TextButton(onClick = { sortMenu = true }) {
-                        EuLabel(sort.label + if (descending) "  ↓" else "  ↑", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                        SortBy.entries.forEach { s ->
-                            DropdownMenuItem(text = { Text(s.label + if (s == sort) (if (descending) "  ↓" else "  ↑") else "") },
-                                onClick = { prefs.sortBy(s.name, if (sort == s) !descending else s == SortBy.DATE || s == SortBy.SIZE); sortMenu = false })
-                        }
-                    }
-                }
-                Spacer(Modifier.weight(1f))
+            // ── sort and view: one quiet strip — the family's controls (FileSort → eu-look EuListControls) ──
+            com.eumeter.look.EuListBar(sort = FileSort.current(prefs), keys = FileSort.KEYS, onSort = { FileSort.choose(prefs, it) },
+                modifier = Modifier.padding(horizontal = 8.dp),
+                // list or grid, for THIS folder (the gear on eufiles' home sets what every other folder shows): its icon, never the word
+                listView = !gridOn, onListView = { list -> prefs.chooseGridFor(loc, !list); arranging = false }) {
                 // ARRANGE: eumeter's edit mode for this folder's grid — drag things where they belong
                 if (canArrange) {
                     if (arranging) {
@@ -562,11 +552,6 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     } else TextButton(onClick = { selected = emptySet(); arranging = true }) {
                         EuLabel("Arrange", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                }
-                // list or grid, for THIS folder (the gear on eufiles' home sets what every other folder shows)
-                IconButton(onClick = { prefs.chooseGridFor(loc, !gridOn); arranging = false }) {
-                    Icon(if (gridOn) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
-                        if (gridOn) "Show this folder as a list" else "Show this folder as a grid", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -651,8 +636,12 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     ArrangedGrid(shown, ::keyOf, nameOf = { it.name }, placed = placed, arranging = arranging, state = gridState,
                         onMove = { name, to ->
                             val before = arranged
-                            val now = FolderLayout.move(items.map { it.name }, arranged, name, to)
-                            if (now != before) { prefs.arrange(loc, now); prefs.did("Moved “$name”") { prefs.arrange(loc, before) } }
+                            val order = items.map { it.name }
+                            val now = FolderLayout.move(order, arranged, name, to)
+                            // A MOVE IS WHAT THE GRID SHOWS CHANGING (Jim, 2026-11-20: "says moved when you didn't move it"):
+                            // dropped back where it stood, the stored map may differ (a flowing tile becomes "arranged" at its own
+                            // cell) but nothing on screen does — then nothing is written and nothing is said.
+                            if (FolderLayout.changes(order, before, now)) { prefs.arrange(loc, now); prefs.did("Moved “$name”") { prefs.arrange(loc, before) } }
                         }) { i ->
                         val idx = shown.indexOf(i)
                         val sel = keyOf(i) in selected
