@@ -157,9 +157,12 @@
       $('#sheet [data-act="transit"]').click(); await sleep(80);
       ok(!$('#ask').hidden && /Ask transit\.test\?/.test($('#ask-title').textContent) && asked.length === 2, 'a different server: its own ask, before anything is sent');
       $('#ask-yes').click();
-      ok(await until(() => $('#sheet .journey')), 'then the departures');
-      eq([asked.length, /^https:\/\/transit\.test\/api\/v6\/plan\?fromPlace=-?[\d.]+,-?[\d.]+&toPlace=/.test(asked[2]), $('#sheet .journey .line').textContent.replace(/live$/, ' [live]')], [3, true, 'Leave in 6 min · Bus 301 → Metro 1 · 18 min · 1 change [live]'], 'one request; "Leave in 6 min · Bus 301 → Metro 1 · 18 min · 1 change", realtime marked');
-      ok(/from Plaza San Martín · arrive \d\d:\d\d/.test($('#sheet .journey .sub').textContent), 'with the first stop and the arrival time');
+      ok(await until(() => $('#sheet .journey-row')), 'then the journeys, as the device\'s own are shown');
+      const jr = $('#sheet .journey-row').textContent;
+      eq([asked.length, /^https:\/\/transit\.test\/api\/v6\/plan\?fromPlace=-?[\d.]+,-?[\d.]+&toPlace=/.test(asked[2])], [3, true], 'one request');
+      ok(/\d\d:\d\d → \d\d:\d\d/.test(jr) && /18 min/.test(jr) && /Bus 301/.test(jr) && /Metro 1/.test(jr) && /1 change/.test(jr) && /on time/.test(jr), `the row: times, minutes, the lines as chips, the changes, live news — ${jr}`);
+      ok(/from Plaza San Martín/.test($('#sheet .transit-legs').textContent), 'its legs: where to board');
+      ok(A.map.getSource('eumaps-transit')?._data?.features?.some((f) => f.properties.kind === 'ride') && !$('#route-pill').hidden && /Bus 301/.test($('#route-pill').textContent), 'and it is drawn on the map, with its pill');
       transitPlan = { from: {}, to: {}, direct: [], itineraries: [] };
       rows()[1].click(); await sleep(120); // another place (the card stays open at its details)
       $('#sheet [data-act="transit"]').click();

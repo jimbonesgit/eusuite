@@ -256,7 +256,7 @@ request to each server says exactly this):
 |---|---|---|---|
 | Get real times | routing server for the list's mode — `routing.openstreetmap.de/routed-foot` or `/routed-bike` (FOSSGIS) | ONE table request: the starting point rounded to a 0.0005° grid (≈ 55 m) and up to 25 place positions at 4 decimals (≈ 11 m) | 7 days per origin cell; a second tap in the same cell sends only places not yet answered — usually nothing |
 | Walk / Bike on a card (no graph here) | the same | ONE route request: starting point and the place at 5 decimals (≈ 1 m: the line has to end at the door) | 7 days |
-| Transit times | **none by default**; whatever "Transit journeys server" holds | ONE plan request: starting point and the place at 4 decimals; no time (the server plans from "now"); `detailedLegs=false`, `maxItineraries=4` | 60 s |
+| Transit times | **none by default**; whatever "Transit journeys server" holds | ONE plan request: starting point and the place at 4 decimals; no time (the server plans from "now"), or the time chosen under "Leave at" / "Arrive by" (`time`, `arriveBy`); `detailedLegs=true` (the legs' shapes, to draw the journey on the map — 2026-11-20), `maxItineraries=4` | 60 s |
 
 Every request also carries what any request does: the network address, the
 page's origin (`Referer`/`Origin` — in the Android app the generic

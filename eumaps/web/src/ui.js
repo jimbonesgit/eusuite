@@ -332,7 +332,10 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
   const dist = [fmtTravel(result.travel), result.distance != null ? fmtDistance(result.distance, units) : ''].filter(Boolean).join(' · ');
   const lbl = (name, text) => [icon(name), el('span', { class: 'btn-label' }, text)];
   const planned = go?.transitPlan?.result?.journeys?.[go.transitPlan.sel || 0] || null; // the transit journey drawn on the map
-  const routeShown = go?.mode === 'transit' ? (planned ? { seconds: (planned.arr - planned.dep) / 1000 } : null) : go?.route && !go.route.busy && !go.route.error ? go.route : null;
+  // What the strip's Route shows is what is DRAWN for this place, whatever the header's mode says: a transit
+  // journey, else a way on foot or by bike (its own mode) — never one mode's icon over another's minutes.
+  const routeShown = planned ? { seconds: (planned.arr - planned.dep) / 1000, mode: 'transit' } : go?.route && !go.route.busy && !go.route.error ? go.route : null;
+  const stripMode = routeShown?.mode || go?.mode;
   const facts = factRows(p, g);
   const contact = contactRows(p, g, addr);
   const cuisines = [...new Set(p.cuisines || [])];
@@ -354,8 +357,8 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
     ),
     el('div', { class: 'card-actions' },
       // The way there, straight from the strip: drawn on the map by the minutes' mode; tapped again, cleared.
-      go ? el('button', { type: 'button', class: 'btn tonal with-icon', dataset: { act: 'route' }, 'aria-pressed': String(!!routeShown), title: routeShown ? 'Clear the way from the map' : `Show the way there ${{ bike: 'by bike', transit: 'by public transport' }[go.mode] || 'on foot'}`, onClick: () => go.onQuickRoute?.() },
-        ...lbl(go.mode === 'bike' ? 'bike' : go.mode === 'transit' ? 'transit' : 'walk', (go.mode === 'transit' ? go.transitPlan?.busy : go.route?.busy) ? 'Finding…' : routeShown ? `${toMinutes(routeShown.seconds)} min` : 'Route')) : null,
+      go ? el('button', { type: 'button', class: 'btn tonal with-icon', dataset: { act: 'route', mode: stripMode }, 'aria-pressed': String(!!routeShown), title: routeShown ? 'Clear the way from the map' : `Show the way there ${{ bike: 'by bike', transit: 'by public transport' }[go.mode] || 'on foot'}`, onClick: () => go.onQuickRoute?.() },
+        ...lbl(stripMode === 'bike' ? 'bike' : stripMode === 'transit' ? 'transit' : 'walk', (go.transitPlan?.busy || go.route?.busy) ? 'Finding…' : routeShown ? `${toMinutes(routeShown.seconds)} min` : 'Route')) : null,
       el('a', { class: `btn ${go ? 'text' : 'tonal'} with-icon`, dataset: { act: 'maps', how: handoff.how }, href: handoff.url, target: '_blank', rel: 'noopener', title: 'Open in Google Maps' }, ...lbl('openInNew', 'Google Maps')),
       el('button', { type: 'button', class: 'icon-btn', dataset: { act: 'share' }, 'aria-label': 'Share', title: 'Share', onClick: () => onShare?.(p) }, icon('share')),
       el('button', { type: 'button', class: 'btn text with-icon', dataset: { act: 'more' }, 'aria-expanded': String(!!full), title: full ? 'Less' : 'More about this place', onClick: () => onToggle?.() }, ...lbl(full ? 'down' : 'up', full ? 'Less' : 'More')),
@@ -363,6 +366,9 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
     el('div', { class: 'sheet-body card-details' },
       // What is here (a marked spot): the street the map shows, the nearest known place, the town — all from this device.
       ...here.map((line) => el('div', { class: 'line here-line' }, line)),
+      // A way asked for (a route, journeys, departures): Getting there comes FIRST, where the tap that asked
+      // for it can see it — not under the hours and the contact (Jim, 2026-11-20: "timetables aren't shown clearly").
+      ...(go && goActive(go) ? goSection(p, go, units) : []),
       // ABOUT: every cuisine it gives (not only the first two of the line above), what it says of itself, what is likely.
       el('div', { class: 'card-section about' },
         cuisines.length ? el('div', { class: 'cuisine-chips', 'aria-label': 'Cuisines' }, ...cuisines.map((c) => el('span', { class: 'cuisine-chip', title: `cuisine=${c}` }, c.replace(/_/g, ' ')))) : null,
@@ -386,7 +392,7 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
       ) : null,
       // CONTACT: where it is and how to reach it.
       contact.length ? el('div', { class: 'card-section' }, el('h3', {}, 'Contact'), el('dl', { class: 'facts' }, ...contact.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))) : null,
-      ...(go ? goSection(p, go, units) : []),
+      ...(go && !goActive(go) ? goSection(p, go, units) : []),
       result.evidence.length ? el('h3', {}, 'Why it matched') : null,
       result.evidence.length ? el('div', { class: 'ev-list' }, ...result.evidence.map(evidenceBadge)) : null,
       el('h3', {}, 'Elsewhere'),
@@ -599,6 +605,9 @@ export function stepLine(step, units = 'metric') {
  *   route:   null | { busy, mode } | { error, mode } | { mode, seconds, metres, steps, src, credit }
  *   transit: null | { busy } | { error } | { journeys, walk, credit, host }
  */
+/** Has a way been asked for here (drawn, being found, or failed)? Then Getting there leads the details. */
+function goActive(go) { return !!(go.route || go.transitPlan || go.transit); }
+
 function goSection(p, go, units) {
   const lbl = (name, text) => [icon(name), el('span', { class: 'btn-label' }, text)];
   const shown = go.route && !go.route.busy && !go.route.error ? go.route : null;

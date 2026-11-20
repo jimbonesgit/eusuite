@@ -38,11 +38,13 @@ export function journeyFeatures(j, tz) {
   if (!j) return { type: 'FeatureCollection', features };
   for (const l of j.legs) {
     if (l.kind === 'walk') {
-      if ((l.m || 0) < 5) continue;
-      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[l.from.lon, l.from.lat], [l.to.lon, l.to.lat]] }, properties: { kind: 'walk' } });
+      if ((l.m || 0) < 5 && !l.shape) continue;
+      if (!isFinite(l.from.lat) || !isFinite(l.to.lat)) continue;
+      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.shape || [[l.from.lon, l.from.lat], [l.to.lon, l.to.lat]] }, properties: { kind: 'walk' } });
     } else {
       const color = lineColor(l.route), line = lineLabel(l.route);
-      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.stops.map((s) => [s.lon, s.lat]) }, properties: { kind: 'ride', color } });
+      // The line's own shape where the server gave one (transit from a server); else stop to stop.
+      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.shape || l.stops.map((s) => [s.lon, s.lat]) }, properties: { kind: 'ride', color } });
       l.stops.forEach((s, i) => {
         const role = i === 0 ? 'board' : i === l.stops.length - 1 ? 'alight' : 'pass';
         const time = role === 'board' ? s.dep : s.arr;
@@ -68,8 +70,8 @@ export function stopWords(p, tz) {
 /** Every coordinate of a journey (to bring it into view). */
 export function journeyCoords(j) {
   const out = [];
-  for (const l of j?.legs || []) { if (l.kind === 'walk') out.push([l.from.lon, l.from.lat], [l.to.lon, l.to.lat]); else for (const s of l.stops) out.push([s.lon, s.lat]); }
-  return out;
+  for (const l of j?.legs || []) { if (l.shape) out.push(...l.shape); else if (l.kind === 'walk') out.push([l.from.lon, l.from.lat], [l.to.lon, l.to.lat]); else for (const s of l.stops) out.push([s.lon, s.lat]); }
+  return out.filter(([lon, lat]) => isFinite(lon) && isFinite(lat));
 }
 
 export function hm(ms, tz) {
@@ -164,9 +166,9 @@ export function renderTransitPlan(t, { tz, units, fmtDist, on }) {
   if (t.error) { out.push(el('div', { class: 'line go-error' }, t.error)); return out; }
   const r = t.result;
   if (!r) return out;
-  if (r.outside) out.push(el('div', { class: 'line go-error' }, `The timetable on this device runs ${dayWords(r.city.start)} – ${dayWords(r.city.start, r.city.days - 1)}; this day is outside it.`));
+  if (r.outside && r.city) out.push(el('div', { class: 'line go-error' }, `The timetable on this device runs ${dayWords(r.city.start)} – ${dayWords(r.city.start, r.city.days - 1)}; this day is outside it.`));
   else if (!r.journeys.length && r.walk) out.push(el('div', { class: 'line', dataset: { line: 'walk-wins' } }, `Walking is the way: about ${mins(r.walk.seconds * 1000)} min. No ride ${when.mode === 'arrive' ? 'lets you leave' : 'gets you there'} enough sooner to be worth it.`));
-  else if (!r.journeys.length) out.push(el('div', { class: 'line' }, 'No journey by public transport within reach at this time.'));
+  else if (!r.journeys.length) out.push(el('div', { class: 'line' }, r.server ? 'No transit data here — this server knows no journey to this place at this time.' : 'No journey by public transport within reach at this time.'));
   const sel = Math.min(t.sel || 0, Math.max(0, r.journeys.length - 1));
   if (r.journeys.length) {
     out.push(el('div', { class: 'transit-alts', role: 'listbox', 'aria-label': 'Journeys' },
@@ -184,7 +186,7 @@ export function renderTransitPlan(t, { tz, units, fmtDist, on }) {
     if (lv.alt) out.push(el('div', { class: 'line live-alt' }, el('b', {}, 'Live alternative: '), `${hm(lv.alt.start, tz)} → ${hm(lv.alt.end, tz)} · ${lv.alt.line} · ${changes(lv.alt.changes)}${lv.alt.from ? ` · from ${lv.alt.from}${lv.alt.track ? `, platform ${lv.alt.track}` : ''}` : ''}`));
     out.push(el('div', { class: 'line go-credit' }, lv.credit));
   }
-  out.push(el('div', { class: 'line go-credit' }, timetableCredit(r.city)));
+  out.push(el('div', { class: 'line go-credit' }, r.city ? timetableCredit(r.city) : r.server ? `${r.server.live ? 'Live and scheduled' : 'Scheduled'} times from ${r.server.host}, asked on your tap at ${hm(r.server.at, tz)}. ${r.server.credit || ''}`.trim() : ''));
   out.push(el('button', { type: 'button', class: 'btn text small', dataset: { act: 'clear-transit' }, onClick: () => on.onClear() }, 'Clear route'));
   return out;
 }

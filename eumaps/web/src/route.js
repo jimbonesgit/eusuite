@@ -435,11 +435,67 @@ export function parseOsrmRoute(json, host = '') {
 
 // MOTIS (the engine behind Transitous) — the plan endpoint as its OpenAPI file documents it
 // (motis v2.11.4, GET …/api/v6/plan): fromPlace / toPlace are "lat,lon"; with no `time` the
-// server plans from now. detailedLegs=false: no shapes, a much smaller answer.
-export function motisPlanUrl(endpoint, origin, target, cfg = ROUTE) {
+// server plans from now. detailedLegs=true: each leg's shape, so the journey can be drawn on the
+// map like one worked out on the device (Jim, 2026-11-20: "transit isn't shown on the map").
+// `when` (optional): { at: ms, arriveBy } — "Leave at" / "Arrive by", as on the device.
+export function motisPlanUrl(endpoint, origin, target, cfg = ROUTE, when = null) {
   const d = cfg.decimals.transit;
-  const p = new URLSearchParams({ fromPlace: `${fix(origin.lat, d)},${fix(origin.lon, d)}`, toPlace: `${fix(target.lat, d)},${fix(target.lon, d)}`, detailedLegs: 'false', maxItineraries: String(cfg.transitShow) });
-  return `${endpoint}${endpoint.includes('?') ? '&' : '?'}${p.toString().replace(/%2C/g, ',')}`;
+  const p = new URLSearchParams({ fromPlace: `${fix(origin.lat, d)},${fix(origin.lon, d)}`, toPlace: `${fix(target.lat, d)},${fix(target.lon, d)}`, detailedLegs: 'true', maxItineraries: String(cfg.transitShow) });
+  if (when?.at) { p.set('time', new Date(when.at).toISOString().replace(/\.\d{3}Z$/, 'Z')); p.set('arriveBy', when.arriveBy ? 'true' : 'false'); }
+  return `${endpoint}${endpoint.includes('?') ? '&' : '?'}${p.toString().replace(/%2C/g, ',').replace(/%3A/g, ':')}`;
+}
+
+/** An encoded polyline (Google's scheme; MOTIS gives its `precision`) → [[lon, lat], …]. */
+export function decodePolyline(str, precision = 6) {
+  const out = [], f = 10 ** precision;
+  let i = 0, lat = 0, lon = 0;
+  while (i < (str || '').length) {
+    for (const which of [0, 1]) {
+      let shift = 0, result = 0, b;
+      do { b = str.charCodeAt(i++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20 && i < str.length);
+      const v = result & 1 ? ~(result >> 1) : result >> 1;
+      if (which === 0) lat += v; else lon += v;
+    }
+    out.push([lon / f, lat / f]);
+  }
+  return out;
+}
+
+const RIDE_KIND = { TRAM: 'tram', SUBWAY: 'metro', METRO: 'metro', BUS: 'bus', COACH: 'coach', FERRY: 'ferry', FUNICULAR: 'funicular', AERIAL_LIFT: 'cable', AREAL_LIFT: 'cable', CABLE_CAR: 'cable' };
+const hex = (c) => (c && /^#?[0-9a-f]{6}$/i.test(String(c)) ? `#${String(c).replace('#', '')}` : null);
+const t0 = (...xs) => { for (const x of xs) { const t = Date.parse(x); if (isFinite(t)) return t; } return null; };
+
+/**
+ * One MOTIS itinerary as the journey the device's own planner gives (transit/raptor.js): legs of
+ * kind 'walk' / 'ride', each ride with its line (name, colour, kind), its stops with their
+ * SCHEDULED times and platforms, and its shape — so the same card and the same map layers show
+ * it. What the server knows live is laid over it by transit/live.js mergeLive, as for the device's.
+ */
+export function motisJourney(it) {
+  const legs = [];
+  const all = it.legs || [];
+  all.forEach((l, i) => {
+    const dep = t0(l.scheduledStartTime, l.startTime), arr = t0(l.scheduledEndTime, l.endTime);
+    if (dep == null || arr == null) return;
+    const shape = l.legGeometry?.points ? decodePolyline(l.legGeometry.points, l.legGeometry.precision ?? 6) : null;
+    const place = (x, fallback) => ({ name: x?.name || '', lat: +x?.lat, lon: +x?.lon, platform: x?.scheduledTrack || x?.track || '', arr: t0(x?.scheduledArrival, x?.arrival) ?? fallback, dep: t0(x?.scheduledDeparture, x?.departure) ?? fallback });
+    if (STREET_MODES.has(l.mode)) {
+      legs.push({ kind: 'walk', from: place(l.from, dep), to: place(l.to, arr), dep, arr, seconds: Math.round((arr - dep) / 1000), m: l.distance ? Math.round(l.distance) : 0, edge: i === all.length - 1 ? 'end' : i === 0 ? 'start' : '', shape: shape?.length > 1 ? shape : null });
+      return;
+    }
+    const from = place(l.from, dep), to = place(l.to, arr);
+    const mid = (l.intermediateStops || []).map((x) => place(x, null)).filter((x) => isFinite(x.lat) && isFinite(x.lon));
+    for (const x of mid) { x.arr ??= x.dep; x.dep ??= x.arr; }
+    const short = String(l.routeShortName || l.displayName || '').trim();
+    legs.push({
+      kind: 'ride', from, to, dep, arr, stops: [from, ...mid, to], head: l.headsign || '',
+      route: { short, long: l.routeLongName || '', kind: RIDE_KIND[l.mode] || (/RAIL|SUBURBAN|TRAIN/.test(l.mode || '') ? 'rail' : 'bus'), color: hex(l.routeColor), text: hex(l.routeTextColor), agency: l.agencyName || '' },
+      shape: shape?.length > 1 ? shape : null,
+    });
+  });
+  const rides = legs.filter((l) => l.kind === 'ride');
+  if (!rides.length) return null;
+  return { dep: legs[0].dep, arr: legs[legs.length - 1].arr, changes: it.transfers ?? Math.max(0, rides.length - 1), rides: rides.length, legs, sig: it.id || '' };
 }
 
 const STREET_MODES = new Set(['WALK', 'BIKE', 'CAR', 'RENTAL', 'CAR_PARKING', 'CAR_DROPOFF', 'ODM', 'FLEX', 'RIDE_SHARING']);
@@ -477,6 +533,7 @@ export function parseMotisPlan(json, now = Date.now(), host = '') {
       track: ride[0].from?.track || ride[0].from?.scheduledTrack || '',
       boardS: Math.round((Date.parse(ride[0].startTime) - now) / 1000),
       start, end,
+      journey: motisJourney(it), // the same journey, drawable (legs, stops, line colours, shapes)
     });
   }
   journeys.sort((a, b) => a.end - b.end || a.start - b.start);
@@ -663,14 +720,23 @@ export class RouteServices {
     return { ...r, host, credit: this.cfg.services.transit.credit };
   }
 
-  /** Transit from origin to one place, leaving now, in one request → { journeys, walk, host, credit, at }. */
-  async transit(origin, target) {
+  /**
+   * Transit from origin to one place, in one request → { journeys, walk, host, credit, at, live }.
+   * when: null (leave now) | { at: ms, arriveBy }. `live`: per journey, what the server knows live
+   * laid over its scheduled times (mergeLive), so the card says "+4 min" as for the device's journeys.
+   */
+  async transit(origin, target, when = null) {
     await this.ready;
     const svc = this.cfg.services.transit, url = serviceUrl(this.prefs(), 'transit', this.cfg);
     if (!serviceOn(this.prefs(), 'transit', this.cfg)) throw new RouteError('off', '');
-    const host = hostOf(url), full = motisPlanUrl(url, origin, target, this.cfg);
+    const host = hostOf(url), full = motisPlanUrl(url, origin, target, this.cfg, when);
     let r = this.recall(`transit|${full}`, this.cfg.cacheTtlMs.transit);
-    if (r === undefined) { r = { ...parseMotisPlan(await this.getJson(full), this.now(), host), at: this.now() }; this.remember(`transit|${full}`, r); }
+    if (r === undefined) {
+      const json = await this.getJson(full);
+      r = { ...parseMotisPlan(json, this.now(), host), at: this.now() };
+      r.live = r.journeys.map((j) => (j.journey ? { ...mergeLive(j.journey, json, this.now()), alt: null, at: this.now() } : null)); // (the other journeys of this same answer are listed beside it, not an "alternative")
+      this.remember(`transit|${full}`, r);
+    }
     return { ...r, host, credit: svc.credit };
   }
 }

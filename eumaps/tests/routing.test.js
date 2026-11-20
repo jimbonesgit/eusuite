@@ -4,7 +4,7 @@
 // follow the services' documented shapes. Nothing here leaves the machine.
 
 import { decodeBundle, gunzip, joinBundles, sweep, reach, pathTo, costsFor, turnWord, GraphEngine, bundleKeysFor, FLAG, SPEEDS, SNAP_MAX_M } from '../web/src/graph.js';
-import { ROUTE, estimate, fmtTravel, toMinutes, atArrival, directionsUrl, minutesLegend, bundlesFor, Sweeper, GraphIndex, RouteServices, RouteError, routeMessage, serviceUrl, serviceOn, hasConsent, consentText, gridOrigin, osrmTableUrl, osrmRouteUrl, parseOsrmTable, parseOsrmRoute, motisPlanUrl, parseMotisPlan, journeyLine, legName } from '../web/src/route.js';
+import { ROUTE, estimate, fmtTravel, toMinutes, atArrival, directionsUrl, minutesLegend, bundlesFor, Sweeper, GraphIndex, RouteServices, RouteError, routeMessage, serviceUrl, serviceOn, hasConsent, consentText, gridOrigin, osrmTableUrl, osrmRouteUrl, parseOsrmTable, parseOsrmRoute, motisPlanUrl, parseMotisPlan, journeyLine, legName, motisJourney, decodePolyline } from '../web/src/route.js';
 import { parseOpeningHours } from '../web/src/hours.js';
 import { placeFromOsm } from '../web/src/places.js';
 import { searchPlaces, DEFAULT_FILTERS } from '../web/src/search.js';
@@ -360,7 +360,18 @@ export async function routingTests({ ok, eq, section, K }) {
     const t = make(() => answer(200, plan), { transitUrl: 'https://api.transitous.org/api/v6/plan' }); t.now = now;
     const target = { lat: -12.05, lon: -77.0445 };
     const r = await t.client.transit(here, target);
-    eq(t.calls, ['https://api.transitous.org/api/v6/plan?fromPlace=-12.0461,-77.0428&toPlace=-12.05,-77.0445&detailedLegs=false&maxItineraries=4'], 'one request: fromPlace and toPlace as lat,lon to 4 decimals, no shapes, a few journeys; no time (the server plans from now)');
+    eq(t.calls, ['https://api.transitous.org/api/v6/plan?fromPlace=-12.0461,-77.0428&toPlace=-12.05,-77.0445&detailedLegs=true&maxItineraries=4'], 'one request: fromPlace and toPlace as lat,lon to 4 decimals, with the legs\' shapes (to draw them), a few journeys; no time (the server plans from now)');
+    {
+      // the same journeys, drawable: legs, line colours, stops with platforms, shapes; live laid over the scheduled times
+      const j = r.journeys[0].journey;
+      eq([j.legs.map((l) => l.kind).join(','), j.changes, j.legs[1].route.short, j.legs[1].route.kind, j.legs[1].from.platform, j.legs[1].head, j.legs[3].route.kind], ['walk,ride,walk,ride,walk', 1, '11', 'tram', '3', 'Markkleeberg', 'bus'], 'a server journey in the device journey\'s shape');
+      eq(r.journeys[1].journey.legs[1].route.kind, 'rail', 'a suburban train is a train');
+      ok(r.live[0] && r.live[0].legs.length === 2 && r.live[0].alt === null, 'what the server knows live, per journey, laid over it');
+      eq(decodePolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@', 5), [[-120.2, 38.5], [-120.95, 40.7], [-126.453, 43.252]], 'shapes: an encoded polyline at its precision');
+      const coloured = motisJourney({ transfers: 0, legs: [{ mode: 'SUBWAY', from: { name: 'X', lat: 1, lon: 2, track: '2' }, to: { name: 'Y', lat: 1.01, lon: 2.01 }, startTime: iso(0), endTime: iso(5), routeShortName: '4', routeColor: 'A0522D', routeTextColor: 'FFFFFF', intermediateStops: [{ name: 'M', lat: 1.005, lon: 2.005, arrival: iso(2), departure: iso(3) }] }] });
+      eq([coloured.legs[0].route.color, coloured.legs[0].route.text, coloured.legs[0].stops.map((x) => x.name).join('>')], ['#A0522D', '#FFFFFF', 'X>M>Y'], 'the line\'s own colours; the stops passed');
+      ok(motisPlanUrl('https://t.example/plan', here, target, ROUTE, { at: Date.parse('2026-11-17T09:00:00Z'), arriveBy: true }).endsWith('&time=2026-11-17T09:00:00Z&arriveBy=true'), '"Arrive by": the time and arriveBy are sent');
+    }
     eq(r.journeys.map(journeyLine), ['Leave in 6 min · Tram 11 → Bus 70 · 18 min · 1 change', 'Leave in 12 min · S1 · 25 min · no change'], 'journeys as lines; a walk-only "journey" is not transit');
     eq([r.journeys[0].live, r.journeys[1].live, r.journeys[0].from, r.journeys[0].track, r.journeys[0].boardS, r.walk.seconds], [true, false, 'Hauptbahnhof', '3', 540, 2400], 'realtime only where the answer says so; the first stop, its platform, when it leaves, and the walk for comparison');
     await t.client.transit(here, target);
