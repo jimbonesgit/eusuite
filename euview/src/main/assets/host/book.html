@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- euview's book page (docs/EUVIEW.md "Books"): foliate-js's <foliate-view>, and nothing else.
+     The bar, contents and find are drawn by euview in Compose around it (BookEngine.kt).
+     Served from inside the app (WebViewAssetLoader): no file, content or network access. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' blob:; img-src 'self' data: blob:; font-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; frame-src blob: 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="host.css">
+</head>
+<body class="book">
+<script type="module" src="book-host.mjs"></script>
+</body>
+</html>

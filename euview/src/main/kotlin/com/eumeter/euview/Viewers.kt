@@ -27,6 +27,8 @@ object Viewers {
             // SVG keeps the shared viewer: it can show the picture or edit its source
             ext == "svg" || source.mime?.startsWith("image/svg") == true -> null
             kind == FileKind.IMAGE -> { m -> PictureBody(source, m) }
+            // foliate-js: EPUB, MOBI/AZW3, FB2, CBZ as pages (else EPUB reads as one document in the shared viewer)
+            Books.isBook(source) && has("foliate") -> { m -> BookEngineBody(source, m) }
             // pdf.js, when fetch.sh's engines were built in (else the shared page viewer, Android's PdfRenderer)
             kind == FileKind.PDF && has("pdfjs") -> { m -> PdfEngineBody(source, m) }
             else -> null

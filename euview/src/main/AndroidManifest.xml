@@ -62,6 +62,13 @@
                 <data android:mimeType="application/msword" />
                 <data android:mimeType="application/rtf" />
                 <data android:mimeType="application/epub+zip" />
+                <!-- books foliate-js reads (MOBI/AZW3, FB2, comics) -->
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.amazon.ebook" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/x-zip-compressed-fb2" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/x-cbz" />
                 <data android:mimeType="application/xhtml+xml" />
                 <!-- mail, archives -->
                 <data android:mimeType="message/rfc822" />
@@ -110,6 +117,13 @@
                 <data android:mimeType="application/msword" />
                 <data android:mimeType="application/rtf" />
                 <data android:mimeType="application/epub+zip" />
+                <!-- books foliate-js reads (MOBI/AZW3, FB2, comics) -->
+                <data android:mimeType="application/x-mobipocket-ebook" />
+                <data android:mimeType="application/vnd.amazon.ebook" />
+                <data android:mimeType="application/x-fictionbook+xml" />
+                <data android:mimeType="application/x-zip-compressed-fb2" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
+                <data android:mimeType="application/x-cbz" />
                 <data android:mimeType="application/xhtml+xml" />
                 <!-- mail, archives -->
                 <data android:mimeType="message/rfc822" />

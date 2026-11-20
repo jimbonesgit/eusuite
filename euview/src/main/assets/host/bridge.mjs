@@ -10,5 +10,6 @@ export const setColours = (ground, ink, accent) => {
   if (ink) s.setProperty('--ink', ink)
   if (accent) s.setProperty('--accent', accent)
 }
-window.addEventListener('error', e => post('error', { message: String(e.message || e) }))
+// (a ResizeObserver note is the browser's housekeeping, not a failure)
+window.addEventListener('error', e => { const m = String(e.message || e); if (!m.includes('ResizeObserver')) post('error', { message: m }) })
 window.addEventListener('unhandledrejection', e => post('error', { message: String(e.reason?.message || e.reason) }))
