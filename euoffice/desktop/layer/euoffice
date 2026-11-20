@@ -1,0 +1,13 @@
+#!/bin/sh
+# euoffice's launcher (/opt/euoffice/bin/euoffice, and /usr/bin/euoffice → here).
+# Opens the family's door beside the editor (euoffice-family: the socket
+# $XDG_RUNTIME_DIR/eu/euoffice.sock, eu-desk's protocol), then becomes the
+# editor itself (Collabora's coda-qt, built with euoffice's layer).
+# A second launch while one runs: the door is already answered, and coda-qt
+# hands its files to the running copy over the session bus (com.eumeter.euoffice).
+HERE="$(dirname "$(readlink -f "$0")")"
+LIB="$HERE/../lib/euoffice"
+if command -v python3 >/dev/null 2>&1; then
+  python3 -I "$LIB/euoffice-family.py" --while-pid $$ >/dev/null 2>&1 &
+fi
+exec "$HERE/coda-qt" "$@"

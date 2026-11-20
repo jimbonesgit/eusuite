@@ -13,6 +13,8 @@ Last updated 2026-11-20.
 | What | Where to look | What I need |
 |---|---|---|
 | **eumail's mark** | `eumail/art/` (candidate sheet, M1–M8, beside the family) | the one you like |
+| **euoffice's mark** | `euoffice/art/mark-candidates.png` (E1–E8, beside the family; E1 is the placeholder) | the one you like |
+| **euoffice: Zotero and Office defaults** | `docs/EUOFFICE.md` §8 | local Zotero patch yes/no; which Office-compatibility defaults; which languages |
 | **euview: Zotero** | `docs/EUVIEW.md`, "Decisions" | whether euview may use the network for Zotero sync (it has no internet now) |
 | **Home notes on disk** | the next round report | yes or no, if moving them out of `cabinets/` on disk needs your sign-off |
 
@@ -92,6 +94,55 @@ the last 30 lines.
        not "Testing", or sign-ins expire every 7 days (the eusync lesson).
 2. In eumessages, go to Settings › Mail and choose how mail shows: one
    place, two sides, or separate app.
+
+---
+
+## 3b. Build euoffice and try it (hours of waiting; start it before bed)
+
+euoffice is Collabora Office with our layer (`euoffice/CLAUDE.md`). Its
+source is already fetched beside the repo (`../euoffice-collabora/`, 4.2 GB).
+It has never been built. Each build compiles Collabora's LibreOffice engine,
+so it is long, big and hungry. **Run one at a time, and not while other big
+builds run** (the machine has 30 GB of RAM; an engine link plus Gradle
+builds ran it out of memory on 2026-11-20).
+
+Honest cost on this machine (8 cores, 30 GB RAM, ~350 GB free), estimated,
+not measured:
+
+| Build | Time, first run | Disk added | RAM |
+|---|---|---|---|
+| desktop (.deb) | about 2–3 hours | about 20–30 GB | peaks of 8–16 GB while linking |
+| phone (APK, arm64) | about 2–4 hours | about 25–40 GB | the same |
+| a later release | about the same (new engine); a layer-only change: minutes | — | — |
+
+**Once, the build packages** (Ubuntu 24.04; from Collabora's qt/README.md):
+
+    sudo apt install -y autoconf automake build-essential cmake fontconfig git \
+      libcap-dev libcppunit-dev libpam0g-dev libpng-dev libssl-dev libtool \
+      libzstd-dev npm pkg-config python3-lxml python3-polib qt6-base-dev \
+      qt6-tools-dev qt6-tools-dev-tools qt6-webengine-dev qt6-websockets-dev \
+      libnss3-dev bison flex gperf nasm zip unzip
+
+**Desktop:**
+
+    cd ~/Documents/GitHub/measure
+    nice euoffice/desktop/build.sh        # → euoffice/desktop/out/euoffice_…_amd64.deb
+    ./install-desktop.sh euoffice
+
+Then start euoffice from the menu.
+
+**Phone** (needs the NDK the release names, once:
+`~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865"`):
+
+    JAVA_HOME=~/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2 nice euoffice/android/build.sh
+    ./install-phone.sh euoffice
+
+If a build stops with an error, send me the last 40 lines. To take a newer
+Collabora release later: `euoffice/fetch.sh latest`, then the build again.
+
+**What to look at:** the colours (amber, warm grounds) in light and dark;
+that it opens a .docx/.xlsx/.pptx of yours and they look right; on the
+desktop, that a second launch with a file opens it in the running window.
 
 ---
 

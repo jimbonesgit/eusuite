@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Builds euoffice for the Linux desktop: Collabora Office's Qt6 app (qt/) from
+# the same monorepo as the phone app, with euoffice's layer, packaged as a
+# .deb that installs under /opt/euoffice (what ../../install-desktop.sh installs).
+#
+#   build.sh     lay, build engine + app, package → euoffice/desktop/out/euoffice_<version>_amd64.deb
+#
+# THE COST (docs/FOR_JIM.md): the first run builds Collabora's LibreOffice
+# engine for Linux — hours (roughly 2–3 h on this 8-core machine; not
+# measured) and roughly 20–30 GB (symbols off; on, it is about twice that).
+# Later runs rebuild only what changed.
+#
+# Needs: the source (euoffice/fetch.sh) and, once, the build packages the
+# release's qt/README.md lists for Ubuntu 24.04 (Qt6 WebEngine among them):
+#   sudo apt install -y autoconf automake build-essential cmake fontconfig git \
+#     libcap-dev libcppunit-dev libpam0g-dev libpng-dev libssl-dev libtool \
+#     libzstd-dev npm pkg-config python3-lxml python3-polib qt6-base-dev \
+#     qt6-tools-dev qt6-tools-dev-tools qt6-webengine-dev qt6-websockets-dev \
+#     libnss3-dev bison flex gperf nasm zip unzip
+#   and the engine's own (https://wiki.documentfoundation.org/Development/BuildingOnLinux:
+#   `sudo apt build-dep libreoffice` covers them, with deb-src enabled).
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+EU="$(cd "$HERE/.." && pwd)"
+REPO="$(cd "$EU/.." && pwd)"
+ROOT="${EUOFFICE_COLLABORA:-$(cd "$REPO/.." && pwd)/euoffice-collabora}"
+TREE="${EUOFFICE_DESKTOP_TREE:-$ROOT/src}"
+[ -d "$TREE/qt" ] || { echo "no Collabora source at $TREE — run euoffice/fetch.sh (see euoffice/CLAUDE.md)" >&2; exit 1; }
+val() { python3 -I -c "import sys; sys.path.insert(0, '$EU'); import layer; print(layer.$1)"; }
+NAME="$(val NAME)"; VENDOR="$(val VENDOR)"; INFO_URL="$(val INFO_URL)"; BRANDING="$(val BRANDING)"
+JOBS="${EUOFFICE_JOBS:-$(nproc)}"
+PREFIX=/opt/euoffice
+ENGINE_AT="$PREFIX/lib/engine"          # the engine's runnable tree (its instdir) inside the package
+
+# 1 · the layer
+python3 -I "$HERE/apply.py" "$TREE"
+
+# 2 · the engine, as upstream's qt/README.md builds it for the desktop app (CPLinux-LOKit),
+#     with euoffice's vendor line and without debug symbols (they double the size).
+cd "$TREE/engine"
+ENGINE_ARGS=(--with-distro=CPLinux-LOKit --without-package-format --with-system-nss
+             --disable-symbols "--with-vendor=$VENDOR" "--with-parallelism=$JOBS")
+if [ ! -f config_host.mk ] || [ "$(cat .euoffice-configured 2>/dev/null)" != "${ENGINE_ARGS[*]}" ]; then
+  ./autogen.sh "${ENGINE_ARGS[@]}"
+  printf '%s' "${ENGINE_ARGS[*]}" > .euoffice-configured
+fi
+make
+
+# 3 · the Qt app and the editor (browser/), with upstream's branding switches; no server built.
+cd "$TREE"
+[ -x configure ] || ./autogen.sh
+STAMP="$NAME|$VENDOR|$INFO_URL|$BRANDING|$PREFIX"
+if [ ! -f config.status ] || [ "$(cat .euoffice-configured 2>/dev/null)" != "$STAMP" ]; then
+  ./configure --prefix="$PREFIX" --enable-qtapp --disable-server \
+              --with-lo-builddir="$TREE/engine" --with-lokit-path="$TREE/engine/include" \
+              --with-lo-path="$ENGINE_AT" \
+              --with-app-name="$NAME" --with-vendor="$VENDOR" --with-info-url="$INFO_URL" \
+              --with-app-branding="$BRANDING"
+  printf '%s' "$STAMP" > .euoffice-configured
+fi
+make -j "$JOBS"
+
+# 4 · the package: upstream's install into a staging root, the engine beside it, our launcher,
+#     family door, menu entry and icons; Collabora's own menu entry, metainfo and icons left out
+#     (they carry Collabora's name and marks).
+OUT="$HERE/out"; STAGE="$OUT/stage"
+rm -rf "$STAGE"; mkdir -p "$STAGE"
+make install DESTDIR="$STAGE"
+rm -f "$STAGE$PREFIX"/share/applications/com.collaboraoffice.* "$STAGE$PREFIX"/share/metainfo/com.collaboraoffice.*
+find "$STAGE$PREFIX/share/icons" -name 'com.collaboraoffice.*' -delete 2>/dev/null || true
+mkdir -p "$STAGE$ENGINE_AT"
+cp -a "$TREE/engine/instdir/." "$STAGE$ENGINE_AT/"
+install -Dm755 "$HERE/layer/euoffice" "$STAGE$PREFIX/bin/euoffice"
+install -Dm644 "$HERE/layer/euoffice-family.py" "$STAGE$PREFIX/lib/euoffice/euoffice-family.py"
+install -Dm644 "$HERE/layer/euoffice.desktop" "$STAGE/usr/share/applications/euoffice.desktop"
+( cd "$BRANDING/desktop" && find hicolor -type f ) | while read -r f; do
+  install -Dm644 "$BRANDING/desktop/$f" "$STAGE/usr/share/icons/$f"
+done
+mkdir -p "$STAGE/usr/bin"; ln -sf "$PREFIX/bin/euoffice" "$STAGE/usr/bin/euoffice"
+
+TAG="$(git -C "$TREE" describe --tags --exact-match 2>/dev/null || git -C "$TREE" rev-parse --short HEAD)"
+VER="$(printf '%s' "$TAG" | sed 's/^coda-//; s/[^0-9A-Za-z.+~-]/./g')+eu1"
+mkdir -p "$STAGE/DEBIAN"
+cat > "$STAGE/DEBIAN/control" <<EOF
+Package: euoffice
+Version: $VER
+Architecture: amd64
+Maintainer: the eu family <noreply@localhost>
+Section: editors
+Priority: optional
+Depends: python3, libqt6webenginewidgets6, libqt6webenginecore6, libqt6webchannel6, libqt6websockets6, libqt6dbus6, libnss3, fontconfig
+Description: euoffice - the eu family's office
+ Documents, spreadsheets and presentations: Collabora Office (MPL-2.0,
+ built on LibreOffice technology) with the eu family's layer. Not made or
+ endorsed by Collabora Productivity or The Document Foundation.
+EOF
+cat > "$STAGE/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+EOF
+chmod 755 "$STAGE/DEBIAN/postinst"
+rm -f "$OUT"/euoffice_*.deb
+dpkg-deb --root-owner-group --build "$STAGE" "$OUT/euoffice_${VER}_amd64.deb"
+echo "built: $OUT/euoffice_${VER}_amd64.deb"

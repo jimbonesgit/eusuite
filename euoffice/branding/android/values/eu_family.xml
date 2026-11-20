@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- euoffice: the family's colours for the native (Java) screens of the phone app — the
+     document browser, settings, dialogs. Copied from eu-look's EuFamilyTheme (docs/FAMILY_UI.md
+     §1), never re-chosen. New names only: nothing of Collabora's is overridden by name here;
+     euoffice/android/apply.py points LibreOfficeTheme at them (one named edit). -->
+<resources>
+    <color name="eu_launcher_ground">#0D0A08</color>
+    <color name="eu_accent">#8A5500</color>
+    <color name="eu_background">#F5EFE6</color>
+    <color name="eu_surface">#EDE5D8</color>
+    <color name="eu_on_surface">#1A130A</color>
+</resources>

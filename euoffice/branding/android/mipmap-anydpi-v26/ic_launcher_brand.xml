@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- euoffice: the mark on the family's ground. Collabora's configure names the launcher
+     icon @mipmap/ic_launcher_brand when a branding folder is given (APP_IC_LAUNCHER);
+     its Gradle task copyBrandFiles copies this folder's android/ into the app's res. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/eu_launcher_ground" />
+    <foreground android:drawable="@drawable/eu_mark" />
+    <monochrome android:drawable="@drawable/eu_mark" />
+</adaptive-icon>

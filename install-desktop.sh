@@ -6,7 +6,7 @@
 #   ./install-desktop.sh eufiles          just that one
 #   ./install-desktop.sh eumeter eulock   just those
 #
-# Apps: eumeter eusync eufiles eumessages eulock euclock eubrowser. Naming apps is
+# Apps: eumeter eusync eufiles eumessages eulock euclock eubrowser euoffice. Naming apps is
 # how a new or risky one goes on by itself (2026-11-16): only the named apps
 # are built, stopped and replaced; everything else keeps running untouched.
 #
@@ -19,11 +19,11 @@ set -e
 cd "$(dirname "$0")"
 JBR=/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
 
-ALL_APPS=(eumeter eusync eufiles eumessages eulock euclock eubrowser)
+ALL_APPS=(eumeter eusync eufiles eumessages eulock euclock eubrowser euoffice)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
-    eumeter|eusync|eufiles|eumessages|eulock|euclock|eubrowser) APPS+=("$arg") ;;
+    eumeter|eusync|eufiles|eumessages|eulock|euclock|eubrowser|euoffice) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
@@ -41,8 +41,11 @@ module_of() {
 
 DEB_APPS=()
 WANT_EUBROWSER=0
+WANT_EUOFFICE=0
 for app in "${APPS[@]}"; do
-  if [ "$app" = eubrowser ]; then WANT_EUBROWSER=1; else DEB_APPS+=("$app"); fi
+  if [ "$app" = eubrowser ]; then WANT_EUBROWSER=1
+  elif [ "$app" = euoffice ]; then WANT_EUOFFICE=1
+  else DEB_APPS+=("$app"); fi
 done
 
 if [ "${#DEB_APPS[@]}" -gt 0 ]; then
@@ -102,4 +105,24 @@ fi
 # start. Its failure must not undo the installs above.
 if [ "$WANT_EUBROWSER" = 1 ]; then
   eubrowser/desktop/install.sh || echo "eubrowser NOT installed — see the message above" >&2
+fi
+
+# euoffice: not a Gradle module either (euoffice/CLAUDE.md). Its .deb is made by
+# euoffice/desktop/build.sh, whose first run takes hours, so it is never built
+# here: this installs the last build, if there is one, and says how old it is.
+# A running euoffice is stopped first (the same reason as above).
+if [ "$WANT_EUOFFICE" = 1 ]; then
+  EUOFFICE_DEB=$(ls -t euoffice/desktop/out/euoffice_*.deb 2>/dev/null | head -1 || true)
+  if [ -z "$EUOFFICE_DEB" ]; then
+    echo "euoffice: NOT installed — no build yet. Run euoffice/desktop/build.sh, then this again."
+  else
+    echo "euoffice: installing the build of $(date -r "$EUOFFICE_DEB" '+%Y-%m-%d %H:%M') (rebuild: euoffice/desktop/build.sh)"
+    if pgrep -f "^/opt/euoffice/bin/coda-qt" >/dev/null; then
+      pkill -f "^/opt/euoffice/bin/coda-qt" 2>/dev/null || true
+      for _ in $(seq 1 20); do pgrep -f "^/opt/euoffice/bin/coda-qt" >/dev/null || break; sleep 0.5; done
+      pkill -9 -f "^/opt/euoffice/bin/coda-qt" 2>/dev/null || true
+      echo "euoffice was stopped for the install — start it from the menu when ready"
+    fi
+    sudo dpkg -i "$EUOFFICE_DEB" || echo "euoffice NOT installed — see the message above" >&2
+  fi
 fi

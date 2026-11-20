@@ -21,8 +21,8 @@ object TonesFamily {
     /** The one app whose "Apply to all" may set the others. */
     val MASTER: EuApps.App = EuApps.EUMETER
 
-    /** Family apps with no tones of their own: eumaps is a web page, eubrowser is Firefox. */
-    val WITHOUT: Set<String> = setOf(EuApps.EUMAPS.name, EuApps.EUBROWSER.name)
+    /** Family apps with no tones of their own: eumaps is a web page, eubrowser is Firefox, euoffice is Collabora Office. */
+    val WITHOUT: Set<String> = setOf(EuApps.EUMAPS.name, EuApps.EUBROWSER.name, EuApps.EUOFFICE.name)
 
     /** The apps the master sets on the phone (every family app with a phone app, but eumeter itself and [WITHOUT]). */
     fun phoneTargets(): List<EuApps.App> =

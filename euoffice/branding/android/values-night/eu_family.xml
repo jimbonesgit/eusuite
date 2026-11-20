@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- euoffice: the family's dark colours (eu-look EuFamilyTheme, dark). -->
+<resources>
+    <color name="eu_accent">#D4860A</color>
+    <color name="eu_background">#14110E</color>
+    <color name="eu_surface">#1C1815</color>
+    <color name="eu_on_surface">#E4DACD</color>
+</resources>

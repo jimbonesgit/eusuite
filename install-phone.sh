@@ -8,7 +8,7 @@
 #   ./install-phone.sh eumeter eulock     just those, in the order named
 #
 # Apps: eumeter eusync euhome eumaps euweather euview eufiles eumessages
-# eulock euclock eubrowser. Naming apps is how a new or risky one goes on by itself
+# eulock euclock eubrowser eumail euoffice. Naming apps is how a new or risky one goes on by itself
 # (2026-11-16): only the named apps are built and touched; the rest of the
 # phone stays exactly as it was.
 #
@@ -21,12 +21,12 @@
 set -e
 cd "$(dirname "$0")"
 APP_VARIANT=fast
-ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eulock euclock eubrowser eumail)
+ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eulock euclock eubrowser eumail euoffice)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
     --debug) APP_VARIANT=debug ;;
-    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eulock|euclock|eubrowser|eumail) APPS+=("$arg") ;;
+    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eulock|euclock|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (--debug, or apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
@@ -41,6 +41,7 @@ task_of() {
     eumaps)     echo ":eumaps:assembleDebug" ;;
     eubrowser)  ;;   # not a Gradle module — see the end of this script
     eumail)     ;;   # nor this one (eumail/CLAUDE.md)
+    euoffice)   ;;   # nor this one (euoffice/CLAUDE.md)
     *)          echo ":$1:assembleDebug" ;;
   esac
 }
@@ -50,6 +51,7 @@ apk_of() {
     eumaps)     echo "eumaps/android/build/outputs/apk/debug/eumaps-debug.apk" ;;
     eubrowser)  echo "eubrowser/android/out/eubrowser.apk" ;;
     eumail)     echo "eumail/android/out/eumail.apk" ;;
+    euoffice)   echo "euoffice/android/out/euoffice.apk" ;;
     *)          echo "$1/build/outputs/apk/debug/$1-debug.apk" ;;
   esac
 }
@@ -134,8 +136,9 @@ install_to() {
 DONE=()
 for app in "${APPS[@]}"; do
   apk=$(apk_of "$app")
-  # (eumail is built the same way, by eumail/android/build.sh — eumail/CLAUDE.md)
-  if [ "$app" = eubrowser ] || [ "$app" = eumail ]; then
+  # (eumail and euoffice are built the same way, by <app>/android/build.sh — their CLAUDE.md;
+  #  euoffice's first build takes hours, so here it is only ever installed, never built)
+  if [ "$app" = eubrowser ] || [ "$app" = eumail ] || [ "$app" = euoffice ]; then
     if [ ! -f "$apk" ]; then
       echo "$app: NOT installed — no build yet. Run $app/android/build.sh, then this again."
       continue

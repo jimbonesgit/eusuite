@@ -43,8 +43,13 @@ object EuApps {
      * of ours, built like eubrowser (upstream source outside the repo). Phone first; no desktop program yet.
      */
     val EUMAIL = App("eumail", "com.eumeter.eumail", null, "mail: Thunderbird and a thin layer")
+    /**
+     * euoffice (docs/EUOFFICE.md, 2026-11-20): full office editing = Collabora Office and a thin layer of
+     * ours (upstream source outside the repo, like eumail). Phone app and desktop program (/opt/euoffice, .deb).
+     */
+    val EUOFFICE = App("euoffice", "com.eumeter.euoffice", "euoffice", "office: Collabora Office and a thin layer")
 
-    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EULOCK, EUCLOCK, EUMAIL)
+    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EULOCK, EUCLOCK, EUMAIL, EUOFFICE)
 
     fun byName(name: String): App? = ALL.firstOrNull { it.name.equals(name, ignoreCase = true) }
     fun byPackage(pkg: String): App? = ALL.firstOrNull { it.androidPackage == pkg }
