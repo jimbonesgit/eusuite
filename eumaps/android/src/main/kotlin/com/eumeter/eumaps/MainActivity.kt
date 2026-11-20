@@ -80,6 +80,7 @@ class MainActivity : Activity() {
         if (intent?.action != ACTION_OPEN_NOW) return null
         val parts = mutableListOf("f=open", "s=nearest")
         lastUrl().substringAfter('#', "").split('&').firstOrNull { it.startsWith("v=") }?.let { parts += it }
+        if (locationReady()) parts += "here=1" // "open now" is open now near YOU, when location is allowed and on
         return "$ORIGIN/index.html#" + parts.joinToString("&")
     }
 
@@ -127,7 +128,24 @@ class MainActivity : Activity() {
         val last = lastUrl()
         val recent = System.currentTimeMillis() - getPreferences(MODE_PRIVATE).getLong(KEY_URL_AT, 0L) < RESUME_WINDOW_MS
         if (saved != null && recent) return last
-        return if ('#' in last && "start=cold" !in last) "$last&start=cold" else last
+        // A fresh start with location allowed and on: the map opens where the person IS (Jim, 2026-11-20:
+        // "opening the app after a while should centre on where you actually are"). Never a prompt:
+        // only a permission given earlier, on a tap of ◎, is used.
+        val here = if (locationReady()) "&here=1" else ""
+        val base = last.replace(Regex("[&]?here=1"), "")
+        return when {
+            '#' in base && "start=cold" !in base -> "$base&start=cold$here"
+            '#' in base -> "$base$here"
+            here.isNotEmpty() -> "$base#start=cold$here"
+            else -> base
+        }
+    }
+
+    /** Location already allowed (on an earlier tap of ◎) AND switched on in the phone: the map may go to you by itself. */
+    private fun locationReady(): Boolean {
+        if (!hasLocation()) return false
+        val lm = getSystemService(LOCATION_SERVICE) as? android.location.LocationManager ?: return false
+        return runCatching { lm.isLocationEnabled }.getOrDefault(false)
     }
 
     private fun lastUrl(): String =
@@ -170,8 +188,12 @@ class MainActivity : Activity() {
         }
     }
 
+    /** When the app was last put away: back after [RESUME_WINDOW_MS], the map comes back to where the person is. */
+    private var pausedAt = 0L
+
     override fun onPause() {
         rememberUrl()
+        pausedAt = System.currentTimeMillis()
         web.onPause()
         super.onPause()
     }
@@ -179,6 +201,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         web.onResume()
+        if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > RESUME_WINDOW_MS && locationReady()) {
+            web.evaluateJavascript("window.__eumapsHere && window.__eumapsHere()", null)
+        }
+        pausedAt = 0L
         tellRecord() // back from Android's settings ("Allow all the time"): the page learns what changed
     }
 

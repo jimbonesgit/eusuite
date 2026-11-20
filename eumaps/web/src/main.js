@@ -47,6 +47,11 @@ const EMPTY_STYLE = { version: 8, sources: {}, layers: [{ id: 'eumaps-ground', t
 const $ = (sel) => document.querySelector(sel);
 /** Running inside eumaps for Android (eumaps/android), which appends this to its user agent. */
 const IN_ANDROID_APP = /\beumaps-android\//.test(navigator.userAgent);
+// The app opened afresh with location already allowed and on (eumaps for Android adds `here=1`):
+// the map starts where the person IS, not where it was left (Jim, 2026-11-20). Read before the
+// page writes its own URL.
+const START_HERE = /(?:^|[#&])here=1(?:&|$)/.test(location.hash);
+const AWAY_RECENTRE_MS = 30 * 60 * 1000; // back after this long: the map comes back to you
 if (IN_ANDROID_APP) document.documentElement.classList.add('in-android-app');
 
 /** Copy text: the phone's clipboard in the Android app, the web clipboard elsewhere. */
@@ -197,12 +202,17 @@ async function boot() {
   app.pendingPlace = app.state.place;       // reopen the place that was open, once it has loaded
   app.restoreScroll = app.state.scroll || 0; // and the list where it was scrolled to
   // A start with nothing in the URL: the map where it last was — and no search (state.js, start=cold).
+  app.urlHadView = !!app.state.view;
   if (!app.state.view) app.state.view = lastView();
   sizeMapToMain();
   initMap();
   initControls();
   applyStateToControls();
   runSearch(); // chips for a query that arrived in the URL, before any places load
+  // Opened afresh: where you are, when location is allowed and on (the app says so with here=1; a web
+  // page opened without a view of its own asks the browser whether it was allowed already).
+  if (START_HERE || (!IN_ANDROID_APP && !app.urlHadView)) locateQuietly();
+  window.__eumapsHere = () => { locateQuietly(); return true; }; // the app, back after a while (MainActivity.onResume)
   // The Android app carries every file itself; only the web build needs a service worker.
   if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !IN_ANDROID_APP) navigator.serviceWorker.register('./sw.js').catch(() => {});
   // "Record where I go" (record.js; Android app only): the one ask, the Settings lines, the page of days.
@@ -220,6 +230,7 @@ async function boot() {
   // A hook for the UI smoke test (tests/app.test.html): inject an Overpass fixture and read results.
   window.__eumaps = { app, cityHere, absorbElements, runSearch, setStatus, searchHere, loadView, keepHere, openSpot, showRoute, showTransit, planTransit, selectJourney, closeRoutes, showStopPopup, transitFeatures, drawRoute, realTimes, setFrom, explicitSearch, goTo, searchNamesOnline, openLoose, openKinds, teachWord, onArea, moreLanguages };
   window.addEventListener('hashchange', () => {
+    const here = /(?:^|[#&])here=1(?:&|$)/.test(location.hash); // the widget's door, location allowed: around you
     forgetWritten();
     app.state = readState();
     app.pendingPlace = app.state.place;
@@ -231,6 +242,7 @@ async function boot() {
     // A link to somewhere else is a search there; the same view again (Back through searches) keeps the area.
     const c = app.map.getCenter(), v = app.state.view;
     if (v && (Math.abs(v.lat - c.lat) > 1e-5 || Math.abs(v.lon - c.lng) > 1e-5 || Math.abs(v.zoom - app.map.getZoom()) > 0.01)) { app.searchOnArrive = true; app.map.jumpTo({ center: [v.lon, v.lat], zoom: v.zoom }); }
+    if (here) locateQuietly();
   });
   // A turned phone or a resized window: the map is the height of the whole of .main again, and the
   // window onto it keeps to the room there is (the list put away stays put away).
@@ -651,7 +663,9 @@ function initControls() {
   });
   // Back in front, or back online: a map that went blank meanwhile is mended now (mapHealth).
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) return;
+    if (document.hidden) { app.hiddenAt = Date.now(); return; }
+    // The web page back after a long while: where you are now (the app does this itself, from onResume).
+    if (!IN_ANDROID_APP && app.hiddenAt && Date.now() - app.hiddenAt > AWAY_RECENTRE_MS) locateQuietly();
     clearTimeout(app.mapRetryTimer); app.mapRetryTimer = 0; app.mapRetryWait = 0;
     // A WebView brought back may show an empty canvas until something is drawn: draw now.
     try { resizeMap(); app.map?.triggerRepaint(); } catch { /* no map yet */ }
@@ -2763,6 +2777,31 @@ function setMe(pos) {
   cityHere();
   app.map?.getSource(ME_SRC)?.setData(meFeatures());
   if (!app.meAtRun || distanceM(app.meAtRun.lat, app.meAtRun.lon, app.me.lat, app.me.lon) > ME_RESORT_M) scheduleSearch();
+}
+
+/**
+ * Back to where you are, by itself — only where location was ALREADY allowed (never a prompt): on a
+ * fresh start (`here=1` from the app; on the web, the browser's own "granted"), and on coming back
+ * after AWAY_RECENTRE_MS. The same as ◎ afterwards: the dot follows, a search around you.
+ * Nothing is said if no fix comes; the map simply stays where it was.
+ */
+async function locateQuietly() {
+  if (!navigator.geolocation || !app.map) return;
+  if (!IN_ANDROID_APP) {
+    try { if ((await navigator.permissions?.query({ name: 'geolocation' }))?.state !== 'granted') return; } catch { return; }
+  }
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      setMe(pos);
+      app.searchOnArrive = true;
+      app.map.jumpTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: Math.max(app.map.getZoom(), 15) });
+      setTimeout(() => { if (app.searchOnArrive && !app.map.isMoving()) { app.searchOnArrive = false; searchHere('around'); } }, 600);
+      app.watching = true;
+      if (app.watchId == null && !document.hidden) app.watchId = navigator.geolocation.watchPosition(setMe, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
+    },
+    () => { /* no fix (indoors, location just switched off): the map stays where it was */ },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 120000 },
+  );
 }
 
 function locate() {
