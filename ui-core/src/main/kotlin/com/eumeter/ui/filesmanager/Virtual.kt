@@ -49,14 +49,21 @@ object Virtual {
             val scope = scopeOf(lib, loc) ?: error("This part of eumeter isn't in the eumeter folder.")
             val here = loc.path.ifEmpty { null }
             buildList {
-                scope.children(here).forEach { d -> add(Item(Loc(loc.root, d.uid), d.name, true)) }
-                if (here == null) {
-                    // notes filed at home sit at the top of the cabinets folder (FILING_CABINET_SPEC §16)
+                // HOME IS NOT A CABINET: the notes filed at home sit at the top of the cabinets folder on
+                // disk, but here they are under Home, where the person sees them (RecordView.HOME_PATH)
+                if (here != null && RecordView.isHome(here)) {
                     val a = lib.recordAccess ?: return@buildList
-                    a.list(scope.cabinetsDir).orEmpty().filter { !it.isDir && it.name.endsWith(".md") && !it.name.startsWith(".") }.forEach { n ->
+                    RecordView.homeNotes(a, scope).forEach { n ->
                         add(Item(Loc("note:${scope.key}", "${scope.cabinetsDir}/${n.name}"), n.name, false, n.size, n.modified, "text/markdown"))
                     }
+                    return@buildList
                 }
+                if (here == null) {
+                    val a = lib.recordAccess
+                    val home = a?.let { RecordView.homeNotes(it, scope) }.orEmpty()
+                    if (home.isNotEmpty()) add(Item(Loc(loc.root, RecordView.HOME_PATH), "Home", true, children = home.size))
+                }
+                scope.children(here).forEach { d -> add(Item(Loc(loc.root, d.uid), d.name, true)) }
                 if (here != null) {
                     scope.byUid(here)?.folderLink?.let { l ->
                         add(Item(Loc("inv:${l.deviceId}:${l.folderUid}", ""), l.name.ifEmpty { "Folder" }, true))
@@ -81,6 +88,7 @@ object Virtual {
 
     fun label(lib: FilesHost, loc: Loc): String = when {
         loc.root.startsWith("eumeter:") -> if (loc.path.isEmpty()) scopeOf(lib, loc)?.name ?: "eumeter"
+            else if (RecordView.isHome(loc.path)) "Home"
             else scopeOf(lib, loc)?.byUid(loc.path)?.name ?: "Cabinet"
         loc.root.startsWith("inv:") -> if (loc.path.isEmpty()) inventoryOf(lib, loc.root)?.source?.name ?: "Folder" else loc.path.substringAfterLast('/')
         else -> loc.path.substringAfterLast('/')
@@ -90,7 +98,9 @@ object Virtual {
         loc.root.startsWith("eumeter:") -> {
             val scope = scopeOf(lib, loc)
             listOf((scope?.name ?: "eumeter") to Loc(loc.root, "")) +
-                (if (loc.path.isEmpty() || scope == null) emptyList() else scope.chain(loc.path).map { it.name to Loc(loc.root, it.uid) })
+                (if (loc.path.isEmpty() || scope == null) emptyList()
+                else if (RecordView.isHome(loc.path)) listOf("Home" to loc)
+                else scope.chain(loc.path).map { it.name to Loc(loc.root, it.uid) })
         }
         loc.root.startsWith("inv:") -> {
             val inv = inventoryOf(lib, loc.root)

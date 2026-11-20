@@ -73,7 +73,8 @@ internal object RecordRoles {
             val scopeKey = loc.root.removePrefix("eumeter:")
             val roomUid = RecordRefs.roomUid(access, scopeKey)
             val out = HashMap<String, RecordRole>()
-            items.filter { it.isDir && it.loc.root == loc.root }.forEach { d ->
+            // (Home is no cabinet: nothing to remove or rename there)
+            items.filter { it.isDir && it.loc.root == loc.root && !com.eumeter.ui.files.core.RecordView.isHome(it.loc.path) }.forEach { d ->
                 out[key(d)] = RecordRole(cabinet = RecordRefs.CabinetRef(d.loc.path, d.name, scopeKey, roomUid))
             }
             items.filter { it.loc.root.startsWith("note:") }.groupBy { it.loc.path.substringBeforeLast('/') }.forEach { (dir, notes) ->
@@ -106,6 +107,7 @@ internal object RecordRoles {
             val scopeKey = loc.root.removePrefix("eumeter:")
             val roomUid = RecordRefs.roomUid(access, scopeKey)
             if (loc.path.isEmpty()) return if (scopeKey.isEmpty() || roomUid == null) null else RecordRole(roomUid = roomUid, roomName = scopeKey)
+            if (com.eumeter.ui.files.core.RecordView.isHome(loc.path)) return null
             val name = Virtual.scopes(lib).firstOrNull { it.key == scopeKey }?.byUid(loc.path)?.name ?: return null
             return RecordRole(cabinet = RecordRefs.CabinetRef(loc.path, name, scopeKey, roomUid))
         }

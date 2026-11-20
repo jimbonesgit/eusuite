@@ -131,7 +131,7 @@ object RecordParts {
         Part.RECORD -> "This is eumeter's record itself (its data and the journals eusync carries). Only eumeter changes it — deleting it here would break your record on every device."
         Part.ROOMS -> "Every room's folder is in here. Delete a room on its own — eufiles asks eumeter to do it."
         Part.ROOM_PART -> "Part of the room “${w.room}” that eumeter keeps. Change it in eumeter, or delete the whole room."
-        Part.CABINETS -> "All of eumeter's cabinets, as folders. Delete a cabinet on its own — eufiles asks eumeter to do it."
+        Part.CABINETS -> "All of eumeter's cabinets, as folders — and, loose at the top, the readable copies of notes filed at Home (in no cabinet: eumeter shows them on its home, and eufiles' eumeter view under Home). Delete a cabinet on its own — eufiles asks eumeter to do it."
         Part.COPIES -> "A readable copy eumeter writes from its record. Deleting it changes nothing lasting — eumeter writes it again. Change it in eumeter."
         Part.RECORDINGS -> "A recording eumeter lists in its record. Delete it in eumeter, so the record and the file go together."
         Part.EUFILES -> "eufiles' own lists and backups. Manage them from the folder's backup in eufiles (Recover), not here."

@@ -61,7 +61,8 @@ object RecordView {
     /** The main record and every room, each with its cabinet tree. */
     fun scopes(access: RecordAccess): List<RecordScope> {
         val out = ArrayList<RecordScope>()
-        out += RecordScope("", "Cabinets", drawersOf(access, "data.json"))
+        // the main record: its Home and its cabinets (named for the record, not "Cabinets" — Home isn't a cabinet)
+        out += RecordScope("", "eumeter", drawersOf(access, "data.json"))
         for (r in access.list("rooms").orEmpty().filter { it.isDir }) {
             out += RecordScope(r.name, r.name, drawersOf(access, "rooms/${r.name}/data.json"))
         }
@@ -100,6 +101,22 @@ object RecordView {
         }
         return dir
     }
+
+    /**
+     * HOME IS NOT A CABINET (Jim, 2026-11-20: "users might not expect
+     * something not in a cabinet to their eyes and on the home to be hiding
+     * in a cabinet"). eumeter writes the readable copies of notes filed at
+     * home at the top of `cabinets/` (BackupUseCase; FILING_CABINET_SPEC
+     * §16) — on disk only. Every view of eufiles shows them under a Home of
+     * their own, at this path inside the scope, never inside the cabinets.
+     */
+    const val HOME_PATH = "~home"
+
+    fun isHome(path: String) = path == HOME_PATH
+
+    /** The readable copies of the notes filed at the scope's home (the top of its cabinets folder on disk). */
+    fun homeNotes(access: RecordAccess, scope: RecordScope): List<RecordAccess.Child> =
+        access.list(scope.cabinetsDir).orEmpty().filter { !it.isDir && it.name.endsWith(".md") && !it.name.startsWith(".") }
 
     /** The notes (readable .md copies) filed directly in a drawer. */
     fun notes(access: RecordAccess, scope: RecordScope, uid: String): List<RecordAccess.Child> {

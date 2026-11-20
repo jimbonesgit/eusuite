@@ -48,4 +48,20 @@ class RecordViewTest {
         assertEquals(listOf("riff.md"), RecordView.notes(a, scopes[1], "s1").map { it.name })
         assertEquals(FolderLink("ph", "f1", "Camera"), FolderLink.parse(FolderLink("ph", "f1", "Camera").toJson()))
     }
+
+    @Test fun notesFiledAtHomeAreHomesNotACabinets() {
+        val root = Files.createTempDirectory("rec").toFile()
+        File(root, "data.json").writeText("""{"drawers":[{"uid":"cab1","name":"Work","parentUid":null}]}""")
+        File(root, "cabinets/Work").mkdirs()
+        File(root, "cabinets/Work/plan.md").writeText("p")
+        File(root, "cabinets/groceries.md").writeText("g")      // filed at home: on disk at the top of cabinets/
+        File(root, "cabinets/.hidden.md").writeText("h")
+        val a = access(root)
+        val main = RecordView.scopes(a)[0]
+        assertEquals("eumeter", main.name)                       // the record's top holds Home and the cabinets
+        assertEquals(listOf("groceries.md"), RecordView.homeNotes(a, main).map { it.name })
+        assertEquals(listOf("plan.md"), RecordView.notes(a, main, "cab1").map { it.name })   // never inside a cabinet
+        assertTrue(RecordView.isHome(RecordView.HOME_PATH))
+        assertNull(main.byUid(RecordView.HOME_PATH))             // no drawer can be mistaken for it
+    }
 }
