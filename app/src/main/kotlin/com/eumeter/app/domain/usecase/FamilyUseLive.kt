@@ -27,6 +27,7 @@ object FamilyUseLive {
     val STREAMS: Map<UseRows.Stream, EuApps.App> = linkedMapOf(
         UseRows.MESSAGES to EuApps.EUMESSAGES,
         UseRows.WEATHER to EuApps.EUWEATHER,
+        UseRows.CLOCK to EuApps.EUCLOCK,
     )
 
     private val cached = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<UseRows.Row>>>()

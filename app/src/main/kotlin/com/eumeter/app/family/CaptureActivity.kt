@@ -68,10 +68,16 @@ class CaptureActivity : ComponentActivity() {
     @Inject lateinit var panels: PanelRepository
     @Inject lateinit var looseNotes: NewLooseNoteUseCase
     @Inject lateinit var settings: SettingsDataStore
+    @Inject lateinit var logMetricEntry: com.eumeter.app.domain.usecase.LogMetricEntryUseCase
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = callingPackage?.let { EuApps.byPackage(it) }
+        if (intent.getStringExtra(EXTRA_KIND) == KIND_ENTRY) {
+            if (app == null || app == EuApps.EUMETER) { setResult(Activity.RESULT_CANCELED); finish(); return }
+            entry(app)
+            return
+        }
         val text = intent.getStringExtra(EXTRA_TEXT)?.trim().orEmpty().take(500)
         if (app == null || app == EuApps.EUMETER || text.isBlank()) { setResult(Activity.RESULT_CANCELED); finish(); return }
         val at = intent.getLongExtra(EXTRA_AT, 0L).takeIf { it > 0 }
@@ -139,6 +145,109 @@ class CaptureActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * AN ENTRY FROM ANOTHER FAMILY APP (INTEGRATION.md §3.3 `entry`;
+     * docs/EUCLOCK.md C2): a length of time — euclock's stopwatch run or lap
+     * — for one of eumeter's DURATION metrics. The metric is picked in this
+     * chooser the first time; the caller keeps the uid it gets back and
+     * names it next time. The person says yes once, or yes always for that
+     * app (Settings › Family turns it off). Logged through eumeter's own
+     * entry path, which decides the room: an entry made while a room's
+     * session runs goes into that room's record, as any live entry does.
+     *
+     * Extras: `secs` (required, > 0), `at` (the moment it ended, ms; the
+     * entry's time), `start` (ms, for the note), `metric` (a uid from before),
+     * `name` (what a new metric would be called), `note`.
+     * Result: RESULT_OK with `metric` (uid) and `metricName` when added.
+     */
+    private fun entry(app: EuApps.App) {
+        val secs = intent.getLongExtra(EXTRA_SECS, 0L)
+        if (secs <= 0L) { setResult(Activity.RESULT_CANCELED); finish(); return }
+        val at = intent.getLongExtra(EXTRA_AT, 0L).takeIf { it > 0 } ?: System.currentTimeMillis()
+        val start = intent.getLongExtra(EXTRA_START, 0L).takeIf { it > 0 }
+        val wantedUid = intent.getStringExtra(EXTRA_METRIC)?.takeIf { it.isNotBlank() }
+        val newName = intent.getStringExtra(EXTRA_NAME)?.trim()?.takeIf { it.isNotBlank() }?.take(80) ?: "Stopwatch"
+        val note = intent.getStringExtra(EXTRA_NOTE)?.trim()?.take(300)?.takeIf { it.isNotBlank() }
+        lifecycleScope.launch {
+            val choices = withContext(Dispatchers.IO) {
+                metrics.observeActive().first().filter { it.inputType == Metric.InputType.DURATION && !it.isArchived }
+            }
+            val wanted = wantedUid?.let { uid -> withContext(Dispatchers.IO) { choices.firstOrNull { metrics.getMetricUid(it.id) == uid } } }
+            if (wanted != null && Consent.entriesAllowed(this@CaptureActivity, app.name)) {
+                val ok = withContext(Dispatchers.IO) { runCatching { logEntry(wanted.id, secs, at, note) }.isSuccess }
+                entryDone(ok, wanted.id, wanted.name)
+                return@launch
+            }
+            setContent {
+                val dark by settings.isDarkTheme.collectAsState(initial = true)
+                val accent by settings.themeColorHex.collectAsState(initial = null)
+                EumeterTheme(darkTheme = dark, accentHex = accent) {
+                    var into by remember { mutableStateOf(wanted?.id ?: choices.firstOrNull()?.id ?: NEW) }
+                    var always by remember { mutableStateOf(false) }
+                    AlertDialog(
+                        onDismissRequest = { setResult(Activity.RESULT_CANCELED); finish() },
+                        title = { Text("A length of time from ${app.name}") },
+                        text = {
+                            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                                Text(com.eumeter.ui.time.formatTimerWords(secs), style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    (start?.let { when_(this@CaptureActivity, it) + " – " } ?: "Ended ") + when_(this@CaptureActivity, at) +
+                                        (note?.let { " · $it" } ?: ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+                                )
+                                Text("Into", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                for (m in choices) Choice(m.name, into == m.id) { into = m.id }
+                                Choice("A new duration metric, “$newName”", into == NEW) { into = NEW }
+                                EuSwitchRow(
+                                    "Let ${app.name} add entries without asking", always, { always = it },
+                                    about = "Into the metric it names. Settings › Family turns it off.",
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                lifecycleScope.launch {
+                                    val (id, name) = withContext(Dispatchers.IO) {
+                                        val target = if (into == NEW) newDurationMetric(newName) else into
+                                        runCatching { logEntry(target, secs, at, note) }
+                                        target to (metrics.getMetricById(target)?.name ?: newName)
+                                    }
+                                    if (always) Consent.allowEntries(this@CaptureActivity, app.name)
+                                    entryDone(true, id, name)
+                                }
+                            }) { EuLabel("Add") }
+                        },
+                        dismissButton = { TextButton(onClick = { setResult(Activity.RESULT_CANCELED); finish() }) { EuLabel("Not now") } },
+                    )
+                }
+            }
+        }
+    }
+
+    /** Through eumeter's own entry path (LogMetricEntryUseCase decides the room, as for any live entry). */
+    private suspend fun logEntry(metricId: Long, secs: Long, at: Long, note: String?) {
+        logMetricEntry(metricId = metricId, valueInt = secs, note = note, timestamp = at)
+    }
+
+    /** A new DURATION metric, archived-free, with no tile: the person puts it on the home if they want it there. */
+    private suspend fun newDurationMetric(base: String): Long {
+        var name = base; var n = 2
+        while (metrics.getMetricByName(name) != null) name = "$base ·${n++}"
+        return metrics.insertMetric(Metric(name = name, inputType = Metric.InputType.DURATION, createdAt = System.currentTimeMillis()))
+    }
+
+    private suspend fun entryDone(ok: Boolean, metricId: Long, name: String) {
+        val uid = withContext(Dispatchers.IO) { metrics.getMetricUid(metricId) }
+        if (ok) Toast.makeText(this, "Added to $name", Toast.LENGTH_SHORT).show()
+        setResult(
+            if (ok) Activity.RESULT_OK else Activity.RESULT_CANCELED,
+            android.content.Intent().putExtra(EXTRA_METRIC, uid).putExtra(RESULT_METRIC_NAME, name),
+        )
+        finish()
+    }
+
     @androidx.compose.runtime.Composable
     private fun Choice(label: String, on: Boolean, pick: () -> Unit) {
         Row(Modifier.fillMaxWidth().clickable(onClick = pick), verticalAlignment = Alignment.CenterVertically) {
@@ -177,6 +286,15 @@ class CaptureActivity : ComponentActivity() {
         const val EXTRA_TEXT = "text"
         const val EXTRA_AT = "at"
         const val EXTRA_LINK = "link"
+        /** "entry" = a length of time for a duration metric ([entry]); absent = a reminder. */
+        const val EXTRA_KIND = "kind"
+        const val KIND_ENTRY = "entry"
+        const val EXTRA_SECS = "secs"
+        const val EXTRA_START = "start"
+        const val EXTRA_METRIC = "metric"
+        const val EXTRA_NAME = "name"
+        const val EXTRA_NOTE = "note"
+        const val RESULT_METRIC_NAME = "metricName"
         private const val NEW = -1L
 
         /** A one-off at [at] (local day and time), or no time. */
@@ -205,5 +323,9 @@ class CaptureActivity : ComponentActivity() {
         fun revoke(ctx: Context, app: String) = prefs(ctx).edit().remove("into-$app").apply()
         fun allowed(ctx: Context): Map<String, String> = prefs(ctx).all.filterKeys { it.startsWith("into-") }
             .mapKeys { it.key.removePrefix("into-") }.mapValues { it.value.toString() }
+        /** Entries (lengths of time) without asking: per app, into the metric it names. Listed by [allowed] as "<app> · entries". */
+        fun entriesAllowed(ctx: Context, app: String): Boolean = prefs(ctx).contains("into-$app$ENTRIES")
+        fun allowEntries(ctx: Context, app: String) = prefs(ctx).edit().putString("into-$app$ENTRIES", "*").apply()
+        const val ENTRIES = " · entries"
     }
 }

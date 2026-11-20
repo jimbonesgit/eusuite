@@ -61,6 +61,7 @@ class FamilyUseImportUseCase @Inject constructor(
         prefs.edit().putLong("lastRun", now).apply()
         runCatching { messages(now) }
         runCatching { weather(now) }
+        runCatching { clock(now) }
     }
 
     /** A stream's rows from the day after the last sealed one (a fortnight back at most) to now, or null when its app doesn't answer. */
@@ -94,6 +95,24 @@ class FamilyUseImportUseCase @Inject constructor(
             val k = com.eumeter.common.WeatherKind.of(id) ?: return@forEach
             ensureMetric(stream, k.id, "Weather: " + k.label.lowercase(), FROM_WEATHER) {
                 it.copy(unit = k.unit, accumulate = k.accumulate, allowDecimals = k.scale > 1)
+            }
+        }
+        seal(stream, rows, sealedThrough, now)
+    }
+
+    /**
+     * clock-use: euclock's rows (eu-common ClockUse) — a row per stopwatch
+     * run and per lap, and, only where euclock rang alone, its own timers
+     * and alarm rings — offered while "Let eumeter record these" is on in
+     * euclock. One metric per kind; lengths in seconds.
+     */
+    private suspend fun clock(now: Long) {
+        val stream = UseRows.CLOCK
+        val (sealedThrough, rows) = fetch(stream, EuApps.EUCLOCK, now) ?: return
+        rows.map { it.kind }.distinct().forEach { kind ->
+            val duration = com.eumeter.common.ClockUse.isDuration(kind)
+            ensureMetric(stream, kind, com.eumeter.common.ClockUse.label(kind), FROM_CLOCK) {
+                if (duration) it.copy(unit = "s") else it
             }
         }
         seal(stream, rows, sealedThrough, now)
@@ -169,6 +188,7 @@ class FamilyUseImportUseCase @Inject constructor(
         private const val THROTTLE_MS = 60 * 60_000L
         private const val LOOKBACK_MS = 14 * DAY_MS
         private const val FROM_MESSAGES = "From eumessages (Settings › Mirror › Let eumeter record these)."
+        private const val FROM_CLOCK = "From euclock (Data › Let eumeter record these): one row per stopwatch run and per lap."
         private const val FROM_WEATHER = "From euweather (More › Weather history › Let eumeter record these): the weather model's reading of each hour gone by, where you were."
     }
 }
