@@ -108,6 +108,8 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     var night by remember { mutableStateOf(prefs.getBoolean("pdf-night", false)) }
     var panel by remember(source) { mutableStateOf(Panel.NONE) }
     var findTotal by remember(source) { mutableIntStateOf(0) }
+    /** The page sits at its fit (as opened, or after "Fit width"); false once pinched or double-tapped closer. */
+    var fitted by remember(source, gone) { mutableStateOf(true) }
     val find = remember(source) { FindState() }
     val thumbs = remember(source) { mutableStateMapOf<Int, ImageBitmap>() }
     var view by remember { mutableStateOf<WebView?>(null) }
@@ -122,7 +124,12 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
         EngineBridge { type, d ->
             when (type) {
                 "ready" -> ready = true
-                "loaded" -> { pages = d.optInt("pages"); failed = null; askPassword = null }
+                "loaded" -> {
+                    pages = d.optInt("pages"); failed = null; askPassword = null
+                    // with the page reached, the start screen's Recent row says "p. 42 of 310"
+                    platform.resume?.save(source, "pdf-pages", pages.toLong().takeIf { it > 0 })
+                }
+                "scale" -> fitted = !d.isNull("preset")
                 "page" -> {
                     page = d.optInt("page", 1)
                     // the last page read is remembered; back at the first, nothing is
@@ -181,6 +188,8 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
             }
             if (goTo) GoToPageDialog(pages, page, onDismiss = { goTo = false }) { n -> goTo = false; call("euHost.goTo($n)") }
             Spacer(Modifier.weight(1f))
+            // after a pinch (or a double-tap closer): one tap back to the page's width (a double-tap does the same)
+            if (!fitted && pages > 0) TextButton(onClick = { call("euHost.zoom('page-width')") }) { EuLabel("Fit width") }
             EuIconAction(EuIcons.Search, "Find in this PDF", onClick = { find.open = !find.open; panel = Panel.NONE }, enabled = pages > 0)
             EuIconAction(Icons.AutoMirrored.Outlined.List, "Contents", onClick = { panel = if (panel == Panel.OUTLINE) Panel.NONE else Panel.OUTLINE },
                 enabled = !outline.isNullOrEmpty(), tint = if (panel == Panel.OUTLINE) scheme.primary else Color.Unspecified)

@@ -1,5 +1,5 @@
 // euview's PDF host: pdf.js's PDFViewer component, driven by euview (PdfEngine.kt).
-//  in:  window.euHost.{find, findClose, goTo, night, zoom, password, thumb}
+//  in:  window.euHost.{find, findClose, goTo, night, zoom, password, thumb}  (zoom('page-width'): back to the fit)
 //  out: post('loaded'|'page'|'find'|'outline'|'thumb'|'password'|'error'|'link', …)
 import { post, params, setColours } from './bridge.mjs'
 import * as pdfjsLib from '../engines/pdfjs/build/pdf.min.mjs'
@@ -73,6 +73,34 @@ new pdfjsLib.TouchManager({
   },
   signal: touchAC.signal,
 })
+
+// DOUBLE-TAP, as every phone viewer does it: at the page's fit, twice as close on the point tapped;
+// zoomed (by a pinch or a double-tap), back to the fit. One finger, two quick taps in one place;
+// a pinch, a drag, a link or a form field is never read as one.
+let tapAt = null, gesture = null
+const FIT_PRESETS = ['auto', 'page-fit', 'page-width']
+window.addEventListener('touchstart', e => {
+  if (e.touches.length > 1) { gesture = null; tapAt = null; return }
+  const t = e.touches[0]
+  gesture = { x: t.clientX, y: t.clientY, at: e.timeStamp, still: true }
+}, { passive: true, capture: true })
+window.addEventListener('touchmove', e => {
+  const t = e.touches[0]
+  if (gesture && t && Math.hypot(t.clientX - gesture.x, t.clientY - gesture.y) > 12) gesture.still = false
+}, { passive: true, capture: true })
+window.addEventListener('touchend', e => {
+  const g = gesture; gesture = null
+  if (!g || !g.still || e.touches.length > 0 || e.timeStamp - g.at > 300 || !doc) { tapAt = null; return }
+  if (e.target?.closest?.('a, input, textarea, select, button, .annotationLayer section')) { tapAt = null; return }
+  const prev = tapAt
+  if (prev && e.timeStamp - prev.at < 320 && Math.hypot(g.x - prev.x, g.y - prev.y) < 40) {
+    tapAt = null
+    e.preventDefault()   // no click, no word picked from the second tap
+    window.getSelection?.()?.removeAllRanges()
+    if (FIT_PRESETS.includes(viewer.currentScaleValue)) viewer.updateScale({ drawingDelay: 200, scaleFactor: 2, origin: [g.x, g.y] })
+    else viewer.currentScaleValue = 'page-width'
+  } else tapAt = { x: g.x, y: g.y, at: e.timeStamp }
+}, { passive: false, capture: true })
 
 async function outline() {
   const items = await doc.getOutline().catch(() => null)
