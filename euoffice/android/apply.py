@@ -20,7 +20,9 @@ What it lays (docs/EUOFFICE.md has the why):
   PATCHES TO UPSTREAM FILES (small, named, re-laid each release)
   - the app module's manifest: the seam permission, the family <queries>,
     the provider and the link activity, the app's languages
-  - the native screens' accent: LibreOfficeTheme takes the family amber
+  - the native screens' family colours: LibreOfficeTheme.Base (the start
+    screen, its toolbar and buttons, Settings) takes the family amber, ground
+    and surface; the ＋ button and the recent list readable in dark mode
     (the colour values live in the branding folder: eu_family.xml)
   - Microsoft formats first: a new document is .docx / .xlsx / .pptx
   - the APK carries euoffice's fonts (Gelasio, Selawik) and the thesaurus
@@ -107,16 +109,35 @@ def main(src):
           + "".join(f'    <locale android:name="{l}" />\n' for l in layer.LANGS) +
           '</locale-config>\n')
 
-    # 2 · the native screens' accent (values from the branding folder, copied in by upstream's copyBrandFiles)
+    # 2 · the native screens' family colours (values from the branding folder, copied in by upstream's
+    #     copyBrandFiles: eu_family.xml, light and night). The start screen, its toolbar and Settings
+    #     are themed with LibreOfficeTheme.Base (the layouts and SettingsActivity name it), not the
+    #     app's LibreOfficeTheme, so the family colours go on Base and the app theme inherits them.
+    #     colorPrimary paints the toolbar (AppBarLayout), the new-document buttons and their labels:
+    #     upstream's white/grey there had no dark values. Upstream's colour names cannot be redefined
+    #     from the branding folder (it is copied into the same res set: a duplicate), hence these lines.
     t.patch(THEMES, [
-        ("the family accent",
-         '    <style name="LibreOfficeTheme" parent="LibreOfficeTheme.Base"/>\n',
-         '    <!-- euoffice: the family amber (euoffice/branding/android/values*/eu_family.xml) -->\n'
-         '    <style name="LibreOfficeTheme" parent="LibreOfficeTheme.Base">\n'
+        ("the family colours on the native screens",
+         '    <style name="LibreOfficeTheme.Base" parent="Theme.AppCompat.DayNight.NoActionBar"/>\n',
+         '    <!-- euoffice: the family colours (euoffice/branding/android/values*/eu_family.xml) -->\n'
+         '    <style name="LibreOfficeTheme.Base" parent="Theme.AppCompat.DayNight.NoActionBar">\n'
+         '        <item name="colorPrimary">@color/eu_surface</item>\n'
          '        <item name="colorAccent">@color/eu_accent</item>\n'
          '        <item name="colorControlActivated">@color/eu_accent</item>\n'
          '        <item name="android:colorBackground">@color/eu_background</item>\n'
          '    </style>\n'),
+        ("recent documents' names readable in dark mode (were always black)",
+         '        <item name="android:textColor">@android:color/black</item>\n',
+         '        <item name="android:textColor">?android:attr/textColorPrimary</item> <!-- euoffice -->\n'),
+        ("the About/licence page's toolbar",
+         '        <item name="colorPrimary">@color/toolbar_background</item>\n',
+         '        <item name="colorPrimary">@color/eu_surface</item> <!-- euoffice -->\n'),
+    ])
+    t.patch(f"{APP}/src/main/res/layout/activity_document_browser.xml", [
+        ("the ＋ button in the family's surface, its sign readable in dark mode",
+         '                app:backgroundTint="@color/background_normal"\n',
+         '                app:backgroundTint="@color/eu_surface"\n'
+         '                app:tint="@color/eu_on_surface"\n'),
     ])
     # 3 · Microsoft formats first (Jim 2026-11-20: "all microsoft compatibility to start"):
     #     a new document is a .docx / .xlsx / .pptx (upstream ships those blank templates too)
