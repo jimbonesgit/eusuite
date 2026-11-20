@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -17,13 +18,12 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.Ops
 import com.eumeter.desktop.store.PanelOps
-import com.eumeter.desktop.ui.EditGridPane
+import com.eumeter.desktop.ui.HomeEditGrid
 import com.eumeter.desktop.ui.EumeterTheme
 import com.eumeter.desktop.ui.HomeAdapter
 import com.eumeter.ui.grid.GridEdit
 import com.eumeter.ui.model.MetricForm
 import com.eumeter.ui.model.PanelInputType
-import com.eumeter.ui.util.label
 import org.jetbrains.skia.EncodedImageFormat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -89,6 +89,9 @@ class BumpPreviewHarnessTest {
         val shot: (String) -> org.jetbrains.skia.Image,
     )
 
+    /** The pick set the grid reported last (the host's editPicked). */
+    private var picked by androidx.compose.runtime.mutableStateOf(emptySet<Long>())
+
     private fun drive(s: DesktopStore, act: Run.() -> Unit) {
         val scene = ImageComposeScene(width = 800, height = 420, density = Density(1f)) {
             EumeterTheme {
@@ -97,10 +100,11 @@ class BumpPreviewHarnessTest {
                     val revision by s.revision.collectAsState()
                     val adapter = remember { HomeAdapter(s) }
                     val panels = remember(revision) { adapter.panels(s.ownLayout()) }
-                    EditGridPane(
+                    // The home's edit grid (the shared EditTileGrid), faceless:
+                    // each tile is its plain edit fill.
+                    HomeEditGrid(
                         store = s,
                         panels = panels,
-                        labels = panels.associate { it.panel.id to (it.metrics.firstOrNull()?.label() ?: "") },
                         doorRooms = emptyMap(),
                         carriedFor = { null },
                         onDropOnDoor = { _, _, _, _ -> },
@@ -109,6 +113,8 @@ class BumpPreviewHarnessTest {
                         onExtractMetric = { _, _ -> },
                         onRemove = {},
                         onExit = {},
+                        picked = picked,
+                        onPickedChange = { picked = it },
                     )
                 }
             }
@@ -253,6 +259,36 @@ class BumpPreviewHarnessTest {
             assertEquals(tileFill, justAfter.at(probe(predicted.first, predicted.second)))
             assertEquals(tileFill, settled.at(probe(predicted.first, predicted.second)))
             assertEquals(tileFill, settled.at(probe(1, 0)))
+        }
+    }
+
+    /** THE POINTER DIALECT: a right-click on a tile is the mouse's hold — it
+     *  picks the tile, and never moves it, however the pointer drifts. */
+    @Test
+    fun `a right-click picks a tile and never drags it`() {
+        val (s, ids) = store()
+        val (_, b, _) = ids
+        drive(s) {
+            val at = tileCentre(2, 0)
+            val right = androidx.compose.ui.input.pointer.PointerButtons(isSecondaryPressed = true)
+            scene.sendPointerEvent(PointerEventType.Move, at, timeMillis = now())
+            frames(32)
+            scene.sendPointerEvent(
+                PointerEventType.Press, at, timeMillis = now(), buttons = right,
+                button = androidx.compose.ui.input.pointer.PointerButton.Secondary,
+            )
+            frames(32)
+            // Drift well past the drag slop with the right button held.
+            scene.sendPointerEvent(PointerEventType.Move, Offset(at.x + 3 * colStride, at.y), timeMillis = now(), buttons = right)
+            frames(32)
+            scene.sendPointerEvent(
+                PointerEventType.Release, Offset(at.x + 3 * colStride, at.y), timeMillis = now(),
+                buttons = androidx.compose.ui.input.pointer.PointerButtons(),
+                button = androidx.compose.ui.input.pointer.PointerButton.Secondary,
+            )
+            frames(100)
+            assertEquals("a right-drag never moves the tile", 2 to 0, cellOf(s, b))
+            assertEquals(setOf(b), picked)
         }
     }
 }

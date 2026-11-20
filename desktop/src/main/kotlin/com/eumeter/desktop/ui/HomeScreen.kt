@@ -228,11 +228,15 @@ fun LayoutGridScreen(
     var stringEntry by androidx.compose.runtime.saveable.rememberSaveable(
         stateSaver = StringEntrySaver,
     ) { mutableStateOf<StringEntry?>(null) }
-    // EDIT MODE — the phone's, in the mouse dialect (EditGridPane). Hold
-    // or right-click a panel to enter; drag to move, bump, compound, drop
-    // on a door for the informed add-to-room flow, corner-resize, ✕
-    // remove; Esc / Done / dead-space tap leaves.
+    // EDIT MODE — the phone's own edit grid (:ui-core EditTileGrid, via
+    // HomeEditGrid). Hold or right-click a panel to enter; drag to move,
+    // bump, compound, drop on a door for the informed add-to-room flow,
+    // corner-resize, ✕ remove, click/right-click to pick; Esc / Done /
+    // dead-space tap leaves.
     var editMode by remember(inRoom) { mutableStateOf(false) }
+    /** Tiles picked for the edit-mode pick bar; put down when edit mode ends. */
+    var editPicked by remember(inRoom) { mutableStateOf(emptySet<Long>()) }
+    LaunchedEffect(editMode) { if (!editMode) editPicked = emptySet() }
     /** A drop on a door, awaiting the informed flow. */
     var roomDrop by remember { mutableStateOf<RoomDropAsk?>(null) }
     /** A drop on a cabinet door: move in, or make a drawer of the two (asked, Jim 2026-11-06). */
@@ -2018,6 +2022,30 @@ fun LayoutGridScreen(
         // there, and a page that only moves by wheel or drag feels broken.
         // Up/Down step, Page Up/Down jump, Home/End go to the ends.
         val gridFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        // Edit mode's ✕ (a tile's pill, or the pick bar's).
+        fun editRemove(pid: Long) {
+            // Removing a SHARED room's door is never a silent
+            // act — the phone prompts, so this does too.
+            val pwm = surfacePanels.firstOrNull { it.panel.id == pid }
+            if (pwm != null && pwm.metrics.isEmpty() &&
+                pwm.childPanels.isEmpty()
+            ) {
+                val rid = doorRoomIdIn(pwm)
+                val uid = rid?.let { roomUidById[it] }
+                if (uid != null) {
+                    val dir = roomFolderFor(store, uid)
+                    val shared = dir?.let {
+                        roomLooksShared(it, store.userUid)
+                    } ?: true
+                    if (shared) {
+                        doorRemoveAsk =
+                            pid to (doorInfo[rid]?.name ?: "room")
+                        return
+                    }
+                }
+            }
+            removePanelAsking(contentStore, pid)
+        }
         val gridScope = rememberCoroutineScope()
         LaunchedEffect(Unit) { runCatching { gridFocus.requestFocus() } }
         // Gutters only where there are pages: a cabinet's list and a search
@@ -2108,17 +2136,20 @@ fun LayoutGridScreen(
                 // reads as the same grid moving. Direction follows the flip.
                 if (editMode) {
                     val pagePanels = surfacePanels.onPage(page)
-                    EditGridPane(
+                    HomeEditGrid(
                         store = contentStore,
                         panels = pagePanels,
-                        labels = pagePanels.associate { pwm ->
-                            val name = pwm.liveMetrics().firstOrNull()?.label()
-                                ?: runCatching {
-                                    org.json.JSONObject(pwm.panel.displayConfig)
-                                        .optString("panelName", "")
-                                }.getOrDefault("").ifBlank { null }
-                            pwm.panel.id to (name ?: "")
+                        // The panel's own face, inert, as the phone shows it.
+                        face = { pwm ->
+                            HomePanel(
+                                store = contentStore,
+                                pwm = pwm,
+                                doorInfo = doorInfo,
+                                drawerInfo = drawerInfo,
+                            )
                         },
+                        picked = editPicked,
+                        onPickedChange = { editPicked = it },
                         doorRooms = pagePanels.mapNotNull { pwm ->
                             // The panel's own door, or a nested door child's —
                             // a compound holding a door offers its room too.
@@ -2188,29 +2219,7 @@ fun LayoutGridScreen(
                                 contentStore, pid, (page + dir).coerceAtLeast(0),
                             )
                         },
-                        onRemove = onRemove@{ pid ->
-                            // Removing a SHARED room's door is never a silent
-                            // act — the phone prompts, so this does too.
-                            val pwm = pagePanels.firstOrNull { it.panel.id == pid }
-                            if (pwm != null && pwm.metrics.isEmpty() &&
-                                pwm.childPanels.isEmpty()
-                            ) {
-                                val rid = doorRoomIdIn(pwm)
-                                val uid = rid?.let { roomUidById[it] }
-                                if (uid != null) {
-                                    val dir = roomFolderFor(store, uid)
-                                    val shared = dir?.let {
-                                        roomLooksShared(it, store.userUid)
-                                    } ?: true
-                                    if (shared) {
-                                        doorRemoveAsk =
-                                            pid to (doorInfo[rid]?.name ?: "room")
-                                        return@onRemove
-                                    }
-                                }
-                            }
-                            removePanelAsking(contentStore, pid)
-                        },
+                        onRemove = ::editRemove,
                         onDetachChild = { childId ->
                             com.eumeter.desktop.store.PanelOps.detachChild(contentStore, childId)
                         },
@@ -2450,6 +2459,18 @@ fun LayoutGridScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 14.dp)
+                    .widthIn(max = pageWidth),
+            )
+            // THE PICK BAR (the phone's): above the banner, while tiles are picked.
+            if (editMode) HomeEditPickBar(
+                store = contentStore,
+                panels = surfacePanels.onPage(page),
+                picked = editPicked,
+                onPickedChange = { editPicked = it },
+                onSettings = { settingsPanelId = it },
+                onRemove = ::editRemove,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
                     .widthIn(max = pageWidth),
             )
         }

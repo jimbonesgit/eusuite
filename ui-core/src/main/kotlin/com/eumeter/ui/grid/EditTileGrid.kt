@@ -60,6 +60,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -181,6 +184,12 @@ fun <T> EditTileGrid(
     /** Drawn over a tile, inside its box (eumeter: a super-room window's border). */
     tileOverlay      : @Composable BoxScope.(T) -> Unit = {},
     rowWindow        : IntRange? = null,
+    /** THE POINTER DIALECT (desktop): a secondary-button press on a tile is
+     *  that pointer's HOLD — it picks the tile on release, as a held finger
+     *  does, and never drags, resizes or presses a pill (outside edit mode a
+     *  right-click is already the hold: PanelGestures). Off, every button is
+     *  the one finger the phone has. */
+    secondaryIsHold  : Boolean = false,
     modifier         : Modifier = Modifier,
 ) {
     val density      = LocalDensity.current
@@ -423,7 +432,11 @@ fun <T> EditTileGrid(
                     .pointerInput(colStride, rowStride) {
                         // ── Normal gesture loop ─────────────────────────────────────────
                         awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
+                            // awaitFirstDown hears only a mouse's PRIMARY button;
+                            // the pointer dialect needs the secondary press too.
+                            val down = if (secondaryIsHold) awaitPrimaryOrSecondaryDown()
+                                else awaitFirstDown(requireUnconsumed = false)
+                            val secondaryHold = secondaryIsHold && currentEvent.buttons.isSecondaryPressed
                             val dx   = down.position.x
                             val dy   = down.position.y
                             val list = boxesLatest
@@ -447,6 +460,17 @@ fun <T> EditTileGrid(
                                 val tw = p.colSpan * cellWidthPx + (p.colSpan - 1) * gapPx
                                 val th = p.rowSpan * cellHeightPx + (p.rowSpan - 1) * gapPx
                                 dx >= tx && dx <= tx + tw && dy >= ty && dy <= ty + th
+                            }
+                            if (hitIndex < 0 && secondaryHold) {
+                                // A right-click on dead space means nothing here
+                                // (outside edit mode it is what opens it).
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    ch.consume()
+                                    if (!ch.pressed) break
+                                }
+                                return@awaitEachGesture
                             }
                             if (hitIndex < 0) {
                                 // Dead space — tap exits edit mode; do NOT consume drag events
@@ -506,6 +530,14 @@ fun <T> EditTileGrid(
                             down.consume()
 
                             when {
+                                secondaryHold -> {
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        ch.consume()
+                                        if (!ch.pressed) { onTogglePick(hit.id); break }
+                                    }
+                                }
                                 inSettings -> {
                                     var click = true
                                     while (true) {
@@ -768,6 +800,17 @@ fun <T> EditTileGrid(
                 )
             }
         }
+    }
+}
+
+/** The first press of a finger, a pen, or a mouse's primary OR secondary
+ *  button (awaitFirstDown ignores every mouse button but the primary). */
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.awaitPrimaryOrSecondaryDown(): androidx.compose.ui.input.pointer.PointerInputChange {
+    while (true) {
+        val ev = awaitPointerEvent()
+        val mouse = ev.changes.any { it.type == androidx.compose.ui.input.pointer.PointerType.Mouse }
+        if (mouse && !ev.buttons.isPrimaryPressed && !ev.buttons.isSecondaryPressed) continue
+        ev.changes.firstOrNull { it.changedToDownIgnoreConsumed() }?.let { return it }
     }
 }
 
