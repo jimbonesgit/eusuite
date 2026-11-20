@@ -1,0 +1,368 @@
+package com.eumeter.euview
+
+import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import com.eumeter.look.EuIcons
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuListBar
+import com.eumeter.look.EuSort
+import com.eumeter.look.EuSortKey
+import com.eumeter.look.EuSorts
+import com.eumeter.look.EuTopBar
+import com.eumeter.look.rememberEuListView
+import com.eumeter.look.rememberEuSort
+import com.eumeter.ui.files.FileKind
+import com.eumeter.ui.files.FileKinds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * EUVIEW'S START SCREEN (Jim: "it's so bare when you open it fresh"):
+ * the files opened lately, with small pictures of them; the folders the
+ * person added through the system's folder picker; a Zotero library; and
+ * "Open a file". Orders and views are the family's (EuListControls,
+ * FAMILY_UI §12), remembered on this phone.
+ *
+ * Where the person is (a folder's path, a Zotero level) lives in [HomeNav],
+ * held by the activity, so coming back from a file returns to the same place.
+ */
+class HomeNav {
+    /** The added folder open, and the path walked into it (doc id, name). */
+    var place by mutableStateOf<Place?>(null)
+    var path by mutableStateOf<List<Pair<String, String>>>(emptyList())
+    var zotero by mutableStateOf(false)
+    val zot = ZoteroNav()
+
+    /** One step back inside the start screen; false when already at its top. */
+    fun back(): Boolean = when {
+        place != null && path.isNotEmpty() -> { path = path.dropLast(1); true }
+        place != null -> { place = null; true }
+        zotero && zot.back() -> true
+        zotero -> { zotero = false; true }
+        else -> false
+    }
+
+    val atTop: Boolean get() = place == null && !zotero
+}
+
+/** How a file is opened from here: its link, its kind as known, its name. */
+typealias OpenFile = (uri: Uri, mime: String?, name: String) -> Unit
+
+private enum class RecentKey { OPENED, NAME, KIND }
+private val recentKeys = listOf(
+    EuSortKey(RecentKey.OPENED, "Opened", startsAscending = false),
+    EuSortKey(RecentKey.NAME, "Name"),
+    EuSortKey(RecentKey.KIND, "Kind"),
+)
+
+@Composable
+fun StartScreen(
+    library: Library,
+    nav: HomeNav,
+    onOpen: OpenFile,
+    onPickFile: () -> Unit,
+    onAddFolder: () -> Unit,
+    onAddZotero: () -> Unit,
+    gear: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val place = nav.place
+    when {
+        place != null -> FolderScreen(place, nav, onOpen, modifier)
+        nav.zotero && library.zotero != null -> ZoteroScreen(library.zotero!!, nav, onOpen, modifier)
+        else -> HomeList(library, nav, onOpen, onPickFile, onAddFolder, onAddZotero, gear, modifier)
+    }
+}
+
+@Composable
+private fun HomeList(
+    library: Library,
+    nav: HomeNav,
+    onOpen: OpenFile,
+    onPickFile: () -> Unit,
+    onAddFolder: () -> Unit,
+    onAddZotero: () -> Unit,
+    gear: @Composable () -> Unit,
+    modifier: Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val sort = rememberEuSort("recents", recentKeys, EuSort(RecentKey.OPENED, false))
+    val listView = rememberEuListView("recents", defaultList = false)
+    val recents = remember(library.recents, sort.value) { sortRecents(library.recents, sort.value) }
+    Column(modifier.fillMaxSize()) {
+        EuTopBar("euview", onBack = null) { gear() }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                FilledTonalButton(onClick = onPickFile, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { EuLabel("Open a file") }
+            }
+            // ── recent ──
+            item { SectionHead("Recent") }
+            if (recents.isEmpty()) item {
+                Text(
+                    if (library.keepRecents) "Files you open appear here." else "Recent files are off (Settings).",
+                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            } else {
+                item {
+                    EuListBar(sort.value, recentKeys, { sort.set(it) }, Modifier.padding(horizontal = 4.dp),
+                        listView = listView.value, onListView = { listView.set(it) })
+                }
+                tiles(recents, listView.value, key = { it.uri }) { r ->
+                    FileCell(
+                        name = r.name, mime = r.mime, picture = r.thumb?.let { java.io.File(it) },
+                        sub = relativeTime(r.openedAt), list = listView.value,
+                        onClick = { onOpen(Uri.parse(r.uri), r.mime, r.name) },
+                        menu = listOf("Remove from recents" to { library.forget(r) }),
+                    )
+                }
+            }
+            // ── places ──
+            item { SectionHead("Places", top = 20.dp) }
+            items(library.places, key = { "p" + it.uri }) { p ->
+                NavRow(p.name, "Folder", onClick = { nav.place = p; nav.path = emptyList() },
+                    menu = listOf("Remove from places" to { library.removePlace(p) }))
+            }
+            item {
+                OutlinedButton(onClick = onAddFolder, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { EuLabel("Add a folder") }
+            }
+            // ── zotero ──
+            item { SectionHead("Zotero", top = 20.dp) }
+            val z = library.zotero
+            if (z != null) item {
+                NavRow(z.name, if (z.export) "Library export · read-only" else "Zotero data folder · read-only",
+                    onClick = { nav.zotero = true }, menu = listOf("Remove Zotero" to { library.changeZotero(null) }))
+            } else item {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Read a Zotero library on this phone, offline: pick Zotero's data folder (with zotero.sqlite) or a library export (a .bib with its files), copied here your own way.",
+                        style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(onClick = onAddZotero) { EuLabel("Add Zotero") }
+                }
+            }
+        }
+    }
+}
+
+private fun sortRecents(list: List<Recent>, s: EuSort<RecentKey>): List<Recent> {
+    val c: Comparator<Recent> = when (s.key) {
+        RecentKey.OPENED -> compareBy { it.openedAt }
+        RecentKey.NAME -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        RecentKey.KIND -> compareBy<Recent> { FileKinds.of(it.name, it.mime).label }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+    }
+    return list.sortedWith(if (s.ascending) c else c.reversed())
+}
+
+// ── an added folder ─────────────────────────────────────────────────────
+
+private enum class FolderKey { NAME, MODIFIED, SIZE, KIND }
+private val folderKeys = listOf(
+    EuSortKey(FolderKey.NAME, "Name"),
+    EuSortKey(FolderKey.MODIFIED, "Modified", startsAscending = false),
+    EuSortKey(FolderKey.SIZE, "Size", startsAscending = false),
+    EuSortKey(FolderKey.KIND, "Kind"),
+)
+
+@Composable
+private fun FolderScreen(place: Place, nav: HomeNav, onOpen: OpenFile, modifier: Modifier) {
+    val ctx = LocalContext.current
+    val tree = remember(place) { Uri.parse(place.uri) }
+    val here = nav.path.lastOrNull()
+    val docId = here?.first ?: remember(tree) { runCatching { Tree.rootId(tree) }.getOrDefault("") }
+    var entries by remember(place, docId) { mutableStateOf<List<DocEntry>?>(null) }
+    LaunchedEffect(place, docId) { entries = withContext(Dispatchers.IO) { Tree.children(ctx, tree, docId) } }
+    val sort = rememberEuSort("folder", folderKeys, EuSort(FolderKey.NAME, true))
+    val listView = rememberEuListView("folder", defaultList = true)
+    val shown = remember(entries, sort.value) { entries?.let { sortEntries(it, sort.value) } }
+    Column(modifier.fillMaxSize()) {
+        EuTopBar(here?.second ?: place.name, onBack = { nav.back() })
+        when {
+            shown == null -> Box(Modifier.fillMaxSize())
+            shown.isEmpty() -> Text(
+                if (entries?.isEmpty() == true) "Nothing here — or euview can no longer read this folder (remove it and add it again)." else "",
+                Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                item {
+                    EuListBar(sort.value, folderKeys, { sort.set(it) }, Modifier.padding(horizontal = 4.dp),
+                        listView = listView.value, onListView = { listView.set(it) })
+                }
+                tiles(shown, listView.value, key = { it.docId }) { e ->
+                    FileCell(
+                        name = e.name, mime = if (e.isDir) null else e.mime, folder = e.isDir,
+                        picture = if (!e.isDir && FileKinds.of(e.name, e.mime).let { it == FileKind.IMAGE || it == FileKind.VIDEO }) e.uri else null,
+                        sub = if (e.isDir) "Folder" else listOfNotNull(e.size?.let(::sizeLabel), e.modified?.let(::relativeTime)).joinToString(" · "),
+                        list = listView.value,
+                        onClick = { if (e.isDir) nav.path = nav.path + (e.docId to e.name) else onOpen(e.uri, e.mime, e.name) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun sortEntries(list: List<DocEntry>, s: EuSort<FolderKey>): List<DocEntry> {
+    val c: Comparator<DocEntry> = when (s.key) {
+        FolderKey.NAME -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        FolderKey.MODIFIED -> compareBy { it.modified ?: 0L }
+        FolderKey.SIZE -> compareBy { it.size ?: 0L }
+        FolderKey.KIND -> compareBy<DocEntry> { FileKinds.of(it.name, it.mime).label }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+    }
+    // folders always first, then the chosen order
+    return list.sortedWith(compareBy<DocEntry> { !it.isDir }.then(if (s.ascending) c else c.reversed()))
+}
+
+// ── the shared parts of these lists ────────────────────────────────────
+
+@Composable
+internal fun SectionHead(title: String, top: androidx.compose.ui.unit.Dp = 4.dp) {
+    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = top, bottom = 4.dp))
+}
+
+/**
+ * [items] as a grid of tiles or a list of rows, inside a LazyColumn: the grid's rows are chunked by
+ * the width, about 112 dp a tile.
+ */
+internal fun <T> LazyListScope.tiles(items: List<T>, list: Boolean, key: (T) -> Any, cell: @Composable (T) -> Unit) {
+    if (list) items(items, key = { key(it) }) { cell(it) }
+    else item(key = "grid") {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            val cols = (maxWidth / 112.dp).toInt().coerceAtLeast(2)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items.chunked(cols).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { Box(Modifier.weight(1f)) { cell(it) } }
+                        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A file as a tile (picture or kind above its name) or a row (small picture, name, line under). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun FileCell(
+    name: String,
+    mime: String?,
+    picture: Any?,
+    sub: String,
+    list: Boolean,
+    onClick: () -> Unit,
+    folder: Boolean = false,
+    menu: List<Pair<String, () -> Unit>> = emptyList(),
+) {
+    val scheme = MaterialTheme.colorScheme
+    var showMenu by remember { mutableStateOf(false) }
+    val click = Modifier.combinedClickable(onClick = onClick, onLongClick = if (menu.isEmpty()) null else ({ showMenu = true }))
+    Box {
+        if (list) Row(click.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Thumb(name, mime, picture, folder, Modifier.size(44.dp))
+            Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
+            }
+        } else Column(click.fillMaxWidth()) {
+            Thumb(name, mime, picture, folder, Modifier.fillMaxWidth().aspectRatio(0.8f))
+            Text(name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        }
+        DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
+            menu.forEach { (label, act) -> DropdownMenuItem(text = { EuLabel(label) }, onClick = { showMenu = false; act() }) }
+        }
+    }
+}
+
+/** A small picture of a file: its thumbnail when there is one, else its kind in words. */
+@Composable
+private fun Thumb(name: String, mime: String?, picture: Any?, folder: Boolean, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(6.dp)
+    Box(modifier.clip(shape).background(scheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        val label = if (folder) "Folder" else FileKinds.extensionOf(name).uppercase().ifEmpty { FileKinds.of(name, mime).label }
+        Text(label.take(6), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        if (picture != null) {
+            val ctx = LocalContext.current
+            AsyncImage(
+                model = remember(picture) { ImageRequest.Builder(ctx).data(picture).size(320).build() },
+                contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun NavRow(title: String, sub: String, onClick: () -> Unit, menu: List<Pair<String, () -> Unit>> = emptyList()) {
+    var showMenu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = if (menu.isEmpty()) null else ({ showMenu = true }))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            Icon(EuIcons.Into, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
+            menu.forEach { (label, act) -> DropdownMenuItem(text = { EuLabel(label) }, onClick = { showMenu = false; act() }) }
+        }
+    }
+}
+
+internal fun sizeLabel(b: Long): String = when {
+    b < 1024 -> "$b B"
+    b < 1024 * 1024 -> "${b / 1024} KB"
+    b < 1024L * 1024 * 1024 -> String.format("%.1f MB", b / 1048576.0)
+    else -> String.format("%.1f GB", b / 1073741824.0)
+}
+
+internal fun relativeTime(at: Long): String =
+    android.text.format.DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()

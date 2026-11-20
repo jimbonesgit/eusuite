@@ -70,6 +70,10 @@ class ViewActivity : ComponentActivity() {
     /** What the player asks of the window: full screen, picture-in-picture. */
     private val playerHost = PlayerHost()
     private lateinit var resumeStore: com.eumeter.ui.files.ResumeStore
+    /** The start screen's recents, places and Zotero (Library.kt), and where the person is in it. */
+    private lateinit var library: Library
+    private val homeNav = HomeNav()
+    private lateinit var listMemory: com.eumeter.look.EuListMemory
     /** The open file was chosen from euview's own first screen: Back returns there (a file another app handed over leaves to that app). */
     private var pickedHere by mutableStateOf(false)
     private var askLeave by mutableStateOf(false)
@@ -106,10 +110,14 @@ class ViewActivity : ComponentActivity() {
         Pictures.install()
         Viewers.init(this)
         resumeStore = PrefsResumeStore(this)
+        library = Library(this)
+        val lists = getSharedPreferences("eu_lists", MODE_PRIVATE)
+        listMemory = com.eumeter.look.EuListMemory.of({ lists.getString(it, null) }, { k, v -> lists.edit().putString(k, v).apply() })
         playerHost.pipAvailable = android.os.Build.VERSION.SDK_INT >= 26 &&
             packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
         playerHost.enterPip = { enterPip() }
         current = sourceFrom(intent)
+        (current as? UriSource)?.let { opened(it) }
         startEdit = intent?.action == Intent.ACTION_EDIT
         // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
@@ -148,7 +156,31 @@ class ViewActivity : ComponentActivity() {
                         LocalPlayerHost provides playerHost,
                     ) {
                         val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                            if (uri != null) { current = UriSource(this, uri, contentResolver.getType(uri)); startEdit = false; pickedHere = true }
+                            if (uri != null) {
+                                library.hold(uri, write = true)
+                                openHere(UriSource(this, uri, contentResolver.getType(uri)))
+                            }
+                        }
+                        // a folder for the start screen's Places: a lasting read grant for its tree, nothing more
+                        val addFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                            if (uri != null) {
+                                runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                                Thread { val name = Tree.name(this, uri); runOnUiThread { library.addPlace(Place(uri.toString(), name, System.currentTimeMillis())) } }.start()
+                            }
+                        }
+                        // Zotero's data folder, or a library export: which one is read from what is in it
+                        val addZotero = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                            if (uri != null) {
+                                runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                                Thread {
+                                    val kind = Zotero.kindOf(this, uri)
+                                    val name = Tree.name(this, uri)
+                                    runOnUiThread {
+                                        if (kind == null) android.widget.Toast.makeText(this, "No zotero.sqlite or .bib file at the top of that folder.", android.widget.Toast.LENGTH_LONG).show()
+                                        else { library.changeZotero(ZoteroSetup(uri.toString(), name, export = !kind, addedAt = System.currentTimeMillis())); homeNav.zotero = true; homeNav.zot.library = null; homeNav.zot.list = null; homeNav.zot.item = null }
+                                    }
+                                }.start()
+                            }
                         }
                         val src = current
                         // BACK: a file opened from euview's own first screen goes back to it — unsaved typing asks first
@@ -156,34 +188,33 @@ class ViewActivity : ComponentActivity() {
                         // (the bar's arrow can be tapped mid-edit: typing is never dropped without an ask)
                         val toStart = { if (unsaved) askLeave = true else { current = null; pickedHere = false } }
                         BackHandler(enabled = src != null && pickedHere) { toStart() }
+                        // inside the start screen (a folder, Zotero) Back steps up one level
+                        BackHandler(enabled = src == null && !homeNav.atTop) { homeNav.back() }
                         if (src != null) FileViewer(src, if (immersive) Modifier else Modifier.safeDrawingPadding(), edit = startEdit, onBack = if (pickedHere) toStart else null)
-                        else Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-                            // The family's gear: the few settings worth a quick change, then the full page.
-                            com.eumeter.look.EuGearMenu(onOpenSettings = { showSettings = true }, modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp)) {
-                                Switch("Wrap code and data", s.wrapCode) { v -> settings.update { it.copy(wrapCode = v) } }
-                                Choice("Text size", TextSize.entries.map { it.label }, s.textSize.ordinal) { i -> settings.update { it.copy(textSize = TextSize.entries[i]) } }
-                                Choice("Theme", ThemeMode.entries.map { it.label }, s.theme.ordinal) { i -> settings.update { it.copy(theme = ThemeMode.entries[i]) } }
-                            }
-                            Column(
-                                Modifier.fillMaxSize().padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-                            ) {
-                                Text("euview", style = MaterialTheme.typography.headlineSmall)
-                                Text(
-                                    "Opens files from other apps — use Open with or Share. Documents, sheets, slides, books, pages, mail, archives, pictures, sound and video; text of every kind can be edited.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                FilledTonalButton(onClick = { pick.launch(arrayOf("*/*")) }) { EuLabel("Open a file") }
-                            }
+                        else CompositionLocalProvider(com.eumeter.look.LocalEuListMemory provides listMemory) {
+                            StartScreen(
+                                library, homeNav,
+                                onOpen = { uri, mime, _ -> openRecent(uri, mime) },
+                                onPickFile = { pick.launch(arrayOf("*/*")) },
+                                onAddFolder = { runCatching { addFolder.launch(null) } },
+                                onAddZotero = { runCatching { addZotero.launch(null) } },
+                                gear = {
+                                    // The family's gear: the few settings worth a quick change, then the full page.
+                                    com.eumeter.look.EuGearMenu(onOpenSettings = { showSettings = true }) {
+                                        Switch("Wrap code and data", s.wrapCode) { v -> settings.update { it.copy(wrapCode = v) } }
+                                        Choice("Text size", TextSize.entries.map { it.label }, s.textSize.ordinal) { i -> settings.update { it.copy(textSize = TextSize.entries[i]) } }
+                                        Choice("Theme", ThemeMode.entries.map { it.label }, s.theme.ordinal) { i -> settings.update { it.copy(theme = ThemeMode.entries[i]) } }
+                                    }
+                                },
+                                modifier = Modifier.safeDrawingPadding(),
+                            )
                         }
                         // Settings lie over the file rather than replacing it, so a
                         // playing track, an open PDF or a find stay as they were.
                         // Composed last, so its Back wins over the viewer's.
                         if (showSettings) Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                             BackHandler { showSettings = false }
-                            SettingsScreen(settings, dark, onBack = { showSettings = false }, Modifier.safeDrawingPadding())
+                            SettingsScreen(settings, dark, onBack = { showSettings = false }, Modifier.safeDrawingPadding(), library)
                         }
                         if (askLeave) AlertDialog(
                             onDismissRequest = { askLeave = false },
@@ -221,6 +252,39 @@ class ViewActivity : ComponentActivity() {
         // Never drop typing for a file that just arrived: ask first.
         if (unsaved) pending = next to edit
         else { current = next; startEdit = edit; showSettings = false; pickedHere = false }
+        (next as? UriSource)?.let { opened(it) }
+    }
+
+    /** A file chosen on the start screen: opened, Back returns there. */
+    private fun openHere(src: UriSource) {
+        current = src; startEdit = false; pickedHere = true
+        opened(src)
+    }
+
+    /**
+     * A recent or a folder's file: first a quick look that euview may still read it (a file another
+     * app handed over is often lent for one look only), then open it.
+     */
+    private fun openRecent(uri: Uri, mime: String?) {
+        Thread {
+            val ok = runCatching { contentResolver.openInputStream(uri)?.use { it.read(); true } ?: false }.getOrDefault(false)
+            runOnUiThread {
+                if (ok) openHere(UriSource(this, uri, mime ?: contentResolver.getType(uri)))
+                else android.widget.Toast.makeText(this, "euview can't open this again: the app it came from lent it for one look. Open it again from there.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    /** Remembered on the start screen (when recents are on), with a small picture made off the main thread. */
+    private fun opened(src: UriSource) {
+        if (!library.keepRecents) return
+        val key = src.uri.toString()
+        Thread {
+            val name = src.name; val size = src.size
+            runOnUiThread { library.remember(Recent(key, name, src.mime, size, System.currentTimeMillis())) }
+            val thumb = Thumbs.make(this, src.uri, name, src.mime)
+            if (thumb != null) runOnUiThread { library.putThumb(key, thumb) }
+        }.start()
     }
 
     private fun sourceFrom(intent: Intent?): FileSource? {

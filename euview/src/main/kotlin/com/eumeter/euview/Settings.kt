@@ -114,7 +114,7 @@ class SettingsStore(ctx: Context) {
 }
 
 @Composable
-fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modifier: Modifier = Modifier, library: Library? = null) {
     val s = store.current
     Column(modifier.fillMaxSize()) {
         EuTopBar("Settings", onBack)
@@ -157,6 +157,10 @@ fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modi
             Section("Reading width (markdown)") {
                 Chips(ReadingWidth.entries, s.readingWidth, { it.label }) { v -> store.update { it.copy(readingWidth = v) } }
             }
+            if (library != null) EuSwitchRow(
+                "Remember recent files", library.keepRecents, { v -> library.changeKeepRecents(v) },
+                Modifier.widthIn(max = 720.dp), about = "On the start screen, with small pictures, on this phone only. Off forgets them.",
+            )
         }
     }
 }
