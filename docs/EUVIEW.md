@@ -592,18 +592,17 @@ Proposals (taste, not built; for Jim):
    avoids it. Kept here only in case a later engine version drops
    `HtmlService.write`. Full office editing becomes a separate euoffice
    (decided 2026-11-20; EUOFFICE_RESEARCH.md).
-3. **Zotero sync.** Today euview reads a copy of the data folder or an
-   export that you bring yourself. Live two-way sync could be:
-   - carried by eusync (recommended);
-   - a layered "euzotero" app;
-   - not done at all.
-4. **Collabora** as the euoffice base (vs ONLYOFFICE JS editors). This
-   only matters if euoffice goes ahead.
-5. **Where annotations go:**
-   - into the PDF file itself (offline);
-   - queued for eusync as real Zotero annotations;
-   - both;
-   - or kept only in euview.
+3. **Zotero sync: settled (Jim, 2026-11-21).** Zotero's own ecosystem:
+   people who want Zotero install Zotero's apps (phone and desktop) and use
+   Zotero's sync; marking up PDFs and saving them happens there, and that is
+   what euview recommends. euview reads the library (data-folder copy or
+   export) and opens its files; it adds no sync of its own. Carrying Zotero
+   through eusync stays a possible future, not a plan.
+4. **Collabora**: settled 2026-11-20 — euoffice is Collabora (docs/EUOFFICE.md).
+5. **Where annotations go:** follows from 3 — annotating is Zotero's job,
+   in Zotero's apps. Still open only if Jim wants annotating inside euview
+   too (then: into the PDF file itself). With that, item 1 (Zotero's AGPL
+   reader) has no reason left; plain pdf.js stays unless Jim says otherwise.
 6. **Node on the build machine.** This is not needed today: everything is
    prebuilt. Zotero's reader, if chosen, has no prebuilt Android bundle, so
    it would need Node for `npm run build:android` (or an artefact built
