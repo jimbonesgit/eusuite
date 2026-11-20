@@ -31,9 +31,10 @@ import java.util.UUID
 /**
  * EUCLOCK'S OWN PLAIN ALARM AND TIMER ENGINE — for a phone WITHOUT eumeter
  * (docs/EUCLOCK.md C4). There is exactly ONE ringing engine on a phone:
- * with eumeter installed and answering, this one STANDS ASIDE — it cancels
- * every signal it set, hands its alarms (and any countdown still running)
- * over to eumeter ([handOverIfEumeter]) and schedules nothing more.
+ * with eumeter installed and answering, this one STANDS ASIDE — it hands
+ * its alarms (and any countdown still running) over to eumeter
+ * ([handOverIfEumeter]) and keeps armed only what eumeter did not take
+ * (and a ring under way, with its snooze): an alarm must ring.
  *
  * Built on the lessons eumeter's alarm paid for (feedback_alarms_must_ring,
  * the silent alarm of 2026-10-27; eumeter's AlarmEngine/AlarmRingService):
@@ -161,14 +162,19 @@ class OwnEngine private constructor(private val app: Context) {
     }
 
     /**
-     * Sets every signal the book wants and takes away the rest — unless
-     * eumeter is here, in which case this engine stands aside: nothing of
-     * its own is scheduled (and [handOverIfEumeter] moves its alarms over).
+     * Sets every signal the book wants and takes away the rest. With
+     * eumeter here, [handOverIfEumeter] first moves its alarms over; only
+     * what stays in the book (not taken, or ringing) is still armed here.
      */
     fun reschedule() {
         scope.launch {
             val eumeter = runCatching { Eumeter.present(app) }.getOrDefault(false)
-            val wanted = if (eumeter) emptyList() else _book.value.signals(System.currentTimeMillis())
+            // ALARMS MUST RING: with eumeter here, hand over FIRST, then keep armed whatever is
+            // still in this book — what eumeter did not take (a refused edit, a custom sound that
+            // could not be carried), a ring under way and its snooze. What eumeter took is gone
+            // from the book, so nothing rings twice. (Cancelling everything left those silent.)
+            if (eumeter) runCatching { handOverIfEumeter() }
+            val wanted = _book.value.signals(System.currentTimeMillis())
             val before = sched.all.keys.toSet()
             val now = wanted.associate { (it.id + "|" + it.kind) to it }
             (before - now.keys).forEach { key ->
@@ -185,7 +191,6 @@ class OwnEngine private constructor(private val app: Context) {
             if (!eumeter) runCatching {
                 com.eumeter.ui.phone.RingSoundStore.adoptAllAsync(app, _book.value.alarms.map { it.sound } + _book.value.timers.map { it.sound } + Prefs(app).timerSound)
             }
-            if (eumeter) handOverIfEumeter()
         }
     }
 
