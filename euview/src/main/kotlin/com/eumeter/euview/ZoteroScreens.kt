@@ -61,13 +61,18 @@ class ZoteroNav {
     /** The items list's search and scroll: kept while an item (or its PDF) is open, so Back lands where the person was. */
     var query by mutableStateOf("")
     var listState by mutableStateOf(LazyListState())
+    /** The search across the whole library, on Zotero's first screen, and its results' scroll (kept while an item is open). */
+    var search by mutableStateOf("")
+    var searchState by mutableStateOf(LazyListState())
+    /** There is one library: its collections ARE the first screen, so stepping out of a list leaves no extra level. */
+    var singleLibrary = false
 
     /** Into a list (a collection, All, Unfiled): a fresh search, from its top. */
     fun openList(id: Long, name: String) { list = id; listName = name; query = ""; listState = LazyListState() }
 
     fun back(): Boolean = when {
         item != null -> { item = null; true }
-        list != null -> { list = null; true }
+        list != null -> { list = null; if (singleLibrary) library = null; true }
         library != null -> { library = null; true }
         else -> false
     }
@@ -96,6 +101,7 @@ fun ZoteroScreen(setup: ZoteroSetup, nav: HomeNav, onOpen: OpenFile, modifier: M
     }
     DisposableEffect(setup) { onDispose { source?.close() } }
     val src = source
+    LaunchedEffect(src) { if (src != null) z.singleLibrary = src.libraries.size == 1 }
     Column(modifier.fillMaxSize()) {
         val title = z.item?.title ?: z.list?.let { z.listName } ?: z.library?.name ?: "Zotero"
         EuTopBar(title, onBack = { nav.back() })
@@ -104,14 +110,65 @@ fun ZoteroScreen(setup: ZoteroSetup, nav: HomeNav, onOpen: OpenFile, modifier: M
             src == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             z.item != null -> ItemPage(src, setup, z.item!!, onOpen)
             z.library != null && z.list != null -> ItemList(src, z)
-            z.library != null || src.libraries.size == 1 -> {
-                val lib = z.library ?: src.libraries.first()
-                CollectionList(src, lib) { id, name -> z.library = lib; z.openList(id, name) }
-            }
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(src.libraries) { lib -> NavRow(lib.name, "Library", onClick = { z.library = lib }) }
+            z.library != null && src.libraries.size > 1 -> CollectionList(src, z.library!!) { id, name -> z.openList(id, name) }
+            // the first screen: a search across every item of every library, above the libraries (or the one library's collections)
+            else -> Column(Modifier.fillMaxSize()) {
+                SearchBox(z.search, { z.search = it }, "Search the whole library: titles, creators, years, tags")
+                if (z.search.isNotBlank()) LibrarySearch(src, z)
+                else if (src.libraries.size == 1) {
+                    val lib = src.libraries.first()
+                    CollectionList(src, lib) { id, name -> z.library = lib; z.openList(id, name) }
+                } else LazyColumn(Modifier.fillMaxSize()) {
+                    items(src.libraries) { lib -> NavRow(lib.name, "Library", onClick = { z.library = lib }) }
+                }
             }
         }
+    }
+}
+
+/** Every item of every library matching the first screen's search; an item opens over it, and Back returns here. */
+@Composable
+private fun LibrarySearch(src: ZoteroSource, z: ZoteroNav) {
+    val scheme = MaterialTheme.colorScheme
+    // read once per opened library, then searched in memory as the person types
+    var all by remember(src) { mutableStateOf<List<Pair<ZLibrary, ZItem>>?>(null) }
+    LaunchedEffect(src) {
+        all = withContext(Dispatchers.IO) {
+            src.libraries.flatMap { lib -> runCatching { src.items(lib.id, null) }.getOrDefault(emptyList()).map { lib to it } }
+        }
+    }
+    val query = z.search
+    val shown = remember(all, query) {
+        all.orEmpty().filter { ZoteroRules.matches(it.second, query) }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.second.title })
+    }
+    val several = src.libraries.size > 1
+    LazyColumn(Modifier.fillMaxSize(), state = z.searchState, contentPadding = PaddingValues(bottom = 24.dp)) {
+        if (all == null) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+        else if (shown.isEmpty()) item { Text("Nothing matches.", Modifier.padding(16.dp), color = scheme.onSurfaceVariant) }
+        items(shown, key = { (lib, it) -> "${lib.id}:${it.id}" }) { (lib, it) ->
+            ItemRow(it, if (several) lib.name else null) { z.item = it }
+        }
+    }
+}
+
+/** An item in a list: its title, and its creators and year (and its library, in a search over several). */
+@Composable
+private fun ItemRow(it: ZItem, library: String?, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(it.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val line = listOfNotNull(it.creators, it.year, library).filter { s -> s.isNotBlank() }.joinToString(" · ")
+        if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The search field of Zotero's lists: the hint shown while it is empty. */
+@Composable
+private fun SearchBox(value: String, onChange: (String) -> Unit, hint: String) {
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().background(scheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        if (value.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicTextField(value, onChange, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+            cursorBrush = SolidColor(scheme.primary), modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -153,8 +210,7 @@ private fun ItemList(src: ZoteroSource, z: ZoteroNav) {
     val sort = rememberEuSort("zotero-items", itemKeys, EuSort(ItemKey.TITLE, true))
     val query = z.query
     val shown = remember(items, sort.value, query) {
-        val q = query.trim()
-        val base = items.orEmpty().filter { q.isEmpty() || it.title.contains(q, true) || it.creators.contains(q, true) || it.year.contains(q) }
+        val base = items.orEmpty().filter { ZoteroRules.matches(it, query) }
         val c: Comparator<ZItem> = when (sort.value.key) {
             ItemKey.TITLE -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }
             ItemKey.CREATOR -> compareBy<ZItem, String>(String.CASE_INSENSITIVE_ORDER) { it.creators }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
@@ -165,23 +221,11 @@ private fun ItemList(src: ZoteroSource, z: ZoteroNav) {
     }
     val scheme = MaterialTheme.colorScheme
     LazyColumn(Modifier.fillMaxSize(), state = z.listState, contentPadding = PaddingValues(bottom = 24.dp)) {
-        item {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().background(scheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
-                if (query.isEmpty()) Text("Search titles, creators, years", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                BasicTextField(query, { z.query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-                    cursorBrush = SolidColor(scheme.primary), modifier = Modifier.fillMaxWidth())
-            }
-        }
+        item { SearchBox(query, { z.query = it }, "Search titles, creators, years, tags") }
         item { EuListBar(sort.value, itemKeys, { sort.set(it) }, Modifier.padding(horizontal = 4.dp)) }
         if (items == null) item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
         else if (shown.isEmpty()) item { Text(if (query.isBlank()) "No items here." else "Nothing matches.", Modifier.padding(16.dp), color = scheme.onSurfaceVariant) }
-        items(shown, key = { it.id }) { it ->
-            Column(Modifier.fillMaxWidth().clickable { z.item = it }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Text(it.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val line = listOf(it.creators, it.year).filter { s -> s.isNotBlank() }.joinToString(" · ")
-                if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        items(shown, key = { it.id }) { it -> ItemRow(it, null) { z.item = it } }
     }
 }
 

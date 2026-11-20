@@ -30,6 +30,10 @@ data class ZItem(
     val creators: String,
     val year: String,
     val added: String,
+    /** Every creator's name (the line above shortens to "Smith et al."), for search. */
+    val names: String = "",
+    /** The item's tags, comma-joined, for search. */
+    val tags: String = "",
 )
 data class ZField(val name: String, val value: String)
 data class ZAttachment(
@@ -65,6 +69,17 @@ interface ZoteroSource : AutoCloseable {
 
 object ZoteroRules {
     const val UNFILED = -1L
+
+    /**
+     * Search over an item: every word of [query] found somewhere in its title, creators (all of
+     * them), year or tags, ignoring case — "smith 2019 sleep" finds Smith's 2019 paper tagged sleep.
+     */
+    fun matches(item: ZItem, query: String): Boolean {
+        val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return true
+        val hay = listOf(item.title, item.creators, item.names, item.year, item.tags).joinToString("\n")
+        return words.all { hay.contains(it, ignoreCase = true) }
+    }
 
     /** Zotero's annotation types (itemAnnotations.type). */
     fun annotationType(t: Int): String = when (t) {
@@ -230,6 +245,7 @@ class ZoteroDatabase private constructor(
             else -> { where.append(" AND i.itemID IN (SELECT itemID FROM collectionItems WHERE collectionID = ?)"); args += collection.toString() }
         }
         val names = creatorNames(library)
+        val tags = tagNames(library)
         val sql = "SELECT i.itemID, i.key, t.typeName, i.dateAdded, ${fieldSub("title")}, ${fieldSub("date")}, (SELECT title FROM itemNotes n WHERE n.itemID = i.itemID) " +
             "FROM items i JOIN itemTypes t ON t.itemTypeID = i.itemTypeID WHERE $where"
         return db.rawQuery(sql, args.toTypedArray()).use { c ->
@@ -242,6 +258,8 @@ class ZoteroDatabase private constructor(
                         creators = ZoteroRules.creatorsLine(names[id].orEmpty()),
                         year = ZoteroRules.year(c.getString(5)),
                         added = c.getString(3) ?: "",
+                        names = names[id].orEmpty().joinToString(" "),
+                        tags = tags[id].orEmpty().joinToString(", "),
                     ))
                 }
             }
@@ -255,6 +273,18 @@ class ZoteroDatabase private constructor(
                 "JOIN items i ON i.itemID = ic.itemID WHERE i.libraryID = ? ORDER BY ic.itemID, ic.orderIndex",
             arrayOf(library.toString()),
         ).use { c -> while (c.moveToNext()) out.getOrPut(c.getLong(0)) { ArrayList() } += (c.getString(1)?.ifBlank { null } ?: c.getString(2) ?: "") }
+        return out
+    }
+
+    private fun tagNames(library: Long): Map<Long, List<String>> {
+        val out = HashMap<Long, MutableList<String>>()
+        runCatching {
+            db.rawQuery(
+                "SELECT it.itemID, t.name FROM itemTags it JOIN tags t ON t.tagID = it.tagID " +
+                    "JOIN items i ON i.itemID = it.itemID WHERE i.libraryID = ?",
+                arrayOf(library.toString()),
+            ).use { c -> while (c.moveToNext()) c.getString(1)?.takeIf { it.isNotBlank() }?.let { out.getOrPut(c.getLong(0)) { ArrayList() } += it } }
+        }
         return out
     }
 
@@ -353,6 +383,8 @@ class ZoteroExport private constructor(private val entries: List<ZoteroRules.Bib
                 creators = ZoteroRules.creatorsLine(ZoteroRules.bibLastNames(e.fields["author"] ?: e.fields["editor"])),
                 year = ZoteroRules.year(e.fields["year"] ?: e.fields["date"]),
                 added = "",
+                names = ZoteroRules.bibLastNames(e.fields["author"] ?: e.fields["editor"]).joinToString(" "),
+                tags = e.fields["keywords"].orEmpty(),
             )
         }
     }
