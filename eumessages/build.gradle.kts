@@ -20,6 +20,10 @@ plugins {
 android {
     namespace  = "com.eumeter.eumessages"
     compileSdk = libs.versions.compileSdk.get().toInt()
+    // The NDK lets the build strip libsignal's debug symbols from its native
+    // libraries (~130 MB each otherwise). AGP 8.7's own default version;
+    // Gradle installs it into the SDK if missing (Jim, 2026-11-20).
+    ndkVersion = "27.0.12077973"
 
     defaultConfig {
         applicationId = "com.eumeter.eumessages"
