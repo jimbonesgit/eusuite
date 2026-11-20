@@ -2,10 +2,10 @@
 <!-- eumessages: messages from every app in one place. SELF-CONTAINED (Jim,
      2026-11-13: "should have what it needs for itself, not all users use
      euhome"): its one access is its OWN notification-listener grant, given
-     by the person in system settings. NO INTERNET; its two permissions are
-     both off until asked for (showing its own notifications; contacts):
-     messages are read from, and replies sent through, the notifications the
-     messaging apps themselves post. Everything it keeps stays in its private
+     by the person in system settings. Its other permissions are all off until
+     asked for (its own notifications, contacts, the SMS role, a linked
+     Signal account's internet): messages are otherwise read from, and
+     replies sent through, the notifications the messaging apps post. Everything it keeps stays in its private
      database (allowBackup off). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
@@ -33,6 +33,23 @@
         android:protectionLevel="signature" />
     <uses-permission android:name="com.eumeter.permission.MESSAGES_SEAM" />
 
+    <!-- INTERNET (Jim, 2026-11-20: "of course a messaging app needs internet"): for an
+         account linked to eumessages itself — Signal as a linked device (signal/). Nothing
+         goes online for anything taken from notifications. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- TEXT MESSAGES (Sms.kt; Jim 2026-11-20: "not forced of course and usable without").
+         Granted only when the person makes eumessages the phone's SMS app (Android's own
+         dialog, from Settings › Text messages), or READ_SMS alone when they ask to bring in
+         the texts already on the phone. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_MMS" />
+    <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <queries>
         <!-- eumeter, for that seam -->
         <package android:name="com.eumeter.app" />
@@ -51,15 +68,6 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.Eumessages">
-        <!-- eumeter's word on where the person is: signed-alike senders only (FAMILY_SEAM) -->
-        <receiver
-            android:name=".FamilyContextReceiver"
-            android:exported="true"
-            android:permission="com.eumeter.permission.FAMILY_SEAM">
-            <intent-filter>
-                <action android:name="com.eumeter.family.CONTEXT" />
-            </intent-filter>
-        </receiver>
         <!-- what eumessages offers the family over its door (eu-seam): FamilyOffers.kt -->
         <meta-data android:name="com.eumeter.seam.offers" android:value=".FamilyOffers" />
         <activity
@@ -89,6 +97,17 @@
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />
             </intent-filter>
+            <!-- "text this number": answered by the SMS app (and asked of it before Android offers the role) -->
+            <intent-filter>
+                <action android:name="android.intent.action.SENDTO" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
             <!-- an export sent as the chat file plus its pictures, one by one -->
             <intent-filter android:label="@string/app_name">
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
@@ -98,22 +117,35 @@
             </intent-filter>
         </activity>
 
-        <!-- Opens one held notification where it came from (Tray.kt). No screen
-             of its own. Started by eumessages itself and by eumeter's bell:
-             signed-alike apps only. -->
-        <activity
-            android:name=".HeldActivity"
-            android:exported="true"
-            android:permission="com.eumeter.permission.FAMILY_SEAM"
-            android:excludeFromRecents="true"
-            android:noHistory="true"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
         <!-- The buttons on eumessages' own notifications (reply, mark read). -->
         <receiver android:name=".NotifyActions" android:exported="false" />
         <!-- The one alarm: a message going later, a conversation to answer later, a round. -->
         <receiver android:name=".LaterReceiver" android:exported="false" />
+
+        <!-- THE SMS APP'S PARTS (Sms.kt): only Android delivers to these, and only while
+             eumessages is the SMS app (each guarded by the system's own permission). -->
+        <receiver android:name=".SmsDeliverReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_DELIVER" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".MmsDeliverReceiver" android:exported="true" android:permission="android.permission.BROADCAST_WAP_PUSH">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.WAP_PUSH_DELIVER" />
+                <data android:mimeType="application/vnd.wap.mms-message" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".SmsSentReceiver" android:exported="false" />
+        <service android:name=".SmsRespondService" android:exported="true" android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.RESPOND_VIA_MESSAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
+        </service>
 
         <!-- Off until the person grants eumessages notification access. The
              class name is written into Android's settings with the grant:

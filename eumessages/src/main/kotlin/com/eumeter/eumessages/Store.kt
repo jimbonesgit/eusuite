@@ -103,49 +103,10 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         get() = prefs.getBoolean("shareWithEumeter", false)
         set(v) { prefs.edit().putBoolean("shareWithEumeter", v).apply(); bump() }
 
-    // ── EUMETER'S BELL (Jim, 2026-11-18): two axes, kept apart.
-    //  1. Does the bell KEEP notifications (a history, clearable)? Across
-    //     eumeter, room or not: off / messages (emails only if said) / everything.
-    //  2. Do notifications show OTHER than in the bell? Normally, or only in
-    //     the bell (taken down and the phone kept quiet) — always, or while a
-    //     room that asks for it runs its session ("Follow eumeter's rooms").
-
-    /** What the bell keeps: "off", "messages" or "all". Off unless asked. */
-    var bellKeep: String
-        get() = prefs.getString("bellKeep", "off") ?: "off"
-        set(v) { prefs.edit().putString("bellKeep", v).apply(); bump() }
-    /** With bellKeep "messages": emails count as messages too. */
-    var bellEmails: Boolean
-        get() = prefs.getBoolean("bellEmails", false)
-        set(v) { prefs.edit().putBoolean("bellEmails", v).apply(); bump() }
-    /** Notifications only in the bell, always. Off unless asked. */
-    var bellOnly: Boolean
-        get() = prefs.getBoolean("bellOnly", false)
-        set(v) {
-            val was = prefs.getBoolean("bellOnly", false)
-            prefs.edit().putBoolean("bellOnly", v).apply { if (v && !was) putLong("bellOnlySince", System.currentTimeMillis()) }.apply(); bump()
-        }
-    /** When "only in the bell, always" was turned on (for what came meanwhile, when it's turned off). */
-    val bellOnlySince: Long get() = prefs.getLong("bellOnlySince", 0L)
-
-    /** Follow eumeter's rooms: a room that asks for "only in the bell" gets it during its session. Off unless asked. */
-    // ON unless turned off (Jim, 2026-11-19: the room's own "only in the bell" IS the asking;
-    // a second switch here, off by default, made rooms do nothing at all)
-    var followRooms: Boolean
-        get() = prefs.getBoolean("followRooms", true)
-        set(v) { prefs.edit().putBoolean("followRooms", v).apply(); bump() }
-    /** eumeter's room asks for "only in the bell" right now (set from its announcement; Tray.follow). */
-    var roomOnlyInBell: Boolean
-        get() = prefs.getBoolean("roomOnlyInBell", false)
-        set(v) { prefs.edit().putBoolean("roomOnlyInBell", v).apply(); bump() }
-    var roomHoldName: String
-        get() = prefs.getString("roomHoldName", "") ?: ""
-        set(v) { prefs.edit().putString("roomHoldName", v).apply() }
-    /** When the room's rule came into force (the session's start). */
-    var traySince: Long
-        get() = prefs.getLong("traySince", 0L)
-        set(v) { prefs.edit().putLong("traySince", v).apply() }
-    /** eumessages turned the phone's do-not-disturb on (so it alone turns it off). */
+    // EUMETER'S BELL lived here 2026-11-18..20 (bellKeep, bellEmails, bellOnly,
+    // followRooms, roomOnlyInBell, roomHoldName, traySince); it is euhome's
+    // now, every switch in eumeter. App.onCreate lets the old keys go.
+    /** eumessages turned the phone's do-not-disturb on for the old bell (so it alone turns it off; released when the listener binds). */
     var quietOurs: Boolean
         get() = prefs.getBoolean("quietOurs", false)
         set(v) { prefs.edit().putBoolean("quietOurs", v).apply() }
@@ -174,8 +135,19 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     var showMessages: Boolean
         get() = prefs.getBoolean("showMessages", true)
         set(v) { prefs.edit().putBoolean("showMessages", v).apply(); bump() }
+    /**
+     * "Show emails from notifications" (Jim, 2026-11-20: mail read out of mail apps' notifications is "a bit janky
+     * comparatively"; mail proper is eumail's): OFF unless the person turns it on. An install that already holds mail
+     * taken that way keeps it on, so nothing it showed vanishes unasked; one switch turns it off.
+     */
     var showEmails: Boolean
-        get() = prefs.getBoolean("showEmails", true)
+        get() {
+            if (!prefs.contains("showEmails")) {
+                val had = runCatching { readableDatabase.rawQuery("SELECT 1 FROM conv WHERE kind=${Rules.EMAILS} LIMIT 1", null).use { it.moveToFirst() } }.getOrDefault(false)
+                prefs.edit().putBoolean("showEmails", had).apply()
+            }
+            return prefs.getBoolean("showEmails", false)
+        }
         set(v) { prefs.edit().putBoolean("showEmails", v).apply(); bump() }
     fun shows(kind: Int) = if (kind == Rules.EMAILS) showEmails else showMessages
     /** " AND …" for a query over conv: only the categories that are in. */
@@ -764,6 +736,17 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         markRead(id)
     }
 
+    /** The conversation's unread count, 0 when it is not held. */
+    fun unread(pkg: String, key: String): Int =
+        readableDatabase.rawQuery("SELECT unread FROM conv WHERE pkg=? AND key=?", arrayOf(pkg, key)).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    /** Some of a conversation was read in its app (one mail of several): at most [left] stays unread; none = read. */
+    fun leaveUnread(pkg: String, key: String, left: Int) {
+        if (left <= 0) return markRead(pkg, key)
+        val id = readableDatabase.rawQuery("SELECT id FROM conv WHERE pkg=? AND key=? AND unread>?", arrayOf(pkg, key, left.toString())).use { if (it.moveToFirst()) it.getLong(0) else return }
+        set(id, "unread", left)
+    }
+
     /** Kept as it is typed; quiet (no screen is told) so typing never re-reads the thread. */
     fun setDraft(conv: Long, text: String) {
         writableDatabase.update("conv", ContentValues().apply { put("draft", text) }, "id=?", arrayOf(conv.toString()))
@@ -910,7 +893,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     companion object {
         @Volatile private var instance: Store? = null
         fun get(context: Context): Store = instance ?: synchronized(this) {
-            instance ?: Store(context.applicationContext).also { instance = it; MessagesWidget.follow(context.applicationContext, it) }
+            instance ?: Store(context.applicationContext).also { instance = it; OwnRoutes.attach(context); MessagesWidget.follow(context.applicationContext, it) }
         }
     }
 }

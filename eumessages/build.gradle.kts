@@ -12,8 +12,11 @@ plugins {
 // messages other apps post as notifications and replies through the
 // notification's own reply action, so it works for Signal, WhatsApp, SMS,
 // mail and the rest alike without touching their services. Self-contained:
-// its own notification-listener grant, NO INTERNET, nothing from euhome,
-// nothing shared with eumeter.
+// its own notification-listener grant, nothing from euhome, nothing shared
+// with eumeter. Since 2026-11-20 (Jim: "of course a messaging app needs
+// internet") it also carries conversations ITSELF where that can be done
+// properly (docs/EUMESSAGES_CLIENTS.md): text messages as the phone's SMS
+// app, and Signal as a linked device through libsignal. Mail is eumail's.
 android {
     namespace  = "com.eumeter.eumessages"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -26,6 +29,9 @@ android {
         targetSdk     = libs.versions.targetSdk.get().toInt()
         versionCode   = 1
         versionName   = "0.1.0"
+        // libsignal ships native code for each phone architecture: the 64-bit phone and the emulator only
+        // (an armv7 phone would need "armeabi-v7a" added here).
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     val keystoreProps = Properties().apply {
@@ -52,8 +58,23 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // libsignal-android asks for it (newer java.* APIs on older Android)
+        isCoreLibraryDesugaringEnabled = true
     }
-    kotlinOptions { jvmTarget = "17" }
+    kotlinOptions {
+        jvmTarget = "17"
+        // libsignal's Kotlin classes are compiled by a newer Kotlin (2.2) than this repo's (2.0.21); their
+        // metadata is read regardless. Only this module carries the flag.
+        freeCompilerArgs += "-Xskip-metadata-version-check"
+    }
+    packaging {
+        // libsignal-client (pulled in by libsignal-android) carries its DESKTOP native libraries as resources: never in the APK
+        resources.excludes += listOf("libsignal_jni*.so", "libsignal_jni*.dylib", "signal_jni*.dll", "libsignal_jni_testing*")
+        // libsignal-android also ships a TESTING build of its native library: never in the APK
+        jniLibs.excludes += "**/libsignal_jni_testing.so"
+        // NOTE: libsignal's .so come with debug symbols (~130 MB per architecture). Android's build strips them only
+        // when an NDK is installed (none on this machine yet): install one (sdkmanager "ndk;<version>") to shrink the APK.
+    }
     buildFeatures { compose = true }
     // THE FAMILY'S LOOK (docs/FAMILY_UI.md): palette, type, shapes, bar,
     // settings rows, labels, icons — eu-look/kotlin, compiled here as source
@@ -76,6 +97,16 @@ dependencies {
     implementation(libs.coroutines.android)
     // The family's widget face and tone picker (the home-screen widget, Widget.kt).
     implementation(project(":eu-widget-kit"))
+    // SIGNAL as a linked device (signal/): libsignal, Signal's own official library — AGPL-3.0, accepted by
+    // Jim 2026-11-20 for eumessages. From Signal's Maven repository (settings.gradle.kts).
+    implementation("org.signal:libsignal-android:0.108.3")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")   // GPL-2.0 with Classpath Exception (Google's)
+    // the QR code for linking (the same library eusync uses), Apache-2.0
+    implementation("com.google.zxing:core:3.5.3")
+    // the 15-minute Signal fetch, Apache-2.0
+    implementation(libs.work.runtime.ktx)
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
+    // libsignal on the JVM with its Linux native library, for the offline protocol tests (signal/SignalCoreTest)
+    testImplementation("org.signal:libsignal-client:0.108.3")
 }

@@ -147,7 +147,7 @@ private const val MAIL = "mail:"
  * straight from here.
  */
 @Composable
-fun NewMessage(store: Store, openThread: (Long) -> Unit, back: () -> Unit) {
+fun NewMessage(store: Store, openThread: (Long) -> Unit, startWithMail: Boolean = false, back: () -> Unit) {
     BackHandler(onBack = back)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -161,7 +161,7 @@ fun NewMessage(store: Store, openThread: (Long) -> Unit, back: () -> Unit) {
                 .filter { context.packageManager.getLaunchIntentForPackage(it) != null }
         }
     }
-    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    var chosen by rememberSaveable { mutableStateOf<String?>(if (startWithMail) MAIL else null) }
     val app = chosen ?: apps.firstOrNull()
     val mail = app == MAIL
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -254,9 +254,10 @@ fun NewMessage(store: Store, openThread: (Long) -> Unit, back: () -> Unit) {
 }
 
 /**
- * A MAIL'S OWN WINDOW: to, subject, body. eumessages has no internet and
- * sends no mail; Send hands the finished mail to the mail app, which opens
- * with everything filled in for the person to send.
+ * A MAIL'S OWN WINDOW: to, subject, body. eumessages sends no mail itself
+ * (mail is eumail's, docs/EUMAIL.md); Send hands the finished mail to the
+ * mail app the person picks here (eumail among them when it is installed),
+ * which opens with everything filled in for the person to send.
  */
 @Composable
 private fun EmailCompose(store: Store, done: () -> Unit) {
@@ -267,7 +268,7 @@ private fun EmailCompose(store: Store, done: () -> Unit) {
     // the mail apps heard from (most recent first), then known ones that are installed
     val mailApps by produceState(emptyList<String>()) {
         value = withContext(Dispatchers.IO) {
-            (store.sources().filter { it.kind == Rules.EMAILS }.map { it.pkg } + Rules.mailApps).distinct().filter { context.packageManager.getLaunchIntentForPackage(it) != null }
+            (store.sources().filter { it.kind == Rules.EMAILS }.map { it.pkg } + MailView.EUMAIL_PACKAGE + Rules.mailApps).distinct().filter { context.packageManager.getLaunchIntentForPackage(it) != null }
         }
     }
     var mailApp by rememberSaveable { mutableStateOf<String?>(null) }
@@ -318,7 +319,7 @@ private fun EmailCompose(store: Store, done: () -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "eumessages has no internet access and sends no mail itself: this opens the mail app with the mail filled in, and it goes from there. A mail cannot be set to go later from here.",
+            "eumessages sends no mail itself: this opens the mail app you picked with the mail filled in, and it goes from there. A mail cannot be set to go later from here.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

@@ -145,6 +145,22 @@ object Parse {
         }
         return Parsed("t:$title", title, group, styled = true, messages = listOf(Incoming(sender, text, now, false)), raw = raw)
     }
+
+    // org.freedesktop.Notifications NotificationClosed reasons
+    const val CLOSED_EXPIRED = 1
+    const val CLOSED_DISMISSED = 2
+    const val CLOSED_BY_CALL = 3
+    const val CLOSED_UNDEFINED = 4
+
+    /**
+     * READ THERE, on the desktop: a program's notification closed by a CloseNotification call — the program
+     * withdrawing it (the chat was opened in its window, or read on another device) — is reading.
+     * Dismissed by the person, run out, or "undefined" is not; nor is eumessages' own closing ([ours]: taking the
+     * program's notification over, or the person reading it here). A program that closes the old notification to
+     * post a NEW message ([newsSince] at or after [closedAt]) has read nothing.
+     */
+    fun closedReads(reason: Int, ours: Boolean, closedAt: Long, newsSince: Long?): Boolean =
+        !ours && reason == CLOSED_BY_CALL && (newsSince == null || newsSince < closedAt)
 }
 
 /**
@@ -172,6 +188,24 @@ class Bus(private val store: Store, private val only: String? = System.getProper
     private val theirs = ConcurrentHashMap<Long, Long>()
     /** eumessages' own notification per conversation. */
     internal val ours = ConcurrentHashMap<Long, Long>()
+    /** When each conversation last brought a new message (read-there waits on it). */
+    private val news = ConcurrentHashMap<Long, Long>()
+    /** Runs a check a moment later (a test runs it at once). */
+    internal var later: (Long, () -> Unit) -> Unit = { ms, f -> timer.schedule(f, ms, TimeUnit.MILLISECONDS) }
+    private val timer by lazy { java.util.concurrent.Executors.newSingleThreadScheduledExecutor { Thread(it, "eumessages-read").apply { isDaemon = true } } }
+
+    /**
+     * A program's notification closed: when the program withdrew it ([Parse.closedReads]) the conversation was
+     * read there. Waited on a moment, because a program may close the old notification only to post the new message.
+     */
+    private fun closedThere(id: Long, reason: Int, at: Long) {
+        val conv = theirs.entries.firstOrNull { it.value == id }?.key ?: return
+        theirs.remove(conv, id)
+        val ours = id in closed
+        if (ours || reason != Parse.CLOSED_BY_CALL) return
+        later(1500) { if (Parse.closedReads(reason, false, at, news[conv]) && (store.conv(conv)?.unread ?: 0) > 0) store.markRead(conv) }
+    }
+
     /** Ids taken down so far (a test reads it). */
     internal val closed = java.util.concurrent.CopyOnWriteArrayList<Long>()
     private val pids = ConcurrentHashMap<String, String>()
@@ -187,6 +221,7 @@ class Bus(private val store: Store, private val only: String? = System.getProper
             "busctl", "--user", "monitor", "--json=short", "--match", notify,
             "--match", "type='method_return',sender='org.freedesktop.Notifications'",
             "--match", "type='signal',interface='org.freedesktop.Notifications',member='ActionInvoked'",
+            "--match", "type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'",
         )
         try {
             val p = ProcessBuilder(cmd).redirectErrorStream(false).start()
@@ -218,7 +253,14 @@ class Bus(private val store: Store, private val only: String? = System.getProper
             }
             "signal" -> {
                 val id = data.optLong(0)
-                ours.entries.firstOrNull { it.value == id }?.let { onOpen?.invoke(it.key) }
+                when (o.optString("member")) {
+                    "ActionInvoked" -> {
+                        ours.entries.firstOrNull { it.value == id }?.let { onOpen?.invoke(it.key) }
+                        // the person clicked the program's own notification: it opened the conversation there
+                        theirs.entries.firstOrNull { it.value == id }?.let { theirs.remove(it.key, id); store.markRead(it.key) }
+                    }
+                    "NotificationClosed" -> closedThere(id, data.optInt(1), System.currentTimeMillis())
+                }
             }
         }
     }
@@ -290,6 +332,7 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         if (Parse.withheld(src, n)) { store.noteHidden(src.pkg, now); return }
         val p = Parse.parse(src, n, now) { title -> store.conversations(src.pkg, "", false, false).any { it.conv.title == title && it.conv.group } } ?: return
         val landed = store.ingest(src.pkg, p)
+        if (landed.fresh > 0) news[landed.conv] = now
         keepFace(landed.conv, n)
         awaiting[n.sender + "/" + n.cookie] = landed.conv
         if (awaiting.size > 200) awaiting.clear()

@@ -148,6 +148,68 @@ object Rules {
     fun readElsewhere(reason: Int, ours: Boolean, summaryReason: Int? = null, removedAt: Long = 0, postedSince: Long? = null): Boolean =
         !ours && removalReads(reason, summaryReason) && (postedSince == null || postedSince < removedAt)
 
+    /**
+     * What a conversation's unread count becomes when one of its notifications goes; null = leave it.
+     *
+     * A chat app shows a conversation as ONE notification listing its unread run ([styled]): it going (and the
+     * conversation not posted again since, [readElsewhere]) reads the whole conversation — unless another
+     * notification of the same conversation is still up ([stillListed] = the messages the others list).
+     *
+     * A mail app (and any app without the messaging layout) shows each message as its own notification, and
+     * eumessages files a sender's mails as one conversation: reading one of two mails from the same sender takes
+     * one notification down and leaves the other. What is still up is what is still unread — at most
+     * [stillListed]; nothing still up = all read. (A mail app that refreshes its remaining notifications at the
+     * same moment counts here as still up, not as "posted again"; one that took it down to post a NEW message,
+     * [newsSince], read nothing.)
+     */
+    fun unreadAfterRemoval(
+        unread: Int, reason: Int, ours: Boolean, summaryReason: Int?, removedAt: Long, postedSince: Long?,
+        styled: Boolean, stillListed: Int, newsSince: Long? = null,
+    ): Int? {
+        if (ours || !removalReads(reason, summaryReason)) return null
+        if (styled) return if (readElsewhere(reason, false, summaryReason, removedAt, postedSince) && stillListed <= 0) 0 else null
+        // an app that takes the old message's notification down to post the new one has read nothing ([newsSince] = a new message came since)
+        if (newsSince != null && newsSince >= removedAt) return null
+        val left = if (stillListed <= 0) 0 else minOf(unread, stillListed)
+        return left.takeIf { it < unread }
+    }
+
+    // ── marking read in the app ─────────────────────────────────────────────
+
+    // androidx.core.app.NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ
+    const val SEMANTIC_MARK_AS_READ = 2
+
+    private val readWords = setOf(
+        "mark as read", "mark read", "mark as seen", "mark seen", "seen", "read",
+        "als gelesen markieren", "gelesen", "marquer comme lu", "marquer lu", "lu",
+        "marcar como leído", "marcar como leido", "leído", "segna come letto", "letto",
+        "marcar como lido", "lido", "als gelezen markeren", "markeren als gelezen", "gelezen",
+        "прочитано", "отметить как прочитанное",
+    )
+
+    /**
+     * The notification's own "mark as read" button: the one the app marks so (a car's screen presses it), or —
+     * mail apps mostly don't mark it — one whose label says exactly that ("Mark read", "Seen", "Als gelesen
+     * markieren"). A button that takes typed text, or that declares another meaning, never is.
+     */
+    fun readButton(title: String?, semantic: Int, takesText: Boolean): Boolean {
+        if (takesText) return false
+        if (semantic == SEMANTIC_MARK_AS_READ) return true
+        if (semantic != SEMANTIC_NONE) return false
+        return title?.trim()?.trimEnd('.', '!')?.lowercase() in readWords
+    }
+
+    // ── a digest is not a message ───────────────────────────────────────────
+
+    private val countTitle = Regex("""^\d+\s+\p{L}.*""")
+
+    /**
+     * "3 new messages" over a list of lines (the inbox layout): an app's digest of several messages, not a message
+     * from someone called "3 new messages". (A group's summary is already passed over; this is the digest an app
+     * posts as an ordinary notification.) [hasLines] = it lists lines in the inbox layout.
+     */
+    fun isDigest(title: String, hasLines: Boolean): Boolean = hasLines && countTitle.matches(title.trim())
+
     // ── reacting ────────────────────────────────────────────────────────────
 
     // androidx.core.app.NotificationCompat.Action.SEMANTIC_ACTION_*
@@ -179,24 +241,15 @@ object Rules {
 
     // ── messages and emails ─────────────────────────────────────────────────
 
-    const val MESSAGES = 0
-    const val EMAILS = 1
+    // The same reading as eumeter's bell (euhome), so the two never disagree: eu-common's NotifBell.
+    const val MESSAGES = com.eumeter.common.NotifBell.MESSAGES
+    const val EMAILS = com.eumeter.common.NotifBell.EMAILS
 
     /** Mail apps, for the ones that do not file their notifications under "email". */
-    val mailApps = setOf(
-        "com.google.android.gm", "com.google.android.gm.lite", "com.fsck.k9", "net.thunderbird.android", "eu.faircode.email",
-        "com.microsoft.office.outlook", "ch.protonmail.android", "com.samsung.android.email.provider", "de.tutao.tutanota",
-        "com.yahoo.mobile.client.android.mail", "me.bluemail.mail", "com.fastmail.app", "com.readdle.spark", "org.kman.AquaMail",
-        "de.gmx.mobile.android.mail", "de.web.mobile.android.mail", "com.ninefolders.hd3", "com.android.email",
-    )
+    val mailApps: Set<String> get() = com.eumeter.common.NotifBell.mailApps
 
     /** Mail or message: what the notification files itself under, else what the app is. A chat inside a mail app says "msg" and is a message. */
-    fun kind(pkg: String, category: String?): Int = when {
-        category == "email" -> EMAILS
-        category == "msg" -> MESSAGES
-        pkg in mailApps -> EMAILS
-        else -> MESSAGES
-    }
+    fun kind(pkg: String, category: String?): Int = com.eumeter.common.NotifBell.kind(pkg, category)
 
     /**
      * Is a notification of [kind] taken at all? Only while its category is

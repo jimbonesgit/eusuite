@@ -14,6 +14,12 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // libsignal (Signal's official library, AGPL-3.0) for eumessages' linked Signal device: Signal publishes
+        // current releases to its own Maven repository. Only the org.signal group is ever looked up there.
+        exclusiveContent {
+            forRepository { maven("https://build-artifacts.signal.org/libraries/maven/") }
+            filter { includeGroup("org.signal") }
+        }
     }
 }
 

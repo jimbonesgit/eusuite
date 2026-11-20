@@ -12,8 +12,9 @@ Jim names an app, find it here first. Names are always lowercase.
 | **euview** | File viewer. | `euview/` | Gradle module |
 | **eufiles** | File manager. | `eufiles/` | Gradle module |
 | **euweather** | See its folder. | `euweather/` | Gradle module |
-| **eumessages** | Messages from every app in one inbox, read from and answered through notifications. A messaging app: it has internet (Jim, 2026-11-20) and is growing real clients (email, Signal, …); WhatsApp stays notification/Web-based. | `eumessages/` (phone), `eumessages-desktop/` (reads the desktop notification bus; same store layout) | Gradle modules |
+| **eumessages** | Chats and texts in one inbox: notifications from every app, plus its own clients (SMS as default SMS app, Signal as a linked device; Telegram/Matrix planned). Has internet (Jim, 2026-11-20). Mail is eumail's, shown here through the seam as the person chooses. WhatsApp stays notification/Web-based. Plan: `docs/EUMESSAGES_CLIENTS.md`. | `eumessages/` (phone), `eumessages-desktop/` (reads the desktop notification bus; same store layout) | Gradle modules |
 | **eubrowser** | Web browser = Firefox + a thin layer of ours. **Read `eubrowser/CLAUDE.md` before touching it** — it is NOT a Gradle module and Firefox's source lives outside this repo. | `eubrowser/` | Scripts + layer |
+| **eumail** | Mail = Thunderbird for Android + a thin layer of ours (family look, the family seam). **Read `eumail/CLAUDE.md` before touching it** — NOT a Gradle module; Thunderbird's source lives outside this repo. Plan: `docs/EUMAIL.md`. Mark: candidates needed — Jim picks. | `eumail/` | Scripts + layer |
 | **eulock** | The keys app and security home of the family: 24-word recovery phrase, vault of logins / one-time codes / notes. v1 built, standalone (no other app talks to it yet). Android id `com.eumeter.keys`. Plan + status: `docs/EULOCK.md`. | `eulock-core/` (+ `recovery/Recover.java`), `eulock/` (phone), `eulock-desktop/`, shared screens `eulock-ui/` | Gradle modules |
 
 Shared by the family (docs/INTEGRATION_BUILD.md): **`eu-common`** (plain
@@ -29,7 +30,7 @@ install the whole family, or only the apps named (`./install-phone.sh
 euweather`, `./install-desktop.sh eufiles eulock`). Neither relaunches
 anything: apps are started from the menu or tray.
 
-A folder with its own `CLAUDE.md` (eumaps, eubrowser) is governed by that
+A folder with its own `CLAUDE.md` (eumaps, eubrowser, eumail) is governed by that
 file. Marks for every app are built from the same parts (the dial's dots,
 LogoOrange → LogoAmber on `#0D0A08`); a new app's mark is chosen by Jim
 from candidate sheets shown beside the existing family.

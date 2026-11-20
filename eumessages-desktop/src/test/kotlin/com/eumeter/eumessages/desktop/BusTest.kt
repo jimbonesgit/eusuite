@@ -87,6 +87,57 @@ class BusTest {
         assertEquals("hello from the probe\nsecond \"line\"", store.messages(c.id).single().text)
     }
 
+    private fun notify(cookie: Long, title: String, body: String) =
+        """{"type":"method_call","cookie":$cookie,"sender":":1.8039","destination":"org.freedesktop.Notifications","interface":"org.freedesktop.Notifications","member":"Notify","payload":{"type":"susssasa{sv}i","data":["eumessages-probe",0,"","$title","$body",[],{},-1]}}"""
+    private fun answer(cookie: Long, id: Long) =
+        """{"type":"method_return","cookie":9$cookie,"reply_cookie":$cookie,"sender":":1.40","destination":":1.8039","payload":{"type":"u","data":[$id]}}"""
+    private fun closedSignal(id: Long, reason: Int) =
+        """{"type":"signal","sender":":1.40","destination":":1.8039","interface":"org.freedesktop.Notifications","member":"NotificationClosed","payload":{"type":"uu","data":[$id,$reason]}}"""
+
+    @Test fun closedByItsProgramIsReadThereDismissedIsNot() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        bus.later = { _, f -> f() }
+        store.setPref("on.desktop:eumessages-probe", "1")
+        bus.line(notify(3, "Ada", "are you there"))
+        bus.line(answer(3, 42))
+        val ada = store.conversations(null, "", false, false).single().conv.id
+        // the person dismissed it: not read
+        bus.line(closedSignal(42, Parse.CLOSED_DISMISSED))
+        assertEquals(1, store.conv(ada)!!.unread)
+        // a new message; the program withdraws its notification (opened in its window, or read on the phone): read
+        bus.line(notify(4, "Ada", "hello?"))
+        bus.line(answer(4, 43))
+        assertEquals(2, store.conv(ada)!!.unread)
+        bus.line(closedSignal(43, Parse.CLOSED_BY_CALL))
+        assertEquals(0, store.conv(ada)!!.unread)
+        // an id that is not (or no longer) the program's notification for a conversation says nothing
+        bus.line(notify(5, "Ada", "one more"))
+        bus.line(answer(5, 44))
+        bus.line(closedSignal(43, Parse.CLOSED_BY_CALL))
+        assertEquals(1, store.conv(ada)!!.unread)
+    }
+
+    @Test fun closingTheOldToPostTheNewReadsNothing() {
+        val now = 10_000L
+        assertTrue(Parse.closedReads(Parse.CLOSED_BY_CALL, ours = false, closedAt = now, newsSince = null))
+        assertTrue(Parse.closedReads(Parse.CLOSED_BY_CALL, ours = false, closedAt = now, newsSince = now - 5_000))
+        assertFalse(Parse.closedReads(Parse.CLOSED_BY_CALL, ours = false, closedAt = now, newsSince = now + 200))
+        assertFalse(Parse.closedReads(Parse.CLOSED_BY_CALL, ours = true, closedAt = now, newsSince = null))
+        assertFalse(Parse.closedReads(Parse.CLOSED_DISMISSED, ours = false, closedAt = now, newsSince = null))
+        assertFalse(Parse.closedReads(Parse.CLOSED_EXPIRED, ours = false, closedAt = now, newsSince = null))
+        assertFalse(Parse.closedReads(Parse.CLOSED_UNDEFINED, ours = false, closedAt = now, newsSince = null))
+    }
+
+    @Test fun clickingTheProgramsOwnNotificationOpensItThere() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        store.setPref("on.desktop:eumessages-probe", "1")
+        bus.line(notify(3, "Bo", "lunch?"))
+        bus.line(answer(3, 50))
+        val bo = store.conversations(null, "", false, false).single().conv.id
+        bus.line("""{"type":"signal","interface":"org.freedesktop.Notifications","member":"ActionInvoked","payload":{"type":"us","data":[50,"default"]}}""")
+        assertEquals(0, store.conv(bo)!!.unread)
+    }
+
     @Test fun storeKeepsDraftsReadStateAndSearch() {
         val store = Store(tmp.newFolder()); val bus = Bus(store)
         bus.take(note("Signal", "Ada", "the blue door", signal))

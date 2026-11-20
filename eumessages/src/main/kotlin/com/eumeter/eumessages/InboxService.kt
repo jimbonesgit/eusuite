@@ -57,12 +57,15 @@ class InboxService : NotificationListenerService() {
     override fun onListenerConnected() {
         connected = true
         instance = java.lang.ref.WeakReference(this)
-        runCatching { Tray.settle(this) }   // "only in the bell" may have begun while it wasn't bound
+        // eumeter's bell moved to euhome (2026-11-20): a do-not-disturb eumessages turned on for it is put back
+        runCatching { quiet(this, false) }
         Later.arm(this)        // alarms do not outlive a restart of the phone; this service starting again is the moment to set them
         Link.start(this)       // the computer, if the person linked one
         // Whatever is in the shade right now: lands the messages that arrived
         // while eumessages was not running, and gets their reply doors back.
-        runCatching { activeNotifications }.getOrNull()?.forEach { take(it) }
+        // (What was held as "up" from before is forgotten first: what went while not listening went unseen, and must
+        // not count as still up when a sibling goes — the shade as it is now is taken afresh.)
+        runCatching { activeNotifications }.getOrNull()?.let { up -> bySbn.clear(); shown.clear(); up.forEach { take(it) } }
     }
 
     override fun onListenerDisconnected() {
@@ -88,18 +91,27 @@ class InboxService : NotificationListenerService() {
             summaryGone[sbn.groupKey] = (if (ours) Rules.OURS else reason) to removedAt
             return
         }
-        val conv = bySbn[sbn.key] ?: return
+        val conv = bySbn.remove(sbn.key) ?: return
+        val was = shown.remove(sbn.key)
         // Opened there, or the app took it down itself: it was read in the
         // app, or on another device. (A swipe away is not reading.) Apps also
         // take a notification down just to post it afresh — so wait a moment
         // and see; by then the summary's reason, if it matters, has arrived,
         // and a fresh posting of the same conversation (under any key) says nothing was read.
+        // A mail app shows each mail as its own notification: one going reads that mail, and what is still up stays unread.
         if (ours || !Rules.removalMayRead(reason)) return
         val group = sbn.groupKey
         val r = Runnable {
             pendingRead.remove(sbn.key)
             val summary = summaryGone[group]?.takeIf { System.currentTimeMillis() - it.second < 10_000 }?.first
-            if (Rules.readElsewhere(reason, ours, summary, removedAt, lastPost[liveKey(conv.first, conv.second)])) io.execute { Store.get(this).markRead(conv.first, conv.second) }
+            val stillListed = bySbn.entries.filter { it.value == conv }.sumOf { shown[it.key]?.first ?: 1 }
+            val posted = lastPost[liveKey(conv.first, conv.second)]
+            io.execute {
+                val store = Store.get(this)
+                Rules.unreadAfterRemoval(store.unread(conv.first, conv.second), reason, false, summary, removedAt, posted, was?.second ?: true, stillListed,
+                    newsSince = lastNews[liveKey(conv.first, conv.second)])
+                    ?.let { store.leaveUnread(conv.first, conv.second, it) }
+            }
         }
         pendingRead.put(sbn.key, r)?.let { main.removeCallbacks(it) }
         main.postDelayed(r, 1500)
@@ -107,13 +119,15 @@ class InboxService : NotificationListenerService() {
 
     private fun take(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
+        // eumail's mail reaches eumessages through its seam alone (MailView), never its notifications
+        if (sbn.packageName == MailView.EUMAIL_PACKAGE) return
         val store = Store.get(this)
         if (sbn.packageName in store.excluded()) return
+        // the dedupe rule: an app whose conversations eumessages now carries itself (OwnRoutes.supersedes)
+        if (OwnRoutes.supersedes(this, sbn.packageName)) return
         val label = appLabel(sbn.packageName)
         val parsed = runCatching { parse(sbn, label) }.getOrNull()
-        // EUMETER'S BELL: what isn't a message is kept there (and, only-in-the-bell, taken down)
         if (parsed == null) {
-            other(store, sbn)
             if (runCatching { hidesContent(sbn, label) }.getOrDefault(false)) io.execute { store.noteHidden(sbn.packageName, sbn.postTime) }
             // looked like a message and was not taken as one: how it described itself is kept for the person to see
             runCatching { passedOver(sbn, label) }.getOrNull()?.let { why -> val what = describe(sbn); io.execute { runCatching { store.noteSkipped(sbn.packageName, why, what) } } }
@@ -122,7 +136,6 @@ class InboxService : NotificationListenerService() {
         // A category that is switched off is not recorded at all: nothing of this notification reaches the store,
         // its app's own notification is left alone, and only how it described itself (no message text) is noted.
         if (!Rules.taken(parsed.kind, store.showMessages, store.showEmails)) {
-            other(store, sbn)
             val what = runCatching { describe(sbn) }.getOrDefault("")
             io.execute { runCatching { store.noteSkipped(sbn.packageName, Rules.offReason(parsed.kind), what) } }
             return
@@ -130,7 +143,9 @@ class InboxService : NotificationListenerService() {
         pendingRead.remove(sbn.key)?.let { main.removeCallbacks(it) }
         val n = sbn.notification
         bySbn[sbn.key] = sbn.packageName to parsed.key
-        lastPost[liveKey(sbn.packageName, parsed.key)] = System.currentTimeMillis()
+        shown[sbn.key] = parsed.messages.count { !it.out } to parsed.styled
+        val postedAt = System.currentTimeMillis()
+        lastPost[liveKey(sbn.packageName, parsed.key)] = postedAt
         // What this posting says about the messages the last posting of the same notification listed.
         val now = parsed.messages.map { Rules.Sig(it.time, it.sender, it.text, it.out) }
         val change = if (parsed.styled) posted.put(sbn.key, now)?.let { Rules.compare(it, now) }?.takeIf { !it.nothing } else null
@@ -150,22 +165,12 @@ class InboxService : NotificationListenerService() {
                     if (kept != null) withPictures = withPictures.copy(messages = withPictures.messages.map { if (it === last) it.copy(media = kept) else it })
                 }
                 val landed = store.ingest(sbn.packageName, withPictures, change)
+                if (landed.fresh > 0) lastNews[liveKey(sbn.packageName, parsed.key)] = postedAt
                 keepFace(store, landed.conv, face, sbn.packageName, parsed.key)
                 learnNumber(store, landed.conv, parsed)
                 if (landed.fresh > 0) Notifier.publish(this, store, landed.conv)
-                // EUMETER'S BELL keeps it (as the person set it); ONLY IN THE BELL also takes the app's own
-                // notification down and posts nothing — unless the conversation is marked "always through".
-                val through = store.conv(landed.conv)?.notify == 2
-                if (landed.fresh > 0 && Tray.keepsMessage(store, parsed.kind == Rules.EMAILS)) {
-                    val conv = store.conv(landed.conv)
-                    val last = withPictures.messages.filter { !it.out }.maxByOrNull { it.time }
-                    Tray.takeMessage(this, sbn.packageName, landed.conv, conv?.title ?: parsed.title,
-                        if (landed.fresh > 1) "${landed.fresh} new messages" + (last?.let { ": " + it.text } ?: "") else last?.text.orEmpty(),
-                        last?.time ?: sbn.postTime)
-                }
-                if (Tray.onlyInBell(store) && !through) {
-                    takeDown(sbn)
-                } else if (store.deliver && Notifier.allowed(this)) {
+                // (eumeter's bell and "only in the bell" are euhome's since 2026-11-20, every switch in eumeter.)
+                if (store.deliver && Notifier.allowed(this)) {
                     // Straight through, or held for the next round: a conversation the person marked "always through" is never held.
                     if (landed.fresh > 0) {
                         if (Later.holding(store) && store.conv(landed.conv)?.notify != 2) { Later.hold(store, sbn.packageName + parsed.key); Later.arm(this) }
@@ -189,23 +194,6 @@ class InboxService : NotificationListenerService() {
         val r = Runnable { pendingTake.remove(sbn.key); ourCancels[sbn.key] = System.currentTimeMillis(); runCatching { cancelNotification(sbn.key) } }
         pendingTake.put(sbn.key, r)?.let { main.removeCallbacks(it) }
         main.postDelayed(r, TAKE_AFTER)
-    }
-
-    /**
-     * Any other notification: kept in the bell when the person keeps
-     * everything (calls and alarms included), and — only in the bell — taken
-     * down unless it must stay (calls, alarms, anything running); a group's
-     * summary just goes then.
-     */
-    private fun other(store: Store, sbn: StatusBarNotification) {
-        val n = sbn.notification ?: return
-        if (Tray.keepsOther(store) && Tray.keepable(sbn)) io.execute { runCatching { Tray.take(this, sbn) } }
-        if (!Tray.onlyInBell(store)) return
-        if (n.flags and android.app.Notification.FLAG_GROUP_SUMMARY != 0) {
-            if (!sbn.isOngoing && sbn.isClearable && n.fullScreenIntent == null) takeDown(sbn)
-            return
-        }
-        if (Tray.takeable(sbn)) takeDown(sbn)
     }
 
     private val labels = ConcurrentHashMap<String, String>()
@@ -310,6 +298,8 @@ class InboxService : NotificationListenerService() {
         private val io = Executors.newSingleThreadExecutor()
         private val live = ConcurrentHashMap<String, Live>()
         private val bySbn = ConcurrentHashMap<String, Pair<String, String>>()
+        /** Each message notification that is up (its key): how many messages from others it lists, and whether in the messaging layout. */
+        private val shown = ConcurrentHashMap<String, Pair<Int, Boolean>>()
         /** The messages each notification that is up listed when it was last posted (its key → the list). */
         private val posted = ConcurrentHashMap<String, List<Rules.Sig>>()
         /** Group summaries that went: the group's key → (why, when). */
@@ -318,6 +308,8 @@ class InboxService : NotificationListenerService() {
         private val ourCancels = ConcurrentHashMap<String, Long>()
         /** When each conversation (liveKey) was last posted by its app: a posting after a removal voids "read there". */
         private val lastPost = ConcurrentHashMap<String, Long>()
+        /** When each conversation last brought news (a message not seen before): news after a removal = the app replaced its notification, nothing was read. */
+        private val lastNews = ConcurrentHashMap<String, Long>()
         private fun liveKey(pkg: String, key: String) = "$pkg\u0000$key"
 
         /** Whether the system currently has the listener bound. */
@@ -326,11 +318,11 @@ class InboxService : NotificationListenerService() {
         @Volatile private var instance: java.lang.ref.WeakReference<InboxService>? = null
 
         /**
-         * ONLY IN THE BELL keeps the phone quiet: do-not-disturb, asked by this
-         * listener itself (no other access needed), put back only if eumessages
-         * turned it on and the person hasn't changed it since. Calls and alarms
-         * then ring as the phone's own do-not-disturb allows. No listener bound
-         * = done when it binds (onListenerConnected).
+         * Do-not-disturb that this listener asked for, put back only if
+         * eumessages turned it on and the person hasn't changed it since. Once
+         * eumeter's "only in the bell" (2026-11-18..20); since the bell moved to
+         * euhome only ever called with false, so a phone left quiet by the
+         * earlier eumessages is released when the listener binds.
          */
         fun quiet(ctx: Context, want: Boolean) {
             val svc = instance?.get() ?: return
@@ -355,7 +347,8 @@ class InboxService : NotificationListenerService() {
             if (!connected && enabled(context)) runCatching { requestRebind(ComponentName(context, InboxService::class.java)) }
         }
 
-        fun canReply(pkg: String, key: String): Boolean = live[liveKey(pkg, key)]?.reply != null
+        fun canReply(pkg: String, key: String): Boolean =
+            if (OwnRoutes.owns(pkg, key)) OwnRoutes.canSend(pkg, key) else live[liveKey(pkg, key)]?.reply != null
 
         fun suggestions(pkg: String, key: String): List<String> = live[liveKey(pkg, key)]?.suggestions.orEmpty()
 
@@ -381,6 +374,8 @@ class InboxService : NotificationListenerService() {
 
         /** Sends [text] through the conversation's own notification reply action. False = the door is gone. */
         fun reply(context: Context, pkg: String, key: String, text: String): Boolean {
+            // a conversation eumessages carries itself (text messages as the SMS app, a linked Signal) goes its own way
+            if (OwnRoutes.owns(pkg, key)) return OwnRoutes.send(context, pkg, key, text)
             val action = live[liveKey(pkg, key)]?.reply ?: return false
             val inputs = action.remoteInputs ?: return false
             return try {
@@ -439,7 +434,7 @@ class InboxService : NotificationListenerService() {
             for (i in 0 until NotificationCompat.getActionCount(n)) NotificationCompat.getAction(n, i)?.let { add(it) }
             addAll(NotificationCompat.WearableExtender(n).actions)
             addAll(NotificationCompat.getInvisibleActions(n))
-        }.firstOrNull { it.actionIntent != null && it.semanticAction == NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ }
+        }.firstOrNull { it.actionIntent != null && Rules.readButton(it.title?.toString(), it.semanticAction, it.remoteInputs?.isNotEmpty() == true) }
 
         /**
          * A message notification with nobody's name on it — the app's own
@@ -547,6 +542,7 @@ class InboxService : NotificationListenerService() {
             if (n.category != Notification.CATEGORY_MESSAGE && n.category != Notification.CATEGORY_EMAIL) return null
             val text = (x.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: x.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
             if (plainTitle.isEmpty() || text.isEmpty()) return null
+            if (Rules.isDigest(plainTitle, x.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.isNotEmpty() == true)) return null   // "3 new messages": a digest, nobody's words
             if (appLabel.isNotEmpty() && plainTitle.equals(appLabel, ignoreCase = true)) return null     // "WhatsApp: 1 new message" — nobody's words
             val time = if (n.`when` > 0) n.`when` else sbn.postTime
             return Parsed(key = shortcut ?: "t:$plainTitle", title = plainTitle, group = false, styled = false,
@@ -606,6 +602,7 @@ class InboxService : NotificationListenerService() {
                 styled -> "It uses the messaging layout, but lists no message with words or a title to file it under."
                 !filed -> "It is not in the messaging layout and does not file itself under “message”."
                 title.isEmpty() -> "It has no title."
+                Rules.isDigest(title, x.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.isNotEmpty() == true) -> "It is a digest of several messages (“$title”), not one message."
                 appLabel.isNotEmpty() && title.equals(appLabel, ignoreCase = true) -> "Its title is the app's own name: nobody's words."
                 else -> "It carries no text."
             }

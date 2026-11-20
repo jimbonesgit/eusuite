@@ -1,0 +1,227 @@
+# eumessages — beyond notifications
+
+2026-11-20. Jim: *"eumessages deserves more than its got … more
+integration with things that are possible than just a notif reader and
+interacter"*; *"of course a messaging app needs internet"*; *"definitely
+eumessages can get sms permission. not forced of course and usable
+without"*; *"signal license fine, go ahead with signal too"*; and on mail:
+*"consider … a separate eumail and leave eumessages for socials and text,
+with option to link them and show eumail in eumessages"* — then *"in
+settings can decide like also show my email here or emails from which
+inbox, you can use it as single all comms place, split them but in same
+app, or separate apps"*.
+
+eumessages stays first a notification inbox (every app, nothing to set
+up). On top of that it now **carries some conversations itself** where
+that can be done properly and officially, and **shows mail from eumail**
+by the person's choice. Nothing here is forced: each is offered in
+Settings, and eumessages is fully usable without any of it.
+
+## 1. Where each kind comes from
+
+| Kind | Route | State |
+|---|---|---|
+| Any app's messages | notifications (the listener, as before) | built |
+| **Mail** | **eumail** (Thunderbird + layer, its own app: docs/EUMAIL.md), read over the family seam; or mail apps' notifications if the person switches that on | built (M0 seam; eumail itself never built) |
+| **Text messages** | eumessages as the phone's **SMS app** (Android's SMS role, offered) | **SMS1 built** |
+| **Signal** | eumessages as a **linked Signal device** (libsignal) | **S1 built, never run against Signal** |
+| Telegram | TDLib (official) | plan, needs Jim (§T) |
+| Matrix | matrix-rust-sdk | plan (§M) |
+| WhatsApp | notifications; WhatsApp Web inside eumessages possibly later | notifications built; Web = feasibility notes (§W) |
+
+## 2. Mail in eumessages (built)
+
+Settings › Mail:
+- **Show emails from notifications** — OFF by default (Jim: "without
+  eumail installed dont do janky email notif thing unless users want
+  it"). Migration: an install that already held mail taken this way keeps
+  it on, so nothing it showed vanishes unasked (one switch turns it off);
+  a fresh install starts off. (`Store.showEmails`.)
+- **How mail shows here** — shown once mail comes in at all (eumail
+  installed, or the switch above on):
+  - *One place*: chats and mail in one inbox, newest first, pinned on top.
+  - *Two sides*: Messages | Email tabs (the same TabRow eumeter's Manage
+    screen uses). **The default**: mail and chats keep different rhythms,
+    so apart by default but one tab away; the same default with or without
+    eumail, so installing it changes nothing about where things are.
+  - *Mail stays in eumail*: only messages here.
+- **Which inboxes** — eumail's accounts' folders; default every account's
+  Inbox (eumail's unified inbox).
+
+Without eumail and with the switch off, there is no Email tab at all.
+**All mail data comes through eumail's seam, read when a screen shows it;
+eumessages keeps no copy** (`MailView.kt`, `Eumail.kt`). Mail rows open,
+answer and write in eumail (eu:// links). eumail's own notifications are
+never taken in (its mail comes through the seam alone). The old top
+"Messages / Emails" filter chips are gone.
+
+Search is shared: a search on either side finds conversations of both
+kinds that eumessages holds, plus eumail's threads ("In eumail").
+
+## 3. One inbox, no duplicates: the dedupe rule
+
+**Once eumessages carries an app's conversations itself, that app's
+notifications are no longer taken in** (`OwnRoutes.supersedes`):
+- while eumessages holds the SMS role: the former SMS app's notifications
+  (it gets no texts then anyway);
+- while a Signal account is linked: Signal's notifications;
+- always: eumail's notifications.
+
+Conversations already taken from notifications before stay as they were
+(nothing recorded is discarded). Client conversations are keyed by the
+service's own ids (`sms:<last nine digits>`, `aci:<uuid>`, `grp:<group id>`),
+so they never collide with notification-keyed ones. *Known gap:* an old
+notification-sourced Signal chat and the new client chat with the same
+person are two threads until merged by hand (Signal's notification gives
+no ACI to match on; matching by display name was judged too loose).
+
+**Read state.** For conversations eumessages carries itself, reading here
+IS reading: SMS writes read/seen into the phone's message store; Signal
+sends a read receipt (when the account sends them) and a read sync to the
+person's other devices; reads on other devices mark it read here. For
+notification-sourced chats the old rule stands (reading here tells nobody
+unless "mark read there").
+
+**Sending.** Every send path (thread, notification Reply, send-later,
+the computer link) goes through `InboxService.reply`, which hands
+conversations eumessages carries itself to their own route
+(`OwnRoutes.send`) — replies work at any time, not only while a
+notification is up.
+
+## SMS — the phone's SMS app (stage SMS1, built)
+
+Settings › Text messages: plain words on what changes and what doesn't
+yet, then **Make eumessages the SMS app** (Android's own role dialog) or,
+when it is, **Choose another SMS app**. **Bring in the texts already on
+this phone** asks READ_SMS only if eumessages isn't the SMS app.
+- Receives texts (SMS_DELIVER), writes them where the phone keeps texts
+  (required of the SMS app; the next SMS app finds them), lands them,
+  notifies (respecting quiet conversations and rounds).
+- Sends via SmsManager (multipart), writes the sent box, tells a failure.
+- "Reply with a message" from the call screen; sms:/smsto: links from
+  anywhere open the conversation with the words as a draft.
+- Reading here marks read on the phone.
+- **Not yet (SMS2):** picture and group messages (MMS). While eumessages
+  holds the role an MMS is announced by a notification but not fetched —
+  said before the person switches. RCS stays with Google Messages.
+- Files: `Sms.kt`, `SmsRules.kt` (+ `SmsRulesTest`), `SmsSettings.kt`,
+  manifest receivers/service.
+
+## S — Signal as a linked device (stage S1, built, never run)
+
+**License.** libsignal is **AGPL-3.0**. Jim accepted it for eumessages
+(2026-11-20). What that implies: eumessages, as distributed with
+libsignal inside, is a work under the AGPL — whoever receives the APK
+must be able to get its complete source (eumessages and the family code
+compiled into it: eu-look, eu-common, eu-seam, eu-widget-kit) under the
+AGPL. Fine for Jim's own use and for publishing; it would matter if
+eumessages were ever to be closed or sold without source. The other family
+apps are unaffected (they don't contain libsignal).
+
+**What S1 does** (`signal/`):
+- Link: Settings › Signal › Link with Signal → libsignal's provisioning
+  connection gives an address → a QR code (`sgnl://linkdevice?uuid=…&pub_key=…`)
+  to scan with Signal on the phone (Settings › Linked devices) → the
+  provisioning message is opened with libsignal's
+  `RecvProvisionCiphertextState` → `PUT /v1/devices/link` with the
+  device's keys (signed + Kyber last-resort, ACI and PNI) and its sealed
+  name "eumessages" → one-time keys uploaded.
+- Account secrets (identity private keys, password, profile key) sealed
+  with an Android Keystore key, never logged (`SignalStore`, `Sealer`).
+- Receive: libsignal's authenticated chat connection; sealed-sender and
+  session messages opened with libsignal; text, quotes (shown as "↩ “…”"
+  lines), reactions (as the inbox's reaction lines → chips), attachments
+  (as "[attachment: name]" lines), group messages (in a "Signal group"
+  thread), messages sent from the person's other devices, read syncs.
+  Acknowledged to the server only once written down.
+- Send: one-to-one text (sessions from the server's key bundles, device
+  list corrected on 409/410), plus a sent transcript to the person's own
+  other devices; read receipts + read sync.
+- Names: profile names opened with the profile key messages carry.
+- Background: connected while eumessages is open; otherwise a
+  WorkManager fetch every 15 minutes with a network (no standing
+  foreground service: battery). Notifications from eumessages follow the
+  existing "eumessages delivers the notifications" switch.
+
+**Not yet (S2):** sending to groups (sender keys), group names (groups v2
+fetch with zkgroup credentials), sending a reaction or a quote from the
+thread (the protocol side is written: `SignalProtos.dataMessageBytes`),
+attachments' contents (CDN download + decrypt), edits and remote deletes
+(kept as they arrived), contacts sync, stories (ignored).
+
+**Tests (offline):** `SignalCoreTest` runs libsignal itself on the JVM
+(its Linux library) with two devices in one process: a first message from
+eumessages to a person (session from their published keys, PREKEY
+envelope), opened by them, and their answer back (CIPHERTEXT); the
+linking message sealed with libsignal's `Provisioning` and opened with ours;
+the link request's fields; profile names; the server's device corrections.
+`SignalProtosTest`: the wire format, padding.
+
+**Check before the first real link** (none could be checked here — no
+Signal server is ever contacted from the development machine):
+1. Protobuf field numbers in `SignalProtos` against Signal-Android's
+   current `SignalService.proto` / `Provisioning.proto`.
+2. The link request's path, auth and JSON fields (`SignalCore.linkRequestJson`),
+   the device-name scheme, `/v2/keys` and `/v1/messages` shapes.
+3. The sealed-sender trust root (`SignalCore.TRUST_ROOT`) against
+   Signal-Android's build configuration.
+4. The account login's username form (`aci.deviceId`).
+5. Whether Signal accepts a linked device on a phone that is also the
+   primary (it does for desktop; a second Android client is unusual).
+Risk to Jim's account: a linked device is Signal's own mechanism (as
+Signal Desktop); the account cannot be banned for it, but a client that
+misbehaves can be unlinked by the server. Unlinking is one tap here plus
+removing it in Signal's Linked devices.
+
+## T — Telegram (plan)
+
+TDLib (Telegram's official client library, Boost Software License 1.0 —
+permissive). Needs an **api_id/api_hash registered by Jim** at
+my.telegram.org (Telegram's rule for third-party clients). Login by phone
+code; TDLib keeps its own database and does sync, files, read state,
+reactions, replies. Native library per ABI (~20 MB). Same merge rule:
+keys `tg:<chat id>`, Telegram's notifications superseded once logged in.
+**Decision for Jim:** register an api_id (his account) — then T1 can be
+built like S1.
+
+## M — Matrix (plan)
+
+matrix-rust-sdk (Apache-2.0; its Kotlin bindings are what Element X uses).
+Login with homeserver + password or OIDC; sliding sync; E2EE built in.
+Keys `mx:<room id>`. No account restrictions; lowest-risk client of all.
+Not started; order after Signal S2 unless Jim wants it sooner.
+
+## W — WhatsApp (notifications; Web later, maybe)
+
+Stays notification-based (no unofficial clients: account-ban risk).
+Feasibility of "WhatsApp Web inside eumessages": a WebView on
+web.whatsapp.com needs a desktop user agent (the mobile site sends you to
+the app), works as a linked device (~14 days without the phone online →
+signed out), and reading/sending would mean scripting the page — the
+desktop route Jim ruled "to be avoided but not fully off the table".
+On a phone that has WhatsApp itself, the gain over notification replies is
+small. **Not planned unless Jim asks.**
+
+## Notifications from eumessages itself
+
+Unchanged switch ("eumessages delivers the notifications"). For texts while
+eumessages is the SMS app it always notifies (nothing else would), with
+quiet conversations staying quiet and rounds holding as usual. Failures
+("a text didn't go", "a message didn't go through Signal") are lines in the
+conversation's own notification.
+
+## Dependencies added to :eumessages (2026-11-20)
+
+| Dependency | License | Why |
+|---|---|---|
+| `org.signal:libsignal-android:0.108.3` (+ `libsignal-client`, its kotlin-stdlib 2.2.20, kotlinx-coroutines 1.10.2) | AGPL-3.0 (stdlib/coroutines Apache-2.0) | Signal S1 |
+| `com.android.tools:desugar_jdk_libs:2.1.5` | GPL-2.0 with Classpath Exception | libsignal-android requires core library desugaring |
+| `com.google.zxing:core:3.5.3` | Apache-2.0 | the linking QR code (same as eusync) |
+| `androidx.work:work-runtime-ktx` (repo's version) | Apache-2.0 | the 15-minute Signal fetch |
+| test: `org.signal:libsignal-client:0.108.3` | AGPL-3.0 | libsignal on the JVM for offline tests |
+
+Build notes: Signal's own Maven repository added in `settings.gradle.kts`
+for the `org.signal` group only; `-Xskip-metadata-version-check` in
+:eumessages (libsignal's Kotlin is 2.2, the repo's 2.0.21); libsignal's
+desktop native libraries excluded from the APK; ABIs limited to arm64-v8a
+and x86_64.

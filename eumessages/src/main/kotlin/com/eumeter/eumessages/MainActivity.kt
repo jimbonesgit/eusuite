@@ -65,7 +65,6 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.Add
@@ -73,7 +72,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.GridView
+import com.eumeter.look.EuViewToggle
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.MoreVert
@@ -85,6 +84,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -93,6 +93,8 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Badge
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import com.eumeter.look.EuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -148,7 +150,6 @@ import java.util.Date
 
 /** "Go to what is unread": what a round's notification asks for. */
 private const val ROUND = -2L
-private const val TRAY = -3L
 
 class MainActivity : ComponentActivity() {
     /** Notification access, re-read every time the app comes forward (the grant is given in system settings). */
@@ -224,7 +225,25 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (intent?.getBooleanExtra(Notifier.EXTRA_ROUND, false) == true) { goTo.value = ROUND; return }
-        if (intent?.getBooleanExtra(Tray.EXTRA_TRAY, false) == true) { goTo.value = TRAY; return }
+        // "Text this number" from anywhere (sms:/smsto: — the SMS app answers these): its conversation, the words as its draft
+        val scheme = intent?.data?.scheme?.lowercase()
+        if ((intent?.action == Intent.ACTION_SENDTO || intent?.action == Intent.ACTION_VIEW) && scheme in setOf("sms", "smsto", "mms", "mmsto")) {
+            val to = intent!!.data!!.schemeSpecificPart.substringBefore('?').split(',', ';').firstOrNull()?.trim().orEmpty()
+            val body = intent.getStringExtra("sms_body") ?: intent.getStringExtra(Intent.EXTRA_TEXT)
+            if (to.isNotEmpty()) {
+                val store = Store.get(this)
+                lifecycleScope.launch {
+                    val id = withContext(Dispatchers.IO) {
+                        val key = SmsRules.key(to)
+                        val id = store.convByKey(Sms.PKG, key)?.id ?: store.convForShortcut(Sms.PKG, key, to).also { store.setAddr(it, to) }
+                        if (!body.isNullOrBlank()) store.conv(id)?.let { c -> store.setDraft(id, listOf(c.draft, body).filter { it.isNotBlank() }.joinToString("\n")) }
+                        id
+                    }
+                    goTo.value = id
+                }
+            }
+            return
+        }
         val uris: List<Uri> = when (intent?.action) {
             Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
             Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
@@ -254,6 +273,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         access.value = InboxService.enabled(this)
         InboxService.wake(this)
+        com.eumeter.eumessages.signal.SignalLink.wake(this)
     }
 
     private fun askAccess() {
@@ -272,7 +292,6 @@ private sealed interface Scr {
     data object Settings : Scr
     data object Compose : Scr
     data object Mirror : Scr
-    data object Tray : Scr
     data object Home : Scr
 }
 
@@ -282,12 +301,13 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
     var settings by rememberSaveable { mutableStateOf(false) }
     var composing by rememberSaveable { mutableStateOf(false) }
     var mirror by rememberSaveable { mutableStateOf(false) }
-    var tray by rememberSaveable { mutableStateOf(false) }
+    /** On the Email side (when mail shows as two sides); New there writes a mail. */
+    var emailSide by rememberSaveable { mutableStateOf(false) }
+    var newMail by rememberSaveable { mutableStateOf(false) }
     var showUnread by remember { mutableStateOf(0) }
     LaunchedEffect(goTo) {
         if (goTo >= 0) { settings = false; composing = false; thread = goTo; wentThere() }
         else if (goTo == ROUND) { settings = false; composing = false; thread = -1; showUnread++; wentThere() }      // a round's notification: what is unread
-        else if (goTo == TRAY) { composing = false; thread = -1; tray = true; wentThere() }      // the tray's line or a bringing: the tray
     }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -307,7 +327,6 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
             shared is Shared.Export -> Scr.Import(shared)
             shared is Shared.Text -> Scr.Pick(shared)
             thread >= 0 -> Scr.Thread(thread)
-            tray -> Scr.Tray
             mirror -> Scr.Mirror
             settings -> Scr.Settings
             composing -> Scr.Compose
@@ -327,11 +346,18 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
                         }
                     }, {}, picking = { setShared(null) })
                     is Scr.Thread -> Thread(store, s.id, { thread = it }) { thread = -1 }
-                    Scr.Settings -> SettingsScreen(store, access, askAccess, { mirror = true }, { tray = true }) { settings = false }
-                    Scr.Tray -> TrayScreen(store) { tray = false }
+                    Scr.Settings -> SettingsScreen(store, access, askAccess, { mirror = true }) { settings = false }
                     Scr.Mirror -> Mirror(store) { mirror = false }
-                    Scr.Compose -> NewMessage(store, { composing = false; thread = it }) { composing = false }
-                    Scr.Home -> Inbox(store, access, askAccess, { thread = it }, { settings = true }, compose = { composing = true }, showUnread = showUnread, openTray = { tray = true })
+                    Scr.Compose -> NewMessage(store, { composing = false; thread = it }, startWithMail = newMail) { composing = false }
+                    Scr.Home -> Inbox(
+                        store, access, askAccess, { thread = it }, { settings = true },
+                        compose = {
+                            // on the Email side New writes a mail: in eumail when it is here, else in eumessages' own mail window
+                            val mailSide = emailSide && Eumail.effective(context, store) == MailView.Shows.TWO_SIDES
+                            if (!(mailSide && Eumail.installed(context) && Eumail.compose(context))) { newMail = mailSide; composing = true }
+                        },
+                        showUnread = showUnread, emailSide = emailSide, setSide = { emailSide = it },
+                    )
                 }
             }
         }
@@ -367,7 +393,8 @@ internal fun <T> loaded(store: Store, vararg keys: Any?, initial: T, read: () ->
 @Composable
 private fun Inbox(
     store: Store, access: Boolean, askAccess: () -> Unit, open: (Long) -> Unit, openSettings: () -> Unit,
-    picking: (() -> Unit)? = null, compose: () -> Unit = {}, showUnread: Int = 0, openTray: () -> Unit = {},
+    picking: (() -> Unit)? = null, compose: () -> Unit = {}, showUnread: Int = 0,
+    emailSide: Boolean = false, setSide: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val look = LocalLook.current
@@ -378,11 +405,14 @@ private fun Inbox(
     var later by rememberSaveable { mutableStateOf(false) }
     var space by rememberSaveable { mutableStateOf<String?>(null) }
     var content by rememberSaveable { mutableStateOf<String?>(null) }
-    /** Messages or emails only ([Rules.MESSAGES] / [Rules.EMAILS]); null = both. */
-    var kind by rememberSaveable { mutableStateOf<Int?>(null) }
+    // HOW MAIL SHOWS (Settings, MailView.Shows): one place, two sides (this screen is one of them), or not here.
+    val shows = loaded(store, initial = MailView.DEFAULT) { Eumail.effective(context, store) }
+    val onEmailSide = emailSide && shows == MailView.Shows.TWO_SIDES
+    /** What eumessages itself holds that this list shows: messages, mail ([Rules.EMAILS]) or both (null). */
+    val kind = MailView.kindFor(shows, onEmailSide)
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(showUnread) { if (showUnread > 0) { unreadOnly = true; archived = false; later = false; space = null; source = null; content = null; kind = null } }
+    LaunchedEffect(showUnread) { if (showUnread > 0) { unreadOnly = true; archived = false; later = false; space = null; source = null; content = null } }
     val spaces = loaded(store, initial = emptyList()) { store.spaces() }
     val allSources = loaded(store, initial = emptyList()) { store.sources() }
     val sources = allSources.filter { it.lastTime > 0 }
@@ -392,19 +422,25 @@ private fun Inbox(
     val unreadCount = loaded(store, initial = 0) { store.unreadCount() }
     val laterCount = loaded(store, initial = 0) { store.laterCount() }
     val carried = loaded(store, initial = emptyMap()) { store.contentCounts() }
-    val trayCount = loaded(store, initial = 0) { Tray.items(context).size }
     val held = loaded(store, initial = 0) { if (Later.holding(store)) store.held else 0 }
     val nextRound = loaded(store, initial = null as Long?) { if (Later.holding(store)) Later.nextRound(store.rounds, System.currentTimeMillis()) else null }
-    val hits = loaded(store, source, query, archived, unreadOnly, space, later, kind, initial = null as List<Hit>?) { store.conversations(source, query, archived, unreadOnly, space, later, kind) }
-    // the two categories: which are in the inbox at all (settings, the gear), and how many conversations of each are held
-    val showMessages = loaded(store, initial = true) { store.showMessages }
-    val showEmails = loaded(store, initial = true) { store.showEmails }
-    val kinds = loaded(store, initial = 0 to 0) { store.kindCounts() }
-    val bothKinds = kinds.first > 0 && kinds.second > 0 && showMessages && showEmails
+    // a search reaches everything eumessages holds, whichever side it was typed on (search is shared)
+    val hits = loaded(store, source, query, archived, unreadOnly, space, later, kind, initial = null as List<Hit>?) {
+        store.conversations(source, query, archived, unreadOnly, space, later, if (query.isNotBlank()) null else kind)
+    }
+    // eumail's threads, asked over the seam when this list shows mail (nothing of them is kept here)
+    val wantsMail = picking == null && (shows == MailView.Shows.ONE_PLACE || onEmailSide || query.isNotBlank()) &&
+        source == null && !archived && !later && space == null
+    val mail = loaded(store, wantsMail, query, unreadOnly, initial = emptyList<MailView.Thread>()) {
+        if (!wantsMail) emptyList()
+        else if (query.isNotBlank()) Eumail.search(context, query)
+        else Eumail.inbox(context)?.first.orEmpty().filter { !unreadOnly || it.unread > 0 }
+    }
+    val hasEumail = loaded(store, initial = false) { Eumail.installed(context) }
     val deliver = loaded(store, initial = false) { store.deliver }
     val roundsOn = loaded(store, initial = false) { store.roundsOn && store.roundTimes.isNotBlank() }
-    val filtered = source != null || archived || unreadOnly || later || space != null || content != null || kind != null
-    fun clear() { source = null; archived = false; unreadOnly = false; later = false; space = null; content = null; kind = null }
+    val filtered = source != null || archived || unreadOnly || later || space != null || content != null
+    fun clear() { source = null; archived = false; unreadOnly = false; later = false; space = null; content = null }
     BackHandler(picking != null || searching || filtered) {
         when { picking != null && !searching -> picking(); searching -> { searching = false; query = "" }; else -> clear() }
     }
@@ -412,8 +448,7 @@ private fun Inbox(
     if (unreadOnly && unreadCount == 0 && hits?.isEmpty() == true) unreadOnly = false
     if (later && laterCount == 0 && hits?.isEmpty() == true) later = false
     if (space != null && space !in spaces && hits?.isEmpty() == true) space = null
-    if (kind != null && !bothKinds && hits?.isEmpty() == true) kind = null
-    val grid = look.home == 1 && picking == null && !filtered && !searching
+    val grid = look.home == 1 && picking == null && !filtered && !searching && !onEmailSide
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -431,19 +466,12 @@ private fun Inbox(
                     style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
                 IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search") }
-                // the tray, when something waits in it
-                if (picking == null && trayCount > 0) IconButton(onClick = openTray) {
-                    BadgedBox(badge = { Badge { Text(if (trayCount > 99) "99+" else "$trayCount") } }) { Icon(Icons.Outlined.Notifications, "Tray") }
-                }
                 if (picking != null) IconButton(onClick = picking) { Icon(Icons.Outlined.Close, "Cancel") }
                 else {
                     IconButton(onClick = compose) { Icon(Icons.Outlined.Add, "New") }
                     // the gear: the few things flipped often, then the way to everything else
                     EuGearMenu(onOpenSettings = openSettings) {
-                        Switch("Messages", showMessages) { store.showMessages = it }
-                        Switch("Emails", showEmails) { store.showEmails = it }
-                        Divider()
-                        Choice("Home", listOf("List", "Grid"), look.home.coerceIn(0, 1)) { i -> Look.set(context) { it.copy(home = i) }; clear() }
+                        View(look.home == 0, label = "Home") { list -> Look.set(context) { it.copy(home = if (list) 0 else 1) }; clear() }
                         Divider()
                         Switch("eumessages notifies", deliver) { on ->
                             // switching it on may need Android's own permission, which is asked on the settings page
@@ -457,6 +485,11 @@ private fun Inbox(
                 }
             }
         }
+        // TWO SIDES: Messages | Email — the same tabs eumeter's Manage screen uses (TabRow + Tab + EuLabel)
+        if (shows == MailView.Shows.TWO_SIDES && !searching) TabRow(selectedTabIndex = if (onEmailSide) 1 else 0) {
+            Tab(selected = !onEmailSide, onClick = { if (onEmailSide) { clear(); setSide(false) } }, text = { EuLabel("Messages") })
+            Tab(selected = onEmailSide, onClick = { if (!onEmailSide) { clear(); setSide(true) } }, text = { EuLabel("Email") })
+        }
         // a round in waiting: how many are held, and when they come
         if (held > 0 && nextRound != null && picking == null) Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically,
@@ -469,20 +502,9 @@ private fun Inbox(
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             // the two homes: the list (newest first, always there) and the grid the person arranged
-            if (picking == null) Row(Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                for ((i, icon) in listOf(Icons.AutoMirrored.Outlined.ViewList to "List", Icons.Outlined.GridView to "Grid").withIndex()) {
-                    val on = look.home == i
-                    Box(
-                        Modifier.clip(RoundedCornerShape(50)).then(if (on) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)) else Modifier)
-                            .clickable { Look.set(context) { it.copy(home = i) }; clear() }.padding(horizontal = 11.dp, vertical = 6.dp),
-                    ) { Icon(icon.first, icon.second, Modifier.size(19.dp), tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-            }
+            // (the family's one view control, eu-look EuViewToggle; the Email side has no grid)
+            if (picking == null && !onEmailSide) EuViewToggle(listView = look.home == 0, { Look.set(context) { l -> l.copy(home = if (it) 0 else 1) }; clear() })
             if (filtered) Chip("All", null, false) { clear() }
-            if (bothKinds || kind != null) {
-                Chip("Messages", null, kind == Rules.MESSAGES) { val v = if (kind == Rules.MESSAGES) null else Rules.MESSAGES; clear(); kind = v }
-                Chip("Emails", null, kind == Rules.EMAILS) { val v = if (kind == Rules.EMAILS) null else Rules.EMAILS; clear(); kind = v }
-            }
             if (unreadCount > 0 || unreadOnly) Chip("Unread $unreadCount", null, unreadOnly) { val v = !unreadOnly; clear(); unreadOnly = v }
             if (laterCount > 0 || later) Chip("To answer $laterCount", null, later) { val v = !later; clear(); later = v }
             for (sp in spaces) Chip(sp, null, space == sp) { val v = if (space == sp) null else sp; clear(); space = v }
@@ -499,8 +521,12 @@ private fun Inbox(
             content != null -> FoundList(store, content!!, open)
             grid -> GridHome(store, open) { sp -> space = sp }
             hits == null -> {}
-            hits.isEmpty() && !access && picking == null -> Welcome(askAccess)
-            hits.isEmpty() && (hiding.isEmpty() || picking != null || query.isNotBlank()) -> Quiet(if (query.isNotBlank() || filtered) "Nothing here." else "Messages appear here as they arrive.", waiting = query.isBlank() && !filtered)
+            hits.isEmpty() && mail.isEmpty() && onEmailSide && query.isBlank() -> Quiet(
+                if (hasEumail) "Mail from the inboxes you chose in eumail shows here." else "Mail that mail apps announce shows here. eumail, the family's mail app, would show your accounts' mail.",
+                waiting = false,
+            )
+            hits.isEmpty() && mail.isEmpty() && !access && picking == null -> Welcome(askAccess)
+            hits.isEmpty() && mail.isEmpty() && (hiding.isEmpty() || picking != null || query.isNotBlank()) -> Quiet(if (query.isNotBlank() || filtered) "Nothing here." else "Messages appear here as they arrive.", waiting = query.isBlank() && !filtered)
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 if (!access) item("access") { AccessLost(askAccess) }
                 if (picking == null) items(hiding, key = { "hid" + it.pkg }) { s ->
@@ -514,7 +540,23 @@ private fun Inbox(
                         Text("$app has a message it isn't showing here: its notification held the name and words back (a locked chat, or $app's own notification setting).", style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                items(hits, key = { it.conv.id }) { h -> ConvRow(store, h, showSource = source == null) { open(h.conv.id) } }
+                if (shows == MailView.Shows.ONE_PLACE && query.isBlank()) {
+                    // ONE PLACE: chats and eumail's threads in one list, newest first
+                    items(MailView.mix(hits, mail), key = { r -> if (r is MailView.Row.Conv) r.hit.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }) { r ->
+                        when (r) {
+                            is MailView.Row.Conv -> ConvRow(store, r.hit, showSource = source == null) { open(r.hit.conv.id) }
+                            is MailView.Row.Mail -> MailThreadRow(r.thread, showSource = true)
+                        }
+                    }
+                } else {
+                    // a side (or a search): eumail's threads first, then what eumessages itself holds
+                    if (mail.isNotEmpty() && query.isNotBlank()) item("mailHead") { Text("In eumail", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    items(mail, key = { "mail" + it.id }) { t -> MailThreadRow(t, showSource = query.isNotBlank()) }
+                    if (mail.isNotEmpty() && hits.isNotEmpty() && onEmailSide && query.isBlank()) item("capturedHead") {
+                        Text("From mail apps' notifications", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    items(hits, key = { it.conv.id }) { h -> ConvRow(store, h, showSource = source == null) { open(h.conv.id) } }
+                }
             }
         }
     }
@@ -522,16 +564,13 @@ private fun Inbox(
 
 @Composable
 internal fun Chip(label: String, pkg: String?, on: Boolean, small: Boolean = false, onClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Row(
-        Modifier.clip(RoundedCornerShape(50)).background(if (on) c.primary.copy(alpha = 0.20f) else c.surfaceVariant.copy(alpha = if (small) 0.6f else 1f))
-            .then(if (on) Modifier.border(1.dp, accentBrush(), RoundedCornerShape(50)) else Modifier)
-            .clickable(onClick = onClick).padding(horizontal = if (small) 10.dp else 12.dp, vertical = if (small) 4.dp else 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (pkg != null) { AppIcon(pkg, 18); Spacer(Modifier.width(6.dp)) }
-        EuLabel(label, style = if (small) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge, color = if (small && !on) c.onSurfaceVariant else c.onSurface)
-    }
+    // THE FAMILY'S FILTER (Jim 2026-11-20: "family style always"): Material's FilterChip with EuLabel, as
+    // eumeter's log filters are; an app's icon, where it names one, is the chip's leading icon. ([small] is kept
+    // for the callers; the family chip has one size.)
+    FilterChip(
+        selected = on, onClick = onClick, label = { EuLabel(label) },
+        leadingIcon = pkg?.let { p -> { AppIcon(p, 18) } },
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -736,7 +775,7 @@ private fun Welcome(askAccess: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         Text(
             "eumessages reads the messages your other apps show as notifications, and replies through them. " +
-                "It needs notification access for that, and nothing else: it has no internet access, and what it keeps stays on this phone.",
+                "It needs notification access for that. What it keeps stays on this phone; it goes online only for an account you link to it yourself (Signal).",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(20.dp))
@@ -839,7 +878,9 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
     DisposableEffect(id) { store.openConv = id; Notifier.cancel(context, id); onDispose { store.openConv = -1 } }
     LaunchedEffect(id, conv.unread) {
         if (conv.unread > 0) {
-            if (store.markReadThere) InboxService.markReadThere(context, conv.pkg, conv.key)
+            // what eumessages carries itself is read where the app keeps it; anything else only by the person's rule
+            if (OwnRoutes.owns(conv.pkg, conv.key)) OwnRoutes.markRead(context, conv)
+            else if (store.markReadThere) InboxService.markReadThere(context, conv.pkg, conv.key)
             withContext(Dispatchers.IO) { store.markRead(id) }
         }
     }
@@ -907,7 +948,7 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
                 Text(conv.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOf(app, conv.context).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = { InboxService.open(context, conv.pkg, conv.key) }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open in $app") }
+            if (!OwnRoutes.owns(conv.pkg, conv.key)) IconButton(onClick = { InboxService.open(context, conv.pkg, conv.key) }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open in $app") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More") }
                 ConvMenu(store, conv, menu, { menu = false }, onGone = back, person = true)
@@ -1169,7 +1210,7 @@ internal fun PictureView(file: File, close: () -> Unit) {
 // ── settings ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit, openMirror: () -> Unit, openTray: () -> Unit = {}, back: () -> Unit) {
+private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit, openMirror: () -> Unit, back: () -> Unit) {
     BackHandler(onBack = back)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1209,7 +1250,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 Text("Notification access", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (access) "On. eumessages reads messages from notifications and replies through them. It has no internet access; what it keeps stays on this phone."
+                    if (access) "On. eumessages reads messages from notifications and replies through them. What it keeps stays on this phone."
                     else "Off. Nothing new arrives until it is allowed.",
                     style = MaterialTheme.typography.bodyMedium, color = muted,
                 )
@@ -1241,51 +1282,6 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 Spacer(Modifier.height(20.dp))
             }
             item {
-                // EUMETER'S BELL (Jim, 2026-11-18): two settings, apart — what the bell keeps, and
-                // whether notifications show anywhere else
-                Text("eumeter's bell", style = MaterialTheme.typography.titleMedium)
-                Text("A history of your notifications behind the bell at the top of eumeter's home, and on the page below. Clear it whenever you like; it keeps two weeks.", style = MaterialTheme.typography.bodySmall, color = muted)
-                var keep by remember { mutableStateOf(store.bellKeep) }
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for ((k, label) in listOf("off" to "Off", "messages" to "Messages", "all" to "Everything")) {
-                        androidx.compose.material3.FilterChip(selected = keep == k, onClick = { store.bellKeep = k; keep = k; Tray.settle(context) }, label = { EuLabel(label) })
-                    }
-                }
-                Text(when (keep) {
-                    "messages" -> "The bell keeps the messages eumessages takes in. They still arrive as usual."
-                    "all" -> "The bell keeps every notification that says something — messages, calls, alarms, any app's — but not media, navigation or other things that only run. They still arrive as usual."
-                    else -> "The bell keeps nothing (except while notifications show only in it, below)."
-                }, style = MaterialTheme.typography.bodySmall, color = muted)
-                if (keep == "messages") {
-                    var emails by remember { mutableStateOf(store.bellEmails) }
-                    EuSwitchRow("Emails count as messages", emails, { store.bellEmails = it; emails = it },
-                        about = if (emails) "Emails eumessages takes in are kept too." else "Emails are left out of the bell.")
-                }
-                Spacer(Modifier.height(8.dp))
-                var only by remember { mutableStateOf(store.bellOnly) }
-                EuSwitchRow("Notifications only in the bell", only, { on ->
-                    val since = store.bellOnlySince
-                    store.bellOnly = on; only = on
-                    Tray.settle(context)
-                    // turned off: what came meanwhile is said once (unless a room's rule still holds it)
-                    if (!on && !Tray.onlyInBell(store)) Tray.afterward(context, since, "")
-                }, about = "Nothing pops up or makes a sound: each notification is taken down as it comes and kept in the bell, and eumessages keeps the phone on do-not-disturb. Calls and alarms ring as your do-not-disturb settings allow; media, navigation and timers stay.")
-                // eumeter's rooms: a room can ask for "only in the bell" during its session
-                var following by remember { mutableStateOf(store.followRooms) }
-                EuSwitchRow("Follow eumeter's rooms", following, { on ->
-                    store.followRooms = on; following = on
-                    FamilyContextReceiver.askNow(context)
-                    if (!on && store.roomOnlyInBell) {
-                        val from = store.traySince; val where = store.roomHoldName
-                        store.roomOnlyInBell = false; store.roomHoldName = ""
-                        Tray.settle(context)
-                        if (!Tray.onlyInBell(store)) Tray.afterward(context, from, where)
-                    }
-                }, about = "A room set to “notifications only in the bell” gets that while its session runs; when it ends, notifications show as before and one notification says what came meanwhile (tap: the bell). Only the room's name is told to eumessages.")
-                TextButton(onClick = openTray, contentPadding = PaddingValues(0.dp)) { EuLabel("Open the bell's page") }
-                Spacer(Modifier.height(20.dp))
-            }
-            item {
                 Text("Mirror", style = MaterialTheme.typography.titleMedium)
                 Text("When messages reach you, and through which apps: counted here, from what arrived here.", style = MaterialTheme.typography.bodySmall, color = muted)
                 TextButton(onClick = openMirror, contentPadding = PaddingValues(0.dp)) { EuLabel("Open the mirror") }
@@ -1301,6 +1297,8 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 AppearanceSettings()
                 Spacer(Modifier.height(20.dp))
             }
+            item { SmsSettings(store) }
+            item { com.eumeter.eumessages.signal.SignalSettings(store) }
             item { ComputerSettings(store) }
             item {
                 Text("Contacts", style = MaterialTheme.typography.titleMedium)
@@ -1318,10 +1316,10 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 Spacer(Modifier.height(20.dp))
             }
             item {
-                EuSection("Messages and emails", "Two categories. One that is off is not recorded at all, and nothing is filled in when it is switched back on.")
+                EuSection("Messages", "One that is off is not recorded at all, and nothing is filled in when it is switched back on.")
                 EuSwitchRow("Messages", showMessages, { store.showMessages = it }, about = "Chats and texts. Off: none are recorded; earlier ones are kept, hidden.")
-                EuSwitchRow("Emails", showEmails, { store.showEmails = it }, about = "Mail, as mail apps announce it. Off: none is recorded; earlier mail is kept, hidden.")
                 Spacer(Modifier.height(20.dp))
+                MailSettings(store)
             }
             if (sources.isNotEmpty()) item {
                 EuSection("Apps", "Switch one off and eumessages stops taking anything from it. What is already here stays.")
@@ -1393,7 +1391,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
 
 /** Said once, plainly: everything eumessages knows is what an app put in a notification. */
 private const val CAN_AND_CANNOT =
-    "Everything here comes from the notifications other apps show. eumessages has no internet access and does not open those apps' own stores.\n\n" +
+    "Everything here comes from the notifications other apps show, except what reaches eumessages itself: a Signal account linked to it, text messages while it is the phone's SMS app, mail read from eumail. It never opens other apps' own stores.\n\n" +
     "IT CAN SEE\n" +
     "· Each message an app shows in a notification: who, the words, when, in which chat or group.\n" +
     "· A picture, when the notification carries it. It is copied the moment it arrives; afterwards it cannot be fetched.\n" +
@@ -1450,7 +1448,7 @@ internal fun decode(file: File, maxSide: Int): ImageBitmap? = runCatching {
     BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
 }.getOrNull()
 
-internal fun appLabel(context: Context, pkg: String): String = runCatching {
+internal fun appLabel(context: Context, pkg: String): String = if (pkg == Sms.PKG) Sms.LABEL else runCatching {
     val pm = context.packageManager
     pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
 }.getOrDefault(pkg)

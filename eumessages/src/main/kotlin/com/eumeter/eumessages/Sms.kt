@@ -1,0 +1,277 @@
+package com.eumeter.eumessages
+
+import android.Manifest
+import android.app.Activity
+import android.app.PendingIntent
+import android.app.Service
+import android.app.role.RoleManager
+import android.content.BroadcastReceiver
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+import android.provider.ContactsContract
+import android.provider.Telephony
+import android.telephony.SmsManager
+import androidx.core.content.ContextCompat
+import java.util.concurrent.Executors
+
+/**
+ * TEXT MESSAGES, CARRIED BY EUMESSAGES ITSELF (stage SMS1, Jim
+ * 2026-11-20: "definitely eumessages can get sms permission. not forced of
+ * course and usable without").
+ *
+ * Only while the person has made eumessages the phone's SMS app (Android's
+ * SMS role, asked for from Settings › Text messages, never on its own).
+ * Without the role nothing here runs and texts keep arriving as they always
+ * did: through the SMS app's notifications.
+ *
+ * While it holds the role, eumessages is what Android delivers texts to:
+ * it writes them where the phone keeps texts (the Telephony provider —
+ * required of the SMS app, and what lets the next SMS app find them), lands
+ * them in its own store as conversations of [PKG], notifies, and sends
+ * through the phone's SmsManager. Reading here marks them read there.
+ *
+ * NOT YET (said plainly in Settings before the switch): picture and group
+ * messages (MMS). While eumessages holds the role an MMS is announced but
+ * not fetched.
+ */
+object Sms {
+    /** The "app" a text conversation belongs to in the store. */
+    const val PKG = "sms"
+    const val LABEL = "Text messages"
+
+    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "eumessages-sms").apply { isDaemon = true } }
+
+    fun isDefault(context: Context): Boolean = runCatching { Telephony.Sms.getDefaultSmsPackage(context) == context.packageName }.getOrDefault(false)
+
+    fun canSend(context: Context): Boolean = isDefault(context)
+
+    private fun prefs(context: Context) = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+
+    /** The SMS app before eumessages took the role: its notifications are no longer taken in while eumessages holds it (OwnRoutes.supersedes). */
+    fun formerApp(context: Context): String? = prefs(context).getString("smsFormer", null)
+
+    /** The intent that asks Android to make eumessages the SMS app (the person answers in Android's own dialog). */
+    fun roleRequest(context: Context): Intent? {
+        val now = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
+        if (now != null && now != context.packageName) prefs(context).edit().putString("smsFormer", now).apply()
+        return if (Build.VERSION.SDK_INT >= 29) {
+            val rm = context.getSystemService(RoleManager::class.java) ?: return null
+            if (!rm.isRoleAvailable(RoleManager.ROLE_SMS)) null else rm.createRequestRoleIntent(RoleManager.ROLE_SMS)
+        } else {
+            @Suppress("DEPRECATION")
+            Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT).putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, context.packageName)
+        }
+    }
+
+    /** Android's own default-apps page, where the person gives the role back. */
+    fun defaultAppsSettings(): Intent = Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+
+    /** The name the person's contacts give a number, when contacts are allowed; else the number as it came. */
+    private fun nameFor(context: Context, address: String): String = runCatching {
+        if (!Contacts.allowed(context)) return address
+        context.contentResolver.query(
+            Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(address)),
+            arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null,
+        )?.use { if (it.moveToFirst()) it.getString(0) else null } ?: address
+    }.getOrDefault(address)
+
+    private fun convFor(context: Context, store: Store, address: String): Long {
+        val key = SmsRules.key(address)
+        store.convByKey(PKG, key)?.let { return it.id }
+        val id = store.convForShortcut(PKG, key, nameFor(context, address))
+        store.setAddr(id, address)
+        return id
+    }
+
+    // ── what is already on the phone ────────────────────────────────────────
+
+    /** Can the texts already on the phone be read? (The SMS app always can; otherwise READ_SMS, asked for only when the person asks to bring them in.) */
+    fun canRead(context: Context) = isDefault(context) || ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Brings in the texts the phone already keeps, as raw rows, each once
+     * (Store.importMessages matches the same words from the same side within
+     * a minute and a half). Returns (messages new, conversations). Off the main thread.
+     */
+    fun importAll(context: Context, store: Store): Pair<Int, Int> {
+        if (!canRead(context)) return 0 to 0
+        val byAddress = LinkedHashMap<String, MutableList<Incoming>>()
+        val addressOf = HashMap<String, String>()
+        context.contentResolver.query(
+            Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE),
+            null, null, Telephony.Sms.DATE + " ASC",
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val address = c.getString(0) ?: continue
+                val type = c.getInt(3)
+                if (!SmsRules.kept(type)) continue
+                val key = SmsRules.key(address)
+                addressOf.putIfAbsent(key, address)
+                byAddress.getOrPut(key) { ArrayList() } += Incoming(if (SmsRules.isOut(type)) "" else address, c.getString(1).orEmpty(), c.getLong(2), SmsRules.isOut(type))
+            }
+        }
+        var added = 0
+        for ((key, msgs) in byAddress) {
+            val conv = convFor(context, store, addressOf[key] ?: continue)
+            added += store.importMessages(conv, msgs)
+        }
+        return added to byAddress.size
+    }
+
+    // ── arriving ────────────────────────────────────────────────────────────
+
+    /** A text delivered to eumessages as the SMS app: kept where the phone keeps texts, landed here, told. */
+    internal fun deliver(context: Context, texts: List<SmsRules.Text>) {
+        val store = Store.get(context)
+        for (t in texts) {
+            runCatching {
+                context.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, ContentValues().apply {
+                    put(Telephony.Sms.ADDRESS, t.from); put(Telephony.Sms.BODY, t.body); put(Telephony.Sms.DATE, System.currentTimeMillis())
+                    put(Telephony.Sms.DATE_SENT, t.time); put(Telephony.Sms.READ, 0); put(Telephony.Sms.SEEN, 0); put(Telephony.Sms.TYPE, SmsRules.TYPE_INBOX)
+                })
+            }
+            if (!store.showMessages) continue        // messages switched off: kept by the phone, not recorded here
+            val conv = convFor(context, store, t.from)
+            val title = store.conv(conv)?.title ?: t.from
+            val landed = store.ingest(PKG, Parsed(SmsRules.key(t.from), title, group = false, styled = true,
+                messages = listOf(Incoming(title, t.body, t.time, out = false)), addr = t.from))
+            // eumessages is the only one who tells of a text now: it always notifies (a quiet conversation stays quiet)
+            if (landed.fresh > 0 && Notifier.allowed(context)) {
+                if (Later.holding(store) && store.conv(landed.conv)?.notify != 2) { Later.hold(store, PKG + landed.conv); Later.arm(context) }
+                else Notifier.post(context, store, landed.conv, quiet = false)
+            }
+        }
+    }
+
+    // ── sending ─────────────────────────────────────────────────────────────
+
+    const val ACTION_SENT = "com.eumeter.eumessages.SMS_SENT"
+
+    /** Hands [text] to the phone for the conversation [key]; false when eumessages isn't the SMS app or has no number for it. */
+    fun send(context: Context, key: String, text: String): Boolean {
+        if (!isDefault(context) || text.isBlank()) return false
+        val store = Store.get(context)
+        val conv = store.convByKey(PKG, key) ?: return false
+        val to = conv.addr.ifBlank { return false }
+        return sendTo(context, to, text, conv.id)
+    }
+
+    @Suppress("DEPRECATION")
+    internal fun sendTo(context: Context, to: String, text: String, conv: Long = -1): Boolean = runCatching {
+        val sms = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java) else SmsManager.getDefault()
+        // written down as sent first: the SMS app keeps the sent box (Android writes it only for other apps)
+        val row = context.contentResolver.insert(Telephony.Sms.Sent.CONTENT_URI, ContentValues().apply {
+            put(Telephony.Sms.ADDRESS, to); put(Telephony.Sms.BODY, text); put(Telephony.Sms.DATE, System.currentTimeMillis())
+            put(Telephony.Sms.READ, 1); put(Telephony.Sms.TYPE, SmsRules.TYPE_SENT)
+        })
+        val parts = sms.divideMessage(text)
+        val sent = ArrayList<PendingIntent>()
+        for (i in parts.indices) sent += PendingIntent.getBroadcast(
+            context, (System.nanoTime() and 0x7fffffff).toInt() + i,
+            Intent(context, SmsSentReceiver::class.java).setAction(ACTION_SENT).putExtra("conv", conv).putExtra("row", row?.toString()),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        sms.sendMultipartTextMessage(to, null, parts, sent, null)
+        true
+    }.getOrDefault(false)
+
+    // ── read ────────────────────────────────────────────────────────────────
+
+    /** Read here = read in the phone's texts (only the SMS app may write that). */
+    fun markRead(context: Context, key: String) {
+        if (!isDefault(context)) return
+        io.execute {
+            runCatching {
+                val ids = ArrayList<Long>()
+                context.contentResolver.query(Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS), Telephony.Sms.READ + "=0", null, null)?.use { c ->
+                    while (c.moveToNext()) if (SmsRules.key(c.getString(1).orEmpty()) == key) ids += c.getLong(0)
+                }
+                for (id in ids) context.contentResolver.update(
+                    Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, id.toString()), ContentValues().apply { put(Telephony.Sms.READ, 1); put(Telephony.Sms.SEEN, 1) }, null, null,
+                )
+            }
+        }
+    }
+}
+
+/** Texts delivered to the SMS app (SMS_DELIVER, sent by Android only to the SMS app; guarded by BROADCAST_SMS). */
+class SmsDeliverReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Telephony.Sms.Intents.SMS_DELIVER_ACTION) return
+        val parts = runCatching { Telephony.Sms.Intents.getMessagesFromIntent(intent) }.getOrNull().orEmpty().mapNotNull { m ->
+            m ?: return@mapNotNull null
+            SmsRules.Part(m.displayOriginatingAddress ?: m.originatingAddress ?: return@mapNotNull null, m.displayMessageBody ?: "", m.timestampMillis)
+        }
+        if (parts.isEmpty()) return
+        val done = goAsync()
+        Thread { try { Sms.deliver(context.applicationContext, SmsRules.join(parts)) } finally { done.finish() } }.start()
+    }
+}
+
+/**
+ * A picture or group message's arrival (WAP_PUSH_DELIVER, sent only to the
+ * SMS app). Not fetched yet (stage SMS2): eumessages says so in a line of
+ * its own, so nothing arrives unseen.
+ */
+class MmsDeliverReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Telephony.Sms.Intents.WAP_PUSH_DELIVER_ACTION) return
+        runCatching {
+            val nm = context.getSystemService(android.app.NotificationManager::class.java)
+            val ch = "mms_notice"
+            nm.createNotificationChannel(android.app.NotificationChannel(ch, "Picture messages", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+            nm.notify(
+                Int.MAX_VALUE - 21,
+                androidx.core.app.NotificationCompat.Builder(context, ch).setSmallIcon(R.drawable.ic_stat_eumessages).setColor(0xFFD4860A.toInt())
+                    .setContentTitle("A picture message arrived")
+                    .setContentText("eumessages can't fetch picture messages yet. Make your former SMS app the SMS app again to receive them.")
+                    .setStyle(androidx.core.app.NotificationCompat.BigTextStyle())
+                    .build(),
+            )
+        }
+    }
+}
+
+/** How a text that was handed to the phone went: a failure is told in the conversation's own notification line. */
+class SmsSentReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Sms.ACTION_SENT) return
+        val ok = resultCode == Activity.RESULT_OK
+        val row = intent.getStringExtra("row")?.let(Uri::parse)
+        if (row != null) runCatching {
+            context.contentResolver.update(row, ContentValues().apply { put(Telephony.Sms.TYPE, if (ok) SmsRules.TYPE_SENT else 5 /* failed */) }, null, null)
+        }
+        val conv = intent.getLongExtra("conv", -1)
+        if (!ok && conv >= 0) {
+            val done = goAsync()
+            Thread {
+                try { Notifier.note(context, Store.get(context), conv, "A text didn't go: the phone couldn't send it. Your words are in the conversation.") } finally { done.finish() }
+            }.start()
+        }
+    }
+}
+
+/**
+ * "Reply with a message" from the incoming-call screen (RESPOND_VIA_MESSAGE,
+ * asked only of the SMS app): sends the chosen words to the caller.
+ */
+class SmsRespondService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val to = intent?.data?.schemeSpecificPart?.substringBefore('?')
+        val text = intent?.getStringExtra(Intent.EXTRA_TEXT)
+        if (!to.isNullOrBlank() && !text.isNullOrBlank()) Thread {
+            val store = Store.get(this)
+            val key = SmsRules.key(to)
+            val conv = store.convByKey(Sms.PKG, key)?.id ?: store.convForShortcut(Sms.PKG, key, to).also { store.setAddr(it, to) }
+            if (Sms.sendTo(this, to, text, conv)) store.addOutgoing(conv, text, System.currentTimeMillis())
+            stopSelf(startId)
+        }.start() else stopSelf(startId)
+        return START_NOT_STICKY
+    }
+}

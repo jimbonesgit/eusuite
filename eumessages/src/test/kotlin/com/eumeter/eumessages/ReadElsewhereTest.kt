@@ -52,6 +52,76 @@ class ReadElsewhereTest {
         assertFalse(Rules.removalMayRead(Rules.REASON_LISTENER_CANCEL))
     }
 
+    // ── mail: one notification per mail ─────────────────────────────────────
+
+    private fun mail(unread: Int, reason: Int, still: Int, summary: Int? = null, posted: Long? = null, news: Long? = null) =
+        Rules.unreadAfterRemoval(unread, reason, ours = false, summaryReason = summary, removedAt = 10_000, postedSince = posted, styled = false, stillListed = still, newsSince = news)
+
+    @Test fun readingTheOnlyMailInItsAppReadsIt() {
+        assertEquals(0, mail(1, Rules.REASON_APP_CANCEL, still = 0))
+        // read on the computer: the mail app withdrew it, and its group's summary went with it
+        assertEquals(0, mail(2, Rules.REASON_GROUP_SUMMARY_CANCELED, still = 0, summary = Rules.REASON_APP_CANCEL))
+        assertEquals(0, mail(1, Rules.REASON_CLICK, still = 0))
+    }
+
+    @Test fun readingOneOfTwoMailsFromTheSameSenderLeavesTheOther() {
+        assertEquals(1, mail(2, Rules.REASON_APP_CANCEL, still = 1))
+        // the app refreshing the other mail's notification at the same moment is still that one mail up
+        assertEquals(1, mail(2, Rules.REASON_APP_CANCEL, still = 1, posted = 10_300))
+        // nothing to lower
+        assertNull(mail(1, Rules.REASON_APP_CANCEL, still = 1))
+    }
+
+    @Test fun aSwipeOrOurOwnTakingDownReadsNoMail() {
+        assertNull(mail(1, Rules.REASON_CANCEL, still = 0))
+        assertNull(mail(1, Rules.REASON_CANCEL_ALL, still = 0))
+        assertNull(mail(1, Rules.REASON_LISTENER_CANCEL, still = 0))
+        assertNull(mail(2, Rules.REASON_GROUP_SUMMARY_CANCELED, still = 0, summary = Rules.REASON_CANCEL))
+        assertNull(Rules.unreadAfterRemoval(1, Rules.REASON_APP_CANCEL, ours = true, summaryReason = null, removedAt = 0, postedSince = null, styled = false, stillListed = 0))
+    }
+
+    @Test fun anAppThatSwapsTheOldNotificationForANewMessageReadNothing() {
+        assertNull(mail(2, Rules.REASON_APP_CANCEL, still = 1, news = 10_200))
+        // news from before it went says nothing
+        assertEquals(0, mail(1, Rules.REASON_APP_CANCEL, still = 0, news = 9_000))
+    }
+
+    @Test fun aChatIsReadWholeOrNotAtAll() {
+        fun chat(still: Int, posted: Long?) = Rules.unreadAfterRemoval(5, Rules.REASON_APP_CANCEL, false, null, 10_000, posted, styled = true, stillListed = still)
+        assertEquals(0, chat(0, 9_000))
+        assertNull(chat(0, 10_400))       // taken down to be posted afresh
+        assertNull(chat(3, 9_000))        // another notification of the conversation is still up
+    }
+
+    // ── the app's own "mark as read" ────────────────────────────────────────
+
+    @Test fun readButtons() {
+        assertTrue(Rules.readButton(null, Rules.SEMANTIC_MARK_AS_READ, takesText = false))
+        assertTrue(Rules.readButton("Mark read", Rules.SEMANTIC_NONE, false))           // K-9, Thunderbird
+        assertTrue(Rules.readButton("Mark as read", Rules.SEMANTIC_NONE, false))
+        assertTrue(Rules.readButton("Seen", Rules.SEMANTIC_NONE, false))                // FairEmail
+        assertTrue(Rules.readButton("Als gelesen markieren", Rules.SEMANTIC_NONE, false))
+        assertTrue(Rules.readButton("MARQUER COMME LU", Rules.SEMANTIC_NONE, false))
+        assertFalse(Rules.readButton("Archive", Rules.SEMANTIC_NONE, false))
+        assertFalse(Rules.readButton("Delete", Rules.SEMANTIC_NONE, false))
+        assertFalse(Rules.readButton("Read more", Rules.SEMANTIC_NONE, false))
+        assertFalse(Rules.readButton("Mark read", Rules.SEMANTIC_NONE, takesText = true))
+        assertFalse(Rules.readButton("Mark read", Rules.SEMANTIC_THUMBS_UP, false))
+        assertFalse(Rules.readButton(null, Rules.SEMANTIC_NONE, false))
+    }
+
+    // ── a digest is nobody's message ────────────────────────────────────────
+
+    @Test fun digests() {
+        assertTrue(Rules.isDigest("3 new messages", hasLines = true))
+        assertTrue(Rules.isDigest("12 neue E-Mails", hasLines = true))
+        assertTrue(Rules.isDigest("2 nouveaux messages", hasLines = true))
+        assertFalse(Rules.isDigest("3 new messages", hasLines = false))
+        assertFalse(Rules.isDigest("Ada Lovelace", hasLines = true))
+        assertFalse(Rules.isDigest("1-800-Flowers", hasLines = true))
+        assertFalse(Rules.isDigest("Ada (3)", hasLines = true))
+    }
+
     // ── a notification's own reaction buttons ───────────────────────────────
 
     @Test fun reactionButtons() {

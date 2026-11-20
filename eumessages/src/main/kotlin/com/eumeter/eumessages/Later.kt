@@ -103,13 +103,6 @@ object Later {
     /** Are messages being held for a round right now (rounds are set, and eumessages is the one delivering)? */
     fun holding(store: Store) = store.deliver && times(store.rounds).isNotEmpty()
 
-    /**
-     * eumeter said where the person is (FamilyContext). The tray keeps what a
-     * room's session asks to hold, and brings it (or leaves it waiting) when
-     * the session ends: [Tray.follow].
-     */
-    fun follow(context: Context, store: Store, now: com.eumeter.common.FamilyContext) = Tray.follow(context, store, now)
-
     /** A held message: counted, to be told at the next round. */
     fun hold(store: Store, who: String) { store.held = store.held + 1; store.heldPeople = store.heldPeople + who }
 

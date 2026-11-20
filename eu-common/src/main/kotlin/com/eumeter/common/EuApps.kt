@@ -38,8 +38,13 @@ object EuApps {
     val EULOCK = App("eulock", "com.eumeter.keys", "eulock", "keys: the recovery words and the vault")
     /** euclock (docs/EUCLOCK.md): phone only so far (desktop is stage C5). */
     val EUCLOCK = App("euclock", "com.eumeter.euclock", null, "stopwatches, and one home for every alarm and timer")
+    /**
+     * eumail (docs/EUMAIL.md, 2026-11-20): the family's mail app = Thunderbird for Android and a thin layer
+     * of ours, built like eubrowser (upstream source outside the repo). Phone first; no desktop program yet.
+     */
+    val EUMAIL = App("eumail", "com.eumeter.eumail", null, "mail: Thunderbird and a thin layer")
 
-    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EULOCK, EUCLOCK)
+    val ALL: List<App> = listOf(EUMETER, EUSYNC, EUHOME, EUMAPS, EUVIEW, EUFILES, EUWEATHER, EUMESSAGES, EUBROWSER, EULOCK, EUCLOCK, EUMAIL)
 
     fun byName(name: String): App? = ALL.firstOrNull { it.name.equals(name, ignoreCase = true) }
     fun byPackage(pkg: String): App? = ALL.firstOrNull { it.androidPackage == pkg }

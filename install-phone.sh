@@ -21,12 +21,12 @@
 set -e
 cd "$(dirname "$0")"
 APP_VARIANT=fast
-ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eulock euclock eubrowser)
+ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eulock euclock eubrowser eumail)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
     --debug) APP_VARIANT=debug ;;
-    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eulock|euclock|eubrowser) APPS+=("$arg") ;;
+    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eulock|euclock|eubrowser|eumail) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (--debug, or apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
@@ -40,6 +40,7 @@ task_of() {
     eumeter)    echo ":app:assemble${APP_VARIANT^}" ;;
     eumaps)     echo ":eumaps:assembleDebug" ;;
     eubrowser)  ;;   # not a Gradle module — see the end of this script
+    eumail)     ;;   # nor this one (eumail/CLAUDE.md)
     *)          echo ":$1:assembleDebug" ;;
   esac
 }
@@ -48,6 +49,7 @@ apk_of() {
     eumeter)    echo "app/build/outputs/apk/$APP_VARIANT/app-$APP_VARIANT.apk" ;;
     eumaps)     echo "eumaps/android/build/outputs/apk/debug/eumaps-debug.apk" ;;
     eubrowser)  echo "eubrowser/android/out/eubrowser.apk" ;;
+    eumail)     echo "eumail/android/out/eumail.apk" ;;
     *)          echo "$1/build/outputs/apk/debug/$1-debug.apk" ;;
   esac
 }
@@ -132,12 +134,13 @@ install_to() {
 DONE=()
 for app in "${APPS[@]}"; do
   apk=$(apk_of "$app")
-  if [ "$app" = eubrowser ]; then
+  # (eumail is built the same way, by eumail/android/build.sh — eumail/CLAUDE.md)
+  if [ "$app" = eubrowser ] || [ "$app" = eumail ]; then
     if [ ! -f "$apk" ]; then
-      echo "eubrowser: NOT installed — no build yet. Run eubrowser/android/build.sh, then this again."
+      echo "$app: NOT installed — no build yet. Run $app/android/build.sh, then this again."
       continue
     fi
-    echo "eubrowser: installing the build of $(date -r "$apk" '+%Y-%m-%d %H:%M') (rebuild: eubrowser/android/build.sh)"
+    echo "$app: installing the build of $(date -r "$apk" '+%Y-%m-%d %H:%M') (rebuild: $app/android/build.sh)"
   fi
   install_to "$apk" "$(pkg_of "$app")"
   DONE+=("$app")

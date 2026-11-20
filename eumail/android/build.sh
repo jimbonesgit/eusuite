@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Builds eumail for Android: Thunderbird for Android's source + eumail's
+# layer (apply.py), signed with the SAME key as the family's other phone
+# builds (the debug key by default — what install-phone.sh installs; the
+# release key from keystore.properties with --release), so the family seam
+# (a signature permission) reaches it.
+#
+#   build.sh            lay the layer, build, sign → eumail/android/out/eumail.apk
+#   build.sh --release  sign with the release key
+#
+# Needs the source beside this repo (eumail/fetch.sh) and the JDK the
+# release asks for (Thunderbird's own build says which; 21 at the time of
+# writing): set JAVA_HOME to it. Slow on a first build.
+set -euo pipefail
+RELEASE=0
+for a in "$@"; do case "$a" in --release) RELEASE=1 ;; esac; done
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+TB="${EUMAIL_THUNDERBIRD:-$(cd "$REPO/.." && pwd)/eumail-thunderbird}"
+SRC="$TB/src"
+[ -x "$SRC/gradlew" ] || { echo "no Thunderbird source at $SRC — run eumail/fetch.sh (see eumail/CLAUDE.md)" >&2; exit 1; }
+
+python3 -I "$HERE/apply.py" "$SRC"
+
+( cd "$SRC" && ./gradlew --no-configuration-cache :app-thunderbird:assembleRelease )
+APK_DIR="$SRC/app-thunderbird/build/outputs/apk/release"
+UNSIGNED=$(ls "$APK_DIR"/*.apk 2>/dev/null | head -1 || true)
+[ -n "$UNSIGNED" ] || { echo "no release apk under $APK_DIR" >&2; exit 1; }
+
+prop() { sed -n "s/^$1=//p" "$REPO/keystore.properties" | tail -1; }
+if [ "$RELEASE" = 1 ]; then
+  STORE="$(prop storeFile)"; case "$STORE" in /*) ;; *) STORE="$REPO/$STORE" ;; esac
+  ALIAS="$(prop keyAlias)"; export KS_PASS="$(prop storePassword)" KEY_PASS="$(prop keyPassword)"
+else
+  STORE="${ANDROID_DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}"
+  ALIAS=androiddebugkey; export KS_PASS=android KEY_PASS=android
+fi
+[ -f "$STORE" ] || { echo "keystore not found: $STORE" >&2; exit 1; }
+SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"
+BT="$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
+mkdir -p "$HERE/out"
+"$BT/zipalign" -f -p 4 "$UNSIGNED" "$HERE/out/eumail-aligned.apk"
+"$BT/apksigner" sign --ks "$STORE" --ks-key-alias "$ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
+  --out "$HERE/out/eumail.apk" "$HERE/out/eumail-aligned.apk"
+rm -f "$HERE/out/eumail-aligned.apk"
+"$BT/apksigner" verify "$HERE/out/eumail.apk"
+echo "built: $HERE/out/eumail.apk"
