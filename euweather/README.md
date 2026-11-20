@@ -225,6 +225,76 @@ between pages against the graph's scrub and the map's pan; the map inside a
 pager page; the predicted frames on real radar tiles; the name the map
 gives a held spot.
 
+## Round of 2026-11-20: Explore › Data, every table, drag-down fixed
+
+Jim: "drag down refresh on euweather is buggy" and "explore … still not
+interactive. all data tables should be able to like sort by x or y, expand
+search by years or different areas or compare places. compare with custom
+plots given available data".
+
+**Drag down to update** (`Screen.kt`). What was wrong: (1) the update ran
+inside the `LaunchedEffect` keyed on the pull counter, coming back to the
+app and the page settling, so any of those mid-update CANCELLED it — the
+answer was thrown away, asked for again, and the cancelled one's late
+`finally { busy = false }` put out the new one's spinner (indicator
+vanishing mid-update; two requests for one pull). Now one update per place
+runs in the page's scope; a pull during it rides on it; only the newest may
+clear `busy`; the answer goes only onto the page/model it was asked for.
+(2) A pull within a minute of the last update silently did nothing (the
+spinner just snapped back) — now the bar says "Up to date — updated 40 s
+ago". (3) The empty and failed pages ("Getting the forecast…", "couldn't
+be reached") had no pull at all — the box now wraps every state, its
+content scrollable so a pull registers. (4) The graph moved its cursor on
+every touch-DOWN, so a scroll or a pull begun on the graph jumped the hour
+shown — the graphs (forecast, Climate's year) now pick an hour on a TAP or a
+sideways drag. A pull updates the place on screen; the others update when
+settled on, as before (manners: one request per look, not N).
+
+**Every table is one component** (`DataTable.kt`, logic in `core/Table.kt`):
+tap a header to sort (figures largest first → smallest first → as it was;
+unknowns last; a forecast row stays pinned on top); ⋯ opens in place:
+columns shown, a filter (`High > 25, 2003` — column comparisons in the
+units shown, or words), and CSV — copied, shared as a file (own
+FileProvider, cache/shared only) or saved (system file picker) — exactly
+as shown, numbers plain, units in the headers, source lines first. Long
+tables page (Show more); wide ones scroll sideways. Used by Climate (by
+year, months and their years, records by month, years), Models' scores
+(lean and within-2° columns a ⋯ away), Source's hourly numbers (humidity,
+cloud, dew, pressure, UV, direction a ⋯ away), Sun, a day's models, the
+main screen's model scores, and Around (new: the nine points as a table).
+
+**Explore › Data** (`DataExplorer.kt`, workings in `core/Explorer.kt`,
+drawing in `core/Plot.kt`): any places side by side (saved, any town by
+name, any spot held on the map → "Compare its data"), up to four daily
+quantities (high, low, mean, range, precipitation, snow, wet hours,
+sunshine, wind, gusts), five drawings — over time (line), through the year
+(five-quantile band across the years + chosen years over it; totals as
+running totals from 1 January), spread (boxes split by month, season, year
+or place), against each other (scatter at day/month/year, least-squares
+line, n and r stated), bars. Folds: Days (years 1940 on, presets "last 30",
+1991–2020, all; months/seasons; exact dates), How (step, split, across-axis,
+years laid over), the drawing's Figures and Every day as DataTables, Source
+per place (grid point, elevation, each request and when). Months/years are
+totals for precipitation, snow, wet hours, sunshine and averages for the
+rest; one with under 90% of its days known is left out and counted, never
+guessed. Kept as left (`Store.exploration`).
+
+Data: only Open-Meteo's archive (the endpoint Climate already used). Its
+kept thirty years (high/low/precipitation) and this-year file are reused;
+the other columns are ONE more request per place, made when one is first
+chosen (`climx_*`); the years before the thirty, ONE more when first chosen
+(`climold_1940_*`). The extra column names (`temperature_2m_mean`,
+`snowfall_sum`, `precipitation_hours`, `sunshine_duration`,
+`wind_speed_10m_max`, `wind_gusts_10m_max`) are from the archive's docs as
+remembered, NOT checked against the live service; a wrong one would fail
+only that extra request (said on screen), never the kept thirty years.
+Not offered: humidity, cloud, pressure as daily archive columns (not in the
+set vouched for), anything hourly from the archive, station records.
+
+Unit tests: `ExplorerTest` (sorting, filters, CSV, parse/merge, periods,
+totals vs averages and the 90% rule, every drawing's shape, the kept
+exploration). Never seen running.
+
 ## Not built
 
 More map layers (satellite, model fields — the latter needs a bake of our

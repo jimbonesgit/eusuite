@@ -1,5 +1,7 @@
 package com.eumeter.euweather
 
+import com.eumeter.euweather.core.TableCell
+import com.eumeter.euweather.core.TableCol
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -211,16 +213,23 @@ fun AccuracyScreen(store: Store, place: Place, onDone: () -> Unit, header: Boole
         }
 
         Fold("How the miss grows with the days ahead", "Average miss at 1, 2 and 3 days, every model", key = "accuracy-leads") {
-            SelectionContainer {
-                Column {
-                    NumberRow(listOf("") + LEADS.map { if (it == 1) "1 day" else "$it days" }, first = 120, head = true)
-                    for (m in models) {
-                        val row = LEADS.map { l -> shown.firstOrNull { it.model == m && it.lead == l } }
-                        if (row.all { it == null }) continue
-                        NumberRow(listOf(m.title) + row.map { it?.let { s -> units.tempDiff(s.mae) } ?: "–" }, first = 120)
-                    }
+            // Every model at every lead, and the rest of its scores a ⋯ away; sortable (the best at 3 days first …).
+            val leadRows = remember(shown, units) {
+                models.mapNotNull { m ->
+                    val row = LEADS.map { l -> shown.firstOrNull { it.model == m && it.lead == l } }
+                    if (row.all { it == null }) null
+                    else listOf(TableCell.label(m.title)) + row.map { it?.let { s -> units.diffCell(s.mae) } ?: TableCell("–") } +
+                        row.map { it?.let { s -> units.diffCell(s.bias, (if (s.bias >= 0) "+" else "−") + units.tempDiff(s.bias)) } ?: TableCell("–") } +
+                        row.map { it?.let { s -> TableCell.num("${(s.within2 * 100).roundToInt()}%", s.within2 * 100) } ?: TableCell("–") }
                 }
             }
+            DataTable(
+                "accuracy-leads", "${place.name} model scores",
+                listOf(TableCol("m", "Model", numeric = false)) + LEADS.map { TableCol("mae$it", if (it == 1) "1 day" else "$it days", units.temp.label) } +
+                    LEADS.map { TableCol("bias$it", "Lean $it d", units.temp.label) } + LEADS.map { TableCol("w$it", "≤2° $it d", "%") },
+                leadRows, first = 120.dp, hiddenAtFirst = LEADS.flatMap { listOf("bias$it", "w$it") }.toSet(),
+                about = listOf("euweather · ${place.name} · mean absolute error of each model's temperature, hour by hour, against " + (if (useStation) "the station ${st?.id}" else "the ERA5 reanalysis") + " · Open-Meteo previous runs (CC BY 4.0)"),
+            )
             Note("A model that is close a day ahead and far three days ahead is one to trust late, not early.")
         }
         problem?.let { Note(it) }

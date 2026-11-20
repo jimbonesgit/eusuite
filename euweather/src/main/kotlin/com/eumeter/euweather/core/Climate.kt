@@ -329,7 +329,7 @@ fun YearChart(
     val touch = if (onCursor == null) Modifier else Modifier
         .pointerInput(Unit) {
             fun slotAt(x: Float) = ((x - AXIS_GUTTER.toPx()) / (size.width - AXIS_GUTTER.toPx()) * SLOTS).toInt().coerceIn(0, SLOTS - 1)
-            detectTapGestures(onPress = { send?.invoke(slotAt(it.x)) })
+            detectTapGestures(onTap = { send?.invoke(slotAt(it.x)) })
         }
         .pointerInput(Unit) {
             fun slotAt(x: Float) = ((x - AXIS_GUTTER.toPx()) / (size.width - AXIS_GUTTER.toPx()) * SLOTS).toInt().coerceIn(0, SLOTS - 1)

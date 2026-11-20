@@ -1,5 +1,7 @@
 package com.eumeter.euweather
 
+import com.eumeter.euweather.core.TableCell
+import com.eumeter.euweather.core.TableCol
 import com.eumeter.euweather.core.Glyph
 import com.eumeter.euweather.core.GlyphIcon
 import androidx.compose.animation.AnimatedVisibility
@@ -262,9 +264,14 @@ private fun DayDetailView(
                     }
                 }
                 if (d.models.isNotEmpty()) {
-                    NumberRow(listOf("", "High", "Low", "Rain"), first = 110, head = true)
-                    NumberRow(listOf(store.source?.title ?: "Forecast", units.temp(day.max), units.temp(day.min), units.rain(day.rain)), first = 110, strong = true)
-                    for (m in d.models) NumberRow(listOf(m.model.title, units.temp(m.high), units.temp(m.low), units.rain(m.rain)), first = 110, tint = modelColor(m.model))
+                    DataTable(
+                        "day-models", "${day.date} models",
+                        listOf(TableCol("m", "Model", numeric = false), TableCol("high", "High", units.temp.label), TableCol("low", "Low", units.temp.label), TableCol("rain", "Rain", units.rain.label)),
+                        listOf(listOf(TableCell.label(store.source?.title ?: "Forecast"), units.tempWholeCell(day.max), units.tempWholeCell(day.min), units.rainCell(day.rain))) +
+                            d.models.map { m -> listOf(TableCell.label(m.model.title), units.tempWholeCell(m.high), units.tempWholeCell(m.low), units.rainCell(m.rain)) },
+                        first = 110.dp, pinned = setOf(0),
+                        look = { i -> if (i == 0) RowLook(strong = true) else RowLook(tint = modelColor(d.models[i - 1].model)) },
+                    )
                     Note("A model's high and low here are its warmest and coldest HOUR of the day; the forecast's own are the service's daily figures, which can lie a little outside the hours.")
                 }
             }

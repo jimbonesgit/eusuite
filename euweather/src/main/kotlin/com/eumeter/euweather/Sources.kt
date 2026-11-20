@@ -18,6 +18,11 @@ import com.eumeter.euweather.core.BEST_MATCH_ABOUT
 import com.eumeter.euweather.core.Forecast
 import com.eumeter.euweather.core.ModelRun
 import com.eumeter.euweather.core.OpenMeteo
+import com.eumeter.euweather.core.compass
+import com.eumeter.euweather.core.pressure
+import com.eumeter.euweather.core.uv
+import com.eumeter.euweather.core.TableCell
+import com.eumeter.euweather.core.TableCol
 import com.eumeter.euweather.core.Place
 import com.eumeter.euweather.core.WET_MM
 import com.eumeter.euweather.core.modelsUrl
@@ -89,19 +94,31 @@ fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, 
                 (if (temps.isEmpty()) "" else "${units.temp(temps.min())} to ${units.temp(temps.max())}") + " · ${units.rain(rain)}",
                 initiallyOpen = now >= 0 && h.time[now].toLocalDate() == date, key = "source-day-$date",
             ) {
-                SelectionContainer {
-                    Column {
-                        NumberRow(listOf("", "Temp", "Feels", units.rain.label, "Chance", units.wind.label, "Gusts"), first = 60, head = true)
-                        for (r in hours) NumberRow(
-                            listOf(
-                                clock(r), units.temp(h.temp[r]), units.temp(h.feels[r]),
-                                h.rain.getOrNull(r + 1)?.let { if (it.isNaN()) "–" else if (it <= 0f) "0" else units.rain(it).substringBefore(' ') } ?: "–",
-                                percent(h.rainChance[r]), if (h.wind[r].isNaN()) "–" else "${units.windValue(h.wind[r]).roundToInt()}", if (h.gusts[r].isNaN()) "–" else "${units.windValue(h.gusts[r]).roundToInt()}",
-                            ),
-                            first = 60, tint = if (r == now) MaterialTheme.colorScheme.primary else null,
+                // Every column the forecast holds; the plain ones shown, the rest a ⋯ away. Sortable: the windiest hour, the wettest.
+                val nowTint = MaterialTheme.colorScheme.primary
+                DataTable(
+                    "source-day", "${place.name} ${date}",
+                    listOf(
+                        TableCol("t", "Time", numeric = false), TableCol("temp", "Temp", units.temp.label), TableCol("feels", "Feels", units.temp.label),
+                        TableCol("rain", units.rain.label, units.rain.label), TableCol("chance", "Chance", "%"), TableCol("wind", units.wind.label, units.wind.label),
+                        TableCol("gust", "Gusts", units.wind.label), TableCol("dir", "From", numeric = false), TableCol("cloud", "Cloud", "%"),
+                        TableCol("hum", "Humidity", "%"), TableCol("dew", "Dew point", units.temp.label), TableCol("hpa", "Pressure", "hPa"), TableCol("uv", "UV"),
+                    ),
+                    hours.map { r ->
+                        val wet = h.rain.getOrNull(r + 1) ?: Float.NaN
+                        listOf(
+                            TableCell(clock(r), r.toDouble()), units.tempWholeCell(h.temp[r]), units.tempWholeCell(h.feels[r]),
+                            TableCell.num(if (wet.isNaN()) "–" else if (wet <= 0f) "0" else units.rain(wet).substringBefore(' '), units.rainValue(wet)),
+                            TableCell.num(percent(h.rainChance[r]), h.rainChance[r]), units.windCell(h.wind[r]), units.windCell(h.gusts[r]),
+                            TableCell(compass(h.windDir[r]), h.windDir[r].toDouble()), TableCell.num(percent(h.cloud[r]), h.cloud[r]),
+                            TableCell.num(percent(h.humidity[r]), h.humidity[r]), units.tempWholeCell(h.dew[r]), TableCell.num(pressure(h.pressure[r]), h.pressure[r]),
+                            TableCell.num(uv(h.uv[r]), h.uv[r]),
                         )
-                    }
-                }
+                    },
+                    first = 60.dp, look = { i -> RowLook(tint = if (hours[i] == now) nowTint else null) },
+                    hiddenAtFirst = setOf("dir", "cloud", "hum", "dew", "hpa", "uv"), page = 30,
+                    about = listOf("euweather · ${place.name} · ${store.source?.title ?: "Best match"} via Open-Meteo (${OpenMeteo.ATTRIBUTION}, CC BY 4.0)", "Fetched ${stamp(f.fetchedAt)} · rain = the hour starting at the time shown"),
+                )
             }
         }
     }

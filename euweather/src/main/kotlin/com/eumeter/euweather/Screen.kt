@@ -1,5 +1,7 @@
 package com.eumeter.euweather
 
+import com.eumeter.euweather.core.TableCell
+import com.eumeter.euweather.core.TableCol
 import com.eumeter.euweather.core.Glyph
 import com.eumeter.euweather.core.GlyphIcon
 import android.text.format.DateFormat
@@ -153,6 +155,12 @@ class PlaceState {
     var problem by mutableStateOf<String?>(null)
     var asked by mutableIntStateOf(0)
     var force by mutableStateOf(false)
+    /** The one update in flight for this place (a pull, the bar's button, coming back to the app all ride on it). */
+    var fetching: kotlinx.coroutines.Job? = null
+    /** Which update may say it is over: an older one finishing late must not put out a newer one's spinner. */
+    var fetchToken = 0
+    /** A word for a moment, under the name: why a pull sent nothing ("updated 40 s ago"). */
+    var note by mutableStateOf<String?>(null)
     /** The hour under the finger, on the forecast's columns; null = now. */
     var cursor by mutableStateOf<Int?>(null)
     /** The days opened into their detail. */
@@ -199,6 +207,11 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
     val ctx = LocalContext.current.applicationContext
     val source = store.source
     val wantKey = place.key + "|" + source?.id.orEmpty()
+    // The update runs in the PAGE's scope, not the effect's: the effect is re-run by
+    // every key (a pull, coming back, the page settling), and re-running it must not
+    // cancel an update halfway — which used to drop the answer, fetch it again, and
+    // let the dropped one's late `finally` put out the spinner of the one after it.
+    val scope = rememberCoroutineScope()
     LaunchedEffect(wantKey, resumed, st.asked, active) {
         if (st.shownKey != wantKey) {
             // Another model for this place: what we kept for it first, at once.
@@ -206,27 +219,40 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
             st.forecast = withContext(Dispatchers.IO) { store.cached(place, source) }
             st.shownKey = wantKey
         }
-        if (!active) return@LaunchedEffect
-        val have = st.forecast
-        val age = if (have == null) Long.MAX_VALUE else System.currentTimeMillis() - have.fetchedAt
         val wanted = st.force
         st.force = false
-        if (age < MANNERS_MS || (!wanted && age < STALE_MS)) return@LaunchedEffect
-        st.busy = true; st.problem = null
-        try {
-            val json = withContext(Dispatchers.IO) { OpenMeteo.get(OpenMeteo.forecastUrl(place, source)) }
-            val f = withContext(Dispatchers.Default) { parseForecast(json, System.currentTimeMillis(), source) }
-            withContext(Dispatchers.IO) { store.keep(place, json, source) }
-            st.forecast = f
-            withContext(Dispatchers.IO) { WeatherWidget.updateAll(ctx) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            st.problem = "Couldn't update"
-        } finally {
-            st.busy = false
+        if (!active) return@LaunchedEffect
+        // One update at a time: a pull while one is on its way rides on it.
+        if (st.fetching?.isActive == true) return@LaunchedEffect
+        val have = st.forecast
+        val age = if (have == null) Long.MAX_VALUE else System.currentTimeMillis() - have.fetchedAt
+        if (age < MANNERS_MS) {
+            // Asked by hand, and the forecast is under a minute old: nothing is sent — but it is SAID, not silently dropped.
+            if (wanted) st.note = "Up to date — updated ${(age / 1000).coerceAtLeast(1)} s ago"
+            return@LaunchedEffect
+        }
+        if (!wanted && age < STALE_MS) return@LaunchedEffect
+        val token = ++st.fetchToken
+        // Busy at once, in this frame: the pull's indicator holds instead of snapping back and reappearing.
+        st.busy = true; st.problem = null; st.note = null
+        st.fetching = scope.launch {
+            try {
+                val json = withContext(Dispatchers.IO) { OpenMeteo.get(OpenMeteo.forecastUrl(place, source)) }
+                val f = withContext(Dispatchers.Default) { parseForecast(json, System.currentTimeMillis(), source) }
+                withContext(Dispatchers.IO) { store.keep(place, json, source) }
+                // Only onto the page it was asked for (the model may have been changed meanwhile).
+                if (st.shownKey == wantKey) st.forecast = f
+                withContext(Dispatchers.IO) { WeatherWidget.updateAll(ctx) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (st.fetchToken == token) st.problem = "Couldn't update"
+            } finally {
+                if (st.fetchToken == token) st.busy = false
+            }
         }
     }
+    LaunchedEffect(st.note) { if (st.note != null) { delay(3_000); st.note = null } }
 
     // The other models — all of them, by default: one extra request beside
     // each fresh forecast, kept like it. It is an extra — a failure here
@@ -309,7 +335,7 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
  * (the dots), and opens the list of places — where a place is added,
  * removed or chosen.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () -> Unit = {}) {
     var overlay by remember { mutableStateOf(Overlay.NONE) }
@@ -412,6 +438,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                     adding -> "Search by name, or use the phone's location"
                     st == null -> ""
                     st.busy -> "Updating…"
+                    st.note != null -> st.note!!
                     f == null -> st.problem.orEmpty()
                     else -> {
                         val at = java.time.Instant.ofEpochMilli(f.fetchedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
@@ -444,8 +471,17 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                         val ps = stateOf(place)
                         PlaceLoader(store, place, ps, active = pager.settledPage == n, resumed = resumed, settled = overlay == Overlay.NONE)
                         val pf = ps.forecast
-                        if (pf == null || pf.hourly.size < 2) Column(
-                            Modifier.fillMaxSize().padding(24.dp),
+                        // DRAG DOWN TO UPDATE (Jim, 2026-11-18), the same as the bar's button, on EVERY state of the
+                        // page — the empty one too, where it is wanted most. Its own pull state per page, so a pull
+                        // half-made on one page is never shown on the next.
+                        val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+                        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+                            isRefreshing = ps.busy, onRefresh = { ps.force = true; ps.asked++ }, state = pull, modifier = Modifier.fillMaxSize(),
+                        ) {
+                        if (pf == null || pf.hourly.size < 2) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                        // Scrollable though it fits: a pull is read from the scroll it makes.
+                        Column(
+                            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                         ) {
@@ -453,6 +489,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                                 Text("No forecast yet — the weather service couldn't be reached.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                                 FilledTonalButton(onClick = { ps.force = true; ps.asked++ }) { EuLabel("Try again") }
                             } else Text("Getting the forecast…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         } else PlacePage(
                             place, pf, nowMs, store, ps,
                             onSource = { open(Overlay.SOURCE) },
@@ -460,6 +497,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                             onAccuracy = { open(Overlay.ACCURACY) },
                             onExplore = { goTo = EXPLORE },
                         )
+                        }
                         }
                     }
                 }
@@ -605,8 +643,7 @@ private fun PlacePage(
     val today = if (nowIdx >= 0) h.time[nowIdx].toLocalDate() else null
     val usualOf: ((LocalDate) -> Pair<Float, Float>?)? = usual?.let { n -> { date: LocalDate -> slot(date).let { k -> n.lowQ[2][k] to n.highQ[2][k] } } }
 
-    // DRAG DOWN TO UPDATE (Jim, 2026-11-18), the same as the bar's update button — and, like it, not sent again within a minute.
-    androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = st.busy, onRefresh = { st.force = true; st.asked++ }, modifier = Modifier.fillMaxSize()) {
+    // (Drag down to update is round the whole page, in App.)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
         // ── Now, or the hour under the finger. ──
         val at = look?.toFloat() ?: nowF
@@ -755,15 +792,20 @@ private fun PlacePage(
         val sunDay = f.days.firstOrNull { it.date == seen && it.sunrise != null && it.sunset != null }
         if (sunDay != null) {
             Fold("Sun", "Up ${clock(sunDay.sunrise!!)}, down ${clock(sunDay.sunset!!)} · ${words.length(sunDay.sunrise, sunDay.sunset)} of day", key = "main-sun") {
-                SelectionContainer {
-                    Column {
-                        NumberRow(listOf("", "Rise", "Set", "Daylight"), first = 92, head = true)
-                        for (d in f.days) if (d.sunrise != null && d.sunset != null) NumberRow(
-                            listOf(if (d.date == today) "Today" else "${weekday(d.date)} ${d.date.dayOfMonth}", clock(d.sunrise), clock(d.sunset), words.length(d.sunrise, d.sunset)),
-                            first = 92, tint = if (d.date == seen) scheme.primary else null,
+                val sunDays = f.days.filter { it.sunrise != null && it.sunset != null }
+                DataTable(
+                    "main-sun", "${place.name} sun",
+                    listOf(TableCol("d", "Day", numeric = false), TableCol("rise", "Rise", numeric = false), TableCol("set", "Set", numeric = false), TableCol("len", "Daylight", "min")),
+                    sunDays.map { d ->
+                        val mins = java.time.Duration.between(d.sunrise, d.sunset).toMinutes()
+                        listOf(
+                            TableCell(if (d.date == today) "Today" else "${weekday(d.date)} ${d.date.dayOfMonth}", d.date.toEpochDay().toDouble()),
+                            TableCell(clock(d.sunrise!!), d.sunrise.toLocalTime().toSecondOfDay().toDouble()), TableCell(clock(d.sunset!!), d.sunset.toLocalTime().toSecondOfDay().toDouble()),
+                            TableCell.num(words.length(d.sunrise, d.sunset), mins.toFloat()),
                         )
-                    }
-                }
+                    },
+                    first = 92.dp, look = { i -> RowLook(tint = if (sunDays[i].date == seen) scheme.primary else null) },
+                )
                 Note("Sunrise and sunset as the forecast service computes them for the place, in its own time.")
             }
         }
@@ -774,15 +816,17 @@ private fun PlacePage(
             val best = ahead.first()
             Fold("Which model does best here", "${best.model.title} was closest a day ahead: ${units.tempDiff(best.mae)} off on average, over ${best.hours} hours" +
                     (st.scoredBy?.let { " (against the thermometer at $it)" } ?: " (against the reanalysis)"), key = "main-models") {
-                SelectionContainer {
-                    Column {
-                        NumberRow(listOf("1 day ahead", "Off by", "Leans"), first = 130, head = true)
-                        for (sc in ahead) NumberRow(
-                            listOf(sc.model.title, units.tempDiff(sc.mae), when { kotlin.math.abs(sc.bias) < 0.15f -> "neither"; sc.bias > 0 -> "${units.tempDiff(sc.bias)} warm"; else -> "${units.tempDiff(sc.bias)} cold" }),
-                            first = 130, tint = if (sc.model == store.source) scheme.primary else null,
+                DataTable(
+                    "main-models", "${place.name} models 1 day ahead",
+                    listOf(TableCol("m", "1 day ahead", numeric = false), TableCol("off", "Off by", units.temp.label), TableCol("lean", "Leans", units.temp.label)),
+                    ahead.map { sc ->
+                        listOf(
+                            TableCell.label(sc.model.title), units.diffCell(sc.mae),
+                            units.diffCell(sc.bias, when { kotlin.math.abs(sc.bias) < 0.15f -> "neither"; sc.bias > 0 -> "${units.tempDiff(sc.bias)} warm"; else -> "${units.tempDiff(sc.bias)} cold" }),
                         )
-                    }
-                }
+                    },
+                    first = 130.dp, look = { i -> RowLook(tint = if (ahead[i].model == store.source) scheme.primary else null) },
+                )
                 if (store.source != best.model) TextButton(onClick = { store.useSource(best.model) }, modifier = Modifier.padding(start = 8.dp), contentPadding = PaddingValues(0.dp)) { EuLabel("Take my forecast from ${best.model.title}") }
                 EuNavRow("Further ahead, rain, and the method", onClick = onAccuracy, modifier = Modifier.padding(horizontal = 8.dp))
             }
@@ -806,7 +850,6 @@ private fun PlacePage(
             EuNavRow("Every hour as numbers", onClick = onSource, modifier = Modifier.padding(horizontal = 8.dp), about = "The sentence, the models, the requests")
         }
         Spacer(Modifier.height(20.dp))
-    }
     }
 }
 

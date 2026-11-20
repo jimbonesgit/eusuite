@@ -91,5 +91,18 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_graph_info" />
         </receiver>
+
+        <!-- A table's CSV, shared as a file (DataTable.kt): only the cache's
+             "shared" folder is reachable, one file at a time, read-only, and
+             only by the app the person picks in the share sheet. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
     </application>
 </manifest>

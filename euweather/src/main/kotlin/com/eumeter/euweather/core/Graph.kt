@@ -154,7 +154,9 @@ fun Meteogram(
         modifier.fillMaxWidth().height(MAIN_H + COND_H * conditions.size + STRIP_H * strips.size + AXIS_H + sunH)
             .pointerInput(start, count) {
                 fun idx(x: Float) = start + ((x - AXIS_GUTTER.toPx()) / ((size.width - AXIS_GUTTER.toPx() - RAIN_GUTTER.toPx()) / count.toFloat()) - 0.5f).roundToInt().coerceIn(0, count - 1)
-                detectTapGestures(onPress = { send(idx(it.x)) })
+                // A TAP picks an hour — not a press: a press is also the start of every scroll and every
+                // pull-to-update that begins on the graph, and moved the hour under a finger that was only scrolling.
+                detectTapGestures(onTap = { send(idx(it.x)) })
             }
             .pointerInput(start, count) {
                 fun idx(x: Float) = start + ((x - AXIS_GUTTER.toPx()) / ((size.width - AXIS_GUTTER.toPx() - RAIN_GUTTER.toPx()) / count.toFloat()) - 0.5f).roundToInt().coerceIn(0, count - 1)

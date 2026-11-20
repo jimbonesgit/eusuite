@@ -39,6 +39,7 @@ import com.eumeter.look.EuLabel
  */
 internal enum class ExploreSection(val title: String, val about: (String) -> String) {
     MAP("Map", { "Radar now and the next hour, satellite, your places. Hold any spot on Earth for its weather and its climate." }),
+    DATA("Data", { "Daily weather since 1940 for any places, side by side: choose the days, the quantities and the drawing; every figure as a table." }),
     CLIMATE("Climate", { "Thirty years of daily weather at $it: what is usual for each date, this year against it, records, the trend." }),
     MODELS("Models", { "What each model forecast for $it over the last 30 days, set against what then happened." }),
     AROUND("Around", { "$it and the eight compass points 100 km off, hour by hour: weather on its way." }),
@@ -69,8 +70,8 @@ internal fun ExplorePage(store: Store, place: Place, forecastOf: (Place) -> Fore
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            // WHICH place: the saved ones in the person's order.
-            if (store.places.size > 1) ChipRow(Modifier.padding(top = 2.dp)) {
+            // WHICH place: the saved ones in the person's order. (Data chooses its own places — several at once.)
+            if (store.places.size > 1 && section != ExploreSection.DATA) ChipRow(Modifier.padding(top = 2.dp)) {
                 for (p in store.places) FilterChip(
                     selected = p.page == place.page, onClick = { store.select(p) },
                     label = { EuLabel(p.name) },
@@ -98,6 +99,7 @@ internal fun ExplorePage(store: Store, place: Place, forecastOf: (Place) -> Fore
                     when (section) {
                         // The map keeps one WebView across places: it moves to the place chosen.
                         ExploreSection.MAP -> Unit
+                        ExploreSection.DATA -> DataExplorer(store, place, forecastOf(place)?.zone)
                         ExploreSection.CLIMATE -> ClimateScreen(store, place, forecastOf(place), null, onDone = { section = ExploreSection.MAP }, header = false)
                         ExploreSection.MODELS -> AccuracyScreen(store, place, onDone = { section = ExploreSection.MAP }, header = false)
                         ExploreSection.AROUND -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -113,7 +115,15 @@ internal fun ExplorePage(store: Store, place: Place, forecastOf: (Place) -> Fore
         spot?.let { s ->
             Surface(Modifier.fillMaxSize(), color = scheme.background) {
                 BackHandler { spot = null }
-                key(s.key) { ClimateScreen(store, s, null, null, onDone = { spot = null }) }
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f)) { key(s.key) { ClimateScreen(store, s, null, null, onDone = { spot = null }) } }
+                    // The held spot beside the places in Data — any point on Earth, compared.
+                    Pill("Compare its data beside your places", onClick = {
+                        val e = store.exploration
+                        val with = (e.places.ifEmpty { listOf(place) }.filterNot { it.key == s.key } + s).takeLast(6)
+                        store.useExploration(e.copy(places = with)); section = ExploreSection.DATA; spot = null
+                    }, glyph = Glyph.ADD, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                }
             }
         }
     }

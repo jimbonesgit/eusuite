@@ -50,6 +50,11 @@ class Store(private val ctx: Context) {
 
     fun useTheme(t: ThemeMode) { theme = t; prefs.edit().putString("theme", t.key).apply() }
 
+    /** The last exploration on Explore › Data (places, days, plot) — it opens as it was left. */
+    var exploration by mutableStateOf(com.eumeter.euweather.core.Exploration.parse(prefs.getString("exploration", null))); private set
+
+    fun useExploration(e: com.eumeter.euweather.core.Exploration) { exploration = e; prefs.edit().putString("exploration", e.toJson()).apply() }
+
     /** The one model the forecast is taken from; null = the service's best match (More › Forecast from). */
     var source by mutableStateOf(Model.entries.firstOrNull { it.id == prefs.getString("source", null) }); private set
 

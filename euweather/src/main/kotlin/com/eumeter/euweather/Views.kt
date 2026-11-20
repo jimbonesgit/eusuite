@@ -72,6 +72,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.eumeter.euweather.core.Normals
 import com.eumeter.euweather.core.archiveUrl
+import com.eumeter.euweather.core.TableCell
+import com.eumeter.euweather.core.TableCol
 import com.eumeter.euweather.core.aroundDate
 import com.eumeter.euweather.core.dist
 import com.eumeter.euweather.core.monthDist
@@ -256,6 +258,23 @@ fun AroundContent(store: Store, place: Place, zone: ZoneId?) {
         Slider(value = hr.toFloat(), onValueChange = { hour = it.roundToInt() }, valueRange = 0f..(a.time.size - 1).toFloat(), modifier = Modifier.weight(1f))
         // Back to the present — there only once dragged away from it.
         if (hr != nowHour) Pill("Now", onClick = { hour = nowHour }, glyph = Glyph.NOW, modifier = Modifier.padding(start = 8.dp))
+    }
+    // The nine at this hour as a table — sortable: which way is it warmest, wettest, windiest.
+    Fold("As a table", "The nine points at this hour", boxed = false, key = "around-table") {
+        DataTable(
+            "around", "${place.name} around",
+            listOf(
+                TableCol("p", "Point", numeric = false), TableCol("temp", "Temp", units.temp.label), TableCol("rain", "Rain next h", units.rain.label),
+                TableCol("wind", "Wind", units.wind.label), TableCol("from", "From", numeric = false),
+            ),
+            (0 until 9).map { p ->
+                listOf(
+                    TableCell.label(if (p == 4) place.name else AROUND_NAMES[p]), units.tempWholeCell(a.temp[p][hr]), units.rainCell(a.rain[p].getOrElse(hr + 1) { Float.NaN }),
+                    units.windCell(a.wind[p][hr]), TableCell(compass(a.dir[p][hr]), a.dir[p][hr].toDouble()),
+                )
+            },
+            first = 110.dp, about = listOf("euweather · around ${place.name} · Open-Meteo best match (${OpenMeteo.ATTRIBUTION}, CC BY 4.0) · fetched ${stamp(a.fetchedAt)}"),
+        )
     }
     Note("The eight points are $AROUND_KM km from ${place.name}. Drag through the next two days. Each arrow flies with the wind — it points where the air is GOING — so weather lying behind an arrow that points at you is on its way.")
     problem?.let { Note(it) }
@@ -442,13 +461,16 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                 if (date != today) TextButton(onClick = { date = today }, modifier = Modifier.align(Alignment.CenterHorizontally)) { EuLabel("Back to today") }
                 DateSpread(series, usual, date, day, units, colors)
                 Fold("Year by year", "${dayMonth(date)} in each of ${rows.size} years", boxed = false, key = "climate-date-years") {
-                    SelectionContainer {
-                        Column {
-                            NumberRow(listOf("Year", "High", "Low", "Rain"), first = 110, head = true)
-                            if (day != null) NumberRow(listOf("${date.year} forecast", units.tempOne(day.max), units.tempOne(day.min), units.rain(day.rain)), first = 110, tint = colors.warmB)
-                            for (r in rows) NumberRow(listOf("${r.year}", units.tempOne(r.max), units.tempOne(r.min), units.rain(r.rain)), first = 110)
-                        }
+                    // The forecast's row first (pinned there whatever the sort), then every year — sortable: the hottest, the wettest.
+                    val cells = buildList {
+                        if (day != null) add(listOf(TableCell("${date.year} forecast", date.year + 0.5), units.tempCell(day.max), units.tempCell(day.min), units.rainCell(day.rain)))
+                        for (r in rows) add(listOf(TableCell("${r.year}", r.year.toDouble()), units.tempCell(r.max), units.tempCell(r.min), units.rainCell(r.rain)))
                     }
+                    DataTable(
+                        "climate-date-years", "${place.name} ${dayMonth(date)} by year", YEAR_COLS(units), cells, first = 110.dp,
+                        look = { if (day != null && it == 0) RowLook(tint = colors.warmB) else RowLook() }, pinned = if (day != null) setOf(0) else emptySet(),
+                        about = climateAbout(place, series),
+                    )
                 }
             }
 
@@ -579,23 +601,31 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                 MonthBoxes(boxes.map { it.first }, boxes.map { it.second }, units, colors, ::letter, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 8.dp).height(200.dp))
                 Note("Every day of each month, $span: daily highs in orange, lows in blue. Box: the middle half of days; line: nine in ten; bar: the median.")
                 Note("Below, each month's average daily high and low and its total rain. Tap a month for every year.")
-                SelectionContainer {
-                    Column {
-                        NumberRow(listOf("", "High", "Low", "Rain", "$year"), first = 96, head = true)
-                        for (m in 1..12) {
-                            val u = remember(series, m) { monthUsual(series, m) } ?: continue
-                            val mine = cur?.let { c -> c.dates.indices.filter { c.dates[it].monthValue == m && !c.max[it].isNaN() && !c.min[it].isNaN() } }.orEmpty()
-                            // This year's month so far, as an average of high and low — shown with how many days it rests on.
-                            val now = if (cur != null && mine.isNotEmpty()) "${units.tempOne(mine.map { (cur.max[it] + cur.min[it]) / 2 }.average().toFloat())} (${mine.size} d)" else ""
-                            Box(Modifier.clickable { openMonth = if (openMonth == m) null else m }) {
-                                NumberRow(listOf(monthName(m), units.tempOne(u.high), units.tempOne(u.low), units.rainTotal(u.rain), now), first = 96, strong = openMonth == m)
-                            }
-                            if (openMonth == m) {
-                                for (y in remember(series, m) { monthYears(series, m) }) NumberRow(listOf("   ${y.year}", units.tempOne(y.high), units.tempOne(y.low), units.rainTotal(y.rain), ""), first = 96, tint = colors.muted)
-                            }
-                        }
+                val months = remember(series, cur, units) {
+                    (1..12).mapNotNull { m ->
+                        val u = monthUsual(series, m) ?: return@mapNotNull null
+                        val mine = cur?.let { c -> c.dates.indices.filter { c.dates[it].monthValue == m && !c.max[it].isNaN() && !c.min[it].isNaN() } }.orEmpty()
+                        // This year's month so far, as an average of high and low — shown with how many days it rests on.
+                        val avg = if (cur != null && mine.isNotEmpty()) mine.map { (cur.max[it] + cur.min[it]) / 2 }.average().toFloat() else Float.NaN
+                        m to listOf(TableCell(monthName(m), m.toDouble()), units.tempCell(u.high), units.tempCell(u.low), units.rainTotalCell(u.rain), TableCell.num(if (avg.isNaN()) "" else "${units.tempOne(avg)} (${mine.size} d)", units.tempValue(avg)))
                     }
                 }
+                DataTable(
+                    "climate-months", "${place.name} months", listOf(TableCol("m", "Month", numeric = false), TableCol("high", "High", units.temp.label), TableCol("low", "Low", units.temp.label), TableCol("rain", "Rain", units.rain.label), TableCol("now", "$year", units.temp.label)),
+                    months.map { it.second }, first = 96.dp, about = climateAbout(place, series),
+                    look = { RowLook(strong = openMonth == months[it].first) }, onRow = { i -> val m = months[i].first; openMonth = if (openMonth == m) null else m },
+                    under = { i ->
+                        val m = months[i].first
+                        if (openMonth == m) {
+                            val ys = remember(series, m) { monthYears(series, m) }
+                            DataTable(
+                                "climate-month-$m", "${place.name} ${monthName(m)} by year", YEAR_COLS(units),
+                                ys.map { y -> listOf(TableCell("${y.year}", y.year.toDouble()), units.tempCell(y.high), units.tempCell(y.low), units.rainTotalCell(y.rain)) },
+                                first = 96.dp, look = { RowLook(tint = colors.muted) }, about = climateAbout(place, series),
+                            )
+                        }
+                    },
+                )
                 Note("The last column is $year's average of daily high and low for the month so far, and the days it is over.")
             }
 
@@ -614,23 +644,22 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                     ),
                 )
                 Fold("By month", "Each month's highest, lowest and wettest day", boxed = false, key = "climate-records-months") {
-                SelectionContainer {
-                    Column {
-                        NumberRow(listOf("", "Highest", "Lowest", "Wettest day"), first = 96, head = true)
-                        for (m in 1..12) {
-                            val r = remember(series, m) { records(series, m) }
-                            NumberRow(
-                                listOf(
-                                    monthName(m),
-                                    r.hottest?.let { "${units.tempOne(it.value)} ’${it.date.year % 100}" }.orEmpty(),
-                                    r.coldest?.let { "${units.tempOne(it.value)} ’${it.date.year % 100}" }.orEmpty(),
-                                    r.wettest?.let { "${units.rain(it.value)} ’${it.date.year % 100}" }.orEmpty(),
-                                ),
-                                first = 96,
-                            )
-                        }
+                val recs = remember(series, units) {
+                    (1..12).map { m ->
+                        val r = records(series, m)
+                        listOf(
+                            TableCell(monthName(m), m.toDouble()),
+                            TableCell.num(r.hottest?.let { "${units.tempOne(it.value)} ’${it.date.year % 100}" }.orEmpty(), r.hottest?.let { units.tempValue(it.value) } ?: Float.NaN),
+                            TableCell.num(r.coldest?.let { "${units.tempOne(it.value)} ’${it.date.year % 100}" }.orEmpty(), r.coldest?.let { units.tempValue(it.value) } ?: Float.NaN),
+                            TableCell.num(r.wettest?.let { "${units.rain(it.value)} ’${it.date.year % 100}" }.orEmpty(), r.wettest?.let { units.rainValue(it.value) } ?: Float.NaN),
+                        )
                     }
                 }
+                DataTable(
+                    "climate-records-months", "${place.name} records by month",
+                    listOf(TableCol("m", "Month", numeric = false), TableCol("hi", "Highest", units.temp.label), TableCol("lo", "Lowest", units.temp.label), TableCol("wet", "Wettest day", units.rain.label)),
+                    recs, first = 96.dp, about = climateAbout(place, series),
+                )
                 Note("’18 = in 2018.")
                 }
             }
@@ -656,22 +685,13 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
                 }
                 YearsChart(stats, slope, units, colors, Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp).height(180.dp))
                 Note("Each point is a year's average; the dashed line is the fitted trend.")
-                val lo = stats.minOfOrNull { it.meanTemp } ?: 0f; val hi = stats.maxOfOrNull { it.meanTemp } ?: 1f
-                SelectionContainer {
-                    Column(Modifier.padding(horizontal = 8.dp)) {
-                        for (s in stats.sortedByDescending { it.year }) Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${s.year}", Modifier.width(52.dp), style = MaterialTheme.typography.bodyMedium, color = colors.muted)
-                            Text(units.tempOne(s.meanTemp), Modifier.width(56.dp), textAlign = TextAlign.End)
-                            Box(Modifier.weight(1f).padding(horizontal = 10.dp).height(6.dp)) {
-                                Box(
-                                    Modifier.fillMaxWidth(if (hi - lo < 0.05f) 0.5f else 0.12f + 0.88f * (s.meanTemp - lo) / (hi - lo)).height(6.dp)
-                                        .clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(listOf(colors.warmA, colors.warmB))),
-                                )
-                            }
-                            Text(units.rainTotal(s.rain), Modifier.width(76.dp), style = MaterialTheme.typography.bodySmall, color = colors.rain, textAlign = TextAlign.End)
-                        }
-                    }
-                }
+                // Each year as a row — sortable: the warmest year first, the driest…
+                DataTable(
+                    "climate-years", "${place.name} years",
+                    listOf(TableCol("y", "Year", numeric = false), TableCol("mean", "Average", units.temp.label), TableCol("rain", "Rain", units.rain.label)),
+                    remember(stats, units) { stats.sortedByDescending { it.year }.map { listOf(TableCell("${it.year}", it.year.toDouble()), units.tempCell(it.meanTemp), units.rainTotalCell(it.rain)) } },
+                    first = 72.dp, about = climateAbout(place, series),
+                )
                 Note("Each year's average temperature (the mean of every day's high and low) and its total rain.")
             }
 
@@ -700,6 +720,18 @@ fun ClimateScreen(store: Store, place: Place, forecast: Forecast?, startDate: Lo
         Spacer(Modifier.height(24.dp))
     }
 }
+
+/** Year, high, low, rain — the columns of every "by year" table in Climate. */
+@Suppress("FunctionName")
+internal fun YEAR_COLS(units: com.eumeter.euweather.core.Units) = listOf(
+    TableCol("y", "Year", numeric = false), TableCol("high", "High", units.temp.label), TableCol("low", "Low", units.temp.label), TableCol("rain", "Rain", units.rain.label),
+)
+
+/** The first lines of a Climate table's CSV: where its numbers are from. */
+internal fun climateAbout(place: Place, s: DailySeries): List<String> = listOf(
+    "euweather · ${place.name} · ERA5 reanalysis via the Open-Meteo archive (${OpenMeteo.ATTRIBUTION}, CC BY 4.0)",
+    "Grid point ${coords(s.gridLat, s.gridLon)}" + (if (s.elevation.isNaN()) "" else ", ${s.elevation.roundToInt()} m") + " · ${s.dates.firstOrNull()} to ${s.dates.lastOrNull()}",
+)
 
 /** One distribution to draw on "This date": its name, the spread, its colour, the date's own values, and the forecast to set among them. */
 private data class Quint(val label: String, val d: Dist, val tint: Color, val ticks: List<Float>, val mark: Float?)
