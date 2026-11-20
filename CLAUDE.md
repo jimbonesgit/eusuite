@@ -12,7 +12,7 @@ Jim names an app, find it here first. Names are always lowercase.
 | **euview** | File viewer. | `euview/` | Gradle module |
 | **eufiles** | File manager. | `eufiles/` | Gradle module |
 | **euweather** | See its folder. | `euweather/` | Gradle module |
-| **eumessages** | Messages from every app in one inbox, read from and answered through notifications. Own notification access only; no internet. | `eumessages/` (phone), `eumessages-desktop/` (reads the desktop notification bus; same store layout) | Gradle modules |
+| **eumessages** | Messages from every app in one inbox, read from and answered through notifications. A messaging app: it has internet (Jim, 2026-11-20) and is growing real clients (email, Signal, …); WhatsApp stays notification/Web-based. | `eumessages/` (phone), `eumessages-desktop/` (reads the desktop notification bus; same store layout) | Gradle modules |
 | **eubrowser** | Web browser = Firefox + a thin layer of ours. **Read `eubrowser/CLAUDE.md` before touching it** — it is NOT a Gradle module and Firefox's source lives outside this repo. | `eubrowser/` | Scripts + layer |
 | **eulock** | The keys app and security home of the family: 24-word recovery phrase, vault of logins / one-time codes / notes. v1 built, standalone (no other app talks to it yet). Android id `com.eumeter.keys`. Plan + status: `docs/EULOCK.md`. | `eulock-core/` (+ `recovery/Recover.java`), `eulock/` (phone), `eulock-desktop/`, shared screens `eulock-ui/` | Gradle modules |
 
