@@ -1,0 +1,108 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
+// euweather desktop — the forecast graph, the folds, Climate, Explore's data
+// and tables, places and settings, on THE SAME CODE AS THE PHONE: euweather's
+// core/ (parsing, the graph, the tables, the explorer, the plots) and shared/
+// (every screen, the store) are compiled HERE AS SOURCE, the way euweather's
+// are — one set of files, two toolchains. What the platform does its own way
+// is injected through shared/Host.kt (WeatherHost), never forked: here that
+// is the window, Escape for Back, the save dialog, the desktop's notifications
+// and the family socket.
+//
+// Same services, same caches, same manners as the phone: Open-Meteo for the
+// forecast, the models, climate and search (core/OpenMeteo, the same URLs and
+// User-Agent), a kept answer per place renewed only when older than half an
+// hour, never more than once a minute by hand. No map (the phone's is a
+// WebView), so no tile or radar service is asked from here.
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.jetbrains.compose)
+}
+
+kotlin {
+    jvmToolchain(17)
+    // shared with the phone module as source (see the note at the top)
+    sourceSets["main"].kotlin.srcDir("../euweather/src/main/kotlin/com/eumeter/euweather/core")
+    sourceSets["main"].kotlin.srcDir("../euweather/src/main/kotlin/com/eumeter/euweather/shared")
+    // the phone's JVM tests run here too (the very same files), against the same captured answers — nothing touches the network
+    sourceSets["test"].kotlin.srcDir("../euweather/src/test/kotlin")
+}
+sourceSets["test"].resources.srcDir("../euweather/src/test/resources")
+
+val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
+
+dependencies {
+    implementation(project(":ui-core"))
+    implementation(project(":eu-common"))
+    implementation(project(":eu-desk"))
+    implementation(libs.org.json)
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+    implementation(libs.coroutines.swing)
+    testImplementation(libs.junit)
+}
+
+// Same GNOME dock fix as eusync's/eumeter's deb: desktop entry named for WM_CLASS
+// ("euweather"), StartupWMClass pinned, a version-stamped icon path (fresh cache key).
+tasks.matching { it.name == "packageDeb" }.configureEach {
+    val debDirProvider = layout.buildDirectory.dir("compose/binaries/main/deb")
+    doLast {
+        val debDir = debDirProvider.get().asFile
+        val deb = debDir.listFiles()?.firstOrNull { it.name.endsWith(".deb") }
+            ?: error("packageDeb produced no .deb in $debDir")
+        val script = """
+            set -e
+            rm -rf patch-work
+            dpkg-deb -R '${deb.name}' patch-work
+            lib=patch-work/opt/euweather/lib
+            if [ -f "${'$'}lib/euweather-euweather.desktop" ]; then
+                mv "${'$'}lib/euweather-euweather.desktop" "${'$'}lib/euweather.desktop"
+            fi
+            f="${'$'}lib/euweather.desktop"
+            # Cache-proof icon: GNOME caches absolute-path icons stubbornly —
+            # a version-stamped filename guarantees a fresh cache key.
+            if [ -f "${'$'}lib/euweather.png" ]; then
+                cp "${'$'}lib/euweather.png" "${'$'}lib/euweather-mark-0.1.png"
+                sed -i 's|^Icon=.*|Icon=/opt/euweather/lib/euweather-mark-0.1.png|' "${'$'}f"
+            fi
+            sed -i '/^StartupWMClass=/d' "${'$'}f"
+            echo 'StartupWMClass=euweather' >> "${'$'}f"
+            sed -i 's/^Categories=.*/Categories=Utility;/' "${'$'}f"
+            for s in postinst prerm; do
+                sed -i 's|euweather-euweather\.desktop|euweather.desktop|g' "patch-work/DEBIAN/${'$'}s"
+                if ! grep -q -- '--novendor' "patch-work/DEBIAN/${'$'}s"; then
+                    sed -i 's|xdg-desktop-menu install |xdg-desktop-menu install --novendor |' "patch-work/DEBIAN/${'$'}s"
+                    sed -i 's|xdg-desktop-menu uninstall |xdg-desktop-menu uninstall --novendor |' "patch-work/DEBIAN/${'$'}s"
+                fi
+            done
+            dpkg-deb -b patch-work '${deb.name}'
+            rm -rf patch-work
+        """.trimIndent()
+        val proc = ProcessBuilder("fakeroot", "bash", "-c", script)
+            .directory(debDir).redirectErrorStream(true).start()
+        val output = proc.inputStream.bufferedReader().readText()
+        check(proc.waitFor() == 0) { "desktop-entry patch failed:\n$output" }
+        println("patched StartupWMClass=euweather into ${deb.name}")
+    }
+}
+
+compose.desktop {
+    application {
+        mainClass = "com.eumeter.euweather.desktop.MainKt"
+        jvmArgs += listOf("-Dawt.application.name=euweather")
+        // Memory budget 512m (docs/DESKTOP_INSTALL.md, "Memory budgets"): thirty years of daily
+        // climate per place and Explore's tables of several places since 1940 are held while shown.
+        @Suppress("UNCHECKED_CAST")
+        jvmArgs += (rootProject.extra["euDesktopJvmArgs"] as (String) -> List<String>)("512m")
+        javaHome = packagingJdk.get().metadata.installationPath.asFile.absolutePath
+        nativeDistributions {
+            targetFormats(TargetFormat.Deb)
+            packageName = "euweather"
+            packageVersion = "0.1.0"
+            description = "euweather — the forecast as one graph, with its figures and sources"
+            linux { iconFile.set(project.file("src/main/resources/euweather-icon.png")) }
+        }
+    }
+}

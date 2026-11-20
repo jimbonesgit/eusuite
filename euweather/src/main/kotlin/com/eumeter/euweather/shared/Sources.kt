@@ -1,6 +1,5 @@
 package com.eumeter.euweather
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -12,7 +11,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.eumeter.euweather.core.BEST_MATCH_ABOUT
 import com.eumeter.euweather.core.Forecast
@@ -40,8 +38,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, onDone: () -> Unit) {
-    val ctx = LocalContext.current
-    val h24 = remember { DateFormat.is24HourFormat(ctx) }
+    val h24 = LocalHost.current.is24Hour
     val units = store.units
     val h = f.hourly
     val source = store.source

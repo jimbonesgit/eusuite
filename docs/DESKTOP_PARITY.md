@@ -30,7 +30,7 @@ every tile grid in the app's desktop program show with ui-core's
 | eumaps | no program; the web app runs in a browser | the web app is one code | no tile grid | Android-only background location |
 | euview | inside eufiles desktop | ui-core `files/` viewers | – | Media3 player is Android's (desktop opens other media with the system's player) |
 | eufiles | yes (`eufiles-desktop/`) | ui-core `filesmanager/` (all screens) | arranging: `EditTileGrid` yes; showing: own lazy band layout (`ArrangedGrid`), not `PanelGridLayout`, on both platforms | none: record navigator, nav drawer, Home-not-Cabinets, shared sort/view are the same files |
-| euweather | no | `core/` is plain Kotlin (the desktop's tests already compile it) | – | the whole app |
+| euweather | **yes, new 2026-11-20** (`euweather-desktop/`) | euweather `core/` + `shared/` (every screen, the store), eu-look | no tile grid | the map (Explore), "Here" and location, widgets, telling while closed (see below) |
 | eumessages | yes (`eumessages-desktop/`) | eu-common, eu-look | being redone by the eumessages agent | read state, multi-select, mark all read (in hand by the eumessages agent); SMS and Signal clients |
 | eubrowser | yes (Firefox + our layer) | the layer | – | none known (see `eubrowser/CLAUDE.md`) |
 | eumail | no | – | – | the whole app (Thunderbird for Android + layer) |
@@ -106,14 +106,47 @@ handle. Under §13 the two should be one; this needs either a lazy mode in
 changed here: `filesmanager/BrowseScreen.kt` was being edited by another
 agent today.
 
-## euweather — no desktop yet
+## euweather
 
-The phone app is the only one. Its `core/` (graph, tables, explorer,
-plots) is plain Kotlin and already compiles on the desktop JVM (eumeter
-desktop's `GraphPreviewTest` renders the graph to a PNG). A desktop
-program would be: core as source, the screens moved into a shared folder
-the way euclock's are, a window, and the weather fetch. The Explore tables
-(37d8ab2) would come with the screens.
+**Desktop built 2026-11-20** (`euweather-desktop/`), on the phone's code:
+`core/` (parsing, graph, tables, explorer, plots) as before, and every
+screen moved from the phone module into `euweather/…/shared/` — the
+forecast page with its graph, chips and days, the folds, Climate, Explore
+(Data with its tables and plots, Climate, Models, Around), Places, Add a
+place, Settings, Source and numbers, the models' scores — plus the `Store`.
+Both compile that folder. What the platforms do differently is one
+interface, `shared/Host.kt` (`WeatherHost`), given at the root: the phone's
+`PhoneHost` (location and its permissions, notifications and the
+background job, widgets, the map's WebView, the share sheet and the
+system's file picker, Back) and the desktop's `DeskHost` (Escape for Back,
+the save dialog, the desktop's notifications). The store's settings go
+through `StorePrefs` (the phone hands SharedPreferences over as they are;
+the desktop keeps the same keys in `~/.local/share/euweather/euweather.properties`,
+beside the kept answers in the phone's file names). The phone's JVM tests
+run on the desktop module too, against the same captured answers.
+
+| Feature | Phone | Desktop | Notes |
+|---|---|---|---|
+| Forecast graph, model lines and chips, days and day detail, every fold | yes | yes | same files |
+| Climate, the models' scores (reanalysis or a thermometer), Around, Source | yes | yes | same files |
+| Explore › Data: sortable, filterable tables, compare places, custom plots, CSV | yes | yes | CSV: copy, or save through the system's save dialog; no share sheet on the desktop |
+| Places (drag to order), add by name | yes | yes | |
+| Fetching: same services, caches, manners | yes | yes | the same code: kept answer per place, renewed past 30 min, never twice within a minute by hand, extras only while their line is on. "Coming back" = the window gaining focus, and once an hour while left open |
+| Your conditions; Tell me (rain, frost, a window) | yes (also while closed) | while open | worked out from each fresh forecast (`alertsDue`, told-once memory shared), said by the desktop's own notification (gdbus, as euclock's) |
+| Weather history + "Let eumeter record these" | yes | yes | `use` on the desktop socket behind the same two switches (`DeskUse`); kept only from what the open app fetches |
+| Carry places with eusync | yes | yes | `~/.local/share/euweather/carry/`, which eusync desktop picks up (`DeskSuite`); the switch shows when eusync desktop is installed |
+| Backups for eulock | yes | yes | `backup`/`restore` on the socket (DeskBackup); the folder whole (settings included), less the service's own answers, as on the phone |
+| Tones, theme | yes | yes | eu-desk `TonesPref`, Settings › Appearance |
+| Family link `eu://euweather/place/<spot>` | yes | yes | `open` on the socket, or `--link=` at start |
+| Turning pages | swipe | the page marks in the bar, Ctrl+PageUp/PageDown | |
+| Explore's map (radar, satellite, hold a spot) | yes | **no** | the phone's map is a WebView over eumaps' base; Compose Desktop has none. Explore opens on Data |
+| "Here" / Use my location | yes | no, on purpose | a computer has no position worth asking for; places are added by name |
+| Home-screen widgets, "Put on home screen" | yes | no, on purpose | phone launcher things |
+| Telling while closed, history while closed | yes | no, on purpose | no background job on the desktop |
+
+Not yet on the desktop side of eumeter: eumeter desktop's
+`DesktopFamilyUse` asks only euclock so far; asking euweather's `use`
+(the same `weather-use` rows) is a few lines there (another agent's file).
 
 ## eumessages
 
@@ -199,7 +232,8 @@ Missing on the desktop, compared with the phone:
 | # | What | Apps | Size |
 |---|---|---|---|
 | 4 | `ArrangedGrid`'s showing mode onto `PanelGridLayout` (needs a lazy mode, or Jim's word that folders stay lazy) | ui-core (eufiles both) | M |
-| 5 | euweather desktop: core as source, screens into a shared folder, a window | euweather | L |
+| 5 | eumeter desktop asks euweather desktop's `use` (weather-use rows), as it asks euclock's | eumeter desktop | S |
+| 9 | euweather desktop: Explore's map (needs a web view in Compose Desktop, or the map drawn natively) | euweather | L |
 | 8 | eumail desktop (Thunderbird + layer), when Jim wants it | eumail | L |
 
 ## Fixed in this pass (2026-11-20)

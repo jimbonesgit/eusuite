@@ -4,8 +4,6 @@ import com.eumeter.euweather.core.TableCell
 import com.eumeter.euweather.core.TableCol
 import com.eumeter.euweather.core.Glyph
 import com.eumeter.euweather.core.GlyphIcon
-import android.text.format.DateFormat
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -204,7 +201,7 @@ private suspend fun <T> keptOrFetched(store: Store, p: Place, kind: String, fres
  */
 @Composable
 private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Boolean, resumed: Int, settled: Boolean) {
-    val ctx = LocalContext.current.applicationContext
+    val host = LocalHost.current
     val source = store.source
     val wantKey = place.key + "|" + source?.id.orEmpty()
     // The update runs in the PAGE's scope, not the effect's: the effect is re-run by
@@ -242,7 +239,7 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
                 withContext(Dispatchers.IO) { store.keep(place, json, source) }
                 // Only onto the page it was asked for (the model may have been changed meanwhile).
                 if (st.shownKey == wantKey) st.forecast = f
-                withContext(Dispatchers.IO) { WeatherWidget.updateAll(ctx) }
+                withContext(Dispatchers.IO) { host.forecastKept(store, place, f) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -337,15 +334,14 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
  */
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () -> Unit = {}) {
+fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () -> Unit = {}, turn: PageTurn? = null) {
     var overlay by remember { mutableStateOf(Overlay.NONE) }
     // Where Back (and Done) return to from a view: More if it was opened there, else the forecast.
     var back by remember { mutableStateOf(Overlay.NONE) }
     fun open(view: Overlay, from: Overlay = Overlay.NONE) { back = from; overlay = view }
     var climateDate by remember { mutableStateOf<LocalDate?>(null) }
-    val ctx = LocalContext.current
-    val app = ctx.applicationContext
-    val h24 = remember { DateFormat.is24HourFormat(ctx) }
+    val host = LocalHost.current
+    val h24 = host.is24Hour
     val states = remember { HashMap<String, PlaceState>() }
     /** A page to bring into view: a place's [Place.page], or [EXPLORE]. */
     var goTo by remember { mutableStateOf<String?>(null) }
@@ -366,8 +362,8 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             // All of the other models' lines at once; one at a time by its chip under the graph, or in settings.
             Switch("Models' lines", store.hiddenModels.size < Model.entries.size) { store.showModels(it) }
             Divider()
-            Switch("Tell me: rain", store.tellRain) { store.useTellRain(it); if (it) tell() else Refresher.arm(app) }
-            Switch("Tell me: frost", store.tellFrost) { store.useTellFrost(it); if (it) tell() else Refresher.arm(app) }
+            Switch("Tell me: rain", store.tellRain) { store.useTellRain(it); if (it) tell() else host.arm() }
+            Switch("Tell me: frost", store.tellFrost) { store.useTellFrost(it); if (it) tell() else host.arm() }
         }
     }
 
@@ -377,13 +373,13 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
     // "Here" from Places stops that until the location is asked for again.
     var located by remember { mutableStateOf(0L) }
     LaunchedEffect(resumed) {
-        if (!store.hereFollows || !locationAllowed(app) || System.currentTimeMillis() - located < LOCATE_MS) return@LaunchedEffect
+        if (!store.hereFollows || !host.locationAllowed() || System.currentTimeMillis() - located < LOCATE_MS) return@LaunchedEffect
         located = System.currentTimeMillis()
         val had = store.places.any { it.here }
-        locate(app, onFound = { lat, lon -> store.moveHere(roundCoord(lat), roundCoord(lon)); if (!had) goTo = "here" }, onFail = {})
+        host.locate(onFound = { lat, lon -> store.moveHere(roundCoord(lat), roundCoord(lon)); if (!had) goTo = "here" }, onFail = {})
     }
     // A first place chosen can be what makes the background refresh wanted.
-    LaunchedEffect(store.selected?.key) { Refresher.arm(app) }
+    LaunchedEffect(store.selected?.key) { host.arm() }
 
     val nowMs by produceState(System.currentTimeMillis(), resumed) {
         while (true) { value = System.currentTimeMillis(); delay(30_000) }
@@ -411,7 +407,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             val pager = rememberPagerState(
                 initialPage = remember {
                     val here = places.indexOfFirst { it.here }
-                    1 + if (here >= 0 && locationAllowed(app)) here else max(0, places.indexOf(store.selected))
+                    1 + if (here >= 0 && host.locationAllowed()) here else max(0, places.indexOf(store.selected))
                 },
             ) { store.places.size + 2 }
             // The page settled on is the place "shown" (what the widget and the telling are about).
@@ -424,6 +420,11 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                 if (i > 0 || g == EXPLORE) pager.animateScrollToPage(i)
                 goTo = null
             }
+            // A turn asked by the desktop's keys (Ctrl+PageUp/PageDown): to the next or the previous page, never past the ends.
+            LaunchedEffect(turn) {
+                val t = turn ?: return@LaunchedEffect
+                if (overlay == Overlay.NONE) pager.animateScrollToPage((pager.currentPage + t.by).coerceIn(0, pager.pageCount - 1))
+            }
             val page = pager.currentPage
             val adding = page == places.size + 1
             val shown = places.getOrNull(page - 1)
@@ -434,8 +435,8 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             Column(Modifier.fillMaxSize()) {
                 val f = st?.forecast
                 val status = when {
-                    page == 0 -> "Map · climate · models · around"
-                    adding -> "Search by name, or use the phone's location"
+                    page == 0 -> if (host.hasMap) "Map · climate · models · around" else "Data · climate · models · around"
+                    adding -> if (host.canLocate) "Search by name, or use the phone's location" else "Search by name"
                     st == null -> ""
                     st.busy -> "Updating…"
                     st.note != null -> st.note!!
@@ -453,6 +454,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                     onRefresh = if (st != null && !st.busy) ({ st.force = true; st.asked++ }) else null,
                     onExplore = { scope.launch { pager.animateScrollToPage(if (page == 0) 1 + max(0, places.indexOf(store.selected)) else 0) } },
                     gear = gear,
+                    onPage = if (host.pointer) ({ i -> scope.launch { pager.animateScrollToPage(i) } }) else null,
                 )
                 HorizontalPager(
                     state = pager, modifier = Modifier.fillMaxWidth().weight(1f),
@@ -532,6 +534,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
 private fun TopBar(
     title: String, here: Boolean, status: String, pages: Int, page: Int, herePage: Int,
     onPlaces: () -> Unit, onRefresh: (() -> Unit)?, onExplore: () -> Unit, gear: @Composable () -> Unit,
+    onPage: ((Int) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -548,11 +551,13 @@ private fun TopBar(
                 // The pages, as marks: the map, here, a dot a place, and the add page's plus. The one shown is in the accent.
                 for (i in 0 until pages) {
                     val tint = if (i == page) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    // With a mouse (the desktop) a mark is clicked to turn to its page: no swipe there.
+                    val turn = if (onPage == null) Modifier else Modifier.clip(CircleShape).clickable(role = Role.Tab) { onPage(i) }.padding(3.dp)
                     when (i) {
-                        0 -> GlyphIcon(Glyph.MAP, tint, Modifier.padding(end = 5.dp).size(11.dp))
-                        pages - 1 -> GlyphIcon(Glyph.ADD, tint, Modifier.padding(end = 5.dp).size(11.dp))
-                        herePage -> GlyphIcon(Glyph.HERE, tint, Modifier.padding(end = 5.dp).size(9.dp))
-                        else -> Box(Modifier.padding(end = 5.dp).size(6.dp).clip(CircleShape).background(tint))
+                        0 -> GlyphIcon(Glyph.MAP, tint, turn.padding(end = 5.dp).size(11.dp))
+                        pages - 1 -> GlyphIcon(Glyph.ADD, tint, turn.padding(end = 5.dp).size(11.dp))
+                        herePage -> GlyphIcon(Glyph.HERE, tint, turn.padding(end = 5.dp).size(9.dp))
+                        else -> Box(turn.padding(end = 5.dp).size(6.dp).clip(CircleShape).background(tint))
                     }
                 }
                 if (status.isNotBlank()) Text(status, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
@@ -610,8 +615,8 @@ private fun PlacePage(
     onExplore: () -> Unit,
 ) {
     val usual = st.usual
-    val ctx = LocalContext.current
-    val words = remember { Wording(DateFormat.is24HourFormat(ctx), Locale.getDefault()) }
+    val is24 = LocalHost.current.is24Hour
+    val words = remember(is24) { Wording(is24, Locale.getDefault()) }
     val locale = words.locale
     fun clock(t: LocalDateTime): String = words.clock(t)
     fun weekday(d: LocalDate): String = words.weekday(d)

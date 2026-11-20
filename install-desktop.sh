@@ -6,7 +6,7 @@
 #   ./install-desktop.sh eufiles          just that one
 #   ./install-desktop.sh eumeter eulock   just those
 #
-# Apps: eumeter eusync eufiles eumessages eulock euclock eubrowser euoffice. Naming apps is
+# Apps: eumeter eusync eufiles eumessages eulock euclock euweather eubrowser euoffice. Naming apps is
 # how a new or risky one goes on by itself (2026-11-16): only the named apps
 # are built, stopped and replaced; everything else keeps running untouched.
 #
@@ -19,11 +19,11 @@ set -e
 cd "$(dirname "$0")"
 JBR=/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
 
-ALL_APPS=(eumeter eusync eufiles eumessages eulock euclock eubrowser euoffice)
+ALL_APPS=(eumeter eusync eufiles eumessages eulock euclock euweather eubrowser euoffice)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
-    eumeter|eusync|eufiles|eumessages|eulock|euclock|eubrowser|euoffice) APPS+=("$arg") ;;
+    eumeter|eusync|eufiles|eumessages|eulock|euclock|euweather|eubrowser|euoffice) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done

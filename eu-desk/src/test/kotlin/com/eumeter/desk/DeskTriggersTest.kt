@@ -17,7 +17,7 @@ class DeskTriggersTest {
     @Test fun onlyFamilyDesktopProgramsOtherThanEumeter() {
         assertEquals(EuApps.EUFILES, DeskTriggers.callerOf("eufiles"))
         assertNull(DeskTriggers.callerOf("eumeter"))
-        assertNull(DeskTriggers.callerOf("euweather"))   // no desktop program
+        assertNull(DeskTriggers.callerOf("eumaps"))   // no desktop program
         assertNull(DeskTriggers.callerOf("firefox"))
         assertNull(DeskTriggers.callerOf(null))
     }

@@ -1,6 +1,5 @@
 package com.eumeter.euweather
 
-import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,13 +24,49 @@ import java.io.File
 import java.time.LocalDateTime
 
 /**
+ * The few settings calls the store makes — SharedPreferences' own shape, so
+ * the phone hands its preferences over as they are (PhoneHost.kt) and the
+ * desktop keeps the same keys in a properties file (euweather-desktop).
+ */
+interface StorePrefs {
+    fun getString(key: String, def: String?): String?
+    fun getStringSet(key: String, def: Set<String>?): Set<String>?
+    fun getInt(key: String, def: Int): Int
+    fun getBoolean(key: String, def: Boolean): Boolean
+    fun edit(): Editor
+
+    interface Editor {
+        fun putString(key: String, value: String?): Editor
+        fun putStringSet(key: String, value: Set<String>?): Editor
+        fun putInt(key: String, value: Int): Editor
+        fun putBoolean(key: String, value: Boolean): Editor
+        fun apply()
+    }
+}
+
+/**
+ * WHERE A STORE KEEPS THINGS on its platform: the settings, the folder of
+ * kept answers and history (the phone's files/, the desktop's
+ * ~/.local/share/euweather), the carry folder eusync carries and its switch,
+ * and the refresh to re-arm when what is kept changes.
+ */
+interface StoreEnv {
+    val prefs: StorePrefs
+    val dir: File
+    val carryRoot: File
+    var carryEnabled: Boolean
+    /** The refresh while closed (the phone's Refresher.arm); nothing on the desktop. */
+    fun arm()
+}
+
+/**
  * What euweather keeps, all of it on this device: the saved places, which
- * lines and units are on (SharedPreferences), and the LAST forecast per
+ * lines and units are on (the preferences), and the LAST forecast per
  * place as the service sent it (a file each) — so the app opens on
  * something at once and still reads with no connection.
  */
-class Store(private val ctx: Context) {
-    private val prefs = ctx.getSharedPreferences("euweather", Context.MODE_PRIVATE)
+class Store(private val env: StoreEnv) {
+    private val prefs = env.prefs
 
     var places by mutableStateOf(loadPlaces()); private set
     var selectedKey by mutableStateOf(prefs.getString("selected", null)); private set
@@ -142,7 +177,7 @@ class Store(private val ctx: Context) {
         val old = places.firstOrNull { it.here }
         val p = Place("Here", "", lat, lon, here = true)
         if (old?.key == p.key) return old
-        if (old != null && places.none { !it.here && it.key == old.key }) ctx.filesDir.listFiles()?.filter { it.name.contains("_${old.key}") }?.forEach { it.delete() }
+        if (old != null && places.none { !it.here && it.key == old.key }) env.dir.listFiles()?.filter { it.name.contains("_${old.key}") }?.forEach { it.delete() }
         val wasShown = old != null && selectedKey == old.key
         places = listOf(p) + places.filterNot { it.here }
         savePlaces()
@@ -162,7 +197,7 @@ class Store(private val ctx: Context) {
         if (p.here) { hereFollows = false; prefs.edit().putBoolean("here_follows", false).apply() }
         places = places.filterNot { it == p }
         // Everything kept for it: forecasts (one per source), models, field, past years — unless another page is on the same spot.
-        if (places.none { it.key == p.key }) ctx.filesDir.listFiles()?.filter { it.name.contains("_${p.key}") }?.forEach { it.delete() }
+        if (places.none { it.key == p.key }) env.dir.listFiles()?.filter { it.name.contains("_${p.key}") }?.forEach { it.delete() }
         savePlaces()
         if (selectedKey == p.key) { selectedKey = places.firstOrNull()?.key; prefs.edit().putString("selected", selectedKey).apply() }
     }
@@ -217,7 +252,7 @@ class Store(private val ctx: Context) {
         }
     }
 
-    private fun modelsFile(p: Place) = File(ctx.filesDir, "models_${p.key}.json")
+    private fun modelsFile(p: Place) = File(env.dir, "models_${p.key}.json")
 
     /** The kept model comparison for [p] laid on [onto], and when it was fetched; null if none. Blocking. */
     fun cachedModels(p: Place, models: Set<Model>, onto: Forecast): Pair<List<ModelRun>, Long>? {
@@ -227,12 +262,12 @@ class Store(private val ctx: Context) {
     }
 
     fun keepModels(p: Place, json: String) {
-        val tmp = File(ctx.filesDir, "models_${p.key}.json.tmp")
+        val tmp = File(env.dir, "models_${p.key}.json.tmp")
         tmp.writeText(json)
         if (!tmp.renameTo(modelsFile(p))) tmp.delete()
     }
 
-    private fun cacheFile(p: Place, src: Model?) = File(ctx.filesDir, "forecast_${p.key}${src?.let { "_" + it.id }.orEmpty()}.json")
+    private fun cacheFile(p: Place, src: Model?) = File(env.dir, "forecast_${p.key}${src?.let { "_" + it.id }.orEmpty()}.json")
 
     /** The last forecast kept for [p], or null (none, or unreadable). Blocking. */
     fun cached(p: Place, src: Model? = source): Forecast? {
@@ -243,14 +278,14 @@ class Store(private val ctx: Context) {
 
     /** A kept file of another kind for [p] ("field_near", "climate_2016_2025"…), or null. */
     fun readKept(p: Place, kind: String): Pair<String, Long>? {
-        val f = File(ctx.filesDir, "${kind}_${p.key}.json")
+        val f = File(env.dir, "${kind}_${p.key}.json")
         return if (f.exists()) runCatching { f.readText() to f.lastModified() }.getOrNull() else null
     }
 
     fun keepAs(p: Place, kind: String, json: String) {
-        val tmp = File(ctx.filesDir, "${kind}_${p.key}.json.tmp")
+        val tmp = File(env.dir, "${kind}_${p.key}.json.tmp")
         tmp.writeText(json)
-        if (!tmp.renameTo(File(ctx.filesDir, "${kind}_${p.key}.json"))) tmp.delete()
+        if (!tmp.renameTo(File(env.dir, "${kind}_${p.key}.json"))) tmp.delete()
     }
 
     /** Keeps the service's answer for [p]; written whole or not at all. Blocking. */
@@ -271,7 +306,7 @@ class Store(private val ctx: Context) {
         // the forecast already on hand counts at once
         if (on) historyPlace?.let { p -> runCatching { File(cacheFile(p, source).path).takeIf { it.exists() }?.readText()?.let { keepHistory(it, source) } } }
         // keeping it is a reason for the background refresh in itself (every few hours), and no longer one once off
-        Refresher.arm(ctx)
+        env.arm()
     }
 
     /**
@@ -287,7 +322,7 @@ class Store(private val ctx: Context) {
     /** Whose weather is kept: "here" when euweather follows the phone, else the first saved place. */
     val historyPlace: Place? get() = places.firstOrNull { it.here } ?: places.firstOrNull()
 
-    private fun historyDir() = File(ctx.filesDir, "history")
+    private fun historyDir() = File(env.dir, "history")
 
     /**
      * Lays the passed hours of a /v1/forecast answer over the history files.
@@ -350,16 +385,16 @@ class Store(private val ctx: Context) {
     // which eusync carries; other devices' journals arriving there are taken
     // in when euweather opens or comes back.
 
-    val carrying: Boolean get() = com.eumeter.seam.EuCarry.enabled(ctx)
+    val carrying: Boolean get() = env.carryEnabled
     fun useCarrying(on: Boolean) {
-        com.eumeter.seam.EuCarry.setEnabled(ctx, on)
+        env.carryEnabled = on
         if (on) runCatching { carryIn() }
     }
 
     private val carryDevice: String by lazy {
         prefs.getString("carryDevice", null) ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("carryDevice", it).apply() }
     }
-    private fun carryDir() = File(com.eumeter.seam.EuCarry.root(ctx), com.eumeter.euweather.core.CarryPlaces.KIND)
+    private fun carryDir() = File(env.carryRoot, com.eumeter.euweather.core.CarryPlaces.KIND)
     private fun carryFold() = com.eumeter.common.CarryJournal.fold(
         carryDir().listFiles { f -> f.isFile && f.name.endsWith(".jsonl") }.orEmpty().map { runCatching { it.readText() }.getOrDefault("") },
     )
@@ -385,7 +420,7 @@ class Store(private val ctx: Context) {
         if (!carrying) return
         val fold = carryFold()
         val lines = com.eumeter.euweather.core.CarryPlaces.lines(places, fold, carryApplied, carryDevice, System.currentTimeMillis())
-        val mine = File(com.eumeter.seam.EuCarry.root(ctx), com.eumeter.common.CarryJournal.file(com.eumeter.euweather.core.CarryPlaces.KIND, carryDevice))
+        val mine = File(env.carryRoot, com.eumeter.common.CarryJournal.file(com.eumeter.euweather.core.CarryPlaces.KIND, carryDevice))
         com.eumeter.common.SafeFile.appendLines(mine, lines)
         // a long journal is rewritten to its standing lines
         if (mine.length() > 64 * 1024) com.eumeter.common.SafeFile.writeText(mine, com.eumeter.common.CarryJournal.compact(mine.readText()))

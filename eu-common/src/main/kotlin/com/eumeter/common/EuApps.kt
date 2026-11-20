@@ -31,7 +31,7 @@ object EuApps {
     val EUVIEW = App("euview", "com.eumeter.euview", null, "file viewer")
     /** eufiles' desktop program also opens files (euview's viewers live in it there). */
     val EUFILES = App("eufiles", "com.eumeter.eufiles", "eufiles", "file manager")
-    val EUWEATHER = App("euweather", "com.eumeter.euweather", null, "weather, with its figures shown")
+    val EUWEATHER = App("euweather", "com.eumeter.euweather", "euweather", "weather, with its figures shown")
     val EUMESSAGES = App("eumessages", "com.eumeter.eumessages", "eumessages", "every app's messages in one inbox")
     val EUBROWSER = App("eubrowser", "com.eumeter.eubrowser", "eubrowser", "web browser: Firefox and a thin layer")
     /** eulock's application id is com.eumeter.keys (euhome kept com.eumeter.eulock). */

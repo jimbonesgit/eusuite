@@ -1,9 +1,5 @@
 package com.eumeter.euweather
 
-import android.content.Context
-import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,7 +46,6 @@ import com.eumeter.look.EuSort
 import com.eumeter.look.EuSortArrow
 import com.eumeter.look.EuSortHead
 import com.eumeter.look.EuSortKey
-import java.io.File
 
 /** How each table was left (sorted, columns put away, filtered), while the app is open — a table reopened is as it was. */
 private val tableViews = HashMap<String, TableView>()
@@ -190,14 +184,11 @@ private fun TableTools(
     key: String, title: String, cols: List<TableCol>, rows: List<List<TableCell>>, order: List<Int>, view: TableView, use: (TableView) -> Unit,
     about: List<String>, onClose: () -> Unit,
 ) {
-    val ctx = LocalContext.current
+    val host = LocalHost.current
     val clip = LocalClipboardManager.current
     var said by remember(key) { mutableStateOf<String?>(null) }
     fun csv(): String = Csv.write(tableCsvRows(cols, rows, order, view, about))
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        said = runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(csv().toByteArray()) }; "Saved." }.getOrElse { "Couldn't save: ${it.message}" }
-    }
+    val save = host.rememberCsvSave { said = it }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         if (cols.size > 2) {
             Note("Columns shown (the first always is):")
@@ -222,8 +213,8 @@ private fun TableTools(
                 if (text.length > 400_000) said = "Too long to copy (${order.size} rows) — share or save it as a file."
                 else { clip.setText(AnnotatedString(text)); said = "Copied ${order.size} rows." }
             })
-            Pill("Share", onClick = { said = shareCsv(ctx, title, csv()) })
-            Pill("Save as file", onClick = { save.launch(fileName(title) + ".csv") })
+            if (host.canShare) Pill("Share", onClick = { said = host.shareCsv(title, csv()) })
+            Pill("Save as file", onClick = { save(fileName(title) + ".csv") { csv() } })
             Pill("Done", onClick = onClose)
         }
         said?.let { Note(it) }
@@ -233,25 +224,7 @@ private fun TableTools(
 private fun filterExample(cols: List<TableCol>): String =
     cols.drop(1).firstOrNull { it.numeric }?.let { "${it.title} > 20" } ?: "2003"
 
-private fun fileName(title: String): String = "euweather " + title.replace(Regex("[^A-Za-z0-9 _.-]+"), "-").trim().take(60)
-
-/**
- * The CSV out through the system's share sheet, as a FILE (a long table
- * would break a share sent as text: Android carries both through one
- * ~1 MB channel). Written to the app's cache, handed out by its own
- * FileProvider for that one share; nothing else of the app is reachable.
- */
-private fun shareCsv(ctx: Context, title: String, csv: String): String? = runCatching {
-    val dir = File(ctx.cacheDir, "shared").apply { mkdirs() }
-    dir.listFiles()?.forEach { it.delete() }
-    val f = File(dir, fileName(title) + ".csv")
-    f.writeText(csv)
-    val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
-    val send = Intent(Intent.ACTION_SEND).setType("text/csv").putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_SUBJECT, title)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    ctx.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    null
-}.getOrElse { "Couldn't share: ${it.message}" }
+internal fun fileName(title: String): String = "euweather " + title.replace(Regex("[^A-Za-z0-9 _.-]+"), "-").trim().take(60)
 
 // ── Cells in the person's units: the text as read, the number behind it as shown (so "High > 25" means 25 of THEIR degrees). ──
 internal fun com.eumeter.euweather.core.Units.tempCell(c: Float) = TableCell.num(tempOne(c), tempValue(c))

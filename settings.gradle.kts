@@ -56,3 +56,5 @@ include(":eu-widget-kit")
 include(":euclock")
 // euclock desktop (stage C5): the phone's core/ and shared/ screens compiled as source.
 include(":euclock-desktop")
+// euweather desktop: the phone's core/ and shared/ (every screen, the store) compiled as source.
+include(":euweather-desktop")

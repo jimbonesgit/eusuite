@@ -2,7 +2,6 @@ package com.eumeter.euweather
 
 import com.eumeter.euweather.core.Glyph
 import com.eumeter.euweather.core.GlyphIcon
-import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -41,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -182,8 +180,7 @@ private const val AROUND_FRESH_MS = 3 * 3_600_000L
  */
 @Composable
 fun AroundContent(store: Store, place: Place, zone: ZoneId?) {
-    val ctx = LocalContext.current
-    val h24 = remember { DateFormat.is24HourFormat(ctx) }
+    val h24 = LocalHost.current.is24Hour
     var around by remember(place.key) { mutableStateOf<Around?>(null) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember(place.key) { mutableStateOf<String?>(null) }

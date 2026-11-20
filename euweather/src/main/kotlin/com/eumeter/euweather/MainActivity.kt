@@ -11,7 +11,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -77,10 +77,11 @@ class MainActivity : ComponentActivity() {
                 val style = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            CompositionLocalProvider(LocalDark provides dark) {
+            val host = remember { PhoneHost(this@MainActivity) }
+            CompositionLocalProvider(LocalDark provides dark, LocalHost provides host) {
                 EuFamily(dark) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        App(store, resumed, wanted) { wanted = null }
+                        App(store, resumed, wanted, onWantedTaken = { wanted = null })
                     }
                 }
             }
@@ -94,21 +95,3 @@ class MainActivity : ComponentActivity() {
         resumed++
     }
 }
-
-/** The family link's kind for a place's page. */
-const val LINK_PLACE = "place"
-
-/** A place's page as a family link: its rounded spot (or "here"), which every device names the same. */
-fun placeLink(p: com.eumeter.euweather.core.Place) =
-    com.eumeter.common.EuLink(com.eumeter.common.EuApps.EUWEATHER.name, LINK_PLACE, p.page, label = p.name)
-
-enum class ThemeMode(val key: String, val label: String) { DARK("dark", "Dark"), LIGHT("light", "Light"), SYSTEM("system", "As the phone") }
-
-/** Whether euweather is drawn dark — the one answer every screen asks, so a chart and the screen round it never disagree. */
-val LocalDark = staticCompositionLocalOf { true }
-
-// THE LOOK is the family's own (docs/FAMILY_UI.md): palette, type scale and
-// shapes come from ui-core's EuFamilyTheme, copied in at build time
-// (sharedFamilyLook in build.gradle.kts) — amber #D4860A the one interactive
-// colour, red for what destroys. The warm DATA colours (temperature, the
-// sun) are named in Views.kt (graphColors), apart from the accent.

@@ -1,6 +1,5 @@
 package com.eumeter.euweather
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,7 +62,10 @@ internal enum class ExploreSection(val title: String, val about: (String) -> Str
 internal fun ExplorePage(store: Store, place: Place, forecastOf: (Place) -> Forecast?, live: Boolean, onOpen: (Place) -> Unit) {
     var started by remember { mutableStateOf(false) }
     LaunchedEffect(live) { if (live) started = true }
-    var section by rememberSaveable { mutableStateOf(ExploreSection.MAP) }
+    val host = LocalHost.current
+    // Where there is no map (the desktop), Explore opens on Data and has no Map chip.
+    val first = if (host.hasMap) ExploreSection.MAP else ExploreSection.DATA
+    var section by rememberSaveable { mutableStateOf(first) }
     // A spot held on the map, being explored for its climate (any spot on Earth, saved or not).
     var spot by remember { mutableStateOf<Place?>(null) }
     val scheme = MaterialTheme.colorScheme
@@ -80,7 +82,7 @@ internal fun ExplorePage(store: Store, place: Place, forecastOf: (Place) -> Fore
             }
             // WHAT of it.
             ChipRow {
-                for (s in ExploreSection.entries) FilterChip(selected = s == section, onClick = { section = s }, label = { EuLabel(s.title) })
+                for (s in ExploreSection.entries) if (s != ExploreSection.MAP || host.hasMap) FilterChip(selected = s == section, onClick = { section = s }, label = { EuLabel(s.title) })
             }
             Text(
                 section.about(place.name), Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
@@ -92,7 +94,8 @@ internal fun ExplorePage(store: Store, place: Place, forecastOf: (Place) -> Fore
                     verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
                 ) {
                     GlyphIcon(Glyph.MAP, scheme.onSurfaceVariant, Modifier.size(44.dp))
-                    Text("Radar, climate, the models' record and the land around — for each of your places.", color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    Text(if (host.hasMap) "Radar, climate, the models' record and the land around — for each of your places."
+                        else "Data since 1940, climate, the models' record and the land around — for each of your places.", color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 }
                 // Keyed by the place: each view's state is its place's, never the last one's under a new name.
                 else key(place.page, section) {
@@ -100,14 +103,14 @@ internal fun ExplorePage(store: Store, place: Place, forecastOf: (Place) -> Fore
                         // The map keeps one WebView across places: it moves to the place chosen.
                         ExploreSection.MAP -> Unit
                         ExploreSection.DATA -> DataExplorer(store, place, forecastOf(place)?.zone)
-                        ExploreSection.CLIMATE -> ClimateScreen(store, place, forecastOf(place), null, onDone = { section = ExploreSection.MAP }, header = false)
-                        ExploreSection.MODELS -> AccuracyScreen(store, place, onDone = { section = ExploreSection.MAP }, header = false)
+                        ExploreSection.CLIMATE -> ClimateScreen(store, place, forecastOf(place), null, onDone = { section = first }, header = false)
+                        ExploreSection.MODELS -> AccuracyScreen(store, place, onDone = { section = first }, header = false)
                         ExploreSection.AROUND -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
                             AroundContent(store, place, forecastOf(place)?.zone)
                         }
                     }
                 }
-                if (started && section == ExploreSection.MAP) ExploreMap(store, place, forecastOf(place), onOpen, onClimate = { spot = it })
+                if (started && section == ExploreSection.MAP && host.hasMap) host.ExploreMap(store, place, forecastOf(place), onOpen, onClimate = { spot = it })
             }
         }
 

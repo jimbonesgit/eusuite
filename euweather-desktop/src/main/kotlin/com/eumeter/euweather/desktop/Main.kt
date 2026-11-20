@@ -1,0 +1,153 @@
+package com.eumeter.euweather.desktop
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import com.eumeter.common.EuApps
+import com.eumeter.common.EuLink
+import com.eumeter.desk.DeskBackup
+import com.eumeter.desk.FamilySocket
+import com.eumeter.desk.SelfWindow
+import com.eumeter.euweather.App
+import com.eumeter.euweather.LINK_PLACE
+import com.eumeter.euweather.LocalDark
+import com.eumeter.euweather.LocalHost
+import com.eumeter.euweather.PageTurn
+import com.eumeter.euweather.ThemeMode
+import kotlinx.coroutines.delay
+
+/** Bumped to bring the window forward and count as "come back to" (a second launch, a family link). */
+private val raiseCount = mutableIntStateOf(0)
+/** A page a family link asked for (a place's spot, or "here"); taken by the screen. */
+private val wantedPage = mutableStateOf<String?>(null)
+
+/** The page an `eu://euweather/place/<spot>` link names, or null. */
+internal fun pageOf(link: String?): String? =
+    EuLink.parse(link)?.takeIf { it.app == EuApps.EUWEATHER.name && it.kind == LINK_PLACE }?.id?.ifBlank { null }
+
+/**
+ * euweather's family socket (eu-desk), the phone's offers where they make
+ * sense: `show` (a second launch brings this one forward), `open {link}` (a
+ * place's page), `use` (the weather lived through, behind the phone's two
+ * switches: DeskUse), `backup` / `restore` for eulock's sealed backups.
+ * Carrying for eusync needs no op here: eusync desktop picks up the carry
+ * folder itself (DeskStore). `hello` and `tones` are answered by the socket.
+ */
+private val door = FamilySocket("euweather", offers = listOf("open", DeskUse.OP, DeskBackup.BACKUP, DeskBackup.RESTORE)) { op, req ->
+    when (op) {
+        "show" -> { raiseCount.value++; SelfWindow.raise(); FamilySocket.ok() }
+        "open" -> {
+            val page = pageOf(req.optString("link")) ?: return@FamilySocket FamilySocket.err("not-a-link")
+            wantedPage.value = page; raiseCount.value++; SelfWindow.raise(); FamilySocket.ok()
+        }
+        "status" -> FamilySocket.ok()
+        DeskUse.OP -> DeskUse.answer(deskStore, req)
+        // the places and settings, the weather history and the carry folder under "data/" (the phone's backup:
+        // the last forecasts are the service's, fetched again); a restore is staged and put in place at the next start
+        DeskBackup.BACKUP -> DeskBackup.answerBackup(req) { out -> writeBackup(out) }
+        DeskBackup.RESTORE -> DeskBackup.answerRestore(req) { input -> DeskBackup.stage(DeskFiles.dir, input, "euweather") }
+        else -> null
+    }
+}
+
+/** What a backup holds: everything in euweather's folder but the service's own answers (fetched again) and half-written files. */
+internal fun backupSkips(path: String): Boolean =
+    path.endsWith(".tmp") || (!path.contains('/') && (path.startsWith("forecast_") || path.startsWith("models_")))
+
+internal fun writeBackup(out: java.io.OutputStream) {
+    val tar = com.eumeter.common.TarOut(out)
+    com.eumeter.common.EuTar.writeTree(DeskFiles.dir, tar, "data/", skip = ::backupSkips)
+    tar.finish()
+}
+
+fun main(args: Array<String>) {
+    val link = args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=")
+    if (!door.start() && !SelfWindow.secondCopyAllowed) {
+        val req = if (link != null) org.json.JSONObject().put("op", "open").put("link", link) else org.json.JSONObject().put("op", "show")
+        FamilySocket.ask(EuApps.EUWEATHER, req)
+        return
+    }
+    // a backup handed back by eulock is put in place now, before the store is read (this copy holds the socket: no other runs)
+    DeskBackup.applyPending(DeskFiles.dir)
+    wantedPage.value = pageOf(link)
+    com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("euweather") { com.eumeter.look.EuTide.enabled = it }
+    // places another device carried here (eusync), taken in at start — and again each time the window is come back to
+    runCatching { deskStore.carryIn() }
+    run()
+}
+
+/** How long the window may stay open before it counts as "come back to" again: a forecast older than half an hour is then renewed. */
+private const val LOOK_AGAIN_MS = 60 * 60_000L
+
+private fun run() = application {
+    // WM_CLASS pinned to "euweather" so the dock matches the desktop entry (the family's fix; inside application{})
+    remember {
+        runCatching {
+            val toolkit = java.awt.Toolkit.getDefaultToolkit()
+            val field = toolkit.javaClass.getDeclaredField("awtAppClassName")
+            field.isAccessible = true
+            field.set(toolkit, "euweather")
+        }
+    }
+    val back = remember { DeskBack() }
+    var turn by remember { mutableStateOf<PageTurn?>(null) }
+    Window(
+        onCloseRequest = ::exitApplication,
+        title = "euweather",
+        icon = painterResource("euweather-icon.png"),
+        state = rememberWindowState(size = DpSize(600.dp, 900.dp)),
+        // Escape is Back; Ctrl+PageUp / Ctrl+PageDown turn the pages (there is no swipe with a mouse)
+        onKeyEvent = { e ->
+            if (e.type != KeyEventType.KeyDown) false
+            else when {
+                e.key == Key.Escape -> back.back()
+                e.isCtrlPressed && e.key == Key.PageUp -> { turn = PageTurn((turn?.n ?: 0) + 1, -1); true }
+                e.isCtrlPressed && e.key == Key.PageDown -> { turn = PageTurn((turn?.n ?: 0) + 1, 1); true }
+                else -> false
+            }
+        },
+    ) {
+        val store = deskStore
+        val host = remember { DeskHost(back) }
+        // "Coming back to the app" (the phone's onResume): the window gaining focus, or another family program asking for it
+        var resumed by remember { mutableIntStateOf(0) }
+        LaunchedEffect(Unit) {
+            window.addWindowFocusListener(object : java.awt.event.WindowFocusListener {
+                override fun windowGainedFocus(e: java.awt.event.WindowEvent?) { runCatching { store.carryIn() }; resumed++ }
+                override fun windowLostFocus(e: java.awt.event.WindowEvent?) {}
+            })
+        }
+        LaunchedEffect(raiseCount.value) { if (raiseCount.value > 0) resumed++ }
+        // Left open: looked at again about hourly, so telling and the page shown stay current (no oftener than the phone's background)
+        LaunchedEffect(Unit) { while (true) { delay(LOOK_AGAIN_MS); resumed++ } }
+        // The family is warm and DARK; euweather is too unless asked otherwise (Settings › Appearance).
+        val dark = when (store.theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
+        CompositionLocalProvider(LocalDark provides dark, LocalHost provides host) {
+            com.eumeter.look.EuFamily(dark) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    App(store, resumed, wantedPage.value, onWantedTaken = { wantedPage.value = null }, turn = turn)
+                }
+            }
+        }
+    }
+}

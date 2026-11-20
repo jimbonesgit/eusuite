@@ -3,23 +3,12 @@ package com.eumeter.euweather
 import androidx.compose.material3.FilledTonalButton
 import com.eumeter.euweather.core.Glyph
 import com.eumeter.euweather.core.GlyphIcon
-import android.Manifest
-import android.annotation.SuppressLint
-import android.content.Context
-import android.content.pm.PackageManager
-import android.location.Location
-import android.location.LocationManager
-import android.os.Build
-import android.os.Looper
-import androidx.activity.compose.BackHandler
 import androidx.compose.ui.text.input.KeyboardType
 import com.eumeter.euweather.core.BEST_MATCH_ABOUT
 import com.eumeter.euweather.core.Condition
 import com.eumeter.euweather.core.Model
 import com.eumeter.euweather.core.Units
 import kotlin.math.roundToInt
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +50,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
@@ -119,16 +107,7 @@ internal fun ChipRow(modifier: Modifier = Modifier, content: @Composable RowScop
  * the settings page and the gear's quick switches.
  */
 @Composable
-internal fun rememberTelling(onAnswered: () -> Unit = {}): () -> Unit {
-    val ctx = LocalContext.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onAnswered() }
-    return {
-        if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        Refresher.arm(ctx)
-    }
-}
+internal fun rememberTelling(onAnswered: () -> Unit = {}): () -> Unit = LocalHost.current.rememberTelling(onAnswered)
 
 /**
  * ADD A PLACE — the page after the last place (Jim, 2026-11-18: "swipe
@@ -167,7 +146,8 @@ internal fun AddPlacePage(store: Store, onAdded: (Place) -> Unit, modifier: Modi
             }
         }
     }
-    val locate = rememberLocate(
+    val host = LocalHost.current
+    val locate = host.rememberLocate(
         onFound = { lat, lon -> onAdded(store.moveHere(roundCoord(lat), roundCoord(lon), asked = true)) },
         onFail = { note = it },
     )
@@ -192,12 +172,13 @@ internal fun AddPlacePage(store: Store, onAdded: (Place) -> Unit, modifier: Modi
                 if (p.detail.isNotBlank()) Text(p.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Row(Modifier.padding(start = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Only where the device can say where it is (the phone); the desktop adds places by name or from the map's spots.
+        if (host.canLocate) Row(Modifier.padding(start = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Pill(if (store.places.any { it.here }) "Update “Here”" else "Use my location", onClick = { note = null; locate() }, glyph = Glyph.HERE, filled = store.places.isEmpty())
         }
-        if (store.places.none { it.here }) Note("Once allowed, “Here” is the first page and follows the phone: its position is read when euweather is opened, rounded to about a kilometre before anything is asked for it.")
+        if (host.canLocate && store.places.none { it.here }) Note("Once allowed, “Here” is the first page and follows the phone: its position is read when euweather is opened, rounded to about a kilometre before anything is asked for it.")
         note?.let { Text(it, Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        Note("A spot without a name can be held on Explore's map and saved from there.")
+        if (host.hasMap) Note("A spot without a name can be held on Explore's map and saved from there.")
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -235,7 +216,7 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {},
         }
     }
     val colors = graphColors()
-    val pinCtx = LocalContext.current
+    val host = LocalHost.current
     val places = store.places
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -270,13 +251,7 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {},
                     IconBtn(Glyph.MORE, "More for ${p.name}", onClick = { menu = true })
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         // the phone's home (eumeter, or any launcher): this place's page, one tap away
-                        if (com.eumeter.seam.EuPin.supported(pinCtx)) {
-                            DropdownMenuItem(text = { EuLabel("Put on home screen") }, onClick = {
-                                menu = false
-                                com.eumeter.seam.EuPin.request(pinCtx, placeLink(p), p.name, R.mipmap.ic_launcher)
-                            })
-                            HorizontalDivider()
-                        }
+                        host.PlaceMenuItems(p) { menu = false }
                         // A place goes with everything kept for it (its forecasts, its thirty years): asked first, and said in red.
                         DropdownMenuItem(text = { EuLabel("Remove…", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; removing = p })
                     }
@@ -308,7 +283,7 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {},
  */
 @Composable
 fun MoreScreen(store: Store, onDone: () -> Unit) {
-    val ctx = LocalContext.current
+    val host = LocalHost.current
     var editing by remember { mutableStateOf<Condition?>(null) }
     var removing by remember { mutableStateOf<Condition?>(null) }
     // Bumped when the notification permission is answered, to re-read it.
@@ -318,7 +293,7 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
     editing?.let { c ->
         ConditionEditor(c, store.units, isNew = store.conditions.none { it.id == c.id }, onCancel = { editing = null }) { saved ->
             store.putCondition(saved); editing = null
-            if (saved.notify) tell() else Refresher.arm(ctx)
+            if (saved.notify) tell() else host.arm()
         }
         return
     }
@@ -369,13 +344,12 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
 
         val telling = listOfNotNull(if (store.tellRain) "rain within two hours" else null, if (store.tellFrost) "frost tonight" else null) + store.conditions.filter { it.notify }.map { it.name }
         Fold("Tell me", telling.joinToString(", ").replaceFirstChar { it.uppercase() }.ifBlank { "Nothing" }, key = "more-tell") {
-            store.selected?.let { Note("About ${it.name}, the place shown. Worked out on this phone from the forecast it already has.") }
-            SwitchRow("Rain within two hours", store.tellRain) { store.useTellRain(it); if (it) tell() else Refresher.arm(ctx) }
-            SwitchRow("Frost tonight", store.tellFrost) { store.useTellFrost(it); if (it) tell() else Refresher.arm(ctx) }
-            val blocked = remember(asked, store.anyTelling) {
-                store.anyTelling && !ctx.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
-            }
-            if (blocked) Note("Notifications are off for euweather in the phone's settings, so nothing can be told yet.")
+            store.selected?.let { Note("About ${it.name}, the place shown. Worked out on this ${host.device} from the forecast it already has." +
+                if (host.background) "" else " Told while euweather is open, which renews the forecast about hourly.") }
+            SwitchRow("Rain within two hours", store.tellRain) { store.useTellRain(it); if (it) tell() else host.arm() }
+            SwitchRow("Frost tonight", store.tellFrost) { store.useTellFrost(it); if (it) tell() else host.arm() }
+            val blocked = remember(asked, store.anyTelling) { store.anyTelling && host.notificationsBlocked() }
+            if (blocked) Note("Notifications are off for euweather in the ${host.device}'s settings, so nothing can be told yet.")
             Note("A condition tells you when one of its windows opens — switch that on in the condition itself.")
         }
 
@@ -383,7 +357,7 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
         // only once eusync says it carries the family's folders (its "carrier" offer) — never a switch that does nothing
         val carrier by androidx.compose.runtime.produceState(store.carrying) {
             value = value || kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.eumeter.seam.EuSeam.offers(ctx, com.eumeter.common.EuApps.EUSYNC, "carrier")
+                host.carrierPresent()
             }
         }
         if (carrier) {
@@ -408,43 +382,15 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
             Note("euweather keeps the weather of each hour that has passed, one line an hour, " +
                 "for " + (store.historyPlace?.let { if (it.here) "Here" else it.name } ?: "your first place") + ". " +
                 "It is the forecast model's own reading of that hour, for a grid point about a kilometre across — an estimate, not a weather station's measurement. " +
-                "While this is on, euweather records in the background about every six hours, whether or not you open it. " +
+                (if (host.background) "While this is on, euweather records in the background about every six hours, whether or not you open it. "
+                else "While this is on, euweather records while it is open, and from what it fetches. ") +
                 "Days it missed are filled in from the service's recent past when it can, up to about three months back. " +
                 "Those are for the spot " + (if (forHere) "Here" else "the place") + " is at now. A later reading of the same hour replaces it. " +
-                "Kept on this phone only; no coordinates are written to the history.")
-            if (keeping && forHere && store.hereFollows) {
-                // The one switch that reads the location with the app closed: asked for only when turned on, never before.
-                var bgAsked by remember { mutableStateOf(0) }
-                val bgAllowed = remember(bgAsked, store.historyFollows) { backgroundLocationAllowed(ctx) }
-                val askBack = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { bgAsked++ }
-                // From Android 10 the background permission can only be asked for once the ordinary one is held.
-                val askFore = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-                    bgAsked++
-                    if (ok && Build.VERSION.SDK_INT >= 29) askBack.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                }
-                val askForIt = {
-                    when {
-                        backgroundLocationAllowed(ctx) -> Unit
-                        !locationAllowed(ctx) -> askFore.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                        // on Android 11+ the system answers this by opening euweather's location page in settings
-                        Build.VERSION.SDK_INT >= 29 -> askBack.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                        else -> Unit
-                    }
-                }
-                SwitchRow("Follow the phone in the background", store.historyFollows) { on ->
-                    store.useHistoryFollows(on)
-                    if (on) askForIt()
-                }
-                if (!store.historyFollows) Note("Off: history is kept where Here was last set, when euweather was last open.")
-                else if (!bgAllowed) {
-                    Note("Location isn't allowed all the time, so history is kept where Here was last set, when euweather was last open. " +
-                        "To follow the phone, allow euweather's location “all the time” in the phone's settings.")
-                    TextButton(onClick = askForIt, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Allow") }
-                } else Note("Before each recording, Here moves to where the phone last was, from the position the phone already has. " +
-                    "No new position is asked for, and it is rounded to about a kilometre as always.")
-            }
+                "Kept on this ${host.device} only; no coordinates are written to the history.")
+            // The one switch that reads the location with the app closed (the phone only).
+            if (keeping && forHere && store.hereFollows) host.HistoryFollow(store)
             if (keeping) {
-                val eumeter = remember { com.eumeter.seam.EuSeam.installed(ctx, com.eumeter.common.EuApps.EUMETER) }
+                val eumeter = remember { host.eumeterPresent() }
                 if (eumeter) SwitchRow("Let eumeter record these", store.offeringHistory) { store.useOfferingHistory(it) }
                 if (eumeter) Note("eumeter keeps the same hours as its own data (temperature, rain, cloud, wind, pressure, humidity), " +
                     "to lay beside what you record there. Only the weather crosses, never where you were.")
@@ -485,31 +431,29 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
             }
         }
 
-        // The home-screen widget, offered from here: the launcher's own "add" sheet does the placing.
-        val widgets = remember { android.appwidget.AppWidgetManager.getInstance(ctx) }
-        if (widgets != null && widgets.isRequestPinAppWidgetSupported) Fold("Widgets", "Now, or the next day as a graph, on a home screen", key = "more-widget") {
-            Note("“Weather now”: the sky, the temperature and the one sentence — down to a single cell. “Weather graph”: the same over the next 24 hours as a graph, with the coming days under it. Either can be resized and given its own colours. While one is placed, the forecast is renewed about hourly.")
-            FilledTonalButton(onClick = { runCatching { widgets.requestPinAppWidget(android.content.ComponentName(ctx, WeatherWidget::class.java), null, null) } }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Add “Weather now”") }
-            FilledTonalButton(onClick = { runCatching { widgets.requestPinAppWidget(android.content.ComponentName(ctx, WeatherGraphWidget::class.java), null, null) } }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Add “Weather graph”") }
-        }
+        // The home-screen widgets, offered from here (the phone's launcher's own "add" sheet does the placing).
+        host.WidgetsFold()
 
-        Fold("Appearance", store.theme.label, key = "more-theme") {
+        Fold("Appearance", store.theme.label(host.device), key = "more-theme") {
             ChipRow {
-                for (t in ThemeMode.entries) FilterChip(selected = store.theme == t, onClick = { store.useTheme(t) }, label = { EuLabel(t.label) })
+                for (t in ThemeMode.entries) FilterChip(selected = store.theme == t, onClick = { store.useTheme(t) }, label = { EuLabel(t.label(host.device)) })
             }
             com.eumeter.look.EuTonesRow(Modifier.padding(horizontal = 8.dp))
         }
 
-        Fold("What leaves this phone", "Only the shown place's coordinates, rounded to about a kilometre", key = "more-data") {
+        Fold("What leaves this ${host.device}", "Only the shown place's coordinates, rounded to about a kilometre", key = "more-data") {
             SelectionContainer {
                 Text(
                     "The forecast comes from Open-Meteo (open-meteo.com), which serves the open weather models of national " +
                         "weather services, under CC BY 4.0. There is no account and no key.\n\n" +
                         "euweather sends it one thing: the coordinates of the place shown, rounded to two decimals. " +
-                        "Your location is read only once you have tapped Use my location and allowed it; from then on it is read when euweather " +
-                        "is opened, so that “Here” is where the phone is. What you ask to be told is worked out on this " +
-                        "phone; with nothing to tell and no widget placed, euweather fetches only while it is open. " +
-                        "The map asks its tile services for the tiles in view, as any map does. Measuring the models against a thermometer " +
+                        (if (host.canLocate) "Your location is read only once you have tapped Use my location and allowed it; from then on it is read when euweather " +
+                            "is opened, so that “Here” is where the phone is. What you ask to be told is worked out on this " +
+                            "phone; with nothing to tell and no widget placed, euweather fetches only while it is open. "
+                        else "This ${host.device}'s location is never read: places are found by name. What you ask to be told is worked out on this " +
+                            "${host.device}, and euweather fetches only while it is open. ") +
+                        (if (host.hasMap) "The map asks its tile services for the tiles in view, as any map does. " else "") +
+                        "Measuring the models against a thermometer " +
                         "— only if you ask for it — sends aviationweather.gov a box about 150 km across around the place.\n\n" +
                         "Where each figure comes from is under Source, on every view.",
                     Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -525,7 +469,7 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
             title = if (c.name.isBlank()) "Remove this condition?" else "Remove “${c.name}”?",
             text = "Its limits go with it; nothing else changes.",
             confirm = "Remove", destructive = true,
-            onConfirm = { store.removeCondition(c.id); removing = null; Refresher.arm(ctx) },
+            onConfirm = { store.removeCondition(c.id); removing = null; host.arm() },
             onDismiss = { removing = null },
         )
     }
@@ -538,7 +482,7 @@ internal fun Note(text: String) {
 
 /** A settings switch, the family's (EuSwitchRow), in this page's 8 dp inner gutter. */
 @Composable
-private fun SwitchRow(title: String, on: Boolean, set: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, on: Boolean, set: (Boolean) -> Unit) {
     EuSwitchRow(title, on, set, Modifier.padding(horizontal = 8.dp))
 }
 
@@ -601,49 +545,4 @@ private fun ConditionEditor(c: Condition, units: Units, isNew: Boolean, onCancel
         SwitchRow("Tell me when a window opens", notify) { notify = it }
         Spacer(Modifier.height(24.dp))
     }
-}
-
-/**
- * "Use my location": asks for COARSE location the moment it is tapped (never
- * before), then takes the freshest fix the phone already has, or asks for one.
- */
-@Composable
-internal fun rememberLocate(onFound: (Double, Double) -> Unit, onFail: (String) -> Unit): () -> Unit {
-    val ctx = LocalContext.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) locate(ctx, onFound, onFail) else onFail("Location wasn't allowed.")
-    }
-    return {
-        if (ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) locate(ctx, onFound, onFail)
-        else ask.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-    }
-}
-
-/** Has "Use my location" been allowed? (Only then is the position ever read.) */
-internal fun locationAllowed(ctx: Context): Boolean = ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-
-@SuppressLint("MissingPermission")
-internal fun locate(ctx: Context, onFound: (Double, Double) -> Unit, onFail: (String) -> Unit) {
-    val lm = ctx.getSystemService(LocationManager::class.java) ?: return onFail("This phone has no location service.")
-    val providers = runCatching { lm.getProviders(true) }.getOrDefault(emptyList())
-    val last: Location? = providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
-    // Weather doesn't move with a street: a fix from the last two hours will do.
-    if (last != null && System.currentTimeMillis() - last.time < 2 * 3_600_000L) return onFound(last.latitude, last.longitude)
-    // Each source in turn: one that is on but silent (the network one indoors with no Wi-Fi nearby, or on an emulator)
-    // must not be the end of it while another could still answer.
-    val order = listOf(LocationManager.NETWORK_PROVIDER, "fused", LocationManager.GPS_PROVIDER).filter { it in providers }
-    if (order.isEmpty()) return if (last != null) onFound(last.latitude, last.longitude) else onFail("Location is switched off.")
-    val gaveUp = { if (last != null) onFound(last.latitude, last.longitude) else onFail("Couldn't find where you are.") }
-    fun tryFrom(i: Int) {
-        if (i >= order.size) return gaveUp()
-        runCatching {
-            if (Build.VERSION.SDK_INT >= 30) {
-                lm.getCurrentLocation(order[i], null, ctx.mainExecutor) { loc -> if (loc != null) onFound(loc.latitude, loc.longitude) else tryFrom(i + 1) }
-            } else {
-                @Suppress("DEPRECATION")
-                lm.requestSingleUpdate(order[i], { loc -> onFound(loc.latitude, loc.longitude) }, Looper.getMainLooper())
-            }
-        }.onFailure { tryFrom(i + 1) }
-    }
-    tryFrom(0)
 }

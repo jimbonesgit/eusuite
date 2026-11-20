@@ -11,7 +11,7 @@ Jim names an app, find it here first. Names are always lowercase.
 | **eumaps** | Food-finder map. Has its own `eumaps/CLAUDE.md`. | `eumaps/` (web), `eumaps/android/` | Web app + Gradle module |
 | **euview** | File viewer. | `euview/` | Gradle module |
 | **eufiles** | File manager. | `eufiles/` | Gradle module |
-| **euweather** | See its folder. | `euweather/` | Gradle module |
+| **euweather** | Weather read as one graph, every claim with its figures and source (Open-Meteo; no account). The desktop draws the phone's own screens: `core/` and `shared/` (every screen, the store) are compiled by both; what differs is injected through `shared/Host.kt`. See `euweather/README.md`. | `euweather/` (phone), `euweather-desktop/` | Gradle modules |
 | **eumessages** | Chats and texts in one inbox: notifications from every app, plus its own clients (SMS as default SMS app, Signal as a linked device; Telegram/Matrix planned). Has internet (Jim, 2026-11-20). Mail is eumail's, shown here through the seam as the person chooses. WhatsApp stays notification/Web-based. Plan: `docs/EUMESSAGES_CLIENTS.md`. | `eumessages/` (phone), `eumessages-desktop/` (reads the desktop notification bus; same store layout) | Gradle modules |
 | **eubrowser** | Web browser = Firefox + a thin layer of ours. **Read `eubrowser/CLAUDE.md` before touching it** — it is NOT a Gradle module and Firefox's source lives outside this repo. | `eubrowser/` | Scripts + layer |
 | **eumail** | Mail = Thunderbird for Android + a thin layer of ours (family look, the family seam). **Read `eumail/CLAUDE.md` before touching it** — NOT a Gradle module; Thunderbird's source lives outside this repo. Plan: `docs/EUMAIL.md`. Mark: M12 (Jim, 2026-11-20). | `eumail/` | Scripts + layer |

@@ -152,7 +152,10 @@ is not, what radar cannot see, what thirty days cannot tell).
   coordinate before anything is asked for it. Never in the background.
 - **Peeking costs nothing:** a page asks the network only while it is the
   one settled on; a neighbour seen mid-swipe shows what is kept.
-- **Fetching:** while open; in the background only while something is to be
+- **Fetching:** the same code on the phone and the desktop (shared/), so the
+  same manners; on the desktop "coming back" is the window gaining focus,
+  and once an hour while left open. Never in the background there.
+- **Fetching (phone):** while open; in the background only while something is to be
   told or a widget is placed (`Refresher.arm`). Never per keystroke, never
   more often than the data changes.
 - **Unknown is NaN, never 0.**
@@ -165,12 +168,26 @@ is not, what radar cannot see, what thirty days cannot tell).
   forecast model and parsers, the service's URLs, wording, units,
   conditions, alerts, and every drawing (graph, glyphs, field, year chart).
   A desktop host can compile this directory as it is.
-- `src/main/kotlin/...` — Android: `Store` (prefs + kept answers),
-  `Screen` (the pages, the top bar, a place's page), `Days` (the day rows
-  and a day's detail), `Icons` (the few drawn icons), `Overlays` (Places,
-  More), `Views` (Around, Climate), `Sources`, `AccuracyScreen`,
-  `MapScreen` (Explore; + `assets/map/index.html`), `Background` (hourly
-  job, notifications), `Widget`.
+- `src/main/kotlin/.../shared/` — every SCREEN and the store, compiled by
+  the phone module AND by `euweather-desktop` (as euclock's `shared/`):
+  `Store` (settings through `StorePrefs`, kept answers, history, carry),
+  `Screen` (the pages, the top bar, a place's page), `Days`, `Icons`,
+  `Overlays` (Add a place, Places, Settings), `Views` (Around, Climate),
+  `Sources`, `AccuracyScreen`, `Explore`, `DataExplorer`, `DataTable`,
+  `Fold`, `WidgetWords`. `Host.kt` is the one seam: `WeatherHost`, what
+  only the platform can do (location, telling, widgets, the map, share and
+  save, Back), given at the root as `LocalHost`.
+- `src/main/kotlin/...` — the phone only: `MainActivity`, `PhoneHost`
+  (the phone's `WeatherHost`, `Store(ctx)`, location), `MapScreen`
+  (Explore's map; + `assets/map/index.html`), `Background` (hourly job,
+  notifications), `Widget`, `FamilyOffers`, `App`.
+- `../euweather-desktop/` — the desktop program: a window, `DeskHost`
+  (Escape = Back, the save dialog, notifications while open; no location,
+  no map, no widgets), `DeskStore` (`~/.local/share/euweather/`: the
+  phone's file names, settings in `euweather.properties` beside them, the
+  carry folder eusync desktop picks up), `DeskUse` (`use` on the family
+  socket behind the phone's two switches), backup/restore for eulock. Its
+  tests are the phone's JVM tests plus its own (`DeskStoreTest`).
 - `src/test` — unit tests on handwritten answers; nothing touches the network.
 - `src/preview` — `GraphPreviewTest`, rendered through `:desktop`'s test
   source set into `build/preview/*.png`:
