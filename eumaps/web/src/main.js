@@ -746,8 +746,9 @@ function initDivider() {
   };
   const height = () => (isClosed() ? maxH() : w.style.height ? parseFloat(w.style.height) : w.getBoundingClientRect().height);
   // Released near an end, it goes to the end; anywhere else it stays exactly where it was let go.
-  const settle = (h, { remember = true } = {}) => {
-    const snapped = h < 40 ? 0 : h > maxH() - 40 ? maxH() : h;
+  // `exact`: a height the app puts back (where the list stood before a card) is not snapped again.
+  const settle = (h, { remember = true, exact = false } = {}) => {
+    const snapped = exact ? Math.max(0, Math.min(maxH(), h)) : h < 40 ? 0 : h > maxH() - 40 ? maxH() : h;
     w.classList.remove('is-dragging');
     setH(snapped);
     if (remember) {
@@ -757,7 +758,7 @@ function initDivider() {
     syncBar();
     return snapped;
   };
-  const openH = () => Math.min(maxH() - 160, read(MAP_OPEN_KEY) || Math.round(main.clientHeight * 0.38));
+  const openH = () => Math.max(48, Math.min(maxH() - 160, read(MAP_OPEN_KEY) || Math.round(main.clientHeight * 0.38))); // (a short screen: still a window onto the map, never below the fold)
   d.addEventListener('pointerdown', (e) => { pointer = e.pointerId; try { d.setPointerCapture(pointer); } catch { /* a pointer the browser does not track */ } startY = e.clientY; startH = height(); moved = false; w.classList.add('is-dragging'); e.preventDefault(); });
   d.addEventListener('pointermove', (e) => {
     if (e.pointerId !== pointer) return;
@@ -2608,10 +2609,15 @@ const CARD_MIN_PANE = 260;
  */
 function makeRoomForCard() {
   if (!stackedLayout() || !app.divider) { syncCardFull(); return; }
-  const pane = app.divider.maxH() - app.divider.height();
-  if (pane < CARD_MIN_PANE) {
+  const maxH = app.divider.maxH();
+  // On a short screen (a phone turned sideways, the keyboard up) the card takes at most 60 % — the
+  // map keeps a window of at least 30 %: raising the card must never fold the map away (it read as
+  // the map disappearing whenever a place was opened sideways).
+  const room = Math.min(CARD_MIN_PANE, Math.round(maxH * 0.6));
+  const pane = maxH - app.divider.height();
+  if (pane < room) {
     if (app.paneBeforeCard == null) app.paneBeforeCard = app.divider.height();
-    app.divider.settle(Math.max(0, Math.min(app.divider.openH(), app.divider.maxH() - CARD_MIN_PANE)), { remember: false });
+    app.divider.settle(Math.max(48, Math.round(maxH * 0.3), Math.min(app.divider.openH(), maxH - room)), { remember: false });
   }
   syncCardFull();
 }
@@ -2622,9 +2628,9 @@ function setCardFull(full) {
     const main = $('.main').clientHeight;
     if (full) {
       if (app.preFullH == null) app.preFullH = app.divider.height();
-      app.divider.settle(Math.min(app.divider.height(), Math.round(main * CARD_FULL_SHARE)), { remember: false });
+      app.divider.settle(Math.min(app.divider.height(), Math.max(48, Math.round(main * CARD_FULL_SHARE))), { remember: false }); // a sliver, never folded away (under 40 px the bar folds it)
     } else {
-      app.divider.settle(app.preFullH ?? app.divider.openH(), { remember: false });
+      app.divider.settle(app.preFullH ?? app.divider.openH(), { remember: false, exact: app.preFullH != null });
       app.preFullH = null;
     }
   }
@@ -2646,7 +2652,7 @@ function closePlace() {
   // The way drawn to this place STAYS on the map (Jim, 2026-11-20) — its pill on the map closes it.
   if (app.transit && app.transit.key === app.openKey) app.transit = null;
   // Raised for the card: back where the list stood.
-  if (app.paneBeforeCard != null && app.divider && stackedLayout()) app.divider.settle(app.paneBeforeCard, { remember: false });
+  if (app.paneBeforeCard != null && app.divider && stackedLayout()) app.divider.settle(app.paneBeforeCard, { remember: false, exact: true });
   app.paneBeforeCard = null;
   app.preFullH = null;
   app.pendingPlace = null;
