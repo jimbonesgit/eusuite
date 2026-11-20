@@ -25,7 +25,8 @@
 #
 # Size (measured 2026-11-20 at coda-26.04.5.3-1): about 470 MB downloaded once
 # (one commit, no history); on disk 2.3 GB (src, with .git) + 1.9 GB (android)
-# before building. The builds add tens of GB (docs/FOR_JIM.md).
+# before building; the translations about 200 MB more (Gerrit sends every
+# language's files; only LANGS are checked out). The builds add tens of GB (docs/FOR_JIM.md).
 set -euo pipefail
 PIN="coda-26.04.5.3-1"     # Collabora Office 26.04.5.3, 2026-11-04; the layer was laid against it
 GERRIT="https://gerrit.collaboraoffice.com/online"
@@ -68,6 +69,25 @@ if [ -e "$DROID/.git" ]; then
 else
   git -C "$SRC" worktree add -q --force --detach "$DROID" "$sha"
 fi
+
+# The interface translations (Collabora's translations repository, one commit, only the
+# languages in euoffice/layer.py LANGS), shared by both trees as engine/translations.
+val() { python3 -I -c "import sys; sys.path.insert(0, '$HERE'); import layer; print($1)"; }
+TR="$ROOT/translations"
+TR_URL="$(val layer.TRANSLATIONS)"; TR_BRANCH="$(val layer.TRANSLATIONS_BRANCH)"
+TR_LANGS="$(val "' '.join('source/' + l for l in layer.LANGS if l != 'en-US')")"
+if [ ! -d "$TR/.git" ]; then
+  echo "fetching translations ($TR_BRANCH, about 200 MB) …"
+  git clone -q --depth 1 --no-checkout --branch "$TR_BRANCH" "$TR_URL" "$TR"
+else
+  git -C "$TR" fetch -q --depth 1 origin "$TR_BRANCH" && git -C "$TR" checkout -q --force --detach FETCH_HEAD
+fi
+git -C "$TR" sparse-checkout set $TR_LANGS
+git -C "$TR" checkout -q --force
+for t in "$SRC" "$DROID"; do
+  [ -L "$t/engine/translations" ] || [ ! -e "$t/engine/translations" ] && ln -sfn "$TR" "$t/engine/translations"
+done
+echo "translations: $(echo $TR_LANGS | sed 's#source/##g') (+ English) at $TR"
 
 echo "desktop tree: $SRC"
 echo "phone tree:   $DROID"

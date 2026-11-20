@@ -24,6 +24,17 @@ decisions, the findings and the open questions. Background research:
    satisfy me — that is part of the need for euoffice."* The desktop
    euoffice is Collabora's Qt6 app from the same tree, with the same layer.
 
+5. **The mark: E3** (Jim, later the same day) — the outlined page with
+   its corner folded, holding a sheet's 3 × 3 grid of dots growing like
+   the dial (`euoffice/art/mark-candidates.png`). Laid by
+   `euoffice/art/lay_mark.py E3`.
+6. **Local Zotero: yes** — *"local zotero would be awesome"* (§4).
+7. **"All microsoft compatibility to start"** (§5): Office save formats,
+   no "keep ODF?" question, Office-compatible options on, Gelasio and
+   Selawik bundled with their replacement-table entries.
+8. **Languages to start: English, French, Japanese, German**, easy to
+   extend (§9).
+
 ## 2. What euoffice is
 
 Collabora Office (Collabora Productivity, MPL-2.0; its engine is
@@ -66,6 +77,13 @@ up; this is why the patch set is tiny):
 | `android/app/src/main/res/values/themes.xml` | `LibreOfficeTheme` takes the family amber + ground | native screens (document browser, settings) |
 | `qt/DBusService.cpp/.hpp` | session-bus name `com.eumeter.euoffice` | with Collabora's name a second launch would hand files to an installed Collabora Office |
 | `qt/coda-qt.cpp` | desktop file name and icon `euoffice`; two command-line texts | the window must belong to euoffice's menu entry and icon, not Collabora's |
+| `android/…/FileUtilities.java`, `LibreOfficeUIActivity.java` | new documents .docx/.xlsx/.pptx | Microsoft formats first (§5) |
+| `android/lib/build.gradle` | the APK carries Gelasio, Selawik and the thesaurus files | §5, §9 |
+| `qt/WebView.cpp` (+ upstream's blank Office files laid as desktop templates) | new documents .docx/.xlsx/.pptx | §5 |
+| `browser/src/app/ServerConnectionService.ts`, `browser/html/cool.html.m4` | "local Zotero": start the plugin when local Zotero answers; let the page reach localhost:23119 | §4.1 |
+
+**Layer files beside the engine:** `engine/euoffice.xcd` (the defaults of §5)
+and the two fonts, laid into the engine's runnable tree by both build.sh.
 
 **Layer-only files:** the phone seam provider and link activity (Java),
 the desktop launcher, the desktop family door (`euoffice-family.py`), the
@@ -107,7 +125,7 @@ itself the default.
 
 Checked in the source at the pinned tag: no telemetry and no update check
 in the Android or Qt app. Things that reach the network, all opt-in or
-person-initiated: Zotero (§4), the AI helpers (only with a provider the
+person-initiated: Zotero (§4; local Zotero first on the desktop), the AI helpers (only with a provider the
 person configures), opening a document from a remote server, the e-signing
 service (eideasy, only when used), Help links (open in the browser), and
 the Android "rate this app" prompt, which is compiled in only with
@@ -122,106 +140,175 @@ Android manifest (Decision 3).
 - It is a plugin in the editor UI that talks **directly to Zotero's web
   API** (`api.zotero.org/users/<id>/…`, v3) with **the person's own API
   key**, and fetches citation styles from `www.zotero.org/styles`.
-- It switches itself on **only when a key is set** (`zoteroAPIKey` in the
-  view settings; desktop: Options). No key = no Zotero menu, no network:
-  exactly "optional, off until set up", with no change from us.
+- Upstream switches it on **only when a key is set** (`zoteroAPIKey` in the
+  view settings; desktop: Options). No key = no Zotero menu, no network.
 - **Not on phones:** upstream starts the plugin only when
   `!isSmallScreenDevice()` — tablets and the desktop get it, phones do not.
 - **Interchange with Word/LibreOffice + Zotero desktop:** citations are
   stored as `ADDIN ZOTERO_ITEM CSL_CITATION {…}` fields (or reference
   marks/bookmarks), the same as Zotero's own Word and LibreOffice plugins,
-  so a document moves between them and stays live (the code reads item
-  URIs the way Zotero desktop writes them).
-- The Qt app sets `LocalContentCanAccessRemoteUrls` so the page may reach
-  api.zotero.org; nothing else is needed for the online path.
+  so a document moves between them and stays live.
 
-**Offline / local Zotero — possible, not there yet:**
+### 4.1 The person's own Zotero, on the desktop (built 2026-11-20, Jim: "local zotero would be awesome")
 
-- **Desktop, Zotero 7's local API** (`http://localhost:23119/api/`, turned
-  on in Zotero › Settings › Advanced › "Allow other applications on this
-  computer to communicate with Zotero"): it answers the same v3 paths with
-  user id `0` and no key, and formats citations with Zotero's installed
-  styles. Collabora's plugin hard-codes `https://api.zotero.org` (17
-  places) and asks `/keys/<key>` for the user id, so using it needs a
-  **patch** (a base-URL switch and user id 0 when "local" is chosen) — over
-  the few-lines limit, so it waits for Jim's yes. Unverified: whether
-  Zotero's local server accepts requests from the editor's page origin
-  (it guards against browser pages); if not, the Qt side would forward
-  them (a further patch).
-- **Phone (and desktop without Zotero running): a picked Zotero data
-  folder** (`zotero.sqlite`, read-only): euoffice would answer the same
-  v3 paths itself from the database, with bundled CSL styles (MIT-licensed
-  citeproc-js + the CSL style repository, CC BY-SA). Larger work: a stage
-  of its own (§5, E4). euview already reads a picked Zotero folder
-  (`euview/…/ZoteroData.kt`, another agent's work) — share that reading,
-  don't write it twice (INTEGRATION §10.1).
-- Styles offline: bundle the common styles (APA, Chicago, MLA, IEEE,
-  Harvard, Vancouver) so even the online path works without
-  `zotero.org/styles` once set up.
+Zotero 7 answers the same API on the same computer:
+`http://localhost:23119/api/`, user id `0`, no key, once Zotero ›
+Settings › Advanced › **"Allow other applications on this computer to
+communicate with Zotero"** is on.
 
-No request was ever made to Zotero's API while setting up.
+- **The routing is ours, layer-only** (`euoffice/branding/branding.js`):
+  on the desktop app it asks Zotero once, while the page loads
+  (`GET /api/users/0/items/top?limit=1&v=3`, a plain request with no custom headers, so no CORS preflight). If Zotero answers, **local
+  wins**: every request the plugin makes to `api.zotero.org` goes to
+  Zotero instead (`users/<anyone>` → `users/0`, the key dropped), and the
+  plugin's "whose key is this?" (`/keys/<key>`) is answered in the page
+  with the local library. Nothing leaves the computer.
+- If Zotero does not answer: with a key set, the web API exactly as
+  upstream; with no key, no Zotero (upstream's rule).
+- **One named PATCH** (`euoffice/desktop/apply.py`, "local Zotero", two
+  edits): `ServerConnectionService.ts` starts the plugin with
+  `euofficeZoteroLocalKey()` when the person set no key (it returns a
+  stand-in only when local Zotero answered), and the page's
+  Content-Security-Policy (`browser/html/cool.html.m4`, `connect-src`)
+  admits `http://localhost:23119` — upstream's policy allows `https:` only.
+- The plugin's library id while local is `local` (what Zotero itself
+  writes in unsynced items' URIs), so its "citations may be unreachable"
+  notice stays quiet for documents made with Zotero's own Word/LibreOffice
+  plugin from the same unsynced library; a synced library's documents
+  (`users/<number>/…`) may show that notice once — harmless.
+- Not covered yet: citation **styles** still come from www.zotero.org (the
+  plugin's style list); without network, the style already set in a
+  document keeps working. If Zotero starts after the document opened, the
+  Zotero menu appears on the next document.
+- **Unverified until built:** that Zotero's local API supports every
+  request the plugin makes (`groups`, `collections`, `include=citation,bib`
+  and `format=bib` with a `style`; Zotero's documentation says the local
+  API formats with the styles installed in Zotero), and that Zotero
+  accepts requests from the editor's page (next).
 
-## 5. Microsoft compatibility
+### 4.2 How to check that Zotero accepts the page's requests (CORS / origin)
 
-**Fonts (metric-compatible, so docx/xlsx/pptx lay out as in Office):**
+The editor page is loaded from `file://`, so its requests carry
+`Origin: null`. Zotero's local server guards against web pages; whether it
+answers such a request, and with which CORS headers, decides everything.
 
-| Office font | Free match (same widths) | Licence | Bundled? |
-|---|---|---|---|
-| Calibri | Carlito | SIL OFL 1.1 | yes, phone and desktop (upstream) |
-| Cambria | Caladea | Apache 2.0 | yes, phone and desktop (upstream) |
-| Arial / Times New Roman / Courier New | Liberation Sans / Serif / Mono 2.1.5 | SIL OFL 1.1 | yes, phone and desktop (upstream) |
-| Arial Narrow | Liberation Sans Narrow 1.07 | GPL-2 with font exception | yes (desktop; the phone takes `Liberation*`) |
-| Georgia | Gelasio | SIL OFL 1.1 | **no** — the engine substitutes Times New Roman's match (wrong widths) |
-| Segoe UI | Selawik (Microsoft) | SIL OFL 1.1 | **no** |
-| Aptos (Office's default since 2024) | none known | — | no |
+1. Zotero 7 running, the setting above on.
+2. From a terminal, as the page would ask:
 
-The engine builds with `--with-fonts` (desktop: all of LibreOffice's
-bundled fonts in `instdir/share/fonts`; phone: upstream's Gradle copies
-`Liberation*`, `Caladea-*`, `Carlito-*`, `Gen*`, `EmojiOne*`, `opens___`
-into the APK). The engine's font table (`officecfg/…/VCL.xcu`) already
-maps Calibri↔Carlito and Cambria↔Caladea. So the asked-for fonts are
-bundled by upstream; euoffice adds nothing yet. Proposed (E2): add Gelasio
-and Selawik (OFL) and their two substitution rows, as a layer-only font
-folder and a configuration file beside the engine's.
+       curl -si -H 'Origin: null' \
+         'http://localhost:23119/api/users/0/items/top?limit=1&v=3' | head -20
 
-**The fidelity knobs** (LibreOffice engine settings; all reachable as
-configuration, so a layer can set defaults without patching code):
+   Good: `HTTP/1.1 200` **and** `Access-Control-Allow-Origin: *` (or
+   `null`). A 200 without that header means the page's `fetch` is refused
+   by the browser engine even though Zotero answered. A 403 means Zotero
+   refuses page-like requests outright.
+3. In euoffice itself: start it with `QTWEBENGINE_REMOTE_DEBUGGING=3311
+   euoffice`, open `http://localhost:3311` in a browser, pick the document
+   page, and in its console:
 
-- **Default save format** per kind (`Setup/Factories/*/ooSetupFactoryDefaultFilter`,
-  Options › Load/Save › "Always save as"): ODF or the Office formats.
-  Collabora's apps save back in the format the file came in; on the phone,
-  starting to edit an Office file asks whether to convert it to ODF
-  (`requestForOdf`) — kept, it is the person's choice.
-- **Warn when not saving in ODF** (`Common/Save/Document/WarnAlienFormat`).
-- **Microsoft Office options** (Options › Load/Save › Microsoft Office):
-  convert embedded objects (MathType↔Math, Word/Excel/PowerPoint objects),
-  export character highlighting as highlighting vs shading
-  (`Common/Filter/Microsoft/Export/CharacterHighlighting`), create Office
-  lock files (`…/Import/CreateMSOLockFiles`) so Office users see the file
-  is open.
-- **Calc:** recalculation on load for Excel 2007+ files
-  (`Calc/Formula/Load/OOXMLRecalcMode`: never / always / ask — "never"
-  keeps Excel's cached results, the most faithful view); formula syntax
-  (Calc A1 / Excel A1 / Excel R1C1).
-- **Writer compatibility options** (Options › Writer › Compatibility; set
-  per document by the docx import): printer metrics, spacing between
-  paragraphs and tables, MS-Word-compatible trailing blanks, tab stops
-  relative to indent, justified lines with manual breaks.
-- **Font replacement table** (Options › Fonts) for a person's own
-  substitutions; **embed fonts** in a document (File › Properties › Font)
-  so it looks the same in Office.
+       fetch('http://localhost:23119/api/users/0/items/top?limit=1&v=3').then(r => r.status)
 
-## 6. Stages
+   `200` = local Zotero works as built. A CORS or network error = use the
+   fallback.
+
+### 4.3 The fallback if Zotero refuses the page: through the family door
+
+`euoffice-family.py` (the desktop door, already running beside the
+editor) would also open a loopback-only HTTP port (127.0.0.1, a fixed
+euoffice port such as 23129) that forwards `GET /api/…` to Zotero
+**without** the page's `Origin` and answers the page with
+`Access-Control-Allow-Origin: null`. Only `GET`, only `/api/`, only to
+`localhost:23119`, nothing written — a reader, not a general proxy.
+`branding.js` would then try `LOCAL` = the door's port first, Zotero's
+port second (one constant), and the CSP line would admit that port too.
+About 40 lines in our own files; no further upstream change. Not built
+until the check in §4.2 says it is needed.
+
+### 4.4 Later: Zotero with no Zotero running (phone, or desktop offline)
+
+A picked Zotero data folder (`zotero.sqlite`, read-only), answered by
+euoffice itself on the same API paths, with bundled CSL styles
+(citeproc-js, MIT; the CSL style repository, CC BY-SA). euview already
+reads a picked Zotero folder (`euview/…/ZoteroData.kt`): share that
+reading, don't write it twice (INTEGRATION §10.1). On phones the plugin
+would also need upstream's small-screen gate lifted (a patch). Stage E4.
+
+No request was ever made to Zotero's web API while building this.
+
+## 5. Microsoft compatibility (Jim: "all microsoft compatibility to start")
+
+### 5.1 Laid (2026-11-20)
+
+| What | How | Where |
+|---|---|---|
+| New documents are **.docx / .xlsx / .pptx** | phone: the new-document names and the fallback extension; desktop: the start screen's templates and names (upstream's own blank Office files from `android/templates/`, laid as `browser/templates/TextDocument.docx` …) | PATCHES: `android/apply.py` §3, `desktop/apply.py` |
+| **Save as** offers Word/Excel/PowerPoint first ("Always save as") | `Setup/Office/Factories/*/ooSetupFactoryDefaultFilter` = `MS Word 2007 XML`, `Calc MS Excel 2007 XML`, `Impress MS PowerPoint 2007 XML` | `engine/euoffice.xcd` |
+| **No "keep current format / use ODF?" question** | `Common/Save/Document/WarnAlienFormat` = false | `engine/euoffice.xcd` |
+| **Office lock files** (Word/Excel users see who has the file open) | `Common/Filter/Microsoft/Import/CreateMSOLockFiles` = true | `engine/euoffice.xcd` |
+| **Excel formula syntax** (`Sheet1!A1`, as Excel) | `Calc/Formula/Syntax/Grammar` = 1 (Excel A1) | `engine/euoffice.xcd` |
+| **Recalculation on load as Excel shows it** | `Calc/Formula/Load/OOXMLRecalcMode` = 1: open with the results Excel saved; volatile functions still recalculate. (Upstream's default too; stated so it cannot drift.) | `engine/euoffice.xcd` |
+| **Writer compatibility matching Word** | Writer's compatibility options are per document and set by the .docx import; new documents now start from a .docx, so they carry Word's settings. No global switch needed. | (follows from the templates) |
+| **Gelasio** (Georgia's widths, OFL 1.1) and **Selawik** (Segoe UI's, Microsoft's own fallback, OFL 1.1) bundled | fetched pinned + sha256 (`fonts/fetch_fonts.sh`), laid into the engine's `share/fonts/truetype` by both build.sh; the APK takes them (patch to `android/lib/build.gradle`); licences in the .deb under `/usr/share/doc/euoffice/fonts` | `fonts/`, both build.sh |
+| **Replacement table** Georgia → Gelasio, Segoe UI → Selawik ("Always" off: a real installed Georgia still wins) + the engine's fallback table with the twins first | `Common/Font/Substitution` + `VCL/FontSubstitutions/en/{georgia,segoeui}` | `engine/euoffice.xcd` |
+
+`engine/euoffice.xcd` is a configuration layer the engine reads beside its
+own (`share/registry/*.xcd`, after `main`): defaults only, every one still
+changeable in the editor's Options where upstream shows it. **Unverified
+until built:** that the engine picks the file up in the apps (LibreOffice's
+configuration reads every `.xcd` there; the phone's APK carries
+`share/registry/**`), and that the replacement table is applied under the
+apps' engine kit (the fallback-table rows are there for the case it isn't).
+
+Already from upstream: Carlito (Calibri), Caladea (Cambria), Liberation
+Sans/Serif/Mono (Arial, Times New Roman, Courier New), Liberation Sans
+Narrow (Arial Narrow), on both phone and desktop.
+
+### 5.2 The other knobs (left at upstream's, for reference)
+
+- Options › Load/Save › Microsoft Office: converting embedded objects
+  (MathType↔Math, Office objects), highlighting exported as highlighting
+  or shading (`Common/Filter/Microsoft/Export/CharacterHighlighting`).
+- Writer › Compatibility (per document): printer metrics, spacing between
+  paragraphs and tables, Word-compatible trailing blanks, tab stops
+  relative to indent.
+- Embedding fonts in a document (File › Properties › Font).
+
+## 6. Likely changes Jim may want
+
+Proposals only; nothing here is built. Each is small.
+
+1. **Exceptions per document kind.** "Office formats" is all-or-nothing
+   today; one might want Word and Excel but ODF for presentations (or
+   for drawings, which stay .odg either way — Office has no format for
+   them). One line per kind in `euoffice.xcd` and the templates.
+2. **The phone's "convert to ODF?" offer.** Editing a .txt / .csv / .xlsb
+   on the phone asks whether to keep the plain format or convert, and its
+   button says "Use ODF Format". It could offer .docx / .xlsx instead —
+   but its text is translated in every language, so the change is a text
+   edit per language (or a new string), not just an extension.
+3. **Aptos** (Office's default font since 2024). No free font has its
+   widths. Choices: map it to Carlito (Calibri's twin: close in feel, not
+   in width — line breaks move), to Selawik, or leave the engine's
+   fallback. Worth deciding once a real Aptos document has been seen.
+4. **Recalculate Excel files on load: "always"** instead of keeping
+   Excel's saved results — safer when files come from other programs
+   (Google Sheets, older Excel), slower on big sheets.
+5. **Office lock files off** for files that live in synced folders (a
+   `~$name.docx` beside each open file may itself get synced around).
+6. **Bundle the common citation styles** (APA, Chicago, MLA, IEEE,
+   Harvard, Vancouver) so Zotero works fully offline (§4.4).
+
+## 7. Stages
 
 | Stage | What | State |
 |---|---|---|
 | **E0** | Folder, fetch, layer (identity, colours, seam, links), install entries, mark candidates, this plan | **set up 2026-11-20**: fetch.sh run (470 MB, 4.2 GB on disk); both apply scripts laid cleanly on `coda-26.04.5.3-1` and re-laid as no-ops; the Java compiles against android.jar; the desktop door ran and answered. **Never built** |
-| E1 | First builds (desktop .deb, phone APK), see it; mend the colours by eye; the remaining "Collabora Online" texts (§7) | waits on Jim running the builds |
-| E2 | Fidelity defaults as a configuration layer (Gelasio + Selawik, OOXMLRecalcMode, Office lock files), Jim picks which | proposed |
-| E3 | Zotero with the local Zotero on the desktop (patch, needs Jim's yes) | proposed |
-| E4 | Zotero offline from a picked data folder (phone and desktop), shared with euview's reading | proposed |
+| **E0b** | Jim's decisions: mark E3; local Zotero (§4.1); Microsoft compatibility first (§5.1); en/fr/ja/de (§9) | **laid 2026-11-20**, clean on both trees; translations (≈200 MB) and fonts fetched and checked. **Never built** |
+| E1 | First builds (desktop .deb, phone APK), see it; mend the colours by eye; check §4.2; the remaining "Collabora Online" texts (§8) | waits on Jim running the builds |
+| E2 | The family-door fallback for Zotero (§4.3), only if §4.2 says so | waits on E1 |
+| E3 | Whatever Jim picks from §6 | waits on Jim |
+| E4 | Zotero offline from a picked data folder (phone and desktop), shared with euview's reading; bundled styles | proposed |
 | E5 | Family: euview's "Edit fully" hand-off, recent documents in eumeter / eufiles, eusync carrying documents | open |
-| E6 | The mark Jim picks (E1–E8, `euoffice/art/mark-candidates.png`) → `art/lay_mark.py En` | waits on Jim |
 
 ### Checked for a reason against Collabora (none strong found)
 
@@ -234,7 +321,7 @@ configuration, so a layer can set defaults without patching code):
   per release; INTERNET in the Android manifest (allowed, Decision 3);
   Zotero hidden on phone-size screens (upstream choice; §4).
 
-## 7. Trademarks
+## 8. Trademarks
 
 - **Collabora** (policy at collaboraonline.com/trademark-policy): Collabora,
   Collabora Office, Collabora Online, CODE and the logo are Collabora's
@@ -257,14 +344,37 @@ configuration, so a layer can set defaults without patching code):
   editor also changes their translation keys, so it is done per language
   or the translations are lost — a design point for E1.
 
-## 8. Open questions for Jim
+## 9. Languages (Jim: English, French, Japanese, German)
 
-1. The mark: E1–E8 (`euoffice/art/mark-candidates.png`). E1 is laid as
-   the placeholder.
-2. Zotero local (E3) — may the layer carry the base-URL patch (~20 lines of
-   upstream's plugin)?
-3. Fidelity defaults (E2): which, if any, should differ from upstream —
-   e.g. "never recalculate Excel files on load", Office lock files on?
-4. Languages: the build is English-only unless Collabora's translations
-   repository is fetched too (`gerrit.collaboraoffice.com/translations`,
-   into `engine/translations`, plus `--with-lang`). Which languages?
+- **The list is one line**: `LANGS` in `euoffice/layer.py`
+  (`en-US fr ja de`). Both builds pass it to the engine
+  (`--with-lang`), and `fetch.sh` fetches exactly those languages'
+  translations (Collabora's `translations` repository, branch
+  `distro/collabora/co-26.04`, one commit, sparse: `source/<lang>`) into
+  `../euoffice-collabora/translations`, linked into both trees as
+  `engine/translations`. **To add a language:** add its code (LibreOffice's
+  codes: `es`, `pt-BR`, `zh-CN` …), rerun `fetch.sh`, rebuild.
+- The editor's own UI texts (`browser/po`) and the desktop window's
+  (`qt/translations`) ship for all of upstream's languages anyway — small.
+- **Spelling, hyphenation, thesaurus:**
+  - desktop: the system's dictionaries (the engine is built to use
+    `/usr/share/hunspell`, `hyphen`, `mythes`); the .deb *recommends*
+    `hunspell-en-us hunspell-fr hunspell-de-de hyphen-en-us hyphen-fr
+    hyphen-de mythes-en-us mythes-fr mythes-de` (to add a language: its
+    three packages there);
+  - phone: upstream's APK carries the de, en, es, fr, pt-BR dictionaries
+    and hyphenation; the layer adds their thesaurus files (`.dat`/`.idx`).
+    To add a language there: its `extensions/dict-<lang>` in the same
+    list in `android/lib/build.gradle` (a one-word patch);
+  - Japanese has no spelling dictionary in LibreOffice (none exists for it).
+- **Japanese fonts:** phone — Android's own Noto CJK (the engine's font
+  configuration reads `/system/fonts`); desktop — the .deb recommends
+  `fonts-noto-cjk`. Nothing bundled.
+- Unverified until built: that configure accepts the linked
+  `engine/translations` and the four-language list.
+
+## 10. Open questions for Jim
+
+1. Anything from §6, after a first try.
+2. Whether to build the Zotero fallback (§4.3) — decided by the check in
+   §4.2 after the first desktop build, not by preference.

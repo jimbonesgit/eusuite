@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- euoffice: the engine's defaults for Microsoft compatibility (Jim, 2026-11-20: "all microsoft
+     compatibility to start"). A configuration layer laid BESIDE the engine's own (its share/registry/
+     main.xcd …) by euoffice/desktop/build.sh and euoffice/android/build.sh: the engine reads every .xcd
+     there, this one after main. Nothing of upstream's is edited. Every value is a default: the person
+     can change each in the editor's Options, where upstream offers it.
+     Why each: docs/EUOFFICE.md §5. -->
+<oor:data xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:oor="http://openoffice.org/2001/registry">
+<dependency file="main"/>
+
+<!-- Save in Word / Excel / PowerPoint formats by default (Options › Load/Save › "Always save as") -->
+<oor:component-data oor:package="org.openoffice" oor:name="Setup">
+  <node oor:name="Office">
+    <node oor:name="Factories">
+      <node oor:name="com.sun.star.text.TextDocument">
+        <prop oor:name="ooSetupFactoryDefaultFilter" oor:op="fuse"><value>MS Word 2007 XML</value></prop>
+      </node>
+      <node oor:name="com.sun.star.sheet.SpreadsheetDocument">
+        <prop oor:name="ooSetupFactoryDefaultFilter" oor:op="fuse"><value>Calc MS Excel 2007 XML</value></prop>
+      </node>
+      <node oor:name="com.sun.star.presentation.PresentationDocument">
+        <prop oor:name="ooSetupFactoryDefaultFilter" oor:op="fuse"><value>Impress MS PowerPoint 2007 XML</value></prop>
+      </node>
+    </node>
+  </node>
+</oor:component-data>
+
+<oor:component-data oor:package="org.openoffice.Office" oor:name="Common">
+  <!-- No "Keep current format / Use ODF format" question when saving as docx/xlsx/pptx -->
+  <node oor:name="Save">
+    <node oor:name="Document">
+      <prop oor:name="WarnAlienFormat" oor:op="fuse"><value>false</value></prop>
+    </node>
+  </node>
+  <!-- Office lock files beside LibreOffice's, so Word/Excel users see who has the file open -->
+  <node oor:name="Filter">
+    <node oor:name="Microsoft">
+      <node oor:name="Import">
+        <prop oor:name="CreateMSOLockFiles" oor:op="fuse"><value>true</value></prop>
+      </node>
+    </node>
+  </node>
+  <!-- The replacement table (Options › Fonts): Office fonts that are not installed are drawn with
+       their metric-compatible free twins, bundled by euoffice (euoffice/fonts). "Always" off:
+       a real Georgia / Segoe UI, when installed, still wins. -->
+  <node oor:name="Font">
+    <node oor:name="Substitution">
+      <prop oor:name="Replacement" oor:op="fuse"><value>true</value></prop>
+      <node oor:name="FontPairs">
+        <node oor:name="euoffice-georgia" oor:op="replace">
+          <prop oor:name="ReplaceFont"><value>Georgia</value></prop>
+          <prop oor:name="SubstituteFont"><value>Gelasio</value></prop>
+          <prop oor:name="OnScreenOnly"><value>false</value></prop>
+          <prop oor:name="Always"><value>false</value></prop>
+        </node>
+        <node oor:name="euoffice-segoe-ui" oor:op="replace">
+          <prop oor:name="ReplaceFont"><value>Segoe UI</value></prop>
+          <prop oor:name="SubstituteFont"><value>Selawik</value></prop>
+          <prop oor:name="OnScreenOnly"><value>false</value></prop>
+          <prop oor:name="Always"><value>false</value></prop>
+        </node>
+      </node>
+    </node>
+  </node>
+</oor:component-data>
+
+<oor:component-data oor:package="org.openoffice.Office" oor:name="Calc">
+  <node oor:name="Formula">
+    <!-- Excel's own formula syntax (Sheet1!A1, ; vs , as Excel) -->
+    <node oor:name="Syntax">
+      <prop oor:name="Grammar" oor:op="fuse"><value>1</value></prop>
+    </node>
+    <!-- Excel 2007+ files open showing the results Excel saved (no forced recalculation);
+         volatile functions (NOW, RAND, …) still recalculate as in Excel. Stated explicitly so a
+         changed upstream default cannot move it. -->
+    <node oor:name="Load">
+      <prop oor:name="OOXMLRecalcMode" oor:op="fuse"><value>1</value></prop>
+    </node>
+  </node>
+</oor:component-data>
+
+<!-- The engine's own fallback table (used where the replacement table is not consulted):
+     the free twins first. -->
+<oor:component-data oor:package="org.openoffice" oor:name="VCL">
+  <node oor:name="FontSubstitutions">
+    <node oor:name="en">
+      <node oor:name="georgia" oor:op="replace">
+        <prop oor:name="SubstFonts"><value>gelasio;bell;bitstreamcharter;charter;timesnewroman</value></prop>
+        <prop oor:name="FontWeight"><value>Normal</value></prop>
+        <prop oor:name="FontWidth"><value>Normal</value></prop>
+        <prop oor:name="FontType"><value>Serif</value></prop>
+      </node>
+      <node oor:name="segoeui" oor:op="replace">
+        <prop oor:name="SubstFonts"><value>selawik;albanyamt;albany;arial;liberationsans;helvetica;lucidasans;sansserif</value></prop>
+        <prop oor:name="SubstFontsMS"><value/></prop>
+        <prop oor:name="FontWeight"><value>Normal</value></prop>
+        <prop oor:name="FontWidth"><value>Normal</value></prop>
+        <prop oor:name="FontType"><value>Normal,SansSerif</value></prop>
+      </node>
+    </node>
+  </node>
+</oor:component-data>
+</oor:data>

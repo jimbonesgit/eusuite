@@ -17,9 +17,8 @@ writes
   euoffice/art/mark-candidates.png   the sheet rendered by headless Chrome
   euoffice/art/mark-<name>.xml       each candidate as a vector drawable
   euoffice/art/mark-<name>-512.png   each candidate as a 512 px tile (cairo)
-The pick is copied by hand over euoffice/branding/android/drawable/eu_mark.xml
-(the launcher foreground, phone) and turned into the desktop icons by
-euoffice/desktop/build_icons.py. Until then the placeholder there is E1.
+Jim picked E3 (2026-11-20); euoffice/art/lay_mark.py lays it into
+euoffice/branding (phone launcher, About, desktop icons).
 """
 import importlib.util, math, os, shutil, subprocess, sys
 
@@ -208,4 +207,4 @@ if __name__ == '__main__':
         E.tile_png(shapes, 512, os.path.join(HERE, f'mark-{k}-512.png'))
     render('mark-candidates', [(k, d, sh) for k, (d, sh) in MARKS.items()], 'euoffice — candidate marks',
            'A document told with the dial\'s dots, LogoOrange → LogoAmber on #0D0A08. '
-           'E1 is laid as a placeholder until Jim picks.')
+           'Jim picked E3 (2026-11-20).')

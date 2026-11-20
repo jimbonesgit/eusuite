@@ -14,6 +14,11 @@ What it lays:
     to an installed Collabora Office instead, and the window would take
     Collabora's menu entry and icon. Also the command line's two texts that
     name Collabora Office.
+  - Microsoft formats first: a new document is .docx / .xlsx / .pptx
+    (upstream's own blank Office files, laid as desktop templates)
+  - "local Zotero": the Zotero plugin starts without a web key when the
+    person's own Zotero 7 answers on localhost:23119 (the routing is ours,
+    in branding/branding.js), and the page's security policy admits it.
   NOT CHANGED, ON PURPOSE
   - settings, recent documents and the browser profile live under
     ~/.config/euoffice and ~/.local/share/euoffice already: Qt derives them
@@ -55,6 +60,34 @@ def main(src):
          'argParser.setApplicationDescription("euoffice - the eu family\'s office (built on Collabora Office)");'),
         ("command line: read-only", '"Open Collabora Office in read-only mode, only for document viewing."',
          '"Open euoffice in read-only mode, only for document viewing."'),
+    ])
+    # Microsoft formats first (Jim 2026-11-20: "all microsoft compatibility to start"): a new
+    # document from the start screen is a .docx / .xlsx / .pptx. The blank Office files are
+    # upstream's own (the phone app's android/templates), laid beside the ODF ones the desktop uses.
+    for kind, name in (("docx", "TextDocument"), ("xlsx", "Spreadsheet"), ("pptx", "Presentation")):
+        t.copy_upstream(f"android/templates/untitled.{kind}", f"browser/templates/{name}.{kind}")
+    t.patch("qt/WebView.cpp", [
+        ("new documents: Word template", '"TextDocument.odt"', '"TextDocument.docx"', 2),
+        ("new documents: PowerPoint template", 'templateFileName = "Presentation.odp";', 'templateFileName = "Presentation.pptx";'),
+        ("new documents: Excel template", 'templateFileName = "Spreadsheet.ods";', 'templateFileName = "Spreadsheet.xlsx";'),
+        ("new documents: Word name", 'extension = "odt";', 'extension = "docx";', 2),
+        ("new documents: PowerPoint name", 'extension = "odp";', 'extension = "pptx";'),
+        ("new documents: Excel name", 'extension = "ods";', 'extension = "xlsx";'),
+    ])
+
+    # PATCH "local Zotero" (Jim 2026-11-20: "local zotero would be awesome"). The routing itself is
+    # layer-only (branding/branding.js); upstream needs only (a) the plugin started when local Zotero
+    # answered though no web key is set, and (b) the page allowed to reach Zotero on localhost.
+    t.patch("browser/src/app/ServerConnectionService.ts", [
+        ("local Zotero: start the plugin without a web key when local Zotero answers",
+         "\t\tconst zoteroAPIKey = viewSetting.zoteroAPIKey;\n",
+         "\t\t// euoffice: the person's own Zotero (localhost) when it answers; euoffice/branding/branding.js\n"
+         "\t\tconst zoteroAPIKey = viewSetting.zoteroAPIKey || (window as any).euofficeZoteroLocalKey?.() || '';\n"),
+    ])
+    t.patch("browser/html/cool.html.m4", [
+        ("local Zotero: the page may reach Zotero 7's local API",
+         "connect-src 'self' file: cool: https: wss:;",
+         "connect-src 'self' file: cool: https: wss: http://localhost:23119;"),
     ])
     print(f"euoffice desktop layer laid ({t.changed} file(s) written).")
 

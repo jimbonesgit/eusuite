@@ -26,6 +26,19 @@ APP_ID = "com.eumeter.euoffice"
 VENDOR = "the eu family (built on Collabora Office, LibreOffice technology)"
 INFO_URL = "https://www.collaboraoffice.com/"
 
+# The interface languages built (Jim, 2026-11-20: "English, French, Japanese, German").
+# To add one: put its code here (LibreOffice's codes: "es", "pt-BR", "zh-CN" …), rerun fetch.sh
+# (it adds the language's translations), rebuild. Spelling, hyphenation and thesaurus follow
+# docs/EUOFFICE.md §9.
+LANGS = ["en-US", "fr", "ja", "de"]
+# Collabora's translations (a separate repository), the branch matching the pinned release.
+TRANSLATIONS = "https://gerrit.collaboraoffice.com/translations"
+TRANSLATIONS_BRANCH = "distro/collabora/co-26.04"
+# The engine's layer files and the fonts euoffice adds (docs/EUOFFICE.md §5).
+ENGINE_XCD = os.path.join(HERE, "engine", "euoffice.xcd")
+FONT_FILES = ["Gelasio-Regular.ttf", "Gelasio-Bold.ttf", "Gelasio-Italic.ttf", "Gelasio-BoldItalic.ttf",
+              "selawk.ttf", "selawkb.ttf", "selawkl.ttf", "selawksb.ttf", "selawksl.ttf"]
+
 # The family's apps, for the phone's <queries> (eu-seam's list; euoffice may call them).
 FAMILY = ["com.eumeter.app", "com.eumeter.eufiles", "com.eumeter.euview", "com.eumeter.eumessages",
           "com.eumeter.keys", "com.eumeter.eulock", "com.eumeter.eumail"]
@@ -70,6 +83,20 @@ class Tree:
         if r.returncode == 0:
             sys.exit(f"overlay '{rel}' would replace an upstream file: that is a patch, not an overlay")
         self.write(rel, open(source, encoding="utf-8").read())
+
+    def copy_upstream(self, src_rel, rel):
+        """A layer-only file whose content is another upstream file (binary-safe), laid beside theirs."""
+        r = subprocess.run(["git", "-C", self.src, "cat-file", "-e", f"HEAD:{rel}"], capture_output=True)
+        if r.returncode == 0:
+            sys.exit(f"copy '{rel}' would replace an upstream file: that is a patch, not an overlay")
+        data = subprocess.run(["git", "-C", self.src, "show", f"HEAD:{src_rel}"], capture_output=True)
+        if data.returncode != 0:
+            sys.exit(f"upstream has no {src_rel} at this release: mend the layer (euoffice/CLAUDE.md)")
+        path = os.path.join(self.src, rel)
+        if os.path.exists(path) and open(path, "rb").read() == data.stdout:
+            return
+        open(path, "wb").write(data.stdout)
+        self.changed += 1
 
     def remove(self, rel):
         """Takes away a layer-only file an older layer laid and this one no longer does."""

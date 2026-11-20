@@ -46,6 +46,21 @@ esac
 val() { python3 -I -c "import sys; sys.path.insert(0, '$EU'); import layer; print(layer.$1)"; }
 NAME="$(val NAME)"; APP_ID="$(val APP_ID)"; VENDOR="$(val VENDOR)"; INFO_URL="$(val INFO_URL)"; BRANDING="$(val BRANDING)"
 JOBS="${EUOFFICE_JOBS:-$(nproc)}"
+words() { python3 -I -c "import sys; sys.path.insert(0, '$EU'); import layer; print(' '.join(layer.$1))"; }
+LANGS="$(words LANGS)"
+
+# euoffice's engine layer (docs/EUOFFICE.md §5): the Microsoft-compatibility defaults
+# (engine/euoffice.xcd, read beside the engine's own configuration) and the two fonts
+# (Gelasio, Selawik; fetched and checked by fonts/fetch_fonts.sh), laid into the
+# engine's runnable tree after every engine build.
+lay_engine() {
+  local inst="$1"
+  "$EU/fonts/fetch_fonts.sh" >/dev/null
+  install -Dm644 "$(val ENGINE_XCD)" "$inst/share/registry/euoffice.xcd"
+  for f in $(words FONT_FILES); do
+    install -Dm644 "$ROOT/fonts/$f" "$inst/share/fonts/truetype/$f"
+  done
+}
 
 # 1 · the layer
 python3 -I "$HERE/apply.py" "$TREE"
@@ -58,6 +73,7 @@ want="$(cat <<EOF
 --with-android-ndk=$NDK
 --with-android-sdk=$SDK
 --with-distro=$DISTRO
+--with-lang=$LANGS
 --with-vendor=$VENDOR
 --with-parallelism=$JOBS
 EOF
@@ -67,6 +83,7 @@ if [ ! -f autogen.input ] || [ "$(cat autogen.input)" != "$want" ] || [ ! -f con
   ./autogen.sh
 fi
 make
+lay_engine "$TREE/engine/instdir"
 
 # 3 · the app's native part and the editor (browser/), configured with upstream's branding switches.
 cd "$TREE"

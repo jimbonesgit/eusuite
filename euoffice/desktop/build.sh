@@ -29,6 +29,21 @@ TREE="${EUOFFICE_DESKTOP_TREE:-$ROOT/src}"
 val() { python3 -I -c "import sys; sys.path.insert(0, '$EU'); import layer; print(layer.$1)"; }
 NAME="$(val NAME)"; VENDOR="$(val VENDOR)"; INFO_URL="$(val INFO_URL)"; BRANDING="$(val BRANDING)"
 JOBS="${EUOFFICE_JOBS:-$(nproc)}"
+words() { python3 -I -c "import sys; sys.path.insert(0, '$EU'); import layer; print(' '.join(layer.$1))"; }
+LANGS="$(words LANGS)"
+
+# euoffice's engine layer (docs/EUOFFICE.md §5): the Microsoft-compatibility defaults
+# (engine/euoffice.xcd, read beside the engine's own configuration) and the two fonts
+# (Gelasio, Selawik; fetched and checked by fonts/fetch_fonts.sh), laid into the
+# engine's runnable tree after every engine build.
+lay_engine() {
+  local inst="$1"
+  "$EU/fonts/fetch_fonts.sh" >/dev/null
+  install -Dm644 "$(val ENGINE_XCD)" "$inst/share/registry/euoffice.xcd"
+  for f in $(words FONT_FILES); do
+    install -Dm644 "$ROOT/fonts/$f" "$inst/share/fonts/truetype/$f"
+  done
+}
 PREFIX=/opt/euoffice
 ENGINE_AT="$PREFIX/lib/engine"          # the engine's runnable tree (its instdir) inside the package
 
@@ -39,12 +54,13 @@ python3 -I "$HERE/apply.py" "$TREE"
 #     with euoffice's vendor line and without debug symbols (they double the size).
 cd "$TREE/engine"
 ENGINE_ARGS=(--with-distro=CPLinux-LOKit --without-package-format --with-system-nss
-             --disable-symbols "--with-vendor=$VENDOR" "--with-parallelism=$JOBS")
+             --disable-symbols "--with-lang=$LANGS" "--with-vendor=$VENDOR" "--with-parallelism=$JOBS")
 if [ ! -f config_host.mk ] || [ "$(cat .euoffice-configured 2>/dev/null)" != "${ENGINE_ARGS[*]}" ]; then
   ./autogen.sh "${ENGINE_ARGS[@]}"
   printf '%s' "${ENGINE_ARGS[*]}" > .euoffice-configured
 fi
 make
+lay_engine "$TREE/engine/instdir"
 
 # 3 · the Qt app and the editor (browser/), with upstream's branding switches; no server built.
 cd "$TREE"
@@ -77,6 +93,8 @@ install -Dm644 "$HERE/layer/euoffice.desktop" "$STAGE/usr/share/applications/euo
   install -Dm644 "$BRANDING/desktop/$f" "$STAGE/usr/share/icons/$f"
 done
 mkdir -p "$STAGE/usr/bin"; ln -sf "$PREFIX/bin/euoffice" "$STAGE/usr/bin/euoffice"
+install -Dm644 "$ROOT/fonts/Gelasio-OFL.txt" "$STAGE/usr/share/doc/euoffice/fonts/Gelasio-OFL.txt"
+install -Dm644 "$ROOT/fonts/Selawik-LICENSE.txt" "$STAGE/usr/share/doc/euoffice/fonts/Selawik-LICENSE.txt"
 
 TAG="$(git -C "$TREE" describe --tags --exact-match 2>/dev/null || git -C "$TREE" rev-parse --short HEAD)"
 VER="$(printf '%s' "$TAG" | sed 's/^coda-//; s/[^0-9A-Za-z.+~-]/./g')+eu1"
@@ -89,6 +107,7 @@ Maintainer: the eu family <noreply@localhost>
 Section: editors
 Priority: optional
 Depends: python3, libqt6webenginewidgets6, libqt6webenginecore6, libqt6webchannel6, libqt6websockets6, libqt6dbus6, libnss3, fontconfig
+Recommends: fonts-noto-cjk, hunspell-en-us, hunspell-fr, hunspell-de-de, hyphen-en-us, hyphen-fr, hyphen-de, mythes-en-us, mythes-fr, mythes-de
 Description: euoffice - the eu family's office
  Documents, spreadsheets and presentations: Collabora Office (MPL-2.0,
  built on LibreOffice technology) with the eu family's layer. Not made or

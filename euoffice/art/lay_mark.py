@@ -9,7 +9,7 @@ as --with-app-branding, so nothing of upstream's is touched by it):
   images/toolbar-bg-logo.svg           the same (upstream's Makefile requires this name)
   desktop/hicolor/<n>x<n>/apps/euoffice.png and scalable/apps/euoffice.svg
                                        the desktop menu / window icon (desktop/build.sh installs them)
-Today's placeholder is E1 (set-up round 2026-11-20); Jim picks the real one.
+The mark is E3 (Jim, 2026-11-20): `python3 euoffice/art/lay_mark.py E3`.
 """
 import os, sys
 
@@ -31,7 +31,7 @@ def tile_svg(shapes, size=108):
 
 def main(name):
     desc, shapes = K.MARKS[name]
-    xml = K.mark_xml(desc, shapes).replace('euoffice mark candidate: ', f'euoffice mark ({name}; placeholder until Jim picks): ')
+    xml = K.mark_xml(desc, shapes).replace('euoffice mark candidate: ', f'euoffice mark ({name}, chosen by Jim 2026-11-20): ')
     open(os.path.join(BR, 'android', 'drawable', 'eu_mark.xml'), 'w').write(xml)
     os.makedirs(os.path.join(BR, 'images'), exist_ok=True)
     svg = tile_svg(shapes)
@@ -47,4 +47,4 @@ def main(name):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1] if len(sys.argv) > 1 else 'E1')
+    main(sys.argv[1] if len(sys.argv) > 1 else 'E3')

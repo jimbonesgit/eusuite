@@ -20,6 +20,9 @@ What it lays (docs/EUOFFICE.md has the why):
     the provider and the link activity
   - the native screens' accent: LibreOfficeTheme takes the family amber
     (the colour values live in the branding folder: eu_family.xml)
+  - Microsoft formats first: a new document is .docx / .xlsx / .pptx
+  - the APK carries euoffice's fonts (Gelasio, Selawik) and the thesaurus
+    files of the dictionaries upstream already bundles
   NOT CHANGED, ON PURPOSE
   - opening links and sharing: upstream already uses plain ACTION_VIEW and
     the system chooser — the person's choice, never a family app forced
@@ -89,6 +92,31 @@ def main(src):
          '        <item name="colorControlActivated">@color/eu_accent</item>\n'
          '        <item name="android:colorBackground">@color/eu_background</item>\n'
          '    </style>\n'),
+    ])
+    # 3 · Microsoft formats first (Jim 2026-11-20: "all microsoft compatibility to start"):
+    #     a new document is a .docx / .xlsx / .pptx (upstream ships those blank templates too)
+    t.patch(f"{APP}/src/main/java/org/libreoffice/androidapp/ui/FileUtilities.java", [
+        ("new documents: Word", 'DEFAULT_WRITER_EXTENSION = ".odt";', 'DEFAULT_WRITER_EXTENSION = ".docx"; // euoffice'),
+        ("new documents: PowerPoint", 'DEFAULT_IMPRESS_EXTENSION = ".odp";', 'DEFAULT_IMPRESS_EXTENSION = ".pptx"; // euoffice'),
+        ("new documents: Excel", 'DEFAULT_SPREADSHEET_EXTENSION = ".ods";', 'DEFAULT_SPREADSHEET_EXTENSION = ".xlsx"; // euoffice'),
+    ])
+    t.patch(f"{APP}/src/main/java/org/libreoffice/androidapp/ui/LibreOfficeUIActivity.java", [
+        ("new documents: the extension added when the name has none",
+         'extension = (requestCode == CREATE_DOCUMENT_REQUEST_CODE) ? "odt" : ((requestCode == CREATE_SPREADSHEET_REQUEST_CODE) ? "ods" : "odp");',
+         'extension = (requestCode == CREATE_DOCUMENT_REQUEST_CODE) ? "docx" : ((requestCode == CREATE_SPREADSHEET_REQUEST_CODE) ? "xlsx" : "pptx"); // euoffice'),
+    ])
+    # 4 · the engine's files the APK carries: euoffice's two fonts (laid into the engine's font
+    #     folder by build.sh) and the thesaurus files of the bundled dictionaries (de, en, fr …)
+    t.patch("android/lib/build.gradle", [
+        ("fonts: Gelasio (Georgia's widths) and Selawik (Segoe UI's)",
+         '                "opens___.ttf"\n',
+         '                "opens___.ttf",\n'
+         '                "Gelasio-*.ttf", // euoffice: Georgia\'s widths\n'
+         '                "selawk*.ttf"    // euoffice: Segoe UI\'s widths\n'),
+        ("dictionaries: the thesaurus too",
+         "                    details.file.name.endsWith('.xml'))\n",
+         "                    details.file.name.endsWith('.xml') ||\n"
+         "                    details.file.name.endsWith('.dat') || details.file.name.endsWith('.idx')) // euoffice: thesaurus\n"),
     ])
     print(f"euoffice Android layer laid ({t.changed} file(s) written).")
 
