@@ -35,7 +35,7 @@ every tile grid in the app's desktop program show with ui-core's
 | eubrowser | yes (Firefox + our layer) | the layer | – | none known (see `eubrowser/CLAUDE.md`) |
 | eumail | no | – | – | the whole app (Thunderbird for Android + layer) |
 | eulock | yes (`eulock-desktop/`) | eulock-core, eulock-ui (all screens) | no tile grid (the 24 words are a table, not tiles) | none: backups (Protect) are on the desktop and back up every running app that offers `backup` |
-| euclock | **yes, new today** (`euclock-desktop/`) | euclock `core/` + `shared/` (tabs, stopwatch pieces), ui-core `ClockConfig` | no tile grid | data page, `clock-use` rows, the richer editor (see below) |
+| euclock | **yes, new today** (`euclock-desktop/`) | euclock `core/` + `shared/` (tabs, stopwatch pieces, the editor, the data page), ui-core `ClockConfig` + `AlarmFormFields` | no tile grid | none but the ring itself (see below) |
 
 ## eumeter
 
@@ -179,9 +179,8 @@ Missing on the desktop, compared with the phone:
 
 | What | Why | Size |
 |---|---|---|
-| The editor is a typed desktop editor, not the phone's | the phone's `Editor.kt` was being changed for the shared sound picker today; once that lands, move it to `shared/` and drop `DeskEditor.kt` | S |
-| Data page | the phone's `DataPage.kt` uses an Android share Intent for the CSV; move the figures into `shared/`, export through a file chooser | S |
-| `clock-use` rows offered to eumeter | needs the `use` op on the desktop socket and eumeter desktop asking for it | S |
+| Ring sound row in the editor | on purpose: the desktop has no ring (no `LocalRingSoundRow` provided, so the shared fields draw no "Ring sound"); an alarm's sound is kept as it is | – |
+| "Manage in eumeter" opens the reminder manager | eumeter desktop's `open` ignores `do=` today and shows the item's history/data | S |
 | A ring that snoozes | on purpose: on the desktop alarms are one notification, the phone rings | – |
 
 ## Pickers, edit modes, list controls: the whole family
@@ -202,10 +201,28 @@ Missing on the desktop, compared with the phone:
 | 1 | "Always through" conversations on eumessages desktop, so they pass the desktop bell | eumessages desktop | S |
 | 4 | `ArrangedGrid`'s showing mode onto `PanelGridLayout` (needs a lazy mode, or Jim's word that folders stay lazy) | ui-core (eufiles both) | M |
 | 5 | euweather desktop: core as source, screens into a shared folder, a window | euweather | L |
-| 6 | euclock: the editor and the data page into `shared/` (after the sound picker lands), `clock-use` from the desktop | euclock | S each |
 | 8 | eumail desktop (Thunderbird + layer), when Jim wants it | eumail | L |
 
 ## Fixed in this pass (2026-11-20)
+
+Third pass (was #6; compiled and unit-tested, nothing on hardware):
+
+- **euclock's editor is one file** (`euclock/…/shared/Editor.kt`): the phone's
+  editor on ui-core `AlarmFormFields` / `TimerFormWithSound`, eumeter's own
+  checks and auto-names, the On switch, the reminder's one time, the delete
+  ask. Only `EditorPlace` differs per platform: the "whose alarm" line
+  ("In eumeter's record — … eumeter notifies for it here; the phone rings
+  it." / "euclock's own: eumeter isn't running …"), 12/24 h, how eumeter's
+  pages open (seam link / family socket). `DeskEditor.kt` is gone.
+- **The data page is one file** (`shared/ClockData.kt`, `ClockDataPage`):
+  `ClockUse.summary`, `EuWeekHours`, alarm answers, "Let eumeter record
+  these", CSV export (phone: share sheet; desktop: the system save dialog).
+- **`clock-use` from the desktop:** euclock desktop answers `use` on its
+  socket while the switch is on (`DeskUse`, off by default; runs and laps,
+  the desktop's own engine only notifies); eumeter desktop asks hourly, a
+  day at a time, and seals `clock-use/<writer>/<date>.csv` with the phone's
+  rule, metrics and uids (`desktop/store/DesktopFamilyUse.kt`, tested), read
+  by `FamilyUseFiles` as before.
 
 Second pass (the four ranked gaps; compiled and unit-tested, nothing on hardware):
 

@@ -234,6 +234,23 @@ eumeter's family socket with the phone's ops (answered by
 phone's ClockDoor uses). One engine: eumeter desktop's ReminderTicker and
 DesktopTimers notify (the phone rings); euclock desktop notifies only for
 its own plain alarms and timers, and only while eumeter isn't running, and
-hands them over when it is. `install-desktop.sh euclock`. What the desktop
-still lacks (editor and data page not yet shared, giving runs to metrics,
-`clock-use`) is listed in `docs/DESKTOP_PARITY.md`.
+hands them over when it is. `install-desktop.sh euclock`.
+
+**Same code, both (2026-11-20, later):** the editor (`shared/Editor.kt`:
+ui-core `AlarmFormFields` / `TimerFormWithSound`, eumeter's checks, On,
+the reminder's time, delete) and the data page (`shared/ClockData.kt`:
+`ClockUse.summary`, `EuWeekHours`, answers, the switch, CSV) are one file
+each, compiled by both modules. `EditorPlace` holds the only differences:
+the "whose alarm" line (phone: "… eumeter rings it." / "euclock's own:
+eumeter isn't on this phone, so euclock rings it."; desktop: "… eumeter
+notifies for it here; the phone rings it." / "euclock's own: eumeter isn't
+running, so euclock notifies for it while euclock is open."), 12/24 h, and
+how eumeter's pages open. No ring sound row on the desktop (none provided:
+the desktop doesn't ring); the alarm's sound is kept. Runs and laps are
+given to eumeter metrics (`DeskGive.kt`). **`clock-use`:** euclock desktop
+answers `use` on its socket while "Let eumeter record these" is on (off by
+default; `DeskUse`); eumeter desktop asks hourly, a day at a time, and
+seals the phone's files (`clock-use/<writer>/<date>.csv`, same metrics and
+uids; `desktop/store/DesktopFamilyUse.kt`). Left: eumeter desktop's `open`
+ignores `do=reminders` / `do=edit` (it shows the item); see
+`docs/DESKTOP_PARITY.md`.
