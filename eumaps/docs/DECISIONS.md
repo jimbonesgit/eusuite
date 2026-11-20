@@ -1124,3 +1124,29 @@ back to anyone you dont share it with." And: "a lot of hours are also wrong."
   known here: rules only for them never apply. Open all week → "open 24 hours" (24/7 said "open
   until 00:00"); a closing a day or more away names its day. The card's week table read the PHONE's
   today; it now reads the place's (`placesNow`). Tests: engine "hours: the specification".
+
+## 2026-11-20/21 — Jim's phone round: names, a map that stays, where you are, one way of going, transit drawn
+
+- **A place by its name**: a name typed whole — several words, or any word the knowledge layer
+  does not know — lifts the places whose name holds it (from a word start, in order; the last word
+  may be unfinished, apostrophes and spacing ignored: `nameTyped` in search.js) to the top of the
+  list, above any category evidence. ONE known word ("pizza") stays a category search exactly as
+  before. Places of that name just beyond the searched area (the loaded places, the baked layer's
+  bundles 5×5 around, your saved places anywhere) are listed as "By that name, nearby" — on the
+  device, nothing sent. Far streets (> 300 km) no longer lead.
+- **The map never stays blank**: a lost WebGL context reloads the style when it returns, or gets a
+  new map after 3 s in front; a style that failed at start and failed tiles are asked again with a
+  growing pause (15 s → 5 min) and whenever the page comes to the front or back online. A card on a
+  short screen keeps the map a window (≥ 30 %, ≥ 48 px); a map folded by a tap on the bar says
+  "Show the map" on it.
+- **Where you are on opening**: a fresh start, or a return after 30 min, goes to the person's
+  position — ONLY with location already allowed (an earlier tap of ◎) and switched on; never a
+  prompt (the app adds `here=1`; the web asks the browser whether it was granted).
+- **One way of going**: the header's walk/bike/transit and the card's ways are one choice; a drawn
+  way is routed again to the same place when it changes. The strip shows what is drawn.
+- **Transit drawn and told first**: while a way is drawn the other dots fade and their names hide;
+  "Getting there" leads the card's details once asked for; a transit server's journeys are parsed
+  into the device's journey shape (`motisJourney`) and asked with `detailedLegs=true` so they are
+  drawn along their shapes in their line colours, with legs, platforms, live delays and Leave at /
+  Arrive by (each change one request on that tap). Stops and stations show their next departures
+  from a timetable on the device (`departures` in raptor.js).
