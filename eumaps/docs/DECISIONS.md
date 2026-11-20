@@ -4,6 +4,46 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2026-11-20 — transit: the city you are in, journeys worth taking, the route stays
+
+Jim: "eumaps download local city for everyone and unless saved remove after like a bit outside
+the city without returning." / "eumaps directions are absolutely unhinged, it had me walk to a place
+take a bus a stop away and walk back essentially … and the route should stay on the map so you can
+look at it and explore it and see where stops are right now it only shows if you tap route button
+then immediately disappears." / Transitous contact: "jimbonesmail@gmail.com is the email to use".
+Built (docs/TRANSIT_PLAN.md › The city you are in; › Journeys worth taking; › The route stays):
+
+- **Contact**: `TRANSITOUS_CONTACT = 'jimbonesmail@gmail.com'` (route.js; given by Jim for this);
+  Settings › Transit names it under the live switch, so the hosted page names it too.
+- **The city you are in** comes by itself — overturns 2026-11-19's "nothing is fetched for
+  everyone": once eumaps knows the position (still only after the person's tap on the location
+  button), the catalogue is read at most once a day and the city whose box holds the position is
+  downloaded (checked as before), one at a time, on any network, its size said in a quiet status
+  line. It is NOT kept: 14 days (`TIMETABLES.awayDays`) after the person was last in it, it is
+  removed; its row says "Removed after 14 days away". "Keep on this device" saves it; a city got by
+  hand from the picker is kept. While the person is in a city it refreshes itself in its last week
+  (that city only); a kept city elsewhere refreshes on Refresh or with "Keep up to date". A city
+  removed by hand is not fetched again by itself for 14 days. Choices taken: any network (Jim
+  asked for "everyone"; files are 0.5–2.5 MB, said in the line); the smallest box wins where boxes
+  overlap; position is never sent (only the catalogue and the file are asked for).
+- **Why the directions were absurd**: RAPTOR returned the earliest-arriving journey WITH a ride
+  and nothing ever compared it with walking — from 150 m beside one stop to 150 m before the next it
+  offered "walk 150 m back to the stop, one stop, walk 150 m back" (7½ min) against a 4-min walk;
+  and the card's Route drew the first journey. Now walking straight there is the baseline: the
+  search is bounded by it, a journey must gain at least max(3 min, 15 % of the walk) plus 2 min per
+  extra boarding (`neededGain`), and every ride must beat walking its own stretch by 2 min
+  (`pointlessRideAt`); fewer changes are preferred within 5 min per change; walking metres became a
+  count in the Pareto tidy. When no ride is worth it the card says "Walking is the way" and the walk
+  is drawn (from the street map on the device only). The list's transit minutes follow the same
+  least gain. Test fixture: tests/transit.test.js "a ride has to be worth it".
+- **Why the route vanished**: the drawn route and journey were cleared whenever the list's
+  starting point changed (`originKey` — the map centre after the app's own fit-to-route, or a
+  location fix a metre away), and when the card closed or another place opened. Now a drawn route
+  stays until its pill on the map (bottom left: lines, times, place; × closes; a tap brings the
+  card back) or Clear route takes it away, or a new route replaces it. Boarding and alighting stops
+  are labelled with time and name, stops passed are small dots, and any stop tapped says its name,
+  line and times.
+
 ## 2026-11-19 — transit: timetables per city, on demand; Transitous identified
 
 Jim: "that definitely fits transitious, motif or whatever also sounded good, we def open source
@@ -31,8 +71,7 @@ downloaded weekly by everyone." Built (docs/TRANSIT_PLAN.md › Per city, on dem
   (`https://the private account.github.io/eumaps-layer/transit/catalogue.json`) and is **not published yet**:
   until it is, the picker says the list could not be read. Jim's call: that host, or another.
 - **Transitous:** eumaps is open source and non-commercial (Jim). The contact is ONE constant,
-  `TRANSITOUS_CONTACT` in `web/src/route.js` — a placeholder (`CONTACT-NOT-SET`) until Jim picks
-  the address; `TRANSIT_CLIENT` = `eumaps/0.1 (open source, non-commercial; contact: …)`. A page
+  `TRANSITOUS_CONTACT` in `web/src/route.js` — set 2026-11-20 to the address Jim gave; `TRANSIT_CLIENT` = `eumaps/0.1 (open source, non-commercial; contact: …)`. A page
   cannot set its User-Agent, so the Android app takes the line from the page at start
   (`EumapsAndroid.transitClient`) and sends it as the User-Agent of GET requests to
   `api.transitous.org` only (it makes that request itself in `shouldInterceptRequest`; any failure
@@ -980,9 +1019,9 @@ Decided and built (`docs/KNOWLEDGE.md` › Across languages):
 ## Open for the owner
 
 - Transit (2026-11-19; settled by Jim that day: Transitous fits, open source + non-commercial,
-  timetables per city on demand): still open — the contact for Transitous (`TRANSITOUS_CONTACT`,
-  a placeholder), publishing the timetable shelf and confirming its address (`TIMETABLES.catalogue`),
-  which cities next.
+  timetables per city on demand; contact given 2026-11-20): still open — publishing the timetable
+  shelf and confirming its address (`TIMETABLES.catalogue`) — until then the city-you-are-in look
+  finds no list and does nothing — and which cities next.
 
 - Create the Google Cloud project, enable Places API (New), restrict the key,
   set console quotas, deploy the Worker, share the group key.
@@ -1037,3 +1076,41 @@ Decided and built (`docs/KNOWLEDGE.md` › Across languages):
   then Getting there, Why it matched, Elsewhere, the raw record.
 - **Where you are is eumeter's notification orb** (cream → yellow → gold →
   amber radial fall-off, ui-core `drawNotificationOrb`), drawn as a map image.
+
+## 2026-11-20 — Record where I go; place triggers in the background; opening hours read to the spec
+
+Jim: "eumaps can have location all the time permission not on by default but ask users if they
+want to record location … making clear it never leaves the app except via eusync and never goes
+back to anyone you dont share it with." And: "a lot of hours are also wrong."
+
+- **Record where I go** (Android app only; `android/…/LocationRecorder.kt`, `LocationLog.kt`,
+  `web/src/record.js`). Off by default. Asked ONCE, as a card over the map after the person first
+  uses ◎ ("Not now" is remembered: `prefs.recordAsked`); Settings › Where I go keeps the switch.
+  Yes → Android's location prompt, then "Allow all the time" (ACCESS_BACKGROUND_LOCATION), which
+  Android 11+ grants only in its settings: the card explains that step, in the phone's own words
+  for the choice (`backgroundPermissionOptionLabel`), BEFORE the button that goes there. Off stops
+  both location requests at once.
+- **No foreground service, no Play services**: LocationManager PendingIntent requests — the passive
+  provider (≥2 min, ≥50 m) plus one low-power listener (the platform fused provider at balanced
+  power on Android 12+, else the network provider; ≥5 min, ≥75 m). Never GPS of its own. Re-armed on
+  boot / app update (RECEIVE_BOOT_COMPLETED, only acts when recording is on) and when eumaps opens.
+- **Storage**: raw fixes, one row each, sealed daily CSVs `files/location/<device>/<date>.csv`
+  (`at,lat,lon,accuracy_m,provider,zone`) — the phone-use shape, one writer per file, so eusync can
+  carry it without conflicts. NOT handed to eusync yet: docs/EUSUITE.md rule 6 keeps location
+  history back until eulock's seal exists. Until then it never leaves the phone (allowBackup off).
+- **The page of days** (Settings › Where I go › Where I've been): newest first; Show draws a day
+  (line + points) with a pill to put it away; Delete a day / Delete all, each on a second tap.
+- **Place triggers in the background**: with recording on, each background fix also feeds
+  `PlaceTriggers` (only a place's id and name and the moment reach eumeter, as before). The watch
+  then forgets only after 12 h without a fix (fixes are sparse when nobody moves); the routine
+  editor's note says which mode applies.
+- **Opening hours** (`web/src/hours.js`, rewritten to the OSM specification): `,` is an
+  ADDITIONAL rule (it was read as an override), `||` fallback, dates ("Dec 25 off", "Dec 24-26",
+  "Dec 24-Jan 06", "Dec 25,26", "easter +1 day"), years, ISO weeks with steps, nth weekdays
+  ("Su[-1]"), sunrise/sunset/dawn/dusk worked out for the place (offsets too), "unknown" and
+  comments (shown), tolerant day names ("Mon-Fri"). Before, a single date anywhere ("…; Dec 25 off",
+  common) made the WHOLE value unknown. A span past midnight belongs to the day it starts: a whole-day
+  rule of the next day ("Sa off") does not cut it short; a timed one does. Holidays (PH/SH) are not
+  known here: rules only for them never apply. Open all week → "open 24 hours" (24/7 said "open
+  until 00:00"); a closing a day or more away names its day. The card's week table read the PHONE's
+  today; it now reads the place's (`placesNow`). Tests: engine "hours: the specification".

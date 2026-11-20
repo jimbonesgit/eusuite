@@ -73,6 +73,8 @@
         <!-- Shown only once the map has been taken away from where the results were searched for.
              The results never follow the map by themselves. -->
         <button id="search-area" class="map-pill" type="button" hidden>Search this area</button>
+        <!-- The route drawn on the map (transit, on foot, by bike): it stays while the map is explored; a tap brings its place back, × closes it. Filled by main.js drawRoutePill. -->
+        <div id="route-pill" class="route-pill" role="group" aria-label="Route on the map" hidden></div>
         <!-- On the map, TOP right, so nothing moves when the list is raised or lowered: my location, what the
              dots mean, north (only while the map is turned); main.js adds the zoom buttons, the scale and the credits under them. -->
         <div id="map-tools" class="map-tools">

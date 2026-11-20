@@ -28,12 +28,13 @@ class FamilyOffers : EuOffers {
 }
 
 /**
- * ARRIVING AND LEAVING, as eumaps notices it. eumaps asks for no location of
- * its own and has no background location: the fixes are the ones the map
- * already receives while it follows the person (after a tap of ◎, while the
- * app is in front). So a trigger fires only while that runs — the editor in
- * eumeter says so. The saved places and the switch are handed over by the
- * page (MainActivity's bridge: `familyPlaces`); the coordinates stay here.
+ * ARRIVING AND LEAVING, as eumaps notices it, from two sources of fixes:
+ *  - the map's own, while it follows the person (after a tap of ◎, eumaps in front);
+ *  - with Settings › "Record where I go" on (Jim, 2026-11-20), the background fixes
+ *    [LocationRecorder] receives with eumaps closed — then the triggers work all day.
+ * The editor in eumeter says which applies. The saved places and the switch are handed over
+ * by the page (MainActivity's bridge: `familyPlaces`); the coordinates stay here — only a
+ * place's id and name and the moment ever cross to eumeter.
  */
 object PlaceTriggers {
     const val ARRIVE = "arrive"
@@ -44,6 +45,12 @@ object PlaceTriggers {
     private const val KEY_STATE = "state"
 
     private val watch = PlaceWatch()
+    /**
+     * While recording, fixes are sparse when nobody moves (Android sends one only after
+     * 50–75 m): hours without one are normal, not a gap in what is known. The watch then only
+     * starts afresh after half a day without a fix (a phone switched off overnight, say).
+     */
+    private val recordingWatch = PlaceWatch(gapMs = 12 * 60 * 60_000L)
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -71,7 +78,10 @@ object PlaceTriggers {
         val on = on(ctx)
         val choices = if (on) places(ctx).map { FamilyTriggers.Choice(it.key.take(64), it.name.take(120)) } else emptyList()
         val param = listOf(FamilyTriggers.Param("place", "Which place", choices, "Any saved place"))
-        val note = "Fires while eumaps follows you on the map (◎, with eumaps open) — eumaps has no location of its own in the background."
+        val note = if (LocationRecorder.recording(ctx))
+            "Fires in the background: eumaps › Record where I go is on. Only the place's name and the moment reach eumeter."
+        else
+            "Fires while eumaps follows you on the map (◎, with eumaps open). To have it fire with eumaps closed, turn on eumaps › Settings › Record where I go."
         return FamilyTriggers.Offers(
             "eumaps",
             listOf(
@@ -82,14 +92,17 @@ object PlaceTriggers {
         )
     }
 
-    /** A fix the map received (the page's location dot). Fires arrivals and departures, when on. */
+    /** Forgets where the person was: the next fix starts the watch afresh, without events. */
+    fun restart(ctx: Context) { prefs(ctx).edit().remove(KEY_STATE).apply() }
+
+    /** A fix — the map's location dot, or a background one ([LocationRecorder]). Fires arrivals and departures, when on. */
     fun position(ctx: Context, lat: Double, lon: Double, accuracyM: Double, at: Long) {
         if (!on(ctx)) return
         val p = prefs(ctx)
         val places = places(ctx)
         if (places.isEmpty()) return
         val events = synchronized(this) {
-            val (s, ev) = watch.step(PlaceWatch.State.parse(p.getString(KEY_STATE, null)), places, lat, lon, accuracyM, at)
+            val (s, ev) = (if (LocationRecorder.recording(ctx)) recordingWatch else watch).step(PlaceWatch.State.parse(p.getString(KEY_STATE, null)), places, lat, lon, accuracyM, at)
             p.edit().putString(KEY_STATE, s.toJson()).apply()
             ev
         }

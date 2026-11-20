@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RUNNING eumaps record where I go</title>
+  <link rel="stylesheet" href="../web/styles.css">
+  <style>#out{background:#14110E;color:#E4DACD;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:16px;white-space:pre-wrap}</style>
+</head>
+<body>
+  <pre id="out">running…</pre>
+  <!-- "RECORD WHERE I GO" (record.js) against a scripted phone side (the EumapsAndroid bridge
+       LocationRecorder.kt / LocationLog.kt answer in the app): the one ask, its two steps, the
+       Settings lines, the page of days, a day on the map, deleting.
+       Run: tests/run_offline_app_test.sh tests/record.test.html -->
+  <div id="map-wrap" style="position:relative;height:300px"></div>
+  <div id="scrim" hidden></div>
+  <aside id="kinds" class="settings" hidden></aside>
+  <aside id="settings" class="settings" hidden></aside>
+  <script type="module">
+    const out = [];
+    let pass = 0, fail = 0;
+    const ok = (c, m) => { if (c) { pass++; out.push(`  ok  ${m}`); } else { fail++; out.push(`FAIL  ${m}`); } };
+    const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m} — got ${JSON.stringify(a)}`);
+    const finish = () => { out.push(`\n${pass} passed, ${fail} failed`); document.getElementById('out').textContent = out.join('\n'); document.title = `${fail ? 'FAIL' : 'PASS'} ${pass} passed, ${fail} failed${fail ? ' :: ' + out.filter((l) => /^(FAIL|CRASH)/.test(l)).join(' || ') : ''}`; };
+
+    // The phone side, scripted: permissions as a person answers them, and a small store of days.
+    const phone = {
+      wanted: false, foreground: false, background: false, settingsStep: true,
+      days: { '2026-11-19': [[1763550000000, 51.34, 12.37, 20, 'network'], [1763551000000, 51.345, 12.38, 30, 'passive']], '2026-11-20': [[1763640000000, 51.33, 12.36, 15, 'fused']] },
+      calls: [],
+    };
+    const state = () => ({ wanted: phone.wanted, foreground: phone.foreground, precise: phone.foreground, background: phone.background, recording: phone.wanted && phone.background, settingsStep: phone.settingsStep, allTheTime: 'Allow all the time' });
+    const tell = () => window.__eumapsRecord?.(state());
+    window.EumapsAndroid = {
+      recordState: () => JSON.stringify(state()),
+      recordOn: () => { phone.calls.push('on'); phone.wanted = true; tell(); },
+      recordAllTheTime: () => { phone.calls.push('allTheTime'); },
+      recordOpenSettings: () => { phone.calls.push('settings'); },
+      recordOff: () => { phone.calls.push('off'); phone.wanted = false; tell(); },
+      recordDays: () => JSON.stringify(Object.keys(phone.days).sort().reverse().map((d) => ({ date: d, count: phone.days[d].length }))),
+      recordDay: (d) => JSON.stringify(phone.days[d] || []),
+      recordDeleteDay: (d) => { delete phone.days[d]; },
+      recordDeleteAll: () => { phone.days = {}; },
+    };
+
+    async function main() {
+      const { recordController, canRecord, dayWords, KEPT_WORDS, drawTrack } = await import('../web/src/record.js');
+      const { renderSettings, whatLeaves } = await import('../web/src/ui.js');
+      ok(canRecord(), 'the app\'s bridge is seen');
+      const prefs = {};
+      const status = [];
+      // A stand-in for the MapLibre map: what was added, and where it was fitted.
+      const map = { sources: {}, layers: [], fitted: null,
+        getSource(id) { return this.sources[id] ? { setData: (d) => { this.sources[id].data = d; } } : null; },
+        addSource(id, s) { this.sources[id] = s; }, addLayer(l) { this.layers.push(l.id); }, getLayer(id) { return this.layers.includes(id); },
+        removeLayer(id) { this.layers = this.layers.filter((x) => x !== id); }, removeSource(id) { delete this.sources[id]; }, fitBounds(b) { this.fitted = b; } };
+      const closeModals = () => { document.getElementById('kinds').hidden = true; document.getElementById('scrim').hidden = true; };
+      const rec = recordController({ getMap: () => map, prefs, savePref: (k, v) => { prefs[k] = v; }, setStatus: (t) => status.push(t), closeModals });
+      const card = () => document.querySelector('.record-card');
+      const press = (label) => [...card().querySelectorAll('button')].find((b) => b.textContent === label)?.click();
+
+      // The ask: once, gently, with the words Jim asked for.
+      rec.maybeAsk();
+      ok(card(), 'after ◎: a card asks');
+      ok(card().textContent.includes('leaves eumaps only through eusync') && card().textContent.includes('never goes to anyone you don’t share it with'), 'it says where the record stays and the only way it leaves');
+      eq([...card().querySelectorAll('button')].map((b) => b.textContent), ['Not now', 'Yes, record'], 'two answers: Not now · Yes, record');
+      tell(); // the app comes back to the front (onResume tells the page the state)
+      ok(card(), 'a resume leaves the ask where it is');
+      press('Not now');
+      ok(!card() && prefs.recordAsked === true, '"Not now" puts it away and remembers the answer');
+      rec.maybeAsk();
+      ok(!card(), 'it never asks twice');
+      eq(phone.calls, [], 'nothing was asked of Android');
+
+      // Yes: step 1 (Android's prompt; here granted while in use), then step 2 explained before Android's settings.
+      delete prefs.recordAsked;
+      rec.maybeAsk();
+      phone.foreground = true; // Android's own prompt: "While using the app"
+      press('Yes, record');
+      eq(phone.calls, ['on'], 'yes → the phone side starts (Android\'s prompt is its own)');
+      ok(card()?.textContent.includes('One more step') && card().textContent.includes('“Allow all the time”') && card().textContent.includes('Android’s settings open next'), 'step 2 is explained before anyone is sent to Android\'s settings');
+      press('Open Android’s settings');
+      eq(phone.calls, ['on', 'allTheTime'], '… and only its button goes there');
+      phone.background = true; tell();
+      ok(!card(), 'granted: the card goes');
+      ok(status.some((t) => /Recording where you go/.test(t)), 'and the status line says it records');
+
+      // Declined at step 1.
+      phone.foreground = false; phone.background = false; phone.wanted = false;
+      rec.set(true);
+      ok(card()?.textContent.includes('Location is not allowed'), 'location declined: the card says nothing is recorded');
+      press('Leave it off');
+      ok(!phone.wanted && !card(), '"Leave it off" turns it off');
+
+      // Settings lines.
+      phone.foreground = true; phone.background = true; phone.wanted = true;
+      const view = (extra = {}) => { const box = document.getElementById('settings'); renderSettings(box, { prefs: {}, cacheInfo: '', onChange() {}, onClose() {}, onClearCache() {}, onRefreshUsage() {}, onTeach() {}, record: { ...rec.settingsView(), keptWords: KEPT_WORDS, onSet: (on) => rec.set(on), onSteps() {}, onOpenDays: () => rec.openDays(), ...extra } }); return box; };
+      let box = view();
+      ok(box.querySelector('[data-pref="record"]').checked, 'Settings: the switch is on');
+      ok(/^Recording: /.test(box.querySelector('[data-line="record"]').textContent), 'Settings says it records');
+      eq(box.querySelector('[data-act="record-days"]').textContent, 'Where I’ve been · 2 days', 'and offers the days');
+      ok(whatLeaves({}, [], { wanted: true }).join(' ').includes('kept in the background, in eumaps on this phone'), '"What leaves this phone" says it too');
+      ok(!whatLeaves({}, []).join(' ').includes('background'), '… and nothing of it when recording is off');
+      phone.background = false;
+      box = view();
+      ok(/^Waiting for Android/.test(box.querySelector('[data-line="record"]').textContent) && box.querySelector('[data-act="record-steps"]'), 'wanted but not allowed: Settings says so and offers the step');
+      box.querySelector('[data-pref="record"]').click();
+      ok(!phone.wanted, 'the off switch stops it at once');
+      phone.wanted = true; phone.background = true;
+
+      // The page of days, a day on the map, deleting.
+      rec.openDays();
+      const rows = [...document.querySelectorAll('#kinds [data-day]')];
+      eq(rows.map((r) => r.dataset.day), ['2026-11-20', '2026-11-19'], 'the days, newest first');
+      ok(rows[1].textContent.startsWith(`${dayWords('2026-11-19')} · 2 points`), 'each with its points');
+      rows[1].querySelector('button').click(); // Show
+      ok(document.getElementById('kinds').hidden && map.layers.length === 2 && map.sources['eumaps-track'].data.features.length === 3, 'Show: the sheet goes, the day is drawn (a line and two points)');
+      eq(map.fitted, [[12.37, 51.34], [12.38, 51.345]], 'and the map fits it');
+      ok(document.querySelector('.track-pill')?.textContent.includes('2 points'), 'a pill says which day is shown');
+      document.querySelector('.track-pill').click();
+      ok(!map.layers.length && !document.querySelector('.track-pill'), 'the pill puts it away');
+      rec.openDays();
+      const del = () => [...document.querySelectorAll('#kinds [data-day="2026-11-20"] button')][1];
+      del().click();
+      ok(phone.days['2026-11-20'] && del().textContent === 'Delete for good', 'Delete asks for a second tap');
+      del().click();
+      ok(!phone.days['2026-11-20'] && !document.querySelector('#kinds [data-day="2026-11-20"]'), '… then the day is gone');
+      phone.days['2026-11-18'] = [[1763460000000, 51.3, 12.3, 10, 'network']];
+      rec.openDays();
+      const all = () => [...document.querySelectorAll('#kinds .sheet-body > button')].find((b) => /Delete all/.test(b.textContent));
+      all().click(); all().click();
+      eq(Object.keys(phone.days), [], 'Delete all, with a second tap');
+      ok(!drawTrack(null, []), 'no map: nothing drawn, no crash');
+      finish();
+    }
+    main().catch((e) => { out.push(`CRASH ${e.stack || e}`); fail++; finish(); });
+  </script>
+</body>
+</html>

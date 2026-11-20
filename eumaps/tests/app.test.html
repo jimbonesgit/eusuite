@@ -175,11 +175,15 @@
       await drag(sheet.querySelector('.card-actions'), 600, 680); await sleep(260);
       ok(sheet.hidden && !w.location.hash.includes('p=osm:'), 'a flick down puts the card away');
       ok(d.querySelector('#app').classList.contains('list-closed'), '…and leaves the list as the bar at the bottom');
-      // Closing a place takes the way drawn to it off the map.
+      // A way drawn STAYS on the map when its card closes (Jim, 2026-11-20); the pill on the map closes it.
       d.querySelector('#list .row').click(); await sleep(30);
-      A.route = { key: A.openKey, mode: 'walk', coords: [[12.37, 51.34], [12.38, 51.341]], seconds: 300, metres: 400, steps: [] };
+      A.route = { key: A.openKey, mode: 'walk', coords: [[12.37, 51.34], [12.38, 51.341]], seconds: 300, metres: 400, steps: [], res: A.openResult, name: 'Somewhere' };
+      w.__eumaps.drawRoute();
+      ok(!d.querySelector('#route-pill').hidden && /5 min · Somewhere/.test(d.querySelector('#route-pill').textContent), `the route's pill is on the map: ${d.querySelector('#route-pill').textContent}`);
       sheet.querySelector('.card-head .icon-btn').click(); await sleep(30);
-      ok(sheet.hidden && !A.route && !A.map.getSource('eumaps-route')?._data?.features?.length, 'closing the card clears the route to it');
+      ok(sheet.hidden && A.route && A.map.getSource('eumaps-route')?._data?.features?.length === 1 && !d.querySelector('#route-pill').hidden, 'closing the card leaves the route drawn, with its pill');
+      d.querySelector('#route-pill [data-act="route-pill-close"]').click(); await sleep(30);
+      ok(!A.route && !A.map.getSource('eumaps-route')?._data?.features?.length && d.querySelector('#route-pill').hidden, 'the pill\'s × takes it off the map');
       ok(d.querySelector('#app').classList.contains('list-closed'), 'a card raised from the bar goes back down to it');
       // Back (the Android app's): details → strip → gone.
       d.querySelector('#list .row').click(); await sleep(20);

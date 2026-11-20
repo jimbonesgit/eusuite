@@ -10,8 +10,9 @@ import kotlin.math.sin
 /**
  * ARRIVING AT AND LEAVING SAVED PLACES, from a stream of location fixes —
  * plain maths, no Android, so it is tested on the JVM. eumaps feeds it the
- * fixes it already receives while the map follows the person (◎); it asks
- * for no location of its own, and nothing here leaves the app that runs it.
+ * fixes the map receives while it follows the person (◎) and, with "Record
+ * where I go" on, its background fixes (a longer [gapMs] then: they are
+ * sparse while nobody moves). Nothing here leaves the app that runs it.
  *
  * Rules:
  *  - A fix less precise than [maxAccuracyM] is ignored (a cell-tower guess

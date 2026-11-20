@@ -27,13 +27,28 @@ export const TRANSIT = {
   placeM: 800, manyRides: 4,
   /** A walk-only answer is offered up to this many metres. */
   walkOnlyM: 4000,
-  /** A journey with more changes is shown only when it gets there at least this much sooner (ms). */
-  slackMs: 120000,
+  /** A journey with more changes is shown only when it gets there at least this much sooner, per extra change (ms). */
+  slackMs: 300000,
+  // ── worth taking at all (Jim, 2026-11-20: "it had me walk to a place take a bus a stop away
+  // and walk back") — walking straight there is ALWAYS the baseline a journey has to beat. ──
+  /** Transit must get there at least this much sooner than walking all the way (s)… */
+  minSaveSec: 180,
+  /** …or this share of the walk, when that is more (a long walk asks a bigger gain). */
+  minSaveShare: 0.15,
+  /** Every boarding after the first costs this much more gain (s): a change is effort and risk. */
+  boardSec: 120,
+  /** One ride must beat walking its own stretch (from where the person stands at its stop to the next stop boarded, or the end) by this much (s). */
+  minRideSaveSec: 120,
 };
 
 const INF = 1 << 30, NEG = -(1 << 30), DAY = 86400;
 
 export function walkSeconds(m, cfg = TRANSIT) { return Math.ceil((m * cfg.detour) / (cfg.walkKmh / 3.6)); }
+
+/** What a journey with `rides` vehicles must gain over walking all the way (`walkSec`), in seconds. */
+export function neededGain(walkSec, rides, cfg = TRANSIT) {
+  return Math.max(cfg.minSaveSec, Math.round(walkSec * cfg.minSaveShare)) + cfg.boardSec * Math.max(0, rides - 1);
+}
 
 /** The trip of pattern p that leaves position i first at or after t (query seconds) → [trip, dayOffset, absDep] | null. */
 function earliestTrip(tt, day, p, i, t) {
@@ -90,12 +105,13 @@ function rounds(K, N) {
  * Forward rounds from `access` ([[stop, seconds]]) leaving at t0, on window day `day`.
  * egress: Map(stop → seconds) or null (rows: every stop). → { R, target: [{k, arr, stop}], best }
  */
-export function forward(tt, day, t0, access, egress, K) {
+export function forward(tt, day, t0, access, egress, K, bound = INF) {
   const a = tt.a, N = tt.nStops, P = tt.nPatterns;
   const R = rounds(K, N);
   const best = new Int32Array(N).fill(INF), bestRide = new Int32Array(N).fill(INF);
   const target = [];
-  let bestTarget = INF;
+  // `bound`: nothing that reaches the end at or after it is wanted (walking gets there by then) — pruned like a found journey
+  let bestTarget = bound;
   let marked = [];
   const r0 = R[0];
   for (const [s, sec] of access) {
@@ -163,7 +179,7 @@ export function forward(tt, day, t0, access, egress, K) {
 }
 
 /** Backward rounds for arrive-by: latest departures that still reach the end by tA. */
-export function backward(tt, day, tA, egress, access, K) {
+export function backward(tt, day, tA, egress, access, K, bound = NEG) {
   const a = tt.a, N = tt.nStops, P = tt.nPatterns;
   const R = [];
   for (let k = 0; k <= K; k++) R.push({
@@ -174,7 +190,7 @@ export function backward(tt, day, tA, egress, access, K) {
   });
   const best = new Int32Array(N).fill(NEG), bestRide = new Int32Array(N).fill(NEG);
   const source = [];
-  let bestSource = NEG;
+  let bestSource = bound; // nothing that has to leave at or before it is wanted (walking may leave then)
   let marked = [];
   for (const [s, sec] of egress) {
     const v = tA - sec;
@@ -333,17 +349,22 @@ export function plan(tt, q, cfg = TRANSIT) {
   const day = tt.dayIndex(y, m, d);
   const window = { start: tt.meta.start, days: tt.meta.days };
   const directM = tt.distM(q.from.lat, q.from.lon, q.to.lat, q.to.lon);
-  const walk = directM <= cfg.walkOnlyM ? { seconds: walkSeconds(directM, cfg), m: Math.round(directM) } : null;
+  const walkSec = walkSeconds(directM, cfg);
+  const walk = directM <= cfg.walkOnlyM ? { seconds: walkSec, m: Math.round(directM) } : null;
   if (day < 1 || day >= tt.bitDays) return { journeys: [], walk, outside: true, window };
   const accessSec = endStops(tt, q.from, cfg), egressSec = endStops(tt, q.to, cfg);
   const K = q.maxRides || cfg.maxRides;
   const ctx = { from: q.from, to: q.to, y, m, d, tz, accessSec, egressSec, day };
   const found = [];
+  // Walking straight there is the baseline: no search goes on for what arrives no sooner than it would
+  // (leave-at), or must leave no later than it would (arrive-by), less the least gain worth a ride.
+  const least = neededGain(walkSec, 1, cfg);
+  const bound = q.arriveBy ? secs - walkSec + least : secs + walkSec - least;
   let t = secs;
   for (let run = 0; run < (q.runs || cfg.runs); run++) {
     const got = [];
     if (!q.arriveBy) {
-      const { R, target } = forward(tt, day, t, [...accessSec], egressSec, K);
+      const { R, target } = forward(tt, day, t, [...accessSec], egressSec, K, bound);
       let bestArr = INF;
       for (const tg of target) if (tg.stop >= 0 && tg.arr < bestArr) { bestArr = tg.arr; got.push(dress(tt, legsForward(tt, R, tg.k, tg.stop), ctx)); }
       if (!got.length) break;
@@ -352,7 +373,7 @@ export function plan(tt, q, cfg = TRANSIT) {
       const leave = Math.min(...got.map((j) => j.dep));
       t = Math.round((leave - momentOf(y, m, d, 0, tz)) / 1000) + 60;
     } else {
-      const { R, source } = backward(tt, day, t, egressSec, accessSec, K);
+      const { R, source } = backward(tt, day, t, egressSec, accessSec, K, bound);
       let bestDep = NEG;
       for (const sc of source) if (sc.stop >= 0 && sc.dep > bestDep) { bestDep = sc.dep; got.push(dress(tt, legsBackward(tt, R, sc.k, sc.stop), ctx)); }
       if (!got.length) break;
@@ -361,23 +382,76 @@ export function plan(tt, q, cfg = TRANSIT) {
       t = Math.round((lastArr - momentOf(y, m, d, 0, tz)) / 1000) - 60;
     }
   }
-  return { journeys: tidy(found, !!q.arriveBy, cfg.slackMs), walk, outside: false, window };
+  const worth = found.filter((j) => worthTaking(j, q, walkSec, cfg));
+  return { journeys: tidy(worth, !!q.arriveBy, cfg.slackMs), walk, outside: false, window, walkSec, dropped: found.length - worth.length };
 }
 
-/** Drop repeats and journeys another beats on every count (leaves no earlier, arrives no later, changes no fewer). */
+/**
+ * Is this journey worth taking over walking? (Jim, 2026-11-20: "walk to a place, take a bus a stop
+ * away and walk back".) Two rules:
+ *  1. the whole journey beats walking all the way by `neededGain` (more for each extra boarding) —
+ *     leave-at: it arrives that much sooner than walking from the asked moment; arrive-by: it lets
+ *     the person leave that much later;
+ *  2. every ride beats walking its own stretch: from the moment the person is at its stop, walking
+ *     straight to where the journey next needs to be (the next ride's stop, or the end) would not
+ *     get there `minRideSaveSec` later than riding does.
+ */
+export function worthTaking(j, q, walkSec, cfg = TRANSIT) {
+  const need = neededGain(walkSec, j.rides, cfg) * 1000;
+  if (q.arriveBy ? j.dep - need < q.at - walkSec * 1000 : j.arr + need > q.at + walkSec * 1000) return false;
+  return !pointlessRide(j, cfg);
+}
+
+/** The index (in j.legs) of the first ride that walking its stretch would do as well, else -1 → as a boolean via `>= 0`. */
+export function pointlessRideAt(j, cfg = TRANSIT) {
+  const L = j.legs;
+  const distM = (a, b) => {
+    const R = 6371008.8, r = Math.PI / 180;
+    const x = (b.lon - a.lon) * r * Math.cos(((a.lat + b.lat) / 2) * r), y = (b.lat - a.lat) * r;
+    return Math.sqrt(x * x + y * y) * R;
+  };
+  for (let i = 0; i < L.length; i++) {
+    if (L[i].kind !== 'ride') continue;
+    const at = i > 0 ? Math.min(L[i - 1].arr, L[i].dep) : L[i].dep; // when the person is at its stop
+    let n = i + 1;
+    while (n < L.length && L[n].kind !== 'ride') n++;
+    const anchor = n < L.length ? L[n].from : L[L.length - 1].to;
+    const byRide = n < L.length ? L[n - 1].arr : L[L.length - 1].arr; // when riding gets the person there
+    const byFoot = at + walkSeconds(distM(L[i].from, anchor), cfg) * 1000;
+    if (byFoot < byRide + cfg.minRideSaveSec * 1000) return i;
+  }
+  return -1;
+}
+export function pointlessRide(j, cfg = TRANSIT) { return pointlessRideAt(j, cfg) >= 0; }
+
+/** Metres walked in a journey (0 when its legs do not say). */
+export function walkedM(j) { return (j.legs || []).reduce((s, l) => s + (l.kind === 'walk' ? l.m || 0 : 0), 0); }
+
+/**
+ * Drop repeats and journeys another beats on every count: leaves no earlier, arrives no later,
+ * changes no more, walks no more (by more than 50 m). With slack: a journey with more changes that
+ * gets there less than `slackMs` per extra change sooner than one with fewer (leaving no earlier,
+ * walking no more) goes too — fewer changes are preferred within the slack.
+ */
 export function tidy(list, arriveBy = false, slackMs = 0) {
   const bySig = new Map();
   for (const j of list) if (!bySig.has(j.sig)) bySig.set(j.sig, j);
   const all = [...bySig.values()];
-  // with slack: a journey with more changes that gains less than slackMs over one with fewer (leaving no earlier) goes too
-  const out = all.filter((j) => !all.some((o) => o !== j && o.dep >= j.dep && o.changes <= j.changes && (o.arr <= j.arr || (o.changes < j.changes && o.arr <= j.arr + slackMs)) && (o.dep > j.dep || o.arr < j.arr || o.changes < j.changes)));
+  const w = new Map(all.map((j) => [j, walkedM(j)]));
+  const beats = (o, j) => {
+    if (o === j || o.dep < j.dep || o.changes > j.changes || w.get(o) > w.get(j) + 50) return false;
+    const fewer = j.changes - o.changes;
+    if (o.arr > j.arr + (fewer > 0 ? slackMs * fewer : 0)) return false;
+    return o.dep > j.dep || o.arr < j.arr || fewer > 0 || w.get(o) < w.get(j) - 50;
+  };
+  const out = all.filter((j) => !all.some((o) => beats(o, j)));
   return out.sort((x, y) => (arriveBy ? y.arr - x.arr : x.dep - y.dep) || x.arr - y.arr || x.changes - y.changes);
 }
 
 /**
  * Minutes by transit from one point to many (the list's rows), leaving at `at`:
  * targets = [lat, lon, lat, lon, …] → Float32Array of seconds (NaN = no journey within reach).
- * Walking all the way counts when it is quicker.
+ * Walking all the way counts unless transit beats it by the least gain worth a ride (`neededGain`).
  */
 export function reachMany(tt, from, at, targets, cfg = TRANSIT) {
   const n = targets.length / 2, out = new Float32Array(n).fill(NaN);
@@ -388,9 +462,11 @@ export function reachMany(tt, from, at, targets, cfg = TRANSIT) {
   if (day >= 1 && day < tt.bitDays) best = forward(tt, day, t0, [...access], null, cfg.manyRides).best;
   for (let i = 0; i < n; i++) {
     const lat = targets[2 * i], lon = targets[2 * i + 1];
-    let v = walkSeconds(tt.distM(from.lat, from.lon, lat, lon), cfg);
+    const foot = walkSeconds(tt.distM(from.lat, from.lon, lat, lon), cfg);
+    let v = foot;
     if (best) for (const [s, dm] of tt.near(lat, lon, cfg.placeM)) { if (best[s] < INF) { const w = best[s] - t0 + walkSeconds(dm, cfg); if (w < v) v = w; } }
-    out[i] = v;
+    // transit counts only when it is worth a ride (the same least gain as a journey's): else on foot
+    out[i] = v < foot && foot - v >= neededGain(foot, 1, cfg) ? v : foot;
   }
   return out;
 }

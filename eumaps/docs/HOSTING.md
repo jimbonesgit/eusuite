@@ -451,9 +451,13 @@ it per device). Change the constant if the host differs. Pages answers with open
 - **Credits**: each city carries its feed's licence in the catalogue and shows it on its row and
   under every journey. Add to the published README: "Public-transport timetables for eumaps,
   baked from the operators' GTFS feeds; licences per city in transit/catalogue.json."
-- **The page itself** (if `web/` is published there too) should name eumaps' contact, the same
-  as `TRANSITOUS_CONTACT` in `web/src/route.js`: Transitous identifies browser clients by the page
-  they come from.
+- **The page itself** (if `web/` is published there too) names eumaps' contact: Settings ›
+  Transit shows `TRANSITOUS_CONTACT` from `web/src/route.js` (set 2026-11-20) — Transitous
+  identifies browser clients by the page they come from.
+- **The catalogue is read by itself** (since 2026-11-20): at most once a day per device while
+  eumaps knows where the person is, to find the city they are in, and that city's file is then
+  downloaded. Size the host for every user's local city, not only for taps (the files are small;
+  no position is sent — only the two GETs).
 
 ---
 

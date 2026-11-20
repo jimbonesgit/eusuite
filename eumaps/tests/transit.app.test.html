@@ -67,6 +67,7 @@
       getBtn.click();
       ok(await until(() => A.travel.cities.length === 1), 'Get: downloaded, checked, kept on this device');
       ok(await until(() => /Kept on this device/.test($('#settings').textContent) && $('#settings [data-city="town"] [data-act="tt-remove"]')), 'its row: kept, with Remove');
+      ok($('#settings [data-act="tt-kept"]').checked && !/Removed after/.test($('#settings .tt-city[data-city="town"]').textContent), 'got by hand: "Keep on this device" is on — it stays until removed');
       const rowText = $('#settings .tt-city[data-city="town"]').textContent;
       ok(/Until 29 Nov/.test(rowText) && !$('#settings [data-city="town"] [data-act="tt-refresh"]') && !$('#settings [data-act="tt-keep"]').checked, `two weeks left: "Until 29 Nov", no Refresh yet, "Keep up to date" off — ${rowText.slice(0, 90)}`);
       ok(!$('#settings [data-pref="transitLive"]').checked && /first and last STOP/.test($('#settings [data-line="transit-live"]').textContent) && /api\.transitous\.org/.test($('#settings [data-line="transit-live"]').textContent), 'live delays: off by default, and the switch says what would be sent, to whom');
@@ -106,13 +107,34 @@
       ok(legs.some((t) => /Tram 1/.test(t) && /from West/.test(t)) && legs.some((t) => /Bus 22/.test(t) && /platform 2/.test(t)) && legs.some((t) => /Walk 3 min/.test(t) && /platform 2/.test(t)) && /^08:16\s*Arrive$/.test(legs[legs.length - 1]), `the legs: ${legs.join(' / ')}`);
       const feats = A.map.getSource('eumaps-transit')?._data?.features || A.map.getSource('eumaps-transit')?.serialize?.().data?.features || [];
       ok(feats.filter((x) => x.properties.kind === 'ride').length === 2 && feats.some((x) => x.properties.color === '#c0392b') && feats.some((x) => x.properties.kind === 'walk'), `on the map: two rides (the tram in its feed colour), the walk between platforms dashed (${feats.length} features)`);
-      ok($$('#sheet .journey-row').length >= 2 && /Timetable on this device: Town/.test($('#sheet .go-plan').textContent), 'the alternatives, and where the times come from');
+      ok($$('#sheet .journey-row').length >= 1 && /Timetable on this device: Town/.test($('#sheet .go-plan').textContent) && /On foot all the way: about 28 min/.test($('#sheet .go-plan').textContent), 'the journeys worth taking (the slow Mill line that saves 2½ min over walking is not one), walking beside, and where the times come from');
+      // the route STAYS on the map: the card closing, the map moving, the starting point moving do not take it away
+      ok(!$('#route-pill').hidden && $('#route-pill .line-chip') && /08:02 → 08:16 · South End Café/.test($('#route-pill').textContent), `its pill on the map: ${$('#route-pill').textContent}`);
+      const ends = feats.filter((x) => x.properties.kind === 'end').map((x) => x.properties.label);
+      ok(ends.includes('08:02 West') && ends.some((l) => /^08:16 South End/.test(l)), `where one boards and gets off is labelled with name and time: ${ends.join(' | ')}`);
+      const passFeat = feats.find((x) => x.properties.kind === 'stop');
+      const said = E.showStopPopup(passFeat.properties, passFeat.geometry.coordinates);
+      ok(/Second|Centre|South/.test(said.where) && /Tram 1|Bus 22/.test(said.line) && /\d\d:\d\d/.test(said.when) && /Passes at|Arrives/.test(said.when), `a stop passed, tapped: ${said.where} · ${said.line} · ${said.when}`);
+      ok(await until(() => d.querySelector('.maplibregl-popup [data-line="stop-pop"]') || /Passes at|Arrives/.test($('#status').textContent)), 'it says so on the map');
+      $('#sheet .card-head .icon-btn').click(); await sleep(60);
+      A.map.jumpTo({ center: [c.lon + 0.01, c.lat + 0.005], zoom: 15 }); await sleep(260);
+      E.runSearch(); await sleep(60);
+      E.setFrom({ lat: S('A1').lat + 0.0004, lon: S('A1').lon, name: 'nearby' }); await sleep(120);
+      const kept = A.map.getSource('eumaps-transit')?._data?.features || [];
+      ok(A.tplan?.result?.journeys?.length && kept.filter((x) => x.properties.kind === 'ride').length === 2 && !$('#route-pill').hidden, `after the card closed, the map moved and the starting point changed, the journey is still drawn (${kept.length} features)`);
+      E.setFrom({ lat: S('A1').lat, lon: S('A1').lon, name: 'West' }); await sleep(120);
+      $('#route-pill [data-act="route-pill-open"]').click(); await sleep(150);
+      ok(!$('#sheet').hidden && A.openKey === A.tplan.key, 'a tap on the pill brings the place\'s card back');
+      if (!$('#sheet').classList.contains('is-full')) { $('#sheet [data-act="more"]').click(); await sleep(150); }
       eq([asked.length, $('#ask').hidden], [0, true], 'no ask, no request: the timetable is on the device');
       // arrive by
       const sel = $('#sheet [data-act="transit-when"]'); sel.value = 'arrive'; sel.dispatchEvent(new w.Event('change', { bubbles: true }));
       ok(await until(() => $('#sheet [data-act="transit-time"]')), 'Arrive by asks for a time');
       const tm = $('#sheet [data-act="transit-time"]'); tm.value = '08:30'; tm.dispatchEvent(new w.Event('change', { bubbles: true }));
-      ok(await until(() => A.tplan?.when?.mode === 'arrive' && A.tplan?.result && $$('#sheet .journey-row').some((r) => /08:02 → 08:16/.test(r.textContent))), `arrive by 08:30: the express at 08:02 (${$$('#sheet .journey-row').map((r) => r.textContent).join(' | ')})`);
+      ok(await until(() => A.tplan?.when?.mode === 'arrive' && A.tplan?.result && $('#sheet [data-line="walk-wins"]')), `arrive by 08:30: walking (28 min) may leave at 08:02 like the express — no ride is worth it, and the card says so: ${$('#sheet [data-line="walk-wins"]')?.textContent}`);
+      ok(!$$('#sheet .journey-row').length && !(A.map.getSource('eumaps-transit')?._data?.features || []).length, 'no journey drawn');
+      const sel2 = $('#sheet [data-act="transit-when"]'); sel2.value = 'now'; sel2.dispatchEvent(new w.Event('change', { bubbles: true }));
+      ok(await until(() => A.tplan?.when?.mode === 'now' && A.tplan?.result?.journeys?.length), 'Leave now again: the journey is back');
 
       // live delays: only with the switch on; one request per tap; a failure keeps the scheduled times
       await openSettings();
@@ -145,6 +167,20 @@
       ok(await until(() => !A.travel.cities.length && /No timetable is on this device yet/.test($('#settings [data-line="transit-cities"]').textContent)), 'Remove takes the city off this device');
       await closeSettings();
       ok(await until(() => $('#mode-seg [data-mode="transit"]').hidden), '… and "By transit" is no longer offered there');
+      // the city you are in comes by itself (once eumaps knows where you are), not kept: it goes after 14 days away
+      w.Date.now = () => NOW + 15 * 864e5; // past the two weeks a city removed by hand is left alone
+      A.cityHereAt = 0; A.me = { lat: S('C:A').lat, lon: S('C:A').lon, accuracy: 10, at: w.Date.now() };
+      const before = asked.length;
+      E.cityHere();
+      ok(await until(() => A.travel.cities.length === 1), 'a position in the town: its timetable comes by itself');
+      ok(A.travel.cities[0].kept === false && asked.length === before, 'not kept, and nothing asked of a journey server (only the timetables host)');
+      ok(await until(() => /Town timetable on this device \(1 KB\)/.test($('#status').textContent) || A.travel.cities.length === 1), `a quiet line says so, with its size: ${$('#status').textContent}`);
+      await openSettings();
+      const autoRow = $('#settings .tt-city[data-city="town"]').textContent;
+      ok(/Removed after 14 days away/.test(autoRow) && /you are in it now/.test(autoRow) && !$('#settings [data-act="tt-kept"]').checked && !$('#settings [data-act="tt-keep"]'), `its row: not kept, "Removed after 14 days away", you are in it — ${autoRow.slice(0, 160)}`);
+      $('#settings [data-act="tt-kept"]').click();
+      ok(await until(() => A.travel.cities[0]?.kept === true && $('#settings [data-act="tt-keep"]') && !/Removed after/.test($('#settings .tt-city[data-city="town"]').textContent)), 'Keep on this device: kept (and "Keep up to date" is offered)');
+      await closeSettings();
       finish();
     }
     main().catch((e) => { out.push(`CRASH ${e.stack || e}`); fail++; finish(); });

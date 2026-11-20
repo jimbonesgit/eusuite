@@ -4,11 +4,11 @@
 // things sit behind one "More".
 
 import { KINDS, DIETS, displayNames, fmtDistance, mapsHandoff, geoUri, streetAddress, osmUrl } from './places.js';
-import { fmtMinutes, ruleFor, inSeason } from './hours.js';
+import { fmtMinutes, weekHours } from './hours.js';
 import { weightDots, weightToDots, dotsToWeight } from './search.js';
-import { ROUTE, MODES, fmtTravel, toMinutes, journeyLine, directionsUrl, hostOf, serviceUrl, liveServer } from './route.js';
+import { ROUTE, MODES, fmtTravel, toMinutes, journeyLine, directionsUrl, hostOf, serviceUrl, liveServer, TRANSITOUS_CONTACT } from './route.js';
 import { renderTransitPlan } from './transit/view.js';
-import { cityState, newerIn, dayWords as shelfDay, sizeWords } from './transit/shelf.js';
+import { cityState, newerIn, dayWords as shelfDay, sizeWords, isKept, inBox, TIMETABLES } from './transit/shelf.js';
 
 export function el(tag, attrs = {}, ...children) {
   const n = document.createElement(tag);
@@ -235,7 +235,8 @@ export function hoursLabel(result, now = new Date()) {
   if (!h || h.state === 'unknown') return result.place.hoursRaw ? el('span', { class: 'stale', title: result.place.hoursRaw }, 'hours?') : null;
   // Hours OSM last checked years ago: say so in words, not with a stray dot.
   const stale = result.stale?.stale ? el('span', { class: 'stale', title: `Hours in OpenStreetMap last checked ${result.stale.ageMonths != null ? `${Math.round(result.stale.ageMonths / 12)}+ years ago` : 'long ago'}` }, 'hours may be old') : null;
-  if (h.state === 'open') return el('span', {}, el('span', { class: 'open', title: result.place.hoursRaw || '' }, `open${h.until ? ` until ${fmtMinutes(h.until)}` : ''}${h.uncertain ? '+' : ''}`), stale ? ' ' : null, stale);
+  // Open all week round: "open 24 hours". Closing a day or more away names the day.
+  if (h.state === 'open') return el('span', {}, el('span', { class: 'open', title: result.place.hoursRaw || '' }, `open${h.until != null ? ` until ${h.untilDay != null ? `${DAY_NAMES[h.untilDay]} ` : ''}${fmtMinutes(h.until)}` : ' 24 hours'}${h.uncertain ? '+' : ''}`), stale ? ' ' : null, stale);
   return el('span', {}, el('span', { class: 'closed', title: result.place.hoursRaw || '' }, h.opens != null ? `closed · opens ${h.opensDay != null ? `${DAY_NAMES[h.opensDay]} ` : ''}${fmtMinutes(h.opens)}` : 'closed'), stale ? ' ' : null, stale);
 }
 
@@ -284,18 +285,12 @@ export function renderRow(result, { units, active, onOpen, maxBadges = 3, termCo
 // ── place sheet ───────────────────────────────────────────────────────────
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+// `now` reads the PLACE's clock (main.js placesNow): "today" is the place's today, not the phone's.
 function hoursTable(place, now = new Date()) {
   if (!place.hours) return place.hoursRaw ? el('div', { class: 'hours-table' }, place.hoursRaw) : null;
-  const today = now.getDay();
-  const rows = [];
-  for (let i = 0; i < 7; i++) {
-    const d = (today + i) % 7;
-    const month = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i).getMonth();
-    const rule = ruleFor(place.hours, d, month);
-    // A weekday the hours leave out is a closed day (as the status line says); "—" only outside every season.
-    const text = !rule ? (inSeason(place.hours, month) ? 'closed' : '—') : rule.off ? 'closed' : rule.spans.map((s) => `${fmtMinutes(s.start)}–${s.openEnded && s.end >= 26 * 60 ? '…' : fmtMinutes(s.end)}${s.openEnded && s.end < 26 * 60 ? '+' : ''}`).join(', ');
-    rows.push(el('div', { class: d === today ? 'today' : '' }, `${DAY_NAMES[d]}  ${text}`));
-  }
+  // The week from today, dates and seasons included; a weekday the hours leave out is a closed day
+  // (as the status line says); "—" only outside every season the hours name. hours.js weekHours.
+  const rows = weekHours(place.hours, now).map((r, i) => el('div', { class: i === 0 ? 'today' : '' }, `${DAY_NAMES[r.day]}  ${r.text}`));
   return el('div', { class: 'hours-table' }, ...rows);
 }
 
@@ -323,7 +318,7 @@ export function stateLabel(result) {
  * opts: { query, units, areaName, full, onClose, onToggle, onShare, onCopyAndOpen, onOpenUrl, geoLinks, go }
  * `go` (optional) is "Getting there", the first thing in the details — see goSection.
  */
-export function renderPlaceCard(container, result, { query, units, areaName, full = false, onClose, onToggle, onShare, onCopyAndOpen, onOpenUrl, geoLinks = false, go = null, likelyHere = [], hoursNote = '', here = [], saved = false, onSave = null, onCopyCoords = null }) {
+export function renderPlaceCard(container, result, { query, units, areaName, full = false, onClose, onToggle, onShare, onCopyAndOpen, onOpenUrl, geoLinks = false, go = null, likelyHere = [], hoursNote = '', here = [], saved = false, onSave = null, onCopyCoords = null, now = undefined }) {
   const p = result.place;
   const g = p.google || {};
   const stale = result.stale;
@@ -385,7 +380,7 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
       // HOURS: the week from today, today first.
       p.hoursRaw || hoursNote ? el('div', { class: 'card-section' },
         el('h3', {}, 'Hours'),
-        p.hoursRaw ? hoursTable(p) : null,
+        p.hoursRaw ? hoursTable(p, now) : null,
         stale?.stale ? el('div', { class: 'line' }, el('span', { class: 'stale' }, `Last checked in OpenStreetMap ${stale.ageMonths != null ? `${Math.round(stale.ageMonths / 12)}+ years ago` : 'long ago'}`)) : null,
         hoursNote && !p.hoursRaw ? el('div', { class: 'line likely-here' }, el('span', { class: 'likely-tag' }, 'likely'), ` ${hoursNote}`) : null,
       ) : null,
@@ -728,13 +723,17 @@ export function renderTimetables(t) {
         el('span', { class: 'tt-acts' },
           wantsRefresh ? el('button', { type: 'button', class: 'btn tonal small', dataset: { act: 'tt-refresh', city: c.id }, disabled: c.id in busy ? true : null, onClick: () => t.onRefresh(c.id) }, 'Refresh') : null,
           el('button', { type: 'button', class: 'btn text small', dataset: { act: 'tt-remove', city: c.id }, disabled: c.id in busy ? true : null, onClick: () => t.onRemove(c.id) }, 'Remove'))),
-      el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!c.keepUp, dataset: { act: 'tt-keep', city: c.id }, onChange: (e) => t.onKeepUp(c.id, e.target.checked) }), ' Keep up to date'),
+      // Kept: stays until removed. Not kept (got because you were here): goes after awayDays days away.
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: isKept(c), dataset: { act: 'tt-kept', city: c.id }, onChange: (e) => t.onKept?.(c.id, e.target.checked) }), ' Keep on this device'),
+      isKept(c)
+        ? el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!c.keepUp, dataset: { act: 'tt-keep', city: c.id }, onChange: (e) => t.onKeepUp(c.id, e.target.checked) }), ' Keep up to date')
+        : el('p', { class: 'note', dataset: { line: `tt-away-${c.id}` } }, `Got because you were here. Removed after ${TIMETABLES.awayDays} days away${t.here && inBox(c, t.here.lat, t.here.lon) ? ' — you are in it now; while you are, it refreshes itself in its last week' : c.seen ? ` — last here ${new Date(c.seen).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ''}.`),
       el('p', { class: 'note' }, `${sizeWords(c.bytes)} on this device${credit(c) ? ` · ${credit(c)}` : ''}`),
       progress(c.id), note(c.id)));
   }
   out.push(el('p', { class: 'note', dataset: { line: 'transit-cities' } }, (t.kept || []).length
-    ? 'Journeys and “By transit” minutes in these cities are worked out on this device from scheduled times; nothing is sent. A timetable is not refreshed by itself — its row says when it ends.'
-    : 'No timetable is on this device yet. Get one for a city and journeys there are worked out on this device, with no connection; elsewhere transit needs a transit server (below) or the Google Maps hand-off.'));
+    ? `Journeys and “By transit” minutes in these cities are worked out on this device from scheduled times; nothing is sent. The city you are in comes by itself once eumaps knows where you are, and refreshes itself in its last week while you are there; a kept city refreshes when you tap Refresh (or with “Keep up to date”).`
+    : 'No timetable is on this device yet. Once eumaps knows where you are (the location button), the timetable of the city you are in comes by itself, if there is one; or get one for any city below. Journeys there are then worked out on this device, with no connection; elsewhere transit needs a transit server (below) or the Google Maps hand-off.'));
   const keptIds = new Set((t.kept || []).map((c) => c.id));
   const pick = el('details', { class: 'more', dataset: { line: 'tt-picker' }, open: t.catalogue ? true : null },
     el('summary', { onClick: () => { if (!t.catalogue) t.onOpen(); } }, 'Timetables for a city'));
@@ -752,13 +751,13 @@ export function renderTimetables(t) {
         el('p', { class: 'note' }, `${st.state === 'ended' ? `Ended ${shelfDay(st.end, now)}` : `Until ${shelfDay(st.end, now)}`}${credit(c) ? ` · ${credit(c)}` : ''}`),
         progress(c.id), note(c.id)));
     }
-    pick.append(el('p', { class: 'note' }, `Downloaded once from ${t.host} when you tap Get, checked, then kept on this device.`));
+    pick.append(el('p', { class: 'note' }, `Downloaded once from ${t.host} when you tap Get, checked, then kept on this device until you remove it.`));
   }
   out.push(pick);
   return out;
 }
 
-export function renderSettings(container, { prefs, usage, usageError, cacheInfo, proxyConfigured, onChange, onClose, onClearCache, onRefreshUsage, onTeach, unknownTerms, kept = [], liveDefaults = [], onRemoveKept = () => {}, graphInfo = '', onWithdraw = () => {}, taught = [], onForget = () => {}, namesInfo = '', timetables = null, routinePlaces = null }) {
+export function renderSettings(container, { prefs, usage, usageError, cacheInfo, proxyConfigured, onChange, onClose, onClearCache, onRefreshUsage, onTeach, unknownTerms, kept = [], liveDefaults = [], onRemoveKept = () => {}, graphInfo = '', onWithdraw = () => {}, taught = [], onForget = () => {}, namesInfo = '', timetables = null, routinePlaces = null, record = null }) {
   const field = (label, input) => el('div', {}, el('label', {}, label), input);
   container.replaceChildren(
     el('div', { class: 'grab', 'aria-hidden': 'true' }),
@@ -795,6 +794,8 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
       ...renderTimetables(timetables),
       el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!prefs.transitLive, dataset: { pref: 'transitLive' }, onChange: (e) => onChange('transitLive', e.target.checked) }), ' Live delays and alternatives'),
       el('p', { class: 'note', dataset: { line: 'transit-live' } }, `When you open a transit journey, asks ${hostOf(liveServer({ ...prefs, transitLive: true }) || ROUTE.services.transit.suggest)} once: the journey’s first and last STOP and its time — not where you are, not where you are going, not who you are. It answers with delays, cancellations, platform changes and a live alternative; if it cannot, the scheduled times stay. The server is the “Transit journeys server” below${prefs.transitUrl ? '' : ' (empty: Transitous, a community-run service for open-source apps — transitous.org)'}.`),
+      // Transitous asks the apps that use it to name a contact; on the web build this page is what names it.
+      el('p', { class: 'note', dataset: { line: 'transit-contact' } }, `eumaps is open source and non-commercial; its contact for transit servers: ${TRANSITOUS_CONTACT}.`),
       // Servers are asked only on a tap, after saying what is sent. Their addresses are settings, like the live servers'.
       el('details', { class: 'more', open: prefs.routeWalkUrl || prefs.routeBikeUrl || prefs.transitUrl || prefs.nameSearchUrl || Object.keys(prefs.routeConsent || {}).length ? true : null },
         el('summary', {}, 'Routing, transit and place-name servers'),
@@ -808,7 +809,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
         el('p', { class: 'note' }, 'The address of a MOTIS “plan” service. None is built in: the community-run Transitous asks the apps that use it to be open source, non-commercial, and to name a contact — your call to make for this device.'),
         prefs.transitUrl ? null : el('button', { type: 'button', class: 'btn text small', dataset: { act: 'use-transitous' }, onClick: () => onChange('transitUrl', ROUTE.services.transit.suggest) }, 'Use Transitous'),
         field('Timetables address', el('input', { type: 'url', value: prefs.timetablesUrl || '', placeholder: timetables?.home || '', dataset: { pref: 'timetablesUrl' }, onChange: (e) => onChange('timetablesUrl', e.target.value.trim()) })),
-        el('p', { class: 'note' }, 'Where the list of city timetables (catalogue.json, written by bake/bake_transit.py) is read from — only when you open “Timetables for a city” or tap Refresh. Empty = eumaps’ own.'),
+        el('p', { class: 'note' }, 'Where the list of city timetables (catalogue.json, written by bake/bake_transit.py) is read from — when you open “Timetables for a city” or tap Refresh, and at most once a day while eumaps knows where you are (to find the city you are in; where you are is not sent). Empty = eumaps’ own.'),
         // Finding a town, a street or a place by name where no gazetteer is on the device (names.js).
         el('label', { class: 'check', style: 'margin-top:10px' }, el('input', { type: 'checkbox', checked: prefs.nameAsk !== false, dataset: { pref: 'nameAsk' }, onChange: (e) => onChange('nameAsk', e.target.checked) }), ' Allow asking a place-name server'),
         field('Place-name search server', el('input', { type: 'url', value: prefs.nameSearchUrl || '', placeholder: 'none set', dataset: { pref: 'nameSearchUrl' }, onChange: (e) => onChange('nameSearchUrl', e.target.value.trim()) })),
@@ -843,7 +844,19 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
       ...(routinePlaces ? [
         el('h3', {}, 'eumeter'),
         el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!routinePlaces.on, dataset: { pref: 'routinePlaces' }, onChange: (e) => onChange('routinePlaces', e.target.checked) }), ' Saved places for eumeter’s routines'),
-        el('p', { class: 'note', dataset: { line: 'routine-places' } }, `eumeter can run a routine when you arrive at or leave one of your saved places${routinePlaces.count ? ` (${routinePlaces.count} now)` : ''}. Only a place’s name and the moment are told to eumeter on this phone — never where it is or where you are. It works while the map follows you (◎, with eumaps open): eumaps has no location of its own in the background.`),
+        el('p', { class: 'note', dataset: { line: 'routine-places' } }, `eumeter can run a routine when you arrive at or leave one of your saved places${routinePlaces.count ? ` (${routinePlaces.count} now)` : ''}. Only a place’s name and the moment are told to eumeter on this phone — never where it is or where you are. ${record?.recording ? 'With “Record where I go” on, it works with eumaps closed too.' : 'It works while the map follows you (◎, with eumaps open) — and with eumaps closed once “Record where I go” is on.'}`),
+      ] : []),
+      // "Record where I go" (Android app only, record.js): off until the person says yes.
+      ...(record ? [
+        el('h3', {}, 'Where I go'),
+        el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!record.wanted, dataset: { pref: 'record' }, onChange: (e) => record.onSet(e.target.checked) }), ' Record where I go'),
+        el('p', { class: 'note', dataset: { line: 'record' } }, record.recording
+          ? `Recording: a point a few times an hour at most, only when you move, with no GPS of its own. ${record.keptWords}`
+          : record.wanted
+            ? `Waiting for Android: eumaps may not have your location ${record.foreground ? `all the time (“${record.allTheTime}”)` : 'at all'}, so nothing is recorded yet.`
+            : `eumaps can keep where you have been, to look back at a day on the map, and so eumeter’s routines can notice a saved place with eumaps closed. ${record.keptWords}`),
+        record.wanted && !record.recording ? el('button', { type: 'button', class: 'btn tonal small', dataset: { act: 'record-steps' }, onClick: record.onSteps }, record.foreground ? `Allow all the time` : 'Open Android’s settings') : null,
+        record.days ? el('button', { type: 'button', class: 'btn text small', dataset: { act: 'record-days' }, onClick: record.onOpenDays }, `Where I’ve been · ${record.days} day${record.days === 1 ? '' : 's'}`) : null,
       ] : []),
       el('h3', {}, 'On this device'),
       el('p', { class: 'note' }, cacheInfo),
@@ -854,7 +867,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
         el('span', { class: 'kept-name' }, `${k.name} · ${k.places} place${k.places === 1 ? '' : 's'} · ${new Date(k.keptAt).toISOString().slice(0, 10)}`),
         el('button', { type: 'button', class: 'btn text small', onClick: () => onRemoveKept(k.id) }, 'Remove'))),
       el('h3', {}, 'What leaves this phone'),
-      el('ul', { class: 'leaves' }, ...whatLeaves(prefs, liveDefaults).map((t) => el('li', {}, t))),
+      el('ul', { class: 'leaves' }, ...whatLeaves(prefs, liveDefaults, record).map((t) => el('li', {}, t))),
       el('p', { class: 'note', style: 'margin-top:16px' }, 'Places from OpenStreetMap: a baked layer where there is one, live servers elsewhere, cached per tile for a week. No account, no analytics. Saved places, taught words and what you searched stay on this device. Reviews are never downloaded — the Google Maps button hands you over.'),
       el('div', { class: 'motto' }, 'eumaps · part of the eu family'),
     ),
@@ -865,7 +878,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
  * WHAT LEAVES THIS PHONE — every party eumaps can talk to, what each is told, and when.
  * Built from the settings as they stand, so the list is true for this device.
  */
-export function whatLeaves(prefs = {}, liveDefaults = []) {
+export function whatLeaves(prefs = {}, liveDefaults = [], record = null) {
   const live = (String(prefs.liveEndpoints || '').split(/\s+/).filter(Boolean).length ? String(prefs.liveEndpoints).split(/\s+/).filter(Boolean) : liveDefaults).map(hostOf);
   const hosts = (ids) => [...new Set(ids.map((id) => serviceUrl(prefs, id)).filter(Boolean).map(hostOf))];
   const routing = prefs.routeAsk === false ? [] : hosts(['walk', 'bike']);
@@ -894,7 +907,9 @@ export function whatLeaves(prefs = {}, liveDefaults = []) {
       : 'Transit times from a server: no server is set — nothing is sent.',
     'A tap on a Google Maps button opens Google Maps with that place (and, for directions, the way of travelling); from then on it is Google’s app.',
     prefs.proxyUrl ? `Google ratings and ranks: through your group proxy (${hostOf(prefs.proxyUrl)}) — the search words and the searched area.` : 'Google: nothing. No proxy is set.',
-    'Your location is read only after you tap the location button, and is not sent anywhere except inside the requests above.',
+    record?.wanted
+      ? 'Your location: read by the map after you tap the location button, and — with “Record where I go” on — kept in the background, in eumaps on this phone. It is not sent anywhere except inside the requests above; the record leaves eumaps only through eusync, to your own devices.'
+      : 'Your location is read only after you tap the location button, and is not sent anywhere except inside the requests above.',
   ];
   return out;
 }

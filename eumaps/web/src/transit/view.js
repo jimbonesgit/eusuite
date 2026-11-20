@@ -20,6 +20,7 @@ export function lineLabel(route) {
 }
 
 /** Readable text on a line's colour: the feed's text colour, else black or white by brightness. */
+export function lineText(route) { return textOn(route); }
 function textOn(route) {
   if (route?.text && route?.color) return route.text;
   const c = lineColor(route).slice(1);
@@ -27,8 +28,12 @@ function textOn(route) {
   return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#14110E' : '#FFFFFF';
 }
 
-/** The journey as map features: one line per leg (ride: through its stops; walk: straight, dashed) and its stops. */
-export function journeyFeatures(j) {
+/**
+ * The journey as map features: one line per leg (ride: through its stops; walk: straight, dashed)
+ * and its stops — where one boards or alights is an 'end' (a ring with its name and time), a stop
+ * passed is a 'stop' (a small dot). Every stop carries what its tap says (`stopWords`).
+ */
+export function journeyFeatures(j, tz) {
   const features = [];
   if (!j) return { type: 'FeatureCollection', features };
   for (const l of j.legs) {
@@ -36,12 +41,28 @@ export function journeyFeatures(j) {
       if ((l.m || 0) < 5) continue;
       features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[l.from.lon, l.from.lat], [l.to.lon, l.to.lat]] }, properties: { kind: 'walk' } });
     } else {
-      const color = lineColor(l.route);
+      const color = lineColor(l.route), line = lineLabel(l.route);
       features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.stops.map((s) => [s.lon, s.lat]) }, properties: { kind: 'ride', color } });
-      l.stops.forEach((s, i) => features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lon, s.lat] }, properties: { kind: i === 0 || i === l.stops.length - 1 ? 'end' : 'stop', color } }));
+      l.stops.forEach((s, i) => {
+        const role = i === 0 ? 'board' : i === l.stops.length - 1 ? 'alight' : 'pass';
+        const time = role === 'board' ? s.dep : s.arr;
+        features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.lon, s.lat] }, properties: {
+          kind: role === 'pass' ? 'stop' : 'end', role, color, name: s.name || '', platform: s.platform || '', line, head: l.head || '',
+          arr: s.arr, dep: s.dep, label: role === 'pass' ? '' : `${hm(time, tz)} ${s.name || ''}`.trim(),
+        } });
+      });
     }
   }
   return { type: 'FeatureCollection', features };
+}
+
+/** What a tap on a stop of the drawn journey says: its name (and platform), the line, and the times there. */
+export function stopWords(p, tz) {
+  const where = `${p.name || 'A stop'}${p.platform ? `, platform ${p.platform}` : ''}`;
+  const line = `${p.line || ''}${p.head ? ` → ${p.head}` : ''}`;
+  const t = (ms) => hm(Number(ms), tz);
+  const when = p.role === 'board' ? `Board at ${t(p.dep)}` : p.role === 'alight' ? `Get off at ${t(p.arr)}` : Number(p.arr) === Number(p.dep) ? `Passes at ${t(p.arr)}` : `Arrives ${t(p.arr)} · leaves ${t(p.dep)}`;
+  return { where, line, when };
 }
 
 /** Every coordinate of a journey (to bring it into view). */
@@ -144,6 +165,7 @@ export function renderTransitPlan(t, { tz, units, fmtDist, on }) {
   const r = t.result;
   if (!r) return out;
   if (r.outside) out.push(el('div', { class: 'line go-error' }, `The timetable on this device runs ${dayWords(r.city.start)} – ${dayWords(r.city.start, r.city.days - 1)}; this day is outside it.`));
+  else if (!r.journeys.length && r.walk) out.push(el('div', { class: 'line', dataset: { line: 'walk-wins' } }, `Walking is the way: about ${mins(r.walk.seconds * 1000)} min. No ride ${when.mode === 'arrive' ? 'lets you leave' : 'gets you there'} enough sooner to be worth it.`));
   else if (!r.journeys.length) out.push(el('div', { class: 'line' }, 'No journey by public transport within reach at this time.'));
   const sel = Math.min(t.sel || 0, Math.max(0, r.journeys.length - 1));
   if (r.journeys.length) {
@@ -152,7 +174,7 @@ export function renderTransitPlan(t, { tz, units, fmtDist, on }) {
     const j = r.journeys[sel];
     out.push(legsList(j, tz, units, t.live?.legs ? t.live : null, fmtDist));
   }
-  if (r.walk) out.push(el('div', { class: 'line sub' }, `On foot all the way: about ${mins(r.walk.seconds * 1000)} min.`));
+  if (r.walk && r.journeys.length) out.push(el('div', { class: 'line sub' }, `On foot all the way: about ${mins(r.walk.seconds * 1000)} min.`));
   // live: said only when it was asked
   const lv = t.live;
   if (lv?.busy) out.push(el('div', { class: 'line sub go-busy' }, `Checking live times with ${t.liveHost}…`));

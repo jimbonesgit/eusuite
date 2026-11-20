@@ -64,7 +64,7 @@ export function placeFromOsm(e) {
     cuisines,
     diet,
     hoursRaw,
-    hours: parseOpeningHours(hoursRaw),
+    hours: parseOpeningHours(hoursRaw, p), // the position: sunrise and sunset are worked out for where it is
     website: t.website || t['contact:website'] || t.url || null,
     phone: t.phone || t['contact:phone'] || null,
     brand: t.brand || null,

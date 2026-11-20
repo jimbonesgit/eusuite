@@ -17,11 +17,12 @@ import { SearchSession, paddedArea, inArea } from './area.js';
 import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT } from './markers.js';
 import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
 import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer, TRANSIT_CLIENT } from './route.js';
-import { journeyFeatures, journeyCoords } from './transit/view.js';
+import { journeyFeatures, journeyCoords, stopWords, lineColor, lineLabel, lineText, hm } from './transit/view.js';
 import { localOf, momentOf } from './transit/timetable.js';
 import { Travel } from './travel.js';
 import { tellFamilyPlaces, tellFamilyPosition, canOfferRoutines, ROUTINE_PLACES_PREF } from './family.js';
-import { Shelf, TIMETABLES, readStored, newerIn } from './transit/shelf.js';
+import { recordController, KEPT_WORDS } from './record.js';
+import { Shelf, TIMETABLES, readStored, newerIn, sizeWords } from './transit/shelf.js';
 
 const STYLE_URLS = {
   dark: 'https://tiles.openfreemap.org/styles/dark',
@@ -164,7 +165,8 @@ async function boot() {
     if (!serviceOn(app.prefs, 'names') || !hasConsent(app.prefs, serverHost(url))) return null;
     return app.services.region(lat, lon, phoneLanguages()[0].split('-')[0]);
   };
-  // City timetables: kept on this device, one city at a time, each downloaded on a person's tap (Settings › Transit).
+  // City timetables: kept on this device, one city at a time — got on a person's tap (Settings › Transit), or
+  // the city they are in, by itself, once eumaps knows where they are (cityHere).
   app.shelf = new Shelf({ catalogueUrl: timetablesUrl });
   app.travel = new Travel({ onChange: onTravelChange, ...(app.shelf.store.shared ? {} : { transitRead: (c) => readStored(c, app.shelf.store) }) });
   refreshShelf().then(() => app.shelf.sweep()).then(() => app.shelf.keepUpToDate()).then((done) => {
@@ -203,6 +205,11 @@ async function boot() {
   runSearch(); // chips for a query that arrived in the URL, before any places load
   // The Android app carries every file itself; only the web build needs a service worker.
   if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !IN_ANDROID_APP) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  // "Record where I go" (record.js; Android app only): the one ask, the Settings lines, the page of days.
+  app.record = recordController({
+    getMap: () => app.map, prefs: app.prefs, savePref: (k, v) => applyPref(k, v), setStatus, closeModals,
+    onChange: () => { if (!$('#settings').hidden) openSettings(); },
+  });
   // The Android app's Back: close what is open first; false = let Android step back.
   window.__eumapsBack = () => {
     if (!$('#ask').hidden) { answerAsk(false); return true; }
@@ -211,7 +218,7 @@ async function boot() {
     return false;
   };
   // A hook for the UI smoke test (tests/app.test.html): inject an Overpass fixture and read results.
-  window.__eumaps = { app, absorbElements, runSearch, setStatus, searchHere, loadView, keepHere, openSpot, showRoute, showTransit, planTransit, selectJourney, realTimes, setFrom, explicitSearch, goTo, searchNamesOnline, openLoose, openKinds, teachWord, onArea, moreLanguages };
+  window.__eumaps = { app, cityHere, absorbElements, runSearch, setStatus, searchHere, loadView, keepHere, openSpot, showRoute, showTransit, planTransit, selectJourney, closeRoutes, showStopPopup, transitFeatures, drawRoute, realTimes, setFrom, explicitSearch, goTo, searchNamesOnline, openLoose, openKinds, teachWord, onArea, moreLanguages };
   window.addEventListener('hashchange', () => {
     forgetWritten();
     app.state = readState();
@@ -268,6 +275,9 @@ function initMap() {
   app.map.on('click', PLACES_HIT, onMapTap);
   for (const id of LABEL_LAYERS) app.map.on('click', id, onMapTap); // a name is as good a target as its dot
   app.map.on('click', onMapLabelTap); // …and so is any other name the map draws: the same card for it
+  app.map.on('click', 'eumaps-transit-stops', onStopTap); // a stop of the drawn journey: its name and times
+  app.map.on('mouseenter', 'eumaps-transit-stops', () => { app.map.getCanvas().style.cursor = 'pointer'; });
+  app.map.on('mouseleave', 'eumaps-transit-stops', () => { app.map.getCanvas().style.cursor = ''; });
   app.map.on('mouseenter', PLACES_HIT, () => { app.map.getCanvas().style.cursor = 'pointer'; });
   app.map.on('mouseleave', PLACES_HIT, () => { app.map.getCanvas().style.cursor = ''; });
   // Places load from the view straight away — never wait on the map style, which may be
@@ -376,6 +386,15 @@ function ensureLayers() {
   if (!m.getLayer('eumaps-transit-edge')) m.addLayer({ id: 'eumaps-transit-edge', type: 'line', source: TRANSIT_SRC, filter: ['==', ['get', 'kind'], 'ride'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#14110E', 'line-width': 8, 'line-opacity': 0.85 } });
   if (!m.getLayer('eumaps-transit-ride')) m.addLayer({ id: 'eumaps-transit-ride', type: 'line', source: TRANSIT_SRC, filter: ['==', ['get', 'kind'], 'ride'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 5 } });
   if (!m.getLayer('eumaps-transit-stops')) m.addLayer({ id: 'eumaps-transit-stops', type: 'circle', source: TRANSIT_SRC, filter: ['any', ['==', ['get', 'kind'], 'stop'], ['==', ['get', 'kind'], 'end']], paint: { 'circle-radius': ['case', ['==', ['get', 'kind'], 'end'], 5.5, 3], 'circle-color': '#F3E9DC', 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': ['case', ['==', ['get', 'kind'], 'end'], 3, 2] } });
+  // Where one boards and gets off: the stop's name and time beside its ring (needs the style's fonts; without them the rings alone).
+  if (!m.getLayer('eumaps-transit-names') && m.getStyle()?.glyphs) {
+    const own = m.getStyle().layers.find((l) => l.type === 'symbol' && Array.isArray(l.layout?.['text-font']) && l.layout['text-font'].every((f) => typeof f === 'string'));
+    try {
+      m.addLayer({ id: 'eumaps-transit-names', type: 'symbol', source: TRANSIT_SRC, filter: ['==', ['get', 'kind'], 'end'],
+        layout: { 'text-field': ['get', 'label'], 'text-font': own ? own.layout['text-font'] : ['Noto Sans Regular'], 'text-size': 12, 'text-max-width': 10, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.9, 'text-justify': 'auto', 'text-padding': 2 },
+        paint: { 'text-color': '#F3E9DC', 'text-halo-color': '#14110E', 'text-halo-width': 1.6 } });
+    } catch { /* a style without usable fonts: rings only */ }
+  }
   if (!m.getSource(PLACES_SRC)) m.addSource(PLACES_SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: app.placeFeatures } });
   if (!m.getSource(ME_SRC)) m.addSource(ME_SRC, { type: 'geojson', data: meFeatures() });
   // A wide invisible disc under each dot: a finger lands on it.
@@ -467,7 +486,7 @@ function onMapLabelTap(e) {
   if (Date.now() - (app.spotAt || 0) < 900) return; // the finger lifting after a long press is not a tap on a label
   let feats = [];
   try {
-    const ours = [PLACES_HIT, ...LABEL_LAYERS].filter((id) => m.getLayer(id));
+    const ours = [PLACES_HIT, ...LABEL_LAYERS, 'eumaps-transit-stops'].filter((id) => m.getLayer(id));
     if (ours.length && m.queryRenderedFeatures(e.point, { layers: ours }).length) return; // a result: onMapTap has it
     feats = m.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]]);
   } catch { return; }
@@ -1342,12 +1361,13 @@ function runSearch() {
   if (app.travel) {
     app.travel.update({ origin, area: b, mode: travelMode(), places: inView });
     if (originKey !== app.originKey) {
-      // A new starting point (or way of going): what was drawn and asked for the old one is put away,
-      // and times a server already gave for this one (kept on the device) come back without asking.
+      // A new starting point (or way of going): departures asked for the old one are put away, and
+      // times a server already gave for this one (kept on the device) come back without asking.
+      // A route DRAWN stays (Jim, 2026-11-20: "the route should stay on the map so you can look at
+      // it and explore it") — the map moving, the location settling, another place opening do not
+      // take it away; only its close control, Clear route, or a new route do.
       app.originKey = originKey;
-      if (app.route) { app.route = null; drawRoute(); }
       app.transit = null;
-      if (app.tplan) { app.tplan = null; drawTransit(); }
       if (origin) app.services?.knownTimes(travelMode(), origin).then((known) => { if (known.size && app.originKey === originKey) app.travel.setServerTimes(known); }).catch(() => {});
     }
   }
@@ -1599,7 +1619,7 @@ function setFrom(place) {
 function routeFeatures() {
   return { type: 'FeatureCollection', features: app.route?.coords ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: app.route.coords }, properties: {} }] : [] };
 }
-function drawRoute() { app.map?.getSource(ROUTE_SRC)?.setData(routeFeatures()); }
+function drawRoute() { app.map?.getSource(ROUTE_SRC)?.setData(routeFeatures()); drawRoutePill(); }
 
 function spotFeatures() {
   const pt = (p, role) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] }, properties: { role } });
@@ -1727,19 +1747,22 @@ function redrawCard() { if (app.openResult && !$('#sheet').hidden) showCard(app.
 async function showRoute(mode = travelMode()) {
   const res = app.openResult, origin = app.originUsed;
   if (!res || !origin) return;
-  const p = res.place, key = p.key, okey = app.originKey;
-  const fail = (error) => { app.route = { key, mode, error }; drawRoute(); redrawCard(); };
-  app.route = { key, mode, busy: true };
+  const p = res.place, key = p.key;
+  const fail = (error) => { if (app.route !== ask) return; app.route = { key, mode, error }; drawRoute(); redrawCard(); };
+  const ask = { key, mode, busy: true };
+  app.route = ask;
+  // one route on the map at a time: a transit journey drawn goes (its card part stays when it found none)
+  if (app.tplan?.result?.journeys?.length) { app.tplan = null; drawTransit(); }
   drawRoute(); redrawCard();
   let route = await app.travel.routeLocal(p, mode);
   if (!route) {
     if (!serviceOn(app.prefs, mode)) return fail(app.travel.onDevice ? 'The street map on this device has no way there.' : 'No street map on this device here, and no routing server may be asked — the Google Maps buttons below give directions.');
-    if (!(await ensureConsent('route', mode))) { app.route = null; drawRoute(); redrawCard(); return; }
+    if (!(await ensureConsent('route', mode))) { if (app.route === ask) { app.route = null; drawRoute(); redrawCard(); } return; }
     try { route = await app.services.route(mode, origin, { lat: p.lat, lon: p.lon }); } catch (e) { return fail(routeMessage(e)); }
     if (!route) return fail('No way there was found.');
   }
-  if (okey !== app.originKey) return; // measured from somewhere that is no longer the starting point
-  app.route = { key, ...route, mode };
+  if (app.route !== ask) return; // closed, or another route asked for, meanwhile
+  app.route = { key, ...route, mode, res, name: p.name || '' };
   drawRoute(); redrawCard();
   // The way is drawn on the map: show some map if the card had all of it.
   if (stackedLayout() && app.divider && app.divider.height() < 140) app.divider.settle(Math.round($('.main').clientHeight * 0.42), { remember: false });
@@ -1801,9 +1824,57 @@ function bestJourney(list, arriveBy) {
   return b;
 }
 
-function transitFeatures() { const t = app.tplan; return journeyFeatures(t?.result?.journeys?.[t.sel || 0] || null); }
-function drawTransit() { app.map?.getSource(TRANSIT_SRC)?.setData(transitFeatures()); }
-function clearTransit() { app.tplan = null; drawTransit(); redrawCard(); }
+function transitFeatures() { const t = app.tplan; return journeyFeatures(t?.result?.journeys?.[t.sel || 0] || null, t?.result?.city?.tz); }
+function drawTransit() { app.map?.getSource(TRANSIT_SRC)?.setData(transitFeatures()); app.stopPopup?.remove(); drawRoutePill(); }
+
+/**
+ * The route drawn on the map stays until the person closes it: this pill on the map says what is
+ * drawn (the lines and times, or the way on foot / by bike) and to where; a tap brings that place's
+ * card back, its × takes the route away.
+ */
+function drawRoutePill() {
+  const pill = $('#route-pill');
+  if (!pill) return;
+  const t = app.tplan, j = t?.result?.journeys?.[t.sel || 0];
+  const r = app.route?.coords ? app.route : null;
+  if (!j && !r) { pill.hidden = true; pill.replaceChildren(); return; }
+  const tz = t?.result?.city?.tz;
+  const what = j
+    ? [...j.legs.filter((l) => l.kind === 'ride').map((l) => el('span', { class: 'line-chip', style: `background:${lineColor(l.route)};color:${lineText(l.route)}` }, lineLabel(l.route))), el('span', { class: 'rp-text' }, `${hm(j.dep, tz)} → ${hm(j.arr, tz)}${t.name ? ` · ${t.name}` : ''}`)]
+    : [icon(r.mode === 'bike' ? 'bike' : 'walk'), el('span', { class: 'rp-text' }, `${r.seconds ? `${Math.max(1, Math.round(r.seconds / 60))} min` : r.mode === 'bike' ? 'By bike' : 'On foot'}${r.name ? ` · ${r.name}` : ''}`)];
+  const res = j ? t.res : r.res;
+  pill.replaceChildren(
+    el('button', { type: 'button', class: 'rp-open', dataset: { act: 'route-pill-open' }, title: 'Show this route’s place', onClick: () => { if (!res) return; if (res.place.loose) openLoose(res.place); else openPlace(app.results.find((x) => x.place.key === res.place.key) || res, { reveal: false }); bringIntoView(j ? journeyCoords(j) : r.coords); } }, ...what),
+    el('button', { type: 'button', class: 'rp-close', dataset: { act: 'route-pill-close' }, 'aria-label': 'Close the route', title: 'Close the route', onClick: closeRoutes }, icon('close')));
+  pill.hidden = false;
+}
+
+/** The pill's ×: the drawn route (on foot, by bike or by transit) goes, and with it its part of the card. */
+function closeRoutes() {
+  app.stopPopup?.remove();
+  app.route = null; app.tplan = null;
+  drawRoute(); drawTransit(); redrawCard();
+}
+
+/** A tap on a stop of the drawn journey: its name, the line and the times there, in a small bubble on the map. */
+function onStopTap(e) {
+  const f = e.features?.[0];
+  if (!f) return;
+  app.stopTapAt = Date.now();
+  showStopPopup(f.properties, f.geometry.coordinates);
+}
+function showStopPopup(props, lngLat) {
+  const w = stopWords(props, app.tplan?.result?.city?.tz);
+  app.stopPopup?.remove();
+  try {
+    app.stopPopup = new maplibregl.Popup({ closeButton: true, closeOnClick: true, offset: 10, maxWidth: '260px' })
+      .setLngLat(lngLat)
+      .setDOMContent(el('div', { class: 'stop-pop', dataset: { line: 'stop-pop' } }, el('strong', {}, w.where), el('div', {}, w.line), el('div', { class: 'sub' }, w.when)))
+      .addTo(app.map);
+  } catch { app.stopPopup = null; setStatus(`${w.where} · ${w.line} · ${w.when}`); }
+  return w;
+}
+function clearTransit() { if (app.route && app.tplan && app.route.key === app.tplan.key) { app.route = null; drawRoute(); } app.tplan = null; drawTransit(); redrawCard(); } // (the walk drawn when no ride was worth it goes too)
 
 /** Bring a set of coordinates into view when part of it is off the window (only the camera moves). */
 function bringIntoView(coords) {
@@ -1839,7 +1910,15 @@ async function planTransit(when = null) {
     app.tplan = { key, when, error: r.why === 'none' ? 'No timetable on this device covers this journey.' : `Could not work out journeys here (${r.why}).` };
     redrawCard(); return;
   }
-  app.tplan = { key, when, result: r, sel: bestJourney(r.journeys, when.mode === 'arrive'), live: null };
+  app.tplan = { key, when, result: r, sel: bestJourney(r.journeys, when.mode === 'arrive'), live: null, res, name: p.name || '' };
+  if (!r.journeys.length && r.walk && !r.outside) {
+    // no ride is worth it: walking is the way — drawn like any walking route (the card says why)
+    drawTransit(); redrawCard();
+    const way = await app.travel.routeLocal(p, 'walk').catch(() => null); // the street map on this device only: nothing is asked for this
+    if (way?.coords && app.tplan?.result === r) { app.route = { key, ...way, mode: 'walk', res, name: p.name || '' }; drawRoute(); redrawCard(); bringIntoView(way.coords); }
+    return;
+  }
+  if (r.journeys.length && app.route) { app.route = null; drawRoute(); } // one route on the map at a time
   drawTransit(); redrawCard();
   bringIntoView(journeyCoords(r.journeys[app.tplan.sel]));
   checkLive();
@@ -2112,10 +2191,8 @@ function onRatings(places, err) {
  * already up simply shows the new place (no closing step). The results are not touched.
  */
 function openPlace(result, { reveal = true } = {}) {
-  // The way drawn to another place goes with that place's card.
-  if (app.route && app.route.key !== result.place.key) { app.route = null; drawRoute(); }
+  // A route drawn stays on the map while another place is looked at (its pill closes it); departures asked for another place go.
   if (app.transit && app.transit.key !== result.place.key) app.transit = null;
-  if (app.tplan && app.tplan.key !== result.place.key) { app.tplan = null; drawTransit(); }
   app.openKey = result.place.key;
   if (!result.place.loose && app.spot) { app.spot = null; drawSpots(); } // a marked spot (or a place off the list) lasts as long as its card
   app.state.place = result.place.loose ? null : result.place.key; // …and is not something a link can reopen
@@ -2164,6 +2241,7 @@ function showCard(result) {
   const onDevice = !!app.travel?.onDevice, mayAsk = serviceOn(app.prefs, mode === 'transit' ? 'walk' : mode), canTransit = serviceOn(app.prefs, 'transit');
   const canPlan = !!(app.originUsed && app.travel?.cityAt(app.originUsed) && app.travel.cityAt(p));
   renderPlaceCard(card, result, {
+    now: placesNow(p), // the hours table reads the place's clock, not the phone's
     // Getting there: minutes both ways, what a tap on them will do (and whom it would ask), what was asked for.
     go: app.originUsed && app.travel ? {
       mode, tz: app.tz,
@@ -2257,10 +2335,8 @@ function syncCardFull() {
 function closePlace() {
   $('#sheet').hidden = true;
   $('#app').classList.remove('has-card');
-  // The way to this place goes with its card.
-  if (app.route && (!app.openKey || app.route.key === app.openKey)) { app.route = null; drawRoute(); }
+  // The way drawn to this place STAYS on the map (Jim, 2026-11-20) — its pill on the map closes it.
   if (app.transit && app.transit.key === app.openKey) app.transit = null;
-  if (app.tplan && (!app.openKey || app.tplan.key === app.openKey)) { app.tplan = null; drawTransit(); }
   // Raised for the card: back where the list stood.
   if (app.paneBeforeCard != null && app.divider && stackedLayout()) app.divider.settle(app.paneBeforeCard, { remember: false });
   app.paneBeforeCard = null;
@@ -2306,6 +2382,28 @@ async function refreshShelf() {
   return kept;
 }
 
+/**
+ * The city the person is in (only known after their tap on the location button): its timetable comes
+ * by itself, one city at a time, on any network — its size said in a quiet line; one not kept goes
+ * after TIMETABLES.awayDays days away; the city here refreshes itself in its last week (Shelf.here).
+ * Looked at when a fix arrives, at most every few minutes.
+ */
+const CITY_HERE_EVERY_MS = 5 * 60e3;
+function cityHere() {
+  const me = app.me;
+  if (!me || !app.shelf || Date.now() - (app.cityHereAt || 0) < CITY_HERE_EVERY_MS) return;
+  app.cityHereAt = Date.now();
+  app.shelf.here({ lat: me.lat, lon: me.lon }, {
+    onGet: (c, why) => setStatus(why === 'refresh' ? `Refreshing the ${c.name} timetable (${sizeWords(c.bytes)})…` : `Getting the ${c.name} timetable (${sizeWords(c.bytes)}) for journeys here…`),
+    onDone: async (r, c, why) => {
+      if (!r.ok) { setStatus(''); return; } // quietly: the next look tries again tomorrow
+      await refreshShelf();
+      setStatus(why === 'refresh' ? `${c.name} timetable refreshed.` : `${c.name} timetable on this device (${sizeWords(c.bytes)}): journeys here are worked out offline. Removed after ${TIMETABLES.awayDays} days away unless you keep it (Settings › Transit).`);
+    },
+    onGone: async (gone) => { await refreshShelf(); setStatus(`${gone.map((c) => c.name).join(', ')} timetable removed: ${TIMETABLES.awayDays} days away.`); },
+  }).catch(() => {});
+}
+
 /** What Settings › Transit draws, with its actions; `draw` redraws Settings. */
 function timetablesView(draw) {
   const tt = app.tt;
@@ -2320,10 +2418,11 @@ function timetablesView(draw) {
     draw();
   };
   return {
-    kept: app.travel?.cities || [], catalogue: tt.catalogue, busy: tt.busy, notes: tt.notes, host: serverHost(timetablesUrl()), home: TIMETABLES.catalogue, now: Date.now(),
+    kept: app.travel?.cities || [], catalogue: tt.catalogue, busy: tt.busy, notes: tt.notes, host: serverHost(timetablesUrl()), home: TIMETABLES.catalogue, now: Date.now(), here: app.me ? { lat: app.me.lat, lon: app.me.lon } : null,
     onOpen: () => readList(),
     onGet: (entry) => fetchCity(entry, (r) => `Kept on this device (${entry.name}). It works with no connection.`),
-    onRemove: async (id) => { await app.shelf.remove(id); delete tt.notes[id]; await refreshShelf(); draw(); },
+    onRemove: async (id) => { await app.shelf.remove(id, { byHand: true }); delete tt.notes[id]; await refreshShelf(); draw(); },
+    onKept: async (id, on) => { await app.shelf.setKept(id, on); await refreshShelf(); draw(); },
     onKeepUp: async (id, on) => { await app.shelf.setKeepUp(id, on); await refreshShelf(); draw(); },
     // Refresh: read the list (a tap), fetch the city's newer file if there is one; the old one stays until the new one is whole.
     onRefresh: async (id) => {
@@ -2410,6 +2509,12 @@ async function openSettings() {
       taught: app.taught.map((t) => ({ token: t.token, label: KINDS[t.kind] || t.kind })),
       onForget: async (token) => { app.taught = app.taught.filter((t) => t.token !== token); await settings.set('taught', app.taught); app.knowledge.forgetLearned(token); draw(); runSearch(); },
       routinePlaces: canOfferRoutines() ? { on: !!app.prefs[ROUTINE_PLACES_PREF], count: app.saved.length } : null,
+      record: app.record?.available ? {
+        ...app.record.settingsView(), keptWords: KEPT_WORDS,
+        onSet: (on) => { app.record.set(on); draw(); },
+        onSteps: () => { closeModals(); app.record.continueSteps(); },
+        onOpenDays: () => app.record.openDays(),
+      } : null,
       namesInfo: app.names?.ready ? `Towns, streets and major places of the baked regions are found by name on this device (${app.names.places.length} towns and villages, ${app.names.features.length} features): nobody is asked.` : 'No gazetteer is on this device.',
       timetables: timetablesView(draw),
       onWithdraw: async (host) => { const c = { ...(app.prefs.routeConsent || {}) }; delete c[host]; await applyPref('routeConsent', c); if (host === serverHost(liveServer(app.prefs))) await applyPref('transitLive', false); draw(); },
@@ -2469,6 +2574,7 @@ const ME_RESORT_M = 100;
 function setMe(pos) {
   app.me = { lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, at: Date.now() };
   tellFamilyPosition(app.me, app.prefs); // arriving at / leaving saved places, for eumeter's routines (family.js)
+  cityHere();
   app.map?.getSource(ME_SRC)?.setData(meFeatures());
   if (!app.meAtRun || distanceM(app.meAtRun.lat, app.meAtRun.lon, app.me.lat, app.me.lon) > ME_RESORT_M) scheduleSearch();
 }
@@ -2486,6 +2592,7 @@ function locate() {
       setTimeout(() => { if (app.searchOnArrive && !app.map.isMoving()) { app.searchOnArrive = false; searchHere('around'); } }, 1500);
       // Permission was given on this tap: from here the dot follows while the app is open.
       app.watching = true;
+      app.record?.maybeAsk(); // once ever: would they like eumaps to record where they go? (record.js)
       if (app.watchId == null) app.watchId = navigator.geolocation.watchPosition(setMe, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
     },
     (err) => setStatus(err.code === 1 ? 'Location permission was declined — move the map by hand.' : 'Could not get a location.', true),

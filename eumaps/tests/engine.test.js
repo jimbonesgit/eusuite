@@ -3,7 +3,7 @@
 // results into the page and the document title.
 
 import { Knowledge, normalize } from '../web/src/knowledge.js';
-import { parseOpeningHours, evaluate, opensAfter, opensBefore, hoursStaleness, nowAt, nowIn } from '../web/src/hours.js';
+import { parseOpeningHours, evaluate, opensAfter, opensBefore, hoursStaleness, nowAt, nowIn, weekHours, sunTimes, easter, openThrough } from '../web/src/hours.js';
 import { placeFromOsm, distanceM, kindsCompatible, mapsHandoff, googleMapsUrl, geoUri, isGenericName } from '../web/src/places.js';
 import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES, TIER } from '../web/src/search.js';
 import { encodeState, parseState } from '../web/src/state.js';
@@ -66,8 +66,7 @@ async function main() {
   eq(evaluate(season, new Date(2026, 6, 15, 12, 0)).state, 'open', 'season: open in July');
   eq(evaluate(parseOpeningHours('Mo-Su 11:00-19:00; Jun-Sep Mo-Su 11:00+'), new Date(2026, 6, 15, 21, 0)).state, 'open', 'a summer rule overrides the year-round one');
   eq(evaluate(parseOpeningHours('Mar-Nov: Mo-Fr 12:00-18:00+; Mar-Nov: Sa off'), new Date(2026, 0, 14, 13, 0)).state, 'unknown', 'outside every season → unknown');
-  eq(parseOpeningHours('Apr 30-Sep 30 Mo-Sa 18:00-24:00'), null, 'dates inside a month → unknown, not a guess');
-  eq(parseOpeningHours('Tu 11:30-19:00; Su[2] 10:00-13:00'), null, 'nth weekday → unknown');
+  eq(parseOpeningHours('Tu 11:30-19:00; Su[2] 10:00-13:00 +1 day'), null, 'a weekday with a day offset → unknown, not a guess');
   eq(evaluate(parseOpeningHours('Mo - Fr 07:00-19:00; Sa 07:00-18:00'), WED_NOON).state, 'open', 'spaces around the day dash');
   eq(evaluate(parseOpeningHours('Mo–Fr: 07:00 – 19:00'), WED_NOON).state, 'open', 'en dashes and a colon after the days');
   eq(evaluate(parseOpeningHours('24/7 closed'), WED_NOON).state, 'closed', '24/7 closed');
@@ -92,7 +91,6 @@ async function main() {
     eq(Math.round((far - noon) / 3600000), 7, 'seven zones east reads seven hours later');
     eq(nowAt(here * 15 + 10, noon).getTime(), noon.getTime(), 'nearby longitudes keep the phone clock');
   }
-  eq(parseOpeningHours('sunrise-sunset'), null, 'sunrise → unknown');
   eq(evaluate(parseOpeningHours('Mo-Su,PH 12:00-23:00+'), WED_NOON).state, 'open', 'PH mixed into a day list is ignored');
   const h4 = parseOpeningHours('Mo-Sa 10:30-20:00; Su,PH off');
   eq(evaluate(h4, SUN_NOON).state, 'closed', '"Su,PH off": Sunday is closed, not all-day open');
@@ -121,6 +119,8 @@ async function main() {
   const st = hoursStaleness({ 'check_date:opening_hours': '2026-09-01' }, '2020-01-01T00:00:00Z', WED_NOON);
   ok(!st.stale && st.ageMonths < 3, 'recent check_date beats old timestamp');
   ok(hoursStaleness({}, '2022-01-01T00:00:00Z', WED_NOON).stale, 'four-year-old element is stale');
+
+  hoursSpecTests();
 
   section('knowledge');
   const K = await Knowledge.load('/web/data/');
@@ -619,7 +619,7 @@ async function main() {
     };
     const rich = mk({ amenity: 'restaurant', name: 'Trattoria Lunga con un Nome Molto Lungo', 'name:en': 'Long Trattoria', cuisine: 'italian;pizza;pasta', opening_hours: 'Mo-Su 10:00-22:00', website: 'https://example.org', phone: '+49 341 000', 'addr:street': 'Hainstraße', 'addr:housenumber': '1', 'diet:vegan': 'yes', takeaway: 'yes', description: 'A long description.' });
     const bare = mk({ shop: 'kiosk' });
-    const odd = mk({ amenity: 'cafe', name: 'Odd', opening_hours: 'Su[2] 10:00-13:00' });
+    const odd = mk({ amenity: 'cafe', name: 'Odd', opening_hours: 'Mo-Fr 9-17 Uhr' });
     const draw = (r, opts = {}) => { const box = document.createElement('aside'); renderPlaceCard(box, r, { query: '', units: 'metric', onClose() {}, onToggle() {}, onShare() {}, onCopyAndOpen() {}, ...opts }); return box; };
     const shape = (box) => [[...box.children].map((n) => n.className), [...box.querySelector('.card-head .card-text').children].map((n) => n.className), [...box.querySelector('.card-line').children].map((n) => n.className), [...box.querySelectorAll('.card-actions > *')].map((n) => `${n.dataset.act}:${n.textContent}`)];
     const a = draw(rich), b = draw(bare), c = draw(odd);
@@ -995,3 +995,129 @@ function finish() {
 }
 
 main().catch((e) => { out.push(`\nCRASH ${e.stack || e}`); fail++; finish(); });
+
+// ── opening_hours against the OSM specification (2026-11-20, "a lot of hours are also wrong") ──
+function hoursSpecTests() {
+  section('hours: the specification');
+  const at = (y, m, d, h, mi = 0) => new Date(y, m - 1, d, h, mi); // local clock, months 1-12
+  const st = (v, now, pos) => evaluate(parseOpeningHours(v, pos), now);
+  // 2026-11-20 is a Friday.
+  // Past midnight.
+  eq(st('Fr 18:00-02:00', at(2026, 11, 20, 23, 0)), { state: 'open', until: 1560, uncertain: false }, 'Fr 18:00-02:00 at Friday 23:00: open until 02:00');
+  eq(st('Fr 18:00-02:00', at(2026, 11, 21, 1, 30)), { state: 'open', until: 120, uncertain: false }, '… and at Saturday 01:30 (Friday night)');
+  eq(st('Fr 18:00-02:00', at(2026, 11, 21, 2, 0)).state, 'closed', '… shut at 02:00');
+  eq(st('Fr 18:00-02:00; Sa off', at(2026, 11, 21, 1, 0)).state, 'open', '"Sa off" does not cut Friday night short');
+  eq(st('Fr 18:00-02:00; Sa 00:00-03:00 off', at(2026, 11, 21, 1, 0)).state, 'closed', 'a Saturday rule with its own times does');
+  eq(st('Mo-Su 18:00-26:00', at(2026, 11, 21, 1, 0)).state, 'open', 'extended hours (26:00) run into the next morning');
+  eq(st('Mo-Su 22:00-06:00', at(2026, 11, 20, 3, 0)).state, 'open', 'a night place at 03:00');
+  // 24/7, all-day, the week round.
+  eq(st('24/7', at(2026, 11, 20, 12)), { state: 'open', uncertain: false }, '24/7: open, no closing time to show');
+  eq(st('Mo-Su 00:00-24:00', at(2026, 11, 20, 12)), { state: 'open', uncertain: false }, 'Mo-Su 00:00-24:00 is the same');
+  eq(st('Mo-Fr 00:00-24:00', at(2026, 11, 18, 12)), { state: 'open', until: 1440 * 3, untilDay: 6, uncertain: false }, 'round the clock on weekdays: Wednesday open until Saturday 00:00');
+  eq(st('24/7; Su off', at(2026, 11, 22, 12)).state, 'closed', '24/7 with a day off');
+  eq(st('Mo-Fr 10:00-18:00; We off', at(2026, 11, 18, 12)).state, 'closed', '"off" closes the day');
+  eq(st('Mo-Fr 10:00-18:00; We closed', at(2026, 11, 18, 12)).state, 'closed', '"closed" is "off"');
+  // Several ranges a day; comma vs semicolon.
+  const lunch = parseOpeningHours('Mo-Fr 08:00-12:00,13:00-17:00');
+  eq(evaluate(lunch, at(2026, 11, 20, 12, 30)), { state: 'closed', opens: 780 }, 'Mo-Fr 08:00-12:00,13:00-17:00: lunch break, opens 13:00');
+  eq(evaluate(lunch, at(2026, 11, 20, 13, 30)), { state: 'open', until: 1020, uncertain: false }, '… afternoon until 17:00');
+  eq(evaluate(lunch, at(2026, 11, 21, 10)), { state: 'closed', opens: 480, opensDay: 1 }, '… Saturday: opens Monday 08:00');
+  eq(st('Mo-Su 10:00-14:00; Su 16:00-20:00', at(2026, 11, 22, 11)).state, 'closed', 'a normal rule (;) replaces what came before for its days');
+  eq(st('Mo-Su 10:00-14:00, Su 16:00-20:00', at(2026, 11, 22, 11)).state, 'open', 'an additional rule (,) adds to it');
+  eq(st('Mo-Su 10:00-14:00, Su 16:00-20:00', at(2026, 11, 22, 17)).state, 'open', '… both spans on Sunday');
+  eq(st('Mo-Fr 08:00-18:00, We 12:00-14:00 off', at(2026, 11, 18, 13)).state, 'closed', 'an additional "off" with times closes only those');
+  eq(st('Mo-Fr 08:00-18:00, We 12:00-14:00 off', at(2026, 11, 18, 15)).state, 'open', '… and leaves the rest');
+  eq(st('Mo-Fr 10:00-18:00 Sa 10:00-14:00', at(2026, 11, 21, 11)).state, 'open', 'a missing ";" before a new weekday is read as one');
+  // Fallback.
+  eq(st('Mo-Fr 08:00-12:00 || "by appointment"', at(2026, 11, 20, 9)).state, 'open', '"||": the rule before it speaks first');
+  eq(st('Mo-Fr 08:00-12:00 || "by appointment"', at(2026, 11, 20, 15)), { state: 'unknown', comment: 'by appointment' }, '… elsewhere the fallback: unknown, with its comment');
+  eq(st('Mo-Fr 08:00-12:00 || closed', at(2026, 11, 21, 9)).state, 'closed', '"|| closed"');
+  // Modifiers, comments.
+  eq(st('Mo-Fr 10:00-18:00; Sa unknown "call ahead"', at(2026, 11, 21, 12)), { state: 'unknown', comment: 'call ahead' }, '"unknown" with a comment');
+  eq(st('Mo-Fr 10:00-18:00 "kitchen until 17:00"', at(2026, 11, 20, 12)).state, 'open', 'a comment after the times is kept, not fatal');
+  eq(weekHours(parseOpeningHours('Mo-Fr 10:00-18:00 "kitchen until 17:00"'), at(2026, 11, 20, 12))[0], { day: 5, text: '10:00–18:00 (kitchen until 17:00)' }, '… and shown in the week');
+  eq(st('"by appointment"', at(2026, 11, 20, 12)), { state: 'unknown', comment: 'by appointment' }, 'only a comment: unknown');
+  eq(st('Mo-Fr 10:00-18:00 open', at(2026, 11, 20, 12)).state, 'open', '"open" modifier');
+  // Holidays (unknowable here).
+  eq(parseOpeningHours('PH off'), null, 'holidays alone say nothing about ordinary days');
+  eq(st('Mo-Fr 09:00-17:00; PH off', at(2026, 12, 25, 12)).state, 'open', 'PH: a holiday rule never applies (holidays are not known here)');
+  eq(st('Mo-Fr,PH 09:00-17:00', at(2026, 11, 20, 12)).state, 'open', '"Mo-Fr,PH" reads as Mo-Fr');
+  eq(st('Mo-Sa 09:00-17:00; SH Sa off', at(2026, 11, 21, 12)).state, 'open', 'SH (school holidays) likewise');
+  // Months, dates, weeks, years, Easter, nth weekdays.
+  eq(st('Apr-Oct Mo-Su 10:00-18:00; Nov-Mar Mo-Fr 11:00-16:00', at(2026, 11, 21, 12)).state, 'closed', 'winter rule: Saturday shut in November');
+  eq(st('Apr-Oct Mo-Su 10:00-18:00; Nov-Mar Mo-Fr 11:00-16:00', at(2026, 7, 18, 12)).state, 'open', 'summer rule: Saturday open in July');
+  eq(st('Nov-Feb 10:00-16:00', at(2026, 1, 15, 12)).state, 'open', 'a season across the year end (Nov-Feb) in January');
+  eq(st('Nov-Feb 10:00-16:00', at(2026, 6, 15, 12)).state, 'unknown', '… outside it: unknown');
+  eq(st('Mo-Su 10:00-20:00; Dec 25 off', at(2026, 12, 25, 12)).state, 'closed', 'Dec 25 off');
+  eq(st('Mo-Su 10:00-20:00; Dec 25 off', at(2026, 12, 24, 12)).state, 'open', '… not on the 24th');
+  eq(st('Mo-Su 10:00-20:00; Dec 24-26 off', at(2026, 12, 26, 12)).state, 'closed', 'Dec 24-26 off');
+  eq(st('Mo-Su 10:00-20:00; Dec 25,26 off', at(2026, 12, 26, 12)).state, 'closed', 'Dec 25,26: a bare day after a comma keeps its month');
+  eq(st('Mo-Su 10:00-20:00; Dec 24-Jan 06 off', at(2027, 1, 3, 12)).state, 'closed', 'a date range across the year end');
+  eq(st('Mo-Su 10:00-20:00; Dec 24 10:00-14:00', at(2026, 12, 24, 15)).state, 'closed', 'Christmas Eve short hours');
+  eq(st('Apr 30-Sep 30 Mo-Sa 18:00-24:00', at(2026, 7, 1, 20)).state, 'open', 'dates inside months (Apr 30-Sep 30)');
+  eq(st('Apr 30-Sep 30 Mo-Sa 18:00-24:00', at(2026, 4, 29, 20)).state, 'unknown', '… the day before the season');
+  eq(st('2026 Dec 24 off; Mo-Su 10:00-20:00', at(2026, 12, 24, 12)).state, 'open', 'a later normal rule overrides an earlier dated one');
+  eq(st('Mo-Su 10:00-20:00; 2026 Dec 24 off', at(2026, 12, 24, 12)).state, 'closed', 'a dated year: that year…');
+  eq(st('Mo-Su 10:00-20:00; 2026 Dec 24 off', at(2027, 12, 24, 12)).state, 'open', '… not the next');
+  eq(st('Mo-Su 10:00-20:00; 2027 off', at(2027, 3, 3, 12)).state, 'closed', 'a whole year off');
+  eq(st('week 01-26 Mo-Fr 09:00-17:00; week 27-53 Mo-Fr 10:00-16:00', at(2026, 11, 20, 9, 30)).state, 'closed', 'ISO weeks: week 47 is in the second rule');
+  eq(st('week 2-52/2 Mo 10:00-12:00', at(2026, 11, 16, 11)).state, 'closed', 'every second week: week 47 is odd');
+  eq(st('week 2-52/2 Mo 10:00-12:00', at(2026, 11, 23, 11)).state, 'open', '… week 48 is even');
+  eq(easter(2026), [3, 5], 'Easter 2026 is 5 April');
+  eq(easter(2027), [2, 28], 'Easter 2027 is 28 March');
+  eq(st('Mo-Su 10:00-18:00; easter off', at(2026, 4, 5, 12)).state, 'closed', 'easter off');
+  eq(st('Mo-Su 10:00-18:00; easter +1 day off', at(2026, 4, 6, 12)).state, 'closed', 'Easter Monday (easter +1 day)');
+  eq(st('Mo-Su 10:00-18:00; easter +1 day off', at(2026, 4, 7, 12)).state, 'open', '… not the Tuesday');
+  eq(st('Sa[1] 09:00-13:00', at(2026, 11, 7, 10)).state, 'open', 'Sa[1]: the first Saturday');
+  eq(st('Sa[1] 09:00-13:00', at(2026, 11, 14, 10)).state, 'closed', '… not the second');
+  eq(st('Su[-1] 10:00-16:00', at(2026, 11, 29, 12)).state, 'open', 'Su[-1]: the last Sunday of the month');
+  eq(st('Su[-1] 10:00-16:00', at(2026, 11, 22, 12)).state, 'closed', '… not the one before');
+  eq(st('Mo[1,3] 10:00-12:00', at(2026, 11, 16, 11)).state, 'open', 'Mo[1,3]: the third Monday');
+  // The sun.
+  const leipzig = { lat: 51.34, lon: 12.37 };
+  const sunJune = sunTimes(51.34, 12.37, 2026, 5, 21, 120), sunDec = sunTimes(51.34, 12.37, 2026, 11, 21, 60);
+  ok(Math.abs(sunJune.sunrise - (4 * 60 + 56)) <= 6 && Math.abs(sunJune.sunset - (21 * 60 + 33)) <= 6, `Leipzig midsummer: sunrise ≈04:56, sunset ≈21:33 (got ${sunJune.sunrise}, ${sunJune.sunset})`);
+  ok(Math.abs(sunDec.sunrise - (8 * 60 + 13)) <= 6 && Math.abs(sunDec.sunset - (16 * 60 + 4)) <= 6, `Leipzig midwinter: sunrise ≈08:13, sunset ≈16:04 (got ${sunDec.sunrise}, ${sunDec.sunset})`);
+  ok(sunDec.dawn < sunDec.sunrise && sunDec.dusk > sunDec.sunset, 'dawn before sunrise, dusk after sunset');
+  const summer = (h, mi) => { const d = at(2026, 6, 21, h, mi); d.utcOffsetMin = 120; return d; };
+  eq(evaluate(parseOpeningHours('sunrise-sunset', leipzig), summer(21, 0)).state, 'open', 'sunrise-sunset in Leipzig at 21:00 in June: open');
+  eq(evaluate(parseOpeningHours('sunrise-sunset', leipzig), summer(22, 0)).state, 'closed', '… 22:00: closed');
+  eq(evaluate(parseOpeningHours('(sunset-01:00)-24:00', leipzig), summer(21, 0)).state, 'open', '(sunset-01:00)-24:00: open from 20:33');
+  eq(evaluate(parseOpeningHours('(sunset-01:00)-24:00', leipzig), summer(20, 0)).state, 'closed', '… not yet at 20:00');
+  eq(evaluate(parseOpeningHours('sunrise-sunset'), at(2026, 6, 21, 12)), { state: 'open', until: 1080, uncertain: true }, 'with no position the sun is the customary 06:00–18:00, flagged uncertain');
+  eq(st('Mo-Su sunset-sunrise', summer(23, 0), leipzig).state, 'open', 'sunset-sunrise runs over midnight');
+  // Spelling the spec tolerates.
+  eq(st('Mon-Fri 10:00-18:00', at(2026, 11, 20, 12)).state, 'open', '"Mon-Fri"');
+  eq(st('MO-FR 10:00-18:00', at(2026, 11, 20, 12)).state, 'open', '"MO-FR"');
+  eq(st('Monday-Friday 10:00-18:00', at(2026, 11, 20, 12)).state, 'open', '"Monday-Friday"');
+  eq(st('Sa-Mo 10:00-14:00', at(2026, 11, 22, 12)).state, 'open', 'a weekday range across the week end (Sa-Mo)');
+  eq(st('Mo-Fr 10:00−18:00', at(2026, 11, 20, 12)).state, 'open', 'a minus sign as the dash');
+  eq(parseOpeningHours('Mo-Fr 9-17 Uhr'), null, 'not the format: unknown, never a guess');
+  eq(parseOpeningHours('Mo-Fr 10:00'), null, 'a point in time is not opening hours');
+  // Display: open now / closes at / opens at, and the week.
+  const show = (v, now) => hoursLabel({ hours: evaluate(parseOpeningHours(v), now), place: { hoursRaw: v } })?.textContent;
+  eq(show('24/7', at(2026, 11, 20, 12)), 'open 24 hours', '24/7 says "open 24 hours", not "until 00:00"');
+  eq(show('Mo-Fr 00:00-24:00', at(2026, 11, 18, 12)), 'open until Sat 00:00', 'a closing days away names the day');
+  eq(show('Fr 18:00-02:00', at(2026, 11, 20, 23)), 'open until 02:00', 'past midnight: closes 02:00');
+  eq(show('Mo-Fr 08:00-12:00,13:00-17:00', at(2026, 11, 20, 12, 30)), 'closed · opens 13:00', 'opens later today');
+  eq(show('Mo-Fr 08:00-12:00,13:00-17:00', at(2026, 11, 20, 18)), 'closed · opens Mon 08:00', 'opens another day');
+  eq(weekHours(parseOpeningHours('Mo-Fr 08:00-12:00,13:00-17:00; Sa 10:00-02:00; Su off'), at(2026, 11, 20, 12)).map((r) => r.text),
+    ['08:00–12:00, 13:00–17:00', '10:00–02:00', 'closed', '08:00–12:00, 13:00–17:00', '08:00–12:00, 13:00–17:00', '08:00–12:00, 13:00–17:00', '08:00–12:00, 13:00–17:00'], 'the week from today, past-midnight spans as written');
+  eq(weekHours(parseOpeningHours('Mo-Su 10:00-20:00; Dec 25 off'), at(2026, 12, 23, 12)).map((r) => r.text).slice(0, 3), ['10:00–20:00', '10:00–20:00', 'closed'], 'the week shows a dated closing');
+  eq(weekHours(parseOpeningHours('24/7'), at(2026, 12, 23, 12))[0].text, '00:00–24:00', '24/7 in the week');
+  // The place's clock and daylight saving.
+  {
+    const t = new Date(Date.UTC(2026, 2, 29, 0, 30)); // Berlin springs forward at 01:00 UTC
+    eq([nowIn('Europe/Berlin', t).getHours(), nowIn('Europe/Berlin', t).utcOffsetMin], [1, 60], 'Berlin before the change: 01:30, UTC+1');
+    const t2 = new Date(Date.UTC(2026, 2, 29, 1, 30));
+    eq([nowIn('Europe/Berlin', t2).getHours(), nowIn('Europe/Berlin', t2).utcOffsetMin], [3, 120], 'after it: 03:30, UTC+2');
+    eq(evaluate(parseOpeningHours('Su 03:00-04:00'), nowIn('Europe/Berlin', t2)).state, 'open', 'the wall clock after the change is what the hours mean');
+    const bkk = nowIn('Asia/Bangkok', new Date(Date.UTC(2026, 10, 20, 14, 0))); // 21:00 Friday in Bangkok
+    eq(evaluate(parseOpeningHours('Mo-Fr 17:00-23:00'), bkk).state, 'open', 'Bangkok 21:00: open, whatever the phone\'s zone');
+    eq(nowIn('Asia/Bangkok', new Date(Date.UTC(2026, 10, 20, 14, 0))).utcOffsetMin, 420, 'Bangkok is UTC+7');
+    const auck = nowIn('Pacific/Auckland', new Date(Date.UTC(2026, 10, 20, 12, 0))); // Saturday 01:00 in Auckland (NZDT)
+    eq(evaluate(parseOpeningHours('Fr 18:00-02:00'), auck).state, 'open', 'Auckland: the place\'s Friday night, not the phone\'s Friday noon');
+    const s0 = nowIn('Europe/Berlin', new Date(Date.UTC(2026, 10, 20, 11, 0)));
+    ok(openThrough(parseOpeningHours('Mo-Fr 10:00-18:00'), s0, 120), 'openThrough keeps the place\'s clock');
+  }
+}

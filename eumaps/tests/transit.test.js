@@ -4,9 +4,9 @@
 // server answers written from MOTIS's documented shape. Nothing here leaves the machine.
 
 import { decodeTimetable, gunzipBytes, Timetable, momentOf, localOf, NO_BOARD, NO_ALIGHT } from '../web/src/transit/timetable.js';
-import { plan, forward, backward, endStops, reachMany, walkSeconds, tidy, TRANSIT } from '../web/src/transit/raptor.js';
+import { plan, forward, backward, endStops, reachMany, walkSeconds, tidy, TRANSIT, neededGain, pointlessRide, pointlessRideAt } from '../web/src/transit/raptor.js';
 import { TransitEngine } from '../web/src/transit/engine.js';
-import { Shelf, MemoryShelfStore, parseCatalogue, cityState, newerIn, endOf, sizeWords, dayWords, sha256Hex, TIMETABLES } from '../web/src/transit/shelf.js';
+import { Shelf, MemoryShelfStore, parseCatalogue, cityState, newerIn, endOf, sizeWords, dayWords, sha256Hex, TIMETABLES, cityAtPoint, goesAt } from '../web/src/transit/shelf.js';
 import { liveUrl, mergeLive, delayWords } from '../web/src/transit/live.js';
 import { RouteServices, liveServer, ROUTE, minutesLegend, TRANSITOUS_CONTACT, TRANSIT_CLIENT } from '../web/src/route.js';
 import { journeyFeatures, journeyCoords, lineLabel, lineColor, renderTransitPlan, timetableCredit } from '../web/src/transit/view.js';
@@ -80,8 +80,8 @@ export async function transitTests({ ok, eq, section }) {
   {
     const r = plan(tt, { from: P('A1'), to: P('B5'), at: at(2026, 11, 16, 8) });
     const lines = r.journeys.map((j) => `${hm(j.dep)}→${hm(j.arr)} ${j.changes}ch ${j.legs.filter((l) => l.kind === 'ride').map((l) => l.route.short).join('+')}`);
-    ok(lines.includes('08:00:00→08:25:30 0ch D'), `Monday 08:00 West → South End: the Mill line D, no change, 25½ min — got ${lines.join(' | ')}`);
-    ok(lines.some((l) => /^08:0[02]:00→08:16:30 1ch 1\+22$/.test(l)), 'and tram 1 then bus 22 at Centre, one change, 08:16:30 — both kept (time vs changes)');
+    ok(lines.some((l) => /^08:0[02]:00→08:16:30 1ch 1\+22$/.test(l)), `Monday 08:00 West → South End: tram 1 then bus 22 at Centre, one change, 08:16:30 — got ${lines.join(' | ')}`);
+    ok(!lines.some((l) => / D$/.test(l)) && r.walkSec === 1694, 'the Mill line D (25½ min, no change) is NOT offered: walking all the way takes 28 min, and a ride has to gain at least 4 min (15 % of the walk) — it gains 2½');
     const j = r.journeys.find((x) => x.changes === 1);
     const kinds = j.legs.map((l) => l.kind).join(',');
     eq(kinds, 'walk,ride,walk,ride,walk', 'legs: walk (here 0 m), ride, the walk between Centre\'s platforms, ride, walk');
@@ -104,8 +104,10 @@ export async function transitTests({ ok, eq, section }) {
   }
   {
     const r = plan(tt, { from: P('A1'), to: P('B5'), at: at(2026, 11, 16, 8, 30), arriveBy: true, runs: 1 });
-    const lines = r.journeys.map((j) => `${hm(j.dep)}→${hm(j.arr)} ${j.changes}ch`);
-    eq(lines.sort(), ['08:00:00→08:25:30 0ch', '08:02:00→08:16:30 1ch'], 'arrive by 08:30: the latest ways — the express at 08:02 (it overtakes the 08:00 local) with a change, or the Mill line at 08:00');
+    eq(r.journeys.length, 0, 'arrive by 08:30 West → South End: walking (28 min) may leave at 08:02 — the express leaves then too, so no ride is worth it');
+    const r2 = plan(tt, { from: P('A1'), to: P('E2'), at: at(2026, 11, 16, 9), arriveBy: true });
+    const lines = r2.journeys.map((j) => `${hm(j.dep)}→${hm(j.arr)} ${j.changes}ch`);
+    eq(lines, ['08:30:00→08:50:48 0ch'], 'arrive by 09:00 West → Lighthouse (45 min on foot, so leave 08:15): the 08:30 tram lets you leave a quarter of an hour later');
   }
   {
     const r = plan(tt, { from: P('A1'), to: P('E2'), at: at(2026, 11, 16, 9) });
@@ -114,12 +116,74 @@ export async function transitTests({ ok, eq, section }) {
   {
     const r = plan(tt, { from: P('A1'), to: P('B5'), at: at(2026, 12, 20, 8) });
     ok(r.outside && !r.journeys.length, 'a day outside the baked window: no journeys, and the answer says so (the app falls back)');
-    const r2 = plan(tt, { from: P('A1'), to: P('B5'), at: at(2026, 11, 16, 8) });
-    ok(r2.journeys.length >= 3 && r2.journeys.every((j, i, all) => i === 0 || all[i - 1].dep <= j.dep), `three runs give later alternatives too, ordered by departure (${r2.journeys.length})`);
+    const r2 = plan(tt, { from: P('A1'), to: P('E2'), at: at(2026, 11, 16, 8) });
+    const lines = r2.journeys.map((j) => `${hm(j.dep)}→${hm(j.arr)}`);
+    eq(lines, ['08:02:00→08:15:18', '08:10:00→08:30:48'], 'later runs give later alternatives, ordered by departure — only those that still beat walking from now (45 min, there at 08:45)');
   }
   {
     const a = { dep: 10, arr: 50, changes: 1, sig: 'a' }, b = { dep: 10, arr: 60, changes: 1, sig: 'b' }, c = { dep: 10, arr: 40, changes: 2, sig: 'c' }, d = { dep: 5, arr: 50, changes: 1, sig: 'd' };
     eq(tidy([a, b, c, d, { ...a }]).map((j) => j.sig), ['c', 'a'], 'tidy: a journey another beats on every count goes, and so do repeats');
+  }
+
+  section('transit: a ride has to be worth it (walk to a stop, ride one stop, walk back)');
+  {
+    // Jim, 2026-11-20: "it had me walk to a place take a bus a stop away and walk back". From 150 m
+    // east of West to 150 m west of Second (250 m apart, 4 min on foot): the old router offered
+    // "walk 150 m back to West, tram 1 one stop, walk 150 m back" — 7½ min — because it never
+    // compared with walking.
+    const a1 = town.stops.A1, a2 = town.stops.A2;
+    const f = { lat: a1[0], lon: a1[1] + 0.0022 }, t = { lat: a2[0], lon: a2[1] - 0.0022 };
+    const loose = { ...TRANSIT, minSaveSec: -1e6, minSaveShare: -10, minRideSaveSec: -1e6, boardSec: 0 };
+    const old = plan(tt, { from: f, to: t, at: at(2026, 11, 16, 8, 4) }, loose);
+    const shape = old.journeys[0]?.legs.map((l) => l.kind + (l.kind === 'walk' ? Math.round(l.m / 10) * 10 : '')).join(',');
+    eq(shape, 'walk150,ride,walk150', 'the case, reproduced without the rules: walk 150 m to a stop, one stop, walk 150 m back');
+    const r = plan(tt, { from: f, to: t, at: at(2026, 11, 16, 8, 4) });
+    ok(r.journeys.length === 0 && r.walk && Math.round(r.walk.seconds / 60) === 4, `with them: no journey — on foot all the way, 4 min (got ${r.journeys.length} journeys)`);
+    // the same at every minute of a morning and back the other way: never a ride that loses to walking
+    let bad = 0, n = 0;
+    for (let mi = 0; mi < 60; mi += 3) for (const [x, y] of [[f, t], [t, f]]) {
+      const q = { from: x, to: y, at: at(2026, 11, 16, 7, mi) };
+      const rr = plan(tt, q);
+      n++; if (rr.journeys.some((j) => j.arr > q.at + rr.walkSec * 1000)) bad++;
+      if (rr.journeys.length) bad++;
+    }
+    eq([bad, n], [0, 40], 'every 3 minutes for an hour, both ways: no ride offered (walking wins every time)');
+    // a long way: every journey offered beats walking by the least gain
+    let worse = 0, all = 0;
+    const ids = Object.keys(town.stops).filter((k) => k !== 'C');
+    for (const fa of ids) for (const tb of ids) {
+      if (fa === tb) continue;
+      const q = { from: P(fa), to: P(tb), at: at(2026, 11, 16, 8, 7) };
+      const rr = plan(tt, q);
+      for (const j of rr.journeys) { all++; if (j.arr + neededGain(rr.walkSec, j.rides) * 1000 > q.at + rr.walkSec * 1000 || pointlessRide(j)) worse++; }
+    }
+    ok(all > 40 && worse === 0, `stop to stop across the town at 08:07: all ${all} journeys offered beat walking all the way by the least gain, and none has a ride that walking its stretch would match`);
+    eq([neededGain(600, 1), neededGain(2400, 1), neededGain(2400, 3)], [180, 360, 600], 'the least gain: 3 min, or 15 % of the walk when more; 2 min more per extra boarding');
+  }
+  {
+    // a pointless ride inside a journey that is quick overall: one stop that walking does as well, then the useful ride
+    const T = (min) => at(2026, 11, 16, 8, 0) + min * 60000;
+    const pt = (lat, lon, name) => ({ lat, lon, name });
+    const A = pt(51.34, 12.30, 'A'), B = pt(51.34, 12.3025, 'B'), C = pt(51.34, 12.40, 'C');
+    const j = { dep: T(0), arr: T(20), rides: 2, changes: 1, legs: [
+      { kind: 'walk', from: A, to: A, dep: T(0), arr: T(0), m: 0 },
+      { kind: 'ride', from: A, to: B, dep: T(0), arr: T(3) }, // 175 m in 3 min: walking is 3 min too
+      { kind: 'walk', from: B, to: B, dep: T(3), arr: T(4), m: 0 },
+      { kind: 'ride', from: B, to: C, dep: T(5), arr: T(20) },
+      { kind: 'walk', from: C, to: C, dep: T(20), arr: T(20), m: 0 },
+    ] };
+    eq(pointlessRideAt(j), 1, 'a one-stop ride that walking its 175 m matches is found (leg 1)');
+    j.legs[1].arr = T(0.5); j.legs[2].dep = T(0.5); j.legs[2].arr = T(0.5);
+    eq(pointlessRideAt(j), -1, 'the same ride taking half a minute (walking takes nearly 3) stays');
+  }
+  {
+    const w = (m) => [{ kind: 'walk', m }];
+    const one = { dep: 0, arr: 1000, changes: 0, sig: 'one', legs: w(100) }, two = { dep: 0, arr: 1000 - 240000, changes: 1, sig: 'two', legs: w(100) }, three = { dep: 0, arr: 1000 - 400000, changes: 1, sig: 'three', legs: w(100) };
+    eq(tidy([one, two], false, TRANSIT.slackMs).map((j) => j.sig), ['one'], 'fewer changes are preferred: a change that gains 4 min goes (slack 5 min per change)');
+    eq(tidy([one, three], false, TRANSIT.slackMs).map((j) => j.sig).sort(), ['one', 'three'], 'a change that gains 6⅔ min is shown beside');
+    const near = { dep: 0, arr: 1000, changes: 0, sig: 'near', legs: w(900) }, far = { dep: 0, arr: 1000 + 60000, changes: 0, sig: 'far', legs: w(200) };
+    eq(tidy([near, far]).map((j) => j.sig).sort(), ['far', 'near'], 'walking is a count too: a minute later with 700 m less walking is kept');
+    eq(tidy([near, { ...near, sig: 'n2', legs: w(1000) }]).map((j) => j.sig), ['near'], 'the same times with more walking goes');
   }
 
   section('transit: the router against a brute-force search');
@@ -316,6 +380,78 @@ export async function transitTests({ ok, eq, section }) {
     ok(!c404.ok && /404/.test(c404.why), `a list that cannot be read says why: ${c404.why}`);
     eq(parseCatalogue({ format: 1, cities: [{ id: 'x', name: 'X' }, townEntry] }, CAT).map((c) => c.id), ['town'], 'catalogue entries without size, checksum or window are left out');
     ok(/^https:\/\//.test(TIMETABLES.catalogue) && TIMETABLES.endingDays === 7, 'the catalogue address is one setting (TIMETABLES.catalogue), https');
+  }
+
+  section('transit: the city you are in comes by itself, and goes after two weeks away');
+  {
+    // Jim, 2026-11-20: "eumaps download local city for everyone and unless saved remove after like a bit outside the city without returning"
+    const CAT = 'https://maps.example/transit/catalogue.json';
+    const DAYMS = 864e5;
+    let t = Date.UTC(2026, 10, 18, 12);
+    let list = { format: 1, cities: [townEntry] };
+    const asked = [];
+    const fetchImpl = async (url) => {
+      asked.push(String(url));
+      if (String(url).endsWith('catalogue.json')) return { ok: true, status: 200, json: async () => list };
+      return { ok: true, status: 200, arrayBuffer: async () => townBytes.slice(0) };
+    };
+    const store = new MemoryShelfStore();
+    const shelf = new Shelf({ store, fetchImpl, catalogueUrl: () => CAT, now: () => t });
+    const inTown = { lat: town.stops['C:A'][0], lon: town.stops['C:A'][1] }, lima = { lat: -12.05, lon: -77.04 };
+    const said = [];
+    const hooks = { onGet: (c, why) => said.push(`get ${c.id} ${why}`), onDone: (r, c, why) => said.push(`${r.ok ? 'done' : 'failed'} ${c.id} ${why}`), onGone: (g) => said.push(`gone ${g.map((c) => c.id)}`) };
+    eq([(await shelf.here(lima, hooks)).got, asked.length], [null, 1], 'a position in no city: the catalogue is read (once) and nothing is downloaded');
+    eq([(await shelf.here(lima, hooks)).got, asked.length], [null, 1], '… and not read again that day');
+    t += DAYMS + 1;
+    asked.length = 0;
+    const r1 = await shelf.here(inTown, hooks);
+    const k = (await shelf.list())[0];
+    ok(r1.got?.id === 'town' && k && k.kept === false && k.seen === t && asked.length === 2 && said.join() === 'get town here,done town here', `in the town: its timetable comes by itself — one catalogue read, one checked download, NOT kept (${said.join(', ')})`);
+    ok(cityAtPoint([k], inTown.lat, inTown.lon) === k && goesAt(k) === t + TIMETABLES.awayDays * DAYMS && TIMETABLES.awayDays === 14, 'it goes 14 days after it was last seen (one constant, TIMETABLES.awayDays)');
+    asked.length = 0;
+    await shelf.here(inTown, hooks);
+    eq(asked.length, 0, 'still in the town, the window fine: nothing is asked');
+    // away, then back before two weeks: it stays, and "last here" moves on
+    t += 10 * DAYMS; await shelf.here(lima, hooks);
+    ok((await shelf.list()).length === 1, '10 days away: still here');
+    t += 2 * DAYMS; await shelf.here(inTown, hooks);
+    t += 13 * DAYMS; await shelf.here(lima, hooks);
+    ok((await shelf.list()).length === 1, 'back on day 12, then 13 days away again: still here (the clock restarted when the person came back)');
+    t += 1 * DAYMS + 1; said.length = 0;
+    const r2 = await shelf.here(lima, hooks);
+    ok(r2.removed.join() === 'town' && !(await shelf.list()).length && !(await store.names()).some((n) => n.endsWith('.bin')) && said.join() === 'gone town', `14 days away without returning: removed, file and all (${said.join(', ')})`);
+    // kept: stays however long away
+    t += DAYMS + 1; await shelf.here(inTown, hooks);
+    await shelf.setKept('town', true);
+    t += 60 * DAYMS; await shelf.here(lima, hooks);
+    ok((await shelf.list())[0]?.kept === true, 'Keep on this device: still here after 60 days away');
+    // removed by hand while in it: not fetched again by itself for two weeks
+    await shelf.remove('town', { byHand: true });
+    t += DAYMS + 1; asked.length = 0;
+    const r3 = await shelf.here(inTown, hooks);
+    ok(!r3.got && !(await shelf.list()).length && !asked.some((u) => u.endsWith('.bin')), 'removed by hand: not fetched again by itself (the person can Get it from the picker)');
+    t += 15 * DAYMS;
+    ok((await shelf.here(inTown, hooks)).got?.id === 'town', '… for two weeks; after that, being in the town brings it back');
+    // got by hand from the picker: kept
+    const s2 = new Shelf({ store: new MemoryShelfStore(), fetchImpl, catalogueUrl: () => CAT, now: () => t });
+    const c = await s2.catalogue();
+    await s2.get(c.cities[0]);
+    ok((await s2.list())[0].kept === true, 'a city got by hand is kept');
+    // the local city refreshes itself in its last week; a kept city elsewhere does not
+    t = Date.UTC(2026, 10, 18, 12);
+    const s3store = new MemoryShelfStore();
+    const s3 = new Shelf({ store: s3store, fetchImpl, catalogueUrl: () => CAT, now: () => t });
+    await s3.here(inTown, hooks);
+    const v3 = { ...townEntry, version: 'dddddddddddd', file: 'town-d.bin', start: '20261123', end: '20261206', days: 14 };
+    list = { format: 1, cities: [v3] };
+    t = Date.UTC(2026, 10, 25, 12); asked.length = 0; said.length = 0;
+    const r4 = await s3.here(lima, hooks);
+    ok(!r4.refreshed && !asked.some((u) => u.endsWith('.bin')), 'in its last week but the person is elsewhere: not refreshed by itself');
+    t += DAYMS + 1;
+    const r5 = await s3.here(inTown, hooks);
+    const k5 = (await s3.list())[0];
+    ok(r5.refreshed?.version === 'dddddddddddd' && k5.key === 'town-dddddddddddd.bin' && k5.kept === false && said.join() === 'get town refresh,done town refresh', `in it, in its last week: the newer bake comes by itself, still not kept (${said.join(', ')})`);
+    list = { format: 1, cities: [townEntry] };
   }
 
   section('transit: who eumaps says it is to Transitous');

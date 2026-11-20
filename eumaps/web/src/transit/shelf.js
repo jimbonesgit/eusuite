@@ -1,6 +1,16 @@
 // City timetables on this device, ONE CITY AT A TIME, ON DEMAND (Jim, 2026-11-19: "timetables per
 // city yes, paris is test case not to be downloaded weekly by everyone").
 //
+// THE CITY YOU ARE IN (Jim, 2026-11-20: "download local city for everyone and unless saved remove
+// after like a bit outside the city without returning"): while eumaps is open and knows where the
+// person is (location is still only ever started by their tap), the city whose box holds that
+// position is downloaded by itself — one city at a time, on any network, its size said in a quiet
+// line. It is not "kept": once the person has been outside it for `awayDays` days without coming
+// back, it is removed. A tap on "Keep on this device" saves it (and every city got by hand from the
+// picker is kept). While the person is IN a city, its timetable also refreshes itself in its last
+// week — that city only. The catalogue is read for this at most once a day, and only when the
+// position is known (`here`).
+//
 // Nothing is bundled with the app and nothing is fetched for everyone. A person opens Settings ›
 // Transit › "Timetables for a city": only THEN is the small catalogue read (bake/bake_transit.py
 // writes it; it is published by hand beside the web app's static files, docs/HOSTING.md ›
@@ -9,7 +19,7 @@
 // replace the copy already here (the old one stays usable until then, and stays if anything fails).
 // The city is then kept on this device, works with no connection, and can be removed.
 //
-// Timetables run out (a GTFS feed covers weeks to a year). Nothing refreshes by itself: the city's
+// Timetables run out (a GTFS feed covers weeks to a year). A city the person is NOT in does not refresh by itself: the city's
 // row says "Ends 12 Dec — Refresh" in its last week and "Ended 12 Dec — Refresh" after, and a tap
 // looks at the catalogue again. Per city, a person may switch "Keep up to date" on (OFF by
 // default); then, at most once a day when the app starts, the catalogue is read and a newer file
@@ -32,6 +42,12 @@ export const TIMETABLES = {
   endingDays: 7,
   /** "Keep up to date" (per city, off by default): the catalogue is read at most this often, at start. */
   keepUpEveryMs: 24 * 3600e3,
+  /** A city downloaded because the person was in it (not kept) is removed after this many days away. */
+  awayDays: 14,
+  /** The city-you-are-in look reads the catalogue at most this often (and only with a known position). */
+  hereCatalogueEveryMs: 24 * 3600e3,
+  /** "Last here" is written at most this often while the person stays in a city. */
+  seenEveryMs: 3600e3,
   catalogueTimeoutMs: 15000,
   fileTimeoutMs: 180000,
   format: 1,
@@ -137,6 +153,31 @@ export function parseCatalogue(json, url, cfg = TIMETABLES) {
 
 // ── the shelf ──────────────────────────────────────────────────────────────
 const KEEP = ['id', 'name', 'tz', 'start', 'days', 'end', 'bbox', 'baked', 'version', 'file', 'bytes', 'rawBytes', 'sha256', 'sources', 'counts'];
+const DAY_MS = 864e5;
+
+/** Is a point inside a city's box ([w, s, e, n])? */
+export function inBox(city, lat, lon) {
+  const b = city?.bbox;
+  return !!b && lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3];
+}
+/** Of the cities whose box holds the point, the one with the smallest box (the most particular), else null. */
+export function cityAtPoint(cities, lat, lon) {
+  let best = null, area = Infinity;
+  for (const c of cities || []) {
+    if (!inBox(c, lat, lon)) continue;
+    const a = (c.bbox[2] - c.bbox[0]) * (c.bbox[3] - c.bbox[1]);
+    if (a < area) { area = a; best = c; }
+  }
+  return best;
+}
+/** A kept-on-device city is the person's to keep (kept by a tap, or got by hand — older records too). */
+export const isKept = (c) => c.kept !== false;
+/** When a city not kept goes: its last day seen + awayDays (ms), or null for a kept one. */
+export function goesAt(c, cfg = TIMETABLES) {
+  if (isKept(c)) return null;
+  const seen = c.seen || (c.got ? Date.parse(c.got) : 0);
+  return seen + cfg.awayDays * DAY_MS;
+}
 
 export class Shelf {
   constructor({ store = defaultStore(), fetchImpl = globalThis.fetch, catalogueUrl = () => TIMETABLES.catalogue, now = () => Date.now(), cfg = TIMETABLES } = {}) {
@@ -185,14 +226,15 @@ export class Shelf {
    * The file must be exactly `bytes` long with the catalogue's SHA-256; only then is it stored,
    * the record pointed at it, and the old copy (if any) deleted. Any failure leaves things as they were.
    */
-  get(entry, { onProgress = () => {} } = {}) {
+  get(entry, { onProgress = () => {}, here = false } = {}) {
     if (this.busy.has(entry.id)) return this.busy.get(entry.id);
-    const p = this.download(entry, onProgress).finally(() => this.busy.delete(entry.id));
+    const p = this.download(entry, onProgress, here).finally(() => this.busy.delete(entry.id));
     this.busy.set(entry.id, p);
     return p;
   }
 
-  async download(entry, onProgress) {
+  /** here = downloaded because the person is in the city (not kept; goes after awayDays away); else got by hand (kept). */
+  async download(entry, onProgress, here = false) {
     let res;
     try { res = await this.timed(entry.url, this.cfg.fileTimeoutMs); }
     catch (e) { return { ok: false, why: e?.name === 'AbortError' ? 'The download took too long; nothing was changed.' : 'The timetable could not be downloaded (no connection?); nothing was changed.' }; }
@@ -210,6 +252,10 @@ export class Shelf {
     const old = await this.edit((r) => {
       const prev = r.cities.find((c) => c.id === entry.id);
       city.keepUp = !!prev?.keepUp;
+      // a refresh keeps what the person chose; a new city is kept when got by hand, not when got for being here
+      city.kept = prev ? isKept(prev) : !here;
+      city.seen = here ? this.now() : prev?.seen || 0;
+      if (!here && r.declined) delete r.declined[entry.id];
       r.cities = [...r.cities.filter((c) => c.id !== entry.id), city];
       return prev;
     });
@@ -217,12 +263,23 @@ export class Shelf {
     return { ok: true, city, replaced: !!old };
   }
 
-  /** Take a city off this device. */
-  async remove(id) {
-    const old = await this.edit((r) => { const c = r.cities.find((x) => x.id === id); r.cities = r.cities.filter((x) => x.id !== id); return c; });
+  /**
+   * Take a city off this device. byHand: the person removed it — the city-you-are-in look does not
+   * fetch it again by itself for `awayDays` days (they can always Get it from the picker).
+   */
+  async remove(id, { byHand = false } = {}) {
+    const old = await this.edit((r) => {
+      const c = r.cities.find((x) => x.id === id);
+      r.cities = r.cities.filter((x) => x.id !== id);
+      if (byHand) r.declined = { ...(r.declined || {}), [id]: this.now() };
+      return c;
+    });
     if (old?.key) await this.store.delete(old.key).catch(() => {});
     return !!old;
   }
+
+  /** "Keep on this device" for one city: kept stays until removed; not kept goes after awayDays away. */
+  setKept(id, on) { return this.edit((r) => { const c = r.cities.find((x) => x.id === id); if (c) { c.kept = !!on; if (!on && !c.seen) c.seen = this.now(); } return !!c; }); }
 
   /** "Keep up to date" for one city (off by default). */
   setKeepUp(id, on) { return this.edit((r) => { const c = r.cities.find((x) => x.id === id); if (c) c.keepUp = !!on; return !!c; }); }
@@ -252,6 +309,64 @@ export class Shelf {
     return done;
   }
 }
+
+/**
+ * The city the person is in (`pos` = { lat, lon }, known only because they tapped for their location).
+ * Called when the position is known or moves; cheap when nothing is due. In order:
+ *   1. the kept-on-device city holding the position is marked "seen now" (written at most hourly);
+ *   2. cities not kept that have not been seen for `awayDays` days are removed;
+ *   3. with no city here on the device: the catalogue (read at most daily) is looked at, and the city
+ *      whose box holds the position is downloaded — one at a time, never one the person removed by
+ *      hand in the last `awayDays` days;
+ *   4. the city here, in its last week (or past it): its newer bake is fetched (local city only).
+ * hooks: { onGet(entry, why: 'here' | 'refresh'), onDone(result, entry, why), onGone(cities) }.
+ * → { removed: [ids], got: entry | null, refreshed: entry | null }
+ */
+Shelf.prototype.here = async function here(pos, hooks = {}) {
+  const out = { removed: [], got: null, refreshed: null };
+  if (!pos || !isFinite(pos.lat) || !isFinite(pos.lon)) return out;
+  if (this.hereBusy) return out; // one look (and one download) at a time
+  this.hereBusy = true;
+  try {
+    const now = this.now(), cfg = this.cfg;
+    let r = await this.record();
+    const local = cityAtPoint(r.cities, pos.lat, pos.lon);
+    // 1. seen here
+    if (local && now - (local.seen || 0) >= cfg.seenEveryMs) await this.edit((x) => { const c = x.cities.find((y) => y.id === local.id); if (c) c.seen = now; });
+    // 2. away too long
+    const gone = r.cities.filter((c) => c !== local && goesAt(c, cfg) != null && goesAt(c, cfg) <= now);
+    for (const c of gone) { if (await this.remove(c.id)) out.removed.push(c.id); }
+    if (out.removed.length) try { hooks.onGone?.(gone); } catch { /* the caller's */ }
+    // 3 + 4 need the catalogue: read at most once a day for this
+    const due = !local || cityState(local, now, cfg).state === 'ending' || cityState(local, now, cfg).state === 'ended';
+    if (!due) return out;
+    r = await this.record();
+    let cities = r.here?.cities || null;
+    if (!cities || now - (r.here?.at || 0) >= cfg.hereCatalogueEveryMs) {
+      await this.edit((x) => { x.here = { at: now, cities: x.here?.cities || null }; }); // asked now, answered or not: not again today
+      const cat = await this.catalogue();
+      if (cat.ok) { cities = cat.cities; await this.edit((x) => { x.here = { at: now, cities: cat.cities }; }); }
+    }
+    if (!cities) return out;
+    if (!local) {
+      const entry = cityAtPoint(cities, pos.lat, pos.lon);
+      const declined = entry && r.declined?.[entry.id];
+      if (!entry || (declined && now - declined < cfg.awayDays * DAY_MS) || this.busy.size) return out;
+      try { hooks.onGet?.(entry, 'here'); } catch { /* the caller's */ }
+      const res = await this.get(entry, { here: true });
+      if (res.ok) out.got = entry;
+      try { hooks.onDone?.(res, entry, 'here'); } catch { /* the caller's */ }
+      return out;
+    }
+    const newer = newerIn({ cities }, local);
+    if (!newer || this.busy.has(local.id)) return out;
+    try { hooks.onGet?.(newer, 'refresh'); } catch { /* the caller's */ }
+    const res = await this.get(newer, { here: true });
+    if (res.ok) out.refreshed = newer;
+    try { hooks.onDone?.(res, newer, 'refresh'); } catch { /* the caller's */ }
+    return out;
+  } finally { this.hereBusy = false; }
+};
 
 /** The whole body, telling progress (0–1) as it comes when the platform streams. */
 async function readAll(res, expected, onProgress) {

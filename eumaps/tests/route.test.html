@@ -238,7 +238,7 @@
       $('#sheet [data-act="route-bike"]').click();
       ok(await until(() => A.route?.mode === 'bike' && /By bike: 4 min · 400 m/.test($('#sheet .go-route')?.textContent || '')), 'a tap on Bike redraws it for a bike');
       $('#from-pill').click(); await sleep(200);
-      ok(!A.route && !$('#sheet .go-route'), 'a new starting point puts the old way away');
+      ok(!!A.route, 'a new starting point leaves the drawn way until it is closed (Jim, 2026-11-20: the route stays to look at)');
       finish();
     }
     main().catch((e) => { out.push(`CRASH ${e.stack || e}`); fail++; finish(); });

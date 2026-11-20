@@ -56,6 +56,8 @@ class MainActivity : Activity() {
             setOnApplyWindowInsetsListener { v, insets -> padFor(v, insets); insets }
         }
         setContentView(root)
+        // "Record where I go", if the person turned it on: its requests are set up again (an update or a force stop drops them).
+        LocationRecorder.start(applicationContext)
         web = newWebView()
         // Opened from a geo: link (the family's map tiles, an address tapped in another app):
         // start there. Otherwise see [startUrl]: a fresh start opens clean, a return resumes.
@@ -177,6 +179,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         web.onResume()
+        tellRecord() // back from Android's settings ("Allow all the time"): the page learns what changed
     }
 
     override fun onDestroy() {
@@ -315,10 +318,36 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_RECORD_FG || requestCode == REQ_RECORD_BG) { tellRecord(); return }
         if (requestCode != REQ_LOCATION) return
         val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
         pendingGeo?.let { (origin, cb) -> cb.invoke(origin, granted, false) }
         pendingGeo = null
+    }
+
+    // ── "Record where I go" (LocationRecorder): asked by the page, step by step ─────
+    // 1. the ordinary location permission (Android's own prompt);
+    // 2. "Allow all the time" — on Android 11+ only in Android's settings, so the page explains that
+    //    step (in the phone's own words for the choice) BEFORE the button that sends the person there.
+    // The page hears every change through window.__eumapsRecord(state).
+
+    private fun allTheTimeLabel(): String? =
+        if (Build.VERSION.SDK_INT >= 30) runCatching { packageManager.backgroundPermissionOptionLabel.toString() }.getOrNull() else null
+
+    private fun recordState(): String = LocationRecorder.state(applicationContext, allTheTimeLabel()).toString()
+
+    private fun tellRecord() {
+        if (!::web.isInitialized) return
+        LocationRecorder.start(applicationContext) // granted just now: recording begins
+        web.evaluateJavascript("window.__eumapsRecord && window.__eumapsRecord(${recordState()})", null)
+    }
+
+    private fun askRecordForeground() {
+        requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), REQ_RECORD_FG)
+    }
+
+    private fun askRecordBackground() {
+        if (Build.VERSION.SDK_INT >= 29) requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQ_RECORD_BG) else tellRecord()
     }
 
     // ── what the page asks of the phone ─────────────────────────────────────
@@ -368,6 +397,49 @@ class MainActivity : Activity() {
             runCatching { PlaceTriggers.position(applicationContext, lat, lon, accuracy, System.currentTimeMillis()) }
         }
 
+        /** "Record where I go": what is on, what Android allows (LocationRecorder.state). */
+        @JavascriptInterface
+        fun recordState(): String = this@MainActivity.recordState()
+
+        /** The person said yes: step 1 (Android's location prompt) when needed, else recording starts or waits for step 2. */
+        @JavascriptInterface
+        fun recordOn() {
+            runOnUiThread {
+                LocationRecorder.setWanted(applicationContext, true)
+                if (!LocationRecorder.hasForeground(applicationContext)) askRecordForeground() else tellRecord()
+            }
+        }
+
+        /** Step 2, after the page has explained it: Android's "Allow all the time". */
+        @JavascriptInterface
+        fun recordAllTheTime() { runOnUiThread { askRecordBackground() } }
+
+        /** When Android no longer shows its prompt (declined before): eumaps' page in Android's settings. */
+        @JavascriptInterface
+        fun recordOpenSettings() {
+            runOnUiThread {
+                try { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) } catch (_: ActivityNotFoundException) { }
+            }
+        }
+
+        /** Off: recording stops at once. */
+        @JavascriptInterface
+        fun recordOff() { runOnUiThread { LocationRecorder.setWanted(applicationContext, false); tellRecord() } }
+
+        /** The recorded days, newest first: [{date, count}]. */
+        @JavascriptInterface
+        fun recordDays(): String = LocationLog.days(applicationContext).toString()
+
+        /** One day's fixes: [[at, lat, lon, accuracy, provider], …]. */
+        @JavascriptInterface
+        fun recordDay(date: String): String = LocationLog.day(applicationContext, date).toString()
+
+        @JavascriptInterface
+        fun recordDeleteDay(date: String) { LocationLog.deleteDay(applicationContext, date) }
+
+        @JavascriptInterface
+        fun recordDeleteAll() { LocationLog.deleteAll(applicationContext) }
+
         /** Copy, the phone's way (the web clipboard needs focus a WebView may not have). */
         @JavascriptInterface
         fun copy(text: String) {
@@ -391,5 +463,7 @@ class MainActivity : Activity() {
         /** How long after its last use a rebuilt activity still counts as a return (see [startUrl]). */
         private const val RESUME_WINDOW_MS = 30 * 60 * 1000L
         private const val REQ_LOCATION = 7
+        private const val REQ_RECORD_FG = 8
+        private const val REQ_RECORD_BG = 9
     }
 }

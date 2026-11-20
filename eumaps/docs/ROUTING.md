@@ -374,7 +374,7 @@ routing or transit API**, from this machine or any other):
    eumaps' contact to the web page, then set `ROUTE.services.transit.url`.
    **2026-11-19 (Jim):** eumaps is open source and non-commercial and will
    name a contact. The identification is ONE constant, `TRANSITOUS_CONTACT`
-   in `web/src/route.js` (still a placeholder), built into `TRANSIT_CLIENT`;
+   in `web/src/route.js` (set 2026-11-20 to the address Jim gave), built into `TRANSIT_CLIENT`;
    the Android app sends that line as the `User-Agent` of requests to
    `api.transitous.org` only (`MainActivity.transitous`). See
    `docs/TRANSIT_PLAN.md` › Transitous.

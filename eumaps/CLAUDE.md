@@ -14,7 +14,8 @@ where the spec left them open.
   (`art/build_icon.py`). The family's UI rules apply: plain case looks plain,
   rich things behind one "More"; every shown text selectable; nothing scrolls
   off-screen; never label an absence; no unasked permissions — location only
-  on tap.
+  on tap, except "Record where I go" (opt-in, off by default, asked once; background
+  location in the Android app only — docs/DECISIONS.md 2026-11-20).
 - Travel-first: never hardcode a city, country, or language. Test with several
   places (e.g. Leipzig, Naples, Bangkok, Mexico City, Lima). The only fixture
   is Leipzig (`tests/fixtures/leipzig-overpass.json`); add others as they are
@@ -75,12 +76,17 @@ where the spec left them open.
   bundled** (Jim, 2026-11-19): Jim publishes the shelf beside the web app (HOSTING.md §6a); a
   person opens Settings › Transit › "Timetables for a city" (only then is the catalogue read), taps
   "Get <city> timetable · N MB", the file is checked (size + SHA-256) before it replaces the old
-  copy, kept in Cache Storage, removable (`web/src/transit/shelf.js`). Nothing refreshes by itself:
-  the row says "Ends 12 Dec — Refresh"; "Keep up to date" per city is OFF by default. Never put a
+  copy, kept in Cache Storage, removable (`web/src/transit/shelf.js`). **The city the person is IN
+  comes by itself** (Jim, 2026-11-20; TRANSIT_PLAN.md › The city you are in): with a known position
+  (after their tap) the catalogue is read at most daily and that one city downloaded, not kept —
+  removed after `TIMETABLES.awayDays` (14) days away unless "Keep on this device"; it refreshes
+  itself in its last week while they are in it. Other cities: the row says "Ends 12 Dec — Refresh";
+  "Keep up to date" per kept city is OFF by default. A journey must beat walking straight there
+  (`neededGain`, `pointlessRideAt` in raptor.js); a drawn route stays on the map until its pill's ×. Never put a
   timetable under `bake/out` (it rides in the APK; the baker refuses). Live delays ONLY behind the
   off-by-default switch (`liveServer`), sending stops, never the person; Transitous (open source,
   non-commercial — eumaps is both) identified by ONE constant, `TRANSITOUS_CONTACT` in `route.js`
-  (placeholder until Jim picks it), sent as User-Agent by the Android app to that host only;
+  (the address Jim gave, 2026-11-20; Settings names it), sent as User-Agent by the Android app to that host only;
   tests `tests/test_bake_transit.py` (rewrites `tests/fixtures/transit/`), the "transit:" sections,
   `tests/transit.app.test.html`. Walk/bike tests: the made-up town of
   `tests/test_bake_graph.py` (run it with `bake/.venv/bin/python` after any

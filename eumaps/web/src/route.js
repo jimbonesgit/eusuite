@@ -26,10 +26,10 @@ import { liveUrl, mergeLive } from './transit/live.js';
  * apps (transitous.org/api, as read 2026-11-17; docs/ROUTING.md §12). eumaps is both (Jim,
  * 2026-11-19: "we def open source non commercial and can give an email").
  *
- * FILL IN before release: the contact address Jim chooses (an e-mail or a project page). It is
- * the PROJECT's contact, never the person's, and it is the only place it is written.
+ * The address Jim gave for this (2026-11-20). It is the PROJECT's contact, never the person's,
+ * and it is the only place in the code it is written (the page's Settings shows it from here).
  */
-export const TRANSITOUS_CONTACT = 'CONTACT-NOT-SET';
+export const TRANSITOUS_CONTACT = 'jimbonesmail@gmail.com';
 /** The identification line built from it. A web page cannot set its own User-Agent, so the Android
  * app takes this line from the page (EumapsAndroid.transitClient) and sends it as the User-Agent of
  * requests to Transitous's host only; on the web build the page's address (Referer) identifies it. */

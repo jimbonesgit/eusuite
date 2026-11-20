@@ -8,6 +8,14 @@
          only when ◎ is tapped (the family rule — location only on tap). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Settings › "Record where I go" (Jim, 2026-11-20; eumaps only): off by default, asked
+         only after the person says yes to recording, and only then — Android 11+ in its own
+         settings ("Allow all the time"), which the page explains first. The fixes stay in eumaps
+         (LocationLog), and leave only through eusync, carried to the person's own devices. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- So recording, when it is on, survives a restart (LocationReceiver sets its requests up again).
+         With recording off it does nothing. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Links out: Google Maps by name when it is installed; otherwise whatever opens the link. -->
     <queries>
@@ -27,7 +35,8 @@
 
         <!-- What eumaps offers the family (FamilyOffers.kt): "Arrive at a place" / "Leave a place"
              for eumeter's routines, answered to eumeter alone, places only while the person's
-             switch in Settings is on. No new permission: the fixes are the map's own (◎). -->
+             switch in Settings is on. The fixes are the map's own (◎), and — with "Record where
+             I go" on — the background ones LocationRecorder receives. -->
         <meta-data android:name="com.eumeter.seam.offers" android:value=".FamilyOffers" />
 
         <activity
@@ -52,6 +61,16 @@
                 <category android:name="android.intent.category.APP_MAPS" />
             </intent-filter>
         </activity>
+        <!-- "Record where I go" (LocationRecorder.kt): Android's background fixes arrive here, and a
+             restart or an update re-arms them. Not exported: only the system and eumaps reach it. -->
+        <receiver
+            android:name=".LocationReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- The home-screen widget (Widget.kt): a door to "food open now"; nothing runs behind it. -->
         <receiver
             android:name=".FoodWidget"

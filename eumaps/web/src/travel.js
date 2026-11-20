@@ -45,8 +45,9 @@ export class Travel {
   /** The city timetables on this device changed (start, a download, a removal). */
   setCities(cities) {
     const sig = (l) => (l || []).map((c) => c.key).join('|');
-    if (sig(cities) === sig(this.cities)) return;
-    this.cities = [...(cities || [])];
+    const same = sig(cities) === sig(this.cities);
+    this.cities = [...(cities || [])]; // the records (kept, keep up to date, last here) are always the newest
+    if (same) return; // the same files: the minutes stand
     this.forget();
     this.onChange('transit-index');
   }

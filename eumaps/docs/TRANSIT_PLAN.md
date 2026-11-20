@@ -322,11 +322,78 @@ on, one request per journey, kept 60 s, one in flight, a failing server set asid
 The credit line under live times reads "Timetables through this server — for Transitous:
 transitous.org/sources · © OpenStreetMap contributors" (`ROUTE.services.transit.credit`).
 
-**Identification:** ONE constant, `TRANSITOUS_CONTACT` in `web/src/route.js` — **a placeholder
-(`CONTACT-NOT-SET`) until Jim chooses the address** (the project's contact, never the person's).
+**Identification:** ONE constant, `TRANSITOUS_CONTACT` in `web/src/route.js` — set 2026-11-20 to the
+address Jim gave for it (the project's contact, never the person's); Settings › Transit names it.
 `TRANSIT_CLIENT` builds the line `eumaps/0.1 (open source, non-commercial; contact: …)`. A web page
 cannot set its own User-Agent, so the Android app takes that line from the page at start
 (`EumapsAndroid.transitClient`) and sends it as the User-Agent of GET requests to
 `api.transitous.org` only (`MainActivity.transitous`; any failure answers 502, which the page reads
 as a busy server and keeps the scheduled times). On the web build Transitous sees the page's address
 (Referer): the hosted page should name the same contact.
+
+---
+
+## The city you are in; journeys worth taking; the route stays (2026-11-20)
+
+Jim: "eumaps download local city for everyone and unless saved remove after like a bit outside the
+city without returning." / "eumaps directions are absolutely unhinged, it had me walk to a place take
+a bus a stop away and walk back essentially … and the route should stay on the map so you can look at
+it and explore it and see where stops are". This partly overturns › Per city, on demand: the city
+the person is IN now comes by itself.
+
+### The city you are in (`Shelf.here`, `cityHere` in main.js)
+
+- Looked at when a location fix arrives (location is still only started by the person's tap), at
+  most every 5 min. Nothing about the position leaves the device.
+- The kept-on-device city whose box holds the position is marked "last here" (written at most
+  hourly). Of overlapping boxes the smallest wins.
+- No city here on the device: the catalogue is read — **at most once a day**, and only with a known
+  position — and the city whose box holds the position is downloaded and checked exactly like Get.
+  One city at a time, on any network; a quiet status line says "Getting the Leipzig · MDV timetable
+  (0.6 MB) for journeys here…" and then that it is on the device and goes after 14 days away.
+- Such a city is **not kept**: `TIMETABLES.awayDays` (14) days after the person was last in it, it
+  is removed (file and record). Its row: "Got because you were here. Removed after 14 days away —
+  last here 12 Nov" (or "you are in it now"). **Keep on this device** (a checkbox on every row)
+  saves it; a city got by hand from the picker is kept from the start; older records count as kept.
+- While the person is in a city, **in its last week (or past its end)** its newer bake is fetched by
+  itself — that city only. A kept city elsewhere refreshes on Refresh, or daily with "Keep up to
+  date" (offered for kept cities).
+- A city the person removed by hand is not fetched again by itself for 14 days.
+
+### Journeys worth taking (`raptor.js`: `neededGain`, `worthTaking`, `pointlessRideAt`, `tidy`)
+
+The absurd itineraries came from RAPTOR returning the earliest arrival *with a ride* and nothing
+comparing it to walking (from 150 m past one stop to 150 m before the next: "walk 150 m back, one stop,
+walk 150 m back", 7½ min, against a 4-min walk — reproduced in the tests). Now:
+
+1. Walking straight there (straight line × 1.3 at 4.8 km/h) is the baseline, always computed. The
+   search is bounded by it (`forward`/`backward` take a `bound`), so nothing slower is even built.
+2. A journey must gain at least **max(3 min, 15 % of the walk) + 2 min per extra boarding** over
+   walking — leave-at: arrive that much sooner than walking from the asked moment; arrive-by: leave
+   that much later (`TRANSIT.minSaveSec`, `minSaveShare`, `boardSec`).
+3. Every ride must beat walking its own stretch — from when the person is at its stop to the next
+   stop they board, or the end — by 2 min (`minRideSaveSec`).
+4. Tidy: fewer changes win unless more changes gain 5 min per extra change (`slackMs`); walking
+   metres are a count (a journey walking 50 m+ less is not dominated by one only as fast).
+5. The list's transit minutes use the same least gain (else on foot).
+
+When nothing is worth it, the card says "Walking is the way: about N min…" and the walk is drawn
+from the street map on the device (if there is one; nothing is asked for it).
+
+### The route stays on the map
+
+It used to be cleared whenever the list's starting point changed (`originKey`: the map centre after
+the app's own fit-to-route, or a location fix a metre away), and when the card closed. Now a drawn
+route (transit, on foot, by bike) stays while the map is panned and zoomed, the card closes or another
+place opens; it goes only by the **route pill** on the map (bottom left: line chips, times, place;
+× closes it; a tap brings its place's card back), by Clear route in the card, or when a new route
+replaces it. Boarding / alighting stops are rings labelled "08:02 West"; stops passed are small dots;
+a tap on any stop opens a bubble with its name (platform), the line → headsign, and the time there.
+Choosing another alternative redraws it.
+
+Tests: `tests/run.html` "transit: a ride has to be worth it", "transit: the city you are in comes by
+itself, and goes after two weeks away"; `tests/transit.app.test.html` (the pill, labels, a stop's
+bubble, the route surviving card close + map move + new starting point, walking wins for arrive-by
+08:30, the city-you-are-in download and Keep); `tests/app.test.html` (closing the card leaves the
+route; the pill's × removes it).
+
