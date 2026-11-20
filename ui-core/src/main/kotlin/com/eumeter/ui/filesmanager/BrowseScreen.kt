@@ -151,8 +151,10 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                           memory: IntArray = IntArray(4),
                           /** The pane Back speaks to (the other half of a split leaves it alone). */
                           active: Boolean = true) {
-    val sort = runCatching { SortBy.valueOf(prefs.sort) }.getOrDefault(SortBy.NAME)
-    val descending = prefs.descending
+    // eumeter's places sort by HOME'S ORDER unless the person chose otherwise (FileSort.currentFor)
+    val sortNow = FileSort.currentFor(prefs, loc)
+    val sort = sortNow.key
+    val descending = !sortNow.ascending
     val showHidden = prefs.showHidden
     var selected by remember(loc) { mutableStateOf(setOf<String>()) }
     var anchor by remember(loc) { mutableStateOf<String?>(null) }
@@ -244,9 +246,12 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             SortBy.DATE -> compareBy { it.modified }
             SortBy.SIZE -> compareBy { it.size }
             SortBy.KIND -> compareBy({ FileKinds.of(it.name, it.mime).ordinal }, { it.name.lowercase() })
+            SortBy.HOME -> compareBy { 0 }
         }
+        // HOME'S ORDER is the listing's own (Virtual.homeOrder): things, cabinets and rooms mixed as home mixes them
+        if (sort == SortBy.HOME) (if (descending) l.reversed() else l)
         // folders always first; the chosen order within each
-        l.sortedWith(compareBy<Item> { !it.isDir }.then(if (descending) by.reversed() else by))
+        else l.sortedWith(compareBy<Item> { !it.isDir }.then(if (descending) by.reversed() else by))
     }
 
     // SEARCH: this folder as you type; with "Include subfolders", everything below it
@@ -541,7 +546,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
         } else {
             // ── sort and view: one quiet strip — the family's controls (FileSort → eu-look EuListControls) ──
-            com.eumeter.look.EuListBar(sort = FileSort.current(prefs), keys = FileSort.KEYS, onSort = { FileSort.choose(prefs, it) },
+            com.eumeter.look.EuListBar(sort = sortNow, keys = FileSort.keysFor(loc), onSort = { FileSort.chooseFor(prefs, loc, it) },
                 modifier = Modifier.padding(horizontal = 8.dp),
                 // list or grid, for THIS folder (the gear on eufiles' home sets what every other folder shows): its icon, never the word
                 listView = !gridOn, onListView = { list -> prefs.chooseGridFor(loc, !list); arranging = false }) {

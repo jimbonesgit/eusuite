@@ -76,6 +76,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.eumeter.desktop.model.formatAt
 import com.eumeter.desktop.model.intOrNull
 import com.eumeter.desktop.model.timestampMs
@@ -213,6 +214,15 @@ fun LayoutGridScreen(
     onEnterDrawerAside: (drawerUid: String, name: String) -> Unit = { _, _ -> },
     /** The survey builder, for "+ Create new survey" / "+ New survey". */
     onCreateSurvey: () -> Unit = {},
+    /**
+     * EDIT MODE'S DONE IS IN THE HEADER, as on the phone (FAMILY_UI §13): the
+     * window's strip (App.kt) shows ui-core's EditDoneButton in place of
+     * home's buttons while this is true, and bumps [editDoneTick] when it is
+     * pressed. Null: no strip hosts it (a test harness) — the grid's own
+     * ways out (Esc, a click on nothing) still leave.
+     */
+    onEditModeChange: ((Boolean) -> Unit)? = null,
+    editDoneTick: Int = 0,
 ) {
     val inRoom = roomStore != null
     // Hold-to-slide and type-a-value both open over the whole surface, so
@@ -236,7 +246,16 @@ fun LayoutGridScreen(
     var editMode by remember(inRoom) { mutableStateOf(false) }
     /** Tiles picked for the edit-mode pick bar; put down when edit mode ends. */
     var editPicked by remember(inRoom) { mutableStateOf(emptySet<Long>()) }
-    LaunchedEffect(editMode) { if (!editMode) editPicked = emptySet() }
+    /** THE LAYOUT UNDO — the phone's chip, on ui-core's code (GridUndoState): the newest move,
+     *  resize, pick-bar size or page carry, for ten seconds; gone when edit mode ends (the phone's exitEditMode). */
+    val layoutUndo = com.eumeter.ui.grid.rememberGridUndo()
+    LaunchedEffect(editMode) { if (!editMode) { editPicked = emptySet(); layoutUndo.dismiss() } }
+    // the header's Done (App.kt's strip): told when edit mode starts and ends, and pressed through the tick
+    val reportEdit by androidx.compose.runtime.rememberUpdatedState(onEditModeChange)
+    LaunchedEffect(editMode) { reportEdit?.invoke(editMode) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { reportEdit?.invoke(false) } }
+    var seenDoneTick by remember { mutableStateOf(editDoneTick) }
+    LaunchedEffect(editDoneTick) { if (editDoneTick != seenDoneTick) { seenDoneTick = editDoneTick; editMode = false } }
     /** A drop on a door, awaiting the informed flow. */
     var roomDrop by remember { mutableStateOf<RoomDropAsk?>(null) }
     /** A drop on a cabinet door: move in, or make a drawer of the two (asked, Jim 2026-11-06). */
@@ -698,9 +717,14 @@ fun LayoutGridScreen(
         val pin: (com.eumeter.common.EuLink) -> Boolean = { pinAsk = it; true }
         val open: (com.eumeter.common.EuLink) -> Boolean = { link ->
             val row = contentStore.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == link.id }
+            val noteLike = row?.optString("inputType") in setOf("NOTE", "TODO")
             when {
                 row == null -> false
-                link.kind == "note" || row.optString("inputType") in setOf("NOTE", "TODO") -> { onOpenNote(link.id); true }
+                // as the phone (MainActivity): do=edit is eumeter's own editor for it (euclock's "Edit in
+                // eumeter"), do=reminders a reminder's manager ("Manage in eumeter"); otherwise as before
+                link.params["do"] == "edit" && !noteLike -> { openEditor(link.id); true }
+                link.params["do"] == "reminders" && row.optString("inputType").equals("REMINDER", true) -> { reminderManagerUid = link.id; true }
+                link.kind == "note" || noteLike -> { onOpenNote(link.id); true }
                 else -> { onViewMetric(link.id); true }
             }
         }
@@ -2216,9 +2240,11 @@ fun LayoutGridScreen(
                             }
                         },
                         onMoveToPage = { pid, dir ->
-                            com.eumeter.desktop.store.PanelOps.setPage(
-                                contentStore, pid, (page + dir).coerceAtLeast(0),
-                            )
+                            com.eumeter.desktop.store.PanelOps.undoable(contentStore, pid, "Undo move", layoutUndo::offer) {
+                                com.eumeter.desktop.store.PanelOps.setPage(
+                                    contentStore, pid, (page + dir).coerceAtLeast(0),
+                                )
+                            }
                         },
                         onRemove = ::editRemove,
                         onDetachChild = { childId ->
@@ -2236,6 +2262,7 @@ fun LayoutGridScreen(
                         onEditChildPanel = { childId -> settingsPanelId = childId },
                         onAddMetric = { pid -> openCreate(null); editorTargetPanel = pid },
                         onExit = { editMode = false },
+                        undo = layoutUndo,
                     )
                 } else if (cabinetSearch) {
                     // SEARCHING: the results stand in for the surface — a
@@ -2453,27 +2480,27 @@ fun LayoutGridScreen(
                 androidx.compose.foundation.rememberScrollbarAdapter(gridScroll),
                 Modifier.align(Alignment.CenterEnd),
             )
-            // Edit-mode banner OVER the viewport, not in the scroll flow:
-            // the grid stays exactly where it was when edit mode opened.
-            if (editMode) EditGridBanner(
-                onExit = { editMode = false },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 14.dp)
-                    .widthIn(max = pageWidth),
-            )
-            // THE PICK BAR (the phone's): above the banner, while tiles are picked.
-            if (editMode) HomeEditPickBar(
+            // DONE IS IN THE HEADER (App.kt's strip, ui-core's EditDoneButton), as on
+            // the phone; the floating banner that held it here is gone (FAMILY_UI §11).
+            // THE PICK BAR (the phone's), while tiles are picked: its undo in it.
+            if (editMode && editPicked.isNotEmpty()) HomeEditPickBar(
                 store = contentStore,
                 panels = surfacePanels.onPage(page),
                 picked = editPicked,
                 onPickedChange = { editPicked = it },
                 onSettings = { settingsPanelId = it },
                 onRemove = ::editRemove,
+                undo = layoutUndo,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .widthIn(max = pageWidth),
             )
+            // Picks put down with a layout change still fresh: its undo stays at hand (the phone's chip, its place).
+            else if (editMode) layoutUndo.current?.let { u ->
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp).zIndex(50f)) {
+                    com.eumeter.ui.grid.UndoChip(u.label, onClick = { layoutUndo.take() }, onDismiss = { layoutUndo.dismiss() })
+                }
+            }
         }
     }
 

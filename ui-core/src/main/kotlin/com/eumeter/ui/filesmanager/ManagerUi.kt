@@ -412,7 +412,7 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
         }
         is Screen.Archive -> ArchiveScreen(lib, s.item, onBack = back)
         is Screen.Record -> androidx.compose.runtime.key(s) {
-            RecordScreen(lib, s.place, onGo = { p.go(Screen.Record(it)) }, onUp = { up -> p.up(up?.let { Screen.Record(it) } ?: Screen.Home) },
+            RecordScreen(lib, prefs, s.place, onGo = { p.go(Screen.Record(it)) }, onUp = { up -> p.up(up?.let { Screen.Record(it) } ?: Screen.Home) },
                 onFiles = recordFilesLoc(lib)?.let { l -> { p.go(Screen.Browse(l)) } }, active = active)
         }
         Screen.Duplicates -> DuplicatesScreen(lib, onBack = back, onFolder = { p.go(Screen.Browse(it)) })

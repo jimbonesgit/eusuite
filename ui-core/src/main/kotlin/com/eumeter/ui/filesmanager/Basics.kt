@@ -99,6 +99,13 @@ internal class UiPrefs(private val lib: FilesHost) {
         write("starred", starred)
     }
 
+    /** The order of eumeter's places ("HOME:asc" — FileSort.currentFor); null = home's order. */
+    var recordSort by mutableStateOf(lib.pref("record.sort")); private set
+    fun sortRecord(encoded: String) { recordSort = encoded; lib.setPref("record.sort", encoded) }
+    /** The record navigator as a grid (true) or a list; null = eufiles' usual view ([grid]). */
+    var recordGrid by mutableStateOf(when (lib.pref("record.view")) { "grid" -> true; "list" -> false; else -> null }); private set
+    fun chooseRecordGrid(on: Boolean) { recordGrid = on; lib.setPref("record.view", if (on) "grid" else "list") }
+
     fun sortBy(key: String, desc: Boolean) { sort = key; descending = desc; lib.setPref("browse.sort", key); lib.setPref("browse.desc", if (desc) "1" else "0") }
     fun chooseHidden(on: Boolean) { showHidden = on; lib.setPref("browse.hidden", if (on) "1" else "0") }
     fun chooseGrid(on: Boolean) { grid = on; lib.setPref("browse.view", if (on) "grid" else "list") }

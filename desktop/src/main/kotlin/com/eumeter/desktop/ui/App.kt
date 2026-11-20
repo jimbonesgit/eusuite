@@ -655,6 +655,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // this and HomeScreen closes its search on the bump (Jim, 2026-10-18).
     var homeResetTick by remember { mutableStateOf(0) }
     var openLayoutMenu by remember { mutableStateOf(false) }
+    // EDIT MODE'S DONE IS IN THIS STRIP, as on the phone's header (FAMILY_UI §13): Home
+    // reports its edit mode here, and the strip's Done bumps the tick that leaves it.
+    var homeEditing by remember { mutableStateOf(false) }
+    var homeEditDone by remember { mutableStateOf(0) }
     // One list for the whole window: the capture strip writes into it, the
     // home grid shows it. Two instances would mean captures acknowledged
     // nowhere.
@@ -1449,7 +1453,7 @@ IconButton(
                     // + and the gear are HOME'S controls (a new metric, this
                     // grid's layout), so they appear only on Home; sync is
                     // every tab's and always shows.
-                    if (tab == Tab.HOME) {
+                    if (tab == Tab.HOME && !homeEditing) {
                         LabelTooltip("New metric") {
 IconButton(
                             onClick = { openNewMetric = true },
@@ -1546,7 +1550,14 @@ IconButton(
                     // GEAR LAST — the row's escape hatch, where a hand
                     // reaches for it. Opens the grid's own menu (layout
                     // import, then Settings), which is anchored under here.
-                    if (tab == Tab.HOME) {
+                    if (tab == Tab.HOME && homeEditing) {
+                        // ARRANGING: home's + and gear give way to Done — ui-core's EditDoneButton, the
+                        // phone header's own (and every family grid's), where the gear stood.
+                        com.eumeter.ui.grid.EditDoneButton(
+                            onDone = { homeEditDone++ },
+                            modifier = Modifier.padding(start = 4.dp).handCursor(),
+                        )
+                    } else if (tab == Tab.HOME) {
                         LabelTooltip("Quick settings") {
 IconButton(
                             onClick = { openLayoutMenu = true },
@@ -2006,6 +2017,8 @@ androidx.compose.material3.Icon(
                             homeResetTick = homeResetTick,
                             openLayoutMenu = openLayoutMenu,
                             onLayoutMenuHandled = { openLayoutMenu = false },
+                            onEditModeChange = { homeEditing = it },
+                            editDoneTick = homeEditDone,
                             recent = recent,
                             onResolveRoomStore = { roomUid, roomName ->
                                 roomFolderFor(contentStore, roomUid)

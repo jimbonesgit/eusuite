@@ -87,7 +87,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.eumeter.common.EuApps
 import com.eumeter.common.EuLink
@@ -125,7 +127,7 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit, onUp: (String?) -> Unit, onFiles: (() -> Unit)?,
+internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (String) -> Unit, onUp: (String?) -> Unit, onFiles: (() -> Unit)?,
                           active: Boolean = true) {
     val access = lib.recordAccess
     var tick by remember { mutableIntStateOf(0) }
@@ -163,6 +165,8 @@ internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit,
         else -> RecordNav.rows(m, place)
     }
     val shown = RecordNav.visible(rows, openGroups)
+    // the navigator's view: remembered for the whole navigator, else eufiles' usual view
+    val gridOn = prefs.recordGrid ?: prefs.grid
     val chosen = rows.filter { it.key in selected }
 
     fun open(r: Row) {
@@ -195,6 +199,58 @@ internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit,
         }
     }
 
+    /** A row's or tile's own input: a tap opens (or, while selecting, selects), a hold selects, a right-click is its menu. */
+    @Composable
+    fun Modifier.rowInput(r: Row): Modifier = this
+        .pointerInput(r.key) {
+            // a right-click: the row's own menu
+            awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial)
+                if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) { e.changes.forEach { it.consume() }; rowMenu = r.key } } }
+        }
+        .combinedClickable(onClick = { if (selected.isNotEmpty()) toggle(r) else open(r) }, onLongClick = { toggle(r) })
+
+    /** What can be done with [r]: the ⋮'s menu, and a right-click's (list row or tile). */
+    @Composable
+    fun RowMenu(r: Row) {
+        val sel = r.key in selected
+        DropdownMenu(expanded = rowMenu == r.key, onDismissRequest = { rowMenu = null }) {
+            if (r.opens != null) DropdownMenuItem(text = { Text("Open") }, onClick = { rowMenu = null; onGo(r.opens) })
+            DropdownMenuItem(text = { Text(if (sel) "Unselect" else "Select") }, onClick = { rowMenu = null; toggle(r) })
+            HorizontalDivider()
+            ActEntries(acts(listOf(r)), close = { rowMenu = null }) { act -> doAct(act, listOf(r), lib, { asking = it }, ::send) }
+        }
+    }
+
+    /**
+     * A row as a tile (the grid view): its picture over its name and first fact, on a tile's own
+     * rounded ground as in eufiles' folder grid; a folded section's header is a full-width tile that
+     * opens and closes it in place.
+     */
+    @Composable
+    fun RecordTile(r: Row, sel: Boolean, all: List<Row>) {
+        if (r.kind == RecordNav.RowKind.GROUP) {
+            com.eumeter.look.EuFoldHeader(r.title, all.count { it.group == r.key }, r.key in openGroups,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
+                openGroups = if (r.key in openGroups) openGroups - r.key else openGroups + r.key
+            }
+            return
+        }
+        Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium)
+            .background(if (sel) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+            .rowInput(r).padding(6.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(iconOf(r), null, tint = if (r.archived) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(32.dp))
+                Spacer(Modifier.height(4.dp))
+                Text(r.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                    color = if (r.archived) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
+                r.facts.firstOrNull()?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            if (r.item != null) Box(Modifier.align(Alignment.TopEnd)) { RowMenu(r) }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         // ── the bar ──
         if (selected.isNotEmpty()) {
@@ -220,6 +276,8 @@ internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 val tint = MaterialTheme.colorScheme.onSurfaceVariant
+                // LIST OR GRID (FAMILY_UI §12): the family's one toggle; the grid is the family's one grid (§13)
+                com.eumeter.look.EuViewToggle(listView = !gridOn, onChange = { list -> prefs.chooseRecordGrid(!list) }, tint = tint)
                 IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
                     Icon(if (searching) Icons.Outlined.Close else Icons.Outlined.Search, if (searching) "Close search" else "Find anything in the record", tint = tint)
                 }
@@ -253,6 +311,22 @@ internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit,
             access == null -> Quiet("Connect eumeter's folder to see its record here.")
             m == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
             rows.isEmpty() -> Quiet(if (searching && q.length >= 2) "Nothing in the record is called that." else "Nothing here.")
+            // THE GRID: the family's one grid (PagedTileGrid → PanelGridLayout), each row a tile in home's order;
+            // eufiles arranges nothing of eumeter's here, so it never enters edit mode (eumeter arranges its home)
+            gridOn -> {
+                val boxes = remember(shown) { recordGridBoxes(shown) }
+                val tiles = remember(shown, boxes) { boxes.map { b -> com.eumeter.ui.grid.PagedTile(shown[b.id.toInt()], 0, b) } }
+                com.eumeter.ui.grid.PagedTileGrid(
+                    tiles = tiles, currentPage = 0, onPageChange = {},
+                    editing = false, onEdit = {}, onDone = {},
+                    face = { r -> RecordTile(r, r.key in selected, rows) },
+                    editLook = { r -> com.eumeter.ui.grid.EditTileLook(label = r.title) },
+                    onMove = { _, _, _ -> }, onResize = { _, _, _, _ -> }, onSizeAll = { _, _, _ -> }, onMoveToPage = null,
+                    lazy = true,
+                    compactDots = lib.deviceNoun == "phone",
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             else -> LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState()) {
                 items(shown, key = { it.key }) { r ->
                     // an inline section's header: the family's fold (eu-look EuFoldHeader), opened in place
@@ -266,12 +340,7 @@ internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit,
                     val sel = r.key in selected
                     Row(Modifier.fillMaxWidth()
                         .background(if (sel) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background)
-                        .pointerInput(r.key) {
-                            // a right-click: the row's own menu
-                            awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial)
-                                if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) { e.changes.forEach { it.consume() }; rowMenu = r.key } } }
-                        }
-                        .combinedClickable(onClick = { if (selected.isNotEmpty()) toggle(r) else open(r) }, onLongClick = { toggle(r) })
+                        .rowInput(r)
                         .padding(start = if (r.group != null) 30.dp else 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(iconOf(r), null, tint = if (r.archived) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -287,12 +356,7 @@ internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit,
                         // every row's actions, one tap away (the same as a long press then ⋮)
                         if (r.item != null) Box {
                             IconButton(onClick = { rowMenu = r.key }) { Icon(Icons.Outlined.MoreVert, "What can be done with “${r.title}”", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            DropdownMenu(expanded = rowMenu == r.key, onDismissRequest = { rowMenu = null }) {
-                                if (r.opens != null) DropdownMenuItem(text = { Text("Open") }, onClick = { rowMenu = null; onGo(r.opens) })
-                                DropdownMenuItem(text = { Text(if (sel) "Unselect" else "Select") }, onClick = { rowMenu = null; toggle(r) })
-                                HorizontalDivider()
-                                ActEntries(acts(listOf(r)), close = { rowMenu = null }) { act -> doAct(act, listOf(r), lib, { asking = it }, ::send) }
-                            }
+                            RowMenu(r)
                         }
                     }
                 }
@@ -448,3 +512,27 @@ private fun iconOf(r: Row): ImageVector = when (r.glyph) {
 }
 
 private fun counted(n: Int, one: String) = "%,d %s".format(n, if (n == 1) one else one + "s")
+
+/**
+ * THE NAVIGATOR'S GRID: [rows] flowing into eumeter's grid in their order (home's order, RecordNav),
+ * four tiles of [FolderLayout.SPAN] × [FolderLayout.ROWS] to a row as in eufiles' folders; a folded
+ * section's header takes a row of its own, the grid's full width and one row tall. Box ids are the
+ * rows' indexes.
+ */
+internal fun recordGridBoxes(rows: List<Row>): List<com.eumeter.ui.grid.GridEdit.Box> {
+    val cols = com.eumeter.ui.grid.GRID_COLUMNS
+    val out = ArrayList<com.eumeter.ui.grid.GridEdit.Box>(rows.size)
+    var col = 0; var row = 0
+    rows.forEachIndexed { i, r ->
+        if (r.kind == RecordNav.RowKind.GROUP) {
+            if (col > 0) { row += FolderLayout.ROWS; col = 0 }
+            out += com.eumeter.ui.grid.GridEdit.Box(i.toLong(), 0, row, cols, 1)
+            row += 1
+        } else {
+            if (col + FolderLayout.SPAN > cols) { row += FolderLayout.ROWS; col = 0 }
+            out += com.eumeter.ui.grid.GridEdit.Box(i.toLong(), col, row, FolderLayout.SPAN, FolderLayout.ROWS)
+            col += FolderLayout.SPAN
+        }
+    }
+    return out
+}

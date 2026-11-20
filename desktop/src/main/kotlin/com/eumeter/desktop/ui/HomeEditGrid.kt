@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +39,7 @@ import com.eumeter.ui.grid.EditTileGrid
 import com.eumeter.ui.grid.EditTileLook
 import com.eumeter.ui.grid.GRID_COLUMNS
 import com.eumeter.ui.grid.GridEdit
+import com.eumeter.ui.grid.GridUndoState
 import com.eumeter.ui.model.PanelWithContent
 import com.eumeter.ui.model.liveMetrics
 import com.eumeter.ui.util.label
@@ -161,8 +161,11 @@ internal fun HomeEditGrid(
     onExit: () -> Unit,
     /** The panel's own face, drawn inert under the edit chrome (null: its name). */
     face: (@Composable (PanelWithContent) -> Unit)? = null,
+    /** The layout undo (ui-core's, as on the phone and every family grid): offered after a move or resize. */
+    undo: GridUndoState? = null,
     modifier: Modifier = Modifier,
 ) {
+    val offer: (String, () -> Unit) -> Unit = { label, run -> undo?.offer(label, run) }
     /** Compound whose folder card is open (a tap on a compound tile). */
     var folderId by remember { mutableStateOf<Long?>(null) }
     // The card closes itself when the compound leaves the page.
@@ -172,14 +175,16 @@ internal fun HomeEditGrid(
         items = panels,
         boxOf = { it.editBox(doorRooms, doorDrawers) },
         lookOf = { pwm -> pwm.editLook(doorRooms[pwm.panel.id]?.second, face) },
-        onMove = { id, c, r, _, _ -> PanelOps.move(store, id, c, r) },
-        onDisplace = { id, c, r, _, _ -> PanelOps.moveWithDisplacement(store, id, c, r) },
+        onMove = { id, c, r, _, _ -> PanelOps.undoable(store, id, "Undo move", offer) { PanelOps.move(store, id, c, r) } },
+        onDisplace = { id, c, r, _, _ -> PanelOps.undoable(store, id, "Undo move", offer) { PanelOps.moveWithDisplacement(store, id, c, r) } },
         onCompound = { moving, target -> PanelOps.mergePanelInto(store, moving, target) },
         onRemove = onRemove,
         onOpenSettings = onOpenSettings,
         // Same rule as the phone (GridEdit.resizePushesFor), asked again of
         // the stored layout by PanelOps at the moment of the write.
-        onResizeWithPush = { id, _, _, cs, rs, _ -> PanelOps.resizeWithPush(store, id, cs, rs) },
+        onResizeWithPush = { id, _, _, cs, rs, _ ->
+            PanelOps.undoable(store, id, "Undo resize", offer) { PanelOps.resizeWithPush(store, id, cs, rs) }
+        },
         onMoveToPage = onMoveToPage,
         onDropOnDoor = { pid, doorId ->
             val room = doorRooms[doorId]
@@ -229,6 +234,8 @@ internal fun HomeEditPickBar(
     onPickedChange: (Set<Long>) -> Unit,
     onSettings: (Long) -> Unit,
     onRemove: (Long) -> Unit,
+    /** The layout undo: its words and its arrow in the bar, as on the phone (EditPickBar's undoLabel). */
+    undo: GridUndoState? = null,
     modifier: Modifier = Modifier,
 ) {
     val pickedPanels = panels.filter { it.panel.id in picked }
@@ -240,15 +247,22 @@ internal fun HomeEditPickBar(
         onRemove = { onRemove(it); onPickedChange(emptySet()) },
         onSize = { cs, rs ->
             // The phone's resizePanelsTo: top to bottom, each kept inside
-            // the grid, each pushing what it now overlaps.
-            pickedPanels.sortedWith(compareBy({ it.panel.gridRow }, { it.panel.gridCol })).forEach { pwm ->
-                val p = pwm.panel
-                val col = p.gridCol.coerceAtMost(GRID_COLUMNS - cs).coerceAtLeast(0)
-                if (col != p.gridCol) PanelOps.move(store, p.id, col, p.gridRow)
-                PanelOps.resizeWithPush(store, p.id, cs, rs)
+            // the grid, each pushing what it now overlaps — and its undo
+            // ("Undo resize (3)"), the surface as it stood.
+            val n = pickedPanels.size
+            PanelOps.undoable(store, pickedPanels.first().panel.id, if (n == 1) "Undo resize" else "Undo resize ($n)",
+                { label, run -> undo?.offer(label, run) }) {
+                pickedPanels.sortedWith(compareBy({ it.panel.gridRow }, { it.panel.gridCol })).forEach { pwm ->
+                    val p = pwm.panel
+                    val col = p.gridCol.coerceAtMost(GRID_COLUMNS - cs).coerceAtLeast(0)
+                    if (col != p.gridCol) PanelOps.move(store, p.id, col, p.gridRow)
+                    PanelOps.resizeWithPush(store, p.id, cs, rs)
+                }
             }
         },
         onNewDrawer = { PanelOps.newDrawerWith(store, picked.toList()); onPickedChange(emptySet()) },
+        undoLabel = undo?.current?.label,
+        onUndo = { undo?.take() },
         modifier = modifier,
     )
 }
@@ -336,42 +350,6 @@ private fun FolderCard(
                 TextButton(onClick = onAddMetric, modifier = Modifier.handCursor()) { EuLabel("+ Add metric") }
                 Box(Modifier.weight(1f))
                 TextButton(onClick = onClose, modifier = Modifier.handCursor()) { EuLabel("Close") }
-            }
-        }
-    }
-}
-
-/**
- * The edit-mode banner — hint + Done — as a FLOATING strip the host pins to
- * the viewport (bottom centre), outside the scroll container, so entering
- * and leaving edit mode never moves the grid under the pointer.
- */
-@Composable
-internal fun EditGridBanner(onExit: () -> Unit, modifier: Modifier = Modifier) {
-    androidx.compose.material3.Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 3.dp,
-        shadowElevation = 2.dp,
-        modifier = modifier,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 12.dp, end = 4.dp),
-        ) {
-            Text(
-                "Editing — drag to move · centre-drop makes a compound · " +
-                    "drop on a room door adds to that room · corner handle resizes · " +
-                    "click or right-click picks",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            // edit mode's main act: tonal, as on the phone (FAMILY_UI §10)
-            FilledTonalButton(onClick = onExit, modifier = Modifier.padding(start = 8.dp).handCursor()) {
-                Text("Done", maxLines = 1, softWrap = false)
             }
         }
     }

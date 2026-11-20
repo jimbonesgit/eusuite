@@ -801,6 +801,53 @@ object PanelOps {
         put("panelMetrics", keptLinks.toArray())
     }
 
+    // ── The layout undo (the phone's HomeViewModel.LayoutUndo) ───────────────
+
+    /** Where one top-level panel stands: its cell, size and page. */
+    data class Spot(val id: Long, val col: Int, val row: Int, val colSpan: Int, val rowSpan: Int, val page: Int)
+
+    /**
+     * WHERE EVERY PANEL OF ONE SURFACE STANDS — the surface (home's, a
+     * cabinet's) that [likeId] is on, every page of it: what a layout change
+     * there can disturb (a move bumps neighbours, a carry changes a page).
+     * The phone's snapshotPagesOf, kept for [restoreSpots].
+     */
+    fun spotsOf(store: DesktopStore, likeId: Long): List<Spot> {
+        val all = panelsOf(store.ownLayoutOrRoom())
+        val like = all.firstOrNull { it.optLong("id") == likeId } ?: return emptyList()
+        val drawerUid = like.optString("drawerUid", "")
+        return all.filter { it.opt("parentPanelId") !is Number && it.optString("drawerUid", "") == drawerUid }.map { p ->
+            Spot(p.optLong("id"), p.optInt("gridCol"), p.optInt("gridRow"), p.optInt("gridColSpan", 1), p.optInt("gridRowSpan", 1), p.optInt("gridPage", 0))
+        }
+    }
+
+    /** The phone's undoLayout: every panel of [spots] back where it stood (one that is gone stays gone). */
+    fun restoreSpots(store: DesktopStore, spots: List<Spot>): Boolean {
+        val by = spots.associateBy { it.id }
+        return store.editOwnLayout {
+            put("panels", panelsOf(this).map { p ->
+                val s = by[p.optLong("id")]
+                if (s == null || (p.optInt("gridCol") == s.col && p.optInt("gridRow") == s.row && p.optInt("gridColSpan", 1) == s.colSpan &&
+                        p.optInt("gridRowSpan", 1) == s.rowSpan && p.optInt("gridPage", 0) == s.page)) p
+                else JSONObject(p.toString()).put("gridCol", s.col).put("gridRow", s.row)
+                    .put("gridColSpan", s.colSpan).put("gridRowSpan", s.rowSpan).put("gridPage", s.page)
+            }.toArray())
+        }
+    }
+
+    /**
+     * A LAYOUT CHANGE THAT CAN BE TAKEN BACK: [change] made, and — when it
+     * moved anything — [offer] handed the words for its undo and the undo
+     * itself (the surface as it stood). The desktop's moves, resizes, pick
+     * bar sizes and page carries go through here, as the phone's do through
+     * offerLayoutUndo; the chip is ui-core's (GridUndoState, UndoChip).
+     */
+    fun undoable(store: DesktopStore, likeId: Long, label: String, offer: (String, () -> Unit) -> Unit, change: () -> Unit) {
+        val before = spotsOf(store, likeId)
+        change()
+        if (before.isNotEmpty() && spotsOf(store, likeId) != before) offer(label) { restoreSpots(store, before) }
+    }
+
     /** Move a panel to another page of the grid. */
     fun setPage(store: DesktopStore, panelId: Long, page: Int): Boolean =
         store.editOwnLayout {

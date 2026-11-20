@@ -526,14 +526,65 @@ for tile layouts, lazy grids, pagers, page dots, edit modes and arrangers.
   tile's inner pager and the tutorial; chip rows (`FlowRow`) in euclock,
   eusync and the widget kit. euhome, eulock, eumaps/android and
   eumessages-desktop draw no grid of tiles.
-- **Still differs, inside eumeter:** the desktop's edit mode says Done on a
-  floating banner at the bottom (`HomeEditGrid.EditGridBanner`, with a hint
-  line) where the phone has it in the header, and the desktop shows no
-  undo chip after a pick-bar resize. eumeter's own two homes are the
-  model; bringing the desktop's chrome to the phone's is a change to
-  eumeter, left for Jim. eumeter's home is not itself drawn by
-  `PagedTileGrid` (its pager carries rooms, cabinets, drawers and the edge
-  bars): it uses the same pieces directly.
+- **Brought into line, 2026-11-20 (second pass):**
+  - eumeter desktop's edit mode says Done **in the header**, as the phone
+    does: the window's strip (`App.kt`) shows ui-core's `EditDoneButton` in
+    place of home's + and gear while Home is arranging
+    (`LayoutGridScreen.onEditModeChange` / `editDoneTick`). The floating
+    banner at the bottom (`HomeEditGrid.EditGridBanner`, with its hint line)
+    is gone.
+  - eumeter desktop has **the undo chip**: ui-core's `GridUndoState` +
+    `UndoChip`, and the pick bar's undo (`EditPickBar.undoLabel`), as the
+    phone and `PagedTileGrid` draw them. Every move, bump, corner resize,
+    pick-bar size and page carry goes through `PanelOps.undoable`, which
+    keeps the surface as it stood (`PanelOps.spotsOf`) and puts it back
+    (`restoreSpots`) — the phone's `snapshotPagesOf` / `undoLayout`. Gone
+    after ten seconds or when edit mode ends, as on the phone.
+  - eufiles' **record navigator has the list/grid toggle** (`EuViewToggle`,
+    remembered for the whole navigator: `record.view`, else eufiles' usual
+    view). The grid is `PagedTileGrid` — each row a tile, in home's order,
+    four to a row as in eufiles' folders, a fold's header a full-width row
+    that opens in place (`recordGridBoxes`). eufiles arranges nothing of
+    eumeter's, so a hold never enters edit mode there.
+  - eufiles' **readable copies** (eumeter's folder, `Virtual` `eumeter:`)
+    list in **home's order** — page → row → column of each tile and door,
+    as the navigator lists them (`Virtual.homeOrder` over `RecordNav.rows`)
+    — by default; the shared sort button offers Home first, then Name,
+    Modified, Size, Type, remembered apart from eufiles' own folders
+    (`record.sort`).
+- **Still differs, inside eumeter:**
+  - **Which changes the undo chip offers.** The phone's home offers its
+    layout undo after a pick-bar size only (moves and corner resizes have
+    none; merge, remove and drawer drops have their own anchored undos);
+    the desktop now offers it after every move, resize and page carry too,
+    as eufiles' and eumessages' grids (`PagedTileGrid`) do. Giving the
+    phone the same is two calls in `HomeViewModel` (`offerLayoutUndo` in
+    `movePanelWithDisplacement` / `resizePanelWithPush` /
+    `movePanelToAdjacentPage`); not done, because it changes what the
+    phone shows — Jim's call. The desktop has none of the phone's
+    anchored merge/remove/drawer undos yet.
+  - **The header in edit mode.** The phone's whole button row gives way to
+    Organise and Done; the desktop's + and gear give way to Done, while
+    the strip's every-tab controls (bell, new note, search, sync) stay. The
+    desktop has no Organise sheet.
+  - **eumeter's home is not drawn by `PagedTileGrid`**, on either device,
+    and should not be made to be: the phone's home is one pager over many
+    surfaces (home, a room, a cabinet; `AnimatedContent` on the room, the
+    door animation), with ONE vertical scroll shared by every page (the
+    pages slide inside it; `PagedTileGrid` gives each page its own), pages
+    that carry their gutters (`bleedHorizontal`), neighbours composed a
+    moment after a surface switch (the leave-room freeze), the Home key,
+    the list and search views in the same slot, and edit-mode drags that
+    leave the grid (edge bars, a drag carried between pages with its bump
+    preview, folder popups, anchored undos). The desktop's home is not a
+    pager at all: `pageSwipe` over one scroll, the resizable page width
+    and its gutters. `PagedTileGrid` was built from these pieces for grids
+    that have none of that; swallowing them back would make it eumeter's
+    home with switches, and moving eumeter onto it would change what both
+    homes do. They share the parts instead — `PanelGridLayout`,
+    `EditTileGrid`, `EditPickBar`, `UndoChip`, `PageIndicatorDots`,
+    `EditDoneButton`, `GridEdit` — which is where the look and behaviour
+    live.
 - **Page dots' spacing** is the phone's (`compact`) on phones and 20 dp
   targets where a pointer clicks them (eumeter desktop, eufiles-desktop).
 

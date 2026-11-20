@@ -2,6 +2,8 @@ package com.eumeter.ui.filesmanager
 
 import com.eumeter.ui.files.core.Catalog
 import com.eumeter.ui.files.core.Inventory
+import com.eumeter.ui.files.core.RecordMap
+import com.eumeter.ui.files.core.RecordNav
 import com.eumeter.ui.files.core.RecordScope
 import com.eumeter.ui.files.core.RecordView
 import com.eumeter.ui.files.core.Tree
@@ -43,12 +45,12 @@ object Virtual {
             ?: lib.catalog.inventories.firstOrNull { it.source.deviceId == dev && it.source.uid == uid }
     }
 
-    /** Contents of a virtual place (call off the main thread). */
+    /** Contents of a virtual place (call off the main thread). eumeter's places come in HOME'S ORDER ([homeOrder]). */
     fun list(lib: FilesHost, loc: Loc): List<Item> = when {
         loc.root.startsWith("eumeter:") -> {
             val scope = scopeOf(lib, loc) ?: error("This part of eumeter isn't in the eumeter folder.")
             val here = loc.path.ifEmpty { null }
-            buildList {
+            val listed = buildList {
                 // HOME IS NOT A CABINET: the notes filed at home (home/ on disk, or still at the old place at the
                 // top of cabinets/) are under Home, where the person sees them (RecordView.HOME_PATH)
                 if (here != null && RecordView.isHome(here)) {
@@ -80,6 +82,9 @@ object Virtual {
                     }
                 }
             }
+            // as home shows them: eumeter's own model of the record (cached; a record it can't read keeps the listing's order)
+            val model = lib.recordAccess?.let { a -> runCatching { RecordMap.load(a) }.getOrNull() }
+            if (model == null) listed else homeOrder(model, scope.key, here, listed)
         }
         loc.root.startsWith("inv:") -> {
             val inv = inventoryOf(lib, loc.root) ?: error("This folder isn't listed by any device yet.")
@@ -89,6 +94,47 @@ object Virtual {
             }
         }
         else -> emptyList()
+    }
+
+    /**
+     * HOME'S ORDER (feedback_no_alphabetical_navigation; Jim, 2026-11-20:
+     * the readable copies shown "the same as home"): what a place of eumeter's
+     * folder lists, in the order home shows the same things — where each
+     * tile or door stands, page → row → column, as the record navigator
+     * lists them ([RecordNav.rows]). A cabinet is known by its uid, a room by
+     * its folder, a note's copy by its file name (eumeter's safe name, maybe
+     * with its uid's suffix). What home doesn't show (a folder shown in a
+     * cabinet, a copy whose note is gone) follows, in the listing's order.
+     * [scopeKey]: "" the main record, else the room's folder name; [here]:
+     * null = the record's top, [RecordView.HOME_PATH], or a cabinet's uid.
+     */
+    internal fun homeOrder(m: RecordMap.Model, scopeKey: String, here: String?, items: List<Item>): List<Item> {
+        val rec = if (scopeKey.isEmpty()) "" else m.rooms.firstOrNull { it.folder == "rooms/$scopeKey" }?.uid ?: return items
+        val place = when {
+            here == null -> RecordNav.recordPlace(rec)
+            RecordView.isHome(here) -> RecordNav.home(rec)
+            else -> RecordNav.cab(here)
+        }
+        val rows = RecordNav.rows(m, place)
+        val rank = HashMap<String, Int>()
+        fun note(s: String) = RecordView.segment(s).lowercase()
+        rows.forEachIndexed { i, r ->
+            when {
+                r.key.startsWith("c:") -> rank.putIfAbsent(r.key, i)
+                r.key.startsWith("r:") -> m.roomBy[r.key.removePrefix("r:")]?.folder?.let { rank.putIfAbsent("f:$it", i) }
+                r.key.startsWith("t:") -> m.thingBy[r.key.removePrefix("t:")]?.let { t ->
+                    rank.putIfAbsent("n:" + note(t.name), i)
+                    rank.putIfAbsent("n:" + note(t.name) + "-" + t.uid.filter { it.isLetterOrDigit() }.take(8).lowercase(), i)
+                }
+            }
+        }
+        fun rankOf(i: Item): Int? = when {
+            i.loc.root.startsWith("note:") -> rank["n:" + i.name.removeSuffix(".md").lowercase()]
+            i.loc.root.startsWith("eumeter:") && i.loc.path.isEmpty() -> rank["f:rooms/" + i.loc.root.removePrefix("eumeter:")]
+            i.loc.root.startsWith("eumeter:") -> rank["c:" + i.loc.path]
+            else -> null
+        }
+        return items.withIndex().sortedWith(compareBy({ rankOf(it.value) ?: Int.MAX_VALUE }, { it.index })).map { it.value }
     }
 
     fun label(lib: FilesHost, loc: Loc): String = when {
