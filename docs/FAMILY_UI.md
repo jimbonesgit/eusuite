@@ -574,3 +574,16 @@ What every list in the family showed before this section, and where it stands.
 | euview · folder grid (`euview/…/FolderGrid.kt` 90–103) | text button "Name ↓" + menu (`↑ ↓` typed); own view `IconButton` | name, date, size; list ⇄ grid | own copy | to adopt `EuSortButton` + `EuViewToggle` (euview was being changed by other work on 2026-11-20) |
 | eumessages-desktop, eulock (+ui, desktop), eusync (+desktop), euclock, euhome | — | no list in them is sortable or switches view | — | nothing to change |
 | eumaps (web) · results (`index.html` 99–101) | pill buttons "Best match / Nearest / Google rank" | result order | words in pills, no direction | noted only: eumaps is web; it should take the same words and the `ArrowDownward` path when it next changes |
+
+## 13. Grids: one grid, everywhere
+
+Jim, 2026-11-20: "the whole point is its a familiar interface". Every
+grid of tiles in every family app, phone and desktop, is ui-core's grid:
+`PanelGridLayout` to show it, `EditTileGrid` (with `GridEdit`,
+`BumpPreview`, `EditPickBar`) to arrange it. Hold enters edit mode, as in
+eumeter. An app only writes a thin adapter (its tiles → GridEdit boxes,
+writes through its own store), as `app/` EditPanelGrid, `desktop/`
+HomeEditGrid and eufiles do. Apps outside ui-core compile those files as
+source the way `eufiles/build.gradle.kts` does. No app has its own
+arranger. Selecting several things anywhere (grid or list) uses the same
+pick bar.
