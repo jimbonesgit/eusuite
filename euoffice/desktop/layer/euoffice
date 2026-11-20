@@ -10,4 +10,9 @@ LIB="$HERE/../lib/euoffice"
 if command -v python3 >/dev/null 2>&1; then
   python3 -I "$LIB/euoffice-family.py" --while-pid $$ >/dev/null 2>&1 &
 fi
-exec "$HERE/coda-qt" "$@"
+# Existing documents open ready to edit (docs/EUOFFICE.md §6.1): upstream opens them read-only
+# with an Edit button; `--edit` is upstream's own option for this, and applies to the whole run
+# (files a later launch hands over the session bus open the same way). `--readonly` still wins.
+EDIT=--edit
+for a in "$@"; do [ "$a" = "--readonly" ] && EDIT=; done
+exec "$HERE/coda-qt" ${EDIT:+"$EDIT"} "$@"
