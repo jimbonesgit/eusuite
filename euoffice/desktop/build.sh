@@ -51,10 +51,13 @@ ENGINE_AT="$PREFIX/lib/engine"          # the engine's runnable tree (its instdi
 python3 -I "$HERE/apply.py" "$TREE"
 
 # 2 · the engine, as upstream's qt/README.md builds it for the desktop app (CPLinux-LOKit),
-#     with euoffice's vendor line and without debug symbols (they double the size).
+#     with euoffice's vendor line, euoffice as the engine's product name (its dialogs say
+#     %PRODUCTNAME: "Collabora Office" otherwise; decided before the first build, since changing
+#     it later rebuilds the whole engine) and without debug symbols (they double the size).
 cd "$TREE/engine"
 ENGINE_ARGS=(--with-distro=CPLinux-LOKit --without-package-format --with-system-nss
-             --disable-symbols "--with-lang=$LANGS" "--with-vendor=$VENDOR" "--with-parallelism=$JOBS")
+             --disable-symbols "--with-lang=$LANGS" "--with-vendor=$VENDOR" "--with-product-name=$NAME"
+             "--with-parallelism=$JOBS")
 if [ ! -f config_host.mk ] || [ "$(cat .euoffice-configured 2>/dev/null)" != "${ENGINE_ARGS[*]}" ]; then
   ./autogen.sh "${ENGINE_ARGS[@]}"
   printf '%s' "${ENGINE_ARGS[*]}" > .euoffice-configured
@@ -106,7 +109,7 @@ Architecture: amd64
 Maintainer: the eu family <noreply@localhost>
 Section: editors
 Priority: optional
-Depends: python3, libqt6webenginewidgets6, libqt6webenginecore6, libqt6webchannel6, libqt6websockets6, libqt6dbus6, libnss3, fontconfig
+Depends: python3, libglib2.0-bin, libqt6webenginewidgets6, libqt6webenginecore6, libqt6webchannel6, libqt6websockets6, libqt6dbus6, libnss3, fontconfig
 Recommends: fonts-noto-cjk, hunspell-en-us, hunspell-fr, hunspell-de-de, hyphen-en-us, hyphen-fr, hyphen-de, mythes-en-us, mythes-fr, mythes-de
 Description: euoffice - the eu family's office
  Documents, spreadsheets and presentations: Collabora Office (MPL-2.0,

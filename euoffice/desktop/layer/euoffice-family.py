@@ -100,7 +100,11 @@ def answer(req):
         uri = str(req.get("uri", ""))
         if not uri.startswith("file://"):
             return {"ok": False, "error": "only file:// documents"}
-        return {"ok": bus_call("openFiles", "['" + uri.replace("\\", "\\\\").replace("'", "\\'") + "']")}
+        # the editor's openFiles takes file PATHS (it builds each with Poco::Path), not file:// URIs
+        path = urllib.parse.unquote(urllib.parse.urlsplit(uri).path)
+        if not os.path.isfile(path):
+            return {"ok": False, "error": "no such file"}
+        return {"ok": bus_call("openFiles", "['" + path.replace("\\", "\\\\").replace("'", "\\'") + "']")}
     return {"ok": False, "error": "unknown"}
 
 

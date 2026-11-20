@@ -3,11 +3,34 @@ Type=Application
 Name=euoffice
 GenericName=Office
 Comment=Documents, spreadsheets and presentations (built on Collabora Office)
-Exec=/usr/bin/euoffice %U
+Exec=/usr/bin/euoffice %F
 TryExec=/usr/bin/euoffice
 Icon=euoffice
 Terminal=false
 StartupWMClass=euoffice
 Categories=Office;WordProcessor;Spreadsheet;Presentation;
 Keywords=document;spreadsheet;presentation;docx;xlsx;pptx;odt;ods;odp;
-MimeType=application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.presentation;application/vnd.oasis.opendocument.graphics;application/vnd.oasis.opendocument.text-template;application/vnd.oasis.opendocument.spreadsheet-template;application/vnd.oasis.opendocument.presentation-template;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.openxmlformats-officedocument.wordprocessingml.template;application/vnd.openxmlformats-officedocument.spreadsheetml.template;application/vnd.openxmlformats-officedocument.presentationml.template;application/msword;application/vnd.ms-excel;application/vnd.ms-powerpoint;application/rtf;text/rtf;text/csv;
+MimeType=application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.presentation;application/vnd.oasis.opendocument.graphics;application/vnd.oasis.opendocument.text-template;application/vnd.oasis.opendocument.spreadsheet-template;application/vnd.oasis.opendocument.presentation-template;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.openxmlformats-officedocument.wordprocessingml.template;application/vnd.openxmlformats-officedocument.spreadsheetml.template;application/vnd.openxmlformats-officedocument.presentationml.template;application/msword;application/vnd.ms-excel;application/vnd.ms-powerpoint;application/rtf;text/rtf;text/csv;application/vnd.ms-word.document.macroEnabled.12;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.ms-powerpoint.presentation.macroEnabled.12;application/vnd.openxmlformats-officedocument.presentationml.slideshow;
+Actions=Writer;Calc;Impress;
+
+# New documents straight from the menu entry (Office formats: euoffice/desktop/apply.py)
+[Desktop Action Writer]
+Name=New document
+Name[fr]=Nouveau document
+Name[de]=Neues Dokument
+Name[ja]=新しい文書
+Exec=/usr/bin/euoffice --writer
+
+[Desktop Action Calc]
+Name=New spreadsheet
+Name[fr]=Nouveau classeur
+Name[de]=Neue Tabelle
+Name[ja]=新しいスプレッドシート
+Exec=/usr/bin/euoffice --calc
+
+[Desktop Action Impress]
+Name=New presentation
+Name[fr]=Nouvelle présentation
+Name[de]=Neue Präsentation
+Name[ja]=新しいプレゼンテーション
+Exec=/usr/bin/euoffice --impress

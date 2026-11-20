@@ -73,6 +73,37 @@ def main(src):
         ("new documents: Word name", 'extension = "odt";', 'extension = "docx";', 2),
         ("new documents: PowerPoint name", 'extension = "odp";', 'extension = "pptx";'),
         ("new documents: Excel name", 'extension = "ods";', 'extension = "xlsx";'),
+        # Only the BLANK documents become Office files. A gallery template (Business Letter, CV …,
+        # .odt/.odp) or an intro document (.ods/.odp) is copied byte for byte, so its name keeps its
+        # own format: an .odt copied as "CV.docx" would be OpenDocument inside a Word name, saved
+        # back the same way, and Word could not open it.
+        ("new documents: a template keeps its own format",
+         '    auto [docNamePrefix, extension] = getDocumentNameInfo(templateType, basename);\n',
+         '    auto [docNamePrefix, extension] = getDocumentNameInfo(templateType, basename);\n'
+         '    // euoffice: only the blank documents are Office files; a template keeps its own format\n'
+         '    if (bUsedRequestedTemplate && !isTemplate(templatePathObj.toString()))\n'
+         '        extension = QString::fromStdString(templatePathObj.getExtension());\n'),
+    ])
+
+    # Collabora's marks in two texts the desktop shows (euoffice/CLAUDE.md, Trademarks): the first
+    # step of the tour that opens by itself the first time a document is edited ("Welcome to
+    # Collabora Online"), and Zotero's unlink warning. The name is swapped at run time for the
+    # branded one (branding.js), so the text's translations (fr "Bienvenue sur Collabora Online",
+    # de "Willkommen bei Collabora Online" …) keep working: the translated text still names it.
+    t.patch("browser/src/control/onboarding/OnboardingSteps.ts", [
+        ("the tour's welcome names euoffice",
+         "\t\t\ttitle: _('Welcome to Collabora Online'),\n",
+         "\t\t\t// euoffice: the branded name, translations kept\n"
+         "\t\t\ttitle: _('Welcome to Collabora Online').replace(\n"
+         "\t\t\t\t'Collabora Online',\n"
+         "\t\t\t\t(window as any).brandProductName || 'Collabora Online',\n"
+         "\t\t\t),\n"),
+    ])
+    t.patch("browser/src/control/Control.Zotero.js", [
+        ("the unlink warning names euoffice",
+         "\t\t\t_('Unlinking citations will prevent Collabora Online from updating citations and bibliography in this document.'),\n",
+         "\t\t\t_('Unlinking citations will prevent Collabora Online from updating citations and bibliography in this document.') // euoffice\n"
+         "\t\t\t\t.replace('Collabora Online', window.brandProductName || 'Collabora Online'),\n"),
     ])
 
     # PATCH "local Zotero" (Jim 2026-11-20: "local zotero would be awesome"). The routing itself is
