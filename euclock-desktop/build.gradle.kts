@@ -89,6 +89,9 @@ compose.desktop {
     application {
         mainClass = "com.eumeter.euclock.desktop.MainKt"
         jvmArgs += listOf("-Dawt.application.name=euclock")
+        // Memory budget 384m (docs/DESKTOP_INSTALL.md, "Memory budgets").
+        @Suppress("UNCHECKED_CAST")
+        jvmArgs += (rootProject.extra["euDesktopJvmArgs"] as (String) -> List<String>)("384m")
         javaHome = packagingJdk.get().metadata.installationPath.asFile.absolutePath
         nativeDistributions {
             targetFormats(TargetFormat.Deb)

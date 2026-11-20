@@ -269,9 +269,15 @@ object DeskPrefs {
 
     /** The room's uid, read from its mirror's record (needs one sync). */
     fun roomUid(room: Room): String? = runCatching {
-        JSONObject(File(room.localDir, "data.json").readText())
-            .optJSONArray("rooms")?.optJSONObject(0)?.optString("uid")
-            ?.takeIf { it.isNotBlank() }
+        // Streamed: only rooms[0] is built, never the whole record.
+        var uid: String? = null
+        File(room.localDir, "data.json").bufferedReader(Charsets.UTF_8).use { r ->
+            com.eumeter.eusync.core.RecordScan.eachInTopArray(r, "rooms") { text ->
+                uid = JSONObject(text).optString("uid").takeIf { it.isNotBlank() }
+                false
+            }
+        }
+        uid
     }.getOrNull()
 
     private val identityFile: File

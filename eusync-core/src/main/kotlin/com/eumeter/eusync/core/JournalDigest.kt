@@ -83,8 +83,9 @@ object JournalDigest {
         digestPaths(
             paths = paths,
             readJournal = { rel -> read(rel)?.takeIf { it.size <= MAX_BYTES } },
-            readRecord = { rel ->
-                read(rel)?.takeIf { it.size <= MAX_RECORD_BYTES }?.let { String(it, Charsets.UTF_8) }
+            recordNames = { rel ->
+                read(rel)?.takeIf { it.size <= MAX_RECORD_BYTES }
+                    ?.let { JournalDigest.metricNames(it.inputStream().bufferedReader(Charsets.UTF_8)) }
             },
             mainNames = metricNames, limit = limit, offsets = offsets,
         )
@@ -154,7 +155,8 @@ object JournalDigest {
     private fun digestPaths(
         paths: List<String>,
         readJournal: (String) -> ByteArray?,
-        readRecord: (String) -> String?,
+        /** A room record's metric names, streamed (never the record held). */
+        recordNames: (String) -> Map<String, String>?,
         mainNames: Map<String, String>,
         limit: Int,
         offsets: Map<String, Long>,
@@ -188,7 +190,7 @@ object JournalDigest {
             if (room == null) continue
             // The room's own record names its metrics; the main record is
             // the fallback for a room whose data.json is not here.
-            val names = recordPaths[room]?.let { readRecord(it) }?.let { metricNamesFrom(it) }
+            val names = recordPaths[room]?.let { recordNames(it) }
                 ?.takeIf { it.isNotEmpty() } ?: mainNames
             withResent(digestOf(g.lines.asSequence(), names, limit), g.resent)
                 ?.let { parts += "$ROOM_TAG$room\u201D: $it" }
@@ -262,9 +264,8 @@ object JournalDigest {
     }
 
     /** Metric uid → label, from an already-loaded record. */
-    fun metricNamesFrom(dataJson: String): Map<String, String> = runCatching {
-        namesFrom(JSONObject(dataJson))
-    }.getOrDefault(emptyMap())
+    fun metricNamesFrom(dataJson: String): Map<String, String> =
+        metricNames(java.io.StringReader(dataJson))
 
     /**
      * Read every journal in [paths] (relative to [root]) and say what is in
@@ -288,8 +289,9 @@ object JournalDigest {
             readJournal = { rel ->
                 File(root, rel).takeIf { it.isFile && it.length() <= MAX_BYTES }?.readBytes()
             },
-            readRecord = { rel ->
-                File(root, rel).takeIf { it.isFile && it.length() <= MAX_RECORD_BYTES }?.readText()
+            recordNames = { rel ->
+                File(root, rel).takeIf { it.isFile }
+                    ?.bufferedReader(Charsets.UTF_8)?.use { JournalDigest.metricNames(it) }
             },
             mainNames = metricNames, limit = limit, offsets = offsets,
         )
@@ -374,34 +376,45 @@ object JournalDigest {
     /**
      * Metric uid → label, read straight from a carried record.
      *
-     * Best-effort and cheap: one parse of data.json, and an empty map the
+     * Best-effort and cheap: one streamed pass over data.json (only its
+     * metrics array is built), and an empty map the
      * moment anything is not as expected. A digest without names is still a
      * digest; a sync that failed because a summary could not be built would
      * be indefensible.
      */
     fun metricNames(root: File): Map<String, String> = runCatching {
         val f = File(root, "data.json")
-        if (!f.isFile || f.length() > MAX_RECORD_BYTES) return@runCatching emptyMap()
-        namesFrom(JSONObject(f.readText()))
+        if (!f.isFile) return@runCatching emptyMap()
+        f.bufferedReader(Charsets.UTF_8).use { metricNames(it) }
     }.getOrDefault(emptyMap())
 
-    /** The uid → label map, from a parsed record. Shared by both readers. */
-    private fun namesFrom(record: JSONObject): Map<String, String> {
-        val arr = record.optJSONArray("metrics") ?: return emptyMap()
-        val out = HashMap<String, String>(arr.length())
-        for (i in 0 until arr.length()) {
-            val m = arr.optJSONObject(i) ?: continue
-            val uid = m.optString("uid").takeIf { it.isNotBlank() } ?: continue
-            // The label the user sees is displayName when set, else name —
-            // the same precedence the apps use.
-            val display = runCatching {
-                JSONObject(m.optString("config").ifBlank { "{}" })
-                    .optString("displayName").takeIf { it.isNotBlank() }
-            }.getOrNull()
-            val label = display ?: m.optString("name").takeIf { it.isNotBlank() } ?: continue
-            out[uid] = label
+    /**
+     * The uid → label map, STREAMED: only the metrics array is read, one
+     * metric at a time ([RecordScan]). Until 2026-11-20 this parsed the
+     * whole record (27 MB of text into a String and an org.json tree) after
+     * every desktop sync run — a few hundred MB of garbage each time, which
+     * is how eusync reached 3.4 GB on an uncapped heap. Shared by both readers.
+     */
+    fun metricNames(record: java.io.Reader): Map<String, String> = runCatching {
+        val out = HashMap<String, String>()
+        RecordScan.eachInTopArray(record, "metrics") { text ->
+            runCatching { JSONObject(text) }.getOrNull()?.let { m -> labelOf(m)?.let { out[it.first] = it.second } }
+            true
         }
-        return out
+        out as Map<String, String>
+    }.getOrDefault(emptyMap())
+
+    /** One metric's uid and label, or null when it has neither. */
+    private fun labelOf(m: JSONObject): Pair<String, String>? {
+        val uid = m.optString("uid").takeIf { it.isNotBlank() } ?: return null
+        // The label the user sees is displayName when set, else name —
+        // the same precedence the apps use.
+        val display = runCatching {
+            JSONObject(m.optString("config").ifBlank { "{}" })
+                .optString("displayName").takeIf { it.isNotBlank() }
+        }.getOrNull()
+        val label = display ?: m.optString("name").takeIf { it.isNotBlank() } ?: return null
+        return uid to label
     }
 
     /** A journal larger than this is not worth blocking a sync report on. */

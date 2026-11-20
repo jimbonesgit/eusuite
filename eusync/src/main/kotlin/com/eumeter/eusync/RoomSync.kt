@@ -200,7 +200,9 @@ class RoomSync(
                     offsets = lastPreSizes.orEmpty(),
                     // STREAMED: only the metrics array is read, never the
                     // whole record held (it was parsed whole after every run).
-                    metricNames = tree.open("data.json")?.use { streamMetricNames(it) } ?: emptyMap(),
+                    metricNames = tree.open("data.json")?.use {
+                        com.eumeter.eusync.core.JournalDigest.metricNames(it.bufferedReader(Charsets.UTF_8))
+                    } ?: emptyMap(),
                 )
             }.getOrNull()
             store.addSyncEvent(
@@ -1036,39 +1038,3 @@ class RevokedException(val byName: String) : IllegalStateException(
 )
 
 
-/** uid → label from a record's `metrics` array, streamed: everything else in
- *  the file is skipped unread. Same precedence as JournalDigest (config's
- *  displayName, else name). */
-internal fun streamMetricNames(input: java.io.InputStream): Map<String, String> = runCatching {
-    val out = HashMap<String, String>()
-    android.util.JsonReader(input.bufferedReader(Charsets.UTF_8)).use { r ->
-        r.beginObject()
-        while (r.hasNext()) {
-            if (r.nextName() != "metrics" || r.peek() != android.util.JsonToken.BEGIN_ARRAY) {
-                r.skipValue(); continue
-            }
-            r.beginArray()
-            while (r.hasNext()) {
-                if (r.peek() != android.util.JsonToken.BEGIN_OBJECT) { r.skipValue(); continue }
-                var uid: String? = null; var name: String? = null; var config: String? = null
-                r.beginObject()
-                while (r.hasNext()) {
-                    val k = r.nextName()
-                    if ((k == "uid" || k == "name" || k == "config") && r.peek() == android.util.JsonToken.STRING) {
-                        val v = r.nextString()
-                        when (k) { "uid" -> uid = v; "name" -> name = v; else -> config = v }
-                    } else r.skipValue()
-                }
-                r.endObject()
-                val display = config?.let {
-                    runCatching { org.json.JSONObject(it).optString("displayName") }.getOrNull()
-                }?.takeIf { it.isNotBlank() }
-                val label = display ?: name?.takeIf { it.isNotBlank() }
-                if (!uid.isNullOrBlank() && label != null) out[uid!!] = label
-            }
-            r.endArray()
-            break
-        }
-    }
-    out
-}.getOrDefault(emptyMap())

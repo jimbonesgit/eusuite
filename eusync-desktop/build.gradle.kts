@@ -128,6 +128,9 @@ if (driveKeyWarning != null) {
 compose.desktop {
     application {
         mainClass = "com.eumeter.eusync.desktop.MainKt"
+        // Memory budget 768m (docs/DESKTOP_INSTALL.md, "Memory budgets").
+        @Suppress("UNCHECKED_CAST")
+        jvmArgs += (rootProject.extra["euDesktopJvmArgs"] as (String) -> List<String>)("768m")
         jvmArgs += listOf(
             "-Dawt.application.name=eusync",
             "--add-opens", "java.desktop/sun.awt.X11=ALL-UNNAMED",

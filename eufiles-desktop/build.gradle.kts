@@ -82,6 +82,9 @@ compose.desktop {
     application {
         mainClass = "com.eumeter.eufiles.desktop.MainKt"
         jvmArgs += listOf("-Dawt.application.name=eufiles")
+        // Memory budget 768m (docs/DESKTOP_INSTALL.md, "Memory budgets").
+        @Suppress("UNCHECKED_CAST")
+        jvmArgs += (rootProject.extra["euDesktopJvmArgs"] as (String) -> List<String>)("768m")
         javaHome = packagingJdk.get().metadata.installationPath.asFile.absolutePath
         nativeDistributions {
             targetFormats(TargetFormat.Deb)

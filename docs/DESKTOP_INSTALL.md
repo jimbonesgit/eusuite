@@ -99,3 +99,42 @@ Cast: phone (host) + laptop (second device and stand-in second user).
    other, and the leaver keeps their history.
 6. **View-only:** re-invite with the window closed / a read-only grant and
    confirm eumeter reports "view-only — your changes stay on this device."
+
+## Memory budgets (every desktop app, 2026-11-20)
+
+**Why.** A desktop JVM started with no `-Xmx` may grow its heap to a
+quarter of RAM — 7.75 GB on the 30 GB laptop — and G1 returns almost none
+of it. On 2026-11-20 the laptop kept hitting the OOM killer and the
+biggest process was eusync at **3.4 GB RSS** (peak 3.8 GB). Its heap
+was 4.0 GB committed, 3.9 GB "used"; one full GC brought it to **15 MB
+live** and RSS to 347 MB. So it was nearly all garbage, never collected
+because nothing forced a collection under an 8 GB ceiling. eumeter showed
+the same thing: 145 MB used of 467 MB committed, but a **4.5 GB peak**.
+
+**Where the garbage came from (eusync).** After every sync run the
+desktop parsed the whole record (`JournalDigest.metricNames`: 27 MB of
+`data.json` into a String and an org.json tree, a few hundred MB per
+call) to name the metrics in the sync history. Now it streams
+(`eusync-core` `RecordScan`): only the `metrics` array is built, one
+metric at a time, and the rest of the file is skipped unread. The phone
+already streamed this. It now uses the same shared reader, and its own
+copy is gone. `DeskPrefs.roomUid` streams `rooms[0]` the same way.
+
+**The rule.** Every desktop app's `compose.desktop` block takes
+`rootProject.extra["euDesktopJvmArgs"]("<cap>")` (root `build.gradle.kts`):
+`-Xmx<cap>`, G1, `-XX:G1PeriodicGCInterval=60000` (a collection once a
+minute when idle, which also shrinks the heap), and
+`-XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30` (a shrink actually
+gives pages back). Resting RSS now tracks the live set, and a leak hits
+a clear OutOfMemoryError instead of taking the whole machine down.
+
+| App | Cap | Why that much |
+|---|---|---|
+| eumeter (`desktop/`) | 2 GB | Holds the record in memory (≈150 MB live for a 27 MB data.json). A reload or a conflict copy briefly needs two copies plus parse garbage, and the record is still growing. Running out would crash the main app, so it gets the most room. |
+| eusync | 768 MB | 15 MB live at rest. A run carries whole files (data.json, 27 MB) and merges journals as text (two sides + union + output). 768 MB leaves room for a record twice today's size. |
+| eufiles | 768 MB | Folder inventories (one `.jsonl` per device and folder) are read whole and can list a whole home folder. |
+| eumessages | 512 MB | Inbox store + UI. The messengers themselves run in their own processes. |
+| euclock | 384 MB | UI plus its own small store. eumeter's alarms come over the seam, never by reading the record. |
+| eulock | 384 MB | UI plus the vault, which is small. PBKDF2 needs no memory to speak of. |
+
+A cap only takes effect when an app is reinstalled from a newly built `.deb`.

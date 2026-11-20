@@ -136,6 +136,9 @@ compose.desktop {
         // "eumeter" via the toolkit reflection fix; this open makes that
         // field reachable. (awt.application.name alone only works on
         // JetBrains Runtime, not the stock JDK — verified empirically.)
+        // Memory budget 2g (docs/DESKTOP_INSTALL.md, "Memory budgets").
+        @Suppress("UNCHECKED_CAST")
+        jvmArgs += (rootProject.extra["euDesktopJvmArgs"] as (String) -> List<String>)("2g")
         jvmArgs += listOf(
             "-Dawt.application.name=eumeter",
             "--add-opens", "java.desktop/sun.awt.X11=ALL-UNNAMED",
