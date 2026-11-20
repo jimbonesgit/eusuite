@@ -651,6 +651,14 @@ written twice**, not a good idea appearing in more than one app.
   something (ring, remind, hold, sync, keep a secret), one owns it and the
   other reaches it through a seam, keeping a plain version of its own only
   so it works alone.
+- **Basics alone, richer together** (Jim, 2026-11-20). eumeter does the
+  basics of anything it touches with nothing else installed: alarms,
+  timers, reminders and so on, as it always has. Installing the companion
+  app (euclock for time, and the same for every other pair) makes those
+  same things work in the companion's style, with more options and deeper
+  integration: richer editors, more kinds, its own home and views. The
+  record and the single engine that acts don't change hands. Uninstalling
+  the companion falls back to the basics, and nothing is lost.
 - **Choice, not family first.** Where eumeter opens "the weather app" or
   "the browser", the person chooses which. A family app is one of the
   choices, never imposed.
