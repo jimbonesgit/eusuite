@@ -323,7 +323,7 @@ be overwritten (or conflict) at the next sync anyway.
    its current release (Telephoto 0.19, Coil 3.6, PdfiumAndroidKt 2.x,
    Readium 3.4, Highlights 1.2). That is a family-wide change, not euview's.
 
-## What is built (2026-11-20, route C, first stage)
+## What is built (2026-11-20, route C, first stage; daily-use pass the same day)
 
 Written to match the code in the tree, and nothing more. **Compiled and
 unit-tested only: none of it has been run on a phone or an emulator.** The
@@ -402,6 +402,8 @@ rebuilds the view twice, then says so, instead of crashing euview.
         text, comment, colour).
     - **Library export:** a `.bib` with Zotero's or Better BibTeX's `file`
       field, giving items and their files.
+    - The items list keeps its search and scroll while an item (or its
+      PDF) is open, so Back lands where the person was.
   - Open a file.
   - Sort and view use the family's `EuListBar`, `EuSortButton` and
     `EuViewToggle`, remembered per screen in `eu_lists`.
@@ -409,15 +411,24 @@ rebuilds the view twice, then says so, instead of crashing euview.
   the last pixel and nothing too big is drawn. This is the "goes dark" fix.
   Coil decodes animated GIF/WebP and HEIF/AVIF where the phone can. SVG
   stays on the shared viewer, which can also edit its source.
+  - A picture opened from an added folder brings the folder's other
+    pictures, in the order shown: swipe to the next (`AlbumPager`), with
+    "3 / 24" at the foot. Only the tapped one goes to Recent. A picture
+    another app hands over comes alone (euview may not list its folder).
 - **PDF** (`PdfEngine.kt`, `assets/host/pdf-host.mjs`): pdf.js's
   `PDFViewer` component draws only the pages. Our Compose bar provides:
-  - page "3 / 120" (tap to go to a page);
+  - page "3 / 120" (tap to go to a page: the field opens focused, the
+    keyboard's Go goes);
   - find, using the shared `FindBar`; pdf.js marks every match and counts
     them;
   - contents (the outline, tap to go);
   - pages (a thumbnail grid rendered by pdf.js, current page marked);
   - night (pages inverted, remembered);
-  - pinch zoom (pdf.js's own `TouchManager`);
+  - pinch zoom (pdf.js's own `TouchManager`); turning the phone keeps the
+    page's fit (page width), a pinched zoom stays as it was;
+  - the ground, ink and accent follow a theme change live;
+  - page canvases at pdf.js's own Android cap (5 MP, sharp detail drawn on
+    top when zoomed), not the 16 MP set before;
   - selectable text, with the system's Copy and Share;
   - a password prompt;
   - links out of the file go to the chooser.
@@ -433,7 +444,9 @@ rebuilds the view twice, then says so, instead of crashing euview.
   - previous and next page (swiping also turns pages);
   - find through the whole book, with every match marked in the accent;
   - contents;
-  - a slider through the book with a percentage.
+  - a slider through the book with a percentage;
+  - the family's gear: text size and theme (euview's own settings, the
+    same as the start screen's), followed at once at the same place.
 
   The place is remembered per book as an EPUB CFI. Not built: TTS,
   dictionary, highlights.
@@ -446,9 +459,19 @@ rebuilds the view twice, then says so, instead of crashing euview.
     bindings, not on a device (see the top of this section).
   - Find uses the engine's own search (`odr.search`) through the shared
     `FindBar`.
-  - **Edit** (only when euview was handed a write grant):
+  - **Edit**, offered when the engine lays the file out as editable:
     `odr.editing.enable()` → `odr.generateDiff()` → `Document.edit(diff)`
-    → `saveToMemory()` → written back through the grant.
+    → `saveToMemory()`. Then:
+    - **Save** writes back through the grant, and is shown only when
+      euview holds a write grant (`UriSource.writable`: the sender's or
+      the picker's). The toast says the file itself was changed.
+    - **Save a copy…** is always there once something changed: the
+      system's save-as, in a place the person picks; the toast names the
+      copy. A mail attachment (lent to read) is edited all the same and
+      kept this way; a line under the bar says so when editing starts.
+    - While there are edits, the Pages/Text chips and the other sheets'
+      chips are held (leaving the page would drop the edits), and a theme
+      change waits instead of laying the file out again.
   - A **Text** chip shows euview's own content readers (the old view).
     They are also offered when the engine can't read a file.
   - Locked files ask for their password.
@@ -461,6 +484,17 @@ rebuilds the view twice, then says so, instead of crashing euview.
   in the family's colours (`CodeColours.kt`), inside archives too.
 - **Share and Open with** go through the system chooser and exclude euview
   itself. Family apps are never forced.
+- **Print** (the header's menu, beside Share; `Printing.kt`): Android's
+  print dialog, which also offers Save as PDF. A PDF prints its own bytes;
+  a picture prints upright, fitted to one page. Other kinds have none.
+- **Shared editors** (text, the Text view's .docx): a Save that fails (a
+  read-only grant) now offers **Save a copy…** beside it, and the message
+  no longer points at another app.
+- **Coming back:** a file opened from the start screen opens again after
+  the system closed euview in the background (saved instance state); a
+  handed-over file comes back with its intent, as before, and is not added
+  to Recent a second time. When the sender lets a grant last, euview keeps
+  it, so that file opens again from Recent after a restart.
 
 ### Verified
 
@@ -470,8 +504,44 @@ rebuilds the view twice, then says so, instead of crashing euview.
   - Zotero storage paths, years, creators and note text;
   - BibTeX parsing and its `file` field;
   - the engines' MIME types.
-- The ui-core hooks (`FilePlatform.bodyFor`, `.highlight`) are additive
-  with defaults.
+- The ui-core hooks (`FilePlatform.bodyFor`, `.highlight`, `.print`) are
+  additive with defaults; `:eufiles:compileDebugKotlin` (which compiles the
+  same shared viewers) passes.
+- The PDF page's refit on resize was run in headless Chrome against the
+  fetched pdf.js: page 385 → 784 → 385 px as the frame widened and
+  narrowed (the previous page stayed at 385).
+- The APK still asks no permission but the family seam's.
+
+### Daily-use pass (2026-11-20): what was walked and what is left
+
+Walked through the code, flow by flow, as a person using euview daily:
+open a PDF from Downloads or Open with; read, zoom, find, go to a page;
+reopen from Recent at the same page; an EPUB's text size and theme; a
+.docx/.xlsx/.pptx from mail, fix a typo, save; photos; code and text; an
+unknown file; Zotero → paper → PDF; share, print, open with; rotation,
+dark mode, coming back; big files. The fixes are listed in the sections
+above. Still true after the pass:
+
+- **Big PDFs load whole** into the page engine (`disableRange`): the
+  asset loader can't answer byte ranges. A very large file can still run
+  the renderer out of memory; euview then says so (twice rebuilt first).
+- **Unsaved office or text edits** are lost if the system closes euview
+  in the background before Save. The file and the place in it come back;
+  the typing does not.
+- **Pictures handed over by another app** don't swipe: euview has no
+  permission to list the folder they came from.
+- **Zotero's search** is on each items list (All items is the first row);
+  there is no search across the library from its first screen.
+
+Proposals (taste, not built; for Jim):
+- double-tap to zoom a PDF page, and a "fit width" reset after pinching;
+- a larger text step (1.4×) and a sepia ground for books;
+- the page reached shown on a PDF's Recent row ("p. 42");
+- Print for office files and text (their look on paper would be euview's
+  own layout guess);
+- receiving several pictures at once from a share sheet
+  (`SEND_MULTIPLE`) so a gallery's selection swipes too.
+
 
 ### Not built yet (the next stages, EUVIEW_BASE.md §5.2)
 
