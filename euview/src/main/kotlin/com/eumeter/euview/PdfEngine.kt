@@ -27,7 +27,14 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material3.AlertDialog
@@ -156,6 +163,12 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
         }
     }
     LaunchedEffect(night, ready) { call("euHost.night($night)") }
+    // the family's ground, ink and accent followed live (the phone turning dark at dusk, or Settings › Theme)
+    val ground0 = scheme.background; val ink0 = scheme.onSurface; val accent0 = scheme.primary
+    LaunchedEffect(ground0, ink0, accent0, ready) {
+        view?.setBackgroundColor(ground0.toArgb())
+        call("euHost.colours(${Engines.js(Engines.css(ground0))}, ${Engines.js(Engines.css(ink0))}, ${Engines.js(Engines.css(accent0))})")
+    }
     platform.backHandler?.invoke(panel != Panel.NONE) { panel = Panel.NONE }
     platform.backHandler?.invoke(find.open && panel == Panel.NONE) { find.close() }
 
@@ -282,14 +295,19 @@ private fun decodeDataUrl(data: String): ImageBitmap? = runCatching {
 
 @Composable
 private fun GoToPageDialog(pages: Int, current: Int, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
-    var text by remember { mutableStateOf("$current") }
-    val n = text.toIntOrNull()?.takeIf { it in 1..pages }
+    // ready to type: the field focused with the current page selected, the keyboard's Go goes
+    var text by remember { mutableStateOf(TextFieldValue("$current", TextRange(0, "$current".length))) }
+    val n = text.text.toIntOrNull()?.takeIf { it in 1..pages }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Go to page") },
         text = {
-            OutlinedTextField(text, { text = it.filter(Char::isDigit).take(6) }, singleLine = true,
-                label = { Text("1 – $pages") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            OutlinedTextField(text, { v -> text = v.copy(text = v.text.filter(Char::isDigit).take(6)) }, singleLine = true,
+                label = { Text("1 – $pages") }, modifier = Modifier.focusRequester(focus),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { n?.let(onGo) }))
         },
         confirmButton = { TextButton(onClick = { n?.let(onGo) }, enabled = n != null) { EuLabel("Go") } },
         dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },

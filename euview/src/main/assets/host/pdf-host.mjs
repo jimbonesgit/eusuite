@@ -28,7 +28,8 @@ const viewer = new PDFViewer({
   annotationMode: pdfjsLib.AnnotationMode.ENABLE_FORMS,
   annotationEditorMode: pdfjsLib.AnnotationEditorType.DISABLE,
   removePageBorders: true,
-  maxCanvasPixels: 2 ** 24,
+  // no maxCanvasPixels of ours: pdf.js sets its own for Android (5 MP a page canvas, sharp detail drawn on top
+  // when zoomed); the 16 MP that stood here cost 64 MB a page and let a big scan run the phone out of memory
 })
 linkService.setViewer(viewer)
 
@@ -40,6 +41,17 @@ const startScale = params.get('scale') || 'page-width'
 eventBus.on('pagesinit', () => {
   viewer.currentScaleValue = startScale
   if (startPage > 1) viewer.currentPageNumber = Math.min(startPage, doc.numPages)
+})
+// TURNING THE PHONE: the page keeps its fit (as Firefox's viewer does on resize); a zoom the person pinched stays
+let resizeTimer = 0
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => {
+    if (!doc) return
+    const v = viewer.currentScaleValue
+    if (!v || ['auto', 'page-fit', 'page-width'].includes(v)) viewer.currentScaleValue = v || startScale
+    viewer.update()
+  }, 120)
 })
 eventBus.on('pagechanging', ({ pageNumber }) => post('page', { page: pageNumber, pages: doc?.numPages ?? 0 }))
 eventBus.on('scalechanging', ({ scale, presetValue }) => post('scale', { scale, preset: presetValue ?? null }))
