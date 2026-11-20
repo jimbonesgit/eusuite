@@ -192,6 +192,11 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) }
     }
 
+    /** Conversations not "as usual" (1 quiet, 2 always through): app, key, state — told to the linked computer (Link). */
+    fun notifyConvs(): List<Triple<String, String, Int>> = readableDatabase.rawQuery("SELECT pkg, key, notify FROM conv WHERE notify!=0", null).use { c ->
+        buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getInt(2))) }
+    }
+
     fun convStates(): List<Triple<String, String, Int>> = readableDatabase.rawQuery("SELECT pkg, key, unread FROM conv", null).use { c ->
         buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getInt(2))) }
     }

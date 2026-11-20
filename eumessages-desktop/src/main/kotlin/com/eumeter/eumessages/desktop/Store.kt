@@ -27,10 +27,14 @@ data class Conv(
     val context: String, val space: String,
     /** The conversation's own colour (#RRGGBB); "" = the theme's. */
     val color: String,
-    /** 0 = as everything does, 1 = quiet (messages arrive, nothing is raised). */
+    /**
+     * 0 = as everything does, 1 = quiet (messages arrive, nothing is raised),
+     * 2 = always through (notified even while notifications show only in
+     * eumeter's bell: the phone's same setting, NotifBell.Through).
+     */
     val notify: Int,
     val remindAt: Long, val remindNote: String,
-) { val quiet get() = notify == 1 }
+) { val quiet get() = notify == 1; val through get() = notify == 2 }
 
 /** A conversation as the inbox lists it; [snippet] = the message a search matched, when it was not the name. */
 data class Hit(val conv: Conv, val snippet: String?)
@@ -288,7 +292,46 @@ class Store(val home: File) {
     fun setGroup(conv: Long, on: Boolean) = set(conv, "grp", on)
     fun setAddr(conv: Long, addr: String) = set(conv, "addr", addr.trim())
     fun setColor(conv: Long, hex: String) = set(conv, "color", hex)
-    fun setNotify(conv: Long, state: Int) = set(conv, "notify", state)
+    /** Told whenever the person sets a conversation's notifications here (the linked phone hears of it: [Link]). */
+    @Volatile var onNotify: ((Long, Int) -> Unit)? = null
+    fun setNotify(conv: Long, state: Int) { set(conv, "notify", state); onNotify?.invoke(conv, state) }
+
+    /**
+     * The conversations set "always through", as eumeter's bell matches a
+     * notification ([com.eumeter.common.NotifBell.Through.id]): by key, and
+     * by "t:" + name, so a conversation the phone carries (keyed by its
+     * shortcut there) is still known when the computer's own program names it.
+     */
+    fun throughIds(): Set<String> = q("SELECT pkg, key, title FROM conv WHERE notify=2") {
+        buildSet {
+            while (it.next()) {
+                val pkg = it.getString(1)
+                add(com.eumeter.common.NotifBell.Through.id(pkg, it.getString(2)))
+                it.getString(3).takeIf { t -> t.isNotBlank() }?.let { t -> add(com.eumeter.common.NotifBell.Through.id(pkg, "t:$t")) }
+            }
+        }
+    }
+
+    /**
+     * The phone's notification settings for the conversations it carries
+     * ([Link]): [states] = what it holds now (only conversations not "as
+     * usual"), [before] = what it held last time, so a conversation turned
+     * back to "as usual" there is turned back here too. A conversation this
+     * computer alone keeps is never touched; [skip] = changes made here the
+     * phone has not heard of yet.
+     */
+    fun setNotifyFromPhone(states: Map<Pair<String, String>, Int>, before: Set<Pair<String, String>>, skip: Set<Pair<String, String>>) {
+        var changed = false
+        tx {
+            for (k in states.keys + before) {
+                if (k in skip) continue
+                val want = states[k] ?: 0
+                val row = q("SELECT id, notify FROM conv WHERE pkg=? AND key=?", k.first, k.second) { if (it.next()) it.getLong(1) to it.getInt(2) else null } ?: continue
+                if (row.second != want) { x("UPDATE conv SET notify=? WHERE id=?", want, row.first); changed = true }
+            }
+        }
+        if (changed) bump()
+    }
     fun setStar(msg: Long, on: Boolean) { x("UPDATE msg SET star=? WHERE id=?", on, msg); bump() }
     /** Kept as it is typed; quiet (no screen is told) so typing never re-reads the thread. */
     fun setDraft(conv: Long, text: String) { x("UPDATE conv SET draft=? WHERE id=?", text, conv) }

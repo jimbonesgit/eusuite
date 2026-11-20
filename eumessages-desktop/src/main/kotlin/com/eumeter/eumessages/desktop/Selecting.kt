@@ -83,7 +83,7 @@ internal fun InboxSelectionBar(store: Store, bus: Bus?, link: Link?, selection: 
         Box {
             EuIconAction(Icons.Outlined.Notifications, "Notifications", { notifying = true }, tooltip = tip)
             DropdownMenu(expanded = notifying, onDismissRequest = { notifying = false }) {
-                for ((state, label) in listOf(0 to "As usual", 1 to "Quiet")) {
+                for ((state, label) in NotifyChoices.map { it.first to it.second }) {
                     val all = picked.isNotEmpty() && picked.all { it.notify == state }
                     DropdownMenuItem({ Text(label, color = if (all) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
                         { notifying = false; each(end = false) { store.setNotify(it.id, state) } })

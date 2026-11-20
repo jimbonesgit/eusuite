@@ -116,20 +116,28 @@ private val door = com.eumeter.desk.FamilySocket("euclock", offers = listOf("ope
         "status" -> com.eumeter.desk.FamilySocket.ok()
         // eumeter's routines (docs/ROUTINES.md §7): the stopwatch triggers, as on the phone
         com.eumeter.common.FamilyTriggers.OP_OFFER -> com.eumeter.desk.DeskTriggers.offerAnswer(com.eumeter.euclock.core.ClockTriggerOffers.offers("this computer"))
-        // eulock's sealed backups (docs/EULOCK_PROTECT.md): the stopwatch book and own alarms under "data/";
-        // a restore is staged and put in place at the next start
+        // eulock's sealed backups (docs/EULOCK_PROTECT.md): the stopwatch book and own alarms under "data/",
+        // the settings (~/.config/euclock) under "settings/"; a restore is staged and put in place at the next start
         com.eumeter.desk.DeskBackup.BACKUP -> com.eumeter.desk.DeskBackup.answerBackup(req) { out -> writeBackup(out) }
-        com.eumeter.desk.DeskBackup.RESTORE -> com.eumeter.desk.DeskBackup.answerRestore(req) { input -> com.eumeter.desk.DeskBackup.stage(DeskFiles.dir, input, "euclock") }
+        com.eumeter.desk.DeskBackup.RESTORE -> com.eumeter.desk.DeskBackup.answerRestore(req) { input -> com.eumeter.desk.DeskBackup.stage(DeskFiles.dir, input, "euclock", settingsDir) }
         // eumeter desktop's ask for the clock-use rows, while "Let eumeter record these" is on (DeskUse)
         DeskUse.OP -> DeskUse.answer(req)
         else -> null
     }
 }
 
-/** Everything euclock keeps on this computer, as a tar under "data/" (what a restore puts back), file by file. */
-internal fun writeBackup(out: java.io.OutputStream) {
+/** euclock's settings on this computer (euclock.properties: the tab, the clocks, its switches), backed up with its data. */
+internal val settingsDir: java.io.File get() = java.io.File(com.eumeter.desk.XdgPaths.config, "euclock")
+
+/**
+ * Everything euclock keeps on this computer, as a tar (what a restore puts
+ * back), file by file: its data under "data/", its settings under "settings/"
+ * (the phone's backup carries its shared_prefs the same way).
+ */
+internal fun writeBackup(out: java.io.OutputStream, data: java.io.File = DeskFiles.dir, settings: java.io.File = settingsDir) {
     val tar = com.eumeter.common.TarOut(out)
-    com.eumeter.common.EuTar.writeTree(DeskFiles.dir, tar, "data/", skip = { p -> p.endsWith(".tmp") })
+    com.eumeter.common.EuTar.writeTree(data, tar, "data/", skip = { p -> p.endsWith(".tmp") })
+    if (settings.isDirectory) com.eumeter.common.EuTar.writeTree(settings, tar, "settings/", skip = { p -> p.endsWith(".tmp") })
     tar.finish()
 }
 
@@ -141,7 +149,7 @@ fun main(args: Array<String>) {
         return
     }
     // a backup handed back by eulock is put in place now, before the book is read (this copy holds the socket: no other runs)
-    com.eumeter.desk.DeskBackup.applyPending(DeskFiles.dir)
+    com.eumeter.desk.DeskBackup.applyPending(DeskFiles.dir, settingsDir)
     handedItem.value = itemOf(link)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("euclock") { com.eumeter.look.EuTide.enabled = it }
     run()

@@ -98,6 +98,15 @@ object DeskBell {
     const val KEY_JSON = "json"
 
     /**
+     * Present in the family's runtime folder (`$XDG_RUNTIME_DIR/eu/`) while
+     * the bell holds the desktop's do-not-disturb (eumessages desktop's
+     * DndHold). What must still show then — eumeter's alarms and reminders,
+     * an always-through conversation — is posted critical, which a desktop's
+     * do-not-disturb lets through (the phone's priority mode lets alarms through).
+     */
+    const val DND_HELD_FILE = "dnd-held"
+
+    /**
      * A freedesktop notification's category ("im.received", "email.arrived",
      * "call.incoming"…) in the phone's words, so [NotifBell]'s rules read
      * both alike.

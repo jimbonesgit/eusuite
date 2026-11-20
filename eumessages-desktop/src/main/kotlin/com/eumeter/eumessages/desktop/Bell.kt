@@ -27,10 +27,20 @@ import java.io.File
  *     names it; eumessages' own delivery is held. When it ends and anything
  *     came: ONE notification says so.
  *
+ * While only in the bell holds, the desktop's do-not-disturb is on ([DndHold],
+ * GNOME's show-banners; nothing changes on a desktop we can't reach), so
+ * what is taken down never flashes first; put back when it ends, and after a
+ * crash at the next start.
+ *
  * Never taken down: calls, alarms, transfers, critical ones, anything
- * resident, and every family program's own (eumeter's alarms and reminders
- * notify on this computer). There is no "always through" setting on the
- * desktop's eumessages yet, so nothing passes by conversation.
+ * resident, a conversation the person set "always through" (eumessages'
+ * conversation menu, as on the phone: [NotifBell.Through]; [Bus] tells it in
+ * the facts, and eumessages' own notification of it is not held), and every
+ * family program's own. The family's own are KEPT in the bell but never
+ * closed, on purpose: they are eumeter's alarms and reminders, the desktop's
+ * stand-in for the phone's ring, and an alarm must always show
+ * (feedback "alarms must ring"; the phone's euhome never takes eumeter's
+ * alarm down either: its category is "alarm").
  */
 class DeskBellKeeper(
     private val home: File,
@@ -38,6 +48,8 @@ class DeskBellKeeper(
     private val post: (String, String) -> Unit,
     private val contextFile: () -> File = { File(com.eumeter.desk.XdgPaths.familyRuntime(), "context.json") },
     private val now: () -> Long = System::currentTimeMillis,
+    /** The desktop's do-not-disturb, held while only in the bell (null = left alone). */
+    private val dnd: DndHold? = null,
 ) {
     private val lock = Any()
     private val bookFile = File(home, "bell.json")
@@ -68,6 +80,12 @@ class DeskBellKeeper(
 
     /** Follows eumeter's context.json every few seconds (rooms come and go while nothing is notified). */
     fun start() {
+        // a do-not-disturb a crashed run left on goes back first; then held again if it should be
+        dnd?.let { d ->
+            runCatching { d.recover() }
+            quiet()
+            Runtime.getRuntime().addShutdownHook(Thread({ runCatching { d.hold(false) } }, "eumessages-dnd"))
+        }
         Thread({ while (true) { runCatching { followFile() }; Thread.sleep(5000) } }, "eumessages-bell").apply { isDaemon = true }.start()
     }
 
@@ -75,6 +93,12 @@ class DeskBellKeeper(
 
     /** Notifications only in the bell right now. */
     fun onlyInBell(): Boolean = synchronized(lock) { NotifBell.onlyInBell(settings, roomOnly) }
+
+    /** The desktop's do-not-disturb follows only-in-the-bell. */
+    private fun quiet() { dnd?.let { d -> runCatching { d.hold(onlyInBell()) } } }
+
+    /** We hold the desktop's do-not-disturb now (what must show goes critical). */
+    fun quietHeld(): Boolean = dnd?.held() == true
 
     /** eumeter's switches arrived. Idempotent: only a change does anything. "Always" turned off with nothing else holding: what came is said once. */
     fun setSettings(next: NotifBell.Settings) {
@@ -88,6 +112,7 @@ class DeskBellKeeper(
             saveState()
             tell = if (was.always && !next.always && !roomOnly) since else 0L
         }
+        quiet()
         if (tell > 0L) afterward(tell, "")
     }
 
@@ -112,6 +137,7 @@ class DeskBellKeeper(
             }
             saveState()
         }
+        quiet()
         tell?.let { (from, where) -> afterward(from, where) }
     }
 

@@ -353,8 +353,24 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         awaiting[n.sender + "/" + n.cookie] = landed.conv
         if (awaiting.size > 200) awaiting.clear()
         // only in the bell: eumessages' own notification is held too (the program's was kept and taken down)
-        if (landed.fresh > 0 && store.deliver && bell?.onlyInBell() != true) deliver(landed.conv)
+        if (landed.fresh > 0 && (store.deliver || throughWhileQuiet(landed.conv)) && mayDeliver(landed.conv)) deliver(landed.conv)
     }
+
+    /**
+     * An always-through conversation while the bell holds the desktop's
+     * do-not-disturb: its program's own banner is silenced with everything
+     * else, so eumessages raises it itself, critical (which do-not-disturb
+     * lets through), even where it doesn't deliver otherwise.
+     */
+    fun throughWhileQuiet(conv: Long): Boolean = bell?.quietHeld() == true && store.conv(conv)?.through == true
+
+    /**
+     * May eumessages raise its own notification for this conversation now?
+     * Not while notifications show only in eumeter's bell, unless the person
+     * set the conversation "always through" (it overrides the bell, as on the
+     * phone: NotifBell.Through).
+     */
+    fun mayDeliver(conv: Long): Boolean = bell?.onlyInBell() != true || store.conv(conv)?.through == true
 
     /**
      * EUMETER'S BELL (Bell.kt): kept as eumeter's switches say, and taken down
@@ -366,11 +382,25 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         val pkg = src?.pkg ?: ("desktop:" + name.lowercase())
         val email = pkg == "desktop:thunderbird" || pkg in com.eumeter.common.NotifBell.mailApps
         val facts = com.eumeter.common.DeskBell.facts(pkg, n.category, n.urgency, n.resident, message = src != null, email = email)
+            .copy(through = src != null && through(src, n))
         val text = Parse.plain(if (src?.browser == true) Sources.splitSite(n.body).second else n.body)
         val ref = n.entry.takeIf { it.isNotBlank() }?.let { "entry:$it" }.orEmpty()
         val (id, take) = b.heard(pkg, src?.label ?: name, Parse.plain(n.summary), text, facts, family, ref)
         if (take) bellTake += n.sender + "/" + n.cookie
         return id
+    }
+
+    /**
+     * Is this notification from a conversation the person set "always
+     * through"? Matched as the phone's listener matches (NotifBell.Through):
+     * by the conversation's key here ("t:" + its name, after Signal's
+     * "<who> in <group>" is read), or by the name the notification gives.
+     */
+    private fun through(src: Src, n: Note): Boolean {
+        val ids = store.throughIds()
+        if (ids.isEmpty()) return false
+        val parsed = Parse.parse(src, n, 0L) { false }
+        return com.eumeter.common.NotifBell.Through.matches(ids, src.pkg, parsed?.key, parsed?.title, Parse.plain(n.summary))
     }
 
     /** One notification of eumessages' own (the bell's "what came" line). */
@@ -396,9 +426,10 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         val c = store.conv(conv) ?: return@runCatching
         val lines = store.unreadMessages(conv).joinToString("\n") { m -> (if (c.group && m.sender.isNotBlank()) m.sender + ": " else "") + m.text }
         val face = store.avatarFile(conv).takeIf { it.exists() }?.absolutePath.orEmpty()
+        val urgent = if (throughWhileQuiet(conv)) ", 'urgency': <byte 2>" else ""
         val out = run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
             "--method", "org.freedesktop.Notifications.Notify", gv("eumessages"), (ours[conv] ?: 0L).toString(), gv(face),
-            gv(c.title + "  ·  " + Sources.label(c.pkg)), gv(lines.replace("&", "&amp;").replace("<", "&lt;")), "['default', 'Open']", "{'desktop-entry': <'eumessages'>}", "int32 -1")
+            gv(c.title + "  ·  " + Sources.label(c.pkg)), gv(lines.replace("&", "&amp;").replace("<", "&lt;")), "['default', 'Open']", "{'desktop-entry': <'eumessages'>$urgent}", "int32 -1")
         Regex("""\d+""").find(out.substringAfter("uint32"))?.value?.toLongOrNull()?.let { ours[conv] = it }
     }
 

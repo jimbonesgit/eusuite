@@ -154,7 +154,10 @@ fun main(args: Array<String>) {
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eumessages") { com.eumeter.look.EuTide.enabled = it }
     val bus = Bus(store)
     // eumeter's bell on this computer (docs/DESKTOP_PARITY.md #2): every notification passes it first
-    val bell = DeskBellKeeper(store.home, post = { t, b -> bus.tell(t, b) }).also { bus.bell = it; it.start() }
+    // …and while it holds, the desktop's do-not-disturb (GNOME; left alone elsewhere), put back after
+    val dnd = DndHold(java.io.File(store.home, "dnd.json"), DeskDnd.detect(),
+        java.io.File(com.eumeter.desk.XdgPaths.familyRuntime(), com.eumeter.common.DeskBell.DND_HELD_FILE))
+    val bell = DeskBellKeeper(store.home, post = { t, b -> bus.tell(t, b) }, dnd = dnd).also { bus.bell = it; it.start() }
     bus.start()
     val link = Link(store, bus).also { it.start() }
     link.web = Web(store).also { it.start() }
@@ -392,7 +395,7 @@ private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: ()
         if (c.unread > 0) DropdownMenuItem({ Text("Mark read") }, { close(); Reading.markRead(store, bus, link, c) })
         else DropdownMenuItem({ Text("Mark unread") }, { close(); store.markUnread(c.id) })
         DropdownMenuItem({ Text(if (c.pinned) "Unpin" else "Pin") }, { close(); store.setPinned(c.id, !c.pinned) })
-        DropdownMenuItem({ Text(if (c.quiet) "Not quiet" else "Quiet") }, { close(); store.setNotify(c.id, if (c.quiet) 0 else 1) })
+        DropdownMenuItem({ Text(when (c.notify) { 1 -> "Notifications: quiet"; 2 -> "Notifications: always through"; else -> "Notifications…" }) }, { close(); dialog = "notify" })
         DropdownMenuItem({ Text(if (c.archived) "Unarchive" else "Archive") }, { close(); store.setArchived(c.id, !c.archived) })
         DropdownMenuItem({ Text("More…") }, { more = true })
     }
@@ -405,6 +408,20 @@ private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: ()
         DropdownMenuItem({ Text("Delete…", color = MaterialTheme.colorScheme.error) }, { pick("delete") })
     }
     when (dialog) {
+        // the phone's chooser, word for word (eumessages MainActivity)
+        "notify" -> AlertDialog(
+            onDismissRequest = { dialog = "" }, title = { Text("Notifications") },
+            text = {
+                Column {
+                    for ((state, label, what) in NotifyChoices) Column(Modifier.fillMaxWidth().clickable { dialog = ""; store.setNotify(c.id, state) }.padding(vertical = 9.dp)) {
+                        Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = if (c.notify == state) FontWeight.Bold else FontWeight.Normal,
+                            color = if (c.notify == state) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            },
+            confirmButton = { TextButton({ dialog = "" }) { Text("Close") } },
+        )
         "number" -> {
             var text by remember { mutableStateOf(c.addr) }
             AlertDialog(
@@ -438,6 +455,13 @@ private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: ()
         )
     }
 }
+
+/** A conversation's notifications: (state, name, what it does), in the phone's order. */
+internal val NotifyChoices = listOf(
+    Triple(0, "As usual", "Notified like everything else."),
+    Triple(2, "Always through", "Notified at once, even while notifications show only in eumeter's bell (a room, a session, or always)."),
+    Triple(1, "Quiet", "Its messages arrive and wait in the inbox. Nothing is raised: no notification, no unread count."),
+)
 
 @Composable
 internal fun ColourRow(current: String?, pick: (String?) -> Unit) {

@@ -17,7 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /*
- * THE BELL in eumeter desktop's top bar and Settings › Notifications — ui-core's
+ * THE BELL in eumeter desktop's top bar, its room banner (as the phone's) and Settings › Notifications — ui-core's
  * shared bell (the phone's own), read from eumessages desktop's listener
  * (DesktopBell). Every switch is here; nothing of a notification is kept here.
  */
@@ -35,7 +35,7 @@ private fun ago(at: Long): String {
 }
 
 @Composable
-fun DesktopTrayBell(size: Dp = 32.dp) {
+fun DesktopTrayBell(size: Dp = 32.dp, tint: androidx.compose.ui.graphics.Color? = null) {
     val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     var read by remember { mutableStateOf<DesktopBell.Read?>(null) }
     var poke by remember { mutableIntStateOf(0) }
@@ -71,6 +71,7 @@ fun DesktopTrayBell(size: Dp = 32.dp) {
         onFix = { open = false; r?.problem?.let { p -> Thread { DesktopBell.fix(p) }.start() }; poke++ },
         ago = ::ago,
         clock = { clockFmt.format(java.util.Date(it)) },
+        tint = tint ?: androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
         size = size,
     )
 }
@@ -88,8 +89,10 @@ fun DesktopNotificationsSettings() {
         onSet = { DesktopBell.setSettings(it) },
         intro = "The bell at the top keeps a history of this computer's notifications, two weeks at most, on this computer only; clear it from the bell. " +
             "eumessages does the listening; eumeter reads no notification itself.",
-        onlyAbout = "Nothing stays on screen: each notification is closed the moment it comes and kept in the bell. " +
-            "Calls, alarms, transfers, urgent ones and the family's own (eumeter's alarms and reminders) stay. When it ends, one notification says what came. " +
+        onlyAbout = "Nothing stays on screen: each notification is closed the moment it comes and kept in the bell, and the desktop's " +
+            "do-not-disturb is on meanwhile (GNOME), so nothing flashes first; it is put back as it was afterwards. " +
+            "Calls, alarms, transfers, urgent ones, the family's own (eumeter's alarms and reminders) and conversations set " +
+            "\u201calways through\u201d in eumessages stay. When it ends, one notification says what came. " +
             "A room can ask for this during its sessions, in its own settings.",
         problem = read?.state?.problem,
         fixLabel = read?.state?.fixLabel,

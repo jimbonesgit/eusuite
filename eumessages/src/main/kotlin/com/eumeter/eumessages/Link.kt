@@ -164,9 +164,12 @@ object Link {
             val reply = InboxService.canReply(pkg, key)
             if (unread > 0 || reply) convs.put(JSONObject().put("pkg", pkg).put("key", key).put("unread", unread).put("reply", reply))
         }
-        val state = convs.toString()
+        // each conversation's notifications (quiet / always through): one choice on both ends
+        val notify = JSONArray()
+        for ((pkg, key, n) in store.notifyConvs()) notify.put(JSONObject().put("pkg", pkg).put("key", key).put("n", n))
+        val state = convs.toString() + notify.toString()
         if (state != lastState) {
-            if (send(JSONObject().put("t", "state").put("convs", convs).put("label", labels(store)))) lastState = state else drop("The link dropped.")
+            if (send(JSONObject().put("t", "state").put("convs", convs).put("label", labels(store)).put("notify", notify))) lastState = state else drop("The link dropped.")
         }
     }
 
@@ -190,6 +193,11 @@ object Link {
                         val ok = conv != null && text.isNotBlank() && InboxService.reply(c, pkg, key, text)
                         if (ok) store.addOutgoing(conv!!.id, text, System.currentTimeMillis())
                         send(JSONObject().put("t", "sent").put("n", o.optLong("n")).put("ok", ok))
+                    }
+                    // the person set a conversation's notifications on the computer: the same here
+                    "notify" -> work.execute {
+                        val n = o.optInt("n", -1)
+                        if (n in 0..2) store.convByKey(o.optString("pkg"), o.optString("key"))?.let { if (it.notify != n) store.setNotify(it.id, n) }
                     }
                     "read" -> work.execute {
                         val pkg = o.optString("pkg"); val key = o.optString("key")

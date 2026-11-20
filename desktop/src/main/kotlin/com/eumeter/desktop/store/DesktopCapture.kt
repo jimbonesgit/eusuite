@@ -22,8 +22,15 @@ import java.util.concurrent.TimeUnit
  * turned off. The socket can't name its caller, so the app is the one the
  * request names, and it must be a family desktop program other than eumeter.
  *
- *  - entry: a length of time into a DURATION metric of the main record (the
- *    metric it names, or one chosen in the ask; a new one if asked);
+ *  - entry: a length of time into a DURATION metric (the metric it names, or
+ *    one chosen in the ask; a new one, in the main record, if asked). ROOMS
+ *    FOLLOW THE PHONE'S RULE (LogMetricEntryUseCase): while the room in view
+ *    runs the person's own session, its metrics are offered too, and an entry
+ *    into one goes into THAT ROOM'S record (the room's own store, stamped with
+ *    the session), never the main record; an entry into a general metric is
+ *    general recording. Decided at the write, from the room in view then
+ *    ([com.eumeter.desktop.FamilyDoor.captureRoom]): a session that ended
+ *    meanwhile takes its room's metrics with it;
  *  - reminder: appended to a reminders tile, read fresh at the write; a new
  *    tile on the home if asked.
  */
@@ -56,14 +63,41 @@ object DesktopCapture {
     fun durationMetrics(store: DesktopStore) = general(store, "DURATION")
     fun reminderTiles(store: DesktopStore) = general(store, "REMINDER")
 
+    /**
+     * The room a live entry goes to now: [room] (the room in view), while the
+     * person's own session runs there — the phone's activeRoom + MySessions.
+     * Null = general recording.
+     */
+    fun sessionRoom(room: DesktopStore?): DesktopStore? =
+        room?.takeIf { it.roomMode && runCatching { Ops.activeSession(it) }.getOrNull() != null }
+
+    /** A session room's own DURATION metrics (everything in a room's store is the room's). */
+    fun roomDurationMetrics(room: DesktopStore?): List<JSONObject> =
+        sessionRoom(room)?.rows(T.METRICS)?.filter { it.isLive && !it.optBoolean("isArchived") && it.optString("inputType") == "DURATION" }
+            ?.sortedBy { it.optLong("createdAt") }.orEmpty()
+
+    /** What the room is called, for the ask. */
+    fun roomName(room: DesktopStore?): String =
+        room?.rows(T.ROOMS)?.firstOrNull { it.isLive }?.optString("name")?.ifBlank { null } ?: "the room"
+
     // ── writing ──────────────────────────────────────────────────────────
 
-    /** An entry into [metricUid], or a new DURATION metric named after [newName] when null. Returns (uid, name). */
-    fun addEntry(store: DesktopStore, e: FamilyCapture.Entry, metricUid: String?): Pair<String, String>? {
+    /**
+     * An entry into [metricUid], or a new DURATION metric of the main record
+     * named after the entry when null. A metric of [room]'s (while its
+     * session runs) is written into the ROOM'S store; a general one into
+     * [store], the main record. A named metric found in neither (a room
+     * whose session ended) writes nothing. Returns (uid, name).
+     */
+    fun addEntry(store: DesktopStore, e: FamilyCapture.Entry, metricUid: String?, room: DesktopStore? = null): Pair<String, String>? {
         if (store.roomMode) return null
-        val metric = metricUid?.let { u -> durationMetrics(store).firstOrNull { it.optString("uid") == u } }
+        val inRoom = metricUid?.let { u -> roomDurationMetrics(room).firstOrNull { it.optString("uid") == u } }
+        val target = if (inRoom != null) room!! else store
+        val metric = inRoom
+            ?: metricUid?.let { u -> durationMetrics(store).firstOrNull { it.optString("uid") == u } ?: return null }
             ?: Ops.createMetric(store, Ops.freeMetricName(store, e.name), "DURATION")
-        Ops.logEntry(store, metric, valueInt = e.secs, note = e.note, timestamp = e.at)
+        // the room's store stamps the person's session (Ops.stampSession), as any live entry in the room
+        Ops.logEntry(target, metric, valueInt = e.secs, note = e.note, timestamp = e.at)
         return metric.optString("uid") to metric.optString("name")
     }
 
@@ -88,7 +122,8 @@ object DesktopCapture {
     // ── asks waiting for the person ──────────────────────────────────────
 
     /** One ask on screen; [answer] completes the caller's reply. */
-    class Ask(val app: String, val entry: FamilyCapture.Entry?, val reminder: FamilyCapture.Reminder?) {
+    /** [room] = the room in view when it was asked (its metrics are offered while its session runs). */
+    class Ask(val app: String, val entry: FamilyCapture.Entry?, val reminder: FamilyCapture.Reminder?, val room: DesktopStore? = null) {
         val answer = CompletableFuture<JSONObject>()
     }
 
@@ -106,22 +141,25 @@ object DesktopCapture {
      * asked in eumeter's window, the reply waiting up to [FamilyCapture.ASK_WAIT_MS].
      * Blocking: on the socket's own thread.
      */
-    fun answer(store: DesktopStore, app: String, req: JSONObject, ok: () -> JSONObject, err: (String) -> JSONObject): JSONObject {
+    fun answer(
+        store: DesktopStore, app: String, req: JSONObject, ok: () -> JSONObject, err: (String) -> JSONObject,
+        room: DesktopStore? = com.eumeter.desktop.FamilyDoor.captureRoom,
+    ): JSONObject {
         val entry = FamilyCapture.Entry.parse(req)
         val reminder = if (entry == null) FamilyCapture.Reminder.parse(req) else null
         if (entry == null && reminder == null) return err("malformed")
         if (store.roomMode) return err("busy")
         if (entry != null && entry.metricUid != null && entriesAllowed(app) &&
-            durationMetrics(store).any { it.optString("uid") == entry.metricUid }
+            (roomDurationMetrics(room) + durationMetrics(store)).any { it.optString("uid") == entry.metricUid }
         ) {
-            val (uid, name) = addEntry(store, entry, entry.metricUid) ?: return err("failed")
+            val (uid, name) = addEntry(store, entry, entry.metricUid, room) ?: return err("failed")
             return ok().put(FamilyCapture.KEY_METRIC, uid).put(FamilyCapture.KEY_METRIC_NAME, name)
         }
         if (reminder != null) reminderTarget(app)?.takeIf { t -> reminderTiles(store).any { it.optString("uid") == t } }?.let { t ->
             val name = addReminder(store, reminder, t) ?: return err("failed")
             return ok().put(FamilyCapture.KEY_METRIC, t).put(FamilyCapture.KEY_METRIC_NAME, name)
         }
-        val ask = Ask(app, entry, reminder)
+        val ask = Ask(app, entry, reminder, room)
         synchronized(this) { _asks.value = _asks.value + ask }
         com.eumeter.desk.SelfWindow.raise()
         return runCatching { ask.answer.get(FamilyCapture.ASK_WAIT_MS, TimeUnit.MILLISECONDS) }

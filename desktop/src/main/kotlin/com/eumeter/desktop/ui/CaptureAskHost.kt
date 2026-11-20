@@ -44,7 +44,10 @@ fun CaptureAskHost(store: DesktopStore) {
     androidx.compose.runtime.key(ask) {
         val e = ask.entry
         val r = ask.reminder
-        val choices = remember { if (e != null) DesktopCapture.durationMetrics(store) else DesktopCapture.reminderTiles(store) }
+        // in a room's session its own metrics come first, named as the room's (an entry there goes into the room's record)
+        val roomChoices = remember { if (e != null) DesktopCapture.roomDurationMetrics(ask.room) else emptyList() }
+        val roomName = remember { DesktopCapture.roomName(ask.room) }
+        val choices = remember { roomChoices + (if (e != null) DesktopCapture.durationMetrics(store) else DesktopCapture.reminderTiles(store)) }
         val newUid = "\u0000new"
         var into by remember { mutableStateOf(e?.metricUid?.takeIf { u -> choices.any { it.optString("uid") == u } } ?: choices.firstOrNull()?.optString("uid") ?: newUid) }
         var always by remember { mutableStateOf(false) }
@@ -72,7 +75,7 @@ fun CaptureAskHost(store: DesktopStore) {
                         )
                     }
                     Text("Into", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    for (m in choices) Choice(m.optString("name"), into == m.optString("uid")) { into = m.optString("uid") }
+                    for (m in choices) Choice(m.optString("name") + if (m in roomChoices) " · in $roomName" else "", into == m.optString("uid")) { into = m.optString("uid") }
                     Choice(if (e != null) "A new duration metric, “${e.name}”" else "A new reminders tile on the home", into == newUid) { into = newUid }
                     EuSwitchRow(
                         if (e != null) "Let ${ask.app} add entries without asking" else "Let ${ask.app} add reminders without asking",
@@ -85,7 +88,7 @@ fun CaptureAskHost(store: DesktopStore) {
                 TextButton(onClick = {
                     val target = into.takeIf { it != newUid }
                     val reply = if (e != null) {
-                        DesktopCapture.addEntry(store, e, target)?.let { (uid, name) ->
+                        DesktopCapture.addEntry(store, e, target, ask.room)?.let { (uid, name) ->
                             if (always) DesktopCapture.allowEntries(ask.app)
                             FamilySocket.ok().put(FamilyCapture.KEY_METRIC, uid).put(FamilyCapture.KEY_METRIC_NAME, name)
                         }

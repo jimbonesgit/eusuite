@@ -65,6 +65,12 @@ fun RoomModeHeader(
     /** The ROOM's settings — the phone's gear in this banner. */
     onGear: () -> Unit = {},
 ) {
+    // THE ROOM IN VIEW, for another family app's `capture`: during the person's own session here,
+    // an entry into one of this room's metrics goes into this room's record (DesktopCapture, the phone's rule)
+    androidx.compose.runtime.DisposableEffect(store) {
+        com.eumeter.desktop.FamilyDoor.captureRoom = store
+        onDispose { if (com.eumeter.desktop.FamilyDoor.captureRoom === store) com.eumeter.desktop.FamilyDoor.captureRoom = null }
+    }
     val revision by store.revision.collectAsState()
     val room = remember(revision) {
         store.rows(T.ROOMS).firstOrNull { it.optString("uid") == store.roomUid }
@@ -248,6 +254,9 @@ fun RoomModeHeader(
                     )
                 }
             }
+            // THE BELL, as in the phone's room banner (beside the gear): ui-core's
+            // shared bell, the same one as the top bar (DesktopTrayBell)
+            DesktopTrayBell(size = 36.dp, tint = MaterialTheme.colorScheme.onSurface)
             // The ROOM's settings — the phone's gear in this banner.
             IconButton(onClick = onGear, modifier = Modifier.size(36.dp).handCursor()) {
                 Icon(

@@ -67,14 +67,24 @@ class HelperWire(private val home: File, private val address: String) : Wire {
  * The wire, one JSON object per line:
  *   phone → hello {v, epoch, name}            computer → since {epoch, id}
  *   phone → msg {id, pkg, key, title, group, addr, sender, text, time, out}
- *   phone → state {convs: [{pkg, key, unread, reply}], label: {pkg: name}}
+ *   phone → state {convs: [{pkg, key, unread, reply}], label: {pkg: name},
+ *                  notify: [{pkg, key, n}]}   (n: 1 quiet, 2 always through; absent = as usual)
  *   computer → send {n, pkg, key, text}       phone → sent {n, ok}
  *   computer → read {pkg, key}
+ *   computer → notify {pkg, key, n}           (set here: set there too)
  *   computer → face {pkg, key}                phone → face {pkg, key, png}
  * A reaction travels as the plain `msg` line it arrived as; both ends read it
  * with the one detector (eu-common Reactions) and show it as a chip.
  * "epoch" names the phone's store; "id" is the last message row this
  * computer has from it, so a reconnect brings only what is new.
+ *
+ * A CONVERSATION'S NOTIFICATIONS (as usual / quiet / always through) are one
+ * choice on both: the phone's conversations come here under the phone's own
+ * keys, so the same row is meant. Set here, the phone is told (`notify`; when
+ * it is out of reach, at the next hello, before `since`, so the state that
+ * answers already holds it); set there, its `state` brings it. A phone too old
+ * to send `notify` changes nothing here, and a conversation only this
+ * computer keeps is never touched.
  */
 class Link(private val store: Store, private val bus: Bus?, private val wire: (String) -> Wire = { HelperWire(store.home, it) }) {
 
@@ -103,6 +113,7 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
 
     fun start() {
         bus?.carried = { up && it in carried }
+        store.onNotify = { conv, n -> store.conv(conv)?.let { notifyChanged(it, n) } }
         store.pref("link.labels").lines().forEach { l -> l.split('\t').takeIf { it.size == 2 }?.let { Sources.learnt[it[0]] = it[1] } }
         if (address.isNotBlank()) open()
     }
@@ -154,6 +165,49 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
         store.bump()
     }
 
+    // ── a conversation's notifications, kept as one with the phone ───────────
+
+    private fun pairs(pref: String): Map<Pair<String, String>, Int> = store.pref(pref).lines().mapNotNull { l ->
+        l.split('\t').takeIf { it.size == 3 }?.let { (it[0] to it[1]) to (it[2].toIntOrNull() ?: 0) }
+    }.toMap()
+    private fun savePairs(pref: String, m: Map<Pair<String, String>, Int>) =
+        store.setPref(pref, m.entries.joinToString("\n") { (k, v) -> "${k.first}\t${k.second}\t$v" })
+
+    /** Changes made here the phone has not answered for yet. */
+    private val notifyOut get() = pairs("link.notify.out")
+    /** Sent this connection: the next state already holds them. */
+    private val notifySent = ConcurrentHashMap.newKeySet<Pair<String, String>>()
+
+    /** The person set a conversation's notifications here: the phone hears now, or at the next hello. */
+    internal fun notifyChanged(c: Conv, n: Int) {
+        if (c.pkg !in carried && c.pkg !in Sources.learnt.keys) return     // a source the phone never carried: this computer's alone
+        val k = c.pkg to c.key
+        synchronized(this) { savePairs("link.notify.out", notifyOut + (k to n)) }
+        if (up) { write(JSONObject().put("t", "notify").put("pkg", c.pkg).put("key", c.key).put("n", n)); notifySent += k }
+    }
+
+    private fun sendNotifyOut() {
+        for ((k, n) in notifyOut) { write(JSONObject().put("t", "notify").put("pkg", k.first).put("key", k.second).put("n", n)); notifySent += k }
+    }
+
+    /** The phone's notification settings arrived with its state. */
+    private fun notifyFromPhone(arr: org.json.JSONArray) {
+        val now = HashMap<Pair<String, String>, Int>()
+        for (i in 0 until arr.length()) arr.getJSONObject(i).let { now[it.optString("pkg") to it.optString("key")] = it.optInt("n") }
+        val before = pairs("link.notify.seen").keys
+        val pending: Set<Pair<String, String>>
+        synchronized(this) {
+            // what was sent this connection is answered by this state; what was not stays this computer's word
+            val out = notifyOut
+            val answered = out.keys.filter { it in notifySent }
+            notifySent.removeAll(answered.toSet())
+            if (answered.isNotEmpty()) savePairs("link.notify.out", out - answered.toSet())
+            pending = (out - answered.toSet()).keys
+        }
+        store.setNotifyFromPhone(now, before, pending)
+        savePairs("link.notify.seen", now)
+    }
+
     /** Read here: read on the phone too. */
     fun read(c: Conv) { if (up && c.pkg in carried) write(JSONObject().put("t", "read").put("pkg", c.pkg).put("key", c.key)) }
 
@@ -180,6 +234,8 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
                 if (store.pref("link.epoch") != epoch) { store.setPref("link.epoch", epoch); store.setPref("link.id", "0") }
                 sinceSaved = store.pref("link.id", "0").toLongOrNull() ?: 0
                 up = true; status = "Linked with ${o.optString("name").ifBlank { name }}."
+                notifySent.clear()
+                sendNotifyOut()
                 write(JSONObject().put("t", "since").put("epoch", epoch).put("id", sinceSaved))
                 store.bump()
             }
@@ -191,7 +247,7 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
                 val landed = store.ingest(pkg, Parsed(o.optString("key"), o.optString("title"), o.optBoolean("group"), styled = true,
                     messages = listOf(Incoming(o.optString("sender"), o.optString("text"), time, o.optBoolean("out"))), addr = o.optString("addr")), twin = old)
                 // only what is arriving now is announced; what the phone already had is history
-                if (landed.fresh > 0 && !old && store.deliver) bus?.deliver(landed.conv)
+                if (landed.fresh > 0 && !old && bus != null && (store.deliver || bus.throughWhileQuiet(landed.conv)) && bus.mayDeliver(landed.conv)) bus.deliver(landed.conv)
                 val id = o.optLong("id")
                 if (id - sinceSaved >= 50) { sinceSaved = id; store.setPref("link.id", id.toString()) } else if (id > sinceSaved) lastId = id
             }
@@ -210,6 +266,7 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
                     store.setPref("link.labels", Sources.learnt.entries.joinToString("\n") { it.key + "\t" + it.value })
                 }
                 store.setUnread(carried.toSet(), counts)
+                o.optJSONArray("notify")?.let(::notifyFromPhone)
                 store.bump()
             }
             "sent" -> {

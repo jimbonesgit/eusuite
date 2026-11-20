@@ -65,6 +65,8 @@ object FamilyDoor {
     @Volatile var routines: com.eumeter.desktop.store.DesktopRoutineEngine? = null
     /** The main record, for another family app's `capture` (DesktopCapture); null until it is open. */
     @Volatile var captureStore: com.eumeter.desktop.store.DesktopStore? = null
+    /** The room in view (its own store), null on the home: a capture during its session goes into it (DesktopCapture.sessionRoom). */
+    @Volatile var captureRoom: com.eumeter.desktop.store.DesktopStore? = null
     /** Set by the UI once it is up: asks the person, then places the link. */
     @Volatile var onPin: ((EuLink) -> Boolean)? = null
 

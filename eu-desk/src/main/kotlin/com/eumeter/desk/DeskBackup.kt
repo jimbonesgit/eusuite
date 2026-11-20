@@ -63,14 +63,24 @@ object DeskBackup {
         catch (e: Exception) { FamilySocket.err("failed").put("why", e.message ?: e.javaClass.simpleName) }
     }
 
-    /** App-data restore on the desktop: unpacked beside [home]; put in place at the next start ([applyPending]). */
-    fun stage(home: File, input: InputStream, appWord: String): String {
-        val n = EuRestoreStage.stage(File(home.path + ".restore"), setOf("data"), input)
+    /** Where an app's settings travel in its backup tar (its `~/.config/<app>` folder), beside [DATA]. */
+    const val SETTINGS = "settings"
+    const val DATA = "data"
+
+    /**
+     * App-data restore on the desktop: unpacked beside [home]; put in place at
+     * the next start ([applyPending]). An app whose backup also carries its
+     * settings folder under "settings/" names it as [settings].
+     */
+    fun stage(home: File, input: InputStream, appWord: String, settings: File? = null): String {
+        val n = EuRestoreStage.stage(File(home.path + ".restore"), if (settings != null) setOf(DATA, SETTINGS) else setOf(DATA), input)
         return "$n files ready. $appWord uses them the next time it starts; what it has now is set aside, not deleted."
     }
 
-    /** Call first thing at start, before [home] is opened. The replaced data goes to `<home>.restore/before-<time>/`. */
-    fun applyPending(home: File): File? = runCatching { EuRestoreStage.applyPending(File(home.path + ".restore"), mapOf("data" to home)) }.getOrNull()
+    /** Call first thing at start, before [home] (or [settings]) is opened. The replaced data goes to `<home>.restore/before-<time>/`. */
+    fun applyPending(home: File, settings: File? = null): File? = runCatching {
+        EuRestoreStage.applyPending(File(home.path + ".restore"), if (settings != null) mapOf(DATA to home, SETTINGS to settings) else mapOf(DATA to home))
+    }.getOrNull()
 
     // ---- eulock's side -----------------------------------------------------------
 

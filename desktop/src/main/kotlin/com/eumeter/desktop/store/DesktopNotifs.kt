@@ -91,7 +91,8 @@ object DesktopNotifs {
             return runCatching {
                 val svc = service ?: open()
                 val hints: Map<String, org.freedesktop.dbus.types.Variant<*>> =
-                    mapOf("desktop-entry" to org.freedesktop.dbus.types.Variant("eumeter"))
+                    mapOf("desktop-entry" to org.freedesktop.dbus.types.Variant("eumeter")) +
+                        (if (quietHeld()) mapOf("urgency" to org.freedesktop.dbus.types.Variant(2.toByte())) else emptyMap())
                 svc.Notify("eumeter", org.freedesktop.dbus.types.UInt32(0), icon, title, body, emptyList(), hints, -1).toInt()
             }.getOrElse { drop(); null }
         }
@@ -119,6 +120,16 @@ object DesktopNotifs {
         }
     }
 
+    /**
+     * The bell holds the desktop's do-not-disturb (eumessages desktop's
+     * DndHold, "only in the bell"): eumeter's alarms and reminders are then
+     * posted critical, which do-not-disturb lets through — an alarm always
+     * shows, as the phone's priority mode lets alarms ring.
+     */
+    private fun quietHeld(): Boolean = runCatching {
+        java.io.File(com.eumeter.desk.XdgPaths.familyRuntime(), com.eumeter.common.DeskBell.DND_HELD_FILE).exists()
+    }.getOrDefault(false)
+
     private fun oneShot(title: String, body: String, icon: String) {
         val direct = runCatching {
             ProcessBuilder(
@@ -127,7 +138,7 @@ object DesktopNotifs {
                 "--object-path", "/org/freedesktop/Notifications",
                 "--method", "org.freedesktop.Notifications.Notify",
                 "eumeter", "0", icon, title, body, "[]",
-                "{'desktop-entry': <'eumeter'>}", "-1",
+                if (quietHeld()) "{'desktop-entry': <'eumeter'>, 'urgency': <byte 2>}" else "{'desktop-entry': <'eumeter'>}", "-1",
             )
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
