@@ -77,11 +77,13 @@
     <node oor:name="Syntax">
       <prop oor:name="Grammar" oor:op="fuse"><value>1</value></prop>
     </node>
-    <!-- Excel 2007+ files open showing the results Excel saved (no forced recalculation);
-         volatile functions (NOW, RAND, …) still recalculate as in Excel. Stated explicitly so a
-         changed upstream default cannot move it. -->
+    <!-- Excel 2007+ files (.xlsx/.xlsm) are recalculated on load: "Recalc always" (0; upstream's
+         default is 1, "never": show the results the file was saved with). Files made by other
+         programs (Google Sheets, older Excel, generators) can carry stale or missing results; the
+         engine's own results are what the person then sees and saves. Slower to open on big
+         sheets. The engine's Calc › Formula option "Recalculation on file load" (where shown) changes it. -->
     <node oor:name="Load">
-      <prop oor:name="OOXMLRecalcMode" oor:op="fuse"><value>1</value></prop>
+      <prop oor:name="OOXMLRecalcMode" oor:op="fuse"><value>0</value></prop>
     </node>
   </node>
 </oor:component-data>
