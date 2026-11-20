@@ -2497,6 +2497,27 @@ function revealOnMap(place) {
   app.map.easeTo({ center: [place.lon, place.lat], duration: 350 });
 }
 
+// ── next departures at a stop (Jim, 2026-11-20: "when's the next tram" — "the next departures should be clear") ──
+const STOP_KINDS = new Set(['tram_stop', 'bus_stop', 'bus_station', 'station', 'subway', 'ferry_terminal', 'platform']);
+
+/** Departures for a stop's card, from the timetable on this device: worked out once a minute, nothing sent. */
+function stopDepartures(p) {
+  if (!STOP_KINDS.has(p.kind) || !app.travel?.cityAt(p)) return null;
+  const d = app.deps?.key === p.key ? app.deps : null;
+  if (!d || (!d.busy && Date.now() - d.at > 60000)) {
+    const at = Date.now();
+    const mine = { key: p.key, at, busy: true, rows: d?.rows || [], stops: d?.stops || [], tz: d?.tz };
+    app.deps = mine;
+    app.travel.transit.departures({ cities: app.travel.cities, lat: p.lat, lon: p.lon, at, radiusM: STOP_RADIUS[p.kind] || 150, n: 14 })
+      .then((r) => { if (app.deps !== mine) return; app.deps = { key: p.key, at, busy: false, rows: r?.ok ? r.rows : [], stops: r?.ok ? r.stops : [], tz: r?.city?.tz, none: !r?.ok }; redrawCard(); })
+      .catch(() => { if (app.deps === mine) { app.deps = { key: p.key, at, busy: false, rows: [], stops: [], none: true }; redrawCard(); } });
+    clearTimeout(app.depsTimer);
+    app.depsTimer = setTimeout(() => { if (app.openKey === p.key && !$('#sheet').hidden) redrawCard(); }, 61000);
+  }
+  return app.deps;
+}
+const STOP_RADIUS = { station: 300, bus_station: 200, subway: 250 };
+
 function showCard(result) {
   app.openPlaceRef = result.place;
   app.openResult = result;
@@ -2540,6 +2561,7 @@ function showCard(result) {
     // Knowledge by kind: what a place like this likely has inside (not for food places: their card is as it was), and what is usually true of its hours.
     likelyHere: p.general && p.kind !== 'named_place' ? app.knowledge.likelyHere(p, app.area.country) : [],
     hoursNote: app.knowledge.kindHours.get(p.kind) || '',
+    departures: stopDepartures(p),
     here: p.here || [],
     saved: isSaved(p), onSave: toggleSaved,
     onCopyCoords: async (pl) => { const t = `${pl.lat.toFixed(6)}, ${pl.lon.toFixed(6)}`; try { await copyText(t); setStatus(`Copied ${t}`); } catch { setStatus('This browser cannot copy here.', true); } },

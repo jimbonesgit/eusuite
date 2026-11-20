@@ -470,3 +470,40 @@ export function reachMany(tt, from, at, targets, cfg = TRANSIT) {
   }
   return out;
 }
+
+/**
+ * The next departures from the stops at a point (a station, a stop, a place beside one): what a
+ * board at the stop would say (Jim, 2026-11-20: "when's the next tram"). Every line through the
+ * stops within `radiusM`, every trip that may be boarded there from `at` on, soonest first.
+ * q: { lat, lon, at: ms, radiusM?, n?, withinMin? } → { stops: [names], rows: [{ dep (ms), route, head, stop, platform }] }
+ */
+export function departures(tt, q, cfg = TRANSIT) {
+  const tz = tt.meta.tz, a = tt.a;
+  const { y, m, d, s: secs } = localOf(q.at, tz);
+  const day = tt.dayIndex(y, m, d);
+  const out = { stops: [], rows: [], outside: day < 1 || day >= tt.bitDays };
+  if (out.outside) return out;
+  const near = tt.near(q.lat, q.lon, q.radiusM || 150).slice(0, 24);
+  const until = secs + (q.withinMin || 90) * 60, n = q.n || 16;
+  const seen = new Set();
+  for (const [s] of near) {
+    const name = tt.stopName(s);
+    if (!out.stops.includes(name)) out.stops.push(name);
+    for (let j = tt.spPatStart[s]; j < tt.spPatStart[s + 1]; j++) {
+      const p = tt.spPat[j], i = tt.spPos[j], base = a.ptStops[p];
+      if (i >= a.ptStops[p + 1] - base - 1 || a.psFlags[base + i] & NO_BOARD) continue; // its last stop, or no boarding here
+      let t = secs;
+      for (let k = 0; k < 4; k++) {
+        const f = earliestTrip(tt, day, p, i, t);
+        if (!f || f[2] > until) break;
+        const [trip, off, abs] = f;
+        const key = `${trip}@${off}`;
+        if (!seen.has(key)) { seen.add(key); out.rows.push({ dep: momentOf(y, m, d, abs, tz), route: tt.route(a.ptRoute[p]), head: tt.headsigns[a.trHead[trip]] || '', stop: name, platform: tt.platform(s) }); }
+        t = abs + 1;
+      }
+    }
+  }
+  out.rows.sort((x, z) => x.dep - z.dep);
+  out.rows = out.rows.slice(0, n);
+  return out;
+}

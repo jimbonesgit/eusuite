@@ -4,7 +4,7 @@
 // server answers written from MOTIS's documented shape. Nothing here leaves the machine.
 
 import { decodeTimetable, gunzipBytes, Timetable, momentOf, localOf, NO_BOARD, NO_ALIGHT } from '../web/src/transit/timetable.js';
-import { plan, forward, backward, endStops, reachMany, walkSeconds, tidy, TRANSIT, neededGain, pointlessRide, pointlessRideAt } from '../web/src/transit/raptor.js';
+import { plan, forward, backward, endStops, reachMany, walkSeconds, tidy, TRANSIT, neededGain, pointlessRide, pointlessRideAt, departures } from '../web/src/transit/raptor.js';
 import { TransitEngine } from '../web/src/transit/engine.js';
 import { Shelf, MemoryShelfStore, parseCatalogue, cityState, newerIn, endOf, sizeWords, dayWords, sha256Hex, TIMETABLES, cityAtPoint, goesAt } from '../web/src/transit/shelf.js';
 import { liveUrl, mergeLive, delayWords } from '../web/src/transit/live.js';
@@ -75,6 +75,15 @@ export async function transitTests({ ok, eq, section }) {
   let threw = false; try { decodeTimetable(new Uint8Array(40)); } catch { threw = true; }
   ok(threw, 'anything that is not a timetable is refused');
   eq([localOf(at(2026, 11, 16, 8), town.tz).s, tt.dayIndex(2026, 11, 16), tt.dayIndex(2026, 11, 15)], [8 * 3600, 1, 0], 'local clocks: Monday 16 Nov is window day 1 (day 0 is the Sunday before)');
+
+  section('transit: the board at a stop');
+  {
+    const d = departures(tt, { ...P('C:A'), at: at(2026, 11, 16, 8), radiusM: 60 });
+    ok(d.rows.length > 0 && d.rows.every((r, i) => i === 0 || d.rows[i - 1].dep <= r.dep) && d.rows.every((r) => r.dep >= at(2026, 11, 16, 8)), `Centre at 08:00: departures from now on, soonest first — ${d.rows.slice(0, 4).map((r) => `${hm(r.dep)} ${r.route.short}→${r.head}`).join(' | ')}`);
+    ok(d.stops.includes('Centre') && d.rows.some((r) => r.route.short === '22') && d.rows.some((r) => r.route.short === '1'), 'every line through the stop: the tram and the bus');
+    ok(!d.rows.some((r) => r.head === 'Centre'), 'nothing is "departing" towards the stop it ends at');
+    eq(departures(tt, { ...P('A1'), at: at(2026, 12, 20, 8) }).outside, true, 'a day outside the timetable says so');
+  }
 
   section('transit: journeys with known answers');
   {

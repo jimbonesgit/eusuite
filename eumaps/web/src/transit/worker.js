@@ -1,6 +1,6 @@
 // The transit planner off the page's thread: a city's timetable is read from the device's shelf
 // (Cache Storage), unpacked once and kept while the city is.
-//   → { id, type: 'plan' | 'many', q }      ← { id, result } | { id, error }
+//   → { id, type: 'plan' | 'many' | 'departures', q }      ← { id, result } | { id, error }
 
 import { TransitEngine } from './engine.js';
 

@@ -7,7 +7,7 @@ import { KINDS, DIETS, displayNames, fmtDistance, mapsHandoff, geoUri, streetAdd
 import { fmtMinutes, weekHours } from './hours.js';
 import { weightDots, weightToDots, dotsToWeight } from './search.js';
 import { ROUTE, MODES, fmtTravel, toMinutes, journeyLine, directionsUrl, hostOf, serviceUrl, liveServer, TRANSITOUS_CONTACT } from './route.js';
-import { renderTransitPlan } from './transit/view.js';
+import { renderTransitPlan, lineColor, lineLabel, lineText } from './transit/view.js';
 import { cityState, newerIn, dayWords as shelfDay, sizeWords, isKept, inBox, TIMETABLES } from './transit/shelf.js';
 
 export function el(tag, attrs = {}, ...children) {
@@ -318,7 +318,7 @@ export function stateLabel(result) {
  * opts: { query, units, areaName, full, onClose, onToggle, onShare, onCopyAndOpen, onOpenUrl, geoLinks, go }
  * `go` (optional) is "Getting there", the first thing in the details — see goSection.
  */
-export function renderPlaceCard(container, result, { query, units, areaName, full = false, onClose, onToggle, onShare, onCopyAndOpen, onOpenUrl, geoLinks = false, go = null, likelyHere = [], hoursNote = '', here = [], saved = false, onSave = null, onCopyCoords = null, now = undefined }) {
+export function renderPlaceCard(container, result, { query, units, areaName, full = false, onClose, onToggle, onShare, onCopyAndOpen, onOpenUrl, geoLinks = false, go = null, likelyHere = [], hoursNote = '', here = [], saved = false, onSave = null, onCopyCoords = null, now = undefined, departures = null }) {
   const p = result.place;
   const g = p.google || {};
   const stale = result.stale;
@@ -369,6 +369,8 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
       // A way asked for (a route, journeys, departures): Getting there comes FIRST, where the tap that asked
       // for it can see it — not under the hours and the contact (Jim, 2026-11-20: "timetables aren't shown clearly").
       ...(go && goActive(go) ? goSection(p, go, units) : []),
+      // A stop or a station: its next departures lead, as on the board at the stop.
+      ...(departures ? departureBoard(departures) : []),
       // ABOUT: every cuisine it gives (not only the first two of the line above), what it says of itself, what is likely.
       el('div', { class: 'card-section about' },
         cuisines.length ? el('div', { class: 'cuisine-chips', 'aria-label': 'Cuisines' }, ...cuisines.map((c) => el('span', { class: 'cuisine-chip', title: `cuisine=${c}` }, c.replace(/_/g, ' ')))) : null,
@@ -605,6 +607,30 @@ export function stepLine(step, units = 'metric') {
  *   route:   null | { busy, mode } | { error, mode } | { mode, seconds, metres, steps, src, credit }
  *   transit: null | { busy } | { error } | { journeys, walk, credit, host }
  */
+/**
+ * The board at a stop: the next departures from the timetable on this device — when, in how many
+ * minutes, the line in its own colour, where it goes, the platform. Refreshed once a minute.
+ */
+function departureBoard(d) {
+  const tz = d.tz;
+  const clockAt = (ms) => { try { return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...(tz ? { timeZone: tz } : {}) }).format(new Date(ms)); } catch { return new Date(ms).toTimeString().slice(0, 5); } };
+  const out = [el('h3', {}, 'Next departures')];
+  if (d.busy && !d.rows.length) { out.push(el('div', { class: 'line go-busy' }, 'Reading the timetable on this device…')); return [el('div', { class: 'card-section departures', dataset: { line: 'departures' } }, ...out)]; }
+  if (!d.rows.length) { out.push(el('div', { class: 'line' }, d.none ? 'The timetable on this device has no stop here.' : 'Nothing leaves from here in the next 90 minutes.')); return [el('div', { class: 'card-section departures', dataset: { line: 'departures' } }, ...out)]; }
+  const now = Date.now();
+  out.push(el('ol', { class: 'dep-list' }, ...d.rows.map((r) => {
+    const mins = Math.round((r.dep - now) / 60000);
+    return el('li', { class: 'dep-row' },
+      el('span', { class: 'dep-time' }, clockAt(r.dep)),
+      el('span', { class: 'dep-in' }, mins <= 0 ? 'now' : `${mins} min`),
+      el('span', { class: 'line-chip', style: `background:${lineColor(r.route)};color:${lineText(r.route)}` }, lineLabel(r.route)),
+      el('span', { class: 'dep-head' }, r.head ? `→ ${r.head}` : ''),
+      r.platform ? el('span', { class: 'dep-plat' }, `platform ${r.platform}`) : null);
+  })));
+  out.push(el('div', { class: 'line go-credit' }, `Scheduled times from the timetable on this device${d.stops.length > 1 ? ` · ${d.stops.slice(0, 3).join(', ')}` : ''}.`));
+  return [el('div', { class: 'card-section departures', dataset: { line: 'departures' } }, ...out)];
+}
+
 /** Has a way been asked for here (drawn, being found, or failed)? Then Getting there leads the details. */
 function goActive(go) { return !!(go.route || go.transitPlan || go.transit); }
 
@@ -937,3 +963,4 @@ function renderUsage(usage, error, onRefresh) {
   }
   return el('div', {}, grid, el('button', { type: 'button', class: 'btn text small', onClick: onRefresh }, 'Refresh'));
 }
+

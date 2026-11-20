@@ -5,7 +5,7 @@
 // device's shelf (Cache Storage, readable from the worker too).
 
 import { Timetable, decodeTimetable, gunzipBytes } from './timetable.js';
-import { plan, reachMany, TRANSIT } from './raptor.js';
+import { plan, reachMany, departures, TRANSIT } from './raptor.js';
 import { readStored } from './shelf.js';
 
 export class TransitEngine {
@@ -56,6 +56,15 @@ export class TransitEngine {
     const t0 = Date.now();
     const r = plan(tt, { from, to, at, arriveBy, ...(runs ? { runs } : {}) });
     return { ok: true, city: TransitEngine.about(city), ...r, ms: Date.now() - t0 };
+  }
+
+  /** The next departures from the stops at a point → { ok, city, stops, rows } | { ok: false, why: 'none' }. */
+  async departures({ cities, lat, lon, at, radiusM, n }) {
+    this.keepOnly(cities);
+    const city = this.cityFor(cities, [{ lat, lon }]);
+    if (!city) return { ok: false, why: 'none' };
+    const tt = await this.table(city);
+    return { ok: true, city: TransitEngine.about(city), ...departures(tt, { lat, lon, at, radiusM, n }) };
   }
 
   /** Seconds by transit to many places, leaving at `at` → { ok, seconds, city } | { ok: false, why }. */
@@ -111,4 +120,5 @@ export class TransitClient {
   }
   plan(q) { return this.run('plan', q); }
   many(q) { return this.run('many', q); }
+  departures(q) { return this.run('departures', q); }
 }

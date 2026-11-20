@@ -504,3 +504,10 @@ bdi { unicode-bidi: isolate; }
 .record-card p { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
 .record-acts { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
 .track-pill { top: 54px; }
+/* The board at a stop (ui.js departureBoard): time · in how long · the line · where to · platform. */
+.dep-list { list-style: none; margin: 4px 0; padding: 0; }
+.dep-row { display: grid; grid-template-columns: 3.2em 3.6em auto 1fr; gap: 4px 8px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--outline); user-select: text; }
+.dep-row .dep-time { font-variant-numeric: tabular-nums; color: var(--text); }
+.dep-row .dep-in { color: var(--amber); font-size: 13px; font-variant-numeric: tabular-nums; }
+.dep-row .dep-head { min-width: 0; overflow-wrap: anywhere; }
+.dep-row .dep-plat { grid-column: 3 / -1; color: var(--muted); font-size: 12px; }
