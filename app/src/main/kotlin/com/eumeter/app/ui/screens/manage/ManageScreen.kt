@@ -507,6 +507,28 @@ fun MetricDetailScreen(
             Spacer(Modifier.height(4.dp))
         }
 
+        // EUCLOCK, when installed: the same alarm, timer or reminder in euclock's
+        // richer editor and home (basics alone, richer together — the record
+        // and the ringing stay eumeter's).
+        if (com.eumeter.app.family.Euclock.isClockType(state.inputType)) {
+            val clockCtx = androidx.compose.ui.platform.LocalContext.current
+            val haveClock = remember { com.eumeter.app.family.Euclock.installed(clockCtx) }
+            if (haveClock) {
+                val clockUid by androidx.compose.runtime.produceState<String?>(null, metricId) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching {
+                            dagger.hilt.android.EntryPointAccessors.fromApplication(clockCtx.applicationContext, com.eumeter.app.family.ClockDoorEntryPoint::class.java)
+                                .metricRepository().getMetricUid(metricId)
+                        }.getOrNull()
+                    }
+                }
+                TextButton(onClick = { clockUid?.let { com.eumeter.app.family.Euclock.open(clockCtx, it, state.name) } }, enabled = clockUid != null) {
+                    EuLabel("In euclock"); Spacer(Modifier.width(6.dp)); Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, contentDescription = null, modifier = Modifier.size(14.dp))
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+        }
+
         // ROUTINES: what follows this alarm being turned off ("awake" true,
         // a survey asked) — a new routine with this alarm already chosen.
         if (state.inputType == Metric.InputType.ALARM) {

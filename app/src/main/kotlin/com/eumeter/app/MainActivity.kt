@@ -295,6 +295,11 @@ open class MainActivity : ComponentActivity() {
                         .firstOrNull { it.uid == link.id } ?: return@launch
                     val noteLike = m.inputType.equals("NOTE", true) || m.inputType.equals("TODO", true)
                     pendingRoute.value = when {
+                        // eumeter's OWN EDITOR for it (euclock's "Edit in eumeter": the quick-alarm
+                        // editor, the timer's and the reminder's, with every option eumeter has)
+                        link.params["do"] == "edit" && !noteLike -> com.eumeter.app.ui.navigation.Screen.MetricDetail.route(m.id)
+                        link.params["do"] == "reminders" && m.inputType.equals("REMINDER", true) ->
+                            com.eumeter.app.ui.navigation.Screen.ReminderManager.route(m.id)
                         link.kind == "note" || noteLike -> com.eumeter.app.ui.navigation.Screen.NoteEditor.route(m.id)
                         else -> com.eumeter.app.ui.navigation.Screen.MetricData.route(m.id)
                     }

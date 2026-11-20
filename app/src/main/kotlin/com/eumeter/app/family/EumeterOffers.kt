@@ -38,6 +38,10 @@ interface RoutineDoorEntryPoint {
  *    says it is from ([FamilyTriggers.vet]). Nothing else of the record is
  *    told: a want is a trigger id and the parameter values the person chose
  *    from that same app's offer.
+ *  - `clock-list`, `clock-edit`, `clock-arm`, `clock-delete`, `clock-timer`,
+ *    `clock-answers` — euclock, the richer home for eumeter's alarms, timers
+ *    and reminders ([ClockDoor]; docs/EUCLOCK.md). The record and the one
+ *    ringing engine stay eumeter's; euclock alone may ask.
  */
 class EumeterOffers : EuOffers {
     override fun offers(ctx: Context): List<String> = listOf(
@@ -49,6 +53,9 @@ class EumeterOffers : EuOffers {
         // the record navigator's asks (RecordAsk): the same link-borne, always-confirmed path
         *com.eumeter.ui.files.core.RecordAsk.OPS.toTypedArray(),
         FamilyTriggers.OP_WANTED, FamilyTriggers.OP_FIRE,
+        // euclock: every alarm, timer and reminder, read and changed through eumeter's own
+        // config and engines (ClockDoor; eu-common FamilyClock). Answered to euclock alone.
+        *com.eumeter.common.FamilyClock.OPS.toTypedArray(),
     )
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = when (method) {
@@ -58,6 +65,8 @@ class EumeterOffers : EuOffers {
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? = when (method) {
         FamilyTriggers.OP_WANTED, FamilyTriggers.OP_FIRE -> runCatching { triggers(ctx, method, arg, caller) }.getOrNull()
+        in com.eumeter.common.FamilyClock.OPS ->
+            if (ClockDoor.allowed(ctx, caller)) runCatching { ClockDoor(ctx).answer(method, arg) }.getOrNull() else null
         else -> answer(ctx, method, arg, extras)
     }
 
