@@ -129,6 +129,42 @@ function inName(hay, x) {
   return false;
 }
 
+/**
+ * Does a name hold what was typed as a NAME is typed (Jim, 2026-11-20: "typing a restaurant's
+ * name must find it")? Every word at a word start, in order, as inName reads one — and, as
+ * a person types, the last word may still be unfinished ("cafe madr", "vapia"); with the spaces
+ * dropped as well ("mc donalds" for McDonald's, "dean david" for dean&david).
+ * `hay` and `q` are folded (normalize). Used for whole names only, never for one known word.
+ */
+export function nameTyped(hay, q, { partial = true } = {}) {
+  if (!hay || !q || q.length < 3) return false;
+  if (inName(hay, q)) return true;
+  const ws = q.split(' ');
+  const last = ws[ws.length - 1];
+  if (partial && last.length >= 4) {
+    for (let i = hay.indexOf(q); i >= 0; i = hay.indexOf(q, i + 1)) if (i === 0 || hay[i - 1] === ' ') return true;
+  }
+  const tight = q.replace(/ /g, '');
+  if (tight.length < 5) return false;
+  for (let i = 0; i < hay.length; i++) {
+    if (i > 0 && hay[i - 1] !== ' ') continue;
+    const rest = hay.slice(i).replace(/ /g, '');
+    if (rest.startsWith(tight)) {
+      if (partial || rest.length === tight.length) return true;
+      // A whole word must end where the typed one does (the next letter starts a word of the name).
+      let n = 0, j = i;
+      for (; j < hay.length && n < tight.length; j++) if (hay[j] !== ' ') n++;
+      if (j === hay.length || hay[j] === ' ') return true;
+    }
+  }
+  return false;
+}
+
+/** The place's names, folded: its own, its names in other languages, Google's. */
+export function foldedNames(place) {
+  return [place.name, ...Object.values(place.names || {}), place.google?.displayName?.text].filter(Boolean).map(normalize);
+}
+
 function addChip(map, chip) {
   const key = chipKey(chip.type, chip.ref);
   const prev = map.get(key);
@@ -661,6 +697,10 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
       // another language? Of two equally strong name matches the local one lists first (localNamesFirst).
       const own = place.name ? normalize(place.name) : '';
       if (hay.some((h) => atWordStart(h, q))) push(SOURCES.OSM, `name contains “${chip.raw || q}”`, chip.weight, 1, { via: own && atWordStart(own, q) ? 'local' : 'other' }); // as typed ("späti"), not as compared ("spati")
+      // A name being typed (a word nobody knows is in it: ctx.named): its last word may be unfinished
+      // ("vapia"), its spaces may differ ("mc donalds" for McDonald's). Known words alone never get
+      // this — "pho" is still not in "Phoenix".
+      else if (ctx.named && hay.some((h) => nameTyped(h, q))) push(SOURCES.OSM, `name contains “${chip.raw || q}”`, chip.weight, 1, { via: own && nameTyped(own, q) ? 'local' : 'other' });
       else {
         const parts = q.split(' ').filter((w) => w.length > 2);
         const found = parts.filter((p) => hay.some((h) => atWordStart(h, p)));

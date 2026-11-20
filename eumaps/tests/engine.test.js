@@ -5,7 +5,7 @@
 import { Knowledge, normalize } from '../web/src/knowledge.js';
 import { parseOpeningHours, evaluate, opensAfter, opensBefore, hoursStaleness, nowAt, nowIn, weekHours, sunTimes, easter, openThrough } from '../web/src/hours.js';
 import { placeFromOsm, distanceM, kindsCompatible, mapsHandoff, googleMapsUrl, geoUri, isGenericName } from '../web/src/places.js';
-import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES, TIER } from '../web/src/search.js';
+import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES, TIER, nameTyped } from '../web/src/search.js';
 import { encodeState, parseState } from '../web/src/state.js';
 import { hoursLabel, renderGearMenu, renderPlaceCard, renderLegend } from '../web/src/ui.js';
 import { SearchSession, paddedArea, rigidArea, movedAway, inArea, MIN_HALF_SPAN_M, AREA_PAD } from '../web/src/area.js';
@@ -42,6 +42,13 @@ async function main() {
   eq(normalize("Po' Boy"), 'po boy', 'drops apostrophes');
   eq(normalize('饺子馆'), '饺子馆', 'keeps CJK');
 
+  section('a place by its name');
+  ok(nameTyped(normalize("McDonald's"), normalize('mcdonalds')), 'an apostrophe is not needed');
+  ok(nameTyped(normalize("McDonald's"), normalize('mc donalds')), 'nor the name\'s own spacing');
+  ok(nameTyped(normalize('Café Madrid'), normalize('cafe madr')), 'the last word may still be being typed');
+  ok(nameTyped(normalize('dean&david'), normalize('dean david')), 'a sign\'s ampersand');
+  ok(!nameTyped(normalize('Phoenix'), normalize('pho')) && !nameTyped(normalize('Chocolaterie'), normalize('late')), 'never from the middle of a word, never a short word inside a long one');
+  ok(!nameTyped(normalize('Café Madrid'), normalize('madrid cafe')), 'the words in their order');
   section('hours');
   const h1 = parseOpeningHours('Mo-Fr 10:00-22:00; Sa 11:00-02:00; Su off');
   ok(h1 && h1.length === 3, 'parses three rules');

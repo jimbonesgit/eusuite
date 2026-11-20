@@ -5,7 +5,7 @@ import { OverpassClient, tilesForBounds, MAX_TILES_PER_VIEW, LiveError, liveMess
 import { keptAreas, keepArea, removeKept, clearUnkept } from './keep.js';
 import { placeFromOsm, placeFromTile, placeFromLabel, setGeneralKinds, KINDS, KIND_GROUPS, distanceM, fmtDistance, googleMapsUrl, streetAddress, nameLine } from './places.js';
 import { Gazetteer } from './names.js';
-import { parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, TIER } from './search.js';
+import { parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, TIER, nameTyped, foldedNames } from './search.js';
 import { FOOD_SHOPS } from './kinds.js';
 import { readState, writeState, forgetWritten } from './state.js';
 import { nowAt, nowIn, evaluate as evaluateHours } from './hours.js';
@@ -1208,9 +1208,12 @@ async function searchNamesOnline() {
 function gotoHits() {
   const q = app.state.query;
   if (!q.trim()) return [];
-  const all = [...(app.remote?.q === q ? app.remote.hits : []), ...app.goto, ...(app.streetHits?.q === q ? app.streetHits.hits : [])];
+  const near = app.nearName?.query === q ? app.nearName.hits : [];
+  // A street half a world away answers nobody looking for a restaurant here (a street of that name thousands of km off was listed first).
+  const streets = (app.streetHits?.q === q ? app.streetHits.hits : []).filter((h) => h.m == null || h.m < 300000 || !(near.length || app.namedHere));
+  const all = [...near, ...(app.remote?.q === q ? app.remote.hits : []), ...app.goto, ...streets];
   const seen = new Set();
-  return all.filter((h) => { const k = `${h.name}|${h.lat.toFixed(3)},${h.lon.toFixed(3)}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 8);
+  return all.filter((h) => { const k = `${h.name}|${h.lat.toFixed(3)},${h.lon.toFixed(3)}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10);
 }
 
 /**
@@ -1219,7 +1222,8 @@ function gotoHits() {
  * places IN it); a named feature keeps the words, so searching there finds it in full.
  */
 function goTo(hit) {
-  const known = hit.key && app.places.get(hit.key);
+  const known = hit.place || (hit.key && app.places.get(hit.key));
+  if (hit.place && !app.places.has(hit.place.key)) app.places.set(hit.place.key, hit.place);
   const place = known || { key: `goto:${hit.lat.toFixed(5)},${hit.lon.toFixed(5)}`, source: 'goto', osm: null, kind: hit.kind && KINDS[hit.kind] ? hit.kind : 'named_place', label: hit.what, name: hit.name, lat: hit.lat, lon: hit.lon, cuisines: [], diet: {}, names: hit.names || {}, tags: {}, hours: null, hoursRaw: null, general: true };
   if (!hit.kind && app.state.query) {
     app.state.query = ''; app.state.chipOverrides = {}; app.state.scroll = 0;
@@ -1317,6 +1321,80 @@ function areaNames() {
   return out;
 }
 
+// ── a place by its NAME (Jim, 2026-11-20: "searching places by name doesn't work, only their
+// categories"). The engine weighs a name match as one reason among many, so "Café Madrid" sank
+// under a hundred cafés and "Bayerischer Bahnhof" under the stations. A name typed whole is what
+// the person means: those places lead the list, and places of that name just beyond the searched
+// area (the rest of the city, on this device) are offered next — nothing is sent anywhere.
+
+/** What was typed, as a name: folded, one term, at least 3 letters — or null. */
+function typedName() {
+  const q = normalize(app.state.query);
+  if (q.length < 3 || (app.parsed?.terms?.length || 0) > 1) return null;
+  return q;
+}
+
+/** Is what was typed meant as a name? Several words ("burger king", "cafe madrid") or a word nobody knows. One known word ("pizza") is a kind of food. */
+function nameMeant(q) { return !!q && (q.includes(' ') || app.parsed.unknown.length > 0); }
+
+/** The places whose name holds the whole of what was typed come first, as answers; the rest keep their order. */
+function liftNamed(results) {
+  const q = typedName();
+  app.namedHere = 0;
+  if (!nameMeant(q)) return;
+  const hit = [], rest = [];
+  for (const r of results) (foldedNames(r.place).some((h) => nameTyped(h, q)) ? hit : rest).push(r);
+  if (!hit.length) return;
+  for (const r of hit) { r.tier = TIER.ANSWER; r.direct = true; r.byName = true; }
+  app.namedHere = hit.length;
+  results.splice(0, results.length, ...hit, ...rest);
+}
+
+/**
+ * Places of that name beyond the searched area, from what this device holds: the places loaded
+ * around it and, where the baked layer covers, the bundles around (a whole city). Rows that take
+ * the map there. Read once per query; nothing leaves the device.
+ */
+async function findNamedBeyond(b, origin) {
+  const q = typedName();
+  const query = app.state.query;
+  if (!nameMeant(q) || !b) { app.nearName = null; return; }
+  if (app.nearName?.query === query) return;
+  app.nearName = { query, hits: [] };
+  const seen = new Set(app.results.map((r) => r.place.key));
+  const found = new Map();
+  const take = (p) => {
+    if (!p?.name || seen.has(p.key) || found.has(p.key) || inArea(b, p.lat, p.lon)) return;
+    if (foldedNames(p).some((h) => nameTyped(h, q))) found.set(p.key, p);
+  };
+  for (const p of app.places.values()) take(p);
+  const layer = app.overpass?.layer;
+  const c = origin || { lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2 };
+  try {
+    if (layer && (await layer.load())) {
+      const z = 12, n = 2 ** z;
+      const x0 = Math.floor(((c.lon + 180) / 360) * n), r = (c.lat * Math.PI) / 180;
+      const y0 = Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n);
+      const keys = [];
+      for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) { const k = `${x0 + dx}/${y0 + dy}`; if (layer.index?.tileSet?.has(k)) keys.push(k); }
+      const bundles = await Promise.allSettled(keys.map((k) => layer.bundle(k)));
+      for (const got of bundles) if (got.status === 'fulfilled') for (const e of got.value) {
+        const nm = e.tags && (e.tags.name || Object.entries(e.tags).find(([k]) => k.startsWith('name:'))?.[1]);
+        if (!nm) continue;
+        // Cheap test on the raw tags first; the place is built only for a likely one.
+        const names = Object.entries(e.tags).filter(([k, v]) => v && (k === 'name' || k.startsWith('name:') || k === 'alt_name' || k === 'short_name')).map(([, v]) => normalize(v));
+        if (!names.some((h) => nameTyped(h, q))) continue;
+        take(placeFromOsm(e));
+      }
+    }
+  } catch { /* the layer unreadable now: what was loaded is all there is */ }
+  if (app.nearName?.query !== query) return;
+  app.nearName.hits = [...found.values()]
+    .map((p) => ({ name: p.name, names: p.names, what: KINDS[p.kind] || p.label || 'Place', lat: p.lat, lon: p.lon, key: p.key, kind: p.kind, place: p, zoom: 17, m: c ? distanceM(c.lat, c.lon, p.lat, p.lon) : null, near: true }))
+    .sort((x, y) => (x.m ?? 0) - (y.m ?? 0)).slice(0, 6);
+  if (app.nearName.hits.length) { app.listSig = ''; renderList(); }
+}
+
 function runSearch() {
   if (!app.knowledge) return;
   app.parsed = parseTerms(app.state.query, app.knowledge, { readings: app.state.readings });
@@ -1373,6 +1451,8 @@ function runSearch() {
   }
   app.results = searchPlaces(inView, chips, filters, app.state.sort, ctx);
   applyCats(inView, ctx);
+  liftNamed(app.results);
+  if (hasWords) findNamedBeyond(b, origin);
   // Nothing searched: what is around here, over every food place in the area (renderOverview).
   app.overview = hasWords ? null : overviewOf(inView, origin);
   renderChips($('#chips'), app.parsed.chips, app.state.chipOverrides, (key, weight) => {
@@ -2060,13 +2140,18 @@ function renderList() {
       onCuisine: (c) => searchKind(c.label),
     }));
   }
-  // Places elsewhere by that name lead: whoever types "Dresden Hauptbahnhof" in Leipzig wants to go there.
-  if (goto.length) {
-    frag.append(el('li', { class: 'goto-head' }, 'By that name, elsewhere'));
-    for (const h of goto) frag.append(renderGotoRow(h, { units: u, onGo: goTo }));
+  // Places elsewhere by that name lead: whoever types "Dresden Hauptbahnhof" in Leipzig wants to go there —
+  // unless places of that name are right here: then they lead, and the others follow them.
+  const gotoRows = () => {
+    const near = goto.filter((h) => h.near), far = goto.filter((h) => !h.near);
+    if (near.length) { frag.append(el('li', { class: 'goto-head' }, 'By that name, nearby')); for (const h of near) frag.append(renderGotoRow(h, { units: u, onGo: goTo })); }
+    if (far.length) { frag.append(el('li', { class: 'goto-head' }, 'By that name, elsewhere')); for (const h of far) frag.append(renderGotoRow(h, { units: u, onGo: goTo })); }
     if (app.remote?.q === app.state.query && app.remote.hits.length) frag.append(el('li', { class: 'goto-credit' }, app.remote.credit));
-  }
+  };
+  const namedFirst = app.namedHere > 0;
+  if (goto.length && !namedFirst) gotoRows();
   for (const [i, r] of shown.entries()) {
+    if (namedFirst && goto.length && i === app.namedHere) gotoRows();
     const prev = i ? shown[i - 1].tier : TIER.ANSWER;
     if (app.state.query && r.tier !== TIER.ANSWER && (i === 0 || prev === TIER.ANSWER) && r.tier < TIER.RELATED) frag.append(possibleHeading(answers));
     if (app.state.query && r.tier === TIER.RELATED && (i === 0 || prev < TIER.RELATED)) frag.append(relatedHeading(answers || shown.some((x) => x.tier < TIER.RELATED)));
@@ -2074,6 +2159,7 @@ function renderList() {
     if (r.place.google?.id && app.ratings.needs(r.place)) app.ratings.observe(row, r.place);
     frag.append(row);
   }
+  if (namedFirst && goto.length && shown.length <= app.namedHere) gotoRows();
   if (app.results.length > shown.length) {
     const more = Math.min(300, app.results.length - shown.length);
     frag.append(el('li', { class: 'more-rows' }, el('button', { type: 'button', class: 'btn text', onClick: () => { app.listLimit += 300; app.listSig = ''; renderList(); renderMarkers(); } }, `Show ${more} more`)));
@@ -2100,6 +2186,9 @@ function renderList() {
     } else if (app.parsed.terms.length > 1 && app.state.match === 'all') {
       say(el('div', { class: 'big' }, 'Nothing here matches all of them'), el('div', {}, `“${app.parsed.terms.map((t) => t.raw).join('”, “')}”`), thinNote(),
         el('button', { type: 'button', class: 'btn tonal small', onClick: () => { app.state.match = 'any'; persist(); runSearch(); scheduleGoogle(); } }, 'Show places matching any'));
+    } else if (goto.some((h) => h.near)) {
+      // Not in the area searched, but places of that name are on this device just beyond it (listed above).
+      say(el('div', { class: 'big' }, `“${app.state.query}” is not in the area searched`), el('div', {}, 'Places by that name nearby are listed above: a tap takes the map there.'));
     } else {
       say(el('div', { class: 'big' }, `No matches for “${app.state.query}” here`), thinNote(), el('div', {}, app.parsed.unknown.length ? `“${app.parsed.unknown.join('”, “')}” isn’t a word eumaps knows yet. ` : '', 'Try a cuisine, a dish, a kind of place or a thing you need, or zoom out.'));
       // A word nobody knows: say what it means (kept on this device) — or, as a name, ask where it is.
