@@ -61,6 +61,7 @@ telephoto       = "0.15.1"
 coil3           = "3.1.0"
 highlights      = "1.0.0"
 androidx-webkit = "1.12.1"
+odr-core        = "7.8.0"
 
 [libraries]
 # Core
@@ -131,6 +132,7 @@ coil3-svg                   = { group = "io.coil-kt.coil3",     name = "coil-svg
 coil3-video                 = { group = "io.coil-kt.coil3",     name = "coil-video",            version.ref = "coil3" }
 highlights                  = { group = "dev.snipme",           name = "highlights",            version.ref = "highlights" }
 androidx-webkit             = { group = "androidx.webkit",      name = "webkit",                version.ref = "androidx-webkit" }
+odr-core-android            = { group = "app.opendocument",     name = "odr-core-android",      version.ref = "odr-core" }
 androidx-test-ext-junit     = { group = "androidx.test.ext",    name = "junit",                 version.ref = "androidx-test-ext" }
 espresso-core               = { group = "androidx.test.espresso", name = "espresso-core",       version.ref = "espresso" }
 

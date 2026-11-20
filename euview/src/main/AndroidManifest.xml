@@ -60,6 +60,13 @@
                 <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet" />
                 <data android:mimeType="application/vnd.oasis.opendocument.presentation" />
                 <data android:mimeType="application/msword" />
+                <!-- more office kinds the layout engine reads (OpenDocument.core) -->
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/vnd.ms-powerpoint" />
+                <data android:mimeType="application/vnd.oasis.opendocument.graphics" />
+                <data android:mimeType="application/vnd.apple.pages" />
+                <data android:mimeType="application/vnd.apple.numbers" />
+                <data android:mimeType="application/vnd.apple.keynote" />
                 <data android:mimeType="application/rtf" />
                 <data android:mimeType="application/epub+zip" />
                 <!-- books foliate-js reads (MOBI/AZW3, FB2, comics) -->
@@ -115,6 +122,13 @@
                 <data android:mimeType="application/vnd.oasis.opendocument.spreadsheet" />
                 <data android:mimeType="application/vnd.oasis.opendocument.presentation" />
                 <data android:mimeType="application/msword" />
+                <!-- more office kinds the layout engine reads (OpenDocument.core) -->
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/vnd.ms-powerpoint" />
+                <data android:mimeType="application/vnd.oasis.opendocument.graphics" />
+                <data android:mimeType="application/vnd.apple.pages" />
+                <data android:mimeType="application/vnd.apple.numbers" />
+                <data android:mimeType="application/vnd.apple.keynote" />
                 <data android:mimeType="application/rtf" />
                 <data android:mimeType="application/epub+zip" />
                 <!-- books foliate-js reads (MOBI/AZW3, FB2, comics) -->

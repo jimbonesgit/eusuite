@@ -70,11 +70,16 @@ object Engines {
         ground: Color,
         bridge: EngineBridge,
         onGone: () -> Unit,
+        /** More of the app's own answers by path prefix (the office engine's pages: "/office/"). */
+        extra: Map<String, WebViewAssetLoader.PathHandler> = emptyMap(),
+        /** Told when a page has loaded (the office pages are the engine's: euview hooks into them then). */
+        onPage: (WebView) -> Unit = {},
     ): WebView {
         val token = java.util.UUID.randomUUID().toString()
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", AssetHandler(ctx.applicationContext))
             .addPathHandler("/doc/", DocHandler(ctx.applicationContext, source, docMime, token))
+            .apply { extra.forEach { (prefix, h) -> addPathHandler(prefix, h) } }
             .build()
         return WebView(ctx).apply {
             settings.apply {
@@ -104,6 +109,8 @@ object Engines {
 
                 // the page never navigates: links are handled by the engine page and euview
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
+                override fun onPageFinished(view: WebView, url: String?) { onPage(view) }
 
                 // A huge scanned PDF can make the system kill the page's renderer (Zotero Android met it,
                 // 2026-11-18). Say so and let the viewer offer to reload, instead of taking euview down.

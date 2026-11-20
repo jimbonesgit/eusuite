@@ -29,6 +29,8 @@ object Viewers {
             kind == FileKind.IMAGE -> { m -> PictureBody(source, m) }
             // foliate-js: EPUB, MOBI/AZW3, FB2, CBZ as pages (else EPUB reads as one document in the shared viewer)
             Books.isBook(source) && has("foliate") -> { m -> BookEngineBody(source, m) }
+            // OpenDocument.core: documents, sheets, slides as pages, light editing (its "Text" chip keeps the shared reader)
+            Office.isOffice(source) && Office.available -> { m -> OfficeEngineBody(source, m) }
             // pdf.js, when fetch.sh's engines were built in (else the shared page viewer, Android's PdfRenderer)
             kind == FileKind.PDF && has("pdfjs") -> { m -> PdfEngineBody(source, m) }
             else -> null

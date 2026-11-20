@@ -1,4 +1,8 @@
-> The base question is re-opened in EUVIEW_BASE.md.
+> **Route C is under way (2026-11-20):** euview is our own Compose shell
+> with upstream engines for the hard kinds (docs/EUVIEW_BASE.md). Where the
+> library picks below were overtaken, they say so. What exists today is in
+> "What is built" at the end, and what Jim still decides is under
+> "Decisions still open for Jim".
 
 # euview: the plan, and what it is built on
 
@@ -89,7 +93,12 @@ Weighed and not picked:
 
 ## PDF
 
-**Picked: PDFium, through PdfiumAndroidKt 1.0.35 — pages drawn as Telephoto
+**Superseded (2026-11-20): PDFs now open in pdf.js** (see "What is built").
+PDFium was never wired in: PdfiumAndroidKt 1.0.35 turned out to be built
+with Kotlin 2.2, which this build (2.0.21) cannot link. What follows is the
+earlier reasoning, kept for the record.
+
+**Was picked: PDFium, through PdfiumAndroidKt 1.0.35 — pages drawn as Telephoto
 tiles.**
 
 | | |
@@ -131,7 +140,10 @@ Weighed and not picked:
 
 ## EPUB and other books
 
-**Picked: Readium kotlin-toolkit 3.1.2** (navigator + streamer).
+**Superseded (2026-11-20): books now open in foliate-js** (see "What is
+built"). Readium was never wired in.
+
+**Was picked: Readium kotlin-toolkit 3.1.2** (navigator + streamer).
 
 | | |
 |---|---|
@@ -156,7 +168,12 @@ MOBI/AZW3/FB2: only MuPDF reads these among the light options.
 
 ## Office documents (docx, odt, xlsx, ods, pptx, odp, rtf, doc)
 
-**Picked: keep euview's own readers** (`ui-core/…/files/formats`: Docx, Xlsx,
+**Superseded (2026-11-20): office files now open in OpenDocument.core**,
+laid out as pages, with light editing (see "What is built";
+docs/EUOFFICE_RESEARCH.md). Its localhost server is not used, so euview
+still has no permission. euview's own readers stay as the "Text" view.
+
+**Was picked: keep euview's own readers** (`ui-core/…/files/formats`: Docx, Xlsx,
 Pptx, Odf, Rtf, DocLegacy — zip plus a small XML reader, no library). They
 show a document's text with headings, lists, tables and pictures, a sheet as
 tables, a deck's slides as their words and pictures; a docx's plain
@@ -237,7 +254,8 @@ What Zotero offers, and what euview can do with it without a network:
 | The official **Zotero Android app** | — | keeps its library in its own private storage; as far as can be found it exposes no content or documents provider to other apps, only Share / Open with for one attachment at a time — which euview already receives |
 | Zotero's **WebDAV file sync** folder | the person's own WebDAV storage reaching the phone | attachments only, each as `KEY.zip` (+ `KEY.prop`); no titles or collections |
 
-**Built: the data folder, and library exports**, both through the system
+**Built (as of 2026-11-20 commit 1620238; checked against the code): the
+data folder, and library exports**, both through the system
 folder picker:
 
 - *Set up*: "Add Zotero" asks for the folder that holds `zotero.sqlite`
@@ -245,20 +263,21 @@ folder picker:
   own cache — **never writes to the person's copy** — and reads it there.
   When the folder's database changes (a newer copy synced in), euview reads
   it again.
-- *Browse*: My Library and group libraries, the collection tree, items in a
-  collection with title, authors and year, sorted and viewed with the
-  family's controls; Unfiled; search across titles and authors.
+- *Browse*: My Library and group libraries, the collection tree, All
+  items, Unfiled, and the items of a collection with title, authors and
+  year. Items are sorted with the family's sort control (title, creator,
+  year, date added) and searched across title, creators and year.
 - *An item*: its fields (all selectable and copyable), its notes as text,
   its attachments. Stored files (`storage/KEY/file.pdf`) open in euview;
   linked files open when they lie under the picked folder.
-- *Annotations*: a PDF opened from Zotero shows the item's Zotero
-  highlights and underlines on its pages, and lists every annotation
-  (highlight, note, image, ink, underline, text) with its page, text and
-  comment, tappable to jump to its page.
+- *Annotations*: listed on the item page under each file, with type
+  (highlight, note, image, ink, underline, text), page, text, comment and
+  colour. **Not yet drawn on the PDF's pages**, and not tappable to a
+  page (an earlier version of this page said they were).
 - *A library export*: a picked folder with a `.bib` file. Items come from
   BibTeX (Zotero's own export or Better BibTeX); attachment paths are
-  resolved relative to the folder (Zotero's "files/…" layout), or by
-  `storage/KEY/name`, or by file name.
+  resolved relative to the folder (Zotero's "files/…" layout, as the
+  `file` field gives them). There is no search by bare file name yet.
 
 What euview does **not** do: write anything into Zotero. Zotero itself warns
 that its database must only be changed by Zotero, and a written copy would
@@ -304,12 +323,191 @@ be overwritten (or conflict) at the next sync anyway.
    its current release (Telephoto 0.19, Coil 3.6, PdfiumAndroidKt 2.x,
    Readium 3.4, Highlights 1.2). That is a family-wide change, not euview's.
 
-## What is built (2026-11-20)
+## What is built (2026-11-20, route C, first stage)
 
-Corrected 2026-11-20: an earlier version of this section listed screens as
-built that were never written. In the tree there are only the dependency
-lines (euview/build.gradle.kts, gradle/libs.versions.toml), `Library.kt`
-(Zotero reading, unfinished), `CodeColours.kt`, and two hooks in ui-core's
-shared viewers (`FilePlatform.bodyFor`, `FilePlatform.highlight`), all
-uncommitted. euview as installed is still the old one. The route is waiting
-on Jim's decision in EUVIEW_BASE.md.
+Written to match the code in the tree, and nothing more. **Compiled and
+unit-tested only: none of it has been run on a phone or an emulator.** The
+two web host pages were run in desktop Chrome (headless) against the
+fetched engines: a PDF loaded, its outline, find counts, thumbnails, go to
+page and night all answered; an EPUB loaded with its contents, turned
+pages, was searched and jumped to a match. The office engine was checked
+only by reading its Java bindings and its embedded scripts; it has not been
+run.
+
+APK (debug, arm64-v8a + x86_64): **40.3 MB** for both ABIs; one phone gets about 29 MB (arm64 only). That breaks down as: before office 16.9 MB (pictures, pdf.js 6.6 MB uncompressed, foliate-js 0.3 MB, Media3), and office adds `libodr_jni.so` about 10 MB per ABI after AGP's strip, plus `libc++_shared.so` 1.2 MB
+
+### Engines, and where they come from
+
+| Kind | Engine | Licence | How it gets here |
+|---|---|---|---|
+| PDF | pdf.js 6.5.438 (`pdfjs-dist`, legacy build) | Apache-2.0 | `euview/fetch.sh`: the npm registry's tarball, SHA-256 pinned |
+| EPUB, MOBI/AZW3, FB2/FBZ, CBZ | foliate-js at commit 78914ae (2026-05-01) | MIT | `euview/fetch.sh`: GitHub's archive of that commit, SHA-256 pinned |
+| Office | OpenDocument.core 7.8.0 (`app.opendocument:odr-core-android`) | MPL-2.0 | Maven Central, like any dependency |
+| Pictures | Telephoto 0.15.1 + Coil 3.1.0 | Apache-2.0 | Maven |
+| Code colours | Highlights 1.0.0 | Apache-2.0 | Maven |
+| Web host | androidx.webkit 1.12.1 (`WebViewAssetLoader`) | Apache-2.0 | Maven |
+
+**Fetched, not vendored.** pdf.js is about 30 MB unpacked (6.6 MB of it
+shipped). Upstream code is never committed, as with eumail. `fetch.sh`
+needs only curl and tar: there is no Node and no build step. foliate-js is
+plain ES modules (its README: "There's no build step") and ships its own
+prebuilt `vendor/zip.js` and `vendor/fflate.js`. Its vendored pdf.js is
+left out. The files go to `~/Documents/GitHub/euview-engines`
+(`src/` = the archives unpacked, `out/assets/engines/` = what ships, each
+with its `LICENSE` and a `VERSION` line). `euview/build.gradle.kts` adds
+`out/assets` when it exists. Without it the build still succeeds, says so
+in the log, and PDFs and books fall back to the shared viewers. Each
+engine's licence file ships inside the APK beside it
+(`assets/engines/pdfjs/LICENSE`, `assets/engines/foliate/LICENSE`, and the
+wasm decoders' `LICENSE_*` files).
+
+**Still no permission.** The manifest keeps no permission at all. Each
+engine runs in a WebView (`Engines.kt`) with:
+- no file or content access, no storage and no zoom of its own;
+- network loads blocked;
+- every request answered from inside the app by `WebViewAssetLoader`:
+  `/assets/` for our host pages and the engines, `/doc/<token>` for the
+  open file (streamed from its grant), `/office/` for the office engine's
+  pages. Everything else gets an empty 404.
+
+The host pages carry a strict Content-Security-Policy. A book's own
+scripts are blocked by it, because the CSP is inherited by foliate's blob
+frames. The page talks back through one method (`euview.post`). Links out
+of a document go to the system chooser. A killed renderer (a huge scan)
+rebuilds the view twice, then says so, instead of crashing euview.
+
+### By kind
+
+- **Start screen** (`Home.kt`, `ZoteroScreens.kt`, `Library.kt`):
+  - Recents with small pictures, made when a file is opened: a picture
+    itself, a PDF's first page, a video's frame. They are kept in euview's
+    own files. A recent whose grant has gone says so instead of failing.
+    Recents can be switched off in Settings › "Remember recent files"; off
+    forgets them.
+  - Places: folders added through the system folder picker, with a lasting
+    read grant and no storage permission. They are browsed with folders
+    first, sort Name/Modified/Size/Kind, and list or grid. Images and
+    videos in a folder show their picture.
+  - Zotero, offline and read-only (`ZoteroData.kt`), from either a data
+    folder or a library export:
+    - **Data folder:** euview copies `zotero.sqlite` (and its `-wal`) into
+      its cache and reads that copy, copying again when the folder's file
+      changes. The person's copy is never opened for writing.
+      - Browse: My Library, group libraries, the collection tree, All and
+        Unfiled.
+      - Items: sorted by title, creator, year or date added, with search.
+      - An item: its fields and creators (selectable), its files (stored
+        `storage/KEY/…` and base-relative linked files open in euview),
+        its notes as text, and each file's Zotero annotations (type, page,
+        text, comment, colour).
+    - **Library export:** a `.bib` with Zotero's or Better BibTeX's `file`
+      field, giving items and their files.
+  - Open a file.
+  - Sort and view use the family's `EuListBar`, `EuSortButton` and
+    `EuViewToggle`, remembered per screen in `eu_lists`.
+- **Pictures** (`Pictures.kt`): Telephoto sub-samples, so zoom is sharp to
+  the last pixel and nothing too big is drawn. This is the "goes dark" fix.
+  Coil decodes animated GIF/WebP and HEIF/AVIF where the phone can. SVG
+  stays on the shared viewer, which can also edit its source.
+- **PDF** (`PdfEngine.kt`, `assets/host/pdf-host.mjs`): pdf.js's
+  `PDFViewer` component draws only the pages. Our Compose bar provides:
+  - page "3 / 120" (tap to go to a page);
+  - find, using the shared `FindBar`; pdf.js marks every match and counts
+    them;
+  - contents (the outline, tap to go);
+  - pages (a thumbnail grid rendered by pdf.js, current page marked);
+  - night (pages inverted, remembered);
+  - pinch zoom (pdf.js's own `TouchManager`);
+  - selectable text, with the system's Copy and Share;
+  - a password prompt;
+  - links out of the file go to the chooser.
+
+  The page you were on is remembered per file. Not built: annotations
+  (pdf.js's editor is present but switched off), forms are shown but not
+  saved, and there is no Zotero annotation overlay on the page (they are
+  listed on the item instead).
+- **Books** (`BookEngine.kt`, `assets/host/book-host.mjs`): EPUB, MOBI,
+  AZW3, FB2/FBZ and CBZ as pages, in the family's ground and ink and
+  euview's text size. The bar provides:
+  - the current chapter;
+  - previous and next page (swiping also turns pages);
+  - find through the whole book, with every match marked in the accent;
+  - contents;
+  - a slider through the book with a percentage.
+
+  The place is remembered per book as an EPUB CFI. Not built: TTS,
+  dictionary, highlights.
+- **Office** (`OfficeEngine.kt`): OpenDocument.core lays documents, every
+  sheet and every slide out as HTML pages. Several views appear as chips.
+  - **The spike's answer: yes, with no socket.** euview asks the engine
+    for each page's bytes (`HtmlService.exists / mimetype / write`) inside
+    `shouldInterceptRequest`. Upstream's localhost `HttpServer` (the only
+    reason its app has INTERNET) is never started. This is verified in the
+    bindings, not on a device (see the top of this section).
+  - Find uses the engine's own search (`odr.search`) through the shared
+    `FindBar`.
+  - **Edit** (only when euview was handed a write grant):
+    `odr.editing.enable()` → `odr.generateDiff()` → `Document.edit(diff)`
+    → `saveToMemory()` → written back through the grant.
+  - A **Text** chip shows euview's own content readers (the old view).
+    They are also offered when the engine can't read a file.
+  - Locked files ask for their password.
+  - The Kotlin stdlib that the AAR declares (2.2) is excluded, since its
+    bindings are plain Java.
+  - The AAR declares minCompileSdk 36, and this build's AGP 8.7.3 stops at
+    35, so euview's AAR-metadata check is switched off (`build.gradle.kts`)
+    until the family moves AGP/compileSdk up.
+- **Text and code:** the shared viewers, with code coloured by Highlights
+  in the family's colours (`CodeColours.kt`), inside archives too.
+- **Share and Open with** go through the system chooser and exclude euview
+  itself. Family apps are never forced.
+
+### Verified
+
+- `:euview:assembleDebug` and `:euview:testDebugUnitTest` pass. The new
+  tests (`LibraryZoteroRulesTest`) cover:
+  - recents and places rules;
+  - Zotero storage paths, years, creators and note text;
+  - BibTeX parsing and its `file` field;
+  - the engines' MIME types.
+- The ui-core hooks (`FilePlatform.bodyFor`, `.highlight`) are additive
+  with defaults.
+
+### Not built yet (the next stages, EUVIEW_BASE.md §5.2)
+
+- PDF and EPUB annotation (waits on the AGPL decision below).
+- Reading aloud, and dictionary.
+- Picture editing (crop and rotate).
+- 7z/RAR archives.
+- PDF forms and page reorder.
+- Zotero annotations drawn on the page.
+- Desktop euview.
+
+## Decisions still open for Jim
+
+1. **AGPL and Zotero's reader.** PDF runs on plain pdf.js (Apache-2.0),
+   behind `assets/host/pdf-host.mjs` and `PdfEngine.kt`. Zotero's reader
+   (AGPL-3.0, annotation-grade, the same view Zotero ships everywhere) can
+   replace that one page without touching the rest. Taking it makes euview
+   AGPL as a whole.
+2. **Office and the internet.** It is not needed: the interception route
+   avoids it. Kept here only in case a later engine version drops
+   `HtmlService.write`. Full office editing becomes a separate euoffice
+   (decided 2026-11-20; EUOFFICE_RESEARCH.md).
+3. **Zotero sync.** Today euview reads a copy of the data folder or an
+   export that you bring yourself. Live two-way sync could be:
+   - carried by eusync (recommended);
+   - a layered "euzotero" app;
+   - not done at all.
+4. **Collabora** as the euoffice base (vs ONLYOFFICE JS editors). This
+   only matters if euoffice goes ahead.
+5. **Where annotations go:**
+   - into the PDF file itself (offline);
+   - queued for eusync as real Zotero annotations;
+   - both;
+   - or kept only in euview.
+6. **Node on the build machine.** This is not needed today: everything is
+   prebuilt. Zotero's reader, if chosen, has no prebuilt Android bundle, so
+   it would need Node for `npm run build:android` (or an artefact built
+   elsewhere and copied in).
+7. **APK size.** See the line above. The office engine is most of it.

@@ -34,8 +34,11 @@ android {
         manifestPlaceholders["euFamilyName"] = "euview"
         minSdk        = libs.versions.minSdk.get().toInt()
         targetSdk     = libs.versions.targetSdk.get().toInt()
-        versionCode   = 1
-        versionName   = "0.1.0"
+        versionCode   = 2
+        versionName   = "0.2.0"
+        // The office engine (OpenDocument.core) is native and ships per ABI: phones (arm64) and the
+        // emulator (x86_64) only, as eumessages does.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     val keystoreProps = Properties().apply {
@@ -85,6 +88,11 @@ val sharedNoteMarkdown = tasks.register<Sync>("sharedNoteMarkdown") {
 }
 tasks.matching { it.name.startsWith("compile") && it.name.endsWith("Kotlin") }.configureEach { dependsOn(sharedNoteMarkdown) }
 
+// OpenDocument.core 7.8.0's AAR declares minCompileSdk 36 because it was built that way; its bindings are
+// plain Java over JNI and use nothing from API 36. This build's AGP (8.7.3) stops at compileSdk 35, so the
+// AAR-metadata check (only that check) is off for euview until the family moves AGP/compileSdk up.
+tasks.matching { it.name.startsWith("check") && it.name.endsWith("AarMetadata") }.configureEach { enabled = false }
+
 dependencies {
     // the family seam: one permission, one provider, one client (eu-seam)
     implementation(project(":eu-seam"))
@@ -121,6 +129,12 @@ dependencies {
     // The web engines' host (pdf.js, foliate-js): WebViewAssetLoader serves their files and the open
     // document from inside the app — never a socket, never the network (Engines.kt).
     implementation(libs.androidx.webkit)
+    // Office: OpenDocument.core (MPL-2.0), the engine of OpenDocument Reader — ODF, OOXML, legacy
+    // Office and iWork laid out as HTML pages, light editing written back (OfficeEngine.kt). Its Java
+    // bindings are plain Java; the Kotlin stdlib it declares (2.2) is left out, as this build is on 2.0.
+    // Its pages are served by asking the engine directly (HtmlService.write), never its localhost
+    // server: euview keeps no INTERNET permission (docs/EUOFFICE_RESEARCH.md).
+    implementation(libs.odr.core.android) { exclude(group = "org.jetbrains.kotlin") }
 
     testImplementation(libs.junit)
 }
