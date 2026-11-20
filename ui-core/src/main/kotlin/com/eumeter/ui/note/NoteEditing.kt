@@ -185,59 +185,26 @@ fun caretMovedVertically(layout: androidx.compose.ui.text.TextLayoutResult, t: I
 }
 
 /** How long a pointer must rest before a tooltip appears (mouse only). */
-const val TOOLTIP_HOVER_MS = 700L
+const val TOOLTIP_HOVER_MS = com.eumeter.look.EU_TOOLTIP_HOVER_MS
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+/**
+ * The family's tooltip (eu-look's [com.eumeter.look.EuTooltipBox], one
+ * implementation for every app): a long press with a thumb; with a mouse, a
+ * rest of [TOOLTIP_HOVER_MS] in a popup that never takes focus, so the next
+ * click lands. The pointer's dialect decides which.
+ */
 @Composable
 fun LabelTooltip(
     label: String,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val positionProvider = androidx.compose.material3.TooltipDefaults.rememberPlainTooltipPositionProvider()
-    // PlainTooltip is an extension on TooltipScope (imported), called
-    // on the lambda's receiver — a qualified name cannot reach it.
-    val tooltip: @Composable androidx.compose.material3.TooltipScope.() -> Unit =
-        { PlainTooltip { androidx.compose.material3.Text(label) } }
-    if (com.eumeter.ui.gesture.LocalPointerDialect.current == com.eumeter.ui.gesture.PointerDialect.Mouse) {
-        // A MOUSE: the tooltip is for the person who RESTS on a control,
-        // not for every pass of the pointer (Jim: "too forced and
-        // instant"). Material's own handling shows it the instant the
-        // pointer enters, and shows it in a FOCUSABLE popup that then
-        // swallows the next click outside it — the dead second click on
-        // the page gutters. So the hover is watched here: rest for
-        // [TOOLTIP_HOVER_MS], the label appears for a moment; leave, and
-        // it goes; and the popup never takes focus, so clicks land.
-        val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-        val hovered by interaction.collectIsHoveredAsState()
-        val state = androidx.compose.material3.rememberTooltipState(isPersistent = false)
-        androidx.compose.runtime.LaunchedEffect(hovered) {
-            if (hovered) {
-                kotlinx.coroutines.delay(TOOLTIP_HOVER_MS)
-                state.show()
-            } else {
-                state.dismiss()
-            }
-        }
-        androidx.compose.material3.TooltipBox(
-            positionProvider = positionProvider,
-            tooltip = tooltip,
-            state = state,
-            modifier = modifier.hoverable(interaction),
-            focusable = false,
-            enableUserInput = false,
-            content = content,
-        )
-    } else {
-        // A THUMB: the phone's long press, Material's own way.
-        androidx.compose.material3.TooltipBox(
-            positionProvider = positionProvider,
-            tooltip = tooltip,
-            state = androidx.compose.material3.rememberTooltipState(),
-            modifier = modifier,
-            content = content,
-        )
-    }
+    com.eumeter.look.EuTooltipBox(
+        label = label,
+        mouse = com.eumeter.ui.gesture.LocalPointerDialect.current == com.eumeter.ui.gesture.PointerDialect.Mouse,
+        modifier = modifier,
+        content = content,
+    )
 }
 
 @Composable

@@ -191,10 +191,8 @@ internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit,
     Column(Modifier.fillMaxSize()) {
         // ── the bar ──
         if (selected.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).heightIn(min = 48.dp).padding(end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Outlined.Close, "Done selecting") }
-                Text("${selected.size} selected", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1)
+            // the family's selection bar (eu-look EuSelectionBar)
+            com.eumeter.look.EuSelectionBar(selected.size, onClose = { selected = emptySet() }) {
                 IconButton(onClick = { selected = rows.filter { it.item != null }.map { it.key }.toSet() }) { Icon(Icons.Outlined.SelectAll, "Select all") }
                 val a = acts(chosen)
                 if (Act.DELETE in a) IconButton(onClick = { asking = Act.DELETE to chosen }) { EuDeleteIcon("Delete in eumeter") }

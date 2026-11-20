@@ -439,14 +439,9 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             BoxWithConstraints(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)) {
             val roomy = maxWidth >= 520.dp
             val selectAll = { selected = shown.map(::keyOf).toSet() }
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Outlined.Close, "Done selecting") }
-                Column(Modifier.weight(1f)) {
-                    Text("${selected.size} selected", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    chosen.filter { !it.isDir }.sumOf { it.size }.takeIf { it > 0 }?.let {
-                        Text(humanSize(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
-                    }
-                }
+            // the family's selection bar (eu-look EuSelectionBar): Close, "3 selected", the size picked, the actions
+            com.eumeter.look.EuSelectionBar(selected.size, onClose = { selected = emptySet() },
+                subtitle = chosen.filter { !it.isDir }.sumOf { it.size }.takeIf { it > 0 }?.let { humanSize(it) }) {
                 if (roomy) IconButton(onClick = selectAll) { Icon(Icons.Outlined.SelectAll, "Select all") }
                 if (!readOnly) {
                     IconButton(onClick = { onClip(Clip(chosen, move = false)); selected = emptySet() }) { Icon(Icons.Outlined.ContentCopy, "Copy") }
