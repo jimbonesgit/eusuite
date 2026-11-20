@@ -6,7 +6,7 @@
 #   ./install-desktop.sh eufiles          just that one
 #   ./install-desktop.sh eumeter eulock   just those
 #
-# Apps: eumeter eusync eufiles eumessages eulock euclock euweather eubrowser euoffice. Naming apps is
+# Apps: eumeter eusync eufiles eumessages eulock euclock euweather eubrowser eumail euoffice. Naming apps is
 # how a new or risky one goes on by itself (2026-11-16): only the named apps
 # are built, stopped and replaced; everything else keeps running untouched.
 #
@@ -19,11 +19,11 @@ set -e
 cd "$(dirname "$0")"
 JBR=/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
 
-ALL_APPS=(eumeter eusync eufiles eumessages eulock euclock euweather eubrowser euoffice)
+ALL_APPS=(eumeter eusync eufiles eumessages eulock euclock euweather eubrowser eumail euoffice)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
-    eumeter|eusync|eufiles|eumessages|eulock|euclock|euweather|eubrowser|euoffice) APPS+=("$arg") ;;
+    eumeter|eusync|eufiles|eumessages|eulock|euclock|euweather|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
@@ -41,9 +41,11 @@ module_of() {
 
 DEB_APPS=()
 WANT_EUBROWSER=0
+WANT_EUMAIL=0
 WANT_EUOFFICE=0
 for app in "${APPS[@]}"; do
   if [ "$app" = eubrowser ]; then WANT_EUBROWSER=1
+  elif [ "$app" = eumail ]; then WANT_EUMAIL=1
   elif [ "$app" = euoffice ]; then WANT_EUOFFICE=1
   else DEB_APPS+=("$app"); fi
 done
@@ -105,6 +107,14 @@ fi
 # start. Its failure must not undo the installs above.
 if [ "$WANT_EUBROWSER" = 1 ]; then
   eubrowser/desktop/install.sh || echo "eubrowser NOT installed — see the message above" >&2
+fi
+
+# eumail: Thunderbird and our layer, installed the same way as eubrowser
+# (eumail/desktop/install.sh, under ~/.local, no sudo; the engine fetched
+# once, pinned and checksum-checked). A running eumail is left running and
+# picks the layer up at its next start.
+if [ "$WANT_EUMAIL" = 1 ]; then
+  eumail/desktop/install.sh || echo "eumail NOT installed — see the message above" >&2
 fi
 
 # euoffice: not a Gradle module either (euoffice/CLAUDE.md). Its .deb is made by

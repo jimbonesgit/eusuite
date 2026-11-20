@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=eumail
+GenericName=Mail
+Comment=Read and write mail
+Exec=@BIN@ %u
+Icon=eumail
+Terminal=false
+StartupNotify=true
+StartupWMClass=eumail
+Categories=Network;Email;
+MimeType=message/rfc822;x-scheme-handler/mailto;
+Actions=compose;
+
+[Desktop Action compose]
+Name=Write a mail
+Exec=@BIN@ -compose

@@ -94,6 +94,20 @@ the last 30 lines.
 2. In eumessages, go to Settings › Mail and choose how mail shows: one
    place, two sides, or separate app.
 
+**eumail on the computer** (Thunderbird desktop with our layer; separate
+from any Thunderbird you have — its own profile, menu entry and window; it
+never reads ~/.thunderbird):
+
+    ./install-desktop.sh eumail     # downloads Thunderbird 160.0 once (~100 MB, checksum-checked), no sudo
+
+Then start **eumail** from the menu and add your accounts (it starts empty;
+Thunderbird's "Import" can bring them from a Thunderbird profile if you
+want). Gmail sign-in works here: on the desktop it really is Thunderbird.
+Two things to tell me: does it look right (amber, warm dark), and do you
+mind Settings saying "Thunderbird is managed by an organization" (the
+price of the small add-on that lets eumessages see your inboxes; I can
+switch to a way without that line).
+
 ---
 
 ## 3b. Build euoffice and try it (hours of waiting; start it before bed)

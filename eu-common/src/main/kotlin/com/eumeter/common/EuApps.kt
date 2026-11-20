@@ -40,9 +40,10 @@ object EuApps {
     val EUCLOCK = App("euclock", "com.eumeter.euclock", "euclock", "clock, alarms, timers and stopwatches")
     /**
      * eumail (docs/EUMAIL.md, 2026-11-20): the family's mail app = Thunderbird for Android and a thin layer
-     * of ours, built like eubrowser (upstream source outside the repo). Phone first; no desktop program yet.
+     * of ours, built like eubrowser (upstream source outside the repo). The desktop program (2026-11-20) is
+     * Thunderbird desktop and a thin layer, installed like eubrowser: ~/.local/bin/eumail (eumail/desktop/).
      */
-    val EUMAIL = App("eumail", "com.eumeter.eumail", null, "mail: Thunderbird and a thin layer")
+    val EUMAIL = App("eumail", "com.eumeter.eumail", "eumail", "mail: Thunderbird and a thin layer")
     /**
      * euoffice (docs/EUOFFICE.md, 2026-11-20): full office editing = Collabora Office and a thin layer of
      * ours (upstream source outside the repo, like eumail). Phone app and desktop program (/opt/euoffice, .deb).

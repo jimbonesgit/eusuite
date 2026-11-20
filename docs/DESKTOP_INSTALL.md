@@ -139,3 +139,9 @@ a clear OutOfMemoryError instead of taking the whole machine down.
 | euweather | 512 MB | UI plus a place's kept answers. Thirty years of daily climate per place, and Explore › Data's tables of several places since 1940, are parsed and held while shown. |
 
 A cap only takes effect when an app is reinstalled from a newly built `.deb`.
+
+Not JVM apps, so no `-Xmx` and nothing in this table: **eubrowser**
+(Firefox), **eumail** (Thunderbird) and **euoffice** (Collabora Office).
+They manage their own memory as their upstream programs do; eumail's
+family door (`eumail-family`, a small Python process alive while eumail
+runs) holds no mail, only one answer at a time (64 KB at most).

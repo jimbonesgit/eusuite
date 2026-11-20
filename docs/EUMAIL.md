@@ -77,7 +77,7 @@ signature permission) refuses it.
 | M1 | Quiet defaults (§6.1), telemetry off by default, funding prompts after the person's first month not first launch | not started |
 | M2 | Family integration beyond the seam (§6.3): routine trigger "mail arrived", contacts shared with eumessages, eumeter use rows | not started |
 | M3 | The real mark (Jim picks from candidates in `eumail/art/`) | candidates needed |
-| M4 | Desktop: Thunderbird desktop is a separate program; whether eumail-desktop is "Thunderbird + layer" like eubrowser-desktop is Jim's call | open |
+| M4 | Desktop = Thunderbird desktop + layer, like eubrowser desktop (Jim: "we can use thunderbird indeed as desktop email under the hood"): own profile/name/icon (M12), family colours, quiet defaults, the family door (socket `eumail.sock`, same shapes as the phone seam) and eu:// links — §9 | **written 2026-11-20**, headless end-to-end test passes on Thunderbird 160.0; not installed on Jim's computer yet |
 
 ## 5. Never force a family app
 
@@ -218,6 +218,10 @@ A thread: `{"id","account","folder","subject","from","address","preview","time",
 Links (VIEW, not BROWSABLE): `eu://eumail/thread/<id>`,
 `eu://eumail/reply/<id>`, `eu://eumail/compose?to=<address>`.
 
+Desktop: the same ops over the family socket `$XDG_RUNTIME_DIR/eu/eumail.sock`
+(`hello`, `status`, `show`, `accounts`, `inbox` {max, only}, `search` {words,
+max}, `open` {link}); the answers carry the same `json` / `unread`. §9.
+
 ## 8. Checks before the first build
 
 - Thunderbird's JDK and Gradle needs at that tag (`build.sh` uses its own
@@ -228,3 +232,43 @@ Links (VIEW, not BROWSABLE): `eu://eumail/thread/<id>`,
   `MessageReference`, `MessageHomeActivity.actionDisplayMessageIntent`,
   `MessageActions.getActionReplyIntent`) — written against main 2026-11-19.
 - Gmail / Microsoft OAuth with the renamed app id (§6.1).
+
+## 9. The desktop (M4)
+
+Mozilla's own Thunderbird release, untouched, with our layer beside it —
+eubrowser desktop's mechanism exactly. How it works, file by file:
+`eumail/CLAUDE.md` › "The desktop". In short:
+
+- **Install** `./install-desktop.sh eumail` (→ `eumail/desktop/install.sh`):
+  under `~/.local`, no sudo; the engine fetched once at the pinned release
+  by `scripts/mozilla-engine.sh` (shared with eubrowser, SHA-256 checked);
+  Thunderbird's own updater keeps it current after that, as Firefox's does
+  for eubrowser. The launcher re-lays the layer at every start.
+- **Separate** from any Thunderbird: own profile, window class, remoting
+  name, menu entry; never reads or writes `~/.thunderbird`.
+- **Look**: colour tokens only (amber accent; warm grounds on the dark
+  side); Thunderbird's own accent choice, when the person makes one, wins.
+- **Quiet**: telemetry, usage data and crash reports off by default
+  (`defaultPref`, the person can turn them on); no "default mail app"
+  question. Thunderbird's updater, its news and donation notes stay (the
+  phone's M1 decides the latter first).
+- **The family door**: a MailExtension (public API, installed by policy)
+  ↔ native messaging ↔ `eumail-family.py` serving the socket while eumail
+  runs. Read-only; open/reply/compose only bring eumail's window forward.
+  Desktop ids are Message-IDs, so a phone thread link opened on the
+  computer finds nothing (eumail comes forward); making ids portable would
+  mean the phone seam answering Message-IDs too.
+- **eumessages desktop** has no mail client yet. It needs: `MailView.kt`
+  (pure Kotlin + org.json — compile it as source from `eumessages/`), a
+  `DeskEumail` asking `FamilySocket.ask(EuApps.EUMAIL, {op:"inbox", max,
+  only})` / `accounts` / `search` instead of `EuSeam.call`, links handed
+  to `eumail --link=…` (or the socket's `open`), and Settings › Mail as on
+  the phone (how mail shows, which inboxes).
+- **Trademarks**: nothing redistributed or modified; what we add says
+  eumail and shows M12; Thunderbird's own windows still say Thunderbird,
+  which is true.
+- **Open for Jim**: Thunderbird's Settings shows "managed by an
+  organization" because the door's extension is installed by policy (the
+  alternative is sideloading it into the profile with
+  `extensions.autoDisableScopes` relaxed — no notice, more moving parts).
+

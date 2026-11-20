@@ -3,7 +3,7 @@
 adaptive-icon space), so the desktop icon and the Android launcher
 foreground are always the same drawing.
 
-    python3 build_icon.py [mark.xml] [--out DIR]
+    python3 build_icon.py [mark.xml] [--out DIR] [--name eubrowser]
 
 mark.xml defaults to ./mark.xml — the chosen mark. Writes
     DIR/eubrowser-<size>.png   16…512, rounded tile on the deep ground
@@ -30,9 +30,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("mark", nargs="?", default=os.path.join(here, "mark.xml"))
     ap.add_argument("--out", default=os.path.join(here, "out"))
+    ap.add_argument("--name", default="eubrowser", help="file prefix: eumail/desktop/install.sh draws eumail's mark with this too")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     for s in SIZES:
-        tile(a.mark, s).write_to_png(os.path.join(a.out, f"eubrowser-{s}.png"))
+        tile(a.mark, s).write_to_png(os.path.join(a.out, f"{a.name}-{s}.png"))
     shutil.copyfile(a.mark, os.path.join(a.out, "ic_launcher_foreground.xml"))
     print("icons from", os.path.relpath(a.mark), "->", os.path.relpath(a.out))

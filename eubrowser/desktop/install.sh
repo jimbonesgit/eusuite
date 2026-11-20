@@ -12,7 +12,7 @@
 # engine that is already there alone. --engine fetches it afresh.
 #
 # The download is checked against Mozilla's published SHA-256 for that
-# exact file before anything is unpacked.
+# exact file before anything is unpacked (scripts/mozilla-engine.sh).
 set -euo pipefail
 cd "$(dirname "$0")"
 APP="${EUBROWSER_HOME:-$HOME/.local/share/eubrowser}"
@@ -23,21 +23,9 @@ if [ "$FORCE" = 1 ] || [ ! -x "$APP/firefox/firefox" ]; then
   if pgrep -f "^$APP/firefox/firefox" >/dev/null; then
     echo "eubrowser is running — close it before replacing its engine." >&2; exit 1
   fi
-  url=$(curl -fsSI "https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=$FX_LANG" \
-        | tr -d '\r' | awk 'tolower($1)=="location:"{print $2}')
-  ver=$(sed -E 's#.*/releases/([^/]+)/.*#\1#' <<<"$url")
-  file=$(basename "$url")
-  [ -n "$ver" ] && [ "$ver" != "$url" ] || { echo "could not read the Firefox release from: $url" >&2; exit 1; }
-  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-  echo "fetching Firefox $ver ($FX_LANG)…"
-  curl -fL --progress-bar -o "$tmp/$file" "$url"
-  want=$(curl -fsS "https://archive.mozilla.org/pub/firefox/releases/$ver/SHA256SUMS" \
-         | awk -v f="linux-x86_64/$FX_LANG/$file" '$2==f{print $1}')
-  got=$(sha256sum "$tmp/$file" | awk '{print $1}')
-  [ -n "$want" ] && [ "$want" = "$got" ] || { echo "checksum mismatch for $file (want '$want', got '$got') — nothing installed." >&2; exit 1; }
-  mkdir "$tmp/x"; tar -xf "$tmp/$file" -C "$tmp/x"
-  [ -x "$tmp/x/firefox/firefox" ] || { echo "unexpected archive layout — nothing installed." >&2; exit 1; }
-  mkdir -p "$APP"; rm -rf "$APP/firefox"; mv "$tmp/x/firefox" "$APP/firefox"
+  # scripts/mozilla-engine.sh: Mozilla's newest release, checked against
+  # Mozilla's SHA256SUMS before it is unpacked (shared with eumail).
+  ver=$(../../scripts/mozilla-engine.sh firefox "$APP/firefox" latest "$FX_LANG" | tail -1)
   echo "engine: Firefox $ver"
 fi
 

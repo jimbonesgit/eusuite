@@ -1,0 +1,82 @@
+/* eumail — Thunderbird's own interface (folder pane, message list, tabs,
+   menus, Settings). Pulled in by one @import line at the top of the
+   person's own chrome/userChrome.css (the launcher adds it), so their rules
+   still apply after ours.
+
+   COLOURS ONLY, the way eubrowser does it: Thunderbird draws its interface
+   from a handful of colour tokens (the "Bolt" tokens in
+   messenger/colors.css and the layout tokens in messenger/layout.css,
+   checked in Thunderbird 160, 2026-11-20). eumail sets those to the
+   family's values (docs/FAMILY_UI.md §1) and touches nothing else: no
+   selectors a Thunderbird redesign can break, no layout, no shapes. A token
+   Thunderbird renames is simply ignored, so the worst a release can do is
+   bring back its own colour.
+
+   - The accent is the family's ONE interactive colour: amber #D4860A on the
+     dark interface, #8A5500 on the light one. The logo's orange → amber
+     belongs to the mark only.
+   - The dark interface takes the family's warm grounds and text instead of
+     Thunderbird's cold greys. The light interface keeps Thunderbird's own
+     grounds (eubrowser leaves Firefox's light side alone the same way).
+   - Light or dark is the person's (Thunderbird's Appearance / the system's).
+   - The selection colour is amber only while Thunderbird's own "accent
+     colour" setting is at its default (the system's): a colour the person
+     picks in Settings › Appearance takes the accent's place. */
+
+@media not (prefers-contrast) {
+  :root, :host {
+    /* the accent (Bolt "primary") */
+    --color-primary-default-light: #8A5500 !important;
+    --color-primary-hover-light: #744700 !important;
+    --color-primary-pressed-light: #5E3A00 !important;
+    --color-primary-soft-light: #F5E9D3 !important;
+    --color-primary-default-dark: #D4860A !important;
+    --color-primary-hover-dark: #E09A2B !important;
+    --color-primary-pressed-dark: #EBAF55 !important;
+    --color-primary-soft-dark: #3A2A10 !important;
+    --color-text-highlight-light: #8A5500 !important;
+    --color-text-highlight-dark: #E09A2B !important;
+    --color-text-brand-light: #8A5500 !important;
+    --color-text-brand-dark: #E09A2B !important;
+    --focus-outline-color: light-dark(#8A5500, #D4860A) !important;
+    --color-accent-primary: light-dark(#8A5500, #D4860A) !important;
+    --color-accent-primary-hover: light-dark(#744700, #E09A2B) !important;
+    --color-accent-primary-active: light-dark(#5E3A00, #EBAF55) !important;
+    --new-folder-color: light-dark(#8A5500, #D4860A) !important;
+
+    /* the warm dark grounds (Bolt "surface" + the layout tokens), dark side only */
+    --color-surface-lower-dark: #0D0A08 !important;
+    --color-surface-base-dark: #14110E !important;
+    --color-surface-subtle-dark: #1C1815 !important;
+    --color-surface-raised-dark: #262119 !important;
+    --color-surface-deep-dark: #2E2820 !important;
+    --color-surface-border-dark: #332C26 !important;
+    --color-surface-border-intense-dark: #5A4E44 !important;
+    --color-text-base-dark: #E4DACD !important;
+    --color-text-base-inverted-dark: #14110E !important;
+    --color-text-secondary-dark: #CBBFB1 !important;
+    --color-text-muted-dark: #9A8878 !important;
+
+    --layout-background-0: light-dark(var(--color-white), #14110E) !important;
+    --layout-background-1: light-dark(var(--color-gray-05), #1C1815) !important;
+    --layout-background-2: light-dark(var(--color-gray-10), #211C17) !important;
+    --layout-background-3: light-dark(var(--color-gray-20), #262119) !important;
+    --layout-background-4: light-dark(var(--color-gray-30), #2E2820) !important;
+    --layout-color-0: light-dark(var(--color-black), #F2EADF) !important;
+    --layout-color-1: light-dark(var(--color-gray-90), #E4DACD) !important;
+    --layout-color-2: light-dark(var(--color-gray-70), #9A8878) !important;
+    --layout-border-0: light-dark(#d9d9de, #332C26) !important;
+    --layout-border-1: light-dark(var(--color-gray-40), #3D352D) !important;
+  }
+}
+
+/* The selection: amber while Thunderbird's accent setting is the default. */
+@media not (prefers-contrast) {
+  @media -moz-pref("mail.appearance.accentColor", "accent-color") {
+    :root, :host {
+      --selected-item-color: light-dark(#8A5500, #D4860A) !important;
+      --selected-item-text-color: light-dark(#FFFFFF, #14110E) !important;
+      accent-color: light-dark(#8A5500, #D4860A) !important;
+    }
+  }
+}

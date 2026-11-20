@@ -34,7 +34,7 @@ be made in the layer needs Jim's sign-off before anything else.
 
 | Path | What |
 |---|---|
-| `desktop/install.sh` | Installs for this user, no sudo. Downloads Mozilla's Firefox once (checksum-verified) into `~/.local/share/eubrowser/firefox`; rerun to lay a changed layer. |
+| `desktop/install.sh` | Installs for this user, no sudo. Downloads Mozilla's Firefox once (checksum-verified, by `scripts/mozilla-engine.sh`, which eumail's desktop shares) into `~/.local/share/eubrowser/firefox`; rerun to lay a changed layer. |
 | `desktop/eubrowser` | The launcher (`~/.local/bin/eubrowser`). Re-lays the layer on every start, then runs Firefox with eubrowser's own profile, name and icon. |
 | `desktop/layer/` | **The desktop customisations.** `eubrowser.cfg` (default/locked settings), `policies.json` (Firefox enterprise policies), `chrome/eubrowser-chrome.css` (the browser's interface), `chrome/eubrowser-content.css` (pages). The person's own `userChrome.css`/`userContent.css` are theirs — the launcher only adds one `@import` line to them. |
 | `desktop/carry_over.py` | **The one-time carry-over from Firefox.** First open asks once whether to copy the person's Firefox profile (bookmarks, logins, extensions, settings) into eubrowser's own; after that the two diverge. Closed without answering = asked again next start. Later: app-menu action “Bring over from Firefox…”. Never deletes; never writes to Firefox. Android has no equivalent — there it is signing into the Mozilla account. |

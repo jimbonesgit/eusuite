@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# eumail for the desktop: Mozilla's own Thunderbird build, untouched, with
+# eumail's layer laid over it and its own profile, name and icon — the way
+# eubrowser is Firefox (eubrowser/desktop/eubrowser).
+#
+# THE ENGINE IS NEVER MODIFIED. Thunderbird's own updater (Mozilla-signed)
+# replaces it in place, in the background, exactly as for any Thunderbird.
+# The layer is plain files BESIDE the engine, laid again on every start, so
+# an update can never leave eumail without it.
+#
+# Separate from any Thunderbird on this computer: its own profile
+# (~/.local/share/eumail/profile, never ~/.thunderbird), its own window
+# class and remoting name ("eumail" — a Thunderbird that is also running
+# neither receives eumail's links nor hands it its own), its own menu entry.
+#
+#   eumail [Thunderbird's arguments…]   e.g. eumail mailto:someone@example.org
+#   eumail --link=eu://eumail/thread/<id> | reply/<id> | compose?to=<address>
+set -e
+APP="${EUMAIL_HOME:-$HOME/.local/share/eumail}"
+TB="$APP/thunderbird"
+LAYER="$APP/layer"
+PROFILE="$APP/profile"
+HELPER="$APP/eumail-family"
+XPI="$APP/eumail-family.xpi"
+
+if [ ! -x "$TB/thunderbird" ]; then
+  echo "eumail: no engine at $TB — run eumail/desktop/install.sh" >&2
+  exit 1
+fi
+
+# Lay the layer. cmp first: an unchanged file is not rewritten, so a
+# running copy never sees its files swapped under it.
+lay() { # lay <from> <to>
+  [ -f "$1" ] || return 0
+  mkdir -p "$(dirname "$2")"
+  cmp -s "$1" "$2" || cp "$1" "$2"
+}
+lay_text() { # lay_text <text> <to>
+  mkdir -p "$(dirname "$2")"
+  [ -f "$2" ] && [ "$(cat "$2")" = "$1" ] || printf '%s\n' "$1" > "$2"
+}
+lay "$LAYER/autoconfig.js" "$TB/defaults/pref/autoconfig.js"
+lay "$LAYER/eumail.cfg"    "$TB/eumail.cfg"
+# policies.json installs the family door (the MailExtension) from eumail's own folder.
+lay_text "$(sed "s#@XPI@#$XPI#g" "$LAYER/policies.json")" "$TB/distribution/policies.json"
+
+# The family door's native-messaging manifest: tells Thunderbird which
+# program the door's extension may start, and that only that extension may.
+# Thunderbird reads these from ~/.mozilla/native-messaging-hosts (Firefox
+# reads the same folder; the manifest names eumail's extension alone, so
+# nothing else can start it).
+lay_text "{
+  \"name\": \"eumail_family\",
+  \"description\": \"eumail's door to the eu family (read-only)\",
+  \"path\": \"$HELPER\",
+  \"type\": \"stdio\",
+  \"allowed_extensions\": [\"family@eumail.eumeter.com\"]
+}" "$HOME/.mozilla/native-messaging-hosts/eumail_family.json"
+
+# The interface layer: Thunderbird reads exactly two stylesheets from a
+# profile, chrome/userChrome.css and chrome/userContent.css, and those
+# belong to the PERSON. eumail's rules live in their own two files; the
+# person's files only gain one @import line at the top.
+mkdir -p "$PROFILE/chrome"
+lay "$LAYER/chrome/eumail-chrome.css"  "$PROFILE/chrome/eumail-chrome.css"
+lay "$LAYER/chrome/eumail-content.css" "$PROFILE/chrome/eumail-content.css"
+pull_in() { # pull_in <person's file> <eumail's file>
+  local line="@import url(\"$2\"); /* eumail's layer — keep this line first */"
+  if [ ! -f "$1" ]; then
+    printf '%s\n' "$line" > "$1"
+  elif ! grep -qF "@import url(\"$2\")" "$1"; then
+    { printf '%s\n' "$line"; cat "$1"; } > "$1.eumail-tmp" && mv "$1.eumail-tmp" "$1"
+  fi
+}
+pull_in "$PROFILE/chrome/userChrome.css"  eumail-chrome.css
+pull_in "$PROFILE/chrome/userContent.css" eumail-content.css
+
+# --name / --class: the window class (X11) and app id (Wayland) — what ties
+# the windows to eumail.desktop and so to eumail's icon — and the remoting
+# name, which keeps it a separate program from any Thunderbird.
+run=("$TB/thunderbird" --name eumail --class eumail --profile "$PROFILE")
+
+already_open() { local t; t=$(readlink "$PROFILE/lock" 2>/dev/null) || return 1; [ -d "/proc/${t##*+}" ]; }
+door() { python3 "$HELPER" --ask "$1" >/dev/null 2>&1; }
+
+# A FAMILY LINK (eumessages, a tile on eumeter's grid…).
+link=""
+for a in "$@"; do case "$a" in --link=*) link="${a#--link=}" ;; eu://*) link="$a" ;; esac; done
+if [ -n "$link" ]; then
+  case "$link" in
+    eu://eumail/compose*)
+      # Thunderbird's own -compose: works whether eumail runs or not.
+      to=$(python3 -c 'import sys,urllib.parse as u; q=u.parse_qs(u.urlsplit(sys.argv[1]).query); print(q.get("to",[""])[0])' "$link")
+      to=${to//\'/}
+      if [ -n "$to" ]; then exec "${run[@]}" -compose "to='$to'"; else exec "${run[@]}" -compose; fi
+      ;;
+    eu://eumail/*)
+      ask=$(python3 -c 'import json,sys; print(json.dumps({"op":"open","link":sys.argv[1]}))' "$link")
+      if ! already_open; then
+        # Start eumail, then hand the link over once its door answers.
+        setsid "${run[@]}" >/dev/null 2>&1 < /dev/null &
+        for _ in $(seq 1 120); do door '{"op":"hello"}' && break; sleep 0.5; done
+      fi
+      door "$ask" || door '{"op":"show"}' || true
+      exit 0
+      ;;
+  esac
+fi
+
+exec "${run[@]}" "$@"

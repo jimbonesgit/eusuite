@@ -33,7 +33,7 @@ every tile grid in the app's desktop program show with ui-core's
 | euweather | **yes, new 2026-11-20** (`euweather-desktop/`) | euweather `core/` + `shared/` (every screen, the store), eu-look | no tile grid | the map (Explore), "Here" and location, widgets, telling while closed (see below) |
 | eumessages | yes (`eumessages-desktop/`) | eu-common, eu-look | being redone by the eumessages agent | read state, multi-select, mark all read (in hand by the eumessages agent); SMS and Signal clients |
 | eubrowser | yes (Firefox + our layer) | the layer | – | none known (see `eubrowser/CLAUDE.md`) |
-| eumail | no | – | – | the whole app (Thunderbird for Android + layer) |
+| eumail | **yes, new 2026-11-20** (Thunderbird desktop + our layer, `eumail/desktop/`) | the layer's approach and the seam's shapes (the engine is Thunderbird on each side) | – | eumessages desktop doesn't show mail yet (see below); thread links aren't portable phone ⇄ computer |
 | eulock | yes (`eulock-desktop/`) | eulock-core, eulock-ui (all screens) | no tile grid (the 24 words are a table, not tiles) | none: backups (Protect) are on the desktop and back up every running app that offers `backup` |
 | euclock | **yes, new today** (`euclock-desktop/`) | euclock `core/` + `shared/` (tabs, stopwatch pieces, the editor, the data page), ui-core `ClockConfig` + `AlarmFormFields` | no tile grid | none but the ring itself (see below) |
 
@@ -162,11 +162,19 @@ SMS app (Android telephony), and the Signal linked device for now.
 Firefox plus our layer on both. Governed by `eubrowser/CLAUDE.md`; no gap
 found from the recent rounds.
 
-## eumail — no desktop yet
+## eumail
 
-Thunderbird for Android plus our layer, phone first (`docs/EUMAIL.md`). A
-desktop version would be Thunderbird desktop plus a layer, built like
-eubrowser. Not started; Jim hasn't asked for it yet.
+Thunderbird plus our layer on both (`docs/EUMAIL.md` §9, `eumail/CLAUDE.md`).
+The desktop (2026-11-20) is built like eubrowser desktop: Mozilla's build
+untouched, own profile/name/icon, family colours, quiet defaults, and the
+family door `eumail.sock` (`accounts`, `inbox`, `search`, `show`, `open`:
+the phone seam's shapes) through a MailExtension + native messaging.
+Headless end-to-end test passes on Thunderbird 160.0; never on Jim's
+screen. Left: **eumessages desktop has no mail client** (the phone's
+`Eumail.kt` / Settings › Mail; `MailView.kt` is plain Kotlin and can be
+compiled as source); desktop thread ids are Message-IDs, phone ids are
+Thunderbird-for-Android references, so a thread link only opens on the
+side that made it.
 
 ## eulock
 
@@ -234,7 +242,7 @@ Missing on the desktop, compared with the phone:
 |---|---|---|---|
 | 4 | `ArrangedGrid`'s showing mode onto `PanelGridLayout` (needs a lazy mode, or Jim's word that folders stay lazy) | ui-core (eufiles both) | M |
 | 9 | euweather desktop: Explore's map (needs a web view in Compose Desktop, or the map drawn natively) | euweather | L |
-| 8 | eumail desktop (Thunderbird + layer), when Jim wants it | eumail | L |
+| 8 | eumessages desktop shows eumail desktop's mail (Settings › Mail, Email view) over `eumail.sock`; eumail desktop itself is done (2026-11-20) | eumessages | M |
 
 ## Fixed in this pass (2026-11-20)
 
