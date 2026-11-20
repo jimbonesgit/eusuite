@@ -147,6 +147,12 @@
                 <data android:mimeType="application/x-gzip" />
                 <data android:mimeType="application/x-compressed-tar" />
             </intent-filter>
+            <!-- Several pictures shared at once (a gallery's selection): they swipe like a folder's. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>

@@ -266,7 +266,10 @@ folder picker:
 - *Browse*: My Library and group libraries, the collection tree, All
   items, Unfiled, and the items of a collection with title, authors and
   year. Items are sorted with the family's sort control (title, creator,
-  year, date added) and searched across title, creators and year.
+  year, date added) and searched across title, creators (every one, not
+  only the "Smith et al." shown), year and tags; every word typed must
+  match somewhere. Zotero's first screen has the same search across the
+  whole library (every library, when there are groups).
 - *An item*: its fields (all selectable and copyable), its notes as text,
   its attachments. Stored files (`storage/KEY/file.pdf`) open in euview;
   linked files open when they lie under the picked folder.
@@ -382,6 +385,9 @@ rebuilds the view twice, then says so, instead of crashing euview.
   - Recents with small pictures, made when a file is opened: a picture
     itself, a PDF's first page, a video's frame. They are kept in euview's
     own files. A recent whose grant has gone says so instead of failing.
+    A row says how far the file was read: a PDF's page ("p. 42 of 310"),
+    a book's share ("37%"), from the same per-file memory that reopens it
+    there (`PrefsResumeStore.progress`). Nothing is said at the start.
     Recents can be switched off in Settings › "Remember recent files"; off
     forgets them.
   - Places: folders added through the system folder picker, with a lasting
@@ -395,7 +401,11 @@ rebuilds the view twice, then says so, instead of crashing euview.
       changes. The person's copy is never opened for writing.
       - Browse: My Library, group libraries, the collection tree, All and
         Unfiled.
-      - Items: sorted by title, creator, year or date added, with search.
+      - Items: sorted by title, creator, year or date added, with search
+        (titles, every creator, year, tags).
+      - Zotero's first screen: a search over every item of every library,
+        above the libraries (or the one library's collections). An item
+        opens over the results; Back returns to them.
       - An item: its fields and creators (selectable), its files (stored
         `storage/KEY/…` and base-relative linked files open in euview),
         its notes as text, and each file's Zotero annotations (type, page,
@@ -415,6 +425,9 @@ rebuilds the view twice, then says so, instead of crashing euview.
     pictures, in the order shown: swipe to the next (`AlbumPager`), with
     "3 / 24" at the foot. Only the tapped one goes to Recent. A picture
     another app hands over comes alone (euview may not list its folder).
+  - Several pictures shared at once (a gallery's selection:
+    `SEND_MULTIPLE`, `image/*`) swipe the same way, in the order sent; the
+    first goes to Recent. Back leaves to the app that shared them.
 - **PDF** (`PdfEngine.kt`, `assets/host/pdf-host.mjs`): pdf.js's
   `PDFViewer` component draws only the pages. Our Compose bar provides:
   - page "3 / 120" (tap to go to a page: the field opens focused, the
@@ -426,6 +439,10 @@ rebuilds the view twice, then says so, instead of crashing euview.
   - night (pages inverted, remembered);
   - pinch zoom (pdf.js's own `TouchManager`); turning the phone keeps the
     page's fit (page width), a pinched zoom stays as it was;
+  - double-tap: at the fit, twice as close on the point tapped; zoomed,
+    back to the page's width. A pinch, a drag, a link or a form field is
+    never read as a tap. While zoomed, a "Fit width" button sits in the
+    bar;
   - the ground, ink and accent follow a theme change live;
   - page canvases at pdf.js's own Android cap (5 MP, sharp detail drawn on
     top when zoomed), not the 16 MP set before;
@@ -486,7 +503,16 @@ rebuilds the view twice, then says so, instead of crashing euview.
   itself. Family apps are never forced.
 - **Print** (the header's menu, beside Share; `Printing.kt`): Android's
   print dialog, which also offers Save as PDF. A PDF prints its own bytes;
-  a picture prints upright, fitted to one page. Other kinds have none.
+  a picture prints upright, fitted to one page.
+  - An office file is laid out again by the engine, read-only and light
+    (white paper in a dark theme), in a WebView off screen, and printed
+    through WebView's own print adapter (`OfficePrint`). A document prints
+    whole; a workbook or deck prints the sheet or slide on screen. It is
+    the file as last saved: unsaved typing is not on the paper.
+  - Text, code, data, CSV and notes print their words as saved, lines kept
+    and wrapped (code and data in a fixed-width face), up to 4 MB.
+  - Their look on paper is the WebView's layout, not the program that
+    made the file. Audio, video, books and archives have no Print.
 - **Shared editors** (text, the Text view's .docx): a Save that fails (a
   read-only grant) now offers **Save a copy…** beside it, and the message
   no longer points at another app.
@@ -528,19 +554,21 @@ above. Still true after the pass:
 - **Unsaved office or text edits** are lost if the system closes euview
   in the background before Save. The file and the place in it come back;
   the typing does not.
-- **Pictures handed over by another app** don't swipe: euview has no
-  permission to list the folder they came from.
-- **Zotero's search** is on each items list (All items is the first row);
-  there is no search across the library from its first screen.
+- **One picture handed over by another app** doesn't swipe: euview has
+  no permission to list the folder it came from. (Several shared at once
+  do swipe: see Pictures.)
+- **Several shared pictures after a rebuild** (the phone turned, or the
+  system closed euview in the background): they come back from the share,
+  at the first picture rather than the one reached.
+
+Built after the pass (2026-11-20, second round; not yet seen on a phone):
+PDF double-tap zoom and "Fit width"; the page reached (PDF) and the share
+read (books) on Recent rows; Zotero's search across the whole library,
+with tags and every creator; Print for office files and text; several
+pictures shared at once. Each is described in its section above.
 
 Proposals (taste, not built; for Jim):
-- double-tap to zoom a PDF page, and a "fit width" reset after pinching;
-- a larger text step (1.4×) and a sepia ground for books;
-- the page reached shown on a PDF's Recent row ("p. 42");
-- Print for office files and text (their look on paper would be euview's
-  own layout guess);
-- receiving several pictures at once from a share sheet
-  (`SEND_MULTIPLE`) so a gallery's selection swipes too.
+- a larger text step (1.4×) and a sepia ground for books.
 
 
 ### Not built yet (the next stages, EUVIEW_BASE.md §5.2)

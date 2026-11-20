@@ -112,12 +112,14 @@ fun StartScreen(
     gear: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     onOpenAlbum: OpenAlbum = { list, i -> list.getOrNull(i)?.let { onOpen(it.uri, it.mime, it.name) } },
+    /** How far a recent file was read ("p. 42 of 310", "37%"), shown on its row; null when not known. */
+    progress: (Recent) -> String? = { null },
 ) {
     val place = nav.place
     when {
         place != null -> FolderScreen(place, nav, onOpen, onOpenAlbum, modifier)
         nav.zotero && library.zotero != null -> ZoteroScreen(library.zotero!!, nav, onOpen, modifier)
-        else -> HomeList(library, nav, onOpen, onPickFile, onAddFolder, onAddZotero, gear, modifier)
+        else -> HomeList(library, nav, onOpen, onPickFile, onAddFolder, onAddZotero, gear, modifier, progress)
     }
 }
 
@@ -131,6 +133,7 @@ private fun HomeList(
     onAddZotero: () -> Unit,
     gear: @Composable () -> Unit,
     modifier: Modifier,
+    progress: (Recent) -> String?,
 ) {
     val scheme = MaterialTheme.colorScheme
     val sort = rememberEuSort("recents", recentKeys, EuSort(RecentKey.OPENED, false))
@@ -158,7 +161,7 @@ private fun HomeList(
                 tiles(recents, listView.value, key = { it.uri }) { r ->
                     FileCell(
                         name = r.name, mime = r.mime, picture = r.thumb?.let { java.io.File(it) },
-                        sub = relativeTime(r.openedAt), list = listView.value,
+                        sub = listOfNotNull(relativeTime(r.openedAt), progress(r)).joinToString(" · "), list = listView.value,
                         onClick = { onOpen(Uri.parse(r.uri), r.mime, r.name) },
                         menu = listOf("Remove from recents" to { library.forget(r) }),
                     )

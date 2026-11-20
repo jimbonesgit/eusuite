@@ -113,6 +113,7 @@ fun BookEngineBody(source: FileSource, modifier: Modifier = Modifier) {
 
     fun call(js: String) { if (ready) view?.evaluateJavascript(js, null) }
 
+    val shownPct = remember(source) { intArrayOf(-1) }
     val bridge = remember(source, gone) {
         EngineBridge { type, d ->
             when (type) {
@@ -125,6 +126,9 @@ fun BookEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                     chapter = d.optString("label")
                     fraction = d.optDouble("fraction", 0.0).toFloat()
                     Books.keepPlace(ctx, source, d.optString("cfi").takeIf { fraction > 0.0005f })
+                    // how far in, for the start screen's Recent row ("37%"), written only when the whole percent moves
+                    val pct = (fraction * 100).toInt()
+                    if (pct != shownPct[0]) { shownPct[0] = pct; platform.resume?.save(source, "book-pct", pct.toLong().takeIf { fraction > 0.0005f }) }
                 }
                 "results" -> findTotal = d.optInt("total")
                 "link" -> openLinkElsewhere(ctx, d.optString("url"))

@@ -47,6 +47,17 @@ object LibraryRules {
     }
 
     fun addPlace(list: List<Place>, p: Place): List<Place> = list.filter { it.uri != p.uri } + p
+
+    /**
+     * How far a file was read, for its Recent row: a PDF's page ("p. 42 of 310"), a book's share
+     * ("37%"); null when nothing is known or it is still at its start.
+     */
+    fun progressLabel(page: Long?, pages: Long?, percent: Long?): String? = when {
+        page != null && page > 1 && pages != null && pages >= page -> "p. $page of $pages"
+        page != null && page > 1 -> "p. $page"
+        percent != null && percent > 0 -> "$percent%"
+        else -> null
+    }
 }
 
 class Library(private val ctx: Context) {

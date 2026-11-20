@@ -20,6 +20,28 @@ class LibraryZoteroRulesTest {
         assertEquals(1, LibraryRules.addPlace(listOf(p), p.copy(addedAt = 2)).size)
     }
 
+    @Test fun progressOnRecentRows() {
+        assertEquals("p. 42 of 310", LibraryRules.progressLabel(42, 310, null))
+        assertEquals("p. 42", LibraryRules.progressLabel(42, null, null))
+        assertEquals("37%", LibraryRules.progressLabel(null, null, 37))
+        // at the start, or nothing known: nothing said
+        assertNull(LibraryRules.progressLabel(null, 310, null))
+        assertNull(LibraryRules.progressLabel(1, 310, null))
+        assertNull(LibraryRules.progressLabel(null, null, 0))
+        // a page count that no longer fits (the file changed): the page alone
+        assertEquals("p. 42", LibraryRules.progressLabel(42, 12, null))
+    }
+
+    @Test fun librarySearchMatchesEveryWordAnywhere() {
+        val item = ZItem(1, "K", "journalArticle", "Sleep and memory", "Smith et al.", "2019", "",
+            names = "Smith Jones Lee", tags = "sleep, hippocampus")
+        assertEquals(true, ZoteroRules.matches(item, "smith 2019"))
+        assertEquals(true, ZoteroRules.matches(item, "  jones  MEMORY "))   // a creator the short line hides
+        assertEquals(true, ZoteroRules.matches(item, "hippocampus"))        // a tag
+        assertEquals(true, ZoteroRules.matches(item, ""))
+        assertEquals(false, ZoteroRules.matches(item, "smith 2020"))
+    }
+
     @Test fun storagePaths() {
         assertEquals(listOf("storage", "ABCD1234", "paper.pdf"), ZoteroRules.storagePath("ABCD1234", 0, "storage:paper.pdf"))
         assertEquals(listOf("papers", "x.pdf"), ZoteroRules.storagePath("K", 2, "attachments:papers/x.pdf"))

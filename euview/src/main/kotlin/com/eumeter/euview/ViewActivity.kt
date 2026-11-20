@@ -66,10 +66,12 @@ class ViewActivity : ComponentActivity() {
     private var unsaved = false
     /** A file that arrived while edits were unsaved, waiting on "Discard changes?". */
     private var pending by mutableStateOf<Pair<FileSource, Boolean>?>(null)
+    /** The pictures that came with [pending] (several shared at once), swiped through once it opens. */
+    private var pendingAlbum: List<UriSource>? = null
     private lateinit var settings: SettingsStore
     /** What the player asks of the window: full screen, picture-in-picture. */
     private val playerHost = PlayerHost()
-    private lateinit var resumeStore: com.eumeter.ui.files.ResumeStore
+    private lateinit var resumeStore: PrefsResumeStore
     /** The start screen's recents, places and Zotero (Library.kt), and where the person is in it. */
     private lateinit var library: Library
     private val homeNav = HomeNav()
@@ -137,7 +139,10 @@ class ViewActivity : ComponentActivity() {
             current = UriSource(this, restored, savedInstanceState.getString(STATE_MIME))
             pickedHere = true
         } else {
-            current = sourceFrom(intent)
+            // several pictures shared at once swipe like a folder's; anything else opens as one file
+            val shared = sharedPictures(intent)
+            if (shared != null) { current = shared.first(); album = shared.takeIf { it.size > 1 } }
+            else current = sourceFrom(intent)
             // remembered once, when it arrives (not again on every rebuild of the window)
             if (savedInstanceState == null) (current as? UriSource)?.let { opened(it) }
             startEdit = intent?.action == Intent.ACTION_EDIT
@@ -225,7 +230,8 @@ class ViewActivity : ComponentActivity() {
                         if (src != null && al != null && al.any { it === src }) {
                             val start = remember(al) { al.indexOfFirst { it === src } }
                             AlbumPager(al, start, Modifier, onSettled = { current = it as UriSource }) { pic ->
-                                FileViewer(pic, viewerMod, onBack = toStart)
+                                // pictures another app shared leave to that app, as one picture does
+                                FileViewer(pic, viewerMod, onBack = if (pickedHere) toStart else null)
                             }
                         }
                         else if (src != null) FileViewer(src, viewerMod, edit = startEdit, onBack = if (pickedHere) toStart else null)
@@ -233,6 +239,7 @@ class ViewActivity : ComponentActivity() {
                             StartScreen(
                                 library, homeNav,
                                 onOpen = { uri, mime, _ -> openRecent(uri, mime) },
+                                progress = { r -> resumeStore.progress(r) },
                                 onOpenAlbum = { list, i -> openAlbum(list, i) },
                                 onPickFile = { pick.launch(arrayOf("*/*")) },
                                 onAddFolder = { runCatching { addFolder.launch(null) } },
@@ -266,10 +273,11 @@ class ViewActivity : ComponentActivity() {
                                 confirmButton = {
                                     TextButton(onClick = {
                                         pending = null; unsaved = false
+                                        album = pendingAlbum; pendingAlbum = null
                                         current = next; startEdit = edit; showSettings = false; pickedHere = false
                                     }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) }
                                 },
-                                dismissButton = { TextButton(onClick = { pending = null }) { EuLabel("Keep editing") } },
+                                dismissButton = { TextButton(onClick = { pending = null; pendingAlbum = null }) { EuLabel("Keep editing") } },
                             )
                         }
                     }
@@ -286,11 +294,13 @@ class ViewActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val next = sourceFrom(intent) ?: return
+        val shared = sharedPictures(intent)
+        val next = shared?.first() ?: sourceFrom(intent) ?: return
+        val pics = shared?.takeIf { it.size > 1 }
         val edit = intent.action == Intent.ACTION_EDIT
         // Never drop typing for a file that just arrived: ask first.
-        if (unsaved) pending = next to edit
-        else { album = null; current = next; startEdit = edit; showSettings = false; pickedHere = false }
+        if (unsaved) { pending = next to edit; pendingAlbum = pics }
+        else { album = pics; current = next; startEdit = edit; showSettings = false; pickedHere = false }
         (next as? UriSource)?.let { opened(it) }
     }
 
@@ -333,6 +343,27 @@ class ViewActivity : ComponentActivity() {
             val thumb = Thumbs.make(this, src.uri, name, src.mime)
             if (thumb != null) runOnUiThread { library.putThumb(key, thumb) }
         }.start()
+    }
+
+    /**
+     * SEVERAL PICTURES SHARED AT ONCE (ACTION_SEND_MULTIPLE, a gallery's selection): their links, from the
+     * intent's ClipData (where the system puts the read grants) and its EXTRA_STREAM list, as sources to swipe
+     * through. Only pictures are kept; null when this isn't such a share or none of them is a picture.
+     */
+    private fun sharedPictures(intent: Intent?): List<UriSource>? {
+        if (intent?.action != Intent.ACTION_SEND_MULTIPLE) return null
+        val uris = LinkedHashSet<Uri>()
+        intent.clipData?.let { clip -> for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { uris += it } }
+        val extra: List<Uri>? = if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+        extra?.let { uris += it }
+        // the sender said "image/…" for all of them: believed; a mixed share is sorted by each link's own type
+        val allPictures = intent.type?.startsWith("image/") == true
+        val pics = uris.mapNotNull { u ->
+            val mime = runCatching { contentResolver.getType(u) }.getOrNull()
+            if (allPictures || mime?.startsWith("image/") == true) UriSource(this, u, mime ?: intent.type?.takeIf { !it.endsWith("/*") }) else null
+        }
+        return pics.takeIf { it.isNotEmpty() }
     }
 
     private fun sourceFrom(intent: Intent?): FileSource? {
@@ -639,4 +670,10 @@ class PrefsResumeStore(ctx: android.content.Context) : com.eumeter.ui.files.Resu
 
     override fun load(source: FileSource, what: String): Long? = runCatching { book.load(key(source), what) }.getOrNull()
     override fun save(source: FileSource, what: String, value: Long?) { runCatching { book.save(key(source), what, value) } }
+
+    /** How far a remembered file was read ("p. 42 of 310", "37%"), by the same key it was saved under. */
+    fun progress(r: Recent): String? = runCatching {
+        val k = ResumeBook.fileKey(r.name, r.size, r.uri)
+        LibraryRules.progressLabel(book.load(k, "pdf-page"), book.load(k, "pdf-pages"), book.load(k, "book-pct"))
+    }.getOrNull()
 }
