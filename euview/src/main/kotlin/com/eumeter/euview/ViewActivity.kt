@@ -76,6 +76,8 @@ class ViewActivity : ComponentActivity() {
     private lateinit var listMemory: com.eumeter.look.EuListMemory
     /** The open file was chosen from euview's own first screen: Back returns there (a file another app handed over leaves to that app). */
     private var pickedHere by mutableStateOf(false)
+    /** A folder's pictures, when one of them was opened from it: swiped through (AlbumPager). */
+    private var album by mutableStateOf<List<UriSource>?>(null)
     private var askLeave by mutableStateOf(false)
     /** "Save a copy": the bytes waiting for the place the person chooses. */
     private var copyToSave: ByteArray? = null
@@ -127,9 +129,19 @@ class ViewActivity : ComponentActivity() {
         playerHost.pipAvailable = android.os.Build.VERSION.SDK_INT >= 26 &&
             packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
         playerHost.enterPip = { enterPip() }
-        current = sourceFrom(intent)
-        (current as? UriSource)?.let { opened(it) }
-        startEdit = intent?.action == Intent.ACTION_EDIT
+        // COMING BACK after the system closed euview in the background (or a change it rebuilds the window for:
+        // font size, language): a file opened from euview's own start screen opens again where it was; a file
+        // another app handed over comes back with that app's intent, as before.
+        val restored = savedInstanceState?.getString(STATE_URI)?.let { Uri.parse(it) }
+        if (restored != null) {
+            current = UriSource(this, restored, savedInstanceState.getString(STATE_MIME))
+            pickedHere = true
+        } else {
+            current = sourceFrom(intent)
+            // remembered once, when it arrives (not again on every rebuild of the window)
+            if (savedInstanceState == null) (current as? UriSource)?.let { opened(it) }
+            startEdit = intent?.action == Intent.ACTION_EDIT
+        }
         // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         setContent {
@@ -208,11 +220,20 @@ class ViewActivity : ComponentActivity() {
                         BackHandler(enabled = src != null && pickedHere) { toStart() }
                         // inside the start screen (a folder, Zotero) Back steps up one level
                         BackHandler(enabled = src == null && !homeNav.atTop) { homeNav.back() }
-                        if (src != null) FileViewer(src, if (immersive) Modifier else Modifier.safeDrawingPadding(), edit = startEdit, onBack = if (pickedHere) toStart else null)
+                        val viewerMod = if (immersive) Modifier else Modifier.safeDrawingPadding()
+                        val al = album
+                        if (src != null && al != null && al.any { it === src }) {
+                            val start = remember(al) { al.indexOfFirst { it === src } }
+                            AlbumPager(al, start, Modifier, onSettled = { current = it as UriSource }) { pic ->
+                                FileViewer(pic, viewerMod, onBack = toStart)
+                            }
+                        }
+                        else if (src != null) FileViewer(src, viewerMod, edit = startEdit, onBack = if (pickedHere) toStart else null)
                         else CompositionLocalProvider(com.eumeter.look.LocalEuListMemory provides listMemory) {
                             StartScreen(
                                 library, homeNav,
                                 onOpen = { uri, mime, _ -> openRecent(uri, mime) },
+                                onOpenAlbum = { list, i -> openAlbum(list, i) },
                                 onPickFile = { pick.launch(arrayOf("*/*")) },
                                 onAddFolder = { runCatching { addFolder.launch(null) } },
                                 onAddZotero = { runCatching { addZotero.launch(null) } },
@@ -257,20 +278,35 @@ class ViewActivity : ComponentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val src = current as? UriSource
+        if (src != null && pickedHere) { outState.putString(STATE_URI, src.uri.toString()); outState.putString(STATE_MIME, src.mime) }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val next = sourceFrom(intent) ?: return
         val edit = intent.action == Intent.ACTION_EDIT
         // Never drop typing for a file that just arrived: ask first.
         if (unsaved) pending = next to edit
-        else { current = next; startEdit = edit; showSettings = false; pickedHere = false }
+        else { album = null; current = next; startEdit = edit; showSettings = false; pickedHere = false }
         (next as? UriSource)?.let { opened(it) }
     }
 
     /** A file chosen on the start screen: opened, Back returns there. */
     private fun openHere(src: UriSource) {
+        album = null
         current = src; startEdit = false; pickedHere = true
         opened(src)
+    }
+
+    /** A folder's picture, with the folder's other pictures to swipe to (only the one tapped goes to Recent). */
+    private fun openAlbum(list: List<DocEntry>, index: Int) {
+        val pics = list.map { UriSource(this, it.uri, it.mime) }
+        val first = pics.getOrNull(index) ?: return
+        openHere(first)
+        album = pics
     }
 
     /**
@@ -309,7 +345,13 @@ class ViewActivity : ComponentActivity() {
             else @Suppress("DEPRECATION") (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)
             else -> null
         }
-        if (uri != null) return UriSource(this, uri, intent.type ?: contentResolver.getType(uri))
+        if (uri != null) {
+            // When the sending app lets the grant last (the system's file picker does), keep it: the file then
+            // opens again from Recent after a restart. Most apps lend for one look only; nothing is asked of them.
+            if (intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0)
+                library.hold(uri, write = intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0)
+            return UriSource(this, uri, intent.type ?: contentResolver.getType(uri))
+        }
         // Shared plain text (no file): show it as a text file.
         if (intent.action == Intent.ACTION_SEND) {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
@@ -327,6 +369,7 @@ class ViewActivity : ComponentActivity() {
         openWith = { src -> (src as? UriSource)?.let { openElsewhere(it) } },
         media = { src, video, modifier -> MediaView(src, video, modifier) },
         share = { src -> shareElsewhere(src) },
+        print = { src -> Printing.actionFor(this, src) },
         onSettings = { showSettings = true },
         backHandler = { enabled, onBack -> BackHandler(enabled, onBack) },
         save = { src, bytes -> (src as? UriSource)?.write(bytes) ?: throw java.io.IOException("This isn't a file — nothing to save it to.") },
@@ -560,6 +603,9 @@ class UriSource(private val ctx: android.content.Context, val uri: Uri, override
             out.toByteArray()
         } ?: ByteArray(0)
 }
+
+private const val STATE_URI = "euview.open.uri"
+private const val STATE_MIME = "euview.open.mime"
 
 private const val READ_ONLY = "The app that sent this file lets euview read it, not change it. Your changes are still here: keep them with Save a copy."
 

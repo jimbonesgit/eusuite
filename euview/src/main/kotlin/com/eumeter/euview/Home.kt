@@ -91,6 +91,9 @@ class HomeNav {
 /** How a file is opened from here: its link, its kind as known, its name. */
 typealias OpenFile = (uri: Uri, mime: String?, name: String) -> Unit
 
+/** A picture opened from a folder, with the folder's other pictures in the order shown, to swipe through. */
+typealias OpenAlbum = (pictures: List<DocEntry>, index: Int) -> Unit
+
 private enum class RecentKey { OPENED, NAME, KIND }
 private val recentKeys = listOf(
     EuSortKey(RecentKey.OPENED, "Opened", startsAscending = false),
@@ -108,10 +111,11 @@ fun StartScreen(
     onAddZotero: () -> Unit,
     gear: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenAlbum: OpenAlbum = { list, i -> list.getOrNull(i)?.let { onOpen(it.uri, it.mime, it.name) } },
 ) {
     val place = nav.place
     when {
-        place != null -> FolderScreen(place, nav, onOpen, modifier)
+        place != null -> FolderScreen(place, nav, onOpen, onOpenAlbum, modifier)
         nav.zotero && library.zotero != null -> ZoteroScreen(library.zotero!!, nav, onOpen, modifier)
         else -> HomeList(library, nav, onOpen, onPickFile, onAddFolder, onAddZotero, gear, modifier)
     }
@@ -208,7 +212,7 @@ private val folderKeys = listOf(
 )
 
 @Composable
-private fun FolderScreen(place: Place, nav: HomeNav, onOpen: OpenFile, modifier: Modifier) {
+private fun FolderScreen(place: Place, nav: HomeNav, onOpen: OpenFile, onOpenAlbum: OpenAlbum, modifier: Modifier) {
     val ctx = LocalContext.current
     val tree = remember(place) { Uri.parse(place.uri) }
     val here = nav.path.lastOrNull()
@@ -218,6 +222,8 @@ private fun FolderScreen(place: Place, nav: HomeNav, onOpen: OpenFile, modifier:
     val sort = rememberEuSort("folder", folderKeys, EuSort(FolderKey.NAME, true))
     val listView = rememberEuListView("folder", defaultList = true)
     val shown = remember(entries, sort.value) { entries?.let { sortEntries(it, sort.value) } }
+    // the folder's pictures, in the order shown: a picture opens with them, to swipe to the next
+    val pictures = remember(shown) { shown.orEmpty().filter { !it.isDir && FileKinds.of(it.name, it.mime) == FileKind.IMAGE } }
     Column(modifier.fillMaxSize()) {
         EuTopBar(here?.second ?: place.name, onBack = { nav.back() })
         when {
@@ -237,7 +243,14 @@ private fun FolderScreen(place: Place, nav: HomeNav, onOpen: OpenFile, modifier:
                         picture = if (!e.isDir && FileKinds.of(e.name, e.mime).let { it == FileKind.IMAGE || it == FileKind.VIDEO }) e.uri else null,
                         sub = if (e.isDir) "Folder" else listOfNotNull(e.size?.let(::sizeLabel), e.modified?.let(::relativeTime)).joinToString(" · "),
                         list = listView.value,
-                        onClick = { if (e.isDir) nav.path = nav.path + (e.docId to e.name) else onOpen(e.uri, e.mime, e.name) },
+                        onClick = {
+                            val inAlbum = pictures.indexOf(e)
+                            when {
+                                e.isDir -> nav.path = nav.path + (e.docId to e.name)
+                                inAlbum >= 0 && pictures.size > 1 -> onOpenAlbum(pictures, inAlbum)
+                                else -> onOpen(e.uri, e.mime, e.name)
+                            }
+                        },
                     )
                 }
             }

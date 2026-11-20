@@ -4,6 +4,8 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -91,3 +93,36 @@ fun PictureBody(source: FileSource, modifier: Modifier = Modifier) {
 }
 
 private const val MAX_PICTURE_BYTES = 256 * 1024 * 1024
+
+/**
+ * SWIPING THROUGH A FOLDER'S PICTURES: each page is the whole viewer (its name line, Open with, Share, the
+ * zoomable picture). Telephoto hands a sideways drag to the pager when the picture is not zoomed, or is
+ * zoomed and already at its edge, so pinch-and-pan and swipe-to-next live together. "3 / 24" says there
+ * are more. Only the picture on screen is decoded (and its neighbour while a swipe is under way).
+ */
+@Composable
+fun AlbumPager(
+    pictures: List<FileSource>,
+    start: Int,
+    modifier: Modifier,
+    onSettled: (FileSource) -> Unit,
+    page: @Composable (FileSource) -> Unit,
+) {
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = start.coerceIn(0, pictures.lastIndex)) { pictures.size }
+    LaunchedEffect(pager, pictures) {
+        androidx.compose.runtime.snapshotFlow { pager.settledPage }.collect { i -> pictures.getOrNull(i)?.let(onSettled) }
+    }
+    Box(modifier.fillMaxSize()) {
+        androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), key = { i -> (pictures[i] as? UriSource)?.uri?.toString() ?: i }) { i ->
+            page(pictures[i])
+        }
+        androidx.compose.material3.Surface(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        ) {
+            Text("${pager.currentPage + 1} / ${pictures.size}", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        }
+    }
+}

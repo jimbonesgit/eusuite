@@ -55,6 +55,11 @@ class FilePlatform(
     val media: (@Composable (source: FileSource, video: Boolean, modifier: Modifier) -> Unit)? = null,
     /** Sends the file on (the system share sheet); null hides it from the header's menu. */
     val share: ((FileSource) -> Unit)? = null,
+    /**
+     * Printing, where the host can print this file (euview: a PDF as it is, a picture fitted to the page):
+     * returns the action, or null when this file can't be printed. null = no Print anywhere.
+     */
+    val print: ((FileSource) -> (() -> Unit)?)? = null,
     /** The host's viewer settings; null hides it from the header's menu. */
     val onSettings: (() -> Unit)? = null,
     /**

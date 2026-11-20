@@ -168,7 +168,8 @@ private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatfor
         val share = platform.share.takeIf { !inside }
         val settings = platform.onSettings
         val copy = platform.saveCopy.takeIf { inside }
-        if (share != null || settings != null || copy != null) {
+        val print = remember(source) { platform.print?.invoke(source) }
+        if (share != null || settings != null || copy != null || print != null) {
             // The rest behind one quiet overflow: share, a copy of a file from inside another, the host's settings.
             var menu by remember { mutableStateOf(false) }
             val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -178,6 +179,7 @@ private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatfor
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (share != null) DropdownMenuItem(text = { EuLabel("Share") }, onClick = { menu = false; share(source) })
+                    if (print != null) DropdownMenuItem(text = { EuLabel("Print") }, onClick = { menu = false; print() })
                     if (copy != null) DropdownMenuItem(text = { EuLabel("Save a copy…") }, onClick = {
                         menu = false
                         scope.launch {
