@@ -268,8 +268,9 @@ eubrowser desktop's mechanism exactly. How it works, file by file:
   `MailParts`) compiled by both apps; `eumessages-desktop/…/DeskEumail.kt`
   asks `eumail.sock` (`accounts`, `inbox` {max, only}, `search` {words,
   max}, `show`) instead of `EuSeam.call`. Nothing of the mail is kept.
-  The Email side also has the family's sort (Date / From / Subject, eu-look
-  `EuListBar`; the phone's Email side has none — Jim may drop it).
+  Both Email sides have the same sort (Date / From / Subject): shared
+  `MailSortBar` / `rememberMailSort` in `MailParts.kt` on eu-look's
+  `EuListBar` / `rememberEuSort`, kept in each app's own prefs.
   Without eumail on the computer the inbox is as it was. Open: eumail's
   own desktop notifications (Thunderbird's) still reach eumessages as
   "Thunderbird" when that source is on; the phone drops eumail's, the

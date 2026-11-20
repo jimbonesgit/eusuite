@@ -437,6 +437,9 @@ private fun Inbox(
         else Eumail.inbox(context)?.first.orEmpty().filter { !unreadOnly || it.unread > 0 }
     }
     val hasEumail = loaded(store, initial = false) { Eumail.installed(context) }
+    // the Email side's order: the same bar and choices as the desktop (shared MailSortBar), kept in this app's prefs
+    val mailSort = rememberMailSort(remember { Eumail.listMemory(context) })
+    val shownMail = remember(mail, mailSort.value, onEmailSide, query) { if (onEmailSide && query.isBlank()) sortThreads(mail, mailSort.value) else mail }
     val deliver = loaded(store, initial = false) { store.deliver }
     val roundsOn = loaded(store, initial = false) { store.roundsOn && store.roundTimes.isNotBlank() }
     val filtered = source != null || archived || unreadOnly || later || space != null || content != null
@@ -571,7 +574,8 @@ private fun Inbox(
                 } else {
                     // a side (or a search): eumail's threads first, then what eumessages itself holds
                     if (mail.isNotEmpty() && query.isNotBlank()) item("mailHead") { Text("In eumail", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    items(mail, key = { "mail" + it.id }) { t -> MailThreadRow(t, showSource = query.isNotBlank()) }
+                    if (onEmailSide && query.isBlank() && mail.isNotEmpty()) item("mailSort") { MailSortBar(mailSort, Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
+                    items(shownMail, key = { "mail" + it.id }) { t -> MailThreadRow(t, showSource = query.isNotBlank()) }
                     if (mail.isNotEmpty() && hits.isNotEmpty() && onEmailSide && query.isBlank()) item("capturedHead") {
                         Text("From mail apps' notifications", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

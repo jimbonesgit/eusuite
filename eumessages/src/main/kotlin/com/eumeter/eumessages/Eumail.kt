@@ -33,6 +33,11 @@ object Eumail {
 
     private fun prefs(context: Context) = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
 
+    /** Where the Email side's order is kept: this phone's prefs (eu-look EuListMemory). */
+    fun listMemory(context: Context) = com.eumeter.look.EuListMemory.of(
+        { prefs(context).getString(it, null) }, { k, v -> prefs(context).edit().putString(k, v).apply() },
+    )
+
     /** How mail shows here (MailView.Shows); unset = [MailView.DEFAULT]. */
     fun shows(context: Context): MailView.Shows = MailView.Shows.of(prefs(context).getInt("mailShows", MailView.DEFAULT.key))
     fun setShows(context: Context, s: MailView.Shows) { prefs(context).edit().putInt("mailShows", s.key).apply(); Store.get(context).bump() }

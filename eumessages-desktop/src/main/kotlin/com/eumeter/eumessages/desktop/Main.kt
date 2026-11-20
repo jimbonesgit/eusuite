@@ -102,11 +102,10 @@ import com.eumeter.eumessages.MailView
 import com.eumeter.eumessages.WhichInboxesButton
 import com.eumeter.eumessages.WhichInboxesDialog
 import com.eumeter.look.EuLabel
-import com.eumeter.look.EuListBar
+import com.eumeter.eumessages.MailSortBar
+import com.eumeter.eumessages.sortThreads
+import com.eumeter.eumessages.rememberMailSort
 import com.eumeter.look.EuListMemory
-import com.eumeter.look.EuSort
-import com.eumeter.look.EuSortKey
-import com.eumeter.look.rememberEuSort
 import java.io.File
 import java.io.RandomAccessFile
 import java.time.Instant
@@ -294,7 +293,7 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
     val wantsMail = mail != null && shows != null && pkg == null && !archived &&
         (shows == MailView.Shows.ONE_PLACE || onEmailSide || query.isNotBlank())
     val got = rememberMail(store, mail, wantsMail, query, unreadOnly)
-    val sort = rememberEuSort("eumail-threads", MailSortKeys, EuSort(MailSort.TIME, ascending = false), remember(store) { storeMemory(store) })
+    val sort = rememberMailSort(remember(store) { storeMemory(store) })
     val threads = remember(got.threads, sort.value, onEmailSide) { if (onEmailSide) sortThreads(got.threads, sort.value) else got.threads }
     if (archived && archivedCount == 0) archived = false
     // SEVERAL AT ONCE (Selecting.kt): a long press or Ctrl+click picks; Escape or Close leaves
@@ -338,8 +337,8 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
             if (sources.size > 1) for (s in sources) Chip(Sources.label(s.pkg), pkg == s.pkg) { pkg = if (pkg == s.pkg) null else s.pkg }
             if (archivedCount > 0) Chip("Archived", archived) { archived = !archived }
         }
-        // the Email side's order: the family's one sort control (eu-look EuListBar), the phone has no other
-        if (onEmailSide && threads.isNotEmpty()) EuListBar(sort.value, MailSortKeys, { sort.set(it) }, Modifier.padding(horizontal = 12.dp).padding(top = 4.dp)) {
+        // the Email side's order: the phone's own bar (shared MailSortBar on eu-look's EuListBar)
+        if (onEmailSide && threads.isNotEmpty()) MailSortBar(sort, Modifier.padding(horizontal = 12.dp).padding(top = 4.dp)) {
             Chip("Unread", unreadOnly, small = true) { unreadOnly = !unreadOnly }
         }
         if (bus != null && !bus.listening && bus.trouble.isNotBlank()) Notice("Not listening: ${bus.trouble}")
@@ -403,23 +402,6 @@ private fun rememberMail(store: Store, mail: DeskEumail?, wants: Boolean, query:
         got = if (answer == null) MailGot(emptyList(), closed = true) else MailGot(answer.filter { !unreadOnly || it.unread > 0 }, closed = false)
     }
     return got
-}
-
-/** The Email side's orders. */
-internal enum class MailSort { TIME, FROM, SUBJECT }
-internal val MailSortKeys = listOf(
-    EuSortKey(MailSort.TIME, "Date", startsAscending = false),
-    EuSortKey(MailSort.FROM, "From"),
-    EuSortKey(MailSort.SUBJECT, "Subject"),
-)
-
-internal fun sortThreads(ts: List<MailView.Thread>, sort: EuSort<MailSort>): List<MailView.Thread> {
-    val by: Comparator<MailView.Thread> = when (sort.key) {
-        MailSort.TIME -> compareBy { it.time }
-        MailSort.FROM -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.from.ifBlank { it.address } }
-        MailSort.SUBJECT -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.subject }
-    }
-    return ts.sortedWith(if (sort.ascending) by else by.reversed())
 }
 
 /** A screen's order kept in the store's prefs (eu-look's EuListMemory). */

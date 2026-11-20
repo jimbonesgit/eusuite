@@ -35,7 +35,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.RowScope
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuListBar
+import com.eumeter.look.EuListChoice
+import com.eumeter.look.EuListMemory
+import com.eumeter.look.EuSort
+import com.eumeter.look.EuSortKey
+import com.eumeter.look.rememberEuSort
 import com.eumeter.look.EuSwitch
 
 /*
@@ -144,4 +151,35 @@ fun WhichInboxesDialog(accounts: List<MailView.Account>?, initial: Set<String>?,
         confirmButton = { TextButton({ done(picked); close() }) { EuLabel("Done") } },
         dismissButton = { TextButton({ done(null); close() }) { EuLabel("Every Inbox") } },
     )
+}
+
+// ── the Email side's order, the same on both apps ───────────────────────────
+
+/** The orders eumail's threads can stand in on the Email side. */
+enum class MailSort { TIME, FROM, SUBJECT }
+
+val MailSortKeys = listOf(
+    EuSortKey(MailSort.TIME, "Date", startsAscending = false),
+    EuSortKey(MailSort.FROM, "From"),
+    EuSortKey(MailSort.SUBJECT, "Subject"),
+)
+
+fun sortThreads(ts: List<MailView.Thread>, sort: EuSort<MailSort>): List<MailView.Thread> {
+    val by: Comparator<MailView.Thread> = when (sort.key) {
+        MailSort.TIME -> compareBy { it.time }
+        MailSort.FROM -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.from.ifBlank { it.address } }
+        MailSort.SUBJECT -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.subject }
+    }
+    return ts.sortedWith(if (sort.ascending) by else by.reversed())
+}
+
+/** The Email side's order, newest first until the person picks another; kept in the app's own [memory]. */
+@Composable
+fun rememberMailSort(memory: EuListMemory?): EuListChoice<EuSort<MailSort>> =
+    rememberEuSort("eumail-threads", MailSortKeys, EuSort(MailSort.TIME, ascending = false), memory)
+
+/** The row above the Email side's threads: the family's sort control (eu-look EuListBar) and whatever the app adds. */
+@Composable
+fun MailSortBar(sort: EuListChoice<EuSort<MailSort>>, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
+    EuListBar(sort.value, MailSortKeys, { sort.set(it) }, modifier, actions = actions)
 }
