@@ -72,33 +72,51 @@ class RingService : Service() {
             runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, n) }
         }
         ringId = id
-        playingId = id
-        liftVolume(); play(intent.getStringExtra(EXTRA_SOUND).orEmpty()); vibrate()
+        liftVolume()
+        // SOUNDING, NOT MERELY STARTED: only a sound that actually plays marks this ring as playing, so
+        // the guard (OwnEngine.guard) rings a silent one again instead of trusting a flag set beforehand.
+        val sounding = play(intent.getStringExtra(EXTRA_SOUND).orEmpty())
+        playingId = if (sounding) id else null
+        if (!sounding) log.log("service: NOTHING would play, not even a generated tone — the guard will ring again")
+        vibrate()
         handler.removeCallbacks(timeout); handler.postDelayed(timeout, MAX_RING_MS)
         return START_REDELIVER_INTENT
     }
 
-    /** [sound]: the ring's own sound (a URI picked by OwnEngine; "" = the phone's default), tried first. */
-    private fun play(sound: String) {
+    /**
+     * [sound]: the ring's own sound (a URI picked by OwnEngine; "" = the phone's default), tried first, then
+     * down the family's ring chain (ui-core RingChain) to a generated tone. An own file (files/sounds) is
+     * opened here and handed to the player as a descriptor. True when something is actually sounding.
+     */
+    private fun play(sound: String): Boolean {
         silence()
         val log = OwnEngine.get(this)
         val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
         val chosen = sound.takeIf { it.isNotBlank() }?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
-        for ((what, uri) in listOfNotNull(
-            chosen?.let { "chosen sound" to it },
-            "default alarm" to RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-            "default ringtone" to RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
-            "default notification" to RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-        )) {
-            if (uri == null) continue
-            val p = runCatching {
-                MediaPlayer().apply { setAudioAttributes(attrs); setDataSource(this@RingService, uri); isLooping = true; prepare(); start() }
-            }.onFailure { log.log("service: $what failed: $it") }.getOrNull()
-            if (p != null) { player = p; log.log("service: playing $what"); return }
+        val chain = com.eumeter.ui.time.RingChain.candidates(
+            chosen,
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+        )
+        val r = com.eumeter.ui.time.RingChain.play(chain, { uri ->
+            val mp = MediaPlayer()
+            try {
+                mp.setAudioAttributes(attrs)
+                if (uri.scheme == "file") java.io.FileInputStream(uri.path!!).use { mp.setDataSource(it.fd) }
+                else mp.setDataSource(this@RingService, uri)
+                mp.isLooping = true; mp.prepare(); mp.start()
+                player = mp; log.log("service: playing $uri"); true
+            } catch (e: Exception) {
+                log.log("service: $uri failed: $e"); runCatching { mp.release() }; false
+            }
+        }) {
+            log.log("service: every sound failed — generated tone")
+            tone = ToneGenerator(AudioManager.STREAM_ALARM, 100)
+            handler.post(toneLoop)
+            true
         }
-        log.log("service: every sound failed — generated tone")
-        tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()
-        handler.post(toneLoop)
+        return r.sounding
     }
 
     private fun liftVolume() = runCatching {

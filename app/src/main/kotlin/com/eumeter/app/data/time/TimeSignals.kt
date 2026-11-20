@@ -151,33 +151,74 @@ fun ensureTimeChannel(context: Context) {
  * (James, 2026-10-27).
  */
 object AlarmSoundPlayer {
-    private var current: android.media.Ringtone? = null
+    private var player: android.media.MediaPlayer? = null
+    private var tone: android.media.ToneGenerator? = null
+    private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private val toneLoop = object : Runnable {
+        override fun run() {
+            runCatching { tone?.startTone(android.media.ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 700) }
+            handler.postDelayed(this, 1_200L)
+        }
+    }
 
-    /** True when a sound was started. */
+    /**
+     * True when a sound was started. Down eumeter's ring chain (ui-core
+     * RingChain): the chosen sound, the phone's default alarm, ringtone,
+     * notification sound, then — for a ring ([loop]) — a generated tone.
+     * A MediaPlayer in THIS process, never a Ringtone: a Ringtone may hand
+     * playback to the system, which cannot read eumeter's private copy of a
+     * custom sound (files/sounds), and "played" would be silence. An own
+     * file is opened here and handed over as a descriptor.
+     */
     fun play(context: Context, soundUri: String?, loop: Boolean = false): Boolean {
         stop()
-        val uri = soundUri?.takeIf { it.isNotBlank() }?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
-            ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
-            ?: return false
-        val r = runCatching {
-            android.media.RingtoneManager.getRingtone(context, uri)?.apply {
-                audioAttributes = android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_ALARM)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                if (loop && Build.VERSION.SDK_INT >= 28) isLooping = true
-                current = this
-                play()
+        val chosen = soundUri?.takeIf { it.isNotBlank() }?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+        val chain = com.eumeter.ui.time.RingChain.candidates(
+            chosen,
+            android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM),
+            android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
+            android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION),
+        )
+        val attrs = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val r = com.eumeter.ui.time.RingChain.play(chain, { uri ->
+            val mp = android.media.MediaPlayer()
+            try {
+                mp.setAudioAttributes(attrs)
+                if (uri.scheme == "file") java.io.FileInputStream(uri.path!!).use { mp.setDataSource(it.fd) }
+                else mp.setDataSource(context, uri)
+                mp.isLooping = loop
+                mp.prepare()
+                mp.start()
+                player = mp
+                true
+            } catch (e: Exception) {
+                if (loop) AlarmLog.append(context, "fallback player: $uri failed: $e")
+                runCatching { mp.release() }
+                false
             }
+        }) {
+            if (!loop) return@play false   // a preview never beeps a tone
+            tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_ALARM, 100)
+            handler.post(toneLoop)
+            true
         }
-        if (loop) r.onFailure { AlarmLog.append(context, "fallback player failed: $it") }
-            .onSuccess { if (it == null) AlarmLog.append(context, "fallback player: no ringtone for $uri") }
-        return r.getOrNull() != null
+        if (loop) when {
+            !r.sounding -> AlarmLog.append(context, "fallback player: NOTHING would play, not even a tone")
+            r.toneOnly -> AlarmLog.append(context, "fallback player: every sound failed — generated tone")
+        }
+        return r.sounding
     }
 
     fun stop() {
-        runCatching { current?.stop() }
-        current = null
+        handler.removeCallbacks(toneLoop)
+        runCatching { player?.stop() }
+        runCatching { player?.release() }
+        player = null
+        runCatching { tone?.release() }
+        tone = null
     }
 }
 
