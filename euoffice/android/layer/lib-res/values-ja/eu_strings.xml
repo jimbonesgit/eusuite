@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- euoffice's layer (laid into Collabora's editor module, android/lib, by euoffice/android/apply.py).
+     Languages: layer.LANGS (en, fr, ja, de); other languages show the English text. -->
+<resources>
+    <!-- The author name, asked once before the first document (EuofficeAuthorName.java) -->
+    <string name="eu_author_title">お名前</string>
+    <string name="eu_author_message">コメントと変更履歴に表示されます。あとで設定から変更できます。</string>
+    <string name="eu_author_later">後で</string>
+    <!-- The convert offer for .txt / .csv / .xlsb: the Office format instead of ODF (%1$s = DOCX or XLSX) -->
+    <string name="eu_use_format">%1$s 形式を使用</string>
+</resources>

@@ -25,6 +25,10 @@ What it lays (docs/EUOFFICE.md has the why):
   - Microsoft formats first: a new document is .docx / .xlsx / .pptx
   - the APK carries euoffice's fonts (Gelasio, Selawik) and the thesaurus
     files of the dictionaries upstream already bundles
+  - the editor (LOActivity): the author name asked once before the first
+    document (else "Guest User"; helper EuofficeAuthorName.java and its texts
+    are layer-only), and the convert offer for .txt/.csv/.xlsb makes a
+    .docx/.xlsx instead of an .odt/.ods
   NOT CHANGED, ON PURPOSE
   - opening links and sharing: upstream already uses plain ACTION_VIEW and
     the system chooser — the person's choice, never a family app forced
@@ -43,6 +47,10 @@ APP = "android/app"
 MANIFEST = f"{APP}/src/main/AndroidManifest.xml"
 THEMES = f"{APP}/src/main/res/values/themes.xml"
 JAVA = f"{APP}/src/main/java/com/eumeter/euoffice"
+LIB = "android/lib"
+LOACTIVITY = f"{LIB}/src/main/java/org/libreoffice/androidlib/LOActivity.java"
+LIB_JAVA = f"{LIB}/src/main/java/com/eumeter/euoffice"
+LIB_RES = f"{LIB}/src/main/res"
 
 
 def main(src):
@@ -134,6 +142,33 @@ def main(src):
          "                    details.file.name.endsWith('.xml'))\n",
          "                    details.file.name.endsWith('.xml') ||\n"
          "                    details.file.name.endsWith('.dat') || details.file.name.endsWith('.idx')) // euoffice: thesaurus\n"),
+    ])
+    # 5 · the editor (android/lib's LOActivity): two small patches, their texts and helper layer-only.
+    for f in ("EuofficeAuthorName.java",):
+        t.overlay(f"{LIB_JAVA}/{f}", os.path.join(HERE, "layer", "lib-java", f))
+    for d in ("values", "values-fr", "values-ja", "values-de"):
+        t.overlay(f"{LIB_RES}/{d}/eu_strings.xml", os.path.join(HERE, "layer", "lib-res", d, "eu_strings.xml"))
+    t.patch(LOACTIVITY, [
+        # 5a · the author name (docs/EUOFFICE.md §6.2): upstream signs comments and tracked changes
+        #      "Guest User" until Settings › User Name is set. Asked once, before the first document
+        #      (the engine takes the name once per process, at its first load): EuofficeAuthorName.
+        ("the author name, asked once",
+         "    private void loadDocument() {\n",
+         "    private void loadDocument() {\n"
+         "        // euoffice: the person's name for comments and tracked changes, asked once (else \"Guest User\")\n"
+         "        if (com.eumeter.euoffice.EuofficeAuthorName.askOnce(this, sPrefs, USER_NAME_KEY, this::loadDocument)) return;\n"),
+        # 5b · Microsoft formats first: editing a .txt / .csv (or a read-only .xlsb) offers a copy as
+        #      .docx / .xlsx instead of .odt / .ods, the button naming that format (eu_use_format).
+        ("convert offer: text becomes Word", 'extTemp = "odt";', 'extTemp = "docx"; // euoffice'),
+        ("convert offer: csv and xlsb become Excel", 'extTemp = "ods";', 'extTemp = "xlsx"; // euoffice', 2),
+        ("convert offer: text saved as Word", "requestCode = REQUEST_SAVEAS_ODT;", "requestCode = REQUEST_SAVEAS_DOCX; // euoffice"),
+        ("convert offer: csv and xlsb saved as Excel", "requestCode = REQUEST_SAVEAS_ODS;", "requestCode = REQUEST_SAVEAS_XLSX; // euoffice", 2),
+        ("convert offer: the button names the format (read-only xlsb)",
+         "canBeExported ? getString(R.string.edit_copy) : getString(R.string.use_odf)",
+         "canBeExported ? getString(R.string.edit_copy) : getString(R.string.eu_use_format, \"XLSX\")"),
+        ("convert offer: the button names the format (txt, csv)",
+         "getString(R.string.convert_odf_message), getString(R.string.use_odf),",
+         "getString(R.string.convert_odf_message), getString(R.string.eu_use_format, ext.toUpperCase(java.util.Locale.ROOT)),"),
     ])
     print(f"euoffice Android layer laid ({t.changed} file(s) written).")
 
