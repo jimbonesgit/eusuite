@@ -26,6 +26,10 @@ import org.json.JSONObject
  *    apps (docs/ROUTINES.md R2, [com.eumeter.desk.DeskTriggers]). Routines
  *    are not run on this computer yet, so nothing is wanted and a firing
  *    runs none; the ops are here so a desktop app can fire the day they are.
+ *  - `clock-list`, `clock-edit`, `clock-arm`, `clock-delete`, `clock-timer`,
+ *    `clock-answers` — euclock-desktop lists and edits eumeter's alarms,
+ *    timers and reminders (eu-common FamilyClock, the phone's ops; answered
+ *    by [com.eumeter.desktop.store.ClockDesk]): `{op, arg}` → `{ok, json}`.
  *
  * It is also the single-instance lock (2026-11-18). Before it, a second
  * launch started a second eumeter on the same folder under the same writer
@@ -51,6 +55,8 @@ object FamilyDoor {
     @Volatile var onDelete: ((com.eumeter.ui.files.core.FamilyDeleteAsk.Request) -> String?)? = null
     /** The record navigator's ask (RecordAsk: rename, move, archive, unarchive, delete): the same contract as [onDelete]. */
     @Volatile var onRecordAsk: ((com.eumeter.ui.files.core.RecordAsk.Request) -> String?)? = null
+    /** euclock's clock ops (op, arg) → the reply JSON, or null; set by the UI once the record is open. */
+    @Volatile var onClock: ((String, String?) -> String?)? = null
     /** Set by the UI once it is up: asks the person, then places the link. */
     @Volatile var onPin: ((EuLink) -> Boolean)? = null
 
@@ -78,6 +84,7 @@ object FamilyDoor {
             *com.eumeter.ui.files.core.RecordAsk.OPS.toTypedArray(),
             com.eumeter.desk.DeskBackup.BACKUP,
             com.eumeter.common.FamilyTriggers.OP_WANTED, com.eumeter.common.FamilyTriggers.OP_FIRE,
+            *com.eumeter.common.FamilyClock.OPS.toTypedArray(),
         ),
     ) { op, req ->
         when (op) {
@@ -122,6 +129,13 @@ object FamilyDoor {
             }
             com.eumeter.common.FamilyTriggers.OP_WANTED, com.eumeter.common.FamilyTriggers.OP_FIRE ->
                 com.eumeter.desk.DeskTriggers.answer(op, req, wantedBy = { emptyList() }, run = { 0 })
+            // euclock: eumeter's alarms, timers and reminders (ClockDesk); "busy" until the record is open
+            in com.eumeter.common.FamilyClock.OPS -> {
+                val h = onClock ?: return@FamilySocket FamilySocket.err("busy")
+                val json = runCatching { h(op, req.optString("arg").ifBlank { null }) }.getOrNull()
+                    ?: return@FamilySocket FamilySocket.err("failed")
+                FamilySocket.ok().put(com.eumeter.common.FamilyClock.KEY_JSON, json)
+            }
             else -> null
         }
     }

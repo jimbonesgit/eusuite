@@ -36,8 +36,8 @@ object EuApps {
     val EUBROWSER = App("eubrowser", "com.eumeter.eubrowser", "eubrowser", "web browser: Firefox and a thin layer")
     /** eulock's application id is com.eumeter.keys (euhome kept com.eumeter.eulock). */
     val EULOCK = App("eulock", "com.eumeter.keys", "eulock", "keys: the recovery words and the vault")
-    /** euclock (docs/EUCLOCK.md): phone only so far (desktop is stage C5). */
-    val EUCLOCK = App("euclock", "com.eumeter.euclock", null, "stopwatches, and one home for every alarm and timer")
+    /** euclock (docs/EUCLOCK.md): phone, and the desktop program (stage C5, euclock-desktop). */
+    val EUCLOCK = App("euclock", "com.eumeter.euclock", "euclock", "clock, alarms, timers and stopwatches")
     /**
      * eumail (docs/EUMAIL.md, 2026-11-20): the family's mail app = Thunderbird for Android and a thin layer
      * of ours, built like eubrowser (upstream source outside the repo). Phone first; no desktop program yet.

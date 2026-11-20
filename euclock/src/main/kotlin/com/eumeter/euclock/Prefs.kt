@@ -38,6 +38,16 @@ class Prefs(ctx: Context) {
         get() = p.getString("presets", null)?.split(",")?.mapNotNull { it.toLongOrNull() }?.filter { it > 0 } ?: DEFAULT_PRESETS
         set(v) = p.edit().putString("presets", v.distinct().joinToString(",")).apply()
 
+    /**
+     * The ring sound of euclock's OWN countdowns (eumeter absent), in eumeter's
+     * vocabulary: "" = random each ring (the default, as in eumeter),
+     * "system" = the phone's default alarm, else a sound URI. With eumeter,
+     * each timer keeps its own sound in eumeter's record instead.
+     */
+    var timerSound: String
+        get() = p.getString("timerSound", "").orEmpty()
+        set(v) = p.edit().putString("timerSound", v).apply()
+
     /** The tab euclock opens on. */
     var tab: String
         get() = p.getString("tab", "clock") ?: "clock"

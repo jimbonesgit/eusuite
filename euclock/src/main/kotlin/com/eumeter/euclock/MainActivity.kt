@@ -78,6 +78,10 @@ class MainActivity : ComponentActivity() {
             }
             EuFamily(dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                  // the phone's ring-sound picker for eumeter's alarm and timer fields (ui-core/src/phone, eumeter's own)
+                  androidx.compose.runtime.CompositionLocalProvider(
+                      com.eumeter.ui.time.LocalRingSoundRow provides { sound, onPick, onClear -> com.eumeter.ui.phone.RingSoundRow(sound, onPick, onClear) },
+                  ) {
                     ClockApp(
                         store = store,
                         prefs = prefs,
@@ -88,6 +92,7 @@ class MainActivity : ComponentActivity() {
                         wantedTab = wantedTab,
                         onWantedTaken = { wanted = null; wantedItem = null; wantedTab = null },
                     )
+                  }
                 }
             }
         }
@@ -100,6 +105,9 @@ class MainActivity : ComponentActivity() {
         // the own engine: signals put right, or handed over to eumeter when it has arrived
         OwnEngine.get(this).reschedule()
         OwnEngine.get(this).showTimers()
+        // ONE LIST WITH EUMETER: back from eumeter (or anywhere), what it changed shows at once, not at the next 30 s look
+        val ringing = Ringing.get(this)
+        Thread { runCatching { kotlinx.coroutines.runBlocking { ringing.refresh(true) } } }.start()
     }
 
     companion object {

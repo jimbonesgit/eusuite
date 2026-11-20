@@ -1,21 +1,15 @@
-package com.eumeter.app.family
+package com.eumeter.ui.time
 
 import com.eumeter.common.FamilyClock
-import com.eumeter.ui.time.AlarmSpec
-import com.eumeter.ui.time.TIMER_MODE_COUNTDOWN
-import com.eumeter.ui.time.TIMER_MODE_STOPWATCH
-import com.eumeter.ui.time.configWithTimer
-import com.eumeter.ui.time.configWithTimerPresets
-import com.eumeter.ui.time.parseAlarmSpecs
-import com.eumeter.ui.time.timerMode
-import com.eumeter.ui.time.timerSecs
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * EUCLOCK'S EDITS, TRANSLATED INTO EUMETER'S OWN CONFIG (docs/EUCLOCK.md;
  * the seam shape is eu-common FamilyClock). Pure: config text in, config
- * text out, tested on the JVM (ClockConfigTest).
+ * text out, tested on the JVM (ClockConfigTest). Shared (ui-core) since
+ * 2026-11-20: eumeter's phone ClockDoor and its desktop door (ClockDesk)
+ * answer euclock from the same code.
  *
  * The stored config stays eumeter's and is PATCHED, never rebuilt: every key
  * euclock doesn't speak of (sound, colours, links, routines' marks…) rides
@@ -102,8 +96,12 @@ object ClockConfig {
         var text = config ?: "{}"
         when (edit.kind) {
             FamilyClock.Kind.ALARM -> {
-                edit.times?.let { text = withAlarmTimes(text, it) }
+                // the whole alarms array (euclock's editor is eumeter's own fields) wins over plain times
+                val whole = edit.alarms
+                if (whole != null) text = withAlarms(text, whole)
+                else edit.times?.let { text = withAlarmTimes(text, it) }
                 val c = cfg(text)
+                edit.sound?.let { withSound(c, it) }
                 edit.message?.let { if (it.isBlank()) c.remove("alarmMessage") else c.put("alarmMessage", it.trim()) }
                 edit.snooze?.let { s -> val k = s.filter { it in 1..240 }.distinct(); if (k.isEmpty()) c.put("snoozeMinutes", JSONArray()) else c.put("snoozeMinutes", JSONArray(k)) }
                 edit.armed?.let { c.put("alarmsOn", it) }
@@ -114,11 +112,44 @@ object ClockConfig {
                 val secs = edit.timerSecs?.takeIf { it > 0 } ?: timerSecs(text)
                 text = configWithTimer(text, mode, secs)
                 edit.presets?.let { text = configWithTimerPresets(text, it) }
+                edit.sound?.let { snd -> text = cfg(text).also { withSound(it, snd) }.toString() }
             }
             FamilyClock.Kind.REMINDER -> text = withSingleReminder(text, edit)
         }
         return text
     }
+
+    /**
+     * [config] with its `alarms` array REPLACED by [alarms] (JSON array text,
+     * eumeter's stored shape — what eumeter's own editor writes, every kind
+     * of time included). Unreadable text leaves the config as it was.
+     */
+    fun withAlarms(config: String?, alarms: String): String {
+        val c = cfg(config)
+        val arr = runCatching { JSONArray(alarms) }.getOrNull() ?: return c.toString()
+        c.put("alarms", arr)
+        return c.toString()
+    }
+
+    /** The ring sound into [c] where eumeter's editor keeps it: `alarmSound`, absent = random (the default). */
+    private fun withSound(c: JSONObject, sound: String) {
+        if (sound.isBlank()) c.remove("alarmSound") else c.put("alarmSound", sound.trim())
+    }
+
+    /** The ring sound as eumeter stores it ("" = random each ring, "system" = the phone's default alarm, else a URI). */
+    fun soundOf(config: String?): String = cfg(config).optString("alarmSound", "")
+
+    /**
+     * eumeter's OWN WORDS for an alarm's times — each one as its editor says
+     * it (scheduleSummary: "Daily at 07:30", "Weekly Mo, Fr at 07:00",
+     * "Random 08:00–20:00"), so the lists in euclock read like eumeter.
+     */
+    fun alarmWords(config: String?): String =
+        com.eumeter.ui.util.parseAlarmEditItems(config).map { scheduleSummary(it) }.filter { it.isNotBlank() }
+            .joinToString(" · ").ifBlank { "No time set" }
+
+    /** The stored `alarms` array as text ("" when there is none). */
+    fun alarmsOf(config: String?): String = cfg(config).optJSONArray("alarms")?.toString().orEmpty()
 
     /**
      * A SINGLE reminder's words and time (eumeter's "single" kind: the tile
@@ -187,4 +218,94 @@ object ClockConfig {
         if (part.isBlank()) return 0
         return part.split(",").count { it.isNotBlank() }
     }
+
+    /** eumeter's words in an alarm entry that never sounded (AlarmEngine's DID_NOT_RING). */
+    const val DID_NOT_RING = "did not ring"
+
+    /**
+     * How one alarm entry reads on euclock's data page: "off" (answered),
+     * "did-not-ring", or "missed". [hasValue] = the entry carries a response
+     * latency (valueInt / valueNumeric).
+     */
+    fun answerOutcome(valueText: String?, hasValue: Boolean): String = when {
+        valueText == "off" || (valueText == null && hasValue) -> "off"
+        valueText == DID_NOT_RING -> "did-not-ring"
+        else -> "missed"
+    }
+
+    /**
+     * ONE LIVE ALARM / TIMER / REMINDER METRIC AS EUCLOCK SEES IT
+     * ([FamilyClock.Item]) — the same on the phone (ClockDoor) and the
+     * desktop (ClockDesk). [run] = the timer's run in flight on this device;
+     * [ringing] = the device's engine says it is sounding now.
+     */
+    fun itemOf(
+        uid: String, kind: FamilyClock.Kind, name: String, config: String?,
+        now: Long, from: Long, to: Long, run: FamilyClock.Run? = null, ringing: Boolean = false,
+    ): FamilyClock.Item = when (kind) {
+        FamilyClock.Kind.ALARM -> {
+            val (times, other) = alarmTimes(config)
+            val armed = alarmsOn(config)
+            FamilyClock.Item(
+                uid = uid, kind = kind, name = name, armed = armed,
+                next = if (armed) nextAlarmAt(parseAlarmSpecs(config), now)?.first else null,
+                rings = alarmRings(config, armed, from, to),
+                times = times, other = other, summary = alarmWords(config),
+                message = alarmMessage(config).orEmpty(), snooze = alarmSnoozeMinutes(config),
+                ringing = ringing, alarms = alarmsOf(config), sound = soundOf(config),
+            )
+        }
+        FamilyClock.Kind.TIMER -> {
+            val due = run?.dueAt
+            val stopwatch = timerMode(config) == TIMER_MODE_STOPWATCH
+            FamilyClock.Item(
+                uid = uid, kind = kind, name = name, armed = run != null,
+                next = due, rings = listOfNotNull(due?.takeIf { it in from..to }),
+                summary = if (stopwatch) "Stopwatch" else formatTimerWords(timerSecs(config)),
+                timerSecs = timerSecs(config), presets = timerPresets(config),
+                stopwatch = stopwatch, run = run,
+                quick = cfg(config).optBoolean(FamilyClock.QUICK_KEY, false),
+                ringing = ringing || run?.finishedAt != null, sound = soundOf(config),
+            )
+        }
+        FamilyClock.Kind.REMINDER -> {
+            val items = parseReminders(config)
+            val lines = items.mapIndexed { i, it -> FamilyClock.Line(i, it.text, it.armed, it.nextAt(now), timeOf(it.spec)) }
+            val all = items.flatMap { it.schedules.filter { s -> s.armed } }.flatMap { ringsOf(it.spec, from, to) }.distinct().sorted()
+            val manager = reminderMode(config) == "manager"
+            FamilyClock.Item(
+                uid = uid, kind = kind, name = name,
+                armed = items.any { it.armed && it.spec != null },
+                next = lines.mapNotNull { it.next }.minOrNull(), rings = all,
+                times = if (!manager) listOfNotNull(lines.firstOrNull()?.time) else emptyList(),
+                summary = if (manager) "${items.size} reminders" else lines.firstOrNull()?.time?.let { FamilyClock.describe(it) } ?: "No time",
+                lines = lines, manager = manager, ringing = ringing,
+            )
+        }
+    }
+
+    /**
+     * The config of a NEW item of [kind] (eumeter's defaults, then [edit]),
+     * and the name it is given before the record makes it unique.
+     */
+    fun newConfig(edit: FamilyClock.Edit): String {
+        val base = when (edit.kind) {
+            FamilyClock.Kind.ALARM -> JSONObject().put("alarms", JSONArray()).put("alarmsOn", true).toString()
+            FamilyClock.Kind.TIMER -> configWithTimer("{}", TIMER_MODE_COUNTDOWN, edit.timerSecs ?: TIMER_DEFAULT_SECS)
+            FamilyClock.Kind.REMINDER -> JSONObject().put("reminders", JSONArray()).put("reminderMode", "single").toString()
+        }
+        return applyEdit(base, edit)
+    }
+
+    fun newName(edit: FamilyClock.Edit): String = edit.name?.trim()?.takeIf { it.isNotBlank() } ?: when (edit.kind) {
+        FamilyClock.Kind.ALARM -> alarmAutoName(edit.alarms?.let { alarmFirstTime(withAlarms("{}", it)) } ?: edit.times?.firstOrNull()?.hhmm)
+        FamilyClock.Kind.TIMER -> timerAutoName(if (edit.stopwatch == true) TIMER_MODE_STOPWATCH else TIMER_MODE_COUNTDOWN)
+        FamilyClock.Kind.REMINDER -> edit.text?.trim()?.takeIf { it.isNotBlank() } ?: reminderAutoName(edit.times?.firstOrNull()?.hhmm)
+    }
+
+    /** A quick timer's config: [config] (an idle quick timer's, or none) as a countdown of [secs], marked quick. */
+    fun quickConfig(config: String?, secs: Long): String =
+        JSONObject(configWithTimer(config ?: "{}", TIMER_MODE_COUNTDOWN, secs)).put(FamilyClock.QUICK_KEY, true).toString()
+
+    fun isQuick(config: String?): Boolean = cfg(config).optBoolean(FamilyClock.QUICK_KEY, false)
 }

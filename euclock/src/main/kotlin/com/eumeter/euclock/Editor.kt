@@ -45,22 +45,43 @@ import com.eumeter.look.EuLabel
 import com.eumeter.look.EuSection
 import com.eumeter.look.EuSwitchRow
 import com.eumeter.look.EuTopBar
+import com.eumeter.ui.time.AlarmFormFields
+import com.eumeter.ui.time.ClockConfig
+import com.eumeter.ui.time.TIMER_DEFAULT_SECS
+import com.eumeter.ui.time.TIMER_MODE_COUNTDOWN
+import com.eumeter.ui.time.TIMER_MODE_STOPWATCH
+import com.eumeter.ui.time.TimerFormWithSound
+import com.eumeter.ui.time.alarmAutoName
+import com.eumeter.ui.time.formatTimerClock
+import com.eumeter.ui.time.parseTimerLength
+import com.eumeter.ui.time.timerAutoName
+import com.eumeter.ui.time.timerFormProblem
+import com.eumeter.ui.util.AlarmEditItem
+import com.eumeter.ui.util.alarmItemsProblem
+import com.eumeter.ui.util.alarmsToJson
+import com.eumeter.ui.util.firstAlarmTime
+import com.eumeter.ui.util.parseAlarmEditItems
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val DAY_LETTERS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-private val SNOOZES = listOf(5, 10, 15, 20, 30)
 
 /**
- * EUCLOCK'S RICHER EDITOR for one alarm, reminder or timer — eumeter's
- * (written through eumeter's door; eumeter's engine re-arms from it) or, on a
- * phone without eumeter, euclock's own. [item] null = a new one of [kind].
+ * EUCLOCK'S EDITOR for one alarm, reminder or timer — eumeter's (written
+ * through eumeter's door; eumeter's engine re-arms from it) or, on a phone
+ * without eumeter, euclock's own. [item] null = a new one of [kind].
  *
- * Several times, each with its days or once; the words on the ring; which
- * snoozes are offered; on or off. What eumeter has that euclock doesn't draw
- * (every N minutes, days of the month, a random window, the ring sound) stays
- * as it is and is one tap away: "Edit in eumeter".
+ * ONE ALARM, ONE EDITOR (Jim, 2026-11-20: "they are shared and the same"):
+ * an alarm and a timer are edited with EUMETER'S OWN FIELDS (ui-core
+ * AlarmFormFields / TimerFormWithSound — the very composables eumeter's
+ * metric editor draws), over eumeter's own stored shape (the whole `alarms`
+ * array, the message, the snoozes, the ring sound with its Random), so the
+ * same alarm reads the same in both apps and nothing in eumeter is out of
+ * reach here: several times, repeats, every N minutes or days, days of the
+ * month, a random window, a dated one-off. euclock adds the On switch.
+ * A single reminder keeps its words and one time; a set is managed in
+ * eumeter's reminder manager.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -69,12 +90,18 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
     val scope = rememberCoroutineScope()
     val c = MaterialTheme.colorScheme
     var name by remember { mutableStateOf(item?.name.orEmpty()) }
-    var times by remember { mutableStateOf(item?.times ?: if (kind == Kind.TIMER) emptyList() else listOf(FamilyClock.Time(7, 0, once = true))) }
+    // a single reminder's one time (euclock's plain shape)
+    var times by remember { mutableStateOf(item?.times ?: listOf(FamilyClock.Time(7, 0, once = true))) }
+    // an alarm: eumeter's own edit items over its stored array, every kind of time
+    var alarmItems by remember { mutableStateOf(alarmItemsOf(item)) }
     var message by remember { mutableStateOf(item?.message.orEmpty()) }
-    var snooze by remember { mutableStateOf(item?.snooze?.toSet() ?: setOf(10)) }
+    var sound by remember { mutableStateOf(item?.sound.orEmpty()) }
+    // eumeter's snooze field: minutes, comma for several; "" = no snooze. A new alarm: 10 (eumeter's default).
+    var snooze by remember { mutableStateOf(if (item == null) "10" else item.snooze.joinToString(",")) }
     var armed by remember { mutableStateOf(item?.armed ?: true) }
     var text by remember { mutableStateOf(item?.lines?.firstOrNull()?.text.orEmpty()) }
-    var length by remember { mutableStateOf(item?.timerSecs?.takeIf { it > 0 }?.let { TimeText.watch(it * 1000, tenths = false) } ?: "5:00") }
+    var timerMode by remember { mutableStateOf(if (item?.stopwatch == true) TIMER_MODE_STOPWATCH else TIMER_MODE_COUNTDOWN) }
+    var length by remember { mutableStateOf(formatTimerClock(item?.timerSecs?.takeIf { it > 0 } ?: TIMER_DEFAULT_SECS)) }
     var picking by remember { mutableStateOf<Int?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -88,58 +115,60 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
         if (item != null) IconButton(onClick = { deleting = true }) { EuDeleteIcon("Delete") }
     }
     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).imePadding()) {
-        if (kind == Kind.REMINDER) {
-            if (manager) {
-                Text("A set of ${item!!.lines.size} reminders. Each one is switched on or off in the list; the set itself is edited in eumeter's reminder manager.",
-                    style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-            } else OutlinedTextField(text, { text = it }, label = { Text("Reminder") }, modifier = Modifier.fillMaxWidth())
-        } else OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-
-        if (kind == Kind.TIMER) {
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(length, { length = it }, label = { Text("Length") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Minutes, or m:ss, or h:mm:ss") })
-        }
-
-        if (kind != Kind.TIMER && !manager) {
-            Spacer(Modifier.height(16.dp))
-            EuSection("Times", if (kind == Kind.REMINDER) "When it reminds you" else "Each one rings; pick its days, or once")
-            for ((i, t) in times.withIndex()) {
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { picking = i }) { Text(t.hhmm, style = MaterialTheme.typography.headlineMedium.merge(TabularFigures)) }
-                    Spacer(Modifier.weight(1f))
-                    if (times.size > 1 || kind == Kind.ALARM) IconButton(onClick = { times = times.toMutableList().also { it.removeAt(i) } }) { EuDeleteIcon("Remove this time") }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = t.once, onClick = { times = times.toMutableList().also { l -> l[i] = t.copy(once = !t.once, days = emptySet(), date = null) } },
-                        label = { EuLabel("Once") })
-                    DAY_LETTERS.forEachIndexed { d, w ->
-                        val on = !t.once && (t.days.isEmpty() || (d + 1) in t.days)
-                        FilterChip(selected = on, onClick = {
-                            val cur = if (t.once || t.days.isEmpty()) (if (t.once) emptySet() else (1..7).toSet()) else t.days
-                            val next = if ((d + 1) in cur) cur - (d + 1) else cur + (d + 1)
-                            times = times.toMutableList().also { l -> l[i] = t.copy(once = false, date = null, days = if (next.size == 7) emptySet() else next) }
-                        }, label = { EuLabel(w) })
+        // WHOSE ALARM THIS IS, said once, at the top (the lists say it too)
+        Text(
+            if (eumeter) "In eumeter's record — the same alarm eumeter shows. eumeter rings it."
+            else "euclock's own: eumeter isn't on this phone, so euclock rings it.",
+            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        when (kind) {
+            Kind.ALARM -> AlarmFormFields(
+                name = name, onName = { name = it },
+                items = alarmItems, onItems = { alarmItems = it },
+                message = message, onMessage = { message = it },
+                sound = sound, onSound = { sound = it },
+                snooze = snooze, onSnooze = { snooze = it },
+                footer = "Rings the next time the clock reads this.",
+            )
+            Kind.TIMER -> TimerFormWithSound(
+                name = name, onName = { name = it },
+                mode = timerMode, onMode = { timerMode = it },
+                length = length, onLength = { length = it },
+                sound = sound, onSound = { sound = it },
+            )
+            Kind.REMINDER -> {
+                if (manager) {
+                    Text("A set of ${item!!.lines.size} reminders. Each one is switched on or off in the list; the set itself is edited in eumeter's reminder manager.",
+                        style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                } else {
+                    OutlinedTextField(text, { text = it }, label = { Text("Reminder") }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(16.dp))
+                    EuSection("Time", "When it reminds you")
+                    for ((i, t) in times.withIndex()) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { picking = i }) { Text(t.hhmm, style = MaterialTheme.typography.headlineMedium.merge(TabularFigures)) }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = t.once, onClick = { times = times.toMutableList().also { l -> l[i] = t.copy(once = !t.once, days = emptySet(), date = null) } },
+                                label = { EuLabel("Once") })
+                            DAY_LETTERS.forEachIndexed { d, w ->
+                                val on = !t.once && (t.days.isEmpty() || (d + 1) in t.days)
+                                FilterChip(selected = on, onClick = {
+                                    val cur = if (t.once || t.days.isEmpty()) (if (t.once) emptySet() else (1..7).toSet()) else t.days
+                                    val next = if ((d + 1) in cur) cur - (d + 1) else cur + (d + 1)
+                                    times = times.toMutableList().also { l -> l[i] = t.copy(once = false, date = null, days = if (next.size == 7) emptySet() else next) }
+                                }, label = { EuLabel(w) })
+                            }
+                        }
+                        Text(FamilyClock.describe(t), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                     }
                 }
-                Text(FamilyClock.describe(t), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             }
-            if (kind == Kind.ALARM) TextButton(onClick = { times = times + FamilyClock.Time(8, 0) }) { EuLabel("Another time") }
-            if ((item?.other ?: 0) > 0) Text(
-                "${item!!.other} more ${if (item.other == 1) "time" else "times"} in eumeter (an interval, days of the month or a random window) — kept as they are.",
-                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
-            )
         }
 
         if (kind == Kind.ALARM) {
-            Spacer(Modifier.height(16.dp))
-            OutlinedTextField(message, { message = it }, label = { Text("Words on the ring (optional)") }, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(16.dp))
-            EuSection("Snooze", "The snoozes the ring offers; none = no snooze")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (m in SNOOZES) FilterChip(selected = m in snooze, onClick = { snooze = if (m in snooze) snooze - m else snooze + m }, label = { EuLabel("$m min") })
-            }
             Spacer(Modifier.height(12.dp))
             EuSwitchRow("On", armed, { armed = it })
         }
@@ -150,7 +179,6 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
             Spacer(Modifier.height(20.dp))
             HorizontalDivider()
             Spacer(Modifier.height(8.dp))
-            Text("In eumeter's record; eumeter rings it.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { if (manager) Eumeter.openReminders(ctx, item.uid, item.name) else Eumeter.openEditor(ctx, item.uid, item.name) }) {
                     EuLabel(if (manager) "Manage in eumeter" else "Edit in eumeter")
@@ -163,20 +191,26 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
         TextButton(onClick = onBack) { EuLabel("Cancel") }
         Spacer(Modifier.padding(4.dp))
         FilledTonalButton(onClick = {
-            val secs = if (kind == Kind.TIMER) parseLength(length) else null
-            problem = when {
-                kind == Kind.TIMER && secs == null -> "That isn't a length."
-                kind == Kind.ALARM && times.isEmpty() && (item?.other ?: 0) == 0 -> "Pick a time."
-                kind == Kind.REMINDER && !manager && text.isBlank() -> "Say what to remind you of."
-                else -> null
+            // eumeter's own checks, word for word
+            problem = when (kind) {
+                Kind.ALARM -> alarmItemsProblem(alarmItems)
+                Kind.TIMER -> timerFormProblem(timerMode, length)
+                Kind.REMINDER -> if (!manager && text.isBlank()) "Say what to remind you of." else null
             }
             if (problem != null) return@FilledTonalButton
             val edit = when (kind) {
-                Kind.ALARM -> FamilyClock.Edit(uid = item?.uid, kind = kind, name = name.trim(), times = times,
-                    message = message.trim(), snooze = snooze.sorted(), armed = armed)
+                // the name as eumeter's editor saves it: left blank, the first time names it ("Alarm 07:30")
+                Kind.ALARM -> FamilyClock.Edit(uid = item?.uid, kind = kind,
+                    name = name.trim().ifBlank { alarmAutoName(firstAlarmTime(alarmItems)) },
+                    alarms = alarmsToJson(alarmItems).toString(), message = message.trim(),
+                    snooze = snooze.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it > 0 },
+                    armed = armed, sound = sound)
                 Kind.REMINDER -> if (manager) FamilyClock.Edit(uid = item?.uid, kind = kind)
                     else FamilyClock.Edit(uid = item?.uid, kind = kind, text = text.trim(), times = times.take(1), armed = true)
-                Kind.TIMER -> FamilyClock.Edit(uid = item?.uid, kind = kind, name = name.trim(), timerSecs = secs)
+                Kind.TIMER -> FamilyClock.Edit(uid = item?.uid, kind = kind,
+                    name = name.trim().ifBlank { timerAutoName(timerMode) },
+                    timerSecs = if (timerMode == TIMER_MODE_COUNTDOWN) parseTimerLength(length) else null,
+                    stopwatch = timerMode == TIMER_MODE_STOPWATCH, sound = sound)
             }
             scope.launch {
                 val ok = ringing.save(edit)
@@ -199,6 +233,21 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
         onConfirm = { deleting = false; scope.launch { withContext(Dispatchers.IO) { ringing.delete(item) }; onBack() } },
         onDismiss = { deleting = false },
     )
+}
+
+/**
+ * An alarm's times as eumeter's own edit items: from its stored array (the
+ * whole of it), or — from an eumeter too old to send the array — its plain
+ * times. A new alarm starts as eumeter's does: one empty time.
+ */
+private fun alarmItemsOf(item: FamilyClock.Item?): List<AlarmEditItem> {
+    val stored = when {
+        item == null -> ""
+        item.alarms.isNotBlank() -> item.alarms
+        else -> org.json.JSONArray().apply { item.times.forEach { put(ClockConfig.storedOf(it)) } }.toString()
+    }
+    val items = if (stored.isBlank()) emptyList() else parseAlarmEditItems(ClockConfig.withAlarms("{}", stored))
+    return items.ifEmpty { listOf(AlarmEditItem(type = "none")) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

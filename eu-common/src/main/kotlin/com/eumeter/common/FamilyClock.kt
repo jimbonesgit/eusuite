@@ -192,6 +192,16 @@ object FamilyClock {
         val manager: Boolean = false,
         /** Is this ringing (or a finished timer waiting to be turned off) right now? */
         val ringing: Boolean = false,
+        /**
+         * ONE ALARM MODEL (Jim, 2026-11-20: "they are shared and the same"):
+         * the alarm's stored `alarms` array exactly as eumeter keeps it (JSON
+         * array text) — every kind of time, the richer ones included — so
+         * euclock edits it with eumeter's own fields (ui-core AlarmFormFields)
+         * and nothing is a subset. Blank from an older eumeter: [times] then.
+         */
+        val alarms: String = "",
+        /** The ring sound, eumeter's `alarmSound`: "" = random each ring, "system" = the phone's default alarm, else a sound URI. */
+        val sound: String = "",
     ) {
         fun toJson(): JSONObject = JSONObject().apply {
             put("uid", uid); put("kind", kind.name); put("name", name); put("armed", armed)
@@ -210,6 +220,8 @@ object FamilyClock {
             if (lines.isNotEmpty()) put("lines", JSONArray().apply { lines.forEach { put(it.toJson()) } })
             if (manager) put("manager", true)
             if (ringing) put("ringing", true)
+            if (alarms.isNotBlank()) put("alarms", alarms)
+            if (sound.isNotBlank()) put("sound", sound)
         }
 
         companion object {
@@ -233,6 +245,8 @@ object FamilyClock {
                     lines = o.optJSONArray("lines")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(Line::from) } } ?: emptyList(),
                     manager = o.optBoolean("manager", false),
                     ringing = o.optBoolean("ringing", false),
+                    alarms = o.optString("alarms", ""),
+                    sound = o.optString("sound", ""),
                 )
             }
         }
@@ -278,6 +292,10 @@ object FamilyClock {
         val stopwatch: Boolean? = null,
         /** A single reminder's words. */
         val text: String? = null,
+        /** The WHOLE stored `alarms` array (eumeter's shape, JSON array text): replaces every time, richer ones included. Wins over [times]. */
+        val alarms: String? = null,
+        /** The ring sound (alarm or timer), eumeter's `alarmSound` vocabulary ([Item.sound]); "" = back to random. */
+        val sound: String? = null,
     ) {
         fun toJson(): String = JSONObject().apply {
             uid?.let { put("uid", it) }
@@ -291,6 +309,8 @@ object FamilyClock {
             presets?.let { put("presets", JSONArray(it)) }
             stopwatch?.let { put("stopwatch", it) }
             text?.let { put("text", it) }
+            alarms?.let { put("alarms", it) }
+            sound?.let { put("sound", it) }
         }.toString()
 
         companion object {
@@ -308,6 +328,8 @@ object FamilyClock {
                     presets = o.optJSONArray("presets")?.let { a -> longs(a).filter { it > 0 } },
                     stopwatch = if (o.has("stopwatch")) o.optBoolean("stopwatch") else null,
                     text = if (o.has("text")) o.optString("text") else null,
+                    alarms = if (o.has("alarms")) o.optString("alarms") else null,
+                    sound = if (o.has("sound")) o.optString("sound") else null,
                 )
             }.getOrNull()
         }

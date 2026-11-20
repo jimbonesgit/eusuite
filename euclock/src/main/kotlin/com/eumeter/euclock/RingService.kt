@@ -27,8 +27,10 @@ import android.os.VibratorManager
  * for the same reasons: a receiver's process may be ended the moment it
  * returns, and an Off that runs later must always be able to stop it.
  *
- *  - sounds tried down a chain: the phone's default alarm, its ringtone, its
- *    notification sound, then a generated tone that needs no file at all;
+ *  - sounds tried down a chain: the ring's own sound (eumeter's sound model:
+ *    random, the phone's default or a chosen one, picked by OwnEngine), the
+ *    phone's default alarm, its ringtone, its notification sound, then a
+ *    generated tone that needs no file at all;
  *  - an alarm volume turned down to nothing is lifted for the ring, put back after;
  *  - it vibrates on its own as well;
  *  - unanswered, it rings for [MAX_RING_MS] (an hour) and is then written off as missed;
@@ -71,16 +73,19 @@ class RingService : Service() {
         }
         ringId = id
         playingId = id
-        liftVolume(); play(); vibrate()
+        liftVolume(); play(intent.getStringExtra(EXTRA_SOUND).orEmpty()); vibrate()
         handler.removeCallbacks(timeout); handler.postDelayed(timeout, MAX_RING_MS)
         return START_REDELIVER_INTENT
     }
 
-    private fun play() {
+    /** [sound]: the ring's own sound (a URI picked by OwnEngine; "" = the phone's default), tried first. */
+    private fun play(sound: String) {
         silence()
         val log = OwnEngine.get(this)
         val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
-        for ((what, uri) in listOf(
+        val chosen = sound.takeIf { it.isNotBlank() }?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+        for ((what, uri) in listOfNotNull(
+            chosen?.let { "chosen sound" to it },
             "default alarm" to RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
             "default ringtone" to RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
             "default notification" to RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
@@ -141,6 +146,7 @@ class RingService : Service() {
         private const val EXTRA_NAME = "name"
         private const val EXTRA_MESSAGE = "message"
         private const val EXTRA_SNOOZES = "snoozes"
+        private const val EXTRA_SOUND = "sound"
         private const val NOTIFICATION_ID = 4242
         private const val CHANNEL = "rings"
 
@@ -148,9 +154,9 @@ class RingService : Service() {
             private set
         fun playing(id: String) = playingId == id
 
-        fun start(ctx: Context, id: String, name: String, message: String, snoozes: List<Int>): Boolean {
+        fun start(ctx: Context, id: String, name: String, message: String, snoozes: List<Int>, sound: String = ""): Boolean {
             val i = Intent(ctx, RingService::class.java).putExtra(EXTRA_ID, id).putExtra(EXTRA_NAME, name)
-                .putExtra(EXTRA_MESSAGE, message).putExtra(EXTRA_SNOOZES, snoozes.toIntArray())
+                .putExtra(EXTRA_MESSAGE, message).putExtra(EXTRA_SNOOZES, snoozes.toIntArray()).putExtra(EXTRA_SOUND, sound)
             return runCatching { ctx.startForegroundService(i) }.isSuccess
         }
 

@@ -55,11 +55,18 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ColumnScope.TimersTab(listing: FamilyClock.Listing?, eumeter: Boolean?, ringing: Ringing, prefs: Prefs, open: (FamilyClock.Item) -> Unit) {
+fun ColumnScope.TimersTab(
+    listing: FamilyClock.Listing?, eumeter: Boolean?, ringing: Clocks,
+    /** The lengths kept for one-tap starts (s), and where a new one is kept. */
+    savedPresets: List<Long>, keepPresets: (List<Long>) -> Unit,
+    open: (FamilyClock.Item) -> Unit,
+    /** Where a countdown rings, in the words of this device. */
+    ringsWhere: String = "Each rings through eumeter's alarm path when it's done.",
+) {
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val now = rememberSecond()
-    var presets by remember { mutableStateOf(prefs.presets) }
+    var presets by remember { mutableStateOf(savedPresets) }
     var custom by remember { mutableStateOf(false) }
     val timers = listing?.items?.filter { it.kind == FamilyClock.Kind.TIMER }.orEmpty()
     val running = timers.filter { it.run != null }.sortedBy { it.run!!.dueAt ?: Long.MAX_VALUE }
@@ -68,7 +75,7 @@ fun ColumnScope.TimersTab(listing: FamilyClock.Listing?, eumeter: Boolean?, ring
     LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Text("Start one", style = MaterialTheme.typography.titleMedium)
-            Text(if (eumeter == true) "Each rings through eumeter's alarm path when it's done." else "Each rings when it's done. Start as many as you like.",
+            Text(if (eumeter == true) ringsWhere else "Each rings when it's done. Start as many as you like.",
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -106,14 +113,14 @@ fun ColumnScope.TimersTab(listing: FamilyClock.Listing?, eumeter: Boolean?, ring
         onStart = { secs, keep ->
             custom = false
             scope.launch { ringing.timer(FamilyClock.Act.QUICK, secs = secs) }
-            if (keep) { presets = (presets + secs).distinct().sorted(); prefs.presets = presets }
+            if (keep) { presets = (presets + secs).distinct().sorted(); keepPresets(presets) }
         },
         onDismiss = { custom = false },
     )
 }
 
 @Composable
-private fun TimerCard(t: FamilyClock.Item, now: Long, ringing: Ringing) {
+private fun TimerCard(t: FamilyClock.Item, now: Long, ringing: Clocks) {
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val run = t.run ?: return

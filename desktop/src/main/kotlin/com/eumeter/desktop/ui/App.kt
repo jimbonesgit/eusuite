@@ -731,6 +731,20 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         timers.restore()
         onDispose { timers.close() }
     }
+    // EUCLOCK'S WAY IN (docs/EUCLOCK.md C5): its list and edits of eumeter's
+    // alarms, timers and reminders, answered from the main record on the UI
+    // thread (as every other door ask). Nothing rings from here: the
+    // ticker below and the timers above stay the one engine.
+    androidx.compose.runtime.DisposableEffect(store, timers) {
+        val clock = com.eumeter.desktop.store.ClockDesk(store, timers)
+        val handler: (String, String?) -> String? = { op, arg ->
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(3_000) { withContext(Dispatchers.Main) { clock.answer(op, arg) } }
+            }
+        }
+        com.eumeter.desktop.FamilyDoor.onClock = handler
+        onDispose { if (com.eumeter.desktop.FamilyDoor.onClock === handler) com.eumeter.desktop.FamilyDoor.onClock = null }
+    }
     // Reminders fire natively (DesktopNotifs) while the app runs; the phone
     // covers every other hour. Firings converge by derived uid, so both
     // devices notifying is one row, never two.

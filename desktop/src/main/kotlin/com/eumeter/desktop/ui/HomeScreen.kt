@@ -952,6 +952,7 @@ fun LayoutGridScreen(
             intoCompound = editorTargetPanel != null,
             hasEntries = hasEntries,
             onViewData = editorUid?.let { uid -> { onViewMetric(uid) } },
+            metricUid = editorUid,
             onCreateSurvey = onCreateSurvey,
             onCancel = { editorForm = null; editorUid = null; editorLocked = null; editorTargetPanel = null },
             onSave = {

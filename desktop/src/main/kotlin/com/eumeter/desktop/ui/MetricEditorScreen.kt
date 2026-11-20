@@ -196,6 +196,8 @@ fun MetricEditorScreen(
     hasEntries: Boolean = false,
     /** Edit: "View data →" when there is data to see. */
     onViewData: (() -> Unit)? = null,
+    /** Edit: the metric's uid — an alarm, timer or reminder offers "In euclock" with it (the phone's editor does). */
+    metricUid: String? = null,
     /** Create: the survey builder path for SURVEY metrics. */
     onCreateSurvey: (() -> Unit)? = null,
     /** Blocks the save with a message (the phone's state.error). */
@@ -277,6 +279,16 @@ fun MetricEditorScreen(
                 // Jump straight to this metric's entries — the quickest route
                 // from a home panel's edit view to its data.
                 TextButton(onClick = onViewData) { EuLabel("View data"); Spacer(Modifier.width(6.dp)); Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                Spacer(Modifier.height(4.dp))
+            }
+
+            // EUCLOCK, when on this computer: the same alarm, timer or reminder in
+            // euclock's home and editor (the phone's "In euclock"; the record and
+            // the notifying stay eumeter's — euclock asks eumeter's door).
+            if (!isNew && metricUid != null && form.inputType in EUCLOCK_TYPES && remember { euclockHere() }) {
+                TextButton(onClick = { openInEuclock(metricUid, form.name) }) {
+                    EuLabel("In euclock"); Spacer(Modifier.width(6.dp)); Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, contentDescription = null, modifier = Modifier.size(14.dp))
+                }
                 Spacer(Modifier.height(4.dp))
             }
 
@@ -2182,6 +2194,28 @@ internal fun ColourPickerRow(
                 },
                 dismissButton = { TextButton(onClick = { wheelOpen = false }) { EuLabel("Cancel") } },
             )
+        }
+    }
+}
+
+private val EUCLOCK_TYPES = setOf(PanelInputType.ALARM, PanelInputType.TIMER, PanelInputType.REMINDER)
+
+private val euclockBin = java.io.File("/opt/euclock/bin/euclock")
+
+/** euclock is installed or running on this computer (cheap file checks). */
+private fun euclockHere(): Boolean = euclockBin.canExecute() || com.eumeter.desk.XdgPaths.socket(com.eumeter.common.EuApps.EUCLOCK.name).exists()
+
+/** eu://euclock/item/<uid>: to the running euclock over its socket, else euclock is started with it (the family's link rule). */
+private fun openInEuclock(uid: String, label: String?) {
+    val link = com.eumeter.common.EuLink(com.eumeter.common.EuApps.EUCLOCK.name, "item", uid, label?.ifBlank { null })
+    kotlin.concurrent.thread(isDaemon = true, name = "in-euclock") {
+        val asked = com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUCLOCK,
+            org.json.JSONObject().put("op", "open").put("link", link.format())) != null
+        if (!asked) {
+            if (euclockBin.canExecute()) runCatching {
+                ProcessBuilder(euclockBin.absolutePath, "--link=" + link.format())
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            } else java.awt.Toolkit.getDefaultToolkit().beep()
         }
     }
 }

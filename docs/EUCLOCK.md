@@ -115,12 +115,87 @@ Family; logged through LogMetricEntryUseCase, which decides the room); and
 | Its own data page on shared code | built: figures from `ClockUse.summary` over the same rows, the week drawn by eu-look `EuWeekHours`; alarm answers from eumeter (`clock-answers`) or from the own engine's rows; export as CSV |
 | One list of everything that rings, next ring first | built (Alarms tab; `EuSortButton` Next ring / Name) |
 | The day ahead as a strip | built (Alarms tab) |
-| Edit through eumeter's editor, or euclock's richer one | built: euclock's editor (several times, days or once, words, snoozes, on) writes through eumeter; "Edit in eumeter" / "Manage in eumeter" / "Data in eumeter" open eumeter |
+| Edit through eumeter's editor, or euclock's richer one | built: euclock's alarm and timer editor IS eumeter's (the shared fields below), writes through eumeter, plus the On switch; "Edit in eumeter" / "Manage in eumeter" / "Data in eumeter" open eumeter. A single reminder: words + one time in euclock; a set: eumeter's manager |
 | Way in from eumeter | editor's "In euclock" (double-tap stays history, Jim 2026-11-20) |
 | Timers: several at once, presets, countdowns that ring (C4) | built (Timers tab: presets, other length + keep as preset, pause / +1 min / stop / Off); with eumeter they are eumeter TIMER metrics ringing through its alarm path |
 | Standalone plain alarm and timer engine | built (`OwnEngine`, `RingService`, `RingActivity`, `BootReceiver`): exact `setAlarmClock`, foreground ring service with a sound chain to a generated tone, volume lift, vibration, 1 h cap then missed, guard signal + screen restart a silent ring, Off/Snooze stop the service first, boot restore, `alarm.log` (Settings › Share alarm log). Stands aside (schedules nothing) when eumeter answers, and hands its alarms and running countdowns over |
 | Clock face in the family look, other time zones | built (Clock tab) |
-| Desktop (C5) | not started |
+| Desktop (C5) | built 2026-11-20, compiled, never run: `euclock-desktop/` (see §7) |
 
-Open: the mark C2 is still the launcher icon from C0; the own engine has no
-sound picker (it rings the phone's default alarm sound).
+Open: the mark C2 is still the launcher icon from C0.
+
+### 6.1 One alarm, one editor, one sound (2026-11-20)
+
+Jim: "sound picker of course we want in euclock, with the random option
+like eumeter. alarms should be well integrated and not confusing between the
+two apps. they are shared and the same. if euclock installed its a manager of
+the eumeter ones, if eumeter not installed stands alone, but dont want
+duplicating work." **Compiled and unit-tested; nothing has run on a device.**
+
+**Shared now (one copy each):**
+
+| What | Where | Used by |
+|---|---|---|
+| The ring-sound picker (Random first, the phone's default alarm, its alarm-sound library with a preview on each pick, a file) | `ui-core/src/phone/.../phone/RingSounds.kt` `RingSoundRow` — moved unchanged from eumeter's ManageScreen | eumeter's alarm and timer fields (previews still through its own AlarmSoundPlayer); euclock's editor (via `LocalRingSoundRow`, provided in MainActivity) and its standalone timer sound in Settings |
+| The sound vocabulary and the per-ring pick (`""` random each ring, never the same twice running; `"system"`; a URI) | same file, `AlarmSounds` / `alarmSoundUri` — **moved byte-for-byte** out of eumeter's `AlarmEngine.kt`; the engine imports it and calls exactly what it called | eumeter's AlarmEngine (unchanged behaviour); euclock's OwnEngine |
+| The alarm's fields (name, times with every repeat kind, Message on ring, Ring sound, Snooze switch + minutes) | `ui-core/.../time/AlarmFormFields.kt` `AlarmFormFields` — moved from eumeter's ManageScreen `AlarmTypeFields` | eumeter's metric editor; euclock's editor |
+| The timer's fields with its sound | same file, `TimerFormWithSound` (from ManageScreen `TimerTypeFields`) | both |
+| The patch of eumeter's config, the listing item, the words | `ui-core/.../time/ClockConfig.kt` (`applyEdit`, `withAlarms`, `soundOf`, `itemOf`, `alarmWords`) | eumeter's ClockDoor; euclock's own engine (an own alarm IS an eumeter alarm config) |
+
+`ui-core/src/phone/kotlin` is phone-only shared source: ui-core's own jar
+(and so the desktop) never compiles it; `:app` and `:euclock` add it as a
+source dir. euclock also compiles ui-core `time/` and `reminder/` and the one
+file `util/AlarmConfig.kt` (its neighbours need the whole home surface), the
+way eufiles takes ui-core `files/`.
+
+**The seam** (eu-common `FamilyClock`): `Item` carries `alarms` (the stored
+array, every kind of time) and `sound`; `Edit` takes `alarms` (replaces the
+whole array, wins over `times`) and `sound` (`""` = back to random). Stored
+exactly where eumeter's editor stores them (`alarms`, `alarmSound`).
+
+**euclock's editor vs eumeter's, for the same alarm:** the same composable,
+so the same: name, several times, each Once / dated / Daily / Weekly /
+Monthly / every N minutes, hours, days or weeks / a seeded random window,
+Message on ring, Ring sound with Random, Snooze on/off and its minutes;
+eumeter's own checks on save (`alarmItemsProblem`) and its auto-name ("Alarm
+07:30"). euclock adds On (eumeter's tile does that on its home). Timers:
+name, countdown / stopwatch, length, Ring sound. Nothing that eumeter's alarm
+editor has is out of reach in euclock. A reminder SET is still edited in
+eumeter's manager (euclock arms its lines).
+
+**Standalone** (no eumeter): an own alarm is now eumeter's config (`alarms`,
+`alarmsOn`, `alarmMessage`, `alarmSound`, `snoozeMinutes`), rung by eumeter's
+own rules (`parseAlarmSpecs` / `nextAlarmAt`; euclock's copy of the anchor
+rules, OwnTimes, is gone), patched by `ClockConfig.applyEdit`; old own alarms
+are read into that shape. Each ring's sound is picked once by
+`AlarmSounds.resolve` (kept on the ring, so snoozes and restarts play the
+same), and `RingService` tries it first, then its old chain down to a
+generated tone. Own countdowns ring the sound set in Settings › What rings ›
+Timers (random by default). The hand-over to eumeter copies the whole array
+and the sound.
+
+**Not confusing:** the same words and order (they are the same fields); the
+lists say each alarm's times in eumeter's words (`scheduleSummary`: "Daily
+at 07:30", "Weekly Mo, Fr at 06:00"); the editor says at the top whose alarm
+it is ("In eumeter's record — the same alarm eumeter shows. eumeter rings
+it." / "euclock's own: eumeter isn't on this phone"), as the Alarms tab and
+Settings already did; euclock looks again at eumeter on every return to it
+(not only every 30 s), so a change made in eumeter is there at once; eumeter
+reads its record live, so a change made in euclock is there at once. Icons
+were already eumeter's (Alarm / AlarmOff, Timer).
+
+## 7. Desktop (C5, 2026-11-20) — honest status
+
+Built and compiled (`:euclock-desktop:compileKotlin`, `:desktop:compileKotlin`);
+**never launched**. Clock · Alarms · Timers · Stopwatch on the phone's own
+code: `core/` and `shared/` (the tabs, the stopwatch pieces, the `Clocks`
+interface the screens talk to) are compiled by both modules as source.
+With eumeter desktop running, euclock lists and edits eumeter's items over
+eumeter's family socket with the phone's ops (answered by
+`desktop/store/ClockDesk.kt` through ui-core `ClockConfig`, the code the
+phone's ClockDoor uses). One engine: eumeter desktop's ReminderTicker and
+DesktopTimers notify (the phone rings); euclock desktop notifies only for
+its own plain alarms and timers, and only while eumeter isn't running, and
+hands them over when it is. `install-desktop.sh euclock`. What the desktop
+still lacks (editor and data page not yet shared, giving runs to metrics,
+`clock-use`) is listed in `docs/DESKTOP_PARITY.md`.

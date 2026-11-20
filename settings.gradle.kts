@@ -54,3 +54,5 @@ include(":eulock")
 include(":eu-widget-kit")
 // euclock — the family's home for time: clock, alarms, timers, stopwatches (docs/EUCLOCK.md).
 include(":euclock")
+// euclock desktop (stage C5): the phone's core/ and shared/ screens compiled as source.
+include(":euclock-desktop")

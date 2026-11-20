@@ -38,6 +38,18 @@ class FamilyClockTest {
         assertNull(back.name); assertNull(back.message); assertNull(back.snooze)
     }
 
+    @Test fun theWholeAlarmModelAndTheSoundCrossTheSeam() {
+        val alarms = """[{"anchor":"07:30"},{"random":{"from":"08:00","to":"20:00","seed":"bears"}}]"""
+        val item = FamilyClock.Item(uid = "a", kind = FamilyClock.Kind.ALARM, name = "Wake", armed = true, next = null,
+            alarms = alarms, sound = "content://media/x")
+        assertEquals(item, FamilyClock.Item.from(item.toJson()))
+        val e = FamilyClock.Edit(uid = "a", kind = FamilyClock.Kind.ALARM, alarms = alarms, sound = "")
+        val back = FamilyClock.Edit.parse(e.toJson())!!
+        assertEquals(e, back)
+        assertEquals("", back.sound)          // "" = back to random: present, not unset
+        assertNull(FamilyClock.Edit.parse(FamilyClock.Edit(kind = FamilyClock.Kind.ALARM).toJson())!!.sound)
+    }
+
     @Test fun badTimesAreDropped() {
         assertNull(FamilyClock.Time.parse("25:00"))
         assertNull(FamilyClock.Time.parse("7"))

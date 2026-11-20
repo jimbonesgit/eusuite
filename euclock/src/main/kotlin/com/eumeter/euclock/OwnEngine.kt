@@ -105,14 +105,15 @@ class OwnEngine private constructor(private val app: Context) {
 
     fun saveAlarm(a: OwnAlarm) { change { it.put(a) }; reschedule() }
     fun deleteAlarm(id: String) { stopRing(id); change { it.dropAlarm(id) }; reschedule() }
-    fun setArmed(id: String, on: Boolean) { change { b -> b.alarm(id)?.let { b.put(it.copy(armed = on)) } ?: b }; reschedule() }
+    fun setArmed(id: String, on: Boolean) { change { b -> b.alarm(id)?.let { b.put(it.withArmed(on)) } ?: b }; reschedule() }
 
-    fun newAlarm(times: List<FamilyClock.Time>, name: String = ""): OwnAlarm =
-        OwnAlarm(UUID.randomUUID().toString(), name, times)
+    /** A new own alarm: eumeter's defaults (on, snooze 10, random sound). */
+    fun newAlarm(name: String = ""): OwnAlarm = OwnAlarm(UUID.randomUUID().toString(), name)
 
-    fun startTimer(secs: Long, name: String = ""): String {
+    /** [sound]: eumeter's `alarmSound` vocabulary ("" = random each ring). */
+    fun startTimer(secs: Long, name: String = "", sound: String = ""): String {
         val id = UUID.randomUUID().toString()
-        change { it.put(OwnTimer(id, name, FamilyClock.Run(System.currentTimeMillis(), secs * 1000L))) }
+        change { it.put(OwnTimer(id, name, FamilyClock.Run(System.currentTimeMillis(), secs * 1000L), sound)) }
         reschedule(); showTimers()
         return id
     }
@@ -239,7 +240,7 @@ class OwnEngine private constructor(private val app: Context) {
                 change { it.put(OwnRing(id, timer = false, firedAt = now)) }
                 ring(id, false, "alarm due")
                 // a one-off is over once it has rung: off for good (eumeter's rule); others re-arm
-                if (a.oneShot) change { bb -> bb.put(a.copy(armed = false)) }
+                if (a.oneShot) change { bb -> bb.put(a.withArmed(false)) }
             }
         }
         reschedule()
@@ -251,10 +252,35 @@ class OwnEngine private constructor(private val app: Context) {
         else b.alarm(id)?.let { a -> a.name.ifBlank { "Alarm " + (a.times.firstOrNull()?.hhmm ?: "") }.trim() } ?: "Alarm"
     }
 
+    /** The last sound each alarm / timer played, so a random pick never repeats it twice running (eumeter's rule). */
+    private val lastSound = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * WHAT THIS RING PLAYS: picked ONCE when it starts, through the very code
+     * eumeter's engine uses (ui-core/src/phone AlarmSounds.resolve: random
+     * from the phone's alarm sounds by default, never the same twice running;
+     * the phone's default; or the chosen sound), then kept on the ring so its
+     * snoozes and restarts play the same one. "" = the phone's default alarm;
+     * RingService falls down its chain from there if the sound won't play.
+     */
+    private fun soundOf(id: String, timer: Boolean): String {
+        val r = _book.value.ring(id)
+        r?.sound?.let { return it }
+        val config = if (timer) org.json.JSONObject().put("alarmSound", _book.value.timer(id)?.sound.orEmpty()).toString()
+            else _book.value.alarm(id)?.config
+        val (uri, title) = runCatching { com.eumeter.ui.phone.AlarmSounds.resolve(app, config, avoid = lastSound[id]) }.getOrDefault(null to "alarm sound")
+        uri?.let { lastSound[id] = it }
+        log("ring: sound $title (${uri ?: "phone default"})")
+        val picked = uri.orEmpty()
+        if (r != null) change { b -> b.ring(id)?.let { b.put(it.copy(sound = picked)) } ?: b }
+        return picked
+    }
+
     private fun ring(id: String, timer: Boolean, why: String) {
         val a = _book.value.alarm(id)
         log("ring: ${titleOf(id, timer)} ($why)")
-        val ok = RingService.start(app, id, titleOf(id, timer), if (timer) "" else a?.message.orEmpty(), if (timer) emptyList() else a?.snooze.orEmpty())
+        val ok = RingService.start(app, id, titleOf(id, timer), if (timer) "" else a?.message.orEmpty(), if (timer) emptyList() else a?.snooze.orEmpty(),
+            soundOf(id, timer))
         if (!ok) log("ring: Android REFUSED the ring service — the ring screen is shown instead, with its own sound")
         RingActivity.show(app)
         // the guard: is it actually sounding? (restarts a silent ring)
@@ -267,7 +293,7 @@ class OwnEngine private constructor(private val app: Context) {
         if (r.snoozedUntil != null) return
         val now = System.currentTimeMillis()
         if (now - r.ringingSince > RingService.MAX_RING_MS) return
-        if (!RingService.playing(id)) { log("guard: ${titleOf(id, r.timer)} NOT SOUNDING — ringing again"); RingService.start(app, id, titleOf(id, r.timer), "", _book.value.alarm(id)?.snooze.orEmpty()) }
+        if (!RingService.playing(id)) { log("guard: ${titleOf(id, r.timer)} NOT SOUNDING — ringing again"); RingService.start(app, id, titleOf(id, r.timer), "", _book.value.alarm(id)?.snooze.orEmpty(), soundOf(id, r.timer)) }
         setExact(now + 60_000L, pi(SignalReceiver.GUARD, id, if (r.timer) "timer" else "alarm"), alarmClock = false)
     }
 

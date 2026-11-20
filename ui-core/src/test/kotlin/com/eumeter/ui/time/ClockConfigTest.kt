@@ -1,18 +1,8 @@
-package com.eumeter.app.family
+package com.eumeter.ui.time
 
 import com.eumeter.common.FamilyClock
 import com.eumeter.common.FamilyClock.Kind
 import com.eumeter.common.FamilyClock.Time
-import com.eumeter.ui.time.AlarmSpec
-import com.eumeter.ui.time.alarmMessage
-import com.eumeter.ui.time.alarmSnoozeMinutes
-import com.eumeter.ui.time.alarmsOn
-import com.eumeter.ui.time.parseAlarmSpecs
-import com.eumeter.ui.time.parseReminders
-import com.eumeter.ui.time.reminderMode
-import com.eumeter.ui.time.timerMode
-import com.eumeter.ui.time.timerPresets
-import com.eumeter.ui.time.timerSecs
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

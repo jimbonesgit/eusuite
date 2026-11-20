@@ -65,6 +65,21 @@ android {
     buildFeatures { compose = true }
     // the family look (eu-look/kotlin), compiled as source like every family app
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+    // ONE ALARM, ONE EDITOR (Jim, 2026-11-20: alarms "are shared and the
+    // same … dont want duplicating work"): eumeter's own time vocabulary and
+    // alarm/timer fields (ui-core time/ + reminder/, the schedule rows they
+    // draw), compiled as source the way eufiles takes ui-core/files, and the
+    // phone-shared ring sound (ui-core/src/phone: picker, random pick).
+    sourceSets["main"].kotlin.srcDir("../ui-core/src/main/kotlin/com/eumeter/ui/time")
+    sourceSets["main"].kotlin.srcDir("../ui-core/src/main/kotlin/com/eumeter/ui/reminder")
+    sourceSets["main"].kotlin.srcDir("../ui-core/src/phone/kotlin")
+}
+
+// The edit items those fields bind to (AlarmEditItem & co) are one file of
+// ui-core's util/ — its neighbours there need the whole home surface — so
+// that ONE FILE is added to the compile, not the folder.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    if (!name.contains("UnitTest")) source(rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/util/AlarmConfig.kt"))
 }
 
 dependencies {

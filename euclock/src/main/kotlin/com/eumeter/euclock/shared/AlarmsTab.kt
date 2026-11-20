@@ -59,7 +59,7 @@ private enum class RingSort { NEXT, NAME }
 fun ColumnScope.AlarmsTab(
     listing: FamilyClock.Listing?,
     eumeter: Boolean?,
-    ringing: Ringing,
+    ringing: Clocks,
     open: (FamilyClock.Item) -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
@@ -75,7 +75,7 @@ fun ColumnScope.AlarmsTab(
     LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(if (eumeter == true) "From eumeter's alarms, timers and reminders. eumeter rings them." else if (eumeter == false) "euclock rings these itself: eumeter isn't on this phone." else "",
+                Text(if (eumeter == true) "From eumeter's alarms, timers and reminders. eumeter rings them." else if (eumeter == false) "euclock rings these itself: eumeter isn't here." else "",
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 DayStrip(listing, now)
@@ -149,7 +149,7 @@ private fun RingRow(i: FamilyClock.Item, now: Long, onToggle: () -> Unit, onClic
 @Composable
 fun DayStrip(listing: FamilyClock.Listing?, now: Long) {
     val c = MaterialTheme.colorScheme
-    val strip = listing?.strip?.filter { it.first in now..(now + Ringing.DAY_MS) }.orEmpty()
+    val strip = listing?.strip?.filter { it.first in now..(now + Clocks.DAY_MS) }.orEmpty()
     val track = c.surfaceContainerHighest
     val tick = c.onSurfaceVariant
     Column(Modifier.fillMaxWidth()) {
@@ -164,7 +164,7 @@ fun DayStrip(listing: FamilyClock.Listing?, now: Long) {
                     cal.add(Calendar.HOUR_OF_DAY, 1)
                     val h = cal.get(Calendar.HOUR_OF_DAY)
                     if (h % 3 == 0) {
-                        val x = ((cal.timeInMillis - now).toFloat() / Ringing.DAY_MS) * size.width
+                        val x = ((cal.timeInMillis - now).toFloat() / Clocks.DAY_MS) * size.width
                         if (x in 0f..size.width) {
                             val len = if (h == 0) 11.dp.toPx() else 6.dp.toPx()
                             drawLine(tick, Offset(x, y - len), Offset(x, y + len), strokeWidth = 1.dp.toPx())
@@ -172,7 +172,7 @@ fun DayStrip(listing: FamilyClock.Listing?, now: Long) {
                     }
                 }
                 for ((at, item) in strip) {
-                    val x = ((at - now).toFloat() / Ringing.DAY_MS) * size.width
+                    val x = ((at - now).toFloat() / Clocks.DAY_MS) * size.width
                     val col = when (item.kind) { FamilyClock.Kind.ALARM -> EuPalette.LogoOrange; FamilyClock.Kind.TIMER -> EuPalette.LogoAmber; else -> EuPalette.GoldBright }
                     drawCircle(col, 6.dp.toPx(), Offset(x, y))
                     drawCircle(Color.Black.copy(alpha = 0.25f), 6.dp.toPx(), Offset(x, y), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
@@ -181,7 +181,7 @@ fun DayStrip(listing: FamilyClock.Listing?, now: Long) {
         }
         Row(Modifier.fillMaxWidth()) {
             Text("now", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
-            Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(now + Ringing.DAY_MS)) + " tomorrow", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+            Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(now + Clocks.DAY_MS)) + " tomorrow", style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
         }
         if (strip.isEmpty()) Text("Nothing rings in the next day.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         else for ((at, item) in strip.take(4)) Text(

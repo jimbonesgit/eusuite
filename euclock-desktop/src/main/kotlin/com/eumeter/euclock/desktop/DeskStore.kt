@@ -1,0 +1,53 @@
+package com.eumeter.euclock.desktop
+
+import com.eumeter.euclock.core.Book
+import com.eumeter.euclock.core.BookFiles
+import com.eumeter.euclock.core.Mark
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.util.TimeZone
+import java.util.UUID
+
+/**
+ * THE STOPWATCHES ON THE DESKTOP: the phone's [Book] and its files
+ * (core/BookFiles), written at once and safely on every change — the
+ * phone's ClockStore without Android. Desktop runs aren't given to eumeter
+ * metrics: eumeter desktop has no capture door yet (docs/DESKTOP_PARITY.md).
+ */
+class DeskStore {
+    private val _book = MutableStateFlow(Book(
+        live = BookFiles.readLive(DeskFiles.read("live.csv")),
+        runs = BookFiles.readRuns(DeskFiles.read("runs.csv")),
+        laps = BookFiles.readLaps(DeskFiles.read("laps.csv")),
+        assigned = BookFiles.readAssigned(DeskFiles.read("assigned.csv")),
+    ))
+    val book: StateFlow<Book> = _book
+
+    fun now(): Mark = DeskFiles.now()
+
+    @Synchronized
+    private fun apply(change: (Book) -> Book) {
+        val before = _book.value
+        val after = change(before)
+        if (after == before) return
+        if (after.live != before.live) DeskFiles.write("live.csv", BookFiles.writeLive(after.live))
+        if (after.runs != before.runs) DeskFiles.write("runs.csv", BookFiles.writeRuns(after.runs))
+        if (after.laps != before.laps) DeskFiles.write("laps.csv", BookFiles.writeLaps(after.laps))
+        if (after.assigned != before.assigned) DeskFiles.write("assigned.csv", BookFiles.writeAssigned(after.assigned))
+        _book.value = after
+    }
+
+    fun start(): String = UUID.randomUUID().toString().also { id -> val at = now(); apply { it.start(id, at) } }
+    fun lap(id: String) = apply { it.lap(id, now()) }
+    fun pause(id: String) = apply { it.pause(id, now()) }
+    fun resume(id: String) = apply { it.resume(id, now()) }
+    fun end(id: String) {
+        val at = now()
+        apply { b ->
+            val started = b.stopwatch(id)?.started?.wall ?: System.currentTimeMillis()
+            b.end(id, at, TimeZone.getDefault().getOffset(started) / 60_000)
+        }
+    }
+    fun label(id: String, name: String, tags: List<String>) = apply { it.label(id, name, tags) }
+    fun delete(run: String) = apply { it.delete(run) }
+}

@@ -145,9 +145,9 @@ fun ClockApp(
                         }
                     }
                     when (tab) {
-                        Tab.CLOCK -> ClockTab(prefs, listing?.strip?.firstOrNull { it.first >= System.currentTimeMillis() })
+                        Tab.CLOCK -> ClockTab(prefs.zones, { prefs.zones = it }, listing?.strip?.firstOrNull { it.first >= System.currentTimeMillis() })
                         Tab.ALARMS -> AlarmsTab(listing, eumeter, ringing, open = { page = Page.Edit(it, it.kind) })
-                        Tab.TIMERS -> TimersTab(listing, eumeter, ringing, prefs, open = { page = Page.Edit(it.takeIf { i -> i.uid.isNotBlank() }, it.kind); maybeAsk() })
+                        Tab.TIMERS -> TimersTab(listing, eumeter, ringing, prefs.presets, { prefs.presets = it }, open = { page = Page.Edit(it.takeIf { i -> i.uid.isNotBlank() }, it.kind); maybeAsk() })
                         Tab.STOPWATCH -> WatchesPage(store, prefs, book, notificationsOn)
                     }
                     NavigationBar {

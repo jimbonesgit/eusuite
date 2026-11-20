@@ -882,246 +882,67 @@ internal fun AlarmScheduleFields(
 
 /**
  * THE RING SOUND ROW — one picker for everything that rings (an alarm, a
- * timer's countdown): Random first (the default), the phone's default
- * alarm, its alarm-sound library with a preview on each pick, or a file.
- * The ✕ goes back to the default and puts the row back behind "More".
+ * timer's countdown). Shared with euclock since 2026-11-20 (the phone-shared
+ * ui-core/src/phone RingSoundRow); eumeter's previews still play through its
+ * own AlarmSoundPlayer, exactly as before.
  */
 @Composable
 internal fun RingSoundRow(
     sound  : String,
     onPick : (String) -> Unit,
     onClear: () -> Unit,
-) {
-    Spacer(Modifier.height(4.dp))
-    val soundContext = androidx.compose.ui.platform.LocalContext.current
-    val systemSounds = remember { com.eumeter.app.data.time.AlarmSounds.library(soundContext) }
-    val customSoundPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                soundContext.contentResolver.takePersistableUriPermission(
-                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-            }
-            onPick(uri.toString())
-        }
-    }
-    var soundMenuOpen by remember { mutableStateOf(false) }
-    val currentSoundName = remember(sound) {
-        if (sound.isBlank()) "Random"
-        else if (sound == com.eumeter.app.data.time.AlarmSounds.SYSTEM) "Phone's default alarm"
-        else systemSounds.firstOrNull { it.second == sound }?.first
-            ?: runCatching {
-                android.media.RingtoneManager.getRingtone(soundContext, android.net.Uri.parse(sound))
-                    ?.getTitle(soundContext)
-            }.getOrNull() ?: "Custom sound"
-    }
-    Row(
-        modifier          = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text  = "Ring sound",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.weight(1f))
-        Box {
-            TextButton(onClick = { soundMenuOpen = true }) { EuLabel(currentSoundName) }
-            DropdownMenu(
-                expanded         = soundMenuOpen,
-                onDismissRequest = {
-                    soundMenuOpen = false
-                    com.eumeter.app.data.time.AlarmSoundPlayer.stop()
-                },
-            ) {
-                // RANDOM FIRST — the default: a different alarm sound every
-                // ring. The preview plays one of them.
-                DropdownMenuItem(
-                    text    = { EuLabel("Random") },
-                    onClick = {
-                        onPick(com.eumeter.app.data.time.AlarmSounds.RANDOM)
-                        com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, systemSounds.randomOrNull()?.second)
-                    },
-                )
-                DropdownMenuItem(
-                    text    = { EuLabel("Phone's default alarm") },
-                    onClick = {
-                        onPick(com.eumeter.app.data.time.AlarmSounds.SYSTEM)
-                        // Preview exactly what the ring will do — alarm stream and all.
-                        com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, null)
-                    },
-                )
-                systemSounds.forEach { (title, uri) ->
-                    DropdownMenuItem(
-                        text    = { EuLabel(title) },
-                        onClick = {
-                            onPick(uri)
-                            com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, uri)
-                        },
-                    )
-                }
-                DropdownMenuItem(
-                    text    = { EuLabel("Custom file…") },
-                    onClick = {
-                        soundMenuOpen = false
-                        customSoundPicker.launch(arrayOf("audio/*"))
-                    },
-                )
-            }
-        }
-        // Back to the default (random), and the sound back into More.
-        IconButton(onClick = { onClear() }) {
-            Icon(Icons.Outlined.Close, contentDescription = "Back to the default sound")
-        }
-    }
-}
+) = com.eumeter.ui.phone.RingSoundRow(
+    sound       = sound,
+    onPick      = onPick,
+    onClear     = onClear,
+    preview     = { ctx, uri -> com.eumeter.app.data.time.AlarmSoundPlayer.play(ctx, uri) },
+    stopPreview = { com.eumeter.app.data.time.AlarmSoundPlayer.stop() },
+)
 
 /**
  * Type-specific fields for timer metrics — the alarm form's shape: an
  * optional name, the length in view, the ring sound behind "More". Kept
  * lengths and where runs are logged are set from the panel's own sheet.
+ * The fields are shared with euclock's editor (ui-core TimerFormWithSound).
  */
 @Composable
 internal fun TimerTypeFields(
     state   : CreateMetricUiState,
     onUpdate: (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
-) {
-    val countdown = state.timerMode == com.eumeter.ui.time.TIMER_MODE_COUNTDOWN
-    var soundShown by remember { mutableStateOf(state.alarmSound.isNotBlank()) }
-    com.eumeter.ui.time.TimerFormFields(
-        name     = state.name,
-        onName   = { v -> onUpdate { copy(name = v) } },
-        mode     = state.timerMode,
-        onMode   = { v -> onUpdate { copy(timerMode = v) } },
-        length   = state.timerLength,
-        onLength = { v -> onUpdate { copy(timerLength = v) } },
-        // Only a countdown rings; a stopwatch has no sound to choose.
-        extras   = if (countdown && !soundShown) listOf("Ring sound" to { soundShown = true }) else emptyList(),
-    )
-    if (countdown && soundShown) RingSoundRow(
-        sound   = state.alarmSound,
-        onPick  = { v -> onUpdate { copy(alarmSound = v) } },
-        onClear = { soundShown = false; onUpdate { copy(alarmSound = "") } },
-    )
-}
+) = com.eumeter.ui.time.TimerFormWithSound(
+    name     = state.name,
+    onName   = { v -> onUpdate { copy(name = v) } },
+    mode     = state.timerMode,
+    onMode   = { v -> onUpdate { copy(timerMode = v) } },
+    length   = state.timerLength,
+    onLength = { v -> onUpdate { copy(timerLength = v) } },
+    sound    = state.alarmSound,
+    onSound  = { v -> onUpdate { copy(alarmSound = v) } },
+    soundRow = { sound, onPick, onClear -> RingSoundRow(sound, onPick, onClear) },
+)
 
 /**
  * Type-specific fields for alarm metrics — the QUICK ALARM (Jim,
- * 2026-09-23, 10-02): an optional name, the time with its repeat, and
- * snooze in view; message and ring sound behind the time's "More", each
- * with a ✕ that clears it and puts it back there.
+ * 2026-09-23, 10-02). The fields themselves are shared with euclock's
+ * editor (ui-core AlarmFormFields), so one alarm reads the same in both.
  */
 @Composable
 internal fun AlarmTypeFields(
     state   : CreateMetricUiState,
     onUpdate: (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
-) {
-    // NAME AND SNOOZE ARE IN VIEW (Jim, 2026-10-02: a hidden name read
-    // as "names aren't possible", and snooze is not a rarity). The message
-    // and the sound come from More, and each carries a ✕ that clears it and
-    // puts it back there — nothing More opens is out of reach afterwards.
-    var revealed by remember {
-        mutableStateOf(buildSet {
-            if (state.alarmMessage.isNotBlank()) add("message")
-            if (state.alarmSound.isNotBlank()) add("sound")
-        })
-    }
-    val more = listOf("message" to "Message on ring", "sound" to "Ring sound")
-        .filter { it.first !in revealed }
-        .map { (key, label) -> label to { revealed = revealed + key } }
-    // The automatic name is not a name the person gave: the field shows it empty.
-    val autoNamed = state.name.isBlank() ||
-        com.eumeter.ui.time.isAutoAlarmNameFor(state.name, com.eumeter.ui.util.firstAlarmTime(state.alarmItems))
-    Spacer(Modifier.height(4.dp))
-    OutlinedTextField(
-        value         = if (autoNamed) "" else state.name,
-        onValueChange = { v -> onUpdate { copy(name = v) } },
-        label         = { Text("Name (optional)") },
-        placeholder   = { Text("The time names it otherwise") },
-        singleLine    = true,
-        modifier      = Modifier.fillMaxWidth(),
-    )
-    Spacer(Modifier.height(8.dp))
-    com.eumeter.ui.time.AlarmTimesFields(
-        items  = state.alarmItems,
-        update = { items -> onUpdate { copy(alarmItems = items) } },
-        extras = more,
-    )
-
-    if ("message" in revealed) {
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            OutlinedTextField(
-                value         = state.alarmMessage,
-                onValueChange = { v -> onUpdate { copy(alarmMessage = v) } },
-                label         = { Text("Message on ring") },
-                singleLine    = true,
-                modifier      = Modifier.weight(1f),
-            )
-            IconButton(onClick = { revealed = revealed - "message"; onUpdate { copy(alarmMessage = "") } }) {
-                Icon(Icons.Outlined.Close, contentDescription = "No message")
-            }
-        }
-    }
-
-    // ── Ring sound: system alarm-sound library + custom file ────────────────
-    if ("sound" in revealed) RingSoundRow(
-        sound   = state.alarmSound,
-        onPick  = { v -> onUpdate { copy(alarmSound = v) } },
-        onClear = { revealed = revealed - "sound"; onUpdate { copy(alarmSound = "") } },
-    )
-
-    // ── Snooze: its own switch; the minutes are typed freely ─────────────
-    // The switch used to BE "is the field non-blank", so clearing the
-    // default 10 to type your own switched snooze off and hid the field
-    // (Jim: "buggy"). The switch is its own state now; the field can be
-    // emptied and retyped, and only what is there at save counts.
-    run {
-        var snoozeOn by remember { mutableStateOf(state.alarmSnooze.isNotBlank()) }
-        Spacer(Modifier.height(4.dp))
-        Row(
-            modifier          = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text  = "Snooze",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.weight(1f))
-            EuSwitch(
-                checked         = snoozeOn,
-                onCheckedChange = { on ->
-                    snoozeOn = on
-                    onUpdate { copy(alarmSnooze = if (on) alarmSnooze.ifBlank { "10" } else "") }
-                },
-            )
-        }
-        if (snoozeOn) {
-            OutlinedTextField(
-                value         = state.alarmSnooze,
-                onValueChange = { v -> onUpdate { copy(alarmSnooze = v) } },
-                label         = { Text("Minutes (comma for several)") },
-                singleLine    = true,
-                modifier      = Modifier.fillMaxWidth(),
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text  = "A ring, its snoozes and the final off (or miss) save as ONE event — snoozes are steps inside it, never separate alarms. Rings sound at alarm volume through silent mode and the lock screen; snoozing never stops the response clock.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-        )
-    }
-    Spacer(Modifier.height(8.dp))
-    Text(
-        text  = "Rings the next time the clock reads this. On home: tap to arm or switch off, hold to change the time.",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-    )
-}
+) = com.eumeter.ui.time.AlarmFormFields(
+    name      = state.name,
+    onName    = { v -> onUpdate { copy(name = v) } },
+    items     = state.alarmItems,
+    onItems   = { items -> onUpdate { copy(alarmItems = items) } },
+    message   = state.alarmMessage,
+    onMessage = { v -> onUpdate { copy(alarmMessage = v) } },
+    sound     = state.alarmSound,
+    onSound   = { v -> onUpdate { copy(alarmSound = v) } },
+    snooze    = state.alarmSnooze,
+    onSnooze  = { v -> onUpdate { copy(alarmSnooze = v) } },
+    soundRow  = { sound, onPick, onClear -> RingSoundRow(sound, onPick, onClear) },
+)
 
 /**
  * Shared period/reset controls used by all metric types.

@@ -17,19 +17,9 @@ import com.eumeter.app.domain.usecase.NewLooseNoteUseCase
 import com.eumeter.common.EuApps
 import com.eumeter.common.FamilyClock
 import com.eumeter.seam.EuTriggers
-import com.eumeter.ui.time.TIMER_MODE_COUNTDOWN
-import com.eumeter.ui.time.alarmAutoName
-import com.eumeter.ui.time.alarmMessage
-import com.eumeter.ui.time.alarmSnoozeMinutes
-import com.eumeter.ui.time.alarmsOn
-import com.eumeter.ui.time.configWithTimer
-import com.eumeter.ui.time.nextAlarmAt
-import com.eumeter.ui.time.parseAlarmSpecs
+import com.eumeter.ui.time.ClockConfig
 import com.eumeter.ui.time.parseReminders
-import com.eumeter.ui.time.reminderAutoName
-import com.eumeter.ui.time.reminderMode
 import com.eumeter.ui.time.timerMode
-import com.eumeter.ui.time.timerPresets
 import com.eumeter.ui.time.timerSecs
 import com.eumeter.ui.time.TIMER_MODE_STOPWATCH
 import dagger.hilt.EntryPoint
@@ -127,51 +117,15 @@ class ClockDoor(private val ctx: Context) {
         m: Metric, uid: String, now: Long, from: Long, to: Long,
         rings: Map<Long, AlarmEngine.PendingFire>, runs: Map<Long, com.eumeter.ui.time.TimerRun>,
     ): FamilyClock.Item {
-        val cfg = runCatching { JSONObject(m.config ?: "{}") }.getOrElse { JSONObject() }
-        val ringing = rings[m.id]?.let { it.snoozedUntil == null } == true
-        return when (m.inputType) {
-            Metric.InputType.ALARM -> {
-                val (times, other) = ClockConfig.alarmTimes(m.config)
-                val armed = alarmsOn(m.config)
-                FamilyClock.Item(
-                    uid = uid, kind = FamilyClock.Kind.ALARM, name = m.name, armed = armed,
-                    next = if (armed) nextAlarmAt(parseAlarmSpecs(m.config), now)?.first else null,
-                    rings = ClockConfig.alarmRings(m.config, armed, from, to),
-                    times = times, other = other, summary = ClockConfig.summary(times, other),
-                    message = alarmMessage(m.config).orEmpty(), snooze = alarmSnoozeMinutes(m.config),
-                    ringing = ringing,
-                )
-            }
-            Metric.InputType.TIMER -> {
-                val run = runs[m.id]?.let { FamilyClock.Run(it.startedAt, it.targetMs, it.pausedAccum, it.pauseStartedAt, it.finishedAt) }
-                val due = run?.dueAt
-                FamilyClock.Item(
-                    uid = uid, kind = FamilyClock.Kind.TIMER, name = m.name, armed = run != null,
-                    next = due, rings = listOfNotNull(due?.takeIf { it in from..to }),
-                    summary = if (timerMode(m.config) == TIMER_MODE_STOPWATCH) "Stopwatch" else com.eumeter.ui.time.formatTimerWords(timerSecs(m.config)),
-                    timerSecs = timerSecs(m.config), presets = timerPresets(m.config),
-                    stopwatch = timerMode(m.config) == TIMER_MODE_STOPWATCH, run = run,
-                    quick = cfg.optBoolean(FamilyClock.QUICK_KEY, false),
-                    ringing = ringing || run?.finishedAt != null,
-                )
-            }
-            else -> {
-                val items = parseReminders(m.config)
-                val lines = items.mapIndexed { i, it ->
-                    FamilyClock.Line(i, it.text, it.armed, it.nextAt(now), ClockConfig.timeOf(it.spec))
-                }
-                val all = items.flatMap { it.schedules.filter { s -> s.armed } }.flatMap { ClockConfig.ringsOf(it.spec, from, to) }.distinct().sorted()
-                val manager = reminderMode(m.config) == "manager"
-                FamilyClock.Item(
-                    uid = uid, kind = FamilyClock.Kind.REMINDER, name = m.name,
-                    armed = items.any { it.armed && it.spec != null },
-                    next = lines.mapNotNull { it.next }.minOrNull(), rings = all,
-                    times = if (!manager) listOfNotNull(lines.firstOrNull()?.time) else emptyList(),
-                    summary = if (manager) "${items.size} reminders" else lines.firstOrNull()?.time?.let { FamilyClock.describe(it) } ?: "No time",
-                    lines = lines, manager = manager,
-                )
-            }
+        val kind = when (m.inputType) {
+            Metric.InputType.ALARM -> FamilyClock.Kind.ALARM
+            Metric.InputType.TIMER -> FamilyClock.Kind.TIMER
+            else -> FamilyClock.Kind.REMINDER
         }
+        val run = runs[m.id]?.let { FamilyClock.Run(it.startedAt, it.targetMs, it.pausedAccum, it.pauseStartedAt, it.finishedAt) }
+        val ringing = rings[m.id]?.let { it.snoozedUntil == null } == true && kind != FamilyClock.Kind.REMINDER
+        // one shape on the phone and the desktop (ui-core ClockConfig.itemOf)
+        return ClockConfig.itemOf(uid, kind, m.name, m.config, now, from, to, run, ringing)
     }
 
     /** Each alarm ring in the window from eumeter's own alarm entries. */
@@ -182,11 +136,7 @@ class ClockDoor(private val ctx: Context) {
         val out = ArrayList<FamilyClock.Answer>()
         for ((m, uid) in live().filter { it.first.inputType == Metric.InputType.ALARM }) {
             repo.getRawEntriesInRange(m.id, from, to).forEach { e ->
-                val outcome = when {
-                    e.valueText == "off" || (e.valueText == null && (e.valueInt != null || e.valueNumeric != null)) -> "off"
-                    e.valueText == com.eumeter.app.data.time.DID_NOT_RING -> "did-not-ring"
-                    else -> "missed"
-                }
+                val outcome = ClockConfig.answerOutcome(e.valueText, e.valueInt != null || e.valueNumeric != null)
                 out += FamilyClock.Answer(uid, m.name, e.timestamp, outcome,
                     if (outcome == "off") (e.valueInt ?: e.valueNumeric?.toLong()) else null, ClockConfig.snoozesInNote(e.note))
             }
@@ -223,18 +173,8 @@ class ClockDoor(private val ctx: Context) {
         }
         // A NEW ONE: eumeter's defaults, then the edit; an alarm or reminder gets a tile on the main home.
         val type = typeOf(e.kind)
-        val base = when (e.kind) {
-            FamilyClock.Kind.ALARM -> JSONObject().put("alarms", org.json.JSONArray()).put("alarmsOn", true).toString()
-            FamilyClock.Kind.TIMER -> configWithTimer("{}", TIMER_MODE_COUNTDOWN, e.timerSecs ?: com.eumeter.ui.time.TIMER_DEFAULT_SECS)
-            FamilyClock.Kind.REMINDER -> JSONObject().put("reminders", org.json.JSONArray()).put("reminderMode", "single").toString()
-        }
-        val config = ClockConfig.applyEdit(base, e)
-        val auto = when (e.kind) {
-            FamilyClock.Kind.ALARM -> alarmAutoName(e.times?.firstOrNull()?.hhmm)
-            FamilyClock.Kind.TIMER -> com.eumeter.ui.time.timerAutoName(if (e.stopwatch == true) TIMER_MODE_STOPWATCH else TIMER_MODE_COUNTDOWN)
-            FamilyClock.Kind.REMINDER -> e.text?.trim()?.takeIf { it.isNotBlank() } ?: reminderAutoName(e.times?.firstOrNull()?.hhmm)
-        }
-        val name = d.names().freeName(e.name?.trim()?.takeIf { it.isNotBlank() } ?: auto, null)
+        val config = ClockConfig.newConfig(e)
+        val name = d.names().freeName(ClockConfig.newName(e), null)
         val id = repo.insertMetric(Metric(name = name, inputType = type, config = config, createdAt = System.currentTimeMillis()))
         if (e.kind != FamilyClock.Kind.TIMER) runCatching {
             val (col, row) = d.looseNotes().freeCell(null, null, 0)
@@ -312,10 +252,9 @@ class ClockDoor(private val ctx: Context) {
         val repo = d.metricRepository()
         val running = d.timerEngine().runs.value.keys
         val idle = live().map { it.first }.firstOrNull { m ->
-            m.inputType == Metric.InputType.TIMER && m.id !in running &&
-                runCatching { JSONObject(m.config ?: "{}").optBoolean(FamilyClock.QUICK_KEY, false) }.getOrDefault(false)
+            m.inputType == Metric.InputType.TIMER && m.id !in running && ClockConfig.isQuick(m.config)
         }
-        val config = JSONObject(configWithTimer(idle?.config ?: "{}", TIMER_MODE_COUNTDOWN, secs)).put(FamilyClock.QUICK_KEY, true).toString()
+        val config = ClockConfig.quickConfig(idle?.config, secs)
         if (idle != null) {
             val name = wanted?.takeIf { it.isNotBlank() }?.let { d.names().freeName(it, null, exceptId = idle.id) } ?: idle.name
             val m = idle.copy(config = config, name = name)

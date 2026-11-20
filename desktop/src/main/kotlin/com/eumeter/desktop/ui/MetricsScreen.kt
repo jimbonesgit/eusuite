@@ -242,6 +242,7 @@ fun MetricsScreen(
             isNew = existing == null,
             hasEntries = editHasEntries,
             onViewData = editingUid?.let { uid -> { editingForm = null; editingUid = null; dataUid = uid } },
+            metricUid = editingUid,
             onCreateSurvey = onCreateSurvey,
             onCancel = { editingForm = null; editingUid = null },
             onSave = {

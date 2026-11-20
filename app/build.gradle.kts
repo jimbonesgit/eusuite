@@ -105,6 +105,9 @@ android {
     sourceSets {
         getByName("main") {
             kotlin.srcDir("../ui-core/src/main/kotlin")
+            // the phone-only shared pieces beside it (the ring sound: picker,
+            // vocabulary, per-ring pick), also compiled by euclock
+            kotlin.srcDir("../ui-core/src/phone/kotlin")
             // the family look (eu-look), which ui-core's screens use
             kotlin.srcDir("../eu-look/kotlin")
         }

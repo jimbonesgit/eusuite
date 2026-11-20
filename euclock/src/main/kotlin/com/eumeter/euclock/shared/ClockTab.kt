@@ -68,9 +68,9 @@ fun rememberSecond(): Long {
  * the time and date in figures, the next ring, and other time zones if wanted.
  */
 @Composable
-fun ColumnScope.ClockTab(prefs: Prefs, next: Pair<Long, FamilyClock.Item>?) {
+fun ColumnScope.ClockTab(savedZones: List<String>, keepZones: (List<String>) -> Unit, next: Pair<Long, FamilyClock.Item>?) {
     val now = rememberSecond()
-    var zones by remember { mutableStateOf(prefs.zones) }
+    var zones by remember { mutableStateOf(savedZones) }
     var adding by remember { mutableStateOf(false) }
     val c = MaterialTheme.colorScheme
     LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -102,11 +102,11 @@ fun ColumnScope.ClockTab(prefs: Prefs, next: Pair<Long, FamilyClock.Item>?) {
                     EuLabel(Zones.relative(z, TimeZone.getDefault(), now), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 }
                 Text(Zones.timeIn(z, now), style = TabularFigures.merge(MaterialTheme.typography.headlineSmall))
-                IconButton(onClick = { zones = zones - id; prefs.zones = zones }) { EuDeleteIcon("Remove ${Zones.city(id)}") }
+                IconButton(onClick = { zones = zones - id; keepZones(zones) }) { EuDeleteIcon("Remove ${Zones.city(id)}") }
             }
         }
     }
-    if (adding) ZonePicker(onPick = { id -> if (id !in zones) { zones = zones + id; prefs.zones = zones }; adding = false }, onDismiss = { adding = false })
+    if (adding) ZonePicker(onPick = { id -> if (id !in zones) { zones = zones + id; keepZones(zones) }; adding = false }, onDismiss = { adding = false })
 }
 
 @Composable

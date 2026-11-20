@@ -23,79 +23,16 @@ import com.eumeter.ui.time.alarmSnoozeMinutes
 import com.eumeter.ui.time.alarmsOn
 import com.eumeter.ui.time.nextAlarmAt
 import com.eumeter.ui.time.parseAlarmSpecs
+import com.eumeter.ui.phone.AlarmSounds
+import com.eumeter.ui.phone.alarmSoundUri
 import org.json.JSONObject
 import java.util.Calendar
 import javax.inject.Inject
 import javax.inject.Singleton
-/**
- * Ring sound: a content URI string, or null for the system default alarm.
- *
- * The only Android-shaped piece of the alarm vocabulary — everything else
- * (AlarmSpec, parseAlarmSpecs, alarmsOn, alarmMessage, alarmSnoozeMinutes,
- * nextAlarmAt) is shared from :ui-core, where the desktop reads it too. It
- * lived here in a second, near-identical copy until then.
- */
-fun alarmSoundUri(config: String?): String? =
-    runCatching { JSONObject(config ?: "{}").optString("alarmSound", "").ifBlank { null } }.getOrNull()
-
-/** The alarm-sound setting's two named values; anything else is a sound URI. */
-object AlarmSounds {
-    /** Blank = RANDOM (James, 2026-09-24): a different system alarm sound
-     *  each ring — "keep it dynamic and interesting". The default. */
-    const val RANDOM = ""
-    /** The phone's own default alarm tone — what blank used to mean. */
-    const val SYSTEM = "system"
-
-    /** Every system alarm sound as (title, uri). */
-    fun library(context: Context): List<Pair<String, String>> = runCatching {
-        val mgr = android.media.RingtoneManager(context).apply {
-            setType(android.media.RingtoneManager.TYPE_ALARM)
-        }
-        val cursor = mgr.cursor
-        buildList {
-            while (cursor.moveToNext()) {
-                add(
-                    cursor.getString(android.media.RingtoneManager.TITLE_COLUMN_INDEX) to
-                        mgr.getRingtoneUri(cursor.position).toString(),
-                )
-            }
-        }
-    }.getOrDefault(emptyList())
-
-    /**
-     * What THIS ring plays, as (uri, title): a random pick from the library
-     * for the default, never the same sound twice running when there is a
-     * choice; the phone's default tone for SYSTEM; else the chosen sound.
-     * A null uri means the phone's default tone.
-     */
-    fun resolve(context: Context, config: String?, avoid: String? = null): Pair<String?, String> {
-        val setting = alarmSoundUri(config) ?: RANDOM
-        fun titleOf(uri: String?): String = runCatching {
-            val u = uri?.let { android.net.Uri.parse(it) }
-                ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
-            android.media.RingtoneManager.getRingtone(context, u)?.getTitle(context)
-        }.getOrNull() ?: "alarm sound"
-        return when (setting) {
-            RANDOM -> {
-                val lib = library(context)
-                val pool = lib.filter { it.second != avoid }.ifEmpty { lib }
-                pool.randomOrNull()?.let { (title, uri) -> uri to title } ?: (null to titleOf(null))
-            }
-            SYSTEM -> null to titleOf(null)
-            else -> setting to titleOf(setting)
-        }
-    }
-
-    /** The calm tone the create form used to pre-fill (Dvořák first) — kept
-     *  only to recognise alarms still on that old default. */
-    fun legacyCalmPick(context: Context): String? {
-        val calm = listOf("dvorak", "dvořák", "sunrise", "dawn", "gentle", "calm", "peace", "soft",
-                          "morning", "breeze", "ocean", "stream", "flutter", "awaken", "serene", "chime")
-        val lib = library(context)
-        return calm.firstNotNullOfOrNull { kw -> lib.firstOrNull { it.first.lowercase().contains(kw) } }?.second
-    }
-}
-
+// The ring sound's vocabulary and per-ring pick (AlarmSounds, alarmSoundUri)
+// moved UNCHANGED to the phone-shared ui-core/src/phone (2026-11-20), so
+// euclock's picker and own engine use the very same code. This engine calls
+// it exactly as before.
 
 /**
  * Metric alarms: rings at user-chosen times and records BOTH sides of the

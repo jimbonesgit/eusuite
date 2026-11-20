@@ -14,6 +14,9 @@ import java.util.TimeZone
 class OwnTest {
     private val zone = TimeZone.getTimeZone("Europe/London")
 
+    // eumeter's rules work in the phone's zone
+    init { TimeZone.setDefault(zone) }
+
     private fun at(y: Int, mo: Int, d: Int, h: Int, mi: Int): Long = Calendar.getInstance(zone).apply {
         clear(); set(y, mo - 1, d, h, mi, 0)
     }.timeInMillis
@@ -21,57 +24,91 @@ class OwnTest {
     // 2026-11-16 is a Monday
     private val mon0600 = at(2026, 11, 16, 6, 0)
 
+    // An own alarm is eumeter's alarm config, rung by eumeter's own rules (ui-core AlarmSpec).
+    private fun alarm(id: String, alarms: String, name: String = "", on: Boolean = true, extra: String = "") =
+        OwnAlarm(id, name, """{"alarms":$alarms,"alarmsOn":$on$extra}""")
+
     @Test fun dailyRingsTodayThenTomorrow() {
-        assertEquals(at(2026, 11, 16, 7, 30), OwnTimes.next(Time(7, 30), mon0600, zone))
-        assertEquals(at(2026, 11, 17, 5, 0), OwnTimes.next(Time(5, 0), mon0600, zone))
+        assertEquals(at(2026, 11, 16, 7, 30), alarm("a", """[{"anchor":"07:30"}]""").nextAt(mon0600))
+        assertEquals(at(2026, 11, 17, 5, 0), alarm("a", """[{"anchor":"05:00"}]""").nextAt(mon0600))
     }
 
     @Test fun weekdaysSkipTheWeekend() {
         val fri2300 = at(2026, 11, 20, 23, 0)
-        assertEquals(at(2026, 11, 23, 7, 0), OwnTimes.next(Time(7, 0, setOf(1, 2, 3, 4, 5)), fri2300, zone))
-        assertEquals(at(2026, 11, 21, 9, 0), OwnTimes.next(Time(9, 0, setOf(6, 7)), fri2300, zone))
+        assertEquals(at(2026, 11, 23, 7, 0), alarm("a", """[{"anchor":"MON,TUE,WED,THU,FRI 07:00"}]""").nextAt(fri2300))
+        assertEquals(at(2026, 11, 21, 9, 0), alarm("a", """[{"anchor":"SAT,SUN 09:00"}]""").nextAt(fri2300))
     }
 
     @Test fun aDatedOneOffRingsOnItsDayOrNever() {
-        val t = Time(8, 0, once = true, date = "2026-11-18")
-        assertEquals(at(2026, 11, 18, 8, 0), OwnTimes.next(t, mon0600, zone))
-        assertNull(OwnTimes.next(t, at(2026, 11, 19, 0, 0), zone))
+        val a = alarm("a", """[{"anchor":"08:00","once":true,"date":"2026-11-18"}]""")
+        assertEquals(at(2026, 11, 18, 8, 0), a.nextAt(mon0600))
+        assertNull(a.nextAt(at(2026, 11, 19, 0, 0)))
+        assertTrue(a.oneShot)
+    }
+
+    @Test fun eumetersRicherTimesRingHereToo() {
+        // every 90 minutes, day-anchored at midnight: 06:00 → 07:30
+        assertEquals(at(2026, 11, 16, 7, 30), alarm("a", """[{"every":90}]""").nextAt(mon0600))
+        // the 1st and 15th of the month
+        assertEquals(at(2026, 12, 1, 4, 0), alarm("a", """[{"anchor":"1,15 04:00"}]""").nextAt(mon0600))
     }
 
     @Test fun ringsInTheDayAheadAndOffMeansNone() {
-        val a = OwnAlarm("a", times = listOf(Time(7, 0), Time(19, 0, setOf(1))))
-        assertEquals(listOf(at(2026, 11, 16, 7, 0), at(2026, 11, 16, 19, 0)), a.ringsIn(mon0600, mon0600 + 86_400_000L - 1, zone))
-        assertEquals(emptyList<Long>(), a.copy(armed = false).ringsIn(mon0600, mon0600 + 86_400_000L, zone))
-        assertNull(a.copy(armed = false).nextAt(mon0600, zone))
-        assertTrue(OwnAlarm("o", times = listOf(Time(7, 0, once = true))).oneShot)
+        val a = alarm("a", """[{"anchor":"07:00"},{"anchor":"MON 19:00"}]""")
+        assertEquals(listOf(at(2026, 11, 16, 7, 0), at(2026, 11, 16, 19, 0)), a.ringsIn(mon0600, mon0600 + 86_400_000L - 1))
+        assertEquals(emptyList<Long>(), a.withArmed(false).ringsIn(mon0600, mon0600 + 86_400_000L))
+        assertNull(a.withArmed(false).nextAt(mon0600))
         assertFalse(a.oneShot)
     }
 
     @Test fun signalsCoverAlarmsTimersAndSnoozesButNotARingInProgress() {
-        val alarm = OwnAlarm("a", times = listOf(Time(7, 0)))
-        val ringing = OwnAlarm("b", times = listOf(Time(8, 0)))
+        val alarm = alarm("a", """[{"anchor":"07:00"}]""")
+        val ringing = alarm("b", """[{"anchor":"08:00"}]""")
         val timer = OwnTimer("t", "", FamilyClock.Run(mon0600, 60_000L))
         val paused = OwnTimer("p", "", FamilyClock.Run(mon0600, 60_000L, pauseStartedAt = mon0600 + 10))
         val book = OwnBook(listOf(alarm, ringing), listOf(timer, paused), listOf(OwnRing("b", false, mon0600, snoozedUntil = mon0600 + 600_000L)))
-        val s = book.signals(mon0600 + 1, zone)
+        val s = book.signals(mon0600 + 1)
         assertEquals(listOf("t" to OwnBook.Signal.TIMER, "b" to OwnBook.Signal.SNOOZE, "a" to OwnBook.Signal.ALARM), s.map { it.id to it.kind })
         assertEquals(mon0600 + 60_000L, s.first().at)
     }
 
     @Test fun theBookRoundTripsThroughItsFile() {
         val book = OwnBook(
-            listOf(OwnAlarm("a", "Wake", listOf(Time(7, 0, setOf(1, 5)), Time(6, 0, once = true, date = "2026-12-01")), true, "up", listOf(5, 10))),
-            listOf(OwnTimer("t", "Tea", FamilyClock.Run(1L, 180_000L, 5L, null, null))),
-            listOf(OwnRing("a", false, 9L, listOf(10L), 20L, 15L)),
+            listOf(alarm("a", """[{"anchor":"MON,FRI 07:00"}]""", "Wake", extra = ""","alarmSound":"system","snoozeMinutes":[5,10]""")),
+            listOf(OwnTimer("t", "Tea", FamilyClock.Run(1L, 180_000L, 5L, null, null), sound = "content://s")),
+            listOf(OwnRing("a", false, 9L, listOf(10L), 20L, 15L, sound = "")),
         )
         assertEquals(book, OwnBook.parse(book.toJson()))
         assertEquals(OwnBook(), OwnBook.parse("not json"))
     }
 
+    @Test fun anAlarmFromBeforeTheOneModelIsReadAsEumetersConfig() {
+        val old = """{"v":1,"alarms":[{"id":"a","name":"Wake","armed":false,"message":"up","times":[{"h":7,"m":0,"days":[1,5]}],"snooze":[5]}]}"""
+        val a = OwnBook.parse(old).alarms.single()
+        assertEquals("Wake", a.name)
+        assertFalse(a.armed)
+        assertEquals("up", a.message)
+        assertEquals(listOf(5), a.snooze)
+        assertEquals("", a.sound)   // random, eumeter's default
+        assertEquals(listOf(Time(7, 0, setOf(1, 5))), a.times)
+    }
+
+    @Test fun anEditIsEumetersPatchAndTheSoundIsKeptWhereEumeterKeepsIt() {
+        val a = OwnAlarm("a").edited(FamilyClock.Edit(kind = FamilyClock.Kind.ALARM, name = "Wake",
+            alarms = """[{"anchor":"07:00"},{"random":{"from":"08:00","to":"09:00","seed":"x"}}]""", sound = "system", snooze = emptyList()))
+        assertEquals("Wake", a.name)
+        assertEquals("system", a.sound)
+        assertEquals(emptyList<Int>(), a.snooze)
+        assertTrue(a.armed)
+        assertEquals(1, a.times.size)   // the random window is a richer time, kept in the array
+        assertEquals("", a.edited(FamilyClock.Edit(kind = FamilyClock.Kind.ALARM, sound = "")).sound)
+    }
+
     @Test fun handOverCarriesEverythingEumeterNeeds() {
-        val a = OwnAlarm("a", "Wake", listOf(Time(7, 0)), armed = false, message = "m", snooze = listOf(5))
+        val a = alarm("a", """[{"anchor":"07:00"}]""", "Wake", on = false, extra = ""","alarmMessage":"m","snoozeMinutes":[5],"alarmSound":"system"""")
         val e = OwnBook(alarms = listOf(a)).handOver().single()
-        assertEquals(FamilyClock.Edit(kind = FamilyClock.Kind.ALARM, name = "Wake", times = listOf(Time(7, 0)), message = "m", snooze = listOf(5), armed = false), e)
+        assertEquals(FamilyClock.Edit(kind = FamilyClock.Kind.ALARM, name = "Wake", alarms = """[{"anchor":"07:00"}]""",
+            message = "m", snooze = listOf(5), armed = false, sound = "system"), e)
         assertNull(OwnBook(alarms = listOf(a.copy(name = ""))).handOver().single().name)
     }
 
