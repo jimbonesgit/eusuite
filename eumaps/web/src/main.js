@@ -1468,8 +1468,10 @@ function liftNamed(results) {
 async function findNamedBeyond(b, origin) {
   const q = typedName();
   const query = app.state.query;
-  if (!nameMeant(q) || !b) { app.nearName = null; return; }
+  // (A saved place answers to its name whatever the words are: one known word too — "Paulaner".)
+  if (!q || !b || (!nameMeant(q) && !(app.saved || []).some((x) => x.name && nameTyped(normalize(x.name), q)))) { app.nearName = null; return; }
   if (app.nearName?.query === query) return;
+  const meant = nameMeant(q);
   app.nearName = { query, hits: [] };
   const seen = new Set(app.results.map((r) => r.place.key));
   const found = new Map();
@@ -1477,11 +1479,14 @@ async function findNamedBeyond(b, origin) {
     if (!p?.name || seen.has(p.key) || found.has(p.key) || inArea(b, p.lat, p.lon)) return;
     if (foldedNames(p).some((h) => nameTyped(h, q))) found.set(p.key, p);
   };
-  for (const p of app.places.values()) take(p);
+  if (meant) for (const p of app.places.values()) take(p);
+  // Your saved places, wherever they are ("find that café I went to"): kept on this device by name.
+  const savedHits = (app.saved || []).filter((x) => x.name && !seen.has(x.key) && nameTyped(normalize(x.name), q))
+    .map((x) => ({ name: x.name, what: `Saved · ${x.what || 'Place'}`, lat: x.lat, lon: x.lon, key: x.key, kind: x.kind, zoom: 17, near: true, saved: true }));
   const layer = app.overpass?.layer;
   const c = origin || { lat: (b.north + b.south) / 2, lon: (b.east + b.west) / 2 };
   try {
-    if (layer && (await layer.load())) {
+    if (meant && layer && (await layer.load())) {
       const z = 12, n = 2 ** z;
       const x0 = Math.floor(((c.lon + 180) / 360) * n), r = (c.lat * Math.PI) / 180;
       const y0 = Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n);
@@ -1499,9 +1504,13 @@ async function findNamedBeyond(b, origin) {
     }
   } catch { /* the layer unreadable now: what was loaded is all there is */ }
   if (app.nearName?.query !== query) return;
-  app.nearName.hits = [...found.values()]
-    .map((p) => ({ name: p.name, names: p.names, what: KINDS[p.kind] || p.label || 'Place', lat: p.lat, lon: p.lon, key: p.key, kind: p.kind, place: p, zoom: 17, m: c ? distanceM(c.lat, c.lon, p.lat, p.lon) : null, near: true }))
-    .sort((x, y) => (x.m ?? 0) - (y.m ?? 0)).slice(0, 6);
+  const savedKeys = new Set(savedHits.map((h) => h.key));
+  app.nearName.hits = [
+    ...savedHits.map((h) => ({ ...h, m: c ? distanceM(c.lat, c.lon, h.lat, h.lon) : null })),
+    ...[...found.values()].filter((p) => !savedKeys.has(p.key))
+      .map((p) => ({ name: p.name, names: p.names, what: KINDS[p.kind] || p.label || 'Place', lat: p.lat, lon: p.lon, key: p.key, kind: p.kind, place: p, zoom: 17, m: c ? distanceM(c.lat, c.lon, p.lat, p.lon) : null, near: true }))
+      .sort((x, y) => (x.m ?? 0) - (y.m ?? 0)),
+  ].slice(0, 6);
   if (app.nearName.hits.length) { app.listSig = ''; renderList(); }
 }
 
@@ -2502,7 +2511,7 @@ const STOP_KINDS = new Set(['tram_stop', 'bus_stop', 'bus_station', 'station', '
 
 /** Departures for a stop's card, from the timetable on this device: worked out once a minute, nothing sent. */
 function stopDepartures(p) {
-  if (!STOP_KINDS.has(p.kind) || !app.travel?.cityAt(p)) return null;
+  if (!isStop(p) || !app.travel?.cityAt(p)) return null;
   const d = app.deps?.key === p.key ? app.deps : null;
   if (!d || (!d.busy && Date.now() - d.at > 60000)) {
     const at = Date.now();
@@ -2516,7 +2525,9 @@ function stopDepartures(p) {
   }
   return app.deps;
 }
-const STOP_RADIUS = { station: 300, bus_station: 200, subway: 250 };
+const STOP_RADIUS = { station: 300, bus_station: 200, subway: 250, named_place: 120 };
+/** A stop or a station: a place of that kind, or a stop's name tapped on the map (the map's own label: "Tram stop", "Railway"…). */
+function isStop(p) { return STOP_KINDS.has(p.kind) || (p.source === 'label' && /\b(tram stop|bus stop|bus station|station|subway|halt|railway|tram|bus)\b/i.test(p.label || '')); }
 
 function showCard(result) {
   app.openPlaceRef = result.place;
@@ -2918,7 +2929,11 @@ function locate() {
       app.record?.maybeAsk(); // once ever: would they like eumaps to record where they go? (record.js)
       if (app.watchId == null) app.watchId = navigator.geolocation.watchPosition(setMe, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
     },
-    (err) => setStatus(err.code === 1 ? 'Location permission was declined — move the map by hand.' : 'Could not get a location.', true),
+    (err) => {
+      // Declined (now or for good): say so, and in the app offer the one place it can be allowed again.
+      if (err.code === 1) setStatus('Location is not allowed for eumaps — move the map by hand, or allow it.', true, IN_ANDROID_APP && window.EumapsAndroid?.recordOpenSettings ? [{ label: 'Allow', act: 'location-settings', onClick: () => { try { window.EumapsAndroid.recordOpenSettings(); } catch { /* an older app */ } } }] : []);
+      else setStatus(err.code === 3 ? 'No location yet — is location switched on in the phone? Try again outdoors.' : 'Could not get a location — is location switched on in the phone?', true);
+    },
     { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
   );
 }
