@@ -3,6 +3,7 @@ package com.eumeter.desktop.store
 import com.eumeter.app.domain.sync.Journal
 import com.eumeter.app.domain.sync.MergeCore
 import com.eumeter.desktop.model.T
+import com.eumeter.desktop.model.isLive
 import com.eumeter.ui.room.SessionsAcross
 import org.json.JSONObject
 import java.io.File
@@ -53,8 +54,21 @@ object SessionsHere {
 
     /** Another person writes in this room (or eusync carries it as shared). */
     fun roomShared(room: DesktopStore, roomName: String, myUserUid: String): Boolean =
-        room.rows("writers").any { val u = it.optString("userUid"); u.isNotBlank() && myUserUid.isNotBlank() && u != myUserUid } ||
-            runCatching { EusyncCall.carryOf(roomName) != null }.getOrDefault(false)
+        sharedRoom(room.rows("writers"), myUserUid, null, roomName, ::carried)
+
+    private fun carried(roomName: String): Boolean = runCatching { EusyncCall.carryOf(roomName) != null }.getOrDefault(false)
+
+    /**
+     * THE ONE "SHARED ROOM" TEST for whose a session is (the phone's
+     * OwnSessions.roomShared, plus the writers registry): another person
+     * writes in it, it is marked shared live, or eusync carries it. In a
+     * shared room an unknown writer is someone else — never taken for one
+     * of the person's own devices, so their session stays view only.
+     */
+    fun sharedRoom(writers: List<JSONObject>, myUserUid: String, roomRow: JSONObject?, roomName: String?, carried: (String) -> Boolean): Boolean =
+        writers.any { val u = it.optString("userUid"); u.isNotBlank() && myUserUid.isNotBlank() && u != myUserUid } ||
+            runCatching { JSONObject(roomRow?.optString("config").orEmpty().ifBlank { "{}" }).optBoolean("sharedLive") }.getOrDefault(false) ||
+            (!roomName.isNullOrBlank() && carried(roomName))
 
     /**
      * Whose [session] is, judged inside one room's own store (its writers
@@ -68,7 +82,8 @@ object SessionsHere {
         val row = room.rows("writers").firstOrNull { it.optString("writerId") == writerId }
         val w = row?.let { SessionsAcross.Writer(it.optString("name").ifBlank { null }, it.optString("userUid").ifBlank { null }, it.optString("userName").ifBlank { null }) }
         val me = room.userUid
-        val shared = room.rows("writers").any { val u = it.optString("userUid"); u.isNotBlank() && me.isNotBlank() && u != me }
+        val roomRow = room.rows(T.ROOMS).firstOrNull { it.isLive }
+        val shared = sharedRoom(room.rows("writers"), me, roomRow, roomRow?.optString("name"), ::carried)
         return SessionsAcross.whose(follows(session, room.writerId, followed), writerId, room.writerId, w, me, shared)
     }
 
@@ -174,13 +189,13 @@ object SessionsHere {
      * this computer or one of the person's devices (the main registry names
      * them), else judged by the room folder's own registry.
      */
-    fun whoseInFolder(main: DesktopStore, folderWriters: List<JSONObject>, session: JSONObject, followed: Set<String>? = Prefs.followedSessions()): SessionsAcross.Whose {
+    fun whoseInFolder(main: DesktopStore, folderWriters: List<JSONObject>, session: JSONObject, followed: Set<String>? = Prefs.followedSessions(), roomRow: JSONObject? = null): SessionsAcross.Whose {
         val writerId = session.optString("writerId")
         val row = main.rows("writers").firstOrNull { it.optString("writerId") == writerId }
             ?: folderWriters.firstOrNull { it.optString("writerId") == writerId }
         val w = row?.let { SessionsAcross.Writer(it.optString("name").ifBlank { null }, it.optString("userUid").ifBlank { null }, it.optString("userName").ifBlank { null }) }
         val me = main.userUid
-        val shared = folderWriters.any { val u = it.optString("userUid"); u.isNotBlank() && me.isNotBlank() && u != me }
+        val shared = sharedRoom(folderWriters, me, roomRow, roomRow?.optString("name"), ::carried)
         return SessionsAcross.whose(follows(session, main.writerId, followed), writerId, main.writerId, w, me, shared)
     }
 
@@ -198,7 +213,8 @@ object SessionsHere {
             val open = openSessionsIn(dir)
             if (open.isEmpty()) return@mapNotNull null
             val writers = writersIn(dir)
-            val whose = open.associateWith { whoseInFolder(main, writers, it, followed) }
+            val roomRow = main.row(T.ROOMS, uid)
+            val whose = open.associateWith { whoseInFolder(main, writers, it, followed, roomRow) }
             val mine = SessionsAcross.mine(open, { whose.getValue(it) }, { !it.isNull("pauseStartedAt") && it.has("pauseStartedAt") }, { it.optLong("startedAt") })
             val others = SessionsAcross.displayOrder(open.filter { !SessionsAcross.canControl(whose.getValue(it)) }, { whose.getValue(it) }, { it.optLong("startedAt") })
             val pick = mine ?: others.first()
