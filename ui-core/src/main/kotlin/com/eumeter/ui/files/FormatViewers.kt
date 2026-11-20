@@ -432,6 +432,16 @@ private fun DocxEditor(items: List<Any>, source: FileSource, original: ByteArray
             Text(note ?: "Text only — formatting, tables and pictures stay as they are.", style = MaterialTheme.typography.bodySmall,
                 color = if (note != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(start = 4.dp))
             TextButton(onClick = leave, enabled = !saving) { EuLabel(if (dirty) "Cancel" else "Done") }
+            // a Save that failed (lent read-only): the edits can still be kept as a new file (the host's save-as)
+            val copy = platform.saveCopy
+            if (copy != null && dirty && note != null && !saving) TextButton(onClick = {
+                val changed = edits.filter { (k, v) -> base[k] != v }
+                scope.launch {
+                    val out = withContext(Dispatchers.Default) { runCatching { Docx.withEdits(original, changed) }.getOrNull() }
+                    if (out != null) copy(source.name, source.mime ?: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", out)
+                    else note = "Couldn't build the copy."
+                }
+            }) { EuLabel("Save a copy…") }
             FilledTonalButton(enabled = dirty && !saving, onClick = {
                 val changed = edits.filter { (k, v) -> base[k] != v }
                 saving = true; note = null

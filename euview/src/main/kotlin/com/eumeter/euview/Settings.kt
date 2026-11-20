@@ -113,6 +113,30 @@ class SettingsStore(ctx: Context) {
     }
 }
 
+/**
+ * euview's settings, reachable from inside a viewer: the book's gear changes the text size and theme
+ * where the reading is (the same settings as the start screen's gear and the Settings page).
+ */
+class EuviewControls(
+    val settings: SettingsStore,
+    val openSettings: () -> Unit,
+    /** The system's "save as" for [bytes] named [name]; [done] hears whether a copy was written (false: cancelled or failed). */
+    val saveCopy: (name: String, mime: String, bytes: ByteArray, done: (Boolean) -> Unit) -> Unit = { _, _, _, done -> done(false) },
+)
+
+val LocalEuview = androidx.compose.runtime.staticCompositionLocalOf<EuviewControls?> { null }
+
+/** The quick reading settings, in the family's gear: what the start screen's gear and a book's gear both hold. */
+@Composable
+fun EuviewGear(controls: EuviewControls, withWrap: Boolean) {
+    val s = controls.settings.current
+    com.eumeter.look.EuGearMenu(onOpenSettings = controls.openSettings) {
+        if (withWrap) Switch("Wrap code and data", s.wrapCode) { v -> controls.settings.update { it.copy(wrapCode = v) } }
+        Choice("Text size", TextSize.entries.map { it.label }, s.textSize.ordinal) { i -> controls.settings.update { it.copy(textSize = TextSize.entries[i]) } }
+        Choice("Theme", ThemeMode.entries.map { it.label }, s.theme.ordinal) { i -> controls.settings.update { it.copy(theme = ThemeMode.entries[i]) } }
+    }
+}
+
 @Composable
 fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modifier: Modifier = Modifier, library: Library? = null) {
     val s = store.current

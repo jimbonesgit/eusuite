@@ -197,6 +197,12 @@ internal fun TextEditor(state: EditState, mono: Boolean, closeAfterSave: Boolean
                 modifier = Modifier.weight(1f).padding(start = 4.dp),
             )
             TextButton(onClick = leave, enabled = !state.saving) { EuLabel(if (dirty) "Cancel" else "Done") }
+            // A SAVE THAT FAILED (the file was lent read-only, the place went away): the typed text can still be
+            // kept, as a new file the person names and places (the host's save-as). Only after a failure.
+            val copy = platform.saveCopy
+            if (copy != null && dirty && state.noteIsError && !state.saving) TextButton(onClick = {
+                copy(state.source.name, state.source.mime ?: "text/plain", TextEdit.encode(state.draft, state.form))
+            }) { EuLabel("Save a copy…") }
             FilledTonalButton(
                 enabled = dirty && !state.saving,
                 onClick = {

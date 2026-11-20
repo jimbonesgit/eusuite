@@ -122,6 +122,10 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     val kind = remember(source) { FileKinds.of(source.name, source.mime) }
     val dark = (scheme.background.red + scheme.background.green + scheme.background.blue) / 3f < 0.5f
     val canSave = platform.save != null && platform.canSave(source)
+    // Save writes over the file only with a write grant; a file lent to read (a mail's attachment) is edited
+    // all the same and kept with "Save a copy", the system's own save-as, in a place the person picks.
+    val writable = canSave && (source as? UriSource)?.writable == true
+    val controls = LocalEuview.current
 
     var state by remember(source) { mutableStateOf<OfficeState>(OfficeState.Opening) }
     var password by remember(source) { mutableStateOf<String?>(null) }
@@ -135,12 +139,16 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     var view by remember { mutableStateOf<WebView?>(null) }
     val scope = rememberCoroutineScope()
 
+    // The pages are laid out light or dark once; the phone turning dark later re-lays them out, but never
+    // while there are edits (that would open the file again and drop them): those wait for Save.
+    var openDark by remember(source) { mutableStateOf(dark) }
+    LaunchedEffect(dark, changed, editing) { if (!changed && !editing) openDark = dark }
     // open (and, for a locked file, open again with its password) off the main thread
-    LaunchedEffect(source, password, dark) {
+    LaunchedEffect(source, password, openDark) {
         state = OfficeState.Opening
-        state = withContext(Dispatchers.IO) { openOffice(ctx, source, password, dark, editable = canSave) }
+        state = withContext(Dispatchers.IO) { openOffice(ctx, source, password, openDark, editable = canSave) }
     }
-    DisposableEffect(source, password, dark) {
+    DisposableEffect(source, password, openDark) {
         onDispose { (state as? OfficeState.Ready)?.d?.let { d -> synchronized(d.lock) { d.close() } } }
     }
     LaunchedEffect(changed) { platform.onUnsavedChange?.invoke(changed) }
@@ -197,10 +205,13 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                 }
                 saving = false
                 result.onSuccess { bytes ->
-                    if (asCopy) platform.saveCopy?.invoke(source.name, source.mime ?: "application/octet-stream", bytes)
+                    val mime = source.mime ?: "application/octet-stream"
+                    // a copy written: the edits are kept (in the copy), so leaving no longer asks
+                    if (asCopy) controls?.saveCopy?.invoke(source.name, mime, bytes) { ok -> if (ok) changed = false }
+                        ?: platform.saveCopy?.invoke(source.name, mime, bytes)
                     else withContext(Dispatchers.IO) { runCatching { platform.save?.invoke(source, bytes) } }.onSuccess {
                         changed = false
-                        android.widget.Toast.makeText(ctx, "Saved", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(ctx, "Saved: ${source.name} itself was changed, where it came from.", android.widget.Toast.LENGTH_LONG).show()
                     }.onFailure { e -> android.widget.Toast.makeText(ctx, e.message ?: "Couldn't save.", android.widget.Toast.LENGTH_LONG).show() }
                 }.onFailure { e -> android.widget.Toast.makeText(ctx, "Couldn't save: ${e.message ?: "the engine refused the edit"}", android.widget.Toast.LENGTH_LONG).show() }
             }
@@ -210,10 +221,13 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize()) {
         val ready = (state as? OfficeState.Ready)?.d
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            // pages (the engine's layout) or text (euview's own reader)
-            FilterChip(selected = !textView, onClick = { textView = false }, label = { EuLabel("Pages") })
-            Spacer(Modifier.padding(start = 6.dp))
-            FilterChip(selected = textView, onClick = { textView = true }, label = { EuLabel("Text") })
+            // pages (the engine's layout) or text (euview's own reader); not while there are edits — leaving the
+            // pages would close them, and the edits with them
+            if (!changed) {
+                FilterChip(selected = !textView, onClick = { textView = false }, label = { EuLabel("Pages") })
+                Spacer(Modifier.padding(start = 6.dp))
+                FilterChip(selected = textView, onClick = { textView = true }, label = { EuLabel("Text") })
+            }
             Spacer(Modifier.weight(1f))
             if (!textView && ready != null) {
                 EuIconAction(EuIcons.Search, "Find", onClick = { find.open = !find.open })
@@ -222,15 +236,26 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                     onClick = { call(if (editing) "odr.editing.disable()" else "odr.editing.enable()"); editing = !editing },
                     tint = if (editing) scheme.primary else Color.Unspecified,
                 )
-                if (changed) TextButton(onClick = { save(asCopy = false) }, enabled = !saving) { EuLabel("Save") }
+                if (changed) {
+                    TextButton(onClick = { save(asCopy = true) }, enabled = !saving) { EuLabel("Save a copy…") }
+                    if (writable) FilledTonalButton(onClick = { save(asCopy = false) }, enabled = !saving) { EuLabel(if (saving) "Saving…" else "Save") }
+                }
             }
         }
+        // said once, before the first change: where an edit will go
+        if (!textView && editing && !writable) Text(
+            "This file was lent to euview to read: your changes are kept with Save a copy, in a place you choose.",
+            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        )
         if (!textView && ready != null && ready.views.size > 1) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             ready.views.forEachIndexed { i, (name, _) ->
-                FilterChip(selected = i == viewIndex, onClick = { viewIndex = i }, label = { EuLabel(name.ifBlank { "${i + 1}" }) })
+                // another sheet or slide loads a new page: the edits on this one are saved first
+                FilterChip(selected = i == viewIndex, onClick = { viewIndex = i }, enabled = !changed || i == viewIndex,
+                    label = { EuLabel(name.ifBlank { "${i + 1}" }) })
             }
         }
         if (find.open && !textView) FindBar(find, findTotal)

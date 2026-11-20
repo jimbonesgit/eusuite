@@ -79,11 +79,22 @@ class ViewActivity : ComponentActivity() {
     private var askLeave by mutableStateOf(false)
     /** "Save a copy": the bytes waiting for the place the person chooses. */
     private var copyToSave: ByteArray? = null
+    /** Who waits to hear whether the copy was written (the office editor: its edits are then kept). */
+    private var copyDone: ((Boolean) -> Unit)? = null
     private val saveCopyTo = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val bytes = copyToSave; copyToSave = null
-        if (uri == null || bytes == null) return@registerForActivityResult
-        val ok = runCatching { contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } != null }.getOrDefault(false)
-        android.widget.Toast.makeText(this, if (ok) "Saved a copy" else "Couldn't save the copy", android.widget.Toast.LENGTH_SHORT).show()
+        val done = copyDone; copyDone = null
+        if (uri == null || bytes == null) { done?.invoke(false); return@registerForActivityResult }
+        Thread {
+            val ok = runCatching { contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } != null }.getOrDefault(false)
+            // say what it is called where the person put it (the picker may have changed the name)
+            val name = if (ok) runCatching { UriSource(this, uri, null).name }.getOrNull() else null
+            runOnUiThread {
+                android.widget.Toast.makeText(this, if (ok) "Saved a copy: ${name ?: "done"}, in the folder you chose" else "Couldn't save the copy",
+                    android.widget.Toast.LENGTH_LONG).show()
+                done?.invoke(ok)
+            }
+        }.start()
     }
 
     /**
@@ -150,7 +161,14 @@ class ViewActivity : ComponentActivity() {
             // THE FAMILY LOOK (eumeter's palette, type and shapes), in the chosen accent
             com.eumeter.look.EuFamily(dark, accent = if (dark) s.accent.dark else s.accent.light) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    val controls = remember {
+                        EuviewControls(settings, openSettings = { showSettings = true }, saveCopy = { name, _, bytes, done ->
+                            copyToSave = bytes; copyDone = done
+                            if (runCatching { saveCopyTo.launch(name) }.isFailure) { copyToSave = null; copyDone = null; done(false) }
+                        })
+                    }
                     CompositionLocalProvider(
+                        LocalEuview provides controls,
                         LocalFilePlatform provides remember { platform() },
                         LocalFileViewerPrefs provides s.viewerPrefs(),
                         LocalPlayerHost provides playerHost,
@@ -198,14 +216,8 @@ class ViewActivity : ComponentActivity() {
                                 onPickFile = { pick.launch(arrayOf("*/*")) },
                                 onAddFolder = { runCatching { addFolder.launch(null) } },
                                 onAddZotero = { runCatching { addZotero.launch(null) } },
-                                gear = {
-                                    // The family's gear: the few settings worth a quick change, then the full page.
-                                    com.eumeter.look.EuGearMenu(onOpenSettings = { showSettings = true }) {
-                                        Switch("Wrap code and data", s.wrapCode) { v -> settings.update { it.copy(wrapCode = v) } }
-                                        Choice("Text size", TextSize.entries.map { it.label }, s.textSize.ordinal) { i -> settings.update { it.copy(textSize = TextSize.entries[i]) } }
-                                        Choice("Theme", ThemeMode.entries.map { it.label }, s.theme.ordinal) { i -> settings.update { it.copy(theme = ThemeMode.entries[i]) } }
-                                    }
-                                },
+                                // The family's gear: the few settings worth a quick change, then the full page.
+                                gear = { EuviewGear(controls, withWrap = true) },
                                 modifier = Modifier.safeDrawingPadding(),
                             )
                         }
@@ -321,7 +333,7 @@ class ViewActivity : ComponentActivity() {
         canSave = { it is UriSource },
         onUnsavedChange = { unsaved = it },
         web = { content, mime, modifier -> OfflinePage(content, mime, modifier) },
-        saveCopy = { name, _, bytes -> copyToSave = bytes; runCatching { saveCopyTo.launch(name) } },
+        saveCopy = { name, _, bytes -> copyToSave = bytes; copyDone = null; runCatching { saveCopyTo.launch(name) } },
         resume = resumeStore,
         immersive = { playerHost.fullscreen || playerHost.inPip },
         // euview's own engines for the kinds they do better (Viewers.kt): deep-zoom pictures, pdf.js, foliate-js
@@ -484,6 +496,23 @@ class UriSource(private val ctx: android.content.Context, val uri: Uri, override
     }
     override val name: String get() = meta.first
     override val size: Long? get() = meta.second
+
+    /**
+     * Whether euview was given leave to write this file back: a write grant from the app that sent it, or
+     * the system picker's lasting one. Mail apps and most "Open with" senders lend a file to READ only;
+     * then an edit is kept with "Save a copy" instead of a Save that can only fail.
+     */
+    val writable: Boolean by lazy {
+        runCatching {
+            when (uri.scheme) {
+                "content" -> ctx.checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                    ctx.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+                "file" -> uri.path?.let { java.io.File(it).canWrite() } == true
+                else -> false
+            }
+        }.getOrDefault(false)
+    }
     /**
      * Writes [bytes] over the whole file: "wt" (truncate) first, "w" where a
      * provider doesn't know "wt" — then cut any old tail off ("w" doesn't
@@ -532,7 +561,7 @@ class UriSource(private val ctx: android.content.Context, val uri: Uri, override
         } ?: ByteArray(0)
 }
 
-private const val READ_ONLY = "This app gave euview a read-only copy — open it from eufiles (or with Open with) to edit."
+private const val READ_ONLY = "The app that sent this file lets euview read it, not change it. Your changes are still here: keep them with Save a copy."
 
 // The family's colours: eumeter's ground and its logo gradient's ends.
 private val EuDark = darkColorScheme(

@@ -170,6 +170,8 @@ fun BookEngineBody(source: FileSource, modifier: Modifier = Modifier) {
             EuIconAction(EuIcons.Search, "Find in this book", onClick = { find.open = !find.open; showToc = false }, enabled = loaded)
             EuIconAction(Icons.AutoMirrored.Outlined.List, "Contents", onClick = { showToc = !showToc }, enabled = toc.isNotEmpty(),
                 tint = if (showToc) scheme.primary else Color.Unspecified)
+            // text size and theme where the reading is (the family's gear; the book follows at once, at the same place)
+            LocalEuview.current?.let { EuviewGear(it, withWrap = false) }
         }
         if (find.open) FindBar(find, findTotal)
         HorizontalDivider()
