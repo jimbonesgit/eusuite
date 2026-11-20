@@ -2694,7 +2694,7 @@ class BackupUseCase @Inject constructor(
         }
 
         var healedDuplicates = 0
-        for (dirName in listOf("quick-notes", "standing-notes", "cabinets", "audio", "exports", "rooms", "journal")) {
+        for (dirName in listOf("quick-notes", "standing-notes", "cabinets", "home", "audio", "exports", "rooms", "journal")) {
             if (rootFilesNow.count { it.isDirectory && it.name == dirName } > 1) {
                 runCatching { findOrCreateDirectory(cr, root, rootFilesNow, dirName) }
                 changedPaths += "$dirName/ (healed duplicate)"
@@ -3178,7 +3178,8 @@ class BackupUseCase @Inject constructor(
             val legacy = listing.firstOrNull { it.isDirectory && it.name == "standing-notes" } ?: return
             runCatching {
                 pruneProjections(legacy, emptySet())
-                if (legacy.listFiles().isEmpty()) legacy.delete()
+                // only when its provider confirms it is empty: a failed listing reads as empty (EmptyFolderSweep)
+                removeEmptyFolders(legacy)
                 manifest?.entries?.keys?.filter { it.startsWith("$label/") }
                     ?.forEach { manifest?.entries?.remove(it) }
                 diag("CABINET retired $label/")
