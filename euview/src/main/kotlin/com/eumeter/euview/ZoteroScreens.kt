@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,6 +58,12 @@ class ZoteroNav {
     var list by mutableStateOf<Long?>(null)
     var listName by mutableStateOf("")
     var item by mutableStateOf<ZItem?>(null)
+    /** The items list's search and scroll: kept while an item (or its PDF) is open, so Back lands where the person was. */
+    var query by mutableStateOf("")
+    var listState by mutableStateOf(LazyListState())
+
+    /** Into a list (a collection, All, Unfiled): a fresh search, from its top. */
+    fun openList(id: Long, name: String) { list = id; listName = name; query = ""; listState = LazyListState() }
 
     fun back(): Boolean = when {
         item != null -> { item = null; true }
@@ -99,7 +106,7 @@ fun ZoteroScreen(setup: ZoteroSetup, nav: HomeNav, onOpen: OpenFile, modifier: M
             z.library != null && z.list != null -> ItemList(src, z)
             z.library != null || src.libraries.size == 1 -> {
                 val lib = z.library ?: src.libraries.first()
-                CollectionList(src, lib) { id, name -> z.library = lib; z.list = id; z.listName = name }
+                CollectionList(src, lib) { id, name -> z.library = lib; z.openList(id, name) }
             }
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 items(src.libraries) { lib -> NavRow(lib.name, "Library", onClick = { z.library = lib }) }
@@ -144,7 +151,7 @@ private fun ItemList(src: ZoteroSource, z: ZoteroNav) {
         items = withContext(Dispatchers.IO) { runCatching { src.items(lib.id, if (list == ZoteroNav.ALL) null else list) }.getOrDefault(emptyList()) }
     }
     val sort = rememberEuSort("zotero-items", itemKeys, EuSort(ItemKey.TITLE, true))
-    var query by remember { mutableStateOf("") }
+    val query = z.query
     val shown = remember(items, sort.value, query) {
         val q = query.trim()
         val base = items.orEmpty().filter { q.isEmpty() || it.title.contains(q, true) || it.creators.contains(q, true) || it.year.contains(q) }
@@ -157,11 +164,11 @@ private fun ItemList(src: ZoteroSource, z: ZoteroNav) {
         base.sortedWith(if (sort.value.ascending) c else c.reversed())
     }
     val scheme = MaterialTheme.colorScheme
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = z.listState, contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().background(scheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
                 if (query.isEmpty()) Text("Search titles, creators, years", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                BasicTextField(query, { z.query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                     cursorBrush = SolidColor(scheme.primary), modifier = Modifier.fillMaxWidth())
             }
         }
