@@ -592,5 +592,6 @@ eumeter. An app only writes a thin adapter (its tiles → GridEdit boxes,
 writes through its own store), as `app/` EditPanelGrid, `desktop/`
 HomeEditGrid and eufiles do. Apps outside ui-core compile those files as
 source the way `eufiles/build.gradle.kts` does. No app has its own
-arranger. Selecting several things anywhere (grid or list) uses the same
-pick bar.
+arranger. Picking several tiles while arranging uses `EditPickBar` (it
+carries the size chips); picking several rows in any list uses the shared
+`EuSelectionBar` (eu-look `EuSelection.kt`), never a bar of an app's own.
