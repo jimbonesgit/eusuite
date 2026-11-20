@@ -84,14 +84,8 @@ import java.util.Calendar
 import java.util.Date
 
 /** Watch figures: every digit the same width, so a running time never jitters. */
-private val Tabular = TextStyle(fontFeatureSettings = "tnum")
-
-private sealed interface Page {
-    data object Watches : Page
-    data object History : Page
-    data class Run(val id: String) : Page
-    data object Settings : Page
-}
+val TabularFigures = TextStyle(fontFeatureSettings = "tnum")
+private val Tabular = TabularFigures
 
 private fun clockTime(ms: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ms))
 
@@ -111,53 +105,14 @@ private fun rememberNow(store: ClockStore, book: Book): Mark {
     return now
 }
 
-@Composable
-fun ClockApp(
-    store: ClockStore,
-    prefs: Prefs,
-    theme: ThemeMode,
-    setTheme: (ThemeMode) -> Unit,
-    wantedRun: String?,
-    onWantedTaken: () -> Unit,
-) {
-    val book by store.book.collectAsState()
-    var page by remember { mutableStateOf<Page>(Page.Watches) }
-    var notificationsOn by remember { mutableStateOf(prefs.notifications) }
-    LaunchedEffect(wantedRun) { if (wantedRun != null) { page = Page.Run(wantedRun); onWantedTaken() } }
-
-    BackHandler(enabled = page != Page.Watches) {
-        page = when (page) { is Page.Run -> Page.History; else -> Page.Watches }
-    }
-    val setNotifications: (Boolean) -> Unit = { prefs.notifications = it; notificationsOn = it }
-
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        when (val p = page) {
-            Page.Watches -> WatchesPage(store, prefs, book, theme, setTheme, notificationsOn, setNotifications,
-                openHistory = { page = Page.History }, openSettings = { page = Page.Settings })
-            Page.History -> HistoryPage(book, onBack = { page = Page.Watches }, open = { page = Page.Run(it) })
-            is Page.Run -> {
-                val run = book.run(p.id)
-                if (run == null) LaunchedEffect(Unit) { page = Page.History }
-                else RunPage(store, book, run, onBack = { page = Page.History })
-            }
-            Page.Settings -> SettingsPage(theme, setTheme, notificationsOn, setNotifications, store, onBack = { page = Page.Watches })
-        }
-    }
-}
-
 // ── the stopwatches ────────────────────────────────────────────────────────
 
 @Composable
-private fun ColumnScope.WatchesPage(
+fun ColumnScope.WatchesPage(
     store: ClockStore,
     prefs: Prefs,
     book: Book,
-    theme: ThemeMode,
-    setTheme: (ThemeMode) -> Unit,
     notificationsOn: Boolean,
-    setNotifications: (Boolean) -> Unit,
-    openHistory: () -> Unit,
-    openSettings: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val now = rememberNow(store, book)
@@ -175,13 +130,8 @@ private fun ColumnScope.WatchesPage(
         if (needs && notificationsOn && !prefs.askedNotifications) asking = true
     }
 
-    EuTopBar("euclock", onBack = null) {
-        IconButton(onClick = openHistory) { Icon(Icons.AutoMirrored.Outlined.List, contentDescription = "History") }
-        EuGearMenu(onOpenSettings = openSettings) {
-            Choice("Theme", listOf("Dark", "Light", "System"), theme.ordinal) { setTheme(ThemeMode.entries[it]) }
-            Switch("Show in notifications", notificationsOn) { setNotifications(it); Notifier.sync(ctx, store.book.value) }
-        }
-    }
+    val give = rememberGiveToEumeter(store)
+    var picking by remember { mutableStateOf<String?>(null) }
 
     if (book.live.isEmpty()) {
         Column(
@@ -211,12 +161,26 @@ private fun ColumnScope.WatchesPage(
             items(numbered, key = { it.second.id }) { (n, sw) ->
                 StopwatchCard(sw, n, now, big,
                     onLap = { store.lap(sw.id) }, onPause = { store.pause(sw.id) }, onResume = { store.resume(sw.id) },
-                    onStop = { store.end(sw.id) }, onLabel = { labelling = sw.id })
+                    onStop = {
+                        val pending = book.assignedTo(sw.id).firstOrNull { it.at == 0L }
+                        store.end(sw.id)
+                        // given to a metric while it ran: eumeter is asked now, with its length
+                        if (pending != null) store.book.value.run(sw.id)?.let { give.run(it, pending) }
+                    },
+                    onLabel = { labelling = sw.id },
+                    givenTo = book.assignedTo(sw.id).firstOrNull { it.at == 0L }?.metricName,
+                    onGive = { picking = sw.id })
             }
         }
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.Center) {
             FilledTonalButton(onClick = { start() }) { EuLabel("Start another") }
         }
+    }
+
+    picking?.let { id ->
+        AssignDialog(book, title = "When it stops, give it to", onPick = { uid, name ->
+            store.assign(com.eumeter.euclock.core.Assigned(id, uid, name, 0L)); picking = null
+        }, onDismiss = { picking = null })
     }
 
     labelling?.let { id ->
@@ -251,6 +215,8 @@ private fun StopwatchCard(
     onResume: () -> Unit,
     onStop: () -> Unit,
     onLabel: () -> Unit,
+    givenTo: String?,
+    onGive: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
     var allLaps by rememberSaveable(sw.id) { mutableStateOf(false) }
@@ -288,6 +254,10 @@ private fun StopwatchCard(
                     FilledTonalButton(onClick = onResume) { EuLabel("Resume") }
                 }
                 OutlinedButton(onClick = onStop) { EuLabel("Stop") }
+            }
+            TextButton(onClick = onGive, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                EuLabel(givenTo?.let { "For $it in eumeter" } ?: "Give to an eumeter metric…",
+                    color = if (givenTo != null) c.primary else c.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             if (laps.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
@@ -355,7 +325,7 @@ private fun dayName(day: Long): String {
 }
 
 @Composable
-private fun HistoryPage(book: Book, onBack: () -> Unit, open: (String) -> Unit) {
+fun HistoryPage(book: Book, onBack: () -> Unit, open: (String) -> Unit) {
     val c = MaterialTheme.colorScheme
     EuTopBar("History", onBack = onBack)
     if (book.runs.isEmpty()) {
@@ -399,8 +369,10 @@ private fun RunRowView(r: RunRow, laps: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RunPage(store: ClockStore, book: Book, run: RunRow, onBack: () -> Unit) {
+fun RunPage(store: ClockStore, book: Book, run: RunRow, onBack: () -> Unit) {
     val c = MaterialTheme.colorScheme
+    val give = rememberGiveToEumeter(store)
+    var giving by remember { mutableStateOf<String?>(null) }
     var labelling by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val laps: List<LapRow> = book.lapsOf(run.id)
@@ -421,6 +393,15 @@ private fun RunPage(store: ClockStore, book: Book, run: RunRow, onBack: () -> Un
                     if (run.tags.isNotEmpty()) Text(run.tags.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = c.primary)
                 }
             }
+            // C2: the run (or any lap) given to an eumeter metric, as a duration entry through eumeter's capture
+            Spacer(Modifier.height(8.dp))
+            for (a in book.assignedTo(run.id)) Text(
+                if (a.at == 0L) "To give to ${a.metricName.ifBlank { "a metric" }} — waiting" else "Given to ${a.metricName} in eumeter",
+                style = MaterialTheme.typography.bodySmall, color = c.primary)
+            val pending = book.assignedTo(run.id).firstOrNull { it.at == 0L }
+            TextButton(onClick = { if (pending != null) give.run(run, pending) else giving = run.id }, contentPadding = PaddingValues(0.dp)) {
+                EuLabel(if (pending != null) "Give to ${pending.metricName.ifBlank { "a metric" }} now" else "Give to an eumeter metric…")
+            }
         }
         if (laps.isNotEmpty()) {
             item {
@@ -433,7 +414,15 @@ private fun RunPage(store: ClockStore, book: Book, run: RunRow, onBack: () -> Un
                 }
                 HorizontalDivider()
             }
-            items(laps, key = { "l${it.n}" }) { l -> SelectionContainer { LapLine(l.n, l.splitMs, l.totalMs) } }
+            items(laps, key = { "l${it.n}" }) { l ->
+                val target = com.eumeter.euclock.core.Assigned.lapTarget(run.id, l.n)
+                Column(Modifier.clickable { giving = target }) {
+                    SelectionContainer { LapLine(l.n, l.splitMs, l.totalMs) }
+                    book.assignedTo(target).firstOrNull()?.let {
+                        Text("Given to ${it.metricName}", style = MaterialTheme.typography.labelSmall, color = c.primary)
+                    }
+                }
+            }
             // the stretch after the last lap, so the splits add up to the time
             val rest = run.elapsedMs - laps.last().totalMs
             if (rest > 0) item {
@@ -445,6 +434,13 @@ private fun RunPage(store: ClockStore, book: Book, run: RunRow, onBack: () -> Un
                 }
             }
         }
+    }
+    giving?.let { target ->
+        AssignDialog(book, title = if (target == run.id) "Give this run to" else "Give lap ${target.substringAfter('#')} to", onPick = { uid, name ->
+            giving = null
+            if (target == run.id) give.run(run, com.eumeter.euclock.core.Assigned(target, uid, name, 0L))
+            else laps.firstOrNull { "${run.id}#${it.n}" == target }?.let { give.lap(run, it, uid, name) }
+        }, onDismiss = { giving = null })
     }
     if (labelling) LabelDialog(run.name, run.tags, book.knownTags(),
         onSave = { n, t -> store.label(run.id, n, t); labelling = false }, onDismiss = { labelling = false })
@@ -462,12 +458,13 @@ private fun RunPage(store: ClockStore, book: Book, run: RunRow, onBack: () -> Un
 // ── settings ───────────────────────────────────────────────────────────────
 
 @Composable
-private fun SettingsPage(
+fun SettingsPage(
     theme: ThemeMode,
     setTheme: (ThemeMode) -> Unit,
     notificationsOn: Boolean,
     setNotifications: (Boolean) -> Unit,
     store: ClockStore,
+    eumeter: Boolean?,
     onBack: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -502,5 +499,16 @@ private fun SettingsPage(
                 ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
             }, contentPadding = PaddingValues(0.dp)) { EuLabel("Allow in Android's settings") }
         }
+        Spacer(Modifier.height(20.dp))
+        EuSection("What rings", when (eumeter) {
+            true -> "eumeter is on this phone: it keeps every alarm, timer and reminder in its record and rings them. euclock shows and edits them, with more options."
+            false -> "eumeter isn't on this phone: euclock rings its own alarms and timers. If eumeter is installed later, they move to eumeter and it rings them."
+            null -> ""
+        })
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, OwnEngine.get(ctx).logText().lines().takeLast(400).reversed().joinToString("\n"))
+            runCatching { ctx.startActivity(Intent.createChooser(send, "Share alarm log")) }
+        }, contentPadding = PaddingValues(0.dp)) { EuLabel("Share alarm log…") }
     }
 }

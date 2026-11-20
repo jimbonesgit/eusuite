@@ -1,0 +1,80 @@
+package com.eumeter.euclock
+
+import android.content.Context
+import android.content.Intent
+import com.eumeter.common.EuApps
+import com.eumeter.common.EuLink
+import com.eumeter.common.FamilyClock
+import com.eumeter.seam.EuSeam
+
+/**
+ * EUMETER, AS EUCLOCK REACHES IT (eu-common FamilyClock; eumeter's
+ * ClockDoor answers). Blocking: call off the main thread.
+ *
+ * [present] decides the whole app's mode:
+ *  - true  — eumeter's engine rings everything: euclock lists, edits and
+ *    starts eumeter's alarms, timers and reminders through these calls, and
+ *    its own plain engine stands aside (OwnEngine never schedules a signal).
+ *  - false — euclock alone: its own plain alarms and timers (C4).
+ * Every null answer is "absent", never an error.
+ */
+object Eumeter {
+    private const val TIMEOUT = 4_000L
+    @Volatile private var known: Pair<Long, Boolean>? = null
+
+    /** eumeter installed and answering the clock ops (cached for half a minute). */
+    fun present(ctx: Context, fresh: Boolean = false): Boolean {
+        val now = System.currentTimeMillis()
+        known?.let { (at, v) -> if (!fresh && now - at < 30_000L) return v }
+        val v = EuSeam.installed(ctx, EuApps.EUMETER) &&
+            EuSeam.hello(ctx, EuApps.EUMETER, TIMEOUT)?.offers?.contains(FamilyClock.OP_LIST) == true
+        known = now to v
+        return v
+    }
+
+    /** Merely installed (for the words when it is, but too old to answer). */
+    fun installed(ctx: Context) = EuSeam.installed(ctx, EuApps.EUMETER)
+
+    private fun call(ctx: Context, op: String, arg: String): String? =
+        EuSeam.call(ctx, EuApps.EUMETER, op, arg, timeoutMs = TIMEOUT)?.getString(FamilyClock.KEY_JSON)
+
+    fun list(ctx: Context, from: Long, to: Long): FamilyClock.Listing? =
+        FamilyClock.Listing.parse(call(ctx, FamilyClock.OP_LIST, FamilyClock.window(from, to)))
+
+    fun edit(ctx: Context, e: FamilyClock.Edit): FamilyClock.Ok? = FamilyClock.parseOk(call(ctx, FamilyClock.OP_EDIT, e.toJson()))
+    fun arm(ctx: Context, a: FamilyClock.Arm): FamilyClock.Ok? = FamilyClock.parseOk(call(ctx, FamilyClock.OP_ARM, a.toJson()))
+    fun delete(ctx: Context, uid: String): FamilyClock.Ok? =
+        FamilyClock.parseOk(call(ctx, FamilyClock.OP_DELETE, org.json.JSONObject().put("uid", uid).toString()))
+    fun timer(ctx: Context, t: FamilyClock.TimerAct): FamilyClock.Ok? = FamilyClock.parseOk(call(ctx, FamilyClock.OP_TIMER, t.toJson()))
+    fun answers(ctx: Context, from: Long, to: Long): List<FamilyClock.Answer> =
+        FamilyClock.Answer.parseList(call(ctx, FamilyClock.OP_ANSWERS, FamilyClock.window(from, to)))
+
+    /** eumeter's own editor for the item (the quick-alarm editor, the timer's, the reminder's). */
+    fun openEditor(ctx: Context, uid: String, label: String? = null) =
+        EuSeam.open(ctx, EuLink(EuApps.EUMETER.name, "metric", uid, label, mapOf("do" to "edit")))
+
+    /** eumeter's reminder manager for a set. */
+    fun openReminders(ctx: Context, uid: String, label: String? = null) =
+        EuSeam.open(ctx, EuLink(EuApps.EUMETER.name, "metric", uid, label, mapOf("do" to "reminders")))
+
+    /** eumeter's data page for the item. */
+    fun openData(ctx: Context, uid: String, label: String? = null) =
+        EuSeam.open(ctx, EuLink(EuApps.EUMETER.name, "metric", uid, label))
+
+    /**
+     * eumeter's CAPTURE for a length of time (INTEGRATION.md §3.3 `entry`):
+     * the intent for startActivityForResult — Android then names euclock as
+     * the caller. eumeter's chooser picks the metric the first time; its
+     * result carries the uid to name next time.
+     */
+    fun captureIntent(secs: Long, start: Long, end: Long, metricUid: String?, name: String, note: String?): Intent =
+        Intent().setClassName(EuApps.EUMETER.androidPackage!!, "com.eumeter.app.family.CaptureActivity")
+            .putExtra("kind", "entry").putExtra("secs", secs).putExtra("start", start).putExtra("at", end)
+            .putExtra("name", name).apply {
+                metricUid?.let { putExtra("metric", it) }
+                note?.let { putExtra("note", it) }
+            }
+
+    const val RESULT_METRIC = "metric"
+    const val RESULT_METRIC_NAME = "metricName"
+}

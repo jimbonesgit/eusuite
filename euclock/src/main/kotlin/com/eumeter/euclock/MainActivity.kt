@@ -21,6 +21,8 @@ import com.eumeter.seam.EuSeam
 
 /** A family link to an ended run: eu://euclock/run/<id>. */
 const val LINK_RUN = "run"
+/** A family link to one of eumeter's alarms, timers or reminders: eu://euclock/item/<eumeter uid> (eumeter's double-tap). */
+const val LINK_ITEM = "item"
 
 /**
  * euclock's one activity: the stopwatches, their history, a run's laps and
@@ -31,10 +33,14 @@ class MainActivity : ComponentActivity() {
     private var theme by mutableStateOf(ThemeMode.DARK)
     /** A run a family link asked for. */
     private var wanted by mutableStateOf<String?>(null)
+    private var wantedItem by mutableStateOf<String?>(null)
+    private var wantedTab by mutableStateOf<String?>(null)
 
     private fun takeLink(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_TAB)?.let { wantedTab = it }
         val link = EuSeam.linkOf(intent, EuApps.EUCLOCK) ?: return
         if (link.kind == LINK_RUN && ClockStore.get(this).book.value.run(link.id) != null) wanted = link.id
+        if (link.kind == LINK_ITEM && link.id.isNotBlank()) wantedItem = link.id
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); takeLink(intent) }
@@ -78,7 +84,9 @@ class MainActivity : ComponentActivity() {
                         theme = theme,
                         setTheme = { prefs.theme = it; theme = it },
                         wantedRun = wanted,
-                        onWantedTaken = { wanted = null },
+                        wantedItem = wantedItem,
+                        wantedTab = wantedTab,
+                        onWantedTaken = { wanted = null; wantedItem = null; wantedTab = null },
                     )
                 }
             }
@@ -89,5 +97,13 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         val store = ClockStore.get(this)
         Notifier.sync(this, store.book.value)
+        // the own engine: signals put right, or handed over to eumeter when it has arrived
+        OwnEngine.get(this).reschedule()
+        OwnEngine.get(this).showTimers()
+    }
+
+    companion object {
+        /** Opens euclock on a tab ("clock", "alarms", "timers", "stopwatch"): the own engine's notifications. */
+        const val EXTRA_TAB = "tab"
     }
 }

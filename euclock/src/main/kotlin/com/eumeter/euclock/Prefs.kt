@@ -22,4 +22,32 @@ class Prefs(ctx: Context) {
     var askedNotifications: Boolean
         get() = p.getBoolean("askedNotifications", false)
         set(v) = p.edit().putBoolean("askedNotifications", v).apply()
+
+    /** "Let eumeter record these": offer the clock-use rows to eumeter (off until turned on, as every app's `use` is). */
+    var shareWithEumeter: Boolean
+        get() = p.getBoolean("shareWithEumeter", false)
+        set(v) = p.edit().putBoolean("shareWithEumeter", v).apply()
+
+    /** The other time zones on the Clock tab (IANA ids), in the order added. */
+    var zones: List<String>
+        get() = p.getString("zones", "").orEmpty().split(",").filter { it.isNotBlank() }
+        set(v) = p.edit().putString("zones", v.joinToString(",")).apply()
+
+    /** Timer lengths kept for one-tap starts, in seconds. */
+    var presets: List<Long>
+        get() = p.getString("presets", null)?.split(",")?.mapNotNull { it.toLongOrNull() }?.filter { it > 0 } ?: DEFAULT_PRESETS
+        set(v) = p.edit().putString("presets", v.distinct().joinToString(",")).apply()
+
+    /** The tab euclock opens on. */
+    var tab: String
+        get() = p.getString("tab", "clock") ?: "clock"
+        set(v) = p.edit().putString("tab", v).apply()
+
+    /** The list memory for the family's sort / view controls (EuListControls), device-local. */
+    val listMemory: com.eumeter.look.EuListMemory = com.eumeter.look.EuListMemory.of(
+        read = { p.getString(it, null) }, write = { k, v -> p.edit().putString(k, v).apply() })
+
+    companion object {
+        val DEFAULT_PRESETS = listOf(60L, 3 * 60L, 5 * 60L, 10 * 60L, 15 * 60L, 25 * 60L, 45 * 60L, 60 * 60L)
+    }
 }

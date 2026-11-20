@@ -6,19 +6,22 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// EUCLOCK — the family's home for time (docs/EUCLOCK.md). Stopwatches first
-// (C1): several at once, laps, a notification each, a history of raw rows.
-// eumeter keeps the ringing engine for alarms, timers and reminders; euclock
-// will show and edit those through the seam (C3).
+// EUCLOCK — the family's home for time (docs/EUCLOCK.md): a clock face and
+// other zones, every alarm / timer / reminder in one list, timers, and
+// stopwatches with laps that can be given to eumeter's metrics.
 //
-// No INTERNET, ever. The one permission is POST_NOTIFICATIONS, asked the
-// first time a stopwatch is started (a running one's notification has Lap
-// and Stop). No foreground service: a stopwatch is the moments it was started,
-// paused and lapped, written down at once (core/Mark.kt), so nothing needs to
-// stay alive for it to be right.
+// BASICS ALONE, RICHER TOGETHER (INTEGRATION.md §10.1): with eumeter
+// installed, eumeter keeps the record and THE ONE RINGING ENGINE — euclock
+// lists, edits and starts eumeter's alarms, timers and reminders through the
+// seam (eu-common FamilyClock; eumeter's ClockDoor). Without eumeter,
+// euclock's own plain engine rings (OwnEngine: exact alarm-clock signals, a
+// foreground ring service, boot-safe); it stands aside when eumeter arrives.
 //
-// The time maths, laps, pauses and file format are plain Kotlin in core/,
-// tested on the JVM (src/test).
+// No INTERNET, ever. The permissions in the manifest are the notification
+// and the standalone alarm's (exact alarm, foreground ring, boot, wake).
+//
+// The time maths, laps, pauses, own alarms and file formats are plain Kotlin
+// in core/, tested on the JVM (src/test).
 android {
     namespace  = "com.eumeter.euclock"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -29,8 +32,8 @@ android {
         manifestPlaceholders["euFamilyName"] = "euclock"
         minSdk        = libs.versions.minSdk.get().toInt()
         targetSdk     = libs.versions.targetSdk.get().toInt()
-        versionCode   = 1
-        versionName   = "0.1.0"
+        versionCode   = 2
+        versionName   = "0.2.0"
     }
 
     val keystoreProps = Properties().apply {
@@ -75,7 +78,10 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
+    implementation(libs.compose.material.icons.ext)
     implementation(libs.coroutines.android)
 
     testImplementation(libs.junit)
+    // Android's own org.json is a stub in JVM unit tests; this is the real one.
+    testImplementation(libs.org.json)
 }

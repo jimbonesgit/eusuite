@@ -1,14 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- euclock: the family's home for time. No INTERNET, ever.
-     POST_NOTIFICATIONS  a running stopwatch's notification (Lap, Stop) —
-                         asked, politely, the first time one is started.
-     Nothing else: no foreground service (a stopwatch is moments written
-     down, not a process kept alive) and no boot receiver (after a restart
-     the times are still right; the notifications come back when euclock is
-     next opened). -->
+     POST_NOTIFICATIONS  running stopwatches and timers, and a ring's
+                         notification — asked, politely, the first time.
+     The rest is ONLY for euclock's own plain alarm and timer engine, which
+     rings on a phone WITHOUT eumeter (docs/EUCLOCK.md C4) and stands aside
+     when eumeter is installed (eumeter's engine then rings everything):
+     USE_EXACT_ALARM / SCHEDULE_EXACT_ALARM  an alarm clock's exact signal
+     FOREGROUND_SERVICE(_MEDIA_PLAYBACK)     the ring plays in a foreground service
+     RECEIVE_BOOT_COMPLETED                  signals and snoozes back after a restart
+     WAKE_LOCK, VIBRATE, USE_FULL_SCREEN_INTENT  the ring wakes the phone and shows over the lock -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <application
         android:allowBackup="false"
@@ -41,5 +52,27 @@
         <!-- Lap / Pause / Resume / Stop from a stopwatch's notification. Only
              euclock's own notifications can reach it. -->
         <receiver android:name=".ActionReceiver" android:exported="false" />
+
+        <!-- THE OWN ENGINE (only without eumeter): its signals and the ring's Off / Snooze. -->
+        <receiver android:name=".SignalReceiver" android:exported="false" />
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name=".RingService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <activity
+            android:name=".RingActivity"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="com.eumeter.euclock.ring"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Euclock" />
     </application>
 </manifest>

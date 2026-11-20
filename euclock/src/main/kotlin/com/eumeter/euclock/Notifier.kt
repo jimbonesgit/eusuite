@@ -54,7 +54,8 @@ object Notifier {
         val live = if (allowed(ctx)) book.live.filter { !it.ended } else emptyList()
         val keep = live.map { idOf(it) }.toSet()
         runCatching {
-            for (n in nm.activeNotifications) if (n.id != SUMMARY_ID && n.id !in keep) nm.cancel(n.id)
+            // only this channel's: the ring and the own timers' notifications are not the stopwatches'
+            for (n in nm.activeNotifications) if (n.notification.channelId == CHANNEL && n.id != SUMMARY_ID && n.id !in keep) nm.cancel(n.id)
         }
         if (live.isEmpty()) { nm.cancel(SUMMARY_ID); return }
         channel(nm)
