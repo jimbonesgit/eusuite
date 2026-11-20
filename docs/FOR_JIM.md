@@ -137,6 +137,12 @@ not measured:
       qt6-tools-dev qt6-tools-dev-tools qt6-webengine-dev qt6-websockets-dev \
       libnss3-dev bison flex gperf nasm zip unzip
 
+and the engine's own build packages: tick "Source code" in Software &
+Updates, then `sudo apt build-dep libreoffice` (JDK, gettext and the rest
+its configure asks for). The first builds download the engine's third-party
+sources, the editor's npm packages and Gradle's parts; euoffice itself never
+needs the network afterwards.
+
 **Desktop:**
 
     cd ~/Documents/GitHub/measure
@@ -146,7 +152,7 @@ not measured:
 Then start euoffice from the menu.
 
 **Phone** (needs the NDK the release names, once:
-`~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865"`):
+`~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-37"`):
 
     JAVA_HOME=~/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2 nice euoffice/android/build.sh
     ./install-phone.sh euoffice
@@ -160,7 +166,8 @@ doesn't add them by itself, so once:
 
     sudo apt install hunspell-en-us hunspell-fr hunspell-de-de hyphen-en-us hyphen-fr hyphen-de mythes-en-us mythes-fr mythes-de fonts-noto-cjk
 
-**What to look at:** the colours (amber, warm grounds) in light and dark;
+**What to look at:** the step-by-step list is `docs/EUOFFICE.md` §12
+(about 15 minutes each, desktop and phone). In short: the colours (amber, warm grounds) in light and dark;
 that a new document is a .docx/.xlsx/.pptx; that a .docx/.xlsx/.pptx of
 yours looks right (a Georgia or Segoe UI text should keep its line breaks);
 the interface in French/Japanese/German if you switch to them; on the

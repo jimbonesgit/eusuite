@@ -79,11 +79,19 @@ up; this is why the patch set is tiny):
 | `qt/coda-qt.cpp` | desktop file name and icon `euoffice`; two command-line texts | the window must belong to euoffice's menu entry and icon, not Collabora's |
 | `android/…/FileUtilities.java`, `LibreOfficeUIActivity.java` | new documents .docx/.xlsx/.pptx | Microsoft formats first (§5) |
 | `android/lib/build.gradle` | the APK carries Gelasio, Selawik and the thesaurus files | §5, §9 |
-| `qt/WebView.cpp` (+ upstream's blank Office files laid as desktop templates) | new documents .docx/.xlsx/.pptx | §5 |
+| `qt/WebView.cpp` (+ upstream's blank Office files laid as desktop templates) | new documents .docx/.xlsx/.pptx; a document made from a gallery or intro template keeps the template's own format | §5 (an .odt template copied under a .docx name would be OpenDocument inside a Word name) |
+| `android/app/src/main/AndroidManifest.xml` (+ `res/xml/eu_locales.xml`, written from `layer.LANGS`) | `android:localeConfig`: Android 13+ offers Settings › Apps › euoffice › Language | §9 |
+| `browser/src/control/onboarding/OnboardingSteps.ts`, `Control.Zotero.js` | the tour's "Welcome to Collabora Online" and Zotero's unlink warning name euoffice at run time (translations kept) | §8 |
 | `browser/src/app/ServerConnectionService.ts`, `browser/html/cool.html.m4` | "local Zotero": start the plugin when local Zotero answers; let the page reach localhost:23119 | §4.1 |
 
 **Layer files beside the engine:** `engine/euoffice.xcd` (the defaults of §5)
 and the two fonts, laid into the engine's runnable tree by both build.sh.
+
+**Configure switches beyond the branding ones:** `--with-lang` (§9),
+`--with-vendor`, and `--with-product-name=euoffice` for the engine (both
+builds; 2026-11-20 third round): the engine's own dialogs say `%PRODUCTNAME`
+("Collabora Office" otherwise). Set before the first build on purpose:
+changing it afterwards reconfigures and rebuilds the whole engine.
 
 **Layer-only files:** the phone seam provider and link activity (Java),
 the desktop launcher, the desktop family door (`euoffice-family.py`), the
@@ -252,7 +260,12 @@ No request was ever made to Zotero's web API while building this.
 | **Replacement table** Georgia → Gelasio, Segoe UI → Selawik ("Always" off: a real installed Georgia still wins) + the engine's fallback table with the twins first | `Common/Font/Substitution` + `VCL/FontSubstitutions/en/{georgia,segoeui}` | `engine/euoffice.xcd` |
 
 `engine/euoffice.xcd` is a configuration layer the engine reads beside its
-own (`share/registry/*.xcd`, after `main`): defaults only, every one still
+own (`share/registry/*.xcd`, after `main`, and after `writer`, `calc` and
+`impress` — optional dependencies added 2026-11-20: the engine reads .xcd
+files in directory order, and the save-format entries it changes are created
+by those three; read before them, the change was dropped without a word).
+Every key was checked against the engine's schema (`officecfg/registry/schema`,
+same tree): all exist with the types used. Defaults only, every one still
 changeable in the editor's Options where upstream shows it. **Unverified
 until built:** that the engine picks the file up in the apps (LibreOffice's
 configuration reads every `.xcd` there; the phone's APK carries
@@ -275,28 +288,63 @@ Narrow (Arial Narrow), on both phone and desktop.
 
 ## 6. Likely changes Jim may want
 
-Proposals only; nothing here is built. Each is small.
+Proposals only; nothing here is built. Ranked by how likely Jim is to
+want each after a first try (walking the everyday flows, §11). Each is small
+unless it says otherwise.
 
-1. **Exceptions per document kind.** "Office formats" is all-or-nothing
-   today; one might want Word and Excel but ODF for presentations (or
-   for drawings, which stay .odg either way — Office has no format for
-   them). One line per kind in `euoffice.xcd` and the templates.
-2. **The phone's "convert to ODF?" offer.** Editing a .txt / .csv / .xlsb
-   on the phone asks whether to keep the plain format or convert, and its
-   button says "Use ODF Format". It could offer .docx / .xlsx instead —
-   but its text is translated in every language, so the change is a text
-   edit per language (or a new string), not just an extension.
-3. **Aptos** (Office's default font since 2024). No free font has its
-   widths. Choices: map it to Carlito (Calibri's twin: close in feel, not
-   in width — line breaks move), to Selawik, or leave the engine's
-   fallback. Worth deciding once a real Aptos document has been seen.
-4. **Recalculate Excel files on load: "always"** instead of keeping
-   Excel's saved results — safer when files come from other programs
-   (Google Sheets, older Excel), slower on big sheets.
-5. **Office lock files off** for files that live in synced folders (a
-   `~$name.docx` beside each open file may itself get synced around).
-6. **Bundle the common citation styles** (APA, Chicago, MLA, IEEE,
-   Harvard, Vancouver) so Zotero works fully offline (§4.4).
+1. **Open existing documents ready to edit (desktop).** Upstream opens a
+   file read-only with an Edit button (`startreadonly`; only new documents
+   and templates open editable). For a person double-clicking a .docx that
+   is one click too many. One word in our launcher (`coda-qt --edit`, an
+   upstream option, applies to every document of that run). The phone does
+   the same (a pencil button on first open); changing that is a patch, so
+   only if the desktop change is liked.
+2. **The phone's author name.** Comments and tracked changes made on the
+   phone are signed "Guest User" until Settings › User Name is filled in
+   (the desktop takes the account's real name). Either ask once, the first
+   time a comment or change is made, or fill it from the family (the name
+   eumeter knows) — a small layer change in the start screen.
+3. **Templates in Office formats too.** Blank documents are .docx/.xlsx/.pptx,
+   but the desktop's template gallery (letters, CV, presentations) and the
+   intro documents are OpenDocument files and now, correctly, stay .odt/.odp/.ods.
+   Converting them once at build time with the freshly built engine
+   (`soffice --convert-to docx …` in build.sh, laid as templates beside
+   upstream's) would make every new document an Office file. Build-script
+   work, no upstream edit.
+4. **Share as PDF in one step on the phone.** Today: Export as › PDF → a
+   save dialog (Documents) → share from the Files app. A share sheet straight
+   after export is what people expect. A layer change in the native part
+   (needs a patch: LOActivity's export result).
+5. **Choosing the interface language inside euoffice on the desktop.** The
+   phone now has Android's per-app language (§9); the desktop follows the
+   session's locale (`LC_ALL` / `LC_MESSAGES` / `LANG` / `LANGUAGE`, in that
+   order). A setting in our launcher (one file in `~/.config/euoffice`, the
+   launcher exports the locale variables) would do it without an upstream edit.
+6. **The phone's "convert to ODF?" offer** (editing .txt / .csv / .xlsb):
+   offer .docx / .xlsx instead. Its button says "Use ODF Format" in every
+   language, so it is a text change per language (or a new string), not
+   just an extension.
+7. **Recalculate Excel files on load: "always"** instead of keeping Excel's
+   saved results — safer when files come from other programs (Google
+   Sheets, older Excel), slower on big sheets.
+8. **Bundle the common citation styles** (APA, Chicago, MLA, IEEE, Harvard,
+   Vancouver) so Zotero works fully offline (§4.4).
+9. **Aptos** (Office's default font since 2024). No free font has its
+   widths. Map it to Carlito (Calibri's twin: close in feel, not in width —
+   line breaks move), to Selawik, or leave the engine's fallback. Decide
+   once a real Aptos document has been seen.
+10. **Family colours on the phone's start screen** beyond the accent: its
+    toolbar (`toolbar_background` #FFFFFF) and new-document buttons
+    (`background_normal` #F5F5F5, `colorPrimary`) have no dark values
+    upstream, so dark mode may show white/grey pieces there. Decide by eye.
+11. **Exceptions per document kind** (e.g. Word and Excel but ODF for
+    presentations). One line per kind in `euoffice.xcd` and the templates.
+12. **Office lock files off** for files in synced folders (a `~$name.docx`
+    beside each open file may itself get synced around).
+13. **English function names in Calc whatever the interface language**
+    (`Calc/Formula/Syntax/EnglishFunctionName`) — for someone who knows
+    Excel in English but runs euoffice in French or German. Excel itself
+    translates function names, so the default matches a French Excel.
 
 ## 7. Stages
 
@@ -304,6 +352,7 @@ Proposals only; nothing here is built. Each is small.
 |---|---|---|
 | **E0** | Folder, fetch, layer (identity, colours, seam, links), install entries, mark candidates, this plan | **set up 2026-11-20**: fetch.sh run (470 MB, 4.2 GB on disk); both apply scripts laid cleanly on `coda-26.04.5.3-1` and re-laid as no-ops; the Java compiles against android.jar; the desktop door ran and answered. **Never built** |
 | **E0b** | Jim's decisions: mark E3; local Zotero (§4.1); Microsoft compatibility first (§5.1); en/fr/ja/de (§9) | **laid 2026-11-20**, clean on both trees; translations (≈200 MB) and fonts fetched and checked. **Never built** |
+| **E0c** | Everyday flows walked through in the source (§11); layer fixes: .xcd read order, templates keep their format, desktop "Open with" (%F), door `open`, per-app language, About icon, links never dead, engine product name, two Collabora texts | **laid 2026-11-20**, clean on both trees (second run writes nothing); the Java compiles against android.jar. **Never built** |
 | E1 | First builds (desktop .deb, phone APK), see it; mend the colours by eye; check §4.2; the remaining "Collabora Online" texts (§8) | waits on Jim running the builds |
 | E2 | The family-door fallback for Zotero (§4.3), only if §4.2 says so | waits on E1 |
 | E3 | Whatever Jim picks from §6 | waits on Jim |
@@ -333,16 +382,19 @@ Proposals only; nothing here is built. Each is small.
 - So: the name is euoffice; About says "built on Collabora Office,
   LibreOffice technology" and links Collabora's site; the "Collabora Online
   server" texts about connecting to a server stay (true).
+- **Done (2026-11-20, third round):** the engine's product name is
+  euoffice (`--with-product-name`, both builds); the tour's first step and
+  Zotero's unlink warning name euoffice. Those two keep upstream's English
+  text as the translation key and swap the name at run time, so French and
+  German keep their translations (they name "Collabora Online" too).
 - **Known leftovers to remove before euoffice goes to anyone but Jim**
   (E1): the engine's own branding images (`--with-branding=icon-themes/galaxy/brand_cp`
   in upstream's distro config — Collabora's logos, rarely shown in the
-  apps); a handful of editor texts ("Welcome to Collabora Online" in the
-  onboarding tour, "…prevent Collabora Online from updating citations" in
-  Zotero's unlink dialog); the engine's product name (`PRODUCTNAME`, from
-  its `AC_INIT`: "Collabora Office" — appears in some dialogs; configure's
-  `--with-product-name` sets it, untried). Changing English texts in the
-  editor also changes their translation keys, so it is done per language
-  or the translations are lost — a design point for E1.
+  apps); Help › "Report an issue" opens Collabora's GitHub tracker; the
+  phone's About links the version hash to `github.com/CollaboraOnline`;
+  the phone engine's bootstrap says `ProductKey=Collabora Office` (never
+  shown). Changing other English texts in the editor changes their
+  translation keys, so use the run-time swap above or do it per language.
 
 ## 9. Languages (Jim: English, French, Japanese, German)
 
@@ -354,6 +406,15 @@ Proposals only; nothing here is built. Each is small.
   `../euoffice-collabora/translations`, linked into both trees as
   `engine/translations`. **To add a language:** add its code (LibreOffice's
   codes: `es`, `pt-BR`, `zh-CN` …), rerun `fetch.sh`, rebuild.
+- **Switching the interface language:** phone — Android 13+ Settings ›
+  Apps › euoffice › Language lists exactly `LANGS` (`res/xml/eu_locales.xml`,
+  written by `android/apply.py`); the native screens, the editor and the
+  engine all follow it (the app passes its language to the editor as
+  `&lang=`). Below Android 13, the phone's own language. Desktop — the
+  session's locale (`LC_ALL`, `LC_MESSAGES`, `LANG`, `LANGUAGE`, first set
+  wins), e.g. `LC_ALL=fr_FR.UTF-8 euoffice` (the locale must be generated);
+  no setting inside the app (§6.5). A language outside `LANGS` gets the
+  editor's texts (all languages ship) but the engine's dialogs in English.
 - The editor's own UI texts (`browser/po`) and the desktop window's
   (`qt/translations`) ship for all of upstream's languages anyway — small.
 - **Spelling, hyphenation, thesaurus:**
@@ -375,6 +436,147 @@ Proposals only; nothing here is built. Each is small.
 
 ## 10. Open questions for Jim
 
-1. Anything from §6, after a first try.
+1. Which of §6's proposals to take (ranked there), after a first try (§12).
 2. Whether to build the Zotero fallback (§4.3) — decided by the check in
    §4.2 after the first desktop build, not by preference.
+
+## 11. The everyday flows, walked through in the source (2026-11-20)
+
+Read in upstream's code at `coda-26.04.5.3-1` plus our layer, as a typical
+person would meet them. Nothing here has run; "works" means the code path
+is there and our layer does not break it.
+
+| Flow | Phone | Desktop |
+|---|---|---|
+| **Open a .docx from email** | Offered in the system's "Open with" (the editor declares every Office type). Mail apps hand a read-only copy, so it opens read-only with a toast; the pencil offers **"Edit a copy"** → a save dialog, kept as .docx. Never written back into the mail. | Mail clients save to a temporary folder and open it: it opens (read-only first, Edit button — §6.1), Save writes that temporary copy; "Save As" to keep it. |
+| **Open from Downloads, edit, save back** | From the Files app: editable when it hands write access; otherwise upstream asks once for **"All files access"** (Android's special permission, with "View only" and "Do not ask again") so it can save in place. Saves in the file's own format, no question. | Opens read-only first (Edit button); Save keeps .docx/.xlsx/.pptx with **no "keep format?" question** (`WarnAlienFormat` off; the editor is not expected to show that engine dialog at all). |
+| **New document / sheet / slides** | ＋ button → name field (ends .docx/.xlsx/.pptx) → Android's save dialog: the person picks the folder. From upstream's blank Office files. | Start screen › Blank, or the menu entry's new actions (added: New document / spreadsheet / presentation): `~/Documents/Text Document.docx` (numbered), opened ready to edit. Templates and intro documents keep their own (OpenDocument) format (fixed; §6.3 proposes converting them). |
+| **Recent files** | The start screen's list (documents opened through euoffice's own picker or made in it; files opened from other apps are not added — upstream). The seam's `recent` reads the same list. | The start screen's recent list (`~/.config/euoffice/RecentDocuments.conf`, 15); the door's `recent` reads it. |
+| **Share / export as PDF** | File › Export as › PDF → Android's save dialog (starts in Documents); sharing then from the Files app (§6.4). The start screen's long-press › Share sends the document itself. Print → Android's print, "Save as PDF" there too. | File › Export as › PDF → the system's save dialog. |
+| **Track changes and comments in a Word file** | Menu › Track changes: record, show, accept/reject all, next/previous; comments in the side list. Author = Settings › User Name, **"Guest User" until set** (§6.2). | Review tab, as Word. Author = the account's real name (passwd), no prompt. |
+| **Excel formulas** | Formula bar; Excel A1 references (`Sheet1!A1`); results Excel saved are shown as saved. XLOOKUP, XMATCH, LET, LAMBDA, FILTER, SORT, UNIQUE, TEXTSPLIT, VSTACK, TAKE … are in the engine. Function names follow the interface language, as Excel does (§6.13). | Same engine, same settings. |
+| **Zotero citation** | **Not on phones** (upstream starts the plugin only on larger screens). Existing Zotero citations in a Word file stay as they are (fields), and stay live for Word/LibreOffice + Zotero later. No dead menu entries: they hide while there is no plugin. | Your own Zotero 7, local API on, no key (§4.1): References tab › Add Citation / Bibliography. Styles list from zotero.org (network); the document's style works offline. Without local Zotero and without a key: no Zotero, nothing asked. |
+| **Interface language** | Android 13+: Settings › Apps › euoffice › Language (en/fr/ja/de) — added; else the phone's language. | The session's locale (§9); no in-app setting (§6.5). |
+| **Dark mode, family colours** | Follows the system (Settings › Theme: system/light/dark). The editor gets the family's dark set (`branding.css`); the native start screen gets the accent and ground; some start-screen pieces keep upstream's white/grey (§6.10). | Follows the desktop's preference (portal), or View › Dark mode (remembered). Family dark set. The page itself stays the document's colours. |
+| **Offered, never default** | Listed in "Open with" for Office/ODF/CSV/PDF; Android asks "Just once / Always" — never chosen for the person. | The menu entry lists the office types (now with macro-enabled .docm/.xlsm/.pptm and .ppsx), so it is in "Open with"; it never writes mimeapps.list (but see §13: a type with no default at all may fall to it). |
+| **Family seam and eu:// links** | `recent` (names and addresses); `eu://euoffice/doc/<uri>` opens it when euoffice still holds access, otherwise the start screen (fixed: was a silent dead tap); `eu://euoffice/home`. | Door: hello, status, show, recent, open (fixed: `open` handed the editor a `file://` URI where it takes a path). |
+| **First run, nags, branding** | "Preparing for the first start…" once (unpacking); on Android ≤ 12 the storage permission; the All-files-access offer when a file can only be saved that way; no rating prompt (not built), no welcome slideshow, no telemetry. About: euoffice, the E3 mark (fixed: had no icon), "supplied by the eu family (built on Collabora Office…)". | No welcome slideshow (release builds without a branded one). **The tour opens by itself** the first time each kind of document is edited (now titled "Welcome to euoffice"; Help › Show tour again). "Every change is saved as you work" is what the tour says — see §13. |
+
+## 12. First-run checklist for Jim
+
+**Before the first builds (once):**
+
+1. Build packages: the list in `docs/FOR_JIM.md` §3b, **plus the engine's
+   own**: enable "Source code" in Software & Updates, then
+   `sudo apt build-dep libreoffice` (it brings the JDK, gettext and the rest
+   the engine's configure asks for; none of bison/flex/gperf/nasm/libtool/npm
+   are installed today).
+2. Phone only: the NDK the release names (`sdkmanager "ndk;29.0.14206865"`)
+   and Android platform 37 (`sdkmanager "platforms;android-37"`; build-tools
+   37.0.0 is already there). Gradle may fetch the platform itself.
+3. The first builds use the network (the engine's third-party sources, the
+   editor's npm packages, Gradle). euoffice itself never needs it afterwards.
+4. One build at a time, nothing else big alongside (memory).
+
+**Desktop, first run (about 15 minutes):**
+
+1. Start euoffice from the menu: a start screen in amber and warm greys,
+   titled euoffice, no welcome slideshow.
+2. Menu entry › right-click › New document: `~/Documents/Text Document.docx`
+   opens ready to edit; type, Save — no "keep format?" question; the file
+   opens in Word/LibreOffice as a .docx.
+3. Double-click a .docx/.xlsx you own (Files › Open with › euoffice the
+   first time): read-only with an Edit button (§6.1); Edit, change, Save —
+   still .docx, line breaks of a Georgia/Segoe UI text unchanged.
+4. The tour appears on first edit: its first step says "Welcome to euoffice".
+5. File › Save As: Word/Excel/PowerPoint formats offered first (`euoffice.xcd`
+   read; if it offers ODF first, the .xcd was not read — tell me).
+6. A spreadsheet: `=XLOOKUP(…)`, `=Sheet1!A1` style references; a file from
+   Excel shows its saved results.
+7. Review tab: track changes on, add a comment — signed with your name.
+8. Template gallery: "Business Letter" → `Business Letter.odt` (by design now).
+9. Dark: View › Dark mode — warm dark greys, amber accent; then the system
+   setting.
+10. Zotero: §4.2 first (the curl line), then References › Add Citation.
+11. Language: `LC_ALL=fr_FR.UTF-8 euoffice` from a terminal (if the fr
+    locale is generated) — menus and dialogs in French.
+12. A second launch with a file opens it as a tab in the running window
+    (session bus `com.eumeter.euoffice`), not in another Collabora install.
+13. Help › About: euoffice, the E3 mark, "supplied by the eu family (built on
+    Collabora Office, LibreOffice technology)"; note any "Collabora" you see
+    anywhere else.
+
+**Phone, first run (about 15 minutes):**
+
+1. Launcher icon: the E3 mark on the dark ground. First open: "Preparing for
+   the first start…" once.
+2. ＋ › text document: the name ends `.docx`; choose a folder; it opens.
+   Type, Save, close; open it in another app: a .docx.
+3. Settings › User Name: set it (else comments say "Guest User").
+4. From the Files app, open a .xlsx in Downloads: if it opens read-only,
+   the All-files-access offer may appear — choose what you prefer; "View
+   only" keeps it read-only, the pencil offers "Edit a copy".
+5. From a mail attachment: read-only, pencil → "Edit a copy" → save dialog.
+6. File › Export as › PDF: a save dialog; then share it from Files.
+7. Track changes and a comment in a Word file; reopen on the desktop.
+8. Android Settings › Apps › euoffice › Language → Français: the start
+   screen and the editor in French.
+9. Dark mode (system): editor in the family's dark set; look at the start
+   screen's toolbar and buttons (§6.10).
+10. About (start screen menu): the E3 mark shows (it had none).
+11. From eumeter, if a tile links `eu://euoffice/home` or a recent document:
+    it opens (or the start screen if the document is gone).
+
+Send me what differs; the colours are mended by eye at this point (E1).
+
+## 13. Known risks (first build, first run)
+
+**First build:**
+
+- **Never built.** The layer lays cleanly and the Java compiles; nothing of
+  the C++, the TypeScript or the Gradle side has been compiled with our
+  edits. The browser build runs eslint and tsc on our two small TS/JS edits
+  (`ServerConnectionService.ts`, `OnboardingSteps.ts`, `Control.Zotero.js`):
+  they use `(window as any)`, which the project's lint rules allow for .ts.
+- `--with-product-name=euoffice` is untried with this tree. It is
+  upstream's configure switch (LibreOffice distributions use it), only
+  substituted into texts and configuration on Linux and Android; if the
+  engine's configure or the app trips on it, drop that one line from both
+  build.sh — before the first build is the cheap moment either way.
+- The engine's configure wants the translations repository as a real
+  checkout at `engine/translations`; ours is a symbolic link (it checks for
+  `translations/README`, which resolves). If it complains, the build
+  stops at once, not hours in.
+- The desktop package copies the engine's `instdir` as is (`cp -a`) instead
+  of upstream's packaging step (`make distro-pack-install`, used by the
+  snap). Should `instdir` hold links into the build tree, the installed
+  euoffice would only work while the source tree exists. Check once:
+  `find /opt/euoffice/lib/engine -type l -lname '/*'` after installing.
+- The phone's APK must be signed with the same key as the other family
+  apps (debug key, as now) — the FAMILY_SEAM permission is declared by
+  each; a different key fails the install (`INSTALL_FAILED_DUPLICATE_PERMISSION`).
+
+**First run:**
+
+- Opening a file is read-only first on both (upstream's choice); some
+  will take it for "can't edit" (§6.1).
+- The phone's "All files access" offer is a big Android permission. It is
+  upstream's, only asked when a document can be saved back no other way,
+  with "Do not ask again". Jim's rule for eumeter (no unasked special
+  permissions) does not forbid it here, but it is the one permission
+  prompt a person may meet.
+- "Every change is saved as you work" (the tour's words): true for the
+  editor's own autosave of the working copy; on the phone the copy goes back
+  to the original on Save (and, as upstream's broker does, when a modified
+  document closes) — worth one test: edit, leave with Back, reopen.
+- **Default apps on the desktop:** the menu entry never sets a default, but
+  for a type nobody has claimed, a desktop may pick any registered app,
+  including euoffice. With LibreOffice installed, its defaults stay.
+- `install-desktop.sh euoffice` stops a running euoffice before installing
+  (pkill); a document open with unsaved changes at that moment would lose
+  them. Close euoffice before installing.
+- The engine's configuration layer (`euoffice.xcd`) has never been read by
+  the engine; the read-order fix is from reading configmgr's source. If
+  Save As still offers ODF first, that is where to look (§12 desktop 5).
+- Zotero's local API and the page's origin (§4.2) — still the one open
+  technical question on the desktop.
