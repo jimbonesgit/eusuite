@@ -1,0 +1,16 @@
+/* euview's host pages: the family's grounds around the engine's page (the colours come in from
+   Compose as --ground and --ink, so the page always matches the bar around it). */
+:root { --ground: #14110E; --ink: #E4DACD; --accent: #D4860A; }
+html, body { margin: 0; padding: 0; height: 100%; background: var(--ground); color: var(--ink);
+  -webkit-tap-highlight-color: transparent; overflow: hidden; }
+body.pdf #viewerContainer { position: absolute; inset: 0; overflow: auto; touch-action: pan-x pan-y; }
+body.pdf .pdfViewer .page { border: none; margin: 8px auto; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+/* night: the page's paper dark and its ink light, pictures kept in their colours as near as a filter can */
+body.night .pdfViewer .page .canvasWrapper { filter: invert(0.92) hue-rotate(180deg) brightness(0.95); }
+body.night .pdfViewer .page { box-shadow: none; }
+/* find: every match marked, the current one in the accent */
+.textLayer .highlight { background-color: rgba(212,134,10,.35); }
+.textLayer .highlight.selected { background-color: rgba(212,134,10,.75); }
+.textLayer ::selection { background: rgba(212,134,10,.35); }
+/* books */
+body.book foliate-view { position: absolute; inset: 0; }

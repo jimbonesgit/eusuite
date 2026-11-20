@@ -104,6 +104,7 @@ class ViewActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         settings = SettingsStore(this)
         Pictures.install()
+        Viewers.init(this)
         resumeStore = PrefsResumeStore(this)
         playerHost.pipAvailable = android.os.Build.VERSION.SDK_INT >= 26 &&
             packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)

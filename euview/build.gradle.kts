@@ -69,6 +69,12 @@ android {
     // the family look (eu-look/kotlin), used by the viewers
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
     sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/sharedNoteMarkdown"))
+    // THE UPSTREAM ENGINES (pdf.js, foliate-js; docs/EUVIEW.md "Engines"): fetched at pinned releases by
+    // euview/fetch.sh into ../euview-engines, beside the repo, never committed. Shipped when present; when
+    // not, the build still succeeds and PDFs and books open in the shared viewers instead.
+    val engines = rootProject.file("../euview-engines/out/assets")
+    if (engines.resolve("engines").isDirectory) sourceSets["main"].assets.srcDir(engines)
+    else logger.lifecycle("euview: no engines at ${engines.path} - run euview/fetch.sh for pdf.js and foliate-js (building without them)")
 }
 
 // The one note file euview needs, copied in at build time (a srcDir must be

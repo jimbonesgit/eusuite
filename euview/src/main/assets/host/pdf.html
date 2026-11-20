@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- euview's PDF page (docs/EUVIEW.md "PDF"): pdf.js's viewer component, and nothing else.
+     Every toolbar, sidebar and menu is drawn by euview in Compose around this view (PdfEngine.kt).
+     Served from inside the app (WebViewAssetLoader): no file, content or network access. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<link rel="stylesheet" href="../engines/pdfjs/web/pdf_viewer.css">
+<link rel="stylesheet" href="host.css">
+</head>
+<body class="pdf">
+<div id="viewerContainer"><div id="viewer" class="pdfViewer"></div></div>
+<script type="module" src="pdf-host.mjs"></script>
+</body>
+</html>

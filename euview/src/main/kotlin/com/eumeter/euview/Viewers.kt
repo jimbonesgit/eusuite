@@ -14,12 +14,21 @@ import com.eumeter.ui.files.FileSource
  * Everything else stays on the shared viewers (ui-core/files).
  */
 object Viewers {
+    private var app: android.content.Context? = null
+
+    /** Called once from the activity: the engines' presence is read from the APK's assets. */
+    fun init(ctx: android.content.Context) { app = ctx.applicationContext }
+
+    private fun has(engine: String) = app?.let { Engines.present(it, engine) } == true
+
     fun bodyFor(source: FileSource, kind: FileKind): (@Composable (Modifier) -> Unit)? {
         val ext = FileKinds.extensionOf(source.name)
         return when {
             // SVG keeps the shared viewer: it can show the picture or edit its source
             ext == "svg" || source.mime?.startsWith("image/svg") == true -> null
             kind == FileKind.IMAGE -> { m -> PictureBody(source, m) }
+            // pdf.js, when fetch.sh's engines were built in (else the shared page viewer, Android's PdfRenderer)
+            kind == FileKind.PDF && has("pdfjs") -> { m -> PdfEngineBody(source, m) }
             else -> null
         }
     }
