@@ -215,6 +215,82 @@ MARKS = {
 }
 
 
+# ── round 2 (Jim, 2026-11-20: "m4 and m8 are best. m8 i like the solid
+#    rectangle outline and dots as the flap. want to see version with flap open
+#    like m4 still angled, and m8 but with smaller more regular dots") ──
+
+def run(a, b, n, r):
+    """n equal dots of radius r, evenly from a to b (both ends included)."""
+    return [dot(*lerp(a, b, i / (n - 1)), r) for i in range(n)]
+
+
+def m8_closed(n, r, depth=21.0, inset=8.0):
+    """M8's outline; the flap a V of n equal, evenly spaced dots per side (the point shared)."""
+    x0, y0, w, h = 30.0, 37.0, 48.0, 34.0
+    apex = (C, y0 + depth)
+    return ([rframe(x0, y0, w, h, 6.0, 4.2)] + run((x0 + inset, y0 + inset + 1), apex, n, r) +
+            run((x0 + w - inset, y0 + inset + 1), apex, n, r)[:-1])
+
+
+def m8_open(rise, n, r=None, sizes=None, w=44.0, h=26.0):
+    """M8's outline lowered to make room; the flap thrown open above it as a rising
+    line of dots from the top corners to a point `rise` above the top edge (M4's angle).
+    Equal dots (r) or growing to the point (sizes, as M8)."""
+    t = 4.2
+    total = rise + h
+    y0 = C - total / 2 + rise                 # the frame's top edge; the whole centred
+    x0 = C - w / 2
+    a, b = (x0 + 3.0, y0 - 3.5), (x0 + w - 3.0, y0 - 3.5)
+    apex = (C, y0 - rise)
+    out = [rframe(x0, y0, w, h, 5.5, t)]
+    for i in range(n):
+        rr = sizes[i] if sizes else r
+        out.append(dot(*lerp(a, apex, i / (n - 1)), rr))
+        if i < n - 1: out.append(dot(*lerp(b, apex, i / (n - 1)), rr))
+    return out
+
+
+def inset(pts, t):
+    """A simple polygon (clockwise on screen) moved inward by t: each edge shifted, neighbours intersected."""
+    n, out = len(pts), []
+    def shifted(i):
+        (ax, ay), (bx, by) = pts[i], pts[(i + 1) % n]
+        dx, dy = bx - ax, by - ay; L = math.hypot(dx, dy)
+        nx, ny = -dy / L * t, dx / L * t          # inward for a clockwise (screen) polygon
+        return (ax + nx, ay + ny), (bx + nx, by + ny)
+    for i in range(n):
+        (p1, p2), (p3, p4) = shifted(i - 1), shifted(i)
+        d = (p1[0] - p2[0]) * (p3[1] - p4[1]) - (p1[1] - p2[1]) * (p3[0] - p4[0])
+        a, b = p1[0] * p2[1] - p1[1] * p2[0], p3[0] * p4[1] - p3[1] * p4[0]
+        out.append(((a * (p3[0] - p4[0]) - (p1[0] - p2[0]) * b) / d, (a * (p3[1] - p4[1]) - (p1[1] - p2[1]) * b) / d))
+    return out
+
+
+def m8_pocket(rise, n, r, w=44.0, h=28.0, notch=11.0):
+    """M4's open envelope drawn as M8 draws: the pocket (its top dipping in a V) as a solid
+    outline, the flap thrown open above it as a line of equal dots."""
+    t = 4.2
+    y0 = C - (rise + h) / 2 + rise
+    x0, x1, y1 = C - w / 2, C + w / 2, C - (rise + h) / 2 + rise + h
+    outer = [(x0, y0), (C, y0 + notch), (x1, y0), (x1, y1), (x0, y1)]
+    ring_ = dict(d='M ' + ' L '.join(f'{f2(x)},{f2(y)}' for x, y in outer) + ' Z M ' +
+                 ' L '.join(f'{f2(x)},{f2(y)}' for x, y in inset(outer, t)) + ' Z', fill='grad', rule='evenOdd')
+    a, b, apex = (x0 + 2.5, y0 - 3.8), (x1 - 2.5, y0 - 3.8), (C, y0 - rise)
+    return [ring_] + run(a, apex, n, r) + run(b, apex, n, r)[:-1]
+
+
+MARKS2 = {
+    'M9': ('Open flap, low (rises 13): equal dots, 4 a side', m8_open(13.0, 4, r=2.4)),
+    'M10': ('Open flap, middle (rises 17): equal dots, 5 a side', m8_open(17.0, 5, r=2.2)),
+    'M11': ('Open flap, tall (rises 21): dots growing to the point, as M8', m8_open(21.0, 5, sizes=graduated(5, 1.8, 3.2))),
+    'M12': ('Closed flap: 4 equal dots a side, r 2.4', m8_closed(4, 2.4)),
+    'M13': ('Closed flap: 5 equal dots a side, r 2.0', m8_closed(5, 2.0)),
+    'M14': ('Closed flap: 7 small equal dots a side, r 1.5', m8_closed(7, 1.5)),
+    'M15': ('Both: open flap (rises 17) in 7 small equal dots a side', m8_open(17.0, 7, r=1.6)),
+    'M16': ('Extra: M4\'s V-topped pocket as M8\'s outline, open flap of 5 equal dots', m8_pocket(16.0, 5, 2.1)),
+}
+
+
 def reach(shapes):
     """How far from the centre the mark really reaches: drawn with cairo (the
     eumaps icon builder's path reader) and measured pixel by pixel."""
@@ -328,9 +404,8 @@ def text(x, y, s, size=14, fill=INK, anchor='middle', weight=400):
             f'font-weight="{weight}" text-anchor="{anchor}">{s}</text>')
 
 
-def sheet():
+def sheet(marks, title, subtitle, cols=4, note=None):
     fam = family()
-    marks = [(k, desc, sh) for k, (desc, sh) in MARKS.items()]
     pad = 40
     fs, fg_ = 92, 26
     W = max(1400, int(2 * pad + len(fam) * (fs + fg_)))
@@ -339,9 +414,8 @@ def sheet():
     def nid(): uid[0] += 1; return uid[0]
 
     y = pad
-    out.append(text(pad, y + 22, 'eumail — candidate marks', 26, anchor='start', weight=600))
-    out.append(text(pad, y + 48, 'A letter told with the dial\'s dots, LogoOrange → LogoAmber on #0D0A08. '
-                                 'Nothing wired in yet (the module carries a three-dot placeholder). Jim picks.', 14, MUTED, 'start'))
+    out.append(text(pad, y + 22, title, 26, anchor='start', weight=600))
+    out.append(text(pad, y + 48, subtitle, 14, MUTED, 'start'))
     y += 80
     out.append(text(pad, y + 14, 'The family today', 15, MUTED, 'start', 600)); y += 28
     for i, (name, inner) in enumerate(fam):
@@ -351,17 +425,18 @@ def sheet():
     y += fs + 50
 
     out.append(text(pad, y + 14, 'Candidates (large · launcher size 48, 32 and 24 px)', 15, MUTED, 'start', 600)); y += 30
-    big, cols = 180, 4
+    big = 180
     cw = (W - 2 * pad) / cols
-    for row in range(2):
+    for row in range((len(marks) + cols - 1) // cols):
         for colm in range(cols):
+            if row * cols + colm >= len(marks): break
             k, desc, shapes = marks[row * cols + colm]
             x = pad + colm * cw
             out.append(tile(x, y, big, mark_svg(shapes, f'g{k}'), nid()))
             out.append(tile(x + big + 16, y + big - 48 - 20, 48, mark_svg(shapes, f'g{k}m'), nid()))
             out.append(tile(x + big + 16 + 56, y + big - 32 - 20, 32, mark_svg(shapes, f'g{k}s'), nid()))
             out.append(tile(x + big + 16 + 96, y + big - 24 - 20, 24, mark_svg(shapes, f'g{k}t'), nid()))
-            out.append(text(x, y + big + 30, k, 17, INK, 'start', 600))
+            out.append(text(x, y + big + 30, k + (f' ({note[k]})' if note and k in note else ''), 17, INK, 'start', 600))
             out.append(text(x, y + big + 50, desc, 12.5, MUTED, 'start'))
         y += big + 80
 
@@ -379,19 +454,32 @@ def sheet():
             f'<rect width="{W}" height="{H}" fill="{BG}"/>' + ''.join(out) + '</svg>'), W, H
 
 
-if __name__ == '__main__':
-    for k, (desc, shapes) in MARKS.items():
-        r = reach(shapes)
-        print(f'{k}: reach {r:.1f} of {SAFE}', '' if r <= SAFE + 0.01 else '  <-- OUTSIDE the safe zone')
-        open(os.path.join(HERE, f'mark-{k}.xml'), 'w').write(mark_xml(desc, shapes))
-        tile_png(shapes, 512, os.path.join(HERE, f'mark-{k}-512.png'))
-    s, W, H = sheet()
-    svg = os.path.join(HERE, 'mark-candidates.svg')
+def render(name, marks, title, subtitle, **kw):
+    s, W, H = sheet(marks, title, subtitle, **kw)
+    svg = os.path.join(HERE, f'{name}.svg')
     open(svg, 'w').write(s)
     chrome = shutil.which('google-chrome') or shutil.which('chromium')
     if chrome:
         subprocess.run([chrome, '--headless', '--disable-gpu', '--hide-scrollbars',
-                        f'--screenshot={os.path.join(HERE, "mark-candidates.png")}',
+                        f'--screenshot={os.path.join(HERE, name + ".png")}',
                         f'--window-size={W},{H}', 'file://' + svg], check=False,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f'sheet {W}x{H}')
+    print(f'{name} {W}x{H}')
+
+
+if __name__ == '__main__':
+    for k, (desc, shapes) in list(MARKS.items()) + list(MARKS2.items()):
+        r = reach(shapes)
+        print(f'{k}: reach {r:.1f} of {SAFE}', '' if r <= SAFE + 0.01 else '  <-- OUTSIDE the safe zone')
+        open(os.path.join(HERE, f'mark-{k}.xml'), 'w').write(mark_xml(desc, shapes))
+        tile_png(shapes, 512, os.path.join(HERE, f'mark-{k}-512.png'))
+    first = [(k, d, sh) for k, (d, sh) in MARKS.items()]
+    render('mark-candidates', first, 'eumail — candidate marks',
+           'A letter told with the dial\'s dots, LogoOrange → LogoAmber on #0D0A08. '
+           'Nothing wired in yet (the module carries a three-dot placeholder). Jim picks.')
+    second = [(k, d, sh) for k, (d, sh) in MARKS.items() if k in ('M4', 'M8')] + \
+             [(k, d, sh) for k, (d, sh) in MARKS2.items()]
+    render('mark-candidates-2', second, 'eumail — candidate marks, round 2',
+           'Around M4 and M8 (Jim\'s best): M8\'s solid outline with its flap thrown open as M4\'s, '
+           'and with smaller, equal, evenly spaced dots. Jim picks.',
+           cols=3, note={'M4': 'round 1', 'M8': 'round 1'})

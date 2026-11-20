@@ -26,8 +26,9 @@ what keeps taking a new Thunderbird release one command.
 - Nothing we ship may be called "Thunderbird" or carry its logo (MZLA's
   trademarks): the name is **eumail**, lowercase; the mark is a placeholder
   until Jim picks one from the candidate sheet
-  (`art/mark-candidates.png`, M1–M8 beside the family; **mark: candidates
-  made 2026-11-20 — Jim picks**; the pick's `art/mark-Mn.xml` then
+  (`art/mark-candidates.png`, M1–M8 beside the family; round 2 around
+  Jim's favourites M4 + M8: `art/mark-candidates-2.png`, M9–M16; **mark:
+  candidates made 2026-11-20 — Jim picks**; the pick's `art/mark-Mn.xml` then
   replaces `android/layer/res/drawable/eu_mark_placeholder.xml`). Texts that speak truly of Thunderbird (its
   authors, its desktop program, donating to it) keep the name
   (`KEEP_THUNDERBIRD` / `KEEP_PREFIXES` / `KEEP_MODULES` in apply.py).
@@ -44,7 +45,7 @@ what keeps taking a new Thunderbird release one command.
 | `android/apply.py` | **The layer.** Resets the tree to upstream, then: app id `com.eumeter.eumail`, name, client name sent to servers, the family colours (XML overlay + Compose patch), the family seam provider + links, the placeholder mark. Each change named and marked LAYER-ONLY or PATCH in its docstring. |
 | `android/layer/` | The layer's own files: `kotlin/EumailFamilyProvider.kt` (the seam: accounts, inbox, search — read-only), `kotlin/EumailLinkActivity.kt` (eu://eumail/thread, reply, compose), the placeholder mark. |
 | `android/build.sh` | Lays the layer, builds Thunderbird's release, signs with the family key → `android/out/eumail.apk`. |
-| `art/` | Mark candidates: `candidates.py` (the source; run it to regenerate) writes the sheet `mark-candidates.svg/.png` (the family, M1–M8 large and at 48/32/24 px, each beside the family) and each candidate as `mark-Mn.xml` (vector drawable) + `mark-Mn-512.png`. None wired in. |
+| `art/` | Mark candidates: `candidates.py` (the source; run it to regenerate) writes the sheets `mark-candidates.svg/.png` (round 1: M1–M8) and `mark-candidates-2.svg/.png` (round 2: M4 + M8 for reference, M9–M16 = M8's outline with the flap open and/or in smaller equal dots), each showing the family, the candidates large and at 48/32/24 px, and each beside the family, and each candidate as `mark-Mn.xml` (vector drawable) + `mark-Mn-512.png`. None wired in. |
 
 ## The seam (what the family may ask)
 
