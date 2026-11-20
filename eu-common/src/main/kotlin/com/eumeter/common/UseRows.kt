@@ -84,6 +84,8 @@ object UseRows {
     val MESSAGES = Stream("messages-use", "messagesUse")
     /** euweather: what the weather was where the person was, hour by hour. */
     val WEATHER = Stream("weather-use", "weatherUse")
+    /** euclock: one row per stopwatch run and per lap (and, only where euclock rings alone, per own timer and alarm ring) — [ClockUse]. */
+    val CLOCK = Stream("clock-use", "clockUse")
 
     /**
      * Which of a stream's rows a metric stands for. messages-use: "arrivals"
@@ -91,12 +93,17 @@ object UseRows {
      */
     fun matches(stream: Stream, key: String, r: Row): Boolean = when (stream.dir) {
         WEATHER.dir -> r.kind == key
+        CLOCK.dir -> r.kind == key
         else -> !key.startsWith("app:") || r.subject == key.removePrefix("app:")
     }
 
     /** A row's value in the metric's own unit: weather's are scaled whole numbers (tenths), null = a plain count. */
-    fun numeric(stream: Stream, r: Row): Double? =
-        if (stream.dir == WEATHER.dir) r.value.toDouble() / (WeatherKind.of(r.kind)?.scale ?: 1) else null
+    fun numeric(stream: Stream, r: Row): Double? = when (stream.dir) {
+        WEATHER.dir -> r.value.toDouble() / (WeatherKind.of(r.kind)?.scale ?: 1)
+        // clock-use: seconds, as eumeter's duration metrics keep them (a count for snoozes and rings)
+        CLOCK.dir -> if (ClockUse.isDuration(r.kind)) r.value.toDouble() else null
+        else -> null
+    }
 }
 
 /**

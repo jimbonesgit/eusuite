@@ -1,0 +1,399 @@
+package com.eumeter.common
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * EUCLOCK ⇄ EUMETER: everything that rings, read and changed through the
+ * seam (docs/EUCLOCK.md §1–§4; INTEGRATION.md §10.1 "Basics alone, richer
+ * together", Jim 2026-11-20).
+ *
+ * eumeter keeps the record and THE ONE RINGING ENGINE on a phone: its ALARM,
+ * TIMER and REMINDER metrics, rung by its alarm path. euclock is the richer
+ * home and editor for them. It never schedules anything of eumeter's itself:
+ * it asks eumeter's door, eumeter changes its own metric config, and its own
+ * engine re-arms from that as after any save.
+ *
+ * This file is the SHAPE both sides read and write (plain Kotlin + org.json,
+ * tested on the JVM). The ops, answered by eumeter to euclock alone (the
+ * caller as Android names it, signed alike):
+ *
+ *  - [OP_LIST]    arg "<fromMs>..<toMs>" → [Listing]: every live alarm,
+ *                 timer and reminder, with each one's next ring and its
+ *                 rings inside the window (the day strip).
+ *  - [OP_EDIT]    arg [Edit] → `{ok, uid}`: create (uid null) or change one.
+ *  - [OP_ARM]     arg `{uid, on, index?}` → `{ok}`: the arm switch (index =
+ *                 one line of a reminder set).
+ *  - [OP_DELETE]  arg `{uid}` → `{ok}`: ARCHIVED in eumeter (it comes back
+ *                 from eumeter's archive; nothing is lost). euclock asks first.
+ *  - [OP_TIMER]   arg [TimerAct] → `{ok, uid}`: start / pause / resume /
+ *                 stop / discard / extend a TIMER metric's run, or `quick`:
+ *                 a countdown of [TimerAct.secs] on one of euclock's quick
+ *                 timers, kept in eumeter as TIMER metrics with no tile, so
+ *                 it rings through eumeter's alarm path like any timer.
+ *  - [OP_ANSWERS] arg "<fromMs>..<toMs>" → [Answer] rows: each alarm ring in
+ *                 the window — answered or not, how fast, how many snoozes
+ *                 (euclock's data page).
+ *
+ * Replies carry their JSON under [KEY_JSON]. A null reply means "absent"
+ * (eumeter not installed, older, or the caller not euclock) — euclock then
+ * runs its own plain engine (C4).
+ */
+object FamilyClock {
+    const val OP_LIST = "clock-list"
+    const val OP_EDIT = "clock-edit"
+    const val OP_ARM = "clock-arm"
+    const val OP_DELETE = "clock-delete"
+    const val OP_TIMER = "clock-timer"
+    const val OP_ANSWERS = "clock-answers"
+    val OPS = listOf(OP_LIST, OP_EDIT, OP_ARM, OP_DELETE, OP_TIMER, OP_ANSWERS)
+
+    const val KEY_JSON = "json"
+
+    /** The config key that marks one of euclock's quick timers in eumeter (a TIMER metric with no tile). */
+    const val QUICK_KEY = "euclockQuick"
+
+    enum class Kind { ALARM, TIMER, REMINDER;
+        companion object { fun of(s: String?): Kind? = entries.firstOrNull { it.name.equals(s, ignoreCase = true) } }
+    }
+
+    /**
+     * ONE TIME OF DAY an alarm rings at, in the shape euclock edits:
+     *  - [once] true: a one-off — on [date] ("yyyy-MM-dd") when given, else
+     *    the next time the clock reads it; it switches itself off after.
+     *  - [days] empty and not once: every day.
+     *  - [days] 1 = Monday … 7 = Sunday: those weekdays.
+     * Anything richer (every N minutes, every N days, days of the month, a
+     * random window) stays eumeter's: it is counted in [Item.other] and kept
+     * untouched by every edit.
+     */
+    data class Time(
+        val hour: Int,
+        val minute: Int,
+        val days: Set<Int> = emptySet(),
+        val once: Boolean = false,
+        val date: String? = null,
+    ) {
+        val hhmm: String get() = "%02d:%02d".format(hour, minute)
+        val valid: Boolean get() = hour in 0..23 && minute in 0..59 && days.all { it in 1..7 }
+
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("h", hour); put("m", minute)
+            if (days.isNotEmpty()) put("days", JSONArray(days.sorted()))
+            if (once) put("once", true)
+            date?.let { put("date", it) }
+        }
+
+        companion object {
+            fun from(o: JSONObject?): Time? {
+                o ?: return null
+                val h = o.optInt("h", -1); val m = o.optInt("m", -1)
+                val days = o.optJSONArray("days")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() } ?: emptySet()
+                return Time(h, m, days, o.optBoolean("once", false), o.optString("date", "").ifBlank { null }).takeIf { it.valid }
+            }
+
+            /** "07:30" → Time; null when it isn't one. */
+            fun parse(hhmm: String, days: Set<Int> = emptySet(), once: Boolean = false, date: String? = null): Time? {
+                val p = hhmm.trim().split(":")
+                if (p.size != 2) return null
+                val h = p[0].toIntOrNull() ?: return null
+                val m = p[1].toIntOrNull() ?: return null
+                return Time(h, m, days, once, date).takeIf { it.valid }
+            }
+
+            /** The weekday words, Monday first, as eumeter's anchors spell them. */
+            val DAY_CODES = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+        }
+    }
+
+    /** A timer's run in flight, as eumeter's TimerRun holds it (wall-clock anchored). */
+    data class Run(
+        val startedAt: Long,
+        val targetMs: Long?,
+        val pausedAccum: Long = 0L,
+        val pauseStartedAt: Long? = null,
+        val finishedAt: Long? = null,
+    ) {
+        val running: Boolean get() = pauseStartedAt == null && finishedAt == null
+        val paused: Boolean get() = pauseStartedAt != null && finishedAt == null
+        fun elapsedMs(now: Long): Long = when {
+            finishedAt != null && targetMs != null -> targetMs
+            else -> ((pauseStartedAt ?: now) - startedAt - pausedAccum).coerceAtLeast(0L)
+        }
+        fun remainingMs(now: Long): Long? = targetMs?.let { (it - elapsedMs(now)).coerceAtLeast(0L) }
+        val dueAt: Long? get() = if (targetMs != null && running) startedAt + pausedAccum + targetMs else null
+
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("startedAt", startedAt)
+            targetMs?.let { put("targetMs", it) }
+            put("pausedAccum", pausedAccum)
+            pauseStartedAt?.let { put("pauseStartedAt", it) }
+            finishedAt?.let { put("finishedAt", it) }
+        }
+
+        companion object {
+            fun from(o: JSONObject?): Run? {
+                o ?: return null
+                if (!o.has("startedAt")) return null
+                return Run(
+                    o.optLong("startedAt"),
+                    if (o.has("targetMs")) o.optLong("targetMs") else null,
+                    o.optLong("pausedAccum", 0L),
+                    if (o.has("pauseStartedAt")) o.optLong("pauseStartedAt") else null,
+                    if (o.has("finishedAt")) o.optLong("finishedAt") else null,
+                )
+            }
+        }
+    }
+
+    /** One line of a reminder set (eumeter's REMINDER metric): its index there, its words, its switch. */
+    data class Line(val index: Int, val text: String, val armed: Boolean, val next: Long?, val time: Time? = null) {
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("index", index); put("text", text); put("armed", armed)
+            next?.let { put("next", it) }
+            time?.let { put("time", it.toJson()) }
+        }
+        companion object {
+            fun from(o: JSONObject): Line = Line(
+                o.optInt("index"), o.optString("text"), o.optBoolean("armed", true),
+                if (o.has("next")) o.optLong("next") else null, Time.from(o.optJSONObject("time")),
+            )
+        }
+    }
+
+    /** One thing that rings, as eumeter has it. */
+    data class Item(
+        /** eumeter's record uid for the metric (stable across devices). */
+        val uid: String,
+        val kind: Kind,
+        val name: String,
+        val armed: Boolean,
+        /** The next ring, or null (off, or nothing to come). */
+        val next: Long?,
+        /** Every ring inside the asked window, in time order. */
+        val rings: List<Long> = emptyList(),
+        /** The times euclock can edit ([Time]). */
+        val times: List<Time> = emptyList(),
+        /** How many of its times are richer than [Time] (kept as they are by every edit). */
+        val other: Int = 0,
+        /** eumeter's own words for when it rings ("Weekdays 07:30"). */
+        val summary: String = "",
+        val message: String = "",
+        val snooze: List<Int> = emptyList(),
+        /** Timer: the length a start runs (s), the kept lengths, and whether it counts up instead. */
+        val timerSecs: Long = 0L,
+        val presets: List<Long> = emptyList(),
+        val stopwatch: Boolean = false,
+        val run: Run? = null,
+        /** One of euclock's quick timers (no tile in eumeter). */
+        val quick: Boolean = false,
+        /** Reminder: its lines, and whether it is a set ("manager") rather than one reminder. */
+        val lines: List<Line> = emptyList(),
+        val manager: Boolean = false,
+        /** Is this ringing (or a finished timer waiting to be turned off) right now? */
+        val ringing: Boolean = false,
+    ) {
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("uid", uid); put("kind", kind.name); put("name", name); put("armed", armed)
+            next?.let { put("next", it) }
+            if (rings.isNotEmpty()) put("rings", JSONArray(rings))
+            if (times.isNotEmpty()) put("times", JSONArray().apply { times.forEach { put(it.toJson()) } })
+            if (other > 0) put("other", other)
+            if (summary.isNotBlank()) put("summary", summary)
+            if (message.isNotBlank()) put("message", message)
+            if (snooze.isNotEmpty()) put("snooze", JSONArray(snooze))
+            if (timerSecs > 0) put("timerSecs", timerSecs)
+            if (presets.isNotEmpty()) put("presets", JSONArray(presets))
+            if (stopwatch) put("stopwatch", true)
+            run?.let { put("run", it.toJson()) }
+            if (quick) put("quick", true)
+            if (lines.isNotEmpty()) put("lines", JSONArray().apply { lines.forEach { put(it.toJson()) } })
+            if (manager) put("manager", true)
+            if (ringing) put("ringing", true)
+        }
+
+        companion object {
+            fun from(o: JSONObject): Item? {
+                val uid = o.optString("uid").ifBlank { return null }
+                val kind = Kind.of(o.optString("kind")) ?: return null
+                return Item(
+                    uid = uid, kind = kind, name = o.optString("name"), armed = o.optBoolean("armed", true),
+                    next = if (o.has("next")) o.optLong("next") else null,
+                    rings = longs(o.optJSONArray("rings")),
+                    times = o.optJSONArray("times")?.let { a -> (0 until a.length()).mapNotNull { Time.from(a.optJSONObject(it)) } } ?: emptyList(),
+                    other = o.optInt("other", 0),
+                    summary = o.optString("summary", ""),
+                    message = o.optString("message", ""),
+                    snooze = longs(o.optJSONArray("snooze")).map { it.toInt() },
+                    timerSecs = o.optLong("timerSecs", 0L),
+                    presets = longs(o.optJSONArray("presets")),
+                    stopwatch = o.optBoolean("stopwatch", false),
+                    run = Run.from(o.optJSONObject("run")),
+                    quick = o.optBoolean("quick", false),
+                    lines = o.optJSONArray("lines")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(Line::from) } } ?: emptyList(),
+                    manager = o.optBoolean("manager", false),
+                    ringing = o.optBoolean("ringing", false),
+                )
+            }
+        }
+    }
+
+    /** [OP_LIST]'s answer. [at] = when eumeter worked it out. */
+    data class Listing(val at: Long, val items: List<Item>) {
+        fun toJson(): String = JSONObject().apply {
+            put("v", 1); put("at", at)
+            put("items", JSONArray().apply { items.forEach { put(it.toJson()) } })
+        }.toString()
+
+        /** Everything that will ring, NEXT RING FIRST; nothing to come goes last, by name. */
+        val byNext: List<Item> get() = items.sortedWith(compareBy<Item>({ it.next == null }, { it.next ?: Long.MAX_VALUE }, { it.name.lowercase() }))
+
+        /** Every ring in the window, from every item, in time order: (ms, item). */
+        val strip: List<Pair<Long, Item>> get() = items.flatMap { i -> i.rings.map { it to i } }.sortedBy { it.first }
+
+        companion object {
+            fun parse(text: String?): Listing? = runCatching {
+                val o = JSONObject(text ?: return null)
+                val a = o.optJSONArray("items") ?: JSONArray()
+                Listing(o.optLong("at"), (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(Item::from) })
+            }.getOrNull()
+        }
+    }
+
+    /**
+     * A CREATE OR A CHANGE ([OP_EDIT]). Null fields are left as they are
+     * (on a create: eumeter's defaults). [times] replaces only the times
+     * euclock can edit; eumeter's richer ones ([Item.other]) stay.
+     */
+    data class Edit(
+        val uid: String? = null,
+        val kind: Kind,
+        val name: String? = null,
+        val times: List<Time>? = null,
+        val message: String? = null,
+        val snooze: List<Int>? = null,
+        val armed: Boolean? = null,
+        val timerSecs: Long? = null,
+        val presets: List<Long>? = null,
+        val stopwatch: Boolean? = null,
+        /** A single reminder's words. */
+        val text: String? = null,
+    ) {
+        fun toJson(): String = JSONObject().apply {
+            uid?.let { put("uid", it) }
+            put("kind", kind.name)
+            name?.let { put("name", it) }
+            times?.let { t -> put("times", JSONArray().apply { t.forEach { put(it.toJson()) } }) }
+            message?.let { put("message", it) }
+            snooze?.let { put("snooze", JSONArray(it)) }
+            armed?.let { put("armed", it) }
+            timerSecs?.let { put("timerSecs", it) }
+            presets?.let { put("presets", JSONArray(it)) }
+            stopwatch?.let { put("stopwatch", it) }
+            text?.let { put("text", it) }
+        }.toString()
+
+        companion object {
+            fun parse(text: String?): Edit? = runCatching {
+                val o = JSONObject(text ?: return null)
+                Edit(
+                    uid = o.optString("uid", "").ifBlank { null },
+                    kind = Kind.of(o.optString("kind")) ?: return null,
+                    name = if (o.has("name")) o.optString("name") else null,
+                    times = o.optJSONArray("times")?.let { a -> (0 until a.length()).mapNotNull { Time.from(a.optJSONObject(it)) } },
+                    message = if (o.has("message")) o.optString("message") else null,
+                    snooze = o.optJSONArray("snooze")?.let { a -> (0 until a.length()).map { a.optInt(it) }.filter { it > 0 } },
+                    armed = if (o.has("armed")) o.optBoolean("armed") else null,
+                    timerSecs = if (o.has("timerSecs")) o.optLong("timerSecs") else null,
+                    presets = o.optJSONArray("presets")?.let { a -> longs(a).filter { it > 0 } },
+                    stopwatch = if (o.has("stopwatch")) o.optBoolean("stopwatch") else null,
+                    text = if (o.has("text")) o.optString("text") else null,
+                )
+            }.getOrNull()
+        }
+    }
+
+    enum class Act { START, PAUSE, RESUME, STOP, DISCARD, EXTEND, QUICK;
+        companion object { fun of(s: String?): Act? = entries.firstOrNull { it.name.equals(s, ignoreCase = true) } }
+    }
+
+    /** One timer act ([OP_TIMER]). [secs]: START's length (null = the timer's own), EXTEND's amount, QUICK's length. */
+    data class TimerAct(val act: Act, val uid: String? = null, val secs: Long? = null, val name: String? = null) {
+        fun toJson(): String = JSONObject().apply {
+            put("act", act.name); uid?.let { put("uid", it) }; secs?.let { put("secs", it) }; name?.let { put("name", it) }
+        }.toString()
+
+        companion object {
+            fun parse(text: String?): TimerAct? = runCatching {
+                val o = JSONObject(text ?: return null)
+                TimerAct(Act.of(o.optString("act")) ?: return null, o.optString("uid", "").ifBlank { null },
+                    if (o.has("secs")) o.optLong("secs") else null, o.optString("name", "").ifBlank { null })
+            }.getOrNull()
+        }
+    }
+
+    /** The `{uid, on, index?}` of [OP_ARM]. */
+    data class Arm(val uid: String, val on: Boolean, val index: Int? = null) {
+        fun toJson(): String = JSONObject().apply { put("uid", uid); put("on", on); index?.let { put("index", it) } }.toString()
+        companion object {
+            fun parse(text: String?): Arm? = runCatching {
+                val o = JSONObject(text ?: return null)
+                Arm(o.optString("uid").ifBlank { return null }, o.optBoolean("on"), if (o.has("index")) o.optInt("index") else null)
+            }.getOrNull()
+        }
+    }
+
+    /** One alarm ring, for euclock's data page ([OP_ANSWERS]). [outcome]: "off", "missed" or "did-not-ring". */
+    data class Answer(val uid: String, val name: String, val at: Long, val outcome: String, val latencySecs: Long?, val snoozes: Int) {
+        val answered: Boolean get() = outcome == "off"
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("uid", uid); put("name", name); put("at", at); put("outcome", outcome)
+            latencySecs?.let { put("latency", it) }; put("snoozes", snoozes)
+        }
+        companion object {
+            fun listJson(rows: List<Answer>): String = JSONArray().apply { rows.forEach { put(it.toJson()) } }.toString()
+            fun parseList(text: String?): List<Answer> = runCatching {
+                val a = JSONArray(text ?: return emptyList())
+                (0 until a.length()).mapNotNull { i ->
+                    val o = a.optJSONObject(i) ?: return@mapNotNull null
+                    Answer(o.optString("uid"), o.optString("name"), o.optLong("at"), o.optString("outcome"),
+                        if (o.has("latency")) o.optLong("latency") else null, o.optInt("snoozes", 0))
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    /** "<from>..<to>" (an op's window arg). */
+    fun window(from: Long, to: Long): String = "$from..$to"
+
+    fun parseWindow(arg: String?): Pair<Long, Long>? =
+        arg?.split("..")?.mapNotNull { it.trim().toLongOrNull() }?.takeIf { it.size == 2 && it[0] <= it[1] }?.let { it[0] to it[1] }
+
+    /** A reply bundle's ok flag, as JSON (`{ok, uid?, why?}`). */
+    fun okJson(ok: Boolean, uid: String? = null, why: String? = null): String = JSONObject().apply {
+        put("ok", ok); uid?.let { put("uid", it) }; why?.let { put("why", it) }
+    }.toString()
+
+    data class Ok(val ok: Boolean, val uid: String?, val why: String?)
+
+    fun parseOk(text: String?): Ok? = runCatching {
+        val o = JSONObject(text ?: return null)
+        Ok(o.optBoolean("ok"), o.optString("uid", "").ifBlank { null }, o.optString("why", "").ifBlank { null })
+    }.getOrNull()
+
+    /** Words for a set of times ("Weekdays 07:30", "Once 06:15", "Mon, Thu 18:00"), the same in both apps. */
+    fun describe(t: Time): String {
+        val days = when {
+            t.once -> if (t.date != null) "Once on ${t.date}" else "Once"
+            t.days.isEmpty() || t.days.size == 7 -> "Every day"
+            t.days == setOf(1, 2, 3, 4, 5) -> "Weekdays"
+            t.days == setOf(6, 7) -> "Weekends"
+            else -> t.days.sorted().joinToString(", ") { DAY_WORDS[it - 1] }
+        }
+        return "$days ${t.hhmm}"
+    }
+
+    private val DAY_WORDS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+    private fun longs(a: JSONArray?): List<Long> = a?.let { (0 until it.length()).map { i -> it.optLong(i) } } ?: emptyList()
+}

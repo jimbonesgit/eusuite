@@ -1,0 +1,116 @@
+package com.eumeter.common
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FamilyClockTest {
+
+    private val t730 = FamilyClock.Time(7, 30, setOf(1, 2, 3, 4, 5))
+    private val once = FamilyClock.Time(6, 15, once = true, date = "2026-11-21")
+
+    @Test fun anItemRoundTrips() {
+        val item = FamilyClock.Item(
+            uid = "u1", kind = FamilyClock.Kind.ALARM, name = "Wake", armed = true, next = 1000L,
+            rings = listOf(1000L, 2000L), times = listOf(t730, once), other = 1, summary = "Weekdays 07:30",
+            message = "up", snooze = listOf(5, 10),
+        )
+        val back = FamilyClock.Listing.parse(FamilyClock.Listing(5L, listOf(item)).toJson())!!
+        assertEquals(5L, back.at)
+        assertEquals(item, back.items.single())
+    }
+
+    @Test fun aTimerWithARunRoundTrips() {
+        val run = FamilyClock.Run(startedAt = 100L, targetMs = 60_000L, pausedAccum = 5L, pauseStartedAt = 200L)
+        val item = FamilyClock.Item(uid = "t", kind = FamilyClock.Kind.TIMER, name = "Tea", armed = true, next = null,
+            timerSecs = 180, presets = listOf(60, 300), run = run, quick = true)
+        assertEquals(item, FamilyClock.Item.from(item.toJson()))
+        assertTrue(run.paused)
+        assertNull(run.dueAt)
+        assertEquals(60_000L - (200L - 100L - 5L), run.remainingMs(10_000L))
+    }
+
+    @Test fun editsRoundTripAndLeaveUnsetFieldsNull() {
+        val e = FamilyClock.Edit(uid = null, kind = FamilyClock.Kind.ALARM, times = listOf(t730), armed = true)
+        val back = FamilyClock.Edit.parse(e.toJson())!!
+        assertEquals(e, back)
+        assertNull(back.name); assertNull(back.message); assertNull(back.snooze)
+    }
+
+    @Test fun badTimesAreDropped() {
+        assertNull(FamilyClock.Time.parse("25:00"))
+        assertNull(FamilyClock.Time.parse("7"))
+        assertEquals(FamilyClock.Time(7, 5), FamilyClock.Time.parse("7:05"))
+        assertNull(FamilyClock.Time.from(FamilyClock.Time(7, 0, setOf(8)).toJson()))
+    }
+
+    @Test fun nextRingFirstThenNothingToCome() {
+        fun i(uid: String, next: Long?, name: String = uid) = FamilyClock.Item(uid, FamilyClock.Kind.ALARM, name, true, next)
+        val l = FamilyClock.Listing(0, listOf(i("c", null, "b"), i("a", 50), i("b", 10), i("d", null, "a")))
+        assertEquals(listOf("b", "a", "d", "c"), l.byNext.map { it.uid })
+    }
+
+    @Test fun theStripInterleavesEveryItemsRings() {
+        val a = FamilyClock.Item("a", FamilyClock.Kind.ALARM, "A", true, 10, rings = listOf(10, 30))
+        val r = FamilyClock.Item("r", FamilyClock.Kind.REMINDER, "R", true, 20, rings = listOf(20))
+        assertEquals(listOf(10L to "a", 20L to "r", 30L to "a"), FamilyClock.Listing(0, listOf(a, r)).strip.map { it.first to it.second.uid })
+    }
+
+    @Test fun windowsAndOks() {
+        assertEquals(1L to 2L, FamilyClock.parseWindow(FamilyClock.window(1, 2)))
+        assertNull(FamilyClock.parseWindow("5..1"))
+        assertNull(FamilyClock.parseWindow("x"))
+        assertEquals(FamilyClock.Ok(true, "u", null), FamilyClock.parseOk(FamilyClock.okJson(true, "u")))
+        val act = FamilyClock.TimerAct(FamilyClock.Act.QUICK, secs = 300)
+        assertEquals(act, FamilyClock.TimerAct.parse(act.toJson()))
+        val arm = FamilyClock.Arm("u", false, 2)
+        assertEquals(arm, FamilyClock.Arm.parse(arm.toJson()))
+    }
+
+    @Test fun answersRoundTrip() {
+        val rows = listOf(FamilyClock.Answer("u", "Wake", 1L, "off", 42L, 2), FamilyClock.Answer("u", "Wake", 2L, "missed", null, 0))
+        assertEquals(rows, FamilyClock.Answer.parseList(FamilyClock.Answer.listJson(rows)))
+    }
+
+    @Test fun describeSaysItPlainly() {
+        assertEquals("Weekdays 07:30", FamilyClock.describe(t730))
+        assertEquals("Once on 2026-11-21 06:15", FamilyClock.describe(once))
+        assertEquals("Every day 09:00", FamilyClock.describe(FamilyClock.Time(9, 0)))
+        assertEquals("Mon, Thu 18:00", FamilyClock.describe(FamilyClock.Time(18, 0, setOf(4, 1))))
+    }
+
+    // ── clock-use ─────────────────────────────────────────────────────────
+
+    private fun row(kind: String, start: Long, end: Long, value: Long, subject: String = "") =
+        UseRows.Row(kind, subject, start, end, 0, "UTC", value)
+
+    @Test fun theSummaryCountsEachRowOnce() {
+        val day = 1_763_337_600_000L // 2025-11-17, a Monday, 00:00 UTC
+        val rows = listOf(
+            row(ClockUse.RUN, day, day + 600_000, 590, "work; reading"),
+            row(ClockUse.LAP, day, day + 200_000, 200, "work; reading"),
+            row(ClockUse.LAP, day + 200_000, day + 400_000, 200, "work; reading"),
+            row(ClockUse.RUN, day + 3_600_000, day + 3_660_000, 60),
+            row(ClockUse.ANSWER, day + 7 * 86_400_000L, day + 7 * 86_400_000L + 30_000, 30),
+            row(ClockUse.MISSED, day + 8 * 86_400_000L, day + 8 * 86_400_000L, 0),
+            row(ClockUse.SNOOZE, day + 7 * 86_400_000L, day + 7 * 86_400_000L, 1),
+        )
+        val s = ClockUse.summary(rows)
+        assertEquals(2, s.runs)
+        assertEquals(650L, s.runSecs)
+        assertEquals(listOf("" to 60L, "reading" to 590L, "work" to 590L).sortedByDescending { it.second }.toSet(), s.perTag.toSet())
+        assertEquals(listOf(day to 2, day + 3_600_000 to 0), s.lapsPerRun)
+        assertEquals(1, s.answered); assertEquals(1, s.missed); assertEquals(1, s.snoozes)
+        assertEquals(30L, s.meanAnswerSecs)
+        assertEquals(listOf("2025-11-24" to Triple(1, 1, 1)), s.alarmWeeks)
+    }
+
+    @Test fun clockUseIsAStreamEumeterReads() {
+        val r = row(ClockUse.RUN, 0, 1000, 1)
+        assertTrue(UseRows.matches(UseRows.CLOCK, ClockUse.RUN, r))
+        assertEquals(1.0, UseRows.numeric(UseRows.CLOCK, r)!!, 0.0)
+        assertNull(UseRows.numeric(UseRows.CLOCK, row(ClockUse.SNOOZE, 0, 0, 1)))
+        assertEquals(listOf("a", "b"), ClockUse.tagsOf(ClockUse.tagsSubject(listOf("a", "b"))))
+    }
+}
