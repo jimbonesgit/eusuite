@@ -183,6 +183,11 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     ).use { c -> buildList { while (c.moveToNext()) add(Row(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getInt(4) != 0, c.getString(5), c.getString(6), c.getString(7), c.getLong(8), c.getInt(9) != 0)) } }
 
     /** Every conversation's (app, key, unread count). */
+    /** Conversations set "always through" (notify = 2): app and key, for euhome's "only in the bell" (FamilyOffers `through`). */
+    fun throughConvs(): List<Pair<String, String>> = readableDatabase.rawQuery("SELECT pkg, key FROM conv WHERE notify=2", null).use { c ->
+        buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) }
+    }
+
     fun convStates(): List<Triple<String, String, Int>> = readableDatabase.rawQuery("SELECT pkg, key, unread FROM conv", null).use { c ->
         buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getInt(2))) }
     }

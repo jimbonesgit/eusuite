@@ -86,4 +86,44 @@ class NotifBellTest {
         // an unknown keep is off; unknown fields are ignored (a newer eumeter, an older euhome)
         assertEquals(Settings(NotifBell.KEEP_OFF, emails = true), Settings.parse("keep=loud;emails=1;colour=red"))
     }
+
+    // ── "always through" overrides "only in the bell" (Jim, 2026-11-20) ──
+
+    @Test fun alwaysThroughIsNeverTakenDownButStillKept() {
+        val through = chat.copy(through = true)
+        assertTrue(NotifBell.takeable(chat))
+        assertFalse(NotifBell.takeable(through))
+        // a room's session asks, or "always": either way it passes
+        for (only in listOf(NotifBell.onlyInBell(Settings(), roomAsks = true), NotifBell.onlyInBell(Settings(always = true), roomAsks = false))) {
+            assertTrue(only)
+            assertFalse(only && NotifBell.takeable(through))
+            // recorded in the bell like every other notification that passes while only-in-the-bell
+            assertTrue(NotifBell.keeps(Settings(), only, through))
+        }
+        // outside only-in-the-bell nothing changes: kept as the person set it
+        assertFalse(NotifBell.keeps(Settings(), false, through))
+        assertTrue(NotifBell.keeps(Settings(keep = NotifBell.KEEP_MESSAGES), false, through))
+    }
+
+    @Test fun throughMatchesEumessagesKeys() {
+        val wa = "com.whatsapp"
+        val list = NotifBell.Through.parse(NotifBell.Through.format(listOf(wa to "4915112345678@s.whatsapp.net", "org.telegram.messenger" to "t:Ana")))
+        assertEquals(2, list.size)
+        // by shortcut id
+        assertTrue(NotifBell.Through.matches(list, wa, "4915112345678@s.whatsapp.net", null, "Bea"))
+        // by title, a count suffix ignored, conversation title first
+        assertTrue(NotifBell.Through.matches(list, "org.telegram.messenger", null, null, "Ana (3 messages)"))
+        assertTrue(NotifBell.Through.matches(list, "org.telegram.messenger", null, "Ana", "Someone in Ana"))
+        // the same key from another app is another conversation
+        assertFalse(NotifBell.Through.matches(list, "com.example.chat", null, null, "Ana"))
+        assertFalse(NotifBell.Through.matches(list, wa, "other@s.whatsapp.net", null, "Bea"))
+        assertFalse(NotifBell.Through.matches(emptySet(), wa, "4915112345678@s.whatsapp.net", null, null))
+    }
+
+    @Test fun throughListSurvivesTheSeam() {
+        assertEquals(emptySet<String>(), NotifBell.Through.parse(null))
+        assertEquals(emptySet<String>(), NotifBell.Through.parse("garbage\n\t\nno-tab"))
+        val back = NotifBell.Through.parse(NotifBell.Through.format(listOf("a" to "t:x y", "b" to "k\twith tab", "" to "dropped", "c" to "")))
+        assertEquals(setOf(NotifBell.Through.id("a", "t:x y"), NotifBell.Through.id("b", "k\twith tab")), back)
+    }
 }

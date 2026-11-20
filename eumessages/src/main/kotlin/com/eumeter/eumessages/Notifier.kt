@@ -106,6 +106,8 @@ object Notifier {
         val b = NotificationCompat.Builder(context, if (quiet) QUIET_CHANNEL else CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_eumessages).setColor(0xFFD4860A.toInt())
             .setStyle(style).setShortcutId(shortcutId).setLocusId(androidx.core.content.LocusIdCompat(shortcutId)).setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            // "always through": euhome's "only in the bell" leaves it up (NotifBell.Through)
+            .apply { if (conv.notify == 2) addExtras(android.os.Bundle().apply { putBoolean(com.eumeter.common.NotifBell.Through.EXTRA, true) }) }
             .setSubText(appLabel(context, conv.pkg)).setLargeIcon(face).setWhen(conv.lastTime).setShowWhen(true).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, convId.toInt(), openIntent(context, convId), flags or PendingIntent.FLAG_IMMUTABLE))
         fun action(a: String) = Intent(context, NotifyActions::class.java).setAction(a).putExtra(EXTRA_CONV, convId)

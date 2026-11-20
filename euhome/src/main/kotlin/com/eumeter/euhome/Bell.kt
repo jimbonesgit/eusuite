@@ -43,6 +43,10 @@ import java.util.concurrent.Executors
  *     kept on do-not-disturb (priority), put back only if euhome set it.
  *     When it ends and anything came: ONE gentle notification, "7 came
  *     while you were in Work", a tap opens eumeter's bell.
+ *     A conversation set "always through" in eumessages overrides it
+ *     (Jim, 2026-11-20): never taken down, still kept in the bell like
+ *     everything else that passes ([NotifBell.Through]; the list is asked
+ *     of eumessages' family seam, at most every [THROUGH_FRESH_MS]).
  *
  * WHAT IS READ: nothing while the bell keeps nothing and nothing is only in
  * the bell — the listener is then presence-only, as it always was. Kept in
@@ -79,6 +83,35 @@ object Bell {
     private val io = Executors.newSingleThreadExecutor()
     private val pendingTake = ConcurrentHashMap<String, Runnable>()
     @Volatile private var cache: MutableList<Item>? = null
+
+    // "always through" conversations, as eumessages last said them (NotifBell.Through ids)
+    private const val THROUGH_FRESH_MS = 30_000L
+    @Volatile private var through: Set<String> = emptySet()
+    @Volatile private var throughAt = 0L
+
+    /** The always-through list, asked of eumessages again when older than [THROUGH_FRESH_MS]. Blocking: off the main thread. */
+    private fun throughNow(ctx: Context): Set<String> {
+        val now = System.currentTimeMillis()
+        if (now - throughAt > THROUGH_FRESH_MS) {
+            val reply = com.eumeter.seam.EuSeam.call(ctx, com.eumeter.common.EuApps.EUMESSAGES, NotifBell.Through.METHOD)
+            when {
+                reply != null -> through = NotifBell.Through.parse(reply.getString(NotifBell.Through.KEY_KEYS))
+                !com.eumeter.seam.EuSeam.installed(ctx, com.eumeter.common.EuApps.EUMESSAGES) -> through = emptySet()
+                // otherwise (a slow answer) the last list stands
+            }
+            throughAt = now
+        }
+        return through
+    }
+
+    /** From an always-through conversation: eumessages' own notification says so; an app's is matched against eumessages' list. */
+    private fun isThrough(sbn: StatusBarNotification, list: Set<String>): Boolean {
+        val n = sbn.notification ?: return false
+        val ex = n.extras
+        if (sbn.packageName == com.eumeter.common.EuApps.EUMESSAGES.androidPackage && ex?.getBoolean(NotifBell.Through.EXTRA, false) == true) return true
+        return NotifBell.Through.matches(list, sbn.packageName, n.shortcutId,
+            ex?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString(), ex?.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+    }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun file(ctx: Context) = File(ctx.filesDir, "bell.json")
@@ -154,7 +187,11 @@ object Bell {
 
     /** After any change: the phone's do-not-disturb brought in line. */
     fun settle(ctx: Context) {
-        if (onlyInBell(ctx)) prepareChannel(ctx)
+        if (onlyInBell(ctx)) {
+            prepareChannel(ctx)
+            val app = ctx.applicationContext
+            io.execute { runCatching { throughNow(app) } } // the always-through list in hand before the first notification
+        }
         quiet(ctx, onlyInBell(ctx))
     }
 
@@ -173,6 +210,7 @@ object Bell {
             fullScreen = n.fullScreenIntent != null,
             mediaSession = n.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true,
             messagingStyle = n.extras?.getString(Notification.EXTRA_TEMPLATE) == "android.app.Notification\$MessagingStyle",
+            through = isThrough(sbn, through),
         )
     }
 
@@ -195,7 +233,7 @@ object Bell {
                 io.execute { runCatching { add(app, sbn.packageName, title, text, sbn.postTime, n.contentIntent) } }
             }
         }
-        if (only && NotifBell.takeable(f)) takeDown(svc, sbn.key)
+        if (only && NotifBell.takeable(f)) takeDown(svc, sbn)
     }
 
     /** It went (its app, the person, or euhome): no longer waiting to be taken down. */
@@ -203,11 +241,16 @@ object Bell {
         pendingTake.remove(sbn.key)?.let { main.removeCallbacks(it) }
     }
 
-    private fun takeDown(svc: NotifService, key: String) {
+    private fun takeDown(svc: NotifService, sbn: StatusBarNotification) {
+        val key = sbn.key
         val r = Runnable {
             pendingTake.remove(key)
-            // still only in the bell when its moment comes (a session may have ended meanwhile)
-            if (onlyInBell(svc)) runCatching { svc.cancelNotification(key) }
+            // still only in the bell when its moment comes (a session may have ended meanwhile), and the
+            // conversation not set "always through" since (eumessages' list asked afresh, off the main thread)
+            io.execute {
+                if (onlyInBell(svc) && !isThrough(sbn, runCatching { throughNow(svc.applicationContext) }.getOrDefault(through)))
+                    runCatching { svc.cancelNotification(key) }
+            }
         }
         pendingTake.put(key, r)?.let { main.removeCallbacks(it) }
         main.postDelayed(r, TAKE_AFTER)

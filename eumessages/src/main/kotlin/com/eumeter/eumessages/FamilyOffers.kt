@@ -18,6 +18,12 @@ import com.eumeter.seam.EuOffers
  * arg: "<fromMs>..<toMs>". Answer: `rows` = the rows as CSV (UseRows'
  * common header), `through` = the time they are complete up to.
  *
+ *  - `through` — the conversations the person set "always through", for
+ *    euhome alone: its "only in the bell" lets them pass (Jim, 2026-11-20:
+ *    "always thru convos should override"). App + eumessages' conversation
+ *    key (a shortcut id or "t:" + title), never a message. Always answered:
+ *    it is the person's own setting acting where they set it.
+ *
  * (eumeter's bell — `tray`, `trayClear`, `trayKeep` — was answered here
  * 2026-11-18..20; it is euhome's now, every switch in eumeter.)
  */
@@ -26,12 +32,17 @@ class FamilyOffers : EuOffers {
         val store = Store.get(ctx)
         return buildList {
             if (store.shareWithEumeter) add("use")
+            add(com.eumeter.common.NotifBell.Through.METHOD)
         }
     }
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? {
+        if (method == com.eumeter.common.NotifBell.Through.METHOD) {
+            if (caller != com.eumeter.common.EuApps.EUHOME.androidPackage) return null
+            return Bundle().apply { putString(com.eumeter.common.NotifBell.Through.KEY_KEYS, com.eumeter.common.NotifBell.Through.format(Store.get(ctx).throughConvs())) }
+        }
         if (method != "use") return null
         val store = Store.get(ctx)
         if (!store.shareWithEumeter) return null

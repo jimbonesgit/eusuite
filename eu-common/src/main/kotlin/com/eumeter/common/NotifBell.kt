@@ -15,6 +15,11 @@ package com.eumeter.common
  *  2. ONLY IN THE BELL — notifications show nowhere else: always, or while a
  *     room that asks runs its session (eumeter's FamilyContext).
  *
+ * A conversation the person set "always through" (eumessages) overrides
+ * only-in-the-bell (Jim, 2026-11-20: "always thru convos should override
+ * yes"): its notifications stay up, and are still kept in the bell like
+ * every other notification that passes while only-in-the-bell ([Through]).
+ *
  * Every switch lives in eumeter's Settings ([Settings], pushed to euhome);
  * euhome's notification listener does the keeping and the taking down.
  */
@@ -56,6 +61,8 @@ object NotifBell {
         val mediaSession: Boolean = false,
         /** Drawn in the system's messaging layout (every chat app does). */
         val messagingStyle: Boolean = false,
+        /** From a conversation the person set "always through" ([Through]): never taken down. */
+        val through: Boolean = false,
     )
 
     /** Categories that are never a message, whatever their layout. */
@@ -101,12 +108,59 @@ object NotifBell {
      * A group's summary goes when it is plain (its children are what count).
      */
     fun takeable(f: Facts): Boolean {
+        if (f.through) return false
         if (f.ongoing || !f.clearable || f.fullScreen) return false
         if (f.groupSummary) return !f.foreground
         if (f.foreground) return false
         if (f.category in NEVER_TAKEN) return false
         if (f.mediaSession) return false
         return true
+    }
+
+    // ── "always through" conversations ───────────────────────────────────────
+
+    /**
+     * WHICH CONVERSATIONS ARE ALWAYS THROUGH, as eumessages names them: its
+     * conversation key is the notification's shortcut id, else "t:" + the
+     * conversation's title (InboxService.parse). eumessages hands the list
+     * over (`through` on its family seam: [format]); the listener matches a
+     * notification against it with [matches]. eumessages' OWN notification
+     * of such a conversation carries [EXTRA] instead.
+     */
+    object Through {
+        /** Set (true) on eumessages' own notification of an always-through conversation. */
+        const val EXTRA = "com.eumeter.ALWAYS_THROUGH"
+
+        /** The seam method eumessages answers: `keys` = [format]'s text. */
+        const val METHOD = "through"
+        const val KEY_KEYS = "keys"
+
+        private val countSuffix = Regex("""\s*\(\d+ [^)]+\)$""")
+
+        /** One conversation's identity: its app and eumessages' key for it. */
+        fun id(pkg: String, key: String): String = "$pkg\u0000$key"
+
+        /** The keys a notification may stand for: its shortcut id, else "t:" + its conversation title or its title ("Ana (3 messages)" counts as "Ana"). */
+        fun keysOf(shortcutId: String?, conversationTitle: String?, title: String?): List<String> = buildList {
+            if (!shortcutId.isNullOrBlank()) add(shortcutId)
+            for (t in listOf(conversationTitle, title)) {
+                val clean = t?.trim()?.replace(countSuffix, "")?.takeIf { it.isNotEmpty() } ?: continue
+                add("t:$clean")
+            }
+        }.distinct()
+
+        /** Is this notification from an always-through conversation? */
+        fun matches(through: Set<String>, pkg: String, shortcutId: String?, conversationTitle: String?, title: String?): Boolean =
+            through.isNotEmpty() && keysOf(shortcutId, conversationTitle, title).any { id(pkg, it) in through }
+
+        /** The list as one text for the seam: one "pkg<TAB>key" per line. */
+        fun format(convs: Collection<Pair<String, String>>): String =
+            convs.filter { (p, k) -> p.isNotBlank() && k.isNotBlank() && '\n' !in p + k && '\t' !in p }
+                .joinToString("\n") { (p, k) -> "$p\t$k" }
+
+        /** [format]'s text back as ids ([id]); anything malformed is dropped. */
+        fun parse(text: String?): Set<String> =
+            text.orEmpty().lineSequence().mapNotNull { l -> l.split('\t', limit = 2).takeIf { it.size == 2 && it[0].isNotBlank() && it[1].isNotBlank() }?.let { id(it[0], it[1]) } }.toSet()
     }
 
     // ── the settings ─────────────────────────────────────────────────────────
