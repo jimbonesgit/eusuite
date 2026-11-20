@@ -52,5 +52,5 @@ include(":eulock-desktop")
 include(":eulock")
 // The family's home-screen widgets: one face, one tone picker (eu-widget-kit/build.gradle.kts).
 include(":eu-widget-kit")
-// euclock — the family's home for time: stopwatches first (docs/EUCLOCK.md).
+// euclock — the family's home for time: clock, alarms, timers, stopwatches (docs/EUCLOCK.md).
 include(":euclock")

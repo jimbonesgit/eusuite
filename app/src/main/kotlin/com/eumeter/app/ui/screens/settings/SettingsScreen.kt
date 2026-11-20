@@ -329,19 +329,6 @@ fun SettingsScreen(
             Spacer(Modifier.height(16.dp))
         }
 
-        // ── euclock, when installed: where an alarm, timer or reminder opens ──
-        if (remember { com.eumeter.app.family.Euclock.installed(phoneUseCtx) }) {
-            var clockOpen by remember { mutableStateOf(com.eumeter.app.family.Euclock.openInEuclock(phoneUseCtx)) }
-            com.eumeter.look.EuSwitchRow(
-                "Open alarms, timers and reminders in euclock", clockOpen,
-                { clockOpen = it; com.eumeter.app.family.Euclock.setOpenInEuclock(phoneUseCtx, it) },
-                about = "A tile's double-tap opens euclock's editor. They still ring from eumeter, and stay in its record.",
-            )
-            Spacer(Modifier.height(24.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(16.dp))
-        }
-
         // ── Widgets: the record's defaults (synced) ───────────────────────
         Text(
             text  = "Widgets",

@@ -35,8 +35,10 @@ separated."
 ## 2. How it fits with eumeter
 
 - eumeter's clock face, alarm and timer tiles **stay as they are**. A tap
-  keeps today's behaviour. A double-tap (or the tile's menu) opens euclock
-  at that item.
+  keeps today's behaviour, and a double-tap still opens the item's history
+  (Jim, 2026-11-20: "double tapping an alarm shouldnt open euclock but
+  history as it did before"). The way into euclock is the editor's "In
+  euclock".
 - Assigning a run to a metric goes through capture (§3.3): a new `entry` kind
   carries a duration and start time. The first time an app adds entries, it
   is asked once, as reminders are today.
@@ -58,7 +60,7 @@ family.
 | C0 | Candidate marks for Jim; the module skeleton (phone first); the family look; the seam door |
 | C1 | Stopwatches: several at once, laps, a notification each, history, assign to tags |
 | C2 | Assign to eumeter metrics (capture `entry` with a duration); `clock-use` rows; the data page |
-| C3 | The alarm, timer and reminder list from eumeter's engine; edit through the seam; double-tap from eumeter's tiles |
+| C3 | The alarm, timer and reminder list from eumeter's engine; edit through the seam; "In euclock" from eumeter's editor |
 | C4 | Timers (own, or eumeter's TIMER metrics); euclock's plain standalone alarm for phones without eumeter |
 | C5 | Desktop |
 
@@ -96,17 +98,14 @@ eumeter's. Uninstalling euclock leaves eumeter's items as they are.
 | `clock-timer` | start / pause / resume / stop / discard / extend through TimerEngine; `quick` = one of euclock's quick timers, a TIMER metric marked `euclockQuick` with no tile, reused when idle |
 | `clock-answers` | each alarm ring in a window from eumeter's alarm entries (outcome, latency, snoozes from the ring's note) |
 
-Also in eumeter: a tile's **double-tap** on an alarm, timer or reminder opens
-euclock at that item (`family/Euclock.kt`, through `onViewMetricLog`; other
-tiles, or no euclock, go to the data page as before) — Settings › "Open alarms,
-timers and reminders in euclock" (on, shown only with euclock installed) turns
-it off; the metric editor has **"In euclock"**; `eu://eumeter/metric/<uid>?do=edit`
+Also in eumeter: a tile's double-tap opens the item's history, as before
+(the double-tap into euclock was built, then taken out at Jim's word,
+2026-11-20); the metric editor has **"In euclock"** (`family/Euclock.kt`); `eu://eumeter/metric/<uid>?do=edit`
 opens eumeter's own editor (`do=reminders` the reminder manager); capture took
 an **`entry`** kind (`CaptureActivity`: a length of time for a DURATION metric,
 chooser + one ask the first time, "without asking" per app in Settings ›
 Family; logged through LogMetricEntryUseCase, which decides the room); and
 **clock-use** is a stream eumeter seals like messages-use (`FamilyUseImportUseCase`).
-Not done: a double-tap *menu item* in edit mode (the double-tap itself is the way in).
 
 | §1 / §4 item | Status |
 |---|---|
@@ -117,7 +116,7 @@ Not done: a double-tap *menu item* in edit mode (the double-tap itself is the wa
 | One list of everything that rings, next ring first | built (Alarms tab; `EuSortButton` Next ring / Name) |
 | The day ahead as a strip | built (Alarms tab) |
 | Edit through eumeter's editor, or euclock's richer one | built: euclock's editor (several times, days or once, words, snoozes, on) writes through eumeter; "Edit in eumeter" / "Manage in eumeter" / "Data in eumeter" open eumeter |
-| Double-tap / menu from eumeter's tiles opens euclock | double-tap built; editor button built; edit-mode menu item not built |
+| Way in from eumeter | editor's "In euclock" (double-tap stays history, Jim 2026-11-20) |
 | Timers: several at once, presets, countdowns that ring (C4) | built (Timers tab: presets, other length + keep as preset, pause / +1 min / stop / Off); with eumeter they are eumeter TIMER metrics ringing through its alarm path |
 | Standalone plain alarm and timer engine | built (`OwnEngine`, `RingService`, `RingActivity`, `BootReceiver`): exact `setAlarmClock`, foreground ring service with a sound chain to a generated tone, volume lift, vibration, 1 h cap then missed, guard signal + screen restart a silent ring, Off/Snooze stop the service first, boot restore, `alarm.log` (Settings › Share alarm log). Stands aside (schedules nothing) when eumeter answers, and hands its alarms and running countdowns over |
 | Clock face in the family look, other time zones | built (Clock tab) |

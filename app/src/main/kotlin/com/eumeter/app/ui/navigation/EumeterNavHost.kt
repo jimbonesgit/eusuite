@@ -80,9 +80,8 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onCreateSurvey        = { go(Screen.SurveyBuilder.baseRoute) },
                 onEditSurvey          = { id -> go(Screen.SurveyBuilder.route(id)) },
                 onOpenRoomData        = { id -> go(Screen.RoomDetail.route(id)) },
-                // A tile's double-tap: an alarm, timer or reminder opens in euclock when
-                // it is installed (basics alone, richer together); otherwise its data page.
-                onViewMetricLog       = { id -> com.eumeter.app.family.Euclock.openOr(homeCtx, id) { go(Screen.MetricData.route(id)) } },
+                // A tile's double-tap opens its history, always — euclock included (Jim, 2026-11-20).
+                onViewMetricLog       = { id -> go(Screen.MetricData.route(id)) },
                 onOpenNote            = { id -> go(Screen.NoteEditor.route(id)) },
                 onOpenReminders       = { id -> go(Screen.ReminderManager.route(id)) },
                 onTakeSurvey          = { surveyId -> go(Screen.SurveyTake.route(surveyId)) },
