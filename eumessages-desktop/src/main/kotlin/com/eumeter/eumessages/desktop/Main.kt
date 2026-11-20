@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.eumeter.common.Reactions
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,6 +75,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -206,7 +208,7 @@ fun App(
     EuTheme(look) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
             Row {
-                Inbox(store, bus, (pane as? Pane.Thread)?.id, Modifier.width(380.dp).fillMaxHeight(), open = { pane = Pane.Thread(it) }, settings = { pane = if (pane == Pane.Settings) Pane.None else Pane.Settings })
+                Inbox(store, bus, link, (pane as? Pane.Thread)?.id, Modifier.width(380.dp).fillMaxHeight(), open = { pane = Pane.Thread(it) }, settings = { pane = if (pane == Pane.Settings) Pane.None else Pane.Settings })
                 Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     when (val p = pane) {
@@ -230,7 +232,7 @@ private fun <T> loaded(store: Store, vararg keys: Any?, read: () -> T): T {
 // ── the inbox ───────────────────────────────────────────────────────────────
 
 @Composable
-private fun Inbox(store: Store, bus: Bus?, selected: Long?, modifier: Modifier, open: (Long) -> Unit, settings: () -> Unit) {
+private fun Inbox(store: Store, bus: Bus?, link: Link?, selected: Long?, modifier: Modifier, open: (Long) -> Unit, settings: () -> Unit) {
     val c = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
     var unreadOnly by remember { mutableStateOf(false) }
@@ -241,11 +243,19 @@ private fun Inbox(store: Store, bus: Bus?, selected: Long?, modifier: Modifier, 
     val unreadCount = loaded(store) { store.unreadCount() }
     val hits = loaded(store, query, unreadOnly, archived, pkg) { store.conversations(pkg, query, archived, unreadOnly) }
     if (archived && archivedCount == 0) archived = false
-    Column(modifier) {
-        Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    // SEVERAL AT ONCE (Selecting.kt): a long press or Ctrl+click picks; Escape or Close leaves
+    val selection = com.eumeter.look.rememberEuSelection<Long>()
+    LaunchedEffect(hits) { selection.keepOnly(hits.map { it.conv.id }) }
+    Column(modifier.onPreviewKeyEvent { e ->
+        if (selection.active && e.type == KeyEventType.KeyDown && e.key == Key.Escape) { selection.clear(); true } else false
+    }) {
+        if (selection.active) Box(Modifier.padding(top = 6.dp, bottom = 0.dp)) { InboxSelectionBar(store, bus, link, selection, hits.map { it.conv }) }
+        else Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             EuMark(30.dp)
             Spacer(Modifier.width(10.dp))
             Text("eumessages", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            // every conversation the list shows (its filter, its search), each read by its own route
+            MarkAllReadButton(store, bus, link, hits.map { it.conv })
             IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, "Settings", tint = c.onSurfaceVariant) }
         }
         Row(
@@ -273,7 +283,7 @@ private fun Inbox(store: Store, bus: Bus?, selected: Long?, modifier: Modifier, 
         if (hits.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Text(if (query.isNotBlank() || unreadOnly || pkg != null || archived) "Nothing here." else "No messages yet.", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
         } else LazyColumn(Modifier.fillMaxSize()) {
-            items(hits, key = { it.conv.id }) { h -> ConvRow(store, bus, h, sources.size > 1, h.conv.id == selected) { open(h.conv.id) } }
+            items(hits, key = { it.conv.id }) { h -> ConvRow(store, bus, link, h, sources.size > 1, h.conv.id == selected, selection) { open(h.conv.id) } }
         }
     }
 }
@@ -297,20 +307,26 @@ internal fun Chip(label: String, on: Boolean, small: Boolean = false, onClick: (
     ) { Text(label, style = if (small) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge, color = if (small && !on) c.onSurfaceVariant else c.onSurface) }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ConvRow(store: Store, bus: Bus?, h: Hit, showSource: Boolean, selected: Boolean, onOpen: () -> Unit) {
+private fun ConvRow(store: Store, bus: Bus?, link: Link?, h: Hit, showSource: Boolean, selected: Boolean, selection: com.eumeter.look.EuSelection<Long>, onOpen: () -> Unit) {
     val c = h.conv
     val look = LocalLook.current
     var menu by remember { mutableStateOf(false) }
     val unread = c.unread > 0
     val colors = MaterialTheme.colorScheme
     val own = parseColor(c.color)
+    val picked = c.id in selection
+    var ctrl by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.fillMaxWidth().background(if (selected) colors.surfaceContainerHigh else colors.background)
-                .onPointerEvent(PointerEventType.Press) { if (it.buttons.isSecondaryPressed) menu = true }
-                .clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = if (look.compact) 5.dp else 10.dp),
+            Modifier.fillMaxWidth().background(when { picked -> colors.secondaryContainer; selected -> colors.surfaceContainerHigh; else -> colors.background })
+                .onPointerEvent(PointerEventType.Press) { ctrl = it.keyboardModifiers.isCtrlPressed; if (it.buttons.isSecondaryPressed) menu = true }
+                // while anything is picked a click picks; a long press or Ctrl+click starts it
+                .combinedClickable(
+                    onClick = { if (selection.active || ctrl) selection.toggle(c.id) else onOpen() },
+                    onLongClick = { selection.toggle(c.id) },
+                ).padding(horizontal = 16.dp, vertical = if (look.compact) 5.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // a conversation with a colour of its own wears it as a ring round its face
@@ -348,17 +364,17 @@ private fun ConvRow(store: Store, bus: Bus?, h: Hit, showSource: Boolean, select
                 }
             }
         }
-        ConvMenu(store, bus, c, menu, { menu = false }, {})
+        ConvMenu(store, bus, c, menu, { menu = false }, {}, link)
     }
 }
 
 /** What can be done with a conversation — the same list from the inbox row (right click) and from inside the thread. */
 @Composable
-private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: () -> Unit, gone: () -> Unit) {
+private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: () -> Unit, gone: () -> Unit, link: Link? = null) {
     var more by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
     DropdownMenu(shown && !more, onDismissRequest = close) {
-        if (c.unread > 0) DropdownMenuItem({ Text("Mark read") }, { close(); store.markRead(c.id); bus?.seen(c.id) })
+        if (c.unread > 0) DropdownMenuItem({ Text("Mark read") }, { close(); Reading.markRead(store, bus, link, c) })
         else DropdownMenuItem({ Text("Mark unread") }, { close(); store.markUnread(c.id) })
         DropdownMenuItem({ Text(if (c.pinned) "Unpin" else "Pin") }, { close(); store.setPinned(c.id, !c.pinned) })
         DropdownMenuItem({ Text(if (c.quiet) "Not quiet" else "Quiet") }, { close(); store.setNotify(c.id, if (c.quiet) 0 else 1) })
@@ -518,7 +534,7 @@ private fun ThreadPane(store: Store, bus: Bus?, link: Link?, id: Long, send: (Co
                 IconButton(onClick = { Hand.open(store, conv) }) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Open in ${Sources.label(conv.pkg)}", tint = c.onSurfaceVariant) }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "More", tint = c.onSurfaceVariant) }
-                    ConvMenu(store, bus, conv, menu, { menu = false }, gone)
+                    ConvMenu(store, bus, conv, menu, { menu = false }, gone, link)
                 }
             }
             HorizontalDivider(color = c.outlineVariant)

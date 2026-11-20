@@ -163,8 +163,7 @@ object Notifier {
                     }
                     ACTION_READ -> {
                         // "read" on eumessages' own notification means read in the app too, where it offers that
-                        InboxService.markReadThere(context, conv.pkg, conv.key)
-                        store.markRead(convId)
+                        Reading.markRead(context, store, conv, tellApp = true)
                     }
                 }
             } finally { done() }

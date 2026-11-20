@@ -193,8 +193,8 @@ object Link {
                     }
                     "read" -> work.execute {
                         val pkg = o.optString("pkg"); val key = o.optString("key")
-                        store.markRead(pkg, key)
-                        if (store.markReadThere) InboxService.markReadThere(c, pkg, key)
+                        // read on the computer = read here, by the same route as reading here (Reading)
+                        store.convByKey(pkg, key)?.let { Reading.markRead(c, store, it) }
                     }
                     "face" -> work.execute {
                         val conv = store.convByKey(o.optString("pkg"), o.optString("key")) ?: return@execute

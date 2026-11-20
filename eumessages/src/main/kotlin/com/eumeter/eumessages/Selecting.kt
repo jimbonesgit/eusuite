@@ -1,0 +1,152 @@
+package com.eumeter.eumessages
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.MarkChatRead
+import androidx.compose.material.icons.outlined.MarkChatUnread
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Unarchive
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.eumeter.look.EuDeleteIcon
+import com.eumeter.look.EuIconAction
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSelection
+import com.eumeter.look.EuSelectionBar
+import com.eumeter.look.EuSelections
+import com.eumeter.look.EuTouchTooltip
+import com.eumeter.look.EuTooltipBox
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * SEVERAL CONVERSATIONS AT ONCE (Jim, 2026-11-20: "eumessages multiselect
+ * from long press on list view"). A long press on a row of the list picks
+ * it; then taps pick and unpick; the family's selection bar (eu-look
+ * [EuSelectionBar]) replaces the inbox's bar with what can be done to all
+ * of them: read / unread, notifications, archive, delete, and behind More
+ * select all, pin, and — for one — everything its own menu has. Close or
+ * Back leaves. Every read goes by [Reading], the same path as opening the
+ * thread.
+ */
+@Composable
+internal fun InboxSelectionBar(
+    store: Store,
+    selection: EuSelection<Long>,
+    shown: List<Conv>,
+    roomy: Boolean,
+    oneMenu: @Composable (c: Conv, expanded: Boolean, dismiss: () -> Unit) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picked = shown.filter { it.id in selection }
+    var more by remember { mutableStateOf(false) }
+    var notifying by remember { mutableStateOf(false) }
+    var one by remember { mutableStateOf(false) }
+    var askDelete by remember { mutableStateOf(false) }
+    val anyUnread = picked.any { it.unread > 0 }
+    val allArchived = picked.isNotEmpty() && picked.all { it.archived }
+    val allPinned = picked.isNotEmpty() && picked.all { it.pinned }
+    /** Does [block] to every picked conversation off the main thread; [end] leaves the selection (the rows may go). */
+    fun each(end: Boolean = true, block: (Conv) -> Unit) {
+        val list = picked
+        if (end) selection.clear()
+        scope.launch(Dispatchers.IO) { for (c in list) runCatching { block(c) } }
+    }
+    val tip = EuTouchTooltip
+    EuSelectionBar(selection.size, onClose = { selection.clear() }, tooltip = tip) {
+        if (roomy) EuIconAction(Icons.Outlined.SelectAll, "Select all", { selection.selectAll(shown.map { it.id }) },
+            enabled = !EuSelections.allPicked(selection.keys, shown.map { it.id }), tooltip = tip)
+        // read while any picked is unread; once all are read, the same place turns them unread
+        if (anyUnread) EuIconAction(Icons.Outlined.MarkChatRead, "Mark read", { each(end = false) { Reading.markRead(context, store, it) } }, tooltip = tip)
+        else EuIconAction(Icons.Outlined.MarkChatUnread, "Mark unread", { each(end = false) { Reading.markUnread(context, store, it) } }, tooltip = tip)
+        Box {
+            EuIconAction(Icons.Outlined.Notifications, "Notifications", { notifying = true }, tooltip = tip)
+            DropdownMenu(expanded = notifying, onDismissRequest = { notifying = false }) {
+                for ((state, label) in listOf(0 to "As usual", 2 to "Always through", 1 to "Quiet")) {
+                    val all = picked.isNotEmpty() && picked.all { it.notify == state }
+                    DropdownMenuItem({ Text(label, color = if (all) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
+                        { notifying = false; each(end = false) { store.setNotify(it.id, state) } })
+                }
+            }
+        }
+        if (allArchived) EuIconAction(Icons.Outlined.Unarchive, "Unarchive", { each { store.setArchived(it.id, false) } }, tooltip = tip)
+        else EuIconAction(Icons.Outlined.Archive, "Archive", { each { store.setArchived(it.id, true) } }, tooltip = tip)
+        EuTooltipBox("Delete", mouse = false) {
+            androidx.compose.material3.IconButton(onClick = { askDelete = true }) { EuDeleteIcon("Delete") }
+        }
+        Box {
+            EuIconAction(Icons.Outlined.MoreVert, "More", { more = true }, tooltip = tip)
+            DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                if (!roomy) DropdownMenuItem({ Text("Select all") }, { more = false; selection.selectAll(shown.map { it.id }) },
+                    enabled = !EuSelections.allPicked(selection.keys, shown.map { it.id }))
+                if (anyUnread && picked.any { it.unread == 0 }) DropdownMenuItem({ Text("Mark unread") }, { more = false; each(end = false) { Reading.markUnread(context, store, it) } })
+                DropdownMenuItem({ Text(if (allPinned) "Unpin" else "Pin to top") }, { more = false; val on = !allPinned; each(end = false) { store.setPinned(it.id, on) } })
+                if (picked.size == 1) DropdownMenuItem({ Text("More for ${picked[0].title}…") }, { more = false; one = true })
+            }
+            picked.singleOrNull()?.let { c -> oneMenu(c, one) { one = false } }
+        }
+    }
+    if (askDelete) {
+        val n = picked.size
+        val texts = picked.any { it.pkg == Sms.PKG }
+        AlertDialog(
+            onDismissRequest = { askDelete = false },
+            title = { Text(if (n == 1) "Delete this conversation?" else "Delete $n conversations?") },
+            text = {
+                Text("Removes what eumessages kept of " + (if (n == 1) "“${picked[0].title}”" else "them") + ". Nothing changes in the apps they came from" +
+                    (if (texts) ", and the phone keeps its texts." else "."))
+            },
+            confirmButton = { TextButton({ askDelete = false; each { store.deleteConv(it.id) } }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton({ askDelete = false }) { EuLabel("Cancel") } },
+        )
+    }
+}
+
+/**
+ * MARK ALL READ (Jim, 2026-11-20: "eumessages mark all as read button
+ * available"): every conversation in the list as it stands — the side, the
+ * filter, the search — read, each by its own route ([Reading]). Ghosted
+ * while nothing there is unread. eumail's threads are said, not marked: its
+ * seam is read-only.
+ */
+@Composable
+internal fun MarkAllReadButton(store: Store, shown: List<Conv>?, mailUnread: Int, enabled: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val unread = shown.orEmpty().count { it.unread > 0 }
+    EuIconAction(
+        Icons.Outlined.DoneAll, "Mark all read",
+        onClick = {
+            val list = shown.orEmpty()
+            scope.launch {
+                val n = withContext(Dispatchers.IO) { Reading.markAllRead(context, store, list) }
+                val said = listOfNotNull(
+                    if (n > 0) (if (n == 1) "1 conversation marked read" else "$n conversations marked read") else null,
+                    if (mailUnread > 0) "eumail's mail stays unread until it is read in eumail" else null,
+                ).joinToString(". ")
+                if (said.isNotEmpty()) Toast.makeText(context, said, Toast.LENGTH_SHORT).show()
+            }
+        },
+        enabled = enabled && (unread > 0 || mailUnread > 0),
+        tooltip = EuTouchTooltip,
+    )
+}

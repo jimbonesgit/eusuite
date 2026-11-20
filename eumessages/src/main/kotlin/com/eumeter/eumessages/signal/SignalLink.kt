@@ -333,10 +333,12 @@ object SignalLink {
         if (!conv.key.startsWith(ACI)) return
         val to = conv.key.removePrefix(ACI)
         val store = Store.get(context)
+        // which messages were unread, read NOW (before the count here goes to 0: Reading.markRead calls this first)
+        val times = runCatching { store.unreadMessages(conv.id, max = conv.unread.coerceIn(1, 50)).map { it.time } }.getOrDefault(emptyList())
+        if (times.isEmpty()) return
         io.execute {
             runCatching {
                 val acct = SignalStore.get(context).account() ?: return@runCatching
-                val times = store.unreadMessages(conv.id).map { it.time }.ifEmpty { return@runCatching }
                 val now = System.currentTimeMillis()
                 if (acct.readReceipts) deliver(context, to, SignalProtos.contentWithReceipt(SignalProtos.ReceiptType.READ, times), now)
                 deliver(context, acct.aci, SignalProtos.contentWithReadSync(times.map { SignalProtos.ReadMark(to, it) }), now, excludeSelf = true)

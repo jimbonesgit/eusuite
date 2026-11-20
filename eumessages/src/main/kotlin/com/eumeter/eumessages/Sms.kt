@@ -197,7 +197,24 @@ object Sms {
             }
         }
     }
+
+    /** Marked unread here: the newest text from them is unread again in the phone's texts (only the SMS app may write that). */
+    fun markUnread(context: Context, key: String) {
+        if (!isDefault(context)) return
+        io.execute {
+            runCatching {
+                var newest = -1L
+                context.contentResolver.query(Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS), null, null, Telephony.Sms.DATE + " DESC")?.use { c ->
+                    while (c.moveToNext()) if (SmsRules.key(c.getString(1).orEmpty()) == key) { newest = c.getLong(0); break }
+                }
+                if (newest >= 0) context.contentResolver.update(
+                    Uri.withAppendedPath(Telephony.Sms.CONTENT_URI, newest.toString()), ContentValues().apply { put(Telephony.Sms.READ, 0) }, null, null,
+                )
+            }
+        }
+    }
 }
+
 
 /** Texts delivered to the SMS app (SMS_DELIVER, sent by Android only to the SMS app; guarded by BROADCAST_SMS). */
 class SmsDeliverReceiver : BroadcastReceiver() {

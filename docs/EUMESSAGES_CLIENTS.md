@@ -82,6 +82,27 @@ person's other devices; reads on other devices mark it read here. For
 notification-sourced chats the old rule stands (reading here tells nobody
 unless "mark read there").
 
+**One path for read (2026-11-20, `Reading.kt`).** Opening a thread, the
+row's menu, the selection bar, Mark all read, eumessages' own notification
+and the computer link all go through `Reading.markRead`: texts → the
+phone's message store (only as the SMS app; Mark unread puts the newest
+text back to unread there too); Signal one-to-one → read receipt (if the
+account sends them) + read sync; Signal groups → here only; a
+notification-sourced chat → here, and the app's own "mark as read" button
+when "Reading here marks it read there" is on (or the press means the app,
+as eumessages' own notification's Mark read); eumail's threads → not
+marked (eumail's seam is read-only; Mark all read says so). The desktop
+marks read there, closes its notifications and tells the phone, which uses
+the same path.
+
+**Several at once (2026-11-20).** A long press on a row of the list
+picks it (eu-look `EuSelectionBar`, the family's selection); actions: read
+/ unread, notifications (as usual / always through / quiet), archive /
+unarchive, delete (asks), select all, pin, and for one its whole menu.
+**Mark all read** (`DoneAll`) in the top bar reads everything the list
+shows: the side, the filters, the search. The same on the desktop
+(long press or Ctrl+click).
+
 **Sending.** Every send path (thread, notification Reply, send-later,
 the computer link) goes through `InboxService.reply`, which hands
 conversations eumessages carries itself to their own route

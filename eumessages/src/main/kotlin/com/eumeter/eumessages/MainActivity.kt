@@ -444,6 +444,12 @@ private fun Inbox(
     BackHandler(picking != null || searching || filtered) {
         when { picking != null && !searching -> picking(); searching -> { searching = false; query = "" }; else -> clear() }
     }
+    // SEVERAL AT ONCE: a long press on a row picks it (Selecting.kt); Back leaves the selection first
+    val selection = com.eumeter.look.rememberEuSelection<Long>()
+    BackHandler(selection.active) { selection.clear() }
+    LaunchedEffect(hits) { hits?.let { h -> selection.keepOnly(h.map { it.conv.id }) } }
+    LaunchedEffect(picking != null) { if (picking != null) selection.clear() }
+    val pick: (Long) -> Unit = { id -> selection.toggle(id) }
     if (archived && archivedCount == 0) archived = false
     if (unreadOnly && unreadCount == 0 && hits?.isEmpty() == true) unreadOnly = false
     if (later && laterCount == 0 && hits?.isEmpty() == true) later = false
@@ -451,7 +457,9 @@ private fun Inbox(
     val grid = look.home == 1 && picking == null && !filtered && !searching && !onEmailSide
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (selection.active) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            InboxSelectionBar(store, selection, hits.orEmpty().map { it.conv }, roomy = maxWidth >= 520.dp) { c, expanded, dismiss -> ConvMenu(store, c, expanded, dismiss) }
+        } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (searching) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true, shape = RoundedCornerShape(26.dp),
@@ -468,6 +476,8 @@ private fun Inbox(
                 IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search") }
                 if (picking != null) IconButton(onClick = picking) { Icon(Icons.Outlined.Close, "Cancel") }
                 else {
+                    // every conversation this list shows (side, filter, search), each read by its own route
+                    MarkAllReadButton(store, hits?.map { it.conv }, mailUnread = mail.sumOf { it.unread }, enabled = content == null)
                     IconButton(onClick = compose) { Icon(Icons.Outlined.Add, "New") }
                     // the gear: the few things flipped often, then the way to everything else
                     EuGearMenu(onOpenSettings = openSettings) {
@@ -544,7 +554,7 @@ private fun Inbox(
                     // ONE PLACE: chats and eumail's threads in one list, newest first
                     items(MailView.mix(hits, mail), key = { r -> if (r is MailView.Row.Conv) r.hit.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }) { r ->
                         when (r) {
-                            is MailView.Row.Conv -> ConvRow(store, r.hit, showSource = source == null) { open(r.hit.conv.id) }
+                            is MailView.Row.Conv -> ConvRow(store, r.hit, showSource = source == null, selection, picking == null, pick) { open(r.hit.conv.id) }
                             is MailView.Row.Mail -> MailThreadRow(r.thread, showSource = true)
                         }
                     }
@@ -555,7 +565,7 @@ private fun Inbox(
                     if (mail.isNotEmpty() && hits.isNotEmpty() && onEmailSide && query.isBlank()) item("capturedHead") {
                         Text("From mail apps' notifications", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    items(hits, key = { it.conv.id }) { h -> ConvRow(store, h, showSource = source == null) { open(h.conv.id) } }
+                    items(hits, key = { it.conv.id }) { h -> ConvRow(store, h, showSource = source == null, selection, picking == null, pick) { open(h.conv.id) } }
                 }
             }
         }
@@ -575,7 +585,11 @@ internal fun Chip(label: String, pkg: String?, on: Boolean, small: Boolean = fal
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ConvRow(store: Store, h: Hit, showSource: Boolean, onOpen: () -> Unit) {
+private fun ConvRow(
+    store: Store, h: Hit, showSource: Boolean,
+    selection: com.eumeter.look.EuSelection<Long>? = null, canPick: Boolean = false, pick: (Long) -> Unit = {},
+    onOpen: () -> Unit,
+) {
     val c = h.conv
     val context = LocalContext.current
     val look = LocalLook.current
@@ -583,9 +597,17 @@ private fun ConvRow(store: Store, h: Hit, showSource: Boolean, onOpen: () -> Uni
     val unread = c.unread > 0
     val colors = MaterialTheme.colorScheme
     val own = parseColor(c.color)
+    val selecting = canPick && selection?.active == true
+    val picked = selecting && c.id in selection!!
     Box {
         Row(
-            Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = { menu = true }).padding(horizontal = 16.dp, vertical = if (look.compact) 5.dp else 10.dp),
+            Modifier.fillMaxWidth()
+                // picked: the family's selected ground; while anything is picked a tap picks, else it opens
+                .background(if (picked) colors.secondaryContainer else Color.Transparent)
+                .combinedClickable(
+                    onClick = { if (selecting) pick(c.id) else onOpen() },
+                    onLongClick = { if (canPick && selection != null) pick(c.id) else menu = true },
+                ).padding(horizontal = 16.dp, vertical = if (look.compact) 5.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // a conversation with a colour of its own wears it as a ring round its face
@@ -654,7 +676,7 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
     }
     DropdownMenu(expanded = expanded, onDismissRequest = dismiss) {
         DropdownMenuItem({ Text(if (c.pinned) "Unpin" else "Pin to top") }, { io { store.setPinned(c.id, !c.pinned) } })
-        DropdownMenuItem({ Text(if (c.unread > 0) "Mark read" else "Mark unread") }, { io { if (c.unread > 0) store.markRead(c.id) else store.markUnread(c.id) }; if (c.unread == 0) onGone() })
+        DropdownMenuItem({ Text(if (c.unread > 0) "Mark read" else "Mark unread") }, { io { if (c.unread > 0) Reading.markRead(context, store, c) else Reading.markUnread(context, store, c) }; if (c.unread == 0) onGone() })
         DropdownMenuItem({ Text(if (c.remindAt > 0) "To answer ${momentLabel(context, c.remindAt)}" else "Answer later…") }, { dismiss(); laterOpen = true })
         if (!more) {
             DropdownMenuItem({ Text(if (c.archived) "Unarchive" else "Archive") }, { io { store.setArchived(c.id, !c.archived) }; if (!c.archived) onGone() })
@@ -878,10 +900,8 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
     DisposableEffect(id) { store.openConv = id; Notifier.cancel(context, id); onDispose { store.openConv = -1 } }
     LaunchedEffect(id, conv.unread) {
         if (conv.unread > 0) {
-            // what eumessages carries itself is read where the app keeps it; anything else only by the person's rule
-            if (OwnRoutes.owns(conv.pkg, conv.key)) OwnRoutes.markRead(context, conv)
-            else if (store.markReadThere) InboxService.markReadThere(context, conv.pkg, conv.key)
-            withContext(Dispatchers.IO) { store.markRead(id) }
+            // what eumessages carries itself is read where the app keeps it; anything else only by the person's rule (Reading)
+            withContext(Dispatchers.IO) { Reading.markRead(context, store, conv) }
         }
     }
     val app = remember(conv.pkg) { appLabel(context, conv.pkg) }
