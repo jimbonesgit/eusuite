@@ -703,7 +703,7 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
             Column {
                 for ((state, label, what) in listOf(
                     Triple(0, "As usual", "Notified like everything else: at once, or at the next round if you keep rounds."),
-                    Triple(2, "Always through", "Notified at once, even between rounds."),
+                    Triple(2, "Always through", "Notified at once, even between rounds — and while notifications show only in eumeter's bell (a room, a session, or always)."),
                     Triple(1, "Quiet", "Its messages arrive and wait in the inbox. Nothing is raised: no notification, no unread count."),
                 )) Column(Modifier.fillMaxWidth().clickable { notifying = false; scope.launch(Dispatchers.IO) { store.setNotify(c.id, state) } }.padding(vertical = 9.dp)) {
                     Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = if (c.notify == state) FontWeight.Bold else FontWeight.Normal, color = if (c.notify == state) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
