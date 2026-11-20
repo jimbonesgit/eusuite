@@ -176,8 +176,11 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
-    // the arranged grid's rows (ArrangedGrid) — a list of rows, so it restores like the list
-    val gridState = rememberLazyListState()
+    // the arranged grid's pages, each with its own scroll (ArrangedGrid: eumeter's pages), and its undo chip
+    val gridScrolls = com.eumeter.ui.grid.rememberTileGridScrolls()
+    var gridPage by remember { mutableIntStateOf(memory[3]) }
+    val gridUndo = com.eumeter.ui.grid.rememberGridUndo()
+    val density = androidx.compose.ui.platform.LocalDensity.current
     // LIST OR GRID, PER FOLDER (2026-11-18), and the grid's arrangement: stored only once someone changes them
     val gridOn = prefs.gridFor(loc)
     var arranging by remember(loc) { mutableStateOf(false) }
@@ -193,14 +196,14 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         if (!restored && listing?.getOrNull() != null) {
             restored = true
             if (memory[0] > 0 || memory[1] > 0) runCatching { listState.scrollToItem(memory[0], memory[1]) }
-            if (memory[2] > 0 || memory[3] > 0) runCatching { gridState.scrollToItem(memory[2], memory[3]) }
+            if (memory[2] > 0) runCatching { gridScrolls.of(memory[3]).scrollTo(memory[2]) }
         }
     }
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
             if (restored) {
                 memory[0] = listState.firstVisibleItemIndex; memory[1] = listState.firstVisibleItemScrollOffset
-                memory[2] = gridState.firstVisibleItemIndex; memory[3] = gridState.firstVisibleItemScrollOffset
+                memory[2] = gridScrolls.of(gridPage).value; memory[3] = gridPage
             }
         }
     }
@@ -284,7 +287,6 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     val arranged = remember(loc, prefs.folderVersion) { prefs.arrangementOf(loc) }
     val placed = remember(shown, arranged, canArrange) { FolderLayout.place(shown.map { it.name }, if (canArrange) arranged else emptyMap()) }
     if (!canArrange && arranging) arranging = false
-    val gridBands = remember(placed) { FolderLayout.bands(placed) }
 
     // EUMETER'S PARTS (RecordRoles, docs/EUFILES_RECORD_OPS.md): inside eumeter's folder, or its own view of cabinets and
     // rooms, each thing's role — what eumeter knows it as, and so what eufiles may do to it or ask eumeter to do.
@@ -373,8 +375,12 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         }
     }
     fun bringIntoView(i: Int) = scope.launch {
-        if (gridOn) { shown.getOrNull(i)?.let { placed[it.name] }?.let { c -> val b = gridBands.indexOfFirst { c.row in it }; val v = gridState.layoutInfo.visibleItemsInfo
-            if (b >= 0 && (v.size < 3 || b <= v.first().index || b >= v.last().index)) gridState.scrollToItem(maxOf(0, b - 1)) } }
+        if (gridOn) { shown.getOrNull(i)?.let { placed[it.name] }?.let { c ->
+            if (c.page != gridPage) gridPage = c.page
+            val sc = gridScrolls.of(c.page)
+            val stride = with(density) { (GRID_ROW + GRID_GAP).toPx() }
+            val top = (c.row * stride).toInt(); val bottom = ((c.row + c.rowSpan) * stride).toInt()
+            if (top < sc.value || bottom > sc.value + sc.viewportSize) sc.scrollTo(maxOf(0, top - stride.toInt())) } }
         else { val v = listState.layoutInfo.visibleItemsInfo; if (v.size < 3 || i <= v.first().index || i >= v.last().index) listState.scrollToItem(maxOf(0, i - 2)) }
     }
     fun columns(): Int = if (!gridOn) 1 else FolderLayout.PER_ROW
@@ -546,16 +552,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                         val before = arranged
                         prefs.arrange(loc, emptyMap()); prefs.did("Put back in order") { prefs.arrange(loc, before) }
                     }) { EuLabel("Put back in order", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    // eumeter's Done (HomeHeader): tonal, the check and the word
-                    FilledTonalButton(
-                        onClick = { arranging = false },
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                        modifier = Modifier.height(38.dp),
-                    ) {
-                        Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        EuLabel("Done")
-                    }
+                    // eumeter's Done (HomeHeader's, the same component)
+                    com.eumeter.ui.grid.EditDoneButton(onDone = { arranging = false })
                 }
             }
         }
@@ -636,16 +634,23 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 } }
                 if (shown.isEmpty() && searching && q.isNotEmpty() && deepNote == null) Quiet("Nothing called that " + if (deepOn) "here or below." else "in this folder.")
                 if (gridOn) Column(Modifier.fillMaxSize()) {
-                    ArrangedGrid(shown, ::keyOf, nameOf = { it.name }, placed = placed, arranging = arranging, state = gridState,
+                    ArrangedGrid(shown, ::keyOf, nameOf = { it.name }, placed = placed, arranging = arranging,
+                        scrolls = gridScrolls, page = gridPage, onPage = { gridPage = it }, undo = gridUndo,
+                        onPhone = lib.deviceNoun == "phone",
                         onArrange = { if (canArrange) { selected = emptySet(); arranging = true } },
                         onDone = { arranging = false },
                         onTileMenu = { i -> selected = emptySet(); cursor = shown.indexOf(i); ctx = Ctx(i, pressAt) },
-                        onChange = { now, what ->
+                        onChange = { now, what, undoLabel ->
                             val before = arranged
                             // A MOVE IS WHAT THE GRID SHOWS CHANGING (Jim, 2026-11-20: "says moved when you didn't move it"):
                             // dropped back where it stood, the stored map may differ (the folder pinned as it stands) but
                             // nothing on screen does — then nothing is written and nothing is said.
-                            if (FolderLayout.changes(shown.map { it.name }, before, now)) { prefs.arrange(loc, now); prefs.did(what) { prefs.arrange(loc, before) } }
+                            if (FolderLayout.changes(shown.map { it.name }, before, now)) {
+                                prefs.arrange(loc, now); prefs.did(what) { prefs.arrange(loc, before) }
+                                // the same undo on eumeter's chip while arranging: it takes this change back, once
+                                val mine = prefs.undos.lastOrNull()
+                                gridUndo.offer(undoLabel) { if (mine != null && prefs.undos.lastOrNull() === mine) prefs.undoLast() }
+                            }
                         }) { i ->
                         val idx = shown.indexOf(i)
                         val sel = keyOf(i) in selected

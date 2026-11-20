@@ -61,4 +61,21 @@ class TilePlacementTest {
     @Test fun aDropOnItsOwnCellChangesNothing() {
         assertTrue(TilePlacement.dropped(mapOf(1L to Cell(0, 0)), 1, 0, 0).isEmpty())
     }
+
+    @Test fun pagesAreEumetersEachTileOnItsOwnAndTheEdgeCarriesToTheNext() {
+        val placed = mapOf(1L to Cell(0, 0), 2L to Cell(2, 0))
+        assertEquals(listOf(0), TilePlacement.pages(placed))
+        // carried right: a new page, its first free place
+        val ch = TilePlacement.movedToPage(placed, 2, +1)
+        assertEquals(mapOf(2L to Cell(0, 0, page = 1)), ch)
+        val after = placed + ch
+        assertEquals(listOf(0, 1), TilePlacement.pages(after))
+        // the same cell on two pages is no overlap; a drop bumps only its own page
+        val p = TilePlacement.place(listOf(Tile(1, "conv", "1", 0, 0), Tile(2, "conv", "2", 0, 0, page = 1)))
+        assertEquals(Cell(0, 0), p[1]); assertEquals(Cell(0, 0, page = 1), p[2])
+        assertEquals(mapOf(2L to Cell(2, 0, page = 1)), TilePlacement.dropped(p, 2, 2, 0))
+        // an arrival lands on the page it is given; carried left past the first page: a new page before it
+        assertEquals(Cell(2, 0, page = 1), TilePlacement.arrival(p.values, page = 1))
+        assertEquals(-1, TilePlacement.movedToPage(after, 1, -1).getValue(1).page)
+    }
 }

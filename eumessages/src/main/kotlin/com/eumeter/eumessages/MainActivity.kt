@@ -455,6 +455,9 @@ private fun Inbox(
     if (later && laterCount == 0 && hits?.isEmpty() == true) later = false
     if (space != null && space !in spaces && hits?.isEmpty() == true) space = null
     val grid = look.home == 1 && picking == null && !filtered && !searching && !onEmailSide
+    // the grid's edit mode and picker, shared with this bar: Done stands here, where eumeter's home header has it
+    val gridState = remember { GridHomeState() }
+    if (!grid && gridState.arranging) gridState.arranging = false
 
     Column(Modifier.fillMaxSize()) {
         if (selection.active) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -473,6 +476,12 @@ private fun Inbox(
                     when { picking != null -> "Send to…"; archived -> "Archived"; later -> "To answer"; space != null -> space!!; else -> "eumessages" },
                     style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
+                // ARRANGING THE GRID: eumeter's edit-mode header — the bar's buttons give way to one way in
+                // (eumeter: Organise; here: who goes on the grid) and eumeter's tonal Done
+                if (grid && gridState.arranging) {
+                    IconButton(onClick = { gridState.adding = true }, modifier = Modifier.size(38.dp)) { Icon(Icons.Outlined.Add, "Add to the grid") }
+                    com.eumeter.ui.grid.EditDoneButton(onDone = { gridState.arranging = false }, modifier = Modifier.padding(end = 12.dp))
+                } else {
                 IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search") }
                 if (picking != null) IconButton(onClick = picking) { Icon(Icons.Outlined.Close, "Cancel") }
                 else {
@@ -492,6 +501,7 @@ private fun Inbox(
                             Later.arm(context)
                         }
                     }
+                }
                 }
             }
         }
@@ -529,7 +539,7 @@ private fun Inbox(
         ) { for ((k, label) in carriedKinds) Chip(label, null, content == k, small = true) { val v = if (content == k) null else k; clear(); content = v } }
         when {
             content != null -> FoundList(store, content!!, open)
-            grid -> GridHome(store, open) { sp -> space = sp }
+            grid -> GridHome(store, gridState, open) { sp -> space = sp }
             hits == null -> {}
             hits.isEmpty() && mail.isEmpty() && onEmailSide && query.isBlank() -> Quiet(
                 if (hasEumail) "Mail from the inboxes you chose in eumail shows here." else "Mail that mail apps announce shows here. eumail, the family's mail app, would show your accounts' mail.",

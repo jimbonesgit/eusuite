@@ -39,9 +39,10 @@ data class Found(val msg: Msg, val conv: Long, val title: String, val pkg: Strin
 
 /**
  * A tile on the grid the person arranges: a conversation, or one of their groups. It stands on eumeter's home grid
- * (TilePlacement): [col], [row] and its span in that grid's cells; [col] < 0 = not placed yet (it takes the first free place).
+ * (TilePlacement): [col], [row] and its span in that grid's cells, on [page] (eumeter's pages); [col] < 0 = not placed yet
+ * (it takes the first free place).
  */
-data class Tile(val id: Long, val kind: String, val ref: String, val col: Int = -1, val row: Int = 0, val colSpan: Int = TilePlacement.SPAN, val rowSpan: Int = TilePlacement.ROWS)
+data class Tile(val id: Long, val kind: String, val ref: String, val col: Int = -1, val row: Int = 0, val colSpan: Int = TilePlacement.SPAN, val rowSpan: Int = TilePlacement.ROWS, val page: Int = 0)
 
 /** A message written and waiting: for its time, or for the few seconds in which it can still be taken back. [waiting] = its time came and it could not go by itself. */
 data class Pending(val id: Long, val conv: Long, val text: String, val due: Long, val waiting: Boolean)
@@ -88,7 +89,7 @@ data class Landed(val conv: Long, val fresh: Int)
  * text agree: apps re-post a conversation's whole unread run with every new
  * message, so the same rows arrive again and again and must land once.
  */
-class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 9) {
+class Store private constructor(context: Context) : SQLiteOpenHelper(context, "messages.db", null, 10) {
 
     /** Pictures that arrived with messages. */
     val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }
@@ -224,6 +225,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         v6(db)
         v7(db)
         v9(db)
+        v10(db)
         db.execSQL("CREATE TABLE source(pkg TEXT PRIMARY KEY, included INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0)")
     }
 
@@ -237,6 +239,11 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         db.execSQL("ALTER TABLE grid ADD COLUMN grow INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE grid ADD COLUMN gcs INTEGER NOT NULL DEFAULT ${TilePlacement.SPAN}")
         db.execSQL("ALTER TABLE grid ADD COLUMN grs INTEGER NOT NULL DEFAULT ${TilePlacement.ROWS}")
+    }
+
+    /** v10: a tile stands on a page, as eumeter's tiles do (TilePlacement); every tile there was stays on page 0. */
+    private fun v10(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE grid ADD COLUMN gpage INTEGER NOT NULL DEFAULT 0")
     }
 
     /** The old grid's arrangement, carried over cell for cell: every tile keeps its place and its size (TilePlacement.legacy). */
@@ -297,6 +304,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             v9(db)
             carryOldGrid(db)
         }
+        if (oldVersion < 10) v10(db)
     }
 
     /** Every conversation's reaction lines, read and placed (the v8 upgrade). */
@@ -702,18 +710,18 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
 
     // ── the grid ────────────────────────────────────────────────────────────
 
-    fun tiles(): List<Tile> = readableDatabase.rawQuery("SELECT id, kind, ref, gcol, grow, gcs, grs FROM grid ORDER BY pos, id", null).use { c ->
-        buildList { while (c.moveToNext()) add(Tile(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3), c.getInt(4), c.getInt(5), c.getInt(6))) }
+    fun tiles(): List<Tile> = readableDatabase.rawQuery("SELECT id, kind, ref, gcol, grow, gcs, grs, gpage FROM grid ORDER BY pos, id", null).use { c ->
+        buildList { while (c.moveToNext()) add(Tile(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3), c.getInt(4), c.getInt(5), c.getInt(6), c.getInt(7))) }
     }
 
-    /** A tile arrives in the first free place of the grid (eumeter's rule for an arrival). */
+    /** A tile arrives in the first free place of [page] (eumeter's rule for an arrival). */
     @Synchronized
-    fun addTile(kind: String, ref: String) {
+    fun addTile(kind: String, ref: String, page: Int = 0) {
         val db = writableDatabase
         val next = db.rawQuery("SELECT COALESCE(MAX(pos), -1) + 1 FROM grid", null).use { it.moveToFirst(); it.getInt(0) }
-        val at = TilePlacement.arrival(TilePlacement.place(tiles()).values)
+        val at = TilePlacement.arrival(TilePlacement.place(tiles()).values, page = page)
         db.insertWithOnConflict("grid", null, ContentValues().apply {
-            put("pos", next); put("kind", kind); put("ref", ref); put("gcol", at.col); put("grow", at.row); put("gcs", at.colSpan); put("grs", at.rowSpan)
+            put("pos", next); put("kind", kind); put("ref", ref); put("gcol", at.col); put("grow", at.row); put("gcs", at.colSpan); put("grs", at.rowSpan); put("gpage", at.page)
         }, SQLiteDatabase.CONFLICT_IGNORE)
         bump()
     }
@@ -727,7 +735,7 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         val db = writableDatabase
         db.beginTransaction()
         try {
-            for ((id, c) in cells) db.update("grid", ContentValues().apply { put("gcol", c.col); put("grow", c.row); put("gcs", c.colSpan); put("grs", c.rowSpan) }, "id=?", arrayOf(id.toString()))
+            for ((id, c) in cells) db.update("grid", ContentValues().apply { put("gcol", c.col); put("grow", c.row); put("gcs", c.colSpan); put("grs", c.rowSpan); put("gpage", c.page) }, "id=?", arrayOf(id.toString()))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         bump()

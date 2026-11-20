@@ -6,11 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,52 +20,51 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.eumeter.look.EuIconAction
 import com.eumeter.look.EuLabel
-import com.eumeter.look.EuTouchTooltip
-import com.eumeter.ui.grid.EditPickBar
-import com.eumeter.ui.grid.EditTileGrid
 import com.eumeter.ui.grid.EditTileLook
-import com.eumeter.ui.grid.PanelGridItem
-import com.eumeter.ui.grid.PanelGridLayout
-import com.eumeter.ui.model.PanelBox
+import com.eumeter.ui.grid.GridEdit
+import com.eumeter.ui.grid.PagedTile
+import com.eumeter.ui.grid.PagedTileGrid
+import com.eumeter.ui.grid.rememberGridUndo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** A tile with what it stands for looked up: its conversation, or the conversations of its group. */
 private class Placed(val tile: Tile, val conv: Conv?, val members: List<Conv>)
 
-/** The grid's width at most (eumeter's home is one page wide on the desktop too; ui-core's ArrangedGrid keeps the same). */
-private val GRID_MAX_WIDTH = 720.dp
+/** What the screen around the grid shares with it: whether it is being arranged, and whether the picker is open
+ *  (eumeter's home has Done and its ways in the header, not on the grid: [com.eumeter.ui.grid.EditDoneButton]). */
+@Stable
+class GridHomeState {
+    var arranging by mutableStateOf(false)
+    var adding by mutableStateOf(false)
+    /** The page on screen (eumeter's pages). */
+    var page by mutableIntStateOf(0)
+}
 
 /**
  * THE GRID — eumeter's home grid, for people (Jim, 2026-11-14: "arrange
@@ -79,13 +75,18 @@ private val GRID_MAX_WIDTH = 720.dp
  * This file is only eumessages' ADAPTER, as eumeter's phone has
  * EditPanelGrid, its desktop HomeEditGrid and eufiles ArrangedGrid: the
  * grid itself is ui-core's, the same files compiled here (build.gradle.kts):
- * - ordinarily, [PanelGridLayout] places the tiles — 8 columns of 36 dp
- *   rows, 8 dp gaps — so tiles look, size and stand as eumeter's do;
+ * [PagedTileGrid] puts eumeter's pieces together as eumeter's home does —
+ * - pages side by side under eumeter's page dots, each shown by
+ *   PanelGridLayout: 8 columns of 36 dp rows, 8 dp gaps, so tiles look, size
+ *   and stand as eumeter's do;
  * - a HOLD (on a tile, or on empty space) is eumeter's way into EDIT MODE,
- *   ui-core's [EditTileGrid]: drag to move (neighbours bump aside, shown
- *   while the drag is in hand), drag a corner to resize, the ✕ takes a tile
- *   off the grid, a hold picks and the pick bar ([EditPickBar]) sizes the
- *   picked together; a tap on empty space puts the picked down, then leaves.
+ *   ui-core's EditTileGrid: drag to move (neighbours bump aside, shown while
+ *   the drag is in hand), drag a corner to resize, hold at the edge to carry
+ *   a tile to the next page (or a new one), the ✕ takes a tile off the grid,
+ *   a hold picks and the pick bar sizes the picked together; the undo chip
+ *   takes the last change back; a tap on empty space puts the picked down,
+ *   then leaves — and so does Done, in the bar above, where eumeter's home
+ *   has it ([GridHomeState]).
  * Every placement question is eumeter's rules ([com.eumeter.ui.grid.GridEdit],
  * through [TilePlacement]); what changes is written to eumessages' store.
  *
@@ -93,9 +94,8 @@ private val GRID_MAX_WIDTH = 720.dp
  * fading over three months) — the only signal on it besides an unread
  * count. Nothing here ranks or scores anyone.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun GridHome(store: Store, open: (Long) -> Unit, openSpace: (String) -> Unit) {
+fun GridHome(store: Store, state: GridHomeState, open: (Long) -> Unit, openSpace: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val placed = loaded(store, initial = null as List<Placed>?) {
         store.tiles().mapNotNull { t ->
@@ -105,13 +105,16 @@ fun GridHome(store: Store, open: (Long) -> Unit, openSpace: (String) -> Unit) {
     } ?: return
     // where every shown tile stands (a tile without a cell yet takes the first free place)
     val cells = remember(placed) { TilePlacement.place(placed.map { it.tile }) }
-    var arranging by remember { mutableStateOf(false) }
-    var adding by remember { mutableStateOf(false) }
-    var picked by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    val done = { if (picked.isNotEmpty()) picked = emptySet() else arranging = false }
-    BackHandler(arranging) { done() }
-    fun write(changes: Map<Long, TilePlacement.Cell>) { if (changes.isNotEmpty()) scope.launch(Dispatchers.IO) { store.setTileCells(changes) } }
-    fun remove(id: Long) { picked = picked - id; scope.launch(Dispatchers.IO) { store.removeTile(id) } }
+    val undo = rememberGridUndo()
+    BackHandler(state.arranging) { state.arranging = false }
+    /** Tiles to new cells, and the undo that puts them back where they stood. */
+    fun write(changes: Map<Long, TilePlacement.Cell>, undoLabel: String) {
+        if (changes.isEmpty()) return
+        val before = changes.keys.mapNotNull { id -> cells[id]?.let { id to it } }.toMap()
+        scope.launch(Dispatchers.IO) { store.setTileCells(changes) }
+        undo.offer(undoLabel) { scope.launch(Dispatchers.IO) { store.setTileCells(before) } }
+    }
+    fun remove(id: Long) { scope.launch(Dispatchers.IO) { store.removeTile(id) } }
 
     if (placed.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -122,76 +125,42 @@ fun GridHome(store: Store, open: (Long) -> Unit, openSpace: (String) -> Unit) {
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(18.dp))
-            FilledTonalButton(onClick = { adding = true }) { EuLabel("Choose who goes here") }
+            FilledTonalButton(onClick = { state.adding = true }) { EuLabel("Choose who goes here") }
         }
-        if (adding) TilePicker(store) { adding = false }
+        if (state.adding) TilePicker(store, state.page) { state.adding = false }
         return
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val w = minOf(maxWidth - 24.dp, GRID_MAX_WIDTH).coerceAtLeast(0.dp)
-        val scroll = rememberScrollState()
-        if (!arranging) {
-            val arrange by rememberUpdatedState { arranging = true }
-            // a hold on empty space arranges, as on eumeter's home (a hold on a tile does too: the tile takes it)
-            Column(Modifier.width(w).fillMaxSize().verticalScroll(scroll).pointerInput(Unit) { detectTapGestures(onLongPress = { arrange() }) }) {
-                Spacer(Modifier.height(8.dp))
-                PanelGridLayout(
-                    items = placed.mapNotNull { p ->
-                        val c = cells[p.tile.id] ?: return@mapNotNull null
-                        PanelGridItem(PanelBox(id = p.tile.id, gridCol = c.col, gridRow = c.row, gridColSpan = c.colSpan, gridRowSpan = c.rowSpan)) {
-                            TileFace(
-                                store, p, c, arranging = false,
-                                onTap = { if (p.conv != null) open(p.conv.id) else openSpace(p.tile.ref) },
-                                onHold = { arranging = true },
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.fillMaxWidth().height(160.dp))
-            }
-        } else Box(Modifier.width(w).fillMaxSize()) {
-            // ── EDIT MODE: eumeter's, the same code ──
-            val tiles = placed.mapNotNull { p -> cells[p.tile.id]?.let { c -> p to com.eumeter.ui.grid.GridEdit.Box(p.tile.id, c.col, c.row, c.colSpan, c.rowSpan, isSpacer = true) } }
-            Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                // above the grid while arranging: how, the way to add, and Done
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Drag to move, a corner to resize. Tap empty space when done.", Modifier.weight(1f).padding(start = 4.dp),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    EuIconAction(Icons.Outlined.Add, "Add to the grid", { adding = true }, tooltip = EuTouchTooltip)
-                    EuIconAction(Icons.Outlined.Check, "Done", { picked = emptySet(); arranging = false }, tint = MaterialTheme.colorScheme.primary, tooltip = EuTouchTooltip)
-                }
-                EditTileGrid(
-                    items = tiles,
-                    boxOf = { it.second },
-                    lookOf = { (p, _) -> EditTileLook(label = p.conv?.title ?: p.tile.ref, face = { TileFace(store, p, cells.getValue(p.tile.id), arranging = true, onTap = {}, onHold = {}) }) },
-                    onMove = { id, c, r, _, _ -> write(TilePlacement.dropped(cells, id, c, r)) },
-                    onDisplace = { id, c, r, _, _ -> write(TilePlacement.dropped(cells, id, c, r)) },
-                    onRemove = ::remove,
-                    onOpenSettings = null,
-                    onResizeWithPush = { id, _, _, cs, rs, pushes -> write(TilePlacement.resized(cells, id, cs, rs, pushes)) },
-                    picked = picked,
-                    onTogglePick = { id -> picked = if (id in picked) picked - id else picked + id },
-                    onDeadSpaceTap = done,
-                )
-                // below the grid, as on eumeter's home: a tap on nothing is the way out
-                Spacer(Modifier.fillMaxWidth().height(160.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = done))
-            }
-            val pickedBoxes = tiles.map { it.second }.filter { it.id in picked }
-            if (pickedBoxes.isNotEmpty()) EditPickBar(
-                picked = pickedBoxes,
-                onCancel = { picked = emptySet() },
-                onSettings = null,
-                onRemove = ::remove,
-                onSize = { cs, rs -> write(TilePlacement.resizedAll(cells, pickedBoxes.map { it.id }, cs, rs)) },
-                onNewDrawer = null,
-                hint = "Hold a tile to pick it too.",
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
+    val byId = remember(placed) { placed.associateBy { it.tile.id } }
+    val tiles = remember(placed, cells) {
+        placed.mapNotNull { p -> cells[p.tile.id]?.let { c -> PagedTile(p, c.page, GridEdit.Box(p.tile.id, c.col, c.row, c.colSpan, c.rowSpan, isSpacer = true)) } }
     }
-    if (adding) TilePicker(store) { adding = false }
+    PagedTileGrid(
+        tiles = tiles,
+        currentPage = state.page,
+        onPageChange = { state.page = it },
+        editing = state.arranging,
+        onEdit = { state.arranging = true },
+        onDone = { state.arranging = false },
+        face = { p ->
+            TileFace(
+                store, p, cells.getValue(p.tile.id), arranging = false,
+                onTap = { if (p.conv != null) open(p.conv.id) else openSpace(p.tile.ref) },
+                onHold = { state.arranging = true },
+            )
+        },
+        editLook = { p -> EditTileLook(label = p.conv?.title ?: p.tile.ref, face = { TileFace(store, p, cells.getValue(p.tile.id), arranging = true, onTap = {}, onHold = {}) }) },
+        onMove = { id, c, r -> write(TilePlacement.dropped(cells, id, c, r), "Undo move") },
+        onResize = { id, cs, rs, pushes -> write(TilePlacement.resized(cells, id, cs, rs, pushes), "Undo resize") },
+        onSizeAll = { ids, cs, rs -> write(TilePlacement.resizedAll(cells, ids, cs, rs), if (ids.size == 1) "Undo resize" else "Undo resize (${ids.size})") },
+        onMoveToPage = { id, dir ->
+            val ch = TilePlacement.movedToPage(cells, id, dir)
+            write(ch, "Undo move")
+            ch[id]?.let { state.page = it.page }
+        },
+        onRemove = { id -> if (byId.containsKey(id)) remove(id) },
+    )
+    if (state.adding) TilePicker(store, state.page) { state.adding = false }
 }
 
 /** How bright a face is: full within a week of the last message, fading to just over half at three months. */
@@ -275,7 +244,7 @@ private fun TileFace(store: Store, p: Placed, cell: TilePlacement.Cell, arrangin
 
 /** Choosing what goes on the grid: the person's groups first, then conversations, the most recent first (never A–Z). A tap puts one on or takes it off. */
 @Composable
-private fun TilePicker(store: Store, close: () -> Unit) {
+private fun TilePicker(store: Store, page: Int, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val on = loaded(store, initial = emptyList()) { store.tiles() }
     val spaces = loaded(store, initial = emptyList()) { store.spaces() }
@@ -284,7 +253,7 @@ private fun TilePicker(store: Store, close: () -> Unit) {
     fun Line(kind: String, ref: String, label: String, face: @Composable () -> Unit) {
         val tile = on.firstOrNull { it.kind == kind && it.ref == ref }
         Row(
-            Modifier.fillMaxWidth().clickable { scope.launch(Dispatchers.IO) { if (tile != null) store.removeTile(tile.id) else store.addTile(kind, ref) } }.padding(vertical = 7.dp),
+            Modifier.fillMaxWidth().clickable { scope.launch(Dispatchers.IO) { if (tile != null) store.removeTile(tile.id) else store.addTile(kind, ref, page) } }.padding(vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             face(); Spacer(Modifier.width(12.dp))

@@ -499,6 +499,44 @@ What is still open, each with its reason:
 - **Metric type names** ("Text Entry") stay Title Case: they are written
   into the record's history (§3).
 
+**Grids, swept 2026-11-20** (§13). Checked, phone and desktop: eumeter
+(`app/`, `desktop/`, `ui-core/`), eufiles + eufiles-desktop (ui-core
+`filesmanager/`), eumessages + eumessages-desktop, euhome, euweather,
+eulock (+ `eulock-ui`, `eulock-desktop`), euclock + euclock-desktop,
+eumaps/android, euview, eusync + eusync-desktop, `eu-widget-kit`. Searched
+for tile layouts, lazy grids, pagers, page dots, edit modes and arrangers.
+
+- **Now on the shared code:** eufiles' folder grid (phone and desktop) is
+  `PagedTileGrid` — `PanelGridLayout` pages (its new lazy mode, `rowWindow`,
+  for big folders) under `PageIndicatorDots`, `EditTileGrid` to arrange,
+  pages carried by a held drag at the edge (`FolderLayout.Cell.page`), the
+  undo chip while arranging; its own band-by-band lazy layout is gone.
+  eumessages' people grid is the same `PagedTileGrid`: pages (`grid.gpage`,
+  database v10), the undo chip after a move, resize or page carry, and
+  eumeter's edit-mode header — the bar's buttons give way to one icon (+,
+  who goes on the grid; eumeter's is Organise) and eumeter's tonal Done
+  (`EditDoneButton`, now also eumeter's phone header's and eufiles'). Its
+  own hint row and ✓ icon in the grid are gone. eumeter phone's private
+  page dots are ui-core's `PageIndicatorDots(compact = true)` (the same
+  pixels).
+- **Not tile grids, left:** euweather's place pager and its page marks (map,
+  here, a dot a place, the add page's plus — marks with meanings, not
+  page dots); euview's PDF page thumbnails and eumessages' "Found" pictures
+  (galleries of content); eumeter's app chooser, icon picker, a drawer
+  tile's inner pager and the tutorial; chip rows (`FlowRow`) in euclock,
+  eusync and the widget kit. euhome, eulock, eumaps/android and
+  eumessages-desktop draw no grid of tiles.
+- **Still differs, inside eumeter:** the desktop's edit mode says Done on a
+  floating banner at the bottom (`HomeEditGrid.EditGridBanner`, with a hint
+  line) where the phone has it in the header, and the desktop shows no
+  undo chip after a pick-bar resize. eumeter's own two homes are the
+  model; bringing the desktop's chrome to the phone's is a change to
+  eumeter, left for Jim. eumeter's home is not itself drawn by
+  `PagedTileGrid` (its pager carries rooms, cabinets, drawers and the edge
+  bars): it uses the same pieces directly.
+- **Page dots' spacing** is the phone's (`compact`) on phones and 20 dp
+  targets where a pointer clicks them (eumeter desktop, eufiles-desktop).
+
 ## 12. Lists: sort, filter, view
 
 Jim, 2026-11-20: "when we have several places across the apps with lists
@@ -595,3 +633,18 @@ source the way `eufiles/build.gradle.kts` does. No app has its own
 arranger. Picking several tiles while arranging uses `EditPickBar` (it
 carries the size chips); picking several rows in any list uses the shared
 `EuSelectionBar` (eu-look `EuSelection.kt`), never a bar of an app's own.
+
+**Pages, the undo chip and Done** come with the grid: an app whose grid is
+not eumeter's own home draws it with `PagedTileGrid` (ui-core
+`grid/TilePages.kt`), which puts eumeter's pieces together as eumeter's
+home does — `TilePager` (the dots over the pager), a held drag at the edge
+carrying a tile to the next page (`adjacentPage`), `UndoChip` while
+arranging (`rememberGridUndo`), and `EditDoneButton` for the header. A grid
+of thousands of tiles passes `lazy = true` (`PanelGridLayout`'s
+`rowWindow`), never a layout of its own.
+
+**A right-click on a tile** is its hold on the desktop: `panelGestures`
+waits for the press with `awaitPanelDown` (primary, secondary or middle;
+Compose's `awaitFirstDown` reports only primary mouse presses, so the
+right-click and middle-click branches had never fired). Touch is unchanged
+(`desktop/…/PanelGesturesButtonsHarnessTest`).

@@ -2501,15 +2501,8 @@ private fun HomeHeader(
         // TONAL, in tonal's own colours (FAMILY_UI §10): leaving edit mode is
         // the mode's main act, not a weighty commit. It wore the accent's
         // container, which read as a filled button.
-        if (editMode) androidx.compose.material3.FilledTonalButton(
-            onClick = onDone,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-            modifier = Modifier.height(38.dp),
-        ) {
-            Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            EuLabel("Done")
-        }
+        // (ui-core's EditDoneButton: the same Done on every grid of the family)
+        if (editMode) com.eumeter.ui.grid.EditDoneButton(onDone = onDone)
         else androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 34.dp,
         ) {
@@ -2890,35 +2883,14 @@ private fun HomeEmptyState(onCreatePanel: () -> Unit) {
     }
 }
 
-/** One dot per home page; the current page's dot is larger and tinted. */
+/** One dot per home page; the current page's dot is larger and tinted — ui-core's, at the phone's spacing. */
 @Composable
 private fun PageIndicatorDots(
     pages: List<Int>,
     currentPage: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-) {
-    Row(
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment     = Alignment.CenterVertically,
-        modifier              = modifier.fillMaxWidth(),
-    ) {
-        pages.forEach { page ->
-            val active = page == currentPage
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 5.dp)
-                    .size(if (active) 7.dp else 5.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (active) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                    )
-                    .clickable { onSelect(page) },
-            )
-        }
-    }
-}
+) = com.eumeter.ui.grid.PageIndicatorDots(pages, currentPage, onSelect, modifier, compact = true)
 
 /** Vertical page-edge drop-zone bar shown while a panel drag is in flight. */
 @Composable

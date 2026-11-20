@@ -108,15 +108,32 @@ class FolderLayoutTest {
         assertEquals(setOf("a", "b"), m.keys)
     }
 
-    @Test fun `bands - rows no tile crosses, every row in one`() {
+    @Test fun `pages - a tile carried to the edge goes to the next page, or a new one, and the pages are where tiles stand`() {
         val shown = FolderLayout.place(abc, emptyMap())
-        assertEquals(listOf(0 until R, R until 2 * R), FolderLayout.bands(shown))
-        // a tall tile ties two rows of tiles into one band
-        val tall = FolderLayout.resized(abc, shown, "a", 2, R + 1)
-        val b = FolderLayout.bands(FolderLayout.place(abc, tall))
-        assertEquals((0 until FolderLayout.rows(FolderLayout.place(abc, tall))).toList(), b.flatMap { it.toList() })
-        assertTrue(b.first().last >= R)
-        assertEquals(emptyList<IntRange>(), FolderLayout.bands(emptyMap()))
+        assertEquals(listOf(0), FolderLayout.pages(shown))
+        val right = FolderLayout.movedToPage(abc, shown, "c", +1)
+        assertEquals(Cell(0, 0, page = 1), right.getValue("c"))
+        assertEquals(listOf(0, 1), FolderLayout.pages(right))
+        // a new page to the left of the first, and back right onto the existing page 0's first free cell
+        val left = FolderLayout.movedToPage(abc, right, "a", -1)
+        assertEquals(-1, left.getValue("a").page)
+        assertEquals(listOf(-1, 0, 1), FolderLayout.pages(left))
+        val back = FolderLayout.movedToPage(abc, left, "a", +1)
+        assertEquals(Cell(0, 0, page = 0), back.getValue("a"))
+        // pages keep their own cells: placing keeps both tiles at (0,0) of their pages, and a drop bumps only its own page
+        val placed = FolderLayout.place(abc, right)
+        assertEquals(Cell(0, 0, page = 1), placed.getValue("c"))
+        val dropped = FolderLayout.dropped(abc, placed, "c", 2, 0)
+        assertEquals(Cell(2, 0, page = 1), dropped.getValue("c"))
+        assertEquals(placed.getValue("b"), dropped.getValue("b"))
+        assertEquals(R, FolderLayout.rows(placed, page = 1))
+    }
+
+    @Test fun `a page is stored with its tile and read back`() {
+        val m = mapOf("a" to Cell(2, 0, page = 1), "b" to Cell(0, 3, 2, 3, page = -2), "c" to Cell(4, 0))
+        val text = FolderLayout.encode(m)!!
+        assertTrue("page 0 is stored as before: " + text, text.lines().any { it == "4,0,2,3\tc" })
+        assertEquals(m, FolderLayout.decode(text))
     }
 
     @Test fun `stored as text and read back - nothing stored for an empty arrangement - the old one-row cells read`() {

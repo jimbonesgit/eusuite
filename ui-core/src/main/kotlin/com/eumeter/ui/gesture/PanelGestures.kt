@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -61,7 +63,7 @@ fun Modifier.panelGestures(
 
     awaitEachGesture {
         // ── DOWN ──────────────────────────────────────────────────────────
-        val down = awaitFirstDownInternal()
+        val down = awaitPanelDown()
         // SECONDARY CLICK OPENS EDIT — the contract PointerDialect declares
         // (SECONDARY_CLICK_OPENS_EDIT) and the dialect test asserts, made
         // real here. On a pointing device the right button IS the direct
@@ -332,9 +334,30 @@ fun Modifier.panelGestures(
 
 // awaitFirstDown is a member of AwaitPointerEventScope, but its default
 // requireUnconsumed=true matches what we want here. Exposed as a tiny helper
-// so the machine reads cleanly.
+// so the machine reads cleanly. (Used for the double-tap's second press: a
+// second click is a primary click.)
 private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.awaitFirstDownInternal(): PointerInputChange =
     awaitFirstDown(requireUnconsumed = true)
+
+/**
+ * THE PRESS THAT STARTS A GESTURE, whichever of the mouse's three buttons
+ * made it. Compose's awaitFirstDown reports a mouse press only when the
+ * PRIMARY button is down, so the machine's right-click (edit) and middle-click
+ * (open aside) branches never saw their press on the desktop (2026-11-20,
+ * PanelGesturesButtonsHarnessTest). Every other press is skipped as before:
+ * a touch or stylus press is taken as awaitFirstDown takes it, and a mouse
+ * press with none of the three buttons (AWT's 4/5, a sideways scroll step on
+ * some touchpads: PageSwipe's) is never a click — a click logs data.
+ */
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.awaitPanelDown(): PointerInputChange {
+    while (true) {
+        val event = awaitPointerEvent()
+        if (event.changes.isEmpty() || !event.changes.all { it.changedToDown() }) continue
+        val mouse = event.changes.all { it.type == androidx.compose.ui.input.pointer.PointerType.Mouse }
+        val b = event.buttons
+        if (!mouse || b.isPrimaryPressed || b.isSecondaryPressed || b.isTertiaryPressed) return event.changes[0]
+    }
+}
 
 private enum class MachineState {
     PRESSING,        // still pre-overlay
