@@ -285,13 +285,94 @@ function initMap() {
   setStatus('');
   if (app.state.view) setTimeout(onMoveEnd, 0);
   else setStatus('Zoom in to a city, or tap the location button for where you are.');
-  app.map.on('error', (e) => {
-    // No style could load at all (offline, tile server down): draw the dots on a plain ground.
-    if (!app.map.getStyle() && !app.blankStyle) { app.blankStyle = true; app.map.setStyle(EMPTY_STYLE); }
-    if (!app.map.getStyle() || app.blankStyle || /style|tile/i.test(String(e?.error?.message || ''))) setStatus('Map tiles are not loading — places still show as dots, and the list works.', true);
+  const map = app.map;
+  app.tileErrors ||= new Set();
+  map.on('error', (e) => {
+    if (map !== app.map) return;
+    // No style could load at all (offline, tile server down): draw the dots on a plain ground — and
+    // try the real map again by itself (mapHealth), not only on an 'online' event that may never come.
+    if (!map.getStyle() && !app.blankStyle) { app.blankStyle = true; map.setStyle(EMPTY_STYLE); scheduleMapRetry(); }
+    // A tile that failed (the network dropped as the map moved) stays a hole until it is asked again.
+    if (e?.sourceId && e?.tile) { app.tileErrors.add(e.sourceId); scheduleMapRetry(); }
+    if (!map.getStyle() || app.blankStyle || /style|tile/i.test(String(e?.error?.message || ''))) setStatus('Map tiles are not loading — places still show as dots, and the list works.', true);
   });
-  // Back online after a blank start: ask for the real map again.
-  window.addEventListener('online', () => { if (app.blankStyle) { app.blankStyle = false; app.map.setStyle(STYLE_URLS[app.prefs.mapStyle] || STYLE_URLS.dark, { diff: false }); } });
+  watchMapHealth(map);
+}
+
+// ── the map never stays blank (Jim, 2026-11-20: "the map disappears sometimes, even while
+// places are open"). Three ways it went blank and stayed so, each now mended where it happens:
+//  1. The GPU took the map's drawing context away (Android does, to a WebView in the background
+//     or short of memory). MapLibre sets itself up again when the context comes back, but the
+//     tiles, dots and route it had sent to the GPU died with the old one: the map stayed empty.
+//     Now the style is loaded afresh when the context returns, and a context that does not
+//     return (the page in front, 3 s on) gets a new map in its place, looking at the same spot.
+//  2. A start on a bad connection: the style did not load, the plain ground stood in — and the
+//     real map came back only on an 'online' event, which a phone already "online" never sends.
+//     Now it is tried again with a growing pause, and whenever the page comes to the front.
+//  3. Tiles that failed while the network dropped stayed holes: they are asked again the same way.
+
+/** The style the person chose, or the plain ground while none can load. */
+function styleUrl() { return STYLE_URLS[app.prefs.mapStyle] || STYLE_URLS.dark; }
+
+function watchMapHealth(map) {
+  const canvas = map.getCanvas();
+  canvas.addEventListener('webglcontextlost', () => {
+    if (map !== app.map) return;
+    app.glLostAt = Date.now();
+    clearTimeout(app.glTimer);
+    app.glTimer = setTimeout(glStillLost, 3000);
+  });
+  map.on('webglcontextrestored', () => {
+    if (map !== app.map) return;
+    app.glLostAt = 0; clearTimeout(app.glTimer);
+    // Everything the old context held is gone: the whole style again (style.load → ensureLayers puts our layers back).
+    try { map.setStyle(app.blankStyle ? EMPTY_STYLE : styleUrl(), { diff: false }); } catch { rebuildMap(); }
+  });
+}
+
+/** The context did not come back: a new map (a new canvas gets a new context) — once the page is in front. */
+function glStillLost() {
+  if (!app.glLostAt) return;
+  if (document.hidden) return; // mapHealth runs again when the page comes to the front
+  rebuildMap();
+}
+
+/** A new map in the old one's place, looking where it looked; every layer is put back by style.load. */
+function rebuildMap() {
+  if (!app.map) return;
+  const old = app.map;
+  const c = old.getCenter(), zoom = old.getZoom(), bearing = old.getBearing();
+  app.glLostAt = 0; clearTimeout(app.glTimer);
+  try { old.remove(); } catch { /* already gone */ }
+  for (const n of $('#map-tools').querySelectorAll('.maplibregl-ctrl, .map-tools-foot')) n.remove();
+  app.state.view = { lat: c.lat, lon: c.lng, zoom };
+  app.blankStyle = false; // the new map tries the real style first; a failure brings the plain ground back
+  initMap();
+  if (bearing) app.map.setBearing(bearing);
+}
+
+/** Ask again for what failed: the real style after a blank start, tiles that failed. A growing pause (15 s → 5 min); at once on coming back. */
+function scheduleMapRetry() {
+  if (app.mapRetryTimer) return;
+  app.mapRetryWait = Math.min(300000, (app.mapRetryWait || 7500) * 2);
+  app.mapRetryTimer = setTimeout(() => { app.mapRetryTimer = 0; mapHealth(); }, app.mapRetryWait);
+}
+
+function mapHealth() {
+  const map = app.map;
+  if (!map || document.hidden) return;
+  if (app.glLostAt && Date.now() - app.glLostAt > 3000) { rebuildMap(); return; }
+  if (navigator.onLine === false) { if (app.blankStyle || app.tileErrors.size) scheduleMapRetry(); return; }
+  if (app.blankStyle) {
+    app.blankStyle = false;
+    map.setStyle(styleUrl(), { diff: false });
+    return; // a failure sets blankStyle and schedules the next try
+  }
+  if (app.tileErrors.size) {
+    const ids = [...app.tileErrors]; app.tileErrors.clear();
+    for (const id of ids) { try { map.refreshTiles(id); } catch { /* a source the style no longer has */ } }
+  }
+  app.mapRetryWait = 0;
 }
 
 /**
@@ -568,6 +649,15 @@ function initControls() {
     e.preventDefault();
     openExternal(u.href);
   });
+  // Back in front, or back online: a map that went blank meanwhile is mended now (mapHealth).
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    clearTimeout(app.mapRetryTimer); app.mapRetryTimer = 0; app.mapRetryWait = 0;
+    // A WebView brought back may show an empty canvas until something is drawn: draw now.
+    try { resizeMap(); app.map?.triggerRepaint(); } catch { /* no map yet */ }
+    setTimeout(mapHealth, 400);
+  });
+  window.addEventListener('online', () => { clearTimeout(app.mapRetryTimer); app.mapRetryTimer = 0; app.mapRetryWait = 0; mapHealth(); });
   // The location dot keeps moving only while the page is in front.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (app.watchId != null) { navigator.geolocation.clearWatch(app.watchId); app.watchId = null; app.watching = true; } }
@@ -638,6 +728,7 @@ function initDivider() {
     appEl.classList.toggle('list-closed', closed);
     w.style.height = closed ? `${Math.max(0, main.clientHeight - d.offsetHeight)}px` : `${h}px`;
     w.classList.toggle('is-collapsed', h < 8);
+    syncBar();
   };
   const height = () => (isClosed() ? maxH() : w.style.height ? parseFloat(w.style.height) : w.getBoundingClientRect().height);
   // Released near an end, it goes to the end; anywhere else it stays exactly where it was let go.
@@ -685,7 +776,12 @@ function stackedLayout() { return matchMedia('(max-width: 899px)').matches; }
 /** The bar at the bottom says what it holds back. */
 function syncBar() {
   const closed = $('#app').classList.contains('list-closed');
-  $('#divider').setAttribute('aria-label', closed ? 'Show the list' : 'Map size: drag, or tap to hide and show the map');
+  // The map folded away (a tap on this bar does it): the bar says so, and a tap brings it back — a map
+  // gone with no word of where it went read as the map disappearing.
+  const folded = !closed && $('#map-wrap').classList.contains('is-collapsed');
+  $('#divider').classList.toggle('map-folded', folded);
+  $('#bar-label').textContent = closed ? 'List' : folded ? 'Show the map' : 'List';
+  $('#divider').setAttribute('aria-label', closed ? 'Show the list' : folded ? 'Show the map' : 'Map size: drag, or tap to hide and show the map');
 }
 
 /**

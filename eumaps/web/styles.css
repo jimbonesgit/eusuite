@@ -127,6 +127,9 @@ a { color: var(--gold); }
 .bar-label { display: none; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .app.list-closed .divider { height: calc(36px + var(--inset-bottom)); padding-bottom: var(--inset-bottom); border-bottom: 0; cursor: pointer; }
 .app.list-closed .bar-label { display: inline; }
+.divider.map-folded { height: 36px; cursor: pointer; }
+.divider.map-folded .bar-label { display: inline; color: var(--amber); }
+.divider.map-folded .grab { background: var(--amber-dim); }
 .app.list-closed .divider .grab { background: var(--amber-dim); }
 .status { position: absolute; left: 8px; top: 8px; z-index: 2; max-width: 72%; padding: 4px 10px; border-radius: var(--r-md); background: rgba(20, 17, 14, 0.82); color: var(--muted); font-size: 12px; line-height: 1.3; pointer-events: none; backdrop-filter: blur(4px); user-select: text; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .status:empty { display: none; }
