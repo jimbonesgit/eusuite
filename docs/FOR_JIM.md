@@ -13,9 +13,8 @@ Last updated 2026-11-20.
 | What | Where to look | What I need |
 |---|---|---|
 | **eumail's mark** | `eumail/art/` (candidate sheet, M1–M8, beside the family) | the one you like |
-| **euoffice's mark** | `euoffice/art/mark-candidates.png` (E1–E8, beside the family; E1 is the placeholder) | the one you like |
-| **euoffice: Zotero and Office defaults** | `docs/EUOFFICE.md` §8 | local Zotero patch yes/no; which Office-compatibility defaults; which languages |
-| **euview: Zotero** | `docs/EUVIEW.md`, "Decisions" | whether euview may use the network for Zotero sync (it has no internet now) |
+| **euoffice: what to change after a first try** | `docs/EUOFFICE.md` §6 "Likely changes Jim may want" | nothing until you've used it; then the ones you want |
+| **euview** | `docs/EUVIEW.md`, "Decisions still open" | Zotero's own reader for PDFs (annotating; makes euview AGPL) instead of plain pdf.js? Zotero sync through eusync, a separate app, or none? Where new annotations go. |
 | **Home notes on disk** | the next round report | yes or no, if moving them out of `cabinets/` on disk needs your sign-off |
 
 ---
@@ -100,7 +99,8 @@ the last 30 lines.
 ## 3b. Build euoffice and try it (hours of waiting; start it before bed)
 
 euoffice is Collabora Office with our layer (`euoffice/CLAUDE.md`). Its
-source is already fetched beside the repo (`../euoffice-collabora/`, 4.2 GB).
+source is already fetched beside the repo (`../euoffice-collabora/`, 4.2 GB,
+with the French, Japanese and German translations and the two extra fonts).
 It has never been built. Each build compiles Collabora's LibreOffice engine,
 so it is long, big and hungry. **Run one at a time, and not while other big
 builds run** (the machine has 30 GB of RAM; an engine link plus Gradle
@@ -140,9 +140,24 @@ Then start euoffice from the menu.
 If a build stops with an error, send me the last 40 lines. To take a newer
 Collabora release later: `euoffice/fetch.sh latest`, then the build again.
 
+Spelling, hyphenation and thesaurus for English, French and German, and
+Japanese fonts, come from Ubuntu's packages; the install script (dpkg)
+doesn't add them by itself, so once:
+
+    sudo apt install hunspell-en-us hunspell-fr hunspell-de-de hyphen-en-us hyphen-fr hyphen-de mythes-en-us mythes-fr mythes-de fonts-noto-cjk
+
 **What to look at:** the colours (amber, warm grounds) in light and dark;
-that it opens a .docx/.xlsx/.pptx of yours and they look right; on the
+that a new document is a .docx/.xlsx/.pptx; that a .docx/.xlsx/.pptx of
+yours looks right (a Georgia or Segoe UI text should keep its line breaks);
+the interface in French/Japanese/German if you switch to them; on the
 desktop, that a second launch with a file opens it in the running window.
+
+**Zotero from your own Zotero (desktop, about 2 minutes):** in Zotero 7,
+Settings › Advanced › tick "Allow other applications on this computer to
+communicate with Zotero". Start euoffice, open a text document: a Zotero
+menu should appear in the References tab, showing your library, with no
+API key set. If it doesn't, run the check in `docs/EUOFFICE.md` §4.2 and
+send me what it prints.
 
 ---
 
