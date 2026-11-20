@@ -156,6 +156,9 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
         onDispose { (state as? OfficeState.Ready)?.d?.let { d -> synchronized(d.lock) { d.close() } } }
     }
     LaunchedEffect(changed) { platform.onUnsavedChange?.invoke(changed) }
+    // what Print prints: the sheet or slide on screen, opened with the same password
+    LaunchedEffect(source, viewIndex, password) { OfficePrint.shown = OfficePrint.Shown(source, viewIndex, password) }
+    DisposableEffect(source) { onDispose { if (OfficePrint.shown?.source === source) OfficePrint.shown = null } }
 
     fun call(js: String) { view?.evaluateJavascript(js, null) }
 
@@ -308,6 +311,39 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
 
     (state as? OfficeState.Password)?.let { p ->
         OfficePasswordDialog(p.again, onCancel = { state = OfficeState.Failed("This file is locked with a password.") }) { pw -> password = pw }
+    }
+}
+
+/**
+ * PRINT FOR OFFICE FILES (Printing.kt): the file laid out again by the engine, read-only and in its
+ * light colours (paper is white whatever the screen's theme), in a WebView off screen, then WebView's
+ * own print adapter. A document prints whole; a workbook or deck prints the sheet or slide on screen.
+ * The file as last saved: typing not yet saved is not on the paper.
+ */
+internal object OfficePrint {
+    data class Shown(val source: FileSource, val view: Int, val password: String?)
+    @Volatile var shown: Shown? = null
+
+    fun print(activity: android.app.Activity, source: FileSource) {
+        val s = shown?.takeIf { it.source === source }
+        Printing.toast(activity, "Laying out ${source.name} for printing…")
+        Thread {
+            val st = openOffice(activity, source, s?.password, dark = false, editable = false)
+            activity.runOnUiThread {
+                val d = when (st) {
+                    is OfficeState.Ready -> st.d
+                    is OfficeState.Failed -> { Printing.toast(activity, st.message); return@runOnUiThread }
+                    else -> { Printing.toast(activity, "This file is locked: open it with its password first."); return@runOnUiThread }
+                }
+                val path = d.views.getOrNull(s?.view ?: 0)?.second ?: d.views.first().second
+                Printing.printPage(activity, source.name, onDone = { Thread { synchronized(d.lock) { d.close() } }.start() }) { loaded ->
+                    Engines.webView(
+                        activity, source, source.mime ?: "application/octet-stream", Color.White, EngineBridge { _, _ -> },
+                        onGone = {}, extra = mapOf("/office/" to OfficePages(d)), onPage = { wv -> loaded(wv) },
+                    ).also { it.loadUrl("${Engines.ORIGIN}/office/$path") }
+                }
+            }
+        }.start()
     }
 }
 
