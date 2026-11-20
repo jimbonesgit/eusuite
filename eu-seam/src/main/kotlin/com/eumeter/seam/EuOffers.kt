@@ -42,4 +42,13 @@ interface EuOffers {
 
     /** Taking a backup back from eulock ([EuBackup]); null = it doesn't. */
     fun restore(ctx: Context): EuBackup.Sink? = null
+
+    /**
+     * Any OTHER file this app's door streams ([EuFamilyProvider.openFile]:
+     * every path but `backup` / `restore`), for [caller] (its package, as
+     * Android names it). Null = absent. The app checks who asks itself, as
+     * for any op; [EuPipe] makes the pipe. Used for custom ring sounds
+     * (eu-common FamilyClock.OP_SOUND: eumeter takes and lends audio to euclock).
+     */
+    fun openFile(ctx: Context, uri: android.net.Uri, mode: String, caller: String?): android.os.ParcelFileDescriptor? = null
 }

@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.eumeter.look.EuLabel
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 // THE RING SOUND, ONE FOR THE FAMILY ON THE PHONE (Jim, 2026-11-20: "sound
@@ -98,7 +99,14 @@ object AlarmSounds {
                 pool.randomOrNull()?.let { (title, uri) -> uri to title } ?: (null to titleOf(null))
             }
             SYSTEM -> null to titleOf(null)
-            else -> setting to titleOf(setting)
+            // A CUSTOM SOUND: the URI handed to the ring is one this app can always
+            // open — its own copy (RingSoundStore; a stored `eusound:` reference, or
+            // an old picker URI already copied). Not on this phone: null, the
+            // phone's default alarm, where the ring's chain would have landed.
+            // Anything the new code can't place: exactly as before.
+            else -> runCatching { RingSoundStore.forRing(context, setting) }.getOrNull()
+                ?.let { (uri, title) -> uri to (if (uri == null) "${titleOf(null)} (custom sound not on this phone)" else title ?: "custom sound") }
+                ?: (setting to titleOf(setting))
         }
     }
 
@@ -144,11 +152,19 @@ object RingPreview {
     }
 }
 
+/**
+ * WHERE A PICKER'S CUSTOM FILES GO and which kept sounds it lists: this app's
+ * own store by default (eumeter; euclock alone). euclock provides its
+ * eumeter-aware library while eumeter is on the phone.
+ */
+val LocalRingSoundLibrary = androidx.compose.runtime.staticCompositionLocalOf<RingSoundLibrary> { OwnRingSounds }
+
 /** The words for a sound setting, as the picker shows them ("Random", "Phone's default alarm", a title, "Custom sound"). */
 fun ringSoundName(context: Context, sound: String, library: List<Pair<String, String>> = AlarmSounds.library(context)): String =
     if (sound.isBlank()) "Random"
     else if (sound == AlarmSounds.SYSTEM) "Phone's default alarm"
     else library.firstOrNull { it.second == sound }?.first
+        ?: com.eumeter.common.SoundStore.parse(sound)?.let { RingSoundStore.title(context, it) ?: "Custom sound" }
         ?: runCatching {
             android.media.RingtoneManager.getRingtone(context, android.net.Uri.parse(sound))
                 ?.getTitle(context)
@@ -169,24 +185,68 @@ fun RingSoundRow(
     onClear    : () -> Unit,
     preview    : (Context, String?) -> Unit = RingPreview::play,
     stopPreview: () -> Unit = RingPreview::stop,
+    library    : RingSoundLibrary = LocalRingSoundLibrary.current,
 ) {
     Spacer(Modifier.height(4.dp))
     val soundContext = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val pickLater by androidx.compose.runtime.rememberUpdatedState(onPick)   // for picks that land after a copy
     val systemSounds = remember { AlarmSounds.library(soundContext) }
+    // THE CUSTOM SOUNDS KEPT (copies, RingSoundStore): this app's, or with
+    // euclock the ones eumeter keeps too — one library in both pickers.
+    var customsAsked by remember { mutableStateOf(0) }
+    val customSounds by androidx.compose.runtime.produceState(emptyList<Pair<String, String>>(), library, customsAsked) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { library.sounds(soundContext) }.getOrDefault(emptyList()) }
+    }
+    // A FILE IS COPIED where it rings (no grant to lose). Only when it can't be
+    // read now does it fall back to what it always did: the URI with a grant.
+    var keeping by remember { mutableStateOf(false) }
     val customSoundPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                soundContext.contentResolver.takePersistableUriPermission(
-                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
+            keeping = true
+            scope.launch {
+                val kept = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { library.keep(soundContext, uri) }.getOrNull() }
+                keeping = false
+                if (kept != null) { pickLater(kept); customsAsked++ }
+                else {
+                    runCatching {
+                        soundContext.contentResolver.takePersistableUriPermission(
+                            uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    }
+                    pickLater(uri.toString())
+                }
             }
-            onPick(uri.toString())
+        }
+    }
+    // THE LAZY MIGRATION, on edit: a sound picked before the store that can
+    // still be read is copied now and the form takes its reference (saved with
+    // the edit; nothing changes unless it is saved). Unreadable: left as it is.
+    androidx.compose.runtime.LaunchedEffect(sound) {
+        if (sound.isBlank() || sound == AlarmSounds.SYSTEM || com.eumeter.common.SoundStore.isRef(sound)) return@LaunchedEffect
+        if (systemSounds.any { it.second == sound }) return@LaunchedEffect
+        if (!sound.startsWith("content://") && !sound.startsWith("file://")) return@LaunchedEffect
+        val kept = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { library.keep(soundContext, android.net.Uri.parse(sound)) }.getOrNull()
+        }
+        if (kept != null && kept != sound) {
+            runCatching { RingSoundStore.library(soundContext).setAlias(sound, com.eumeter.common.SoundStore.parse(kept)!!) }
+            pickLater(kept); customsAsked++
+        }
+    }
+    /** Plays a kept sound: fetched where needed first, off the main thread; nothing when it can't be had. */
+    fun previewCustom(setting: String) {
+        scope.launch {
+            val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { library.playable(soundContext, setting) }.getOrNull() }
+            if (uri != null) preview(soundContext, uri)
         }
     }
     var soundMenuOpen by remember { mutableStateOf(false) }
-    val currentSoundName = remember(sound) { ringSoundName(soundContext, sound, systemSounds) }
+    val currentSoundName = remember(sound, customSounds) {
+        customSounds.firstOrNull { it.second == sound }?.first ?: ringSoundName(soundContext, sound, systemSounds)
+    }
     Row(
         modifier          = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -198,7 +258,7 @@ fun RingSoundRow(
         )
         Spacer(Modifier.weight(1f))
         Box {
-            TextButton(onClick = { soundMenuOpen = true }) { EuLabel(currentSoundName) }
+            TextButton(onClick = { soundMenuOpen = true; customsAsked++ }, enabled = !keeping) { EuLabel(if (keeping) "Copying…" else currentSoundName) }
             DropdownMenu(
                 expanded         = soundMenuOpen,
                 onDismissRequest = {
@@ -229,6 +289,16 @@ fun RingSoundRow(
                         onClick = {
                             onPick(uri)
                             preview(soundContext, uri)
+                        },
+                    )
+                }
+                // THE CUSTOM SOUNDS KEPT, newest first — the same library in eumeter and euclock
+                customSounds.forEach { (title, setting) ->
+                    DropdownMenuItem(
+                        text    = { EuLabel(title) },
+                        onClick = {
+                            onPick(setting)
+                            previewCustom(setting)
                         },
                     )
                 }

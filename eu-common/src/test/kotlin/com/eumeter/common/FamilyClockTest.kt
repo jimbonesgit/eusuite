@@ -125,4 +125,37 @@ class FamilyClockTest {
         assertNull(UseRows.numeric(UseRows.CLOCK, row(ClockUse.SNOOZE, 0, 0, 1)))
         assertEquals(listOf("a", "b"), ClockUse.tagsOf(ClockUse.tagsSubject(listOf("a", "b"))))
     }
+    // ── clock-sound: the sound library seam ───────────────────────────────
+
+    private val h = "a".repeat(64)
+
+    @Test fun soundAsksRoundTrip() {
+        assertEquals("list" to null, FamilyClock.parseSoundAsk(FamilyClock.soundListArg()))
+        val ref = SoundStore.Ref(h, "ogg")
+        assertEquals("has" to ref, FamilyClock.parseSoundAsk(FamilyClock.soundHasArg(ref)))
+        assertNull(FamilyClock.parseSoundAsk("""{"do":"has","ref":"content://x"}"""))
+        assertNull(FamilyClock.parseSoundAsk("""{"do":"delete"}"""))
+        assertNull(FamilyClock.parseSoundAsk(null))
+        assertTrue(FamilyClock.parseHave(FamilyClock.haveJson(true)))
+        assertTrue(!FamilyClock.parseHave(null))
+    }
+
+    @Test fun theSoundListRoundTripsAndDropsJunk() {
+        val rows = listOf(FamilyClock.SoundInfo("eusound:$h.ogg", "Birds", 1234L), FamilyClock.SoundInfo("eusound:${"b".repeat(64)}.mp3", "Bell"))
+        assertEquals(rows, FamilyClock.SoundInfo.parseList(FamilyClock.SoundInfo.listJson(rows)))
+        val junk = """{"sounds":[{"ref":"content://evil","name":"x"},{"ref":"eusound:$h.ogg","name":""}]}"""
+        assertEquals(listOf(FamilyClock.SoundInfo("eusound:$h.ogg", "Custom sound")), FamilyClock.SoundInfo.parseList(junk))
+        assertTrue(FamilyClock.SoundInfo.parseList("not json").isEmpty())
+    }
+
+    @Test fun theSoundPipePathNamesOnlyASound() {
+        val ref = SoundStore.Ref(h, "wav")
+        assertEquals("sound/$h.wav", FamilyClock.soundPath(ref))
+        assertEquals(ref, FamilyClock.soundOfPath(FamilyClock.soundPath(ref).split("/")))
+        assertNull(FamilyClock.soundOfPath(listOf("backup")))
+        assertNull(FamilyClock.soundOfPath(listOf("sound", "..", "$h.wav")))
+        assertNull(FamilyClock.soundOfPath(listOf("sound", "../$h.wav")))
+        assertNull(FamilyClock.soundOfPath(listOf("restore", "$h.wav")))
+        assertNull(FamilyClock.soundOfPath(null))
+    }
 }

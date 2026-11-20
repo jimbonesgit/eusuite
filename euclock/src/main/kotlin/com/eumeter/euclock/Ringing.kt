@@ -47,7 +47,11 @@ class Ringing private constructor(private val app: Context) : Clocks {
 
     /** Create or change an alarm / timer / reminder. False when it didn't take. */
     override suspend fun save(e: FamilyClock.Edit): Boolean = withContext(Dispatchers.IO) {
-        val ok = if (isEumeter()) Eumeter.edit(app, e)?.ok == true else {
+        val ok = if (isEumeter()) {
+            // a custom sound goes to eumeter first (it rings, so it keeps the audio: ClockSounds)
+            val sound = e.sound?.let { ClockSounds.carry(app, it) }
+            if (e.sound != null && sound == null) false else Eumeter.edit(app, e.copy(sound = sound ?: e.sound))?.ok == true
+        } else {
             if (e.kind != FamilyClock.Kind.ALARM) return@withContext false
             // the same patch eumeter's door applies (ui-core ClockConfig), to the own alarm's eumeter-shaped config
             val base = e.uid?.let { own.book.value.alarm(it) } ?: own.newAlarm()

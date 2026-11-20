@@ -77,12 +77,17 @@ class EuFamilyProvider : ContentProvider() {
     }
 
     /**
-     * THE ONLY FILES THIS DOOR OPENS: `…/backup` (read) and `…/restore`
-     * (write), streamed through a pipe, for eulock alone ([EuBackup]).
+     * THE FILES THIS DOOR OPENS: `…/backup` (read) and `…/restore` (write),
+     * streamed through a pipe, for eulock alone ([EuBackup]); any other path
+     * only when the app's [EuOffers.openFile] answers it (it checks the
+     * caller), else absent.
      */
     override fun openFile(uri: Uri, mode: String): android.os.ParcelFileDescriptor? {
         val ctx = context ?: throw java.io.FileNotFoundException("absent")
-        return EuBackup.open(ctx, offers(), uri, mode, callingPackage)
+        return when (uri.pathSegments.firstOrNull()) {
+            EuBackup.BACKUP, EuBackup.RESTORE -> EuBackup.open(ctx, offers(), uri, mode, callingPackage)
+            else -> offers()?.openFile(ctx, uri, mode, callingPackage) ?: throw java.io.FileNotFoundException("absent")
+        }
     }
 
     override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? = null

@@ -42,6 +42,9 @@ interface RoutineDoorEntryPoint {
  *    `clock-answers` — euclock, the richer home for eumeter's alarms, timers
  *    and reminders ([ClockDoor]; docs/EUCLOCK.md). The record and the one
  *    ringing engine stay eumeter's; euclock alone may ask.
+ *  - `clock-sound` + the `sound/<hash>.<ext>` pipe — the custom ring sounds
+ *    eumeter keeps, so a sound euclock picks is copied into the app that
+ *    rings it ([ClockDoor.sound], [ClockDoor.openSound]); euclock alone.
  */
 class EumeterOffers : EuOffers {
     override fun offers(ctx: Context): List<String> = listOf(
@@ -56,6 +59,8 @@ class EumeterOffers : EuOffers {
         // euclock: every alarm, timer and reminder, read and changed through eumeter's own
         // config and engines (ClockDoor; eu-common FamilyClock). Answered to euclock alone.
         *com.eumeter.common.FamilyClock.OPS.toTypedArray(),
+        // euclock: the custom ring sounds eumeter keeps (copies; ClockDoor.sound), and the audio piped in and out
+        com.eumeter.common.FamilyClock.OP_SOUND,
     )
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = when (method) {
@@ -67,6 +72,8 @@ class EumeterOffers : EuOffers {
         FamilyTriggers.OP_WANTED, FamilyTriggers.OP_FIRE -> runCatching { triggers(ctx, method, arg, caller) }.getOrNull()
         in com.eumeter.common.FamilyClock.OPS ->
             if (ClockDoor.allowed(ctx, caller)) runCatching { ClockDoor(ctx).answer(method, arg) }.getOrNull() else null
+        com.eumeter.common.FamilyClock.OP_SOUND ->
+            if (ClockDoor.allowed(ctx, caller)) runCatching { ClockDoor.sound(ctx, arg) }.getOrNull() else null
         else -> answer(ctx, method, arg, extras)
     }
 
@@ -93,6 +100,9 @@ class EumeterOffers : EuOffers {
      * folder, which eulock writes and the person then chooses in eumeter —
      * never over the live record (docs/EULOCK_PROTECT.md).
      */
+    override fun openFile(ctx: Context, uri: android.net.Uri, mode: String, caller: String?): android.os.ParcelFileDescriptor? =
+        if (ClockDoor.allowed(ctx, caller)) ClockDoor.openSound(ctx, uri, mode) else null
+
     override fun backup(ctx: Context): com.eumeter.seam.EuBackup.Source? =
         if (RecordBackup.tree(ctx) == null) null else com.eumeter.seam.EuBackup.Source { out -> RecordBackup.write(ctx, out) }
 }

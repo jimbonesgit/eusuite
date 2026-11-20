@@ -81,6 +81,8 @@ class MainActivity : ComponentActivity() {
                   // the phone's ring-sound picker for eumeter's alarm and timer fields (ui-core/src/phone, eumeter's own)
                   androidx.compose.runtime.CompositionLocalProvider(
                       com.eumeter.ui.time.LocalRingSoundRow provides { sound, onPick, onClear -> com.eumeter.ui.phone.RingSoundRow(sound, onPick, onClear) },
+                      // custom files: euclock's own copy, handed to eumeter when it rings them; one library with eumeter's (ClockSounds)
+                      com.eumeter.ui.phone.LocalRingSoundLibrary provides ClockSounds,
                   ) {
                     ClockApp(
                         store = store,

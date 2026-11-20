@@ -49,6 +49,51 @@ object Eumeter {
     fun answers(ctx: Context, from: Long, to: Long): List<FamilyClock.Answer> =
         FamilyClock.Answer.parseList(call(ctx, FamilyClock.OP_ANSWERS, FamilyClock.window(from, to)))
 
+    // ── custom ring sounds: the audio goes to eumeter, which rings ──────────
+
+    /** eumeter answers `clock-sound` (an older one doesn't: sounds then stay as they were). */
+    fun keepsSounds(ctx: Context): Boolean =
+        present(ctx) && EuSeam.hello(ctx, EuApps.EUMETER, TIMEOUT)?.offers?.contains(FamilyClock.OP_SOUND) == true
+
+    /** The custom sounds eumeter keeps. */
+    fun sounds(ctx: Context): List<FamilyClock.SoundInfo> =
+        FamilyClock.SoundInfo.parseList(call(ctx, FamilyClock.OP_SOUND, FamilyClock.soundListArg()))
+
+    fun hasSound(ctx: Context, ref: com.eumeter.common.SoundStore.Ref): Boolean =
+        FamilyClock.parseHave(call(ctx, FamilyClock.OP_SOUND, FamilyClock.soundHasArg(ref)))
+
+    /**
+     * HANDS eumeter a sound euclock keeps ([ref] in euclock's own store),
+     * streamed through eumeter's door; true once eumeter has it (it checks the
+     * bytes against the name before keeping them).
+     */
+    fun giveSound(ctx: Context, ref: com.eumeter.common.SoundStore.Ref): Boolean {
+        if (hasSound(ctx, ref)) return true
+        val lib = com.eumeter.ui.phone.RingSoundStore.library(ctx)
+        if (!lib.has(ref)) return false
+        val sent = runCatching {
+            com.eumeter.seam.EuPipe.write(ctx, EuApps.EUMETER, FamilyClock.soundPath(ref), lib.name(ref)?.let { mapOf("name" to it) } ?: emptyMap()) { out ->
+                lib.file(ref).inputStream().use { it.copyTo(out, 64 * 1024) }
+            }
+        }.isSuccess
+        if (!sent) return false
+        val until = System.currentTimeMillis() + 15_000L
+        while (System.currentTimeMillis() < until) {
+            if (hasSound(ctx, ref)) return true
+            Thread.sleep(200)
+        }
+        return false
+    }
+
+    /** Copies one of eumeter's sounds into euclock's own store (to preview it); true when it is here. */
+    fun fetchSound(ctx: Context, ref: com.eumeter.common.SoundStore.Ref, name: String?): Boolean {
+        val lib = com.eumeter.ui.phone.RingSoundStore.library(ctx)
+        if (lib.has(ref)) return true
+        return runCatching {
+            com.eumeter.seam.EuPipe.read(ctx, EuApps.EUMETER, FamilyClock.soundPath(ref))?.use { lib.putExpecting(it, ref, name) } != null
+        }.getOrDefault(false) && lib.has(ref)
+    }
+
     /** eumeter's own editor for the item (the quick-alarm editor, the timer's, the reminder's). */
     fun openEditor(ctx: Context, uid: String, label: String? = null) =
         EuSeam.open(ctx, EuLink(EuApps.EUMETER.name, "metric", uid, label, mapOf("do" to "edit")))

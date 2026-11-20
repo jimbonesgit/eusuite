@@ -184,6 +184,44 @@ Settings already did; euclock looks again at eumeter on every return to it
 reads its record live, so a change made in euclock is there at once. Icons
 were already eumeter's (Alarm / AlarmOff, Timer).
 
+### 6.2 Custom sounds live with the app that rings (2026-11-20)
+
+Jim: "store them in shared place where both access or copy it if needed
+to the app that doesnt have it, i dont see any reason why custom sounds
+should be the roadblock … they can talk to each other and share the audio."
+**Compiled and unit-tested; nothing has run on a device.**
+
+A custom file picked in either app is **copied** into the app that rings it,
+never kept as the picker's URI plus a read grant (which only the picking
+app held, and which can be lost). The alarm's config keeps
+`alarmSound = "eusound:<sha-256>.<ext>"`.
+
+| Part | Where |
+|---|---|
+| The store: `files/sounds/<sha-256>.<ext>` + `.<sha-256>.name`, one file per sound (same bytes = same file), seam copies checked against their hash, the `eusound:` reference, `aliases.json` for the lazy migration | eu-common `SoundStore` (JVM-tested: `SoundStoreTest`) |
+| Reading a picked URI into it; what the ring opens (`forRing`); the lazy migration (`adopt`) | `ui-core/src/phone/.../phone/RingSoundStore.kt` |
+| The picker: lists the kept sounds (with a preview each), copies a picked file (falls back to the old URI + grant only when it can't be read now), copies an old URI when an alarm is opened for editing | `RingSoundRow` + `RingSoundLibrary` (`OwnRingSounds` by default) |
+| The seam: `clock-sound` (`list`, `has`) and the audio piped through eumeter's door, `content://com.eumeter.eumeter.family/sound/<hash>.<ext>` ("w" in, kept only if it hashes right; "r" out) | eu-common `FamilyClock.OP_SOUND` (tested); eu-seam `EuPipe` + `EuOffers.openFile`; eumeter `ClockDoor.sound` / `openSound`, euclock alone |
+| euclock: always its own copy; with eumeter, each picked sound handed to eumeter before the alarm is saved (`carry`), eumeter's library listed with its own, eumeter's sounds fetched to preview; the hand-over of own alarms carries the audio (an alarm whose sound eumeter didn't take stays here, ringing) | euclock `ClockSounds`, `Eumeter.giveSound/fetchSound`, `Ringing.save`, `OwnEngine.handOverIfEumeter` |
+
+**The ring path is unchanged.** `AlarmSounds.resolve` hands it the app's
+own file (`file://…/files/sounds/…`) for a stored sound, or the copy of an
+old picker URI; the services' chains (chosen → default alarm → ringtone →
+notification → generated tone) are as they were. A stored sound not on this
+phone (the record synced from another phone) resolves to the phone's default
+alarm, where the chain would have landed for that phone's picker URI anyway;
+anything the new code can't place resolves exactly as before.
+
+**Lazy migration.** Old picker URIs are copied at arm time (eumeter's
+`rescheduleAll`, euclock's own `reschedule`; on a thread of their own, after
+arming; config untouched, tried once per run) and at edit time (the form
+takes the reference, saved with the edit). Unreadable ones are left as they
+are.
+
+Not built: the audio does not travel between phones with the record (each
+phone keeps its own copies), and eumeter does not fetch from euclock (only
+euclock asks).
+
 ## 7. Desktop (C5, 2026-11-20) — honest status
 
 Built and compiled (`:euclock-desktop:compileKotlin`, `:desktop:compileKotlin`);

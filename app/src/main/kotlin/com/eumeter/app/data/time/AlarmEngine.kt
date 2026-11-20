@@ -347,7 +347,8 @@ class AlarmEngine @Inject constructor(
 
     /** (Re)arms the next ring for every live alarm metric. Call after any metric save. */
     suspend fun rescheduleAll() {
-        val alarms = metricRepository.observeActive().first().filter { it.inputType == Metric.InputType.ALARM }
+        val active = metricRepository.observeActive().first()
+        val alarms = active.filter { it.inputType == Metric.InputType.ALARM }
         val now = System.currentTimeMillis()
         // When this run of the phone began, by the wall clock: an alarm armed
         // for a time before it was due while the phone was off.
@@ -385,6 +386,15 @@ class AlarmEngine @Inject constructor(
             }
             armed.keys.retainAll(alarms.map { it.id }.toSet())
             if (armed != before) settings.setArmedAlarms(armedAlarmsToJson(armed))
+        }
+        // CUSTOM SOUNDS PICKED BEFORE THE SOUND STORE (2026-11-20): copied into
+        // eumeter's own files now, while still readable, so a grant lost later
+        // can't silence them (ui-core/src/phone RingSoundStore.adopt). After the
+        // arming, on a thread of its own; the config is not touched, and an
+        // unreadable one is left exactly as it was.
+        runCatching {
+            com.eumeter.ui.phone.RingSoundStore.adoptAllAsync(context,
+                active.filter { it.inputType == Metric.InputType.ALARM || it.inputType == Metric.InputType.TIMER }.map { alarmSoundUri(it.config) })
         }
         // A one-shot alarm written off there is switched off: armed once more
         // without it (nothing is overdue the second time round).

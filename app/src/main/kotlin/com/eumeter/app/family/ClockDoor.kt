@@ -73,6 +73,41 @@ class ClockDoor(private val ctx: Context) {
         fun allowed(ctx: Context, caller: String?): Boolean =
             caller != null && caller == EuApps.EUCLOCK.androidPackage && EuTriggers.signedAlike(ctx, caller)
 
+        /**
+         * `clock-sound` (eu-common FamilyClock.OP_SOUND): the custom ring sounds
+         * eumeter keeps (ui-core/src/phone RingSoundStore) — listed for
+         * euclock's picker, or whether one is here yet. Not the record: files
+         * eumeter keeps beside it.
+         */
+        fun sound(ctx: Context, arg: String?): Bundle? {
+            val (what, ref) = FamilyClock.parseSoundAsk(arg) ?: return null
+            val lib = com.eumeter.ui.phone.RingSoundStore.library(ctx)
+            val json = when (what) {
+                "list" -> FamilyClock.SoundInfo.listJson(lib.list().map { FamilyClock.SoundInfo(it.ref.toString(), it.name, it.size) })
+                else -> FamilyClock.haveJson(ref != null && lib.has(ref))
+            }
+            return Bundle().apply { putString(FamilyClock.KEY_JSON, json) }
+        }
+
+        /**
+         * THE AUDIO ITSELF, piped (eu-seam EuPipe): `sound/<hash>.<ext>` opened
+         * "w" — euclock hands eumeter a sound, kept only when its bytes hash to
+         * that name; opened "r" — euclock reads one of eumeter's (to preview it,
+         * or keep its own copy). Any other path is absent.
+         */
+        fun openSound(ctx: Context, uri: android.net.Uri, mode: String): android.os.ParcelFileDescriptor? {
+            val ref = FamilyClock.soundOfPath(uri.pathSegments) ?: return null
+            val lib = com.eumeter.ui.phone.RingSoundStore.library(ctx)
+            return when {
+                mode == "r" -> if (lib.has(ref)) android.os.ParcelFileDescriptor.open(lib.file(ref), android.os.ParcelFileDescriptor.MODE_READ_ONLY) else null
+                mode.startsWith("w") -> {
+                    val name = uri.getQueryParameter("name")?.take(200)
+                    com.eumeter.seam.EuPipe.sink("eu-sound-in") { input -> lib.putExpecting(input, ref, name) }
+                }
+                else -> null
+            }
+        }
+
         private val KINDS = setOf(Metric.InputType.ALARM, Metric.InputType.TIMER, Metric.InputType.REMINDER)
         private const val DAY_MS = 86_400_000L
     }

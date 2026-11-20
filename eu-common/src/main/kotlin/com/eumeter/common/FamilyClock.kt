@@ -385,6 +385,70 @@ object FamilyClock {
         }
     }
 
+    // ── custom ring sounds (SoundStore): the audio goes to the app that rings ──
+
+    /**
+     * THE SOUND LIBRARY OF THE APP THAT RINGS ([OP_SOUND], answered by eumeter to
+     * euclock alone; NOT in [OPS], which the desktop door also answers). A
+     * custom sound is copied into eumeter's own store, never left as a grant
+     * euclock holds:
+     *
+     *  - call `clock-sound` arg `{"do":"list"}` → [KEY_JSON] = [SoundInfo] list:
+     *    every sound eumeter keeps, so both pickers show one library.
+     *  - call `clock-sound` arg `{"do":"has","ref":"eusound:<hash>.<ext>"}` →
+     *    `{"have":bool}`.
+     *  - the audio itself STREAMS through a pipe (never a Bundle), as eulock's
+     *    backups do: `content://com.eumeter.eumeter.family/sound/<hash>.<ext>?name=…`
+     *    opened "w" hands eumeter a sound (kept only if its bytes hash to the
+     *    name), opened "r" reads one of eumeter's (euclock's preview).
+     */
+    const val OP_SOUND = "clock-sound"
+
+    /** The first path segment of a sound pipe ([soundPath]). */
+    const val SOUND_PATH = "sound"
+
+    /** One kept sound, as the picker lists it. */
+    data class SoundInfo(val ref: String, val name: String, val size: Long = 0L) {
+        fun toJson(): JSONObject = JSONObject().apply { put("ref", ref); put("name", name); if (size > 0) put("size", size) }
+        companion object {
+            fun listJson(rows: List<SoundInfo>): String = JSONObject().put("sounds", JSONArray().apply { rows.forEach { put(it.toJson()) } }).toString()
+            fun parseList(text: String?): List<SoundInfo> = runCatching {
+                val a = JSONObject(text ?: return emptyList()).optJSONArray("sounds") ?: return emptyList()
+                (0 until a.length()).mapNotNull { i ->
+                    val o = a.optJSONObject(i) ?: return@mapNotNull null
+                    val ref = o.optString("ref").takeIf { SoundStore.parse(it) != null } ?: return@mapNotNull null
+                    SoundInfo(ref, o.optString("name").ifBlank { "Custom sound" }, o.optLong("size", 0L))
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    /** `{"do":"list"}` */
+    fun soundListArg(): String = JSONObject().put("do", "list").toString()
+
+    /** `{"do":"has","ref":…}` */
+    fun soundHasArg(ref: SoundStore.Ref): String = JSONObject().put("do", "has").put("ref", ref.toString()).toString()
+
+    /** A `clock-sound` ask: ("list", null) or ("has", ref); null when it is neither. */
+    fun parseSoundAsk(arg: String?): Pair<String, SoundStore.Ref?>? = runCatching {
+        val o = JSONObject(arg ?: return null)
+        when (o.optString("do")) {
+            "list" -> "list" to null
+            "has" -> "has" to (SoundStore.parse(o.optString("ref")) ?: return null)
+            else -> null
+        }
+    }.getOrNull()
+
+    fun haveJson(have: Boolean): String = JSONObject().put("have", have).toString()
+    fun parseHave(text: String?): Boolean = runCatching { JSONObject(text ?: return false).optBoolean("have", false) }.getOrDefault(false)
+
+    /** The pipe's path for [ref]: "sound/<hash>.<ext>". */
+    fun soundPath(ref: SoundStore.Ref): String = "$SOUND_PATH/${ref.fileName}"
+
+    /** The sound a pipe's path names (its segments, as Android splits them); null for anything else — no other path, no "..", nothing extra. */
+    fun soundOfPath(segments: List<String>?): SoundStore.Ref? =
+        segments?.takeIf { it.size == 2 && it[0] == SOUND_PATH }?.let { SoundStore.ofFileName(it[1]) }
+
     /** "<from>..<to>" (an op's window arg). */
     fun window(from: Long, to: Long): String = "$from..$to"
 

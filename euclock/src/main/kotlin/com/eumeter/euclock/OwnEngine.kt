@@ -181,6 +181,10 @@ class OwnEngine private constructor(private val app: Context) {
                 e.putLong(key, s.at)
             }
             e.apply()
+            // custom sounds picked before the sound store: copied now while readable (RingSoundStore.adopt)
+            if (!eumeter) runCatching {
+                com.eumeter.ui.phone.RingSoundStore.adoptAllAsync(app, _book.value.alarms.map { it.sound } + _book.value.timers.map { it.sound } + Prefs(app).timerSound)
+            }
             if (eumeter) handOverIfEumeter()
         }
     }
@@ -198,7 +202,10 @@ class OwnEngine private constructor(private val app: Context) {
         if (!runCatching { Eumeter.present(app) }.getOrDefault(false)) return
         val ringing = b.rings.map { it.id }.toSet()
         b.alarms.filter { it.id !in ringing }.forEach { a ->
-            val ok = Eumeter.edit(app, b.handOver()[b.alarms.indexOf(a)])?.ok == true
+            // the audio of a custom sound goes with it, so eumeter can play it (ClockSounds.carry)
+            val edit = b.handOver()[b.alarms.indexOf(a)]
+            val sound = ClockSounds.carry(app, edit.sound.orEmpty())
+            val ok = sound != null && Eumeter.edit(app, edit.copy(sound = sound))?.ok == true
             log("hand-over: alarm '${a.name.ifBlank { a.times.firstOrNull()?.hhmm ?: "?" }}' to eumeter — ${if (ok) "taken" else "NOT taken, kept here"}")
             if (ok) change { it.dropAlarm(a.id) }
         }
