@@ -24,10 +24,14 @@ object CabinetFolders {
             }
         }
 
-    /** `cabinets/<cabinet>/<drawer>/…` for [drawerUid], relative to its record folder; null if the chain is broken. */
+    /** `home/<cabinet>/<drawer>/…` for [drawerUid], relative to its record folder; null if the chain is broken. */
     fun segments(drawerUid: String, live: Collection<DrawerEntity>): List<String>? {
         val chain = RoomSyncSupport.drawerPath(drawerUid, live)
         if (chain.isEmpty()) return null
         return listOf(CabinetPaths.ROOT) + chain.map { segmentFor(it, live) }
     }
+
+    /** The same drawer's folder at the old root (`cabinets/…`, before 2026-11-20): read for files still there, never written. */
+    fun legacySegments(drawerUid: String, live: Collection<DrawerEntity>): List<String>? =
+        segments(drawerUid, live)?.let { listOf(CabinetPaths.LEGACY_ROOT) + it.drop(1) }
 }

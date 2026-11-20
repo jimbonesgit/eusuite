@@ -60,7 +60,23 @@ class RecordViewTest {
         val main = RecordView.scopes(a)[0]
         assertEquals("eumeter", main.name)                       // the record's top holds Home and the cabinets
         assertEquals(listOf("groceries.md"), RecordView.homeNotes(a, main).map { it.name })
-        assertEquals(listOf("plan.md"), RecordView.notes(a, main, "cab1").map { it.name })   // never inside a cabinet
+        assertEquals("cabinets/groceries.md", RecordView.homeNotes(a, main).single().path)   // not moved yet: the old place
+        // moved: home/ first, the same note never twice, one not yet moved still shown
+        File(root, "home").mkdirs()
+        File(root, "home/groceries.md").writeText("g")
+        File(root, "home/list.md").writeText("l")
+        File(root, "cabinets/kept original.md").writeText("k")
+        assertEquals(listOf("home/groceries.md", "home/list.md", "cabinets/kept original.md"), RecordView.homeNotes(a, main).map { it.path })
+        // the disk mirrors home: a cabinet's folder under home/ is read first; what is only at the old root still shows
+        File(root, "home/Work").mkdirs()
+        File(root, "home/Work/plan.md").writeText("p")
+        File(root, "home/Work/new.md").writeText("n")
+        assertEquals("home/Work", RecordView.projectionDir(a, main, "cab1"))
+        assertEquals(listOf("home/Work", "cabinets/Work"), RecordView.projectionDirs(a, main, "cab1"))
+        assertEquals(listOf("home/Work/new.md", "home/Work/plan.md"), RecordView.notes(a, main, "cab1").map { it.path }.sorted())
+        assertEquals("a cabinet folder under home/ is no home note", listOf("groceries.md", "list.md", "kept original.md"),
+            RecordView.homeNotes(a, main).map { it.name })
+        assertEquals(listOf("new.md", "plan.md"), RecordView.notes(a, main, "cab1").map { it.name }.sorted())   // never a home note inside a cabinet
         assertTrue(RecordView.isHome(RecordView.HOME_PATH))
         assertNull(main.byUid(RecordView.HOME_PATH))             // no drawer can be mistaken for it
     }

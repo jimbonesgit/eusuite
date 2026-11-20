@@ -12,7 +12,8 @@ import java.io.Reader
  * Read-only and cheap. The cabinet tree comes from the record's `drawers`
  * table — scanned out of data.json as a STREAM (the record is ~12 MB; it
  * is never loaded whole) — and each cabinet's notes from eumeter's own
- * readable copies under `cabinets/` (and `rooms/<room>/cabinets/`). Those
+ * readable copies under `home/` (and `rooms/<room>/home/`), laid out as
+ * home is, or still at the old root `cabinets/` (eu-common RecordPaths). Those
  * copies are projections, never read back by eumeter, so eufiles only ever
  * shows them; editing a note happens in eumeter.
  */
@@ -42,6 +43,8 @@ data class Drawer(val uid: String, val name: String, val parentUid: String?, val
 class RecordScope(val key: String, val name: String, val drawers: List<Drawer>) {
     /** Relative path of this scope's readable cabinets folder. */
     val cabinetsDir: String get() = if (key.isEmpty()) "cabinets" else "rooms/$key/cabinets"
+    /** Relative path of this scope's home folder: the readable copies of the notes filed at home (since 2026-11-20). */
+    val homeDir: String get() = if (key.isEmpty()) "home" else "rooms/$key/home"
     fun children(parentUid: String?): List<Drawer> = drawers.filter { it.parentUid == parentUid }
     fun byUid(uid: String): Drawer? = drawers.firstOrNull { it.uid == uid }
     /** From the top cabinet down to [uid]. */
@@ -89,10 +92,18 @@ object RecordView {
      * Where a drawer's readable copy is, relative to the eumeter folder, or
      * null when eumeter hasn't written one (a cabinet with no notes yet).
      * Found by looking, not by re-deriving eumeter's clash rule: the folder
-     * named for it, or its uid-suffixed twin.
+     * named for it, or its uid-suffixed twin. Under home/ first (the disk
+     * mirrors home, 2026-11-20), else at the old root, cabinets/.
      */
-    fun projectionDir(access: RecordAccess, scope: RecordScope, uid: String): String? {
-        var dir = scope.cabinetsDir
+    fun projectionDir(access: RecordAccess, scope: RecordScope, uid: String): String? =
+        projectionDirs(access, scope, uid).firstOrNull()
+
+    /** The drawer's folders that exist: under home/, then at the old root (cabinets/, before 2026-11-20). */
+    fun projectionDirs(access: RecordAccess, scope: RecordScope, uid: String): List<String> =
+        listOfNotNull(dirUnder(access, scope, scope.homeDir, uid), dirUnder(access, scope, scope.cabinetsDir, uid))
+
+    private fun dirUnder(access: RecordAccess, scope: RecordScope, root: String, uid: String): String? {
+        var dir = root
         for (d in scope.chain(uid)) {
             val base = segment(d.name).ifBlank { "drawer-" + uidSuffix(d.uid) }
             val kids = access.list(dir) ?: return null
@@ -105,25 +116,40 @@ object RecordView {
     /**
      * HOME IS NOT A CABINET (Jim, 2026-11-20: "users might not expect
      * something not in a cabinet to their eyes and on the home to be hiding
-     * in a cabinet"). eumeter writes the readable copies of notes filed at
-     * home at the top of `cabinets/` (BackupUseCase; FILING_CABINET_SPEC
-     * §16) — on disk only. Every view of eufiles shows them under a Home of
-     * their own, at this path inside the scope, never inside the cabinets.
+     * in a cabinet"). THE DISK MIRRORS HOME: eumeter writes the readable
+     * copies of notes filed at home at the top of `home/`, each cabinet a
+     * folder beside them (rooms: `rooms/<room>/home/`). Until 2026-11-20
+     * the root was `cabinets/`, home notes loose at its top; some copies are
+     * still there (not yet moved, or an untouched original the person
+     * imported, kept where it is). Both places are read: one note shows
+     * once, home/ first (RecordPaths.merged). This path names Home inside
+     * the scope for the views that need a place for it.
      */
     const val HOME_PATH = "~home"
 
     fun isHome(path: String) = path == HOME_PATH
 
-    /** The readable copies of the notes filed at the scope's home (the top of its cabinets folder on disk). */
-    fun homeNotes(access: RecordAccess, scope: RecordScope): List<RecordAccess.Child> =
-        access.list(scope.cabinetsDir).orEmpty().filter { !it.isDir && it.name.endsWith(".md") && !it.name.startsWith(".") }
+    /** A note's readable copy and the folder it is in (under home/, or at the old root, cabinets/). */
+    data class NoteCopy(val dir: String, val child: RecordAccess.Child) {
+        val name: String get() = child.name
+        val path: String get() = "$dir/${child.name}"
+    }
 
-    /** The notes (readable .md copies) filed directly in a drawer. */
-    fun notes(access: RecordAccess, scope: RecordScope, uid: String): List<RecordAccess.Child> {
-        val dir = projectionDir(access, scope, uid) ?: return emptyList()
+    private fun isNoteFile(c: RecordAccess.Child) = !c.isDir && c.name.endsWith(".md") && !c.name.startsWith(".")
+
+    /** The note copies directly in [dirs] (current first), one per name. */
+    private fun copiesIn(access: RecordAccess, dirs: List<String>): List<NoteCopy> =
+        dirs.map { d -> access.list(d).orEmpty().filter(::isNoteFile).map { NoteCopy(d, it) } }
+            .fold(emptyList()) { acc, l -> com.eumeter.common.RecordPaths.merged(acc, l) { it.name } }
+
+    /** The readable copies of the notes filed at the scope's home: the top of its home/, then any still at the old root. */
+    fun homeNotes(access: RecordAccess, scope: RecordScope): List<NoteCopy> =
+        copiesIn(access, listOf(scope.homeDir, scope.cabinetsDir))
+
+    /** The notes (readable .md copies) filed directly in a drawer, from both roots. */
+    fun notes(access: RecordAccess, scope: RecordScope, uid: String): List<NoteCopy> {
         val childDirs = scope.children(uid).map { segment(it.name) }.toSet()
-        return access.list(dir).orEmpty().filter { !it.isDir && it.name.endsWith(".md") && !it.name.startsWith(".") }
-            .filter { it.name.removeSuffix(".md") !in childDirs }
+        return copiesIn(access, projectionDirs(access, scope, uid)).filter { it.name.removeSuffix(".md") !in childDirs }
     }
 }
 

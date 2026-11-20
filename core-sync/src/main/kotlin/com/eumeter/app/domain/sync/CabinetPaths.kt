@@ -7,7 +7,15 @@ package com.eumeter.app.domain.sync
  * writer resolves the same folder for the same drawer.
  */
 object CabinetPaths {
-    const val ROOT = "cabinets"
+    /**
+     * THE DISK MIRRORS HOME (2026-11-20): cabinets are folders under
+     * `home/`, beside the notes filed at home — no `cabinets/` level
+     * between (eu-common RecordPaths has the whole layout and why rooms
+     * stay in `rooms/<room>/`).
+     */
+    const val ROOT = com.eumeter.common.RecordPaths.HOME
+    /** Where they were until 2026-11-20: still read, never written; emptied by the phone's clean-up. */
+    const val LEGACY_ROOT = com.eumeter.common.RecordPaths.LEGACY
 
     /** A folder segment for a drawer name — the projection filename sanitiser. */
     fun segment(name: String): String = name
@@ -48,6 +56,25 @@ object CabinetPaths {
     fun segmentForUid(name: String, uid: String, siblingClash: (base: String) -> Boolean): String {
         val base = segment(name).ifBlank { "drawer-" + uidSuffix(uid) }
         return if (siblingClash(base)) "$base-" + uidSuffix(uid) else base
+    }
+
+    /**
+     * A note's (or export's) file name in its folder: the name made safe
+     * for file names + ".[ext]", or with "-<uid suffix>" when a name
+     * already [taken] in that folder (case-blind) is the same. The
+     * projection's one rule (BackupUseCase.projectionFilename), here so it
+     * is tested beside the folder rule.
+     */
+    fun noteFileName(name: String, uid: String, ext: String, taken: Set<String>): String {
+        val suffix = uidSuffix(uid)
+        val base = name
+            .replace(Regex("[\\\\/:*?\"<>|]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .ifBlank { "metric-$suffix" }
+        val candidate = "$base.$ext"
+        if (taken.none { it.equals(candidate, ignoreCase = true) }) return candidate
+        return "$base-$suffix.$ext"
     }
 
     /** The stable short form of a uid used to disambiguate a path segment. */

@@ -35,11 +35,13 @@ object RecordParts {
         ROOM,
         /** Anything else inside a room's folder that isn't a cabinet. */
         ROOM_PART,
-        /** cabinets/ (or a room's) — every cabinet, as folders. */
+        /** cabinets/ (or a room's) — the OLD root (before 2026-11-20): what is left there, files the person filed then. */
         CABINETS,
-        /** A cabinet or drawer's folder under cabinets/. */
+        /** home/ (or a room's) — the record's home on disk: notes filed at home, and every cabinet as a folder. */
+        HOME,
+        /** A cabinet or drawer's folder under home/ (or the old cabinets/). */
         CABINET,
-        /** A note's readable copy (.md) under cabinets/. */
+        /** A note's readable copy (.md) under cabinets/ or home/. */
         NOTE_COPY,
         /** The person's own file filed in a cabinet folder (an attachment an import copied in, a file put there). */
         CABINET_FILE,
@@ -97,6 +99,7 @@ object RecordParts {
         if (segs.any { it.startsWith(".") }) return Part.RECORD
         return when {
             top == "cabinets" -> inCabinets(segs.drop(1), isDir)
+            top == com.eumeter.common.RecordPaths.HOME -> inHome(segs.drop(1), isDir)
             segs.size == 1 && isMachinery(top) -> Part.RECORD
             top == "journal" -> Part.RECORD
             top == "audio" -> Part.RECORDINGS
@@ -112,11 +115,16 @@ object RecordParts {
         val top = inner[0]
         return when {
             top == "cabinets" -> inCabinets(inner.drop(1), isDir)
+            top == com.eumeter.common.RecordPaths.HOME -> inHome(inner.drop(1), isDir)
             top == "journal" || (inner.size == 1 && isMachinery(top)) -> Part.RECORD
             top == "audio" -> Part.RECORDINGS
             else -> Part.ROOM_PART
         }
     }
+
+    /** home/: the disk mirrors home (2026-11-20) — the notes filed at home at its top, each cabinet a folder under it. */
+    private fun inHome(below: List<String>, isDir: Boolean): Part =
+        if (below.isEmpty()) Part.HOME else inCabinets(below, isDir)
 
     private fun inCabinets(below: List<String>, isDir: Boolean): Part = when {
         below.isEmpty() -> Part.CABINETS
@@ -131,7 +139,8 @@ object RecordParts {
         Part.RECORD -> "This is eumeter's record itself (its data and the journals eusync carries). Only eumeter changes it — deleting it here would break your record on every device."
         Part.ROOMS -> "Every room's folder is in here. Delete a room on its own — eufiles asks eumeter to do it."
         Part.ROOM_PART -> "Part of the room “${w.room}” that eumeter keeps. Change it in eumeter, or delete the whole room."
-        Part.CABINETS -> "All of eumeter's cabinets, as folders — and, loose at the top, the readable copies of notes filed at Home (in no cabinet: eumeter shows them on its home, and eufiles' eumeter view under Home). Delete a cabinet on its own — eufiles asks eumeter to do it."
+        Part.CABINETS -> "Where eumeter kept its cabinets until it laid its folder out like home (home/). What's still here are files filed before that — eumeter never moves your own files — and copies it hasn't moved yet. Delete a cabinet on its own — eufiles asks eumeter to do it."
+        Part.HOME -> "eumeter's home, as folders: the notes filed at home, and each cabinet (Unsorted too) as a folder. eumeter writes the notes again from its record. Delete a note or a cabinet on its own — eufiles asks eumeter to do it."
         Part.COPIES -> "A readable copy eumeter writes from its record. Deleting it changes nothing lasting — eumeter writes it again. Change it in eumeter."
         Part.RECORDINGS -> "A recording eumeter lists in its record. Delete it in eumeter, so the record and the file go together."
         Part.EUFILES -> "eufiles' own lists and backups. Manage them from the folder's backup in eufiles (Recover), not here."

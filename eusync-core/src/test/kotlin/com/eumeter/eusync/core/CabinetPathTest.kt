@@ -45,4 +45,23 @@ class CabinetPathTest {
         assertFalse(itemFor("cabinets/Vault/photo.png").regenerated)
         assertEquals("standing note “plan”", ChangeSummary.describePath("cabinets/Vault/Projects/plan.md"))
     }
+
+    /** THE DISK MIRRORS HOME (2026-11-20): one root, home/ — home notes and every cabinet under it; a
+     *  projection like any other, learned in the same change that writes it. */
+    @Test fun `a note under home is a projection and resolves by regeneration`() {
+        assertTrue(ConflictSet.isCabinetNote("home/groceries.md"))
+        assertTrue(ConflictSet.isCabinetNote("rooms/Gym/home/warmup.md"))
+        assertTrue(ConflictSet.isCabinetNote("rooms/A/rooms/B/home/plan.md"))
+        assertFalse(ConflictSet.isCabinetNote("home/photo.png"))
+        assertFalse(ConflictSet.isCabinetNote("exports/home/a.md"))
+        assertTrue("cabinets nest under home", ConflictSet.isCabinetNote("home/Work/Tax 2026/receipts.md"))
+        assertTrue(ConflictSet.isCabinetNote("home/Unsorted/a.md"))
+        assertFalse("the person's own file filed in a cabinet still syncs", ConflictSet.isCabinetNote("home/Work/scan.pdf"))
+        val item = itemFor("home/groceries.md")
+        assertTrue(item.regenerated)
+        assertTrue(item.what.contains("standing note"))
+        assertEquals("standing note “groceries”", ChangeSummary.describePath("home/groceries.md"))
+        // the old place, mid-migration, is still one
+        assertTrue(itemFor("cabinets/groceries.md").regenerated)
+    }
 }

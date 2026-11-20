@@ -1443,9 +1443,11 @@ private fun cabinetSignature(dir: File): Long {
             else { sig = sig * 31 + f.lastModified(); sig = sig * 31 + f.length() }
         }
     }
+    // home/ beside cabinets/: the notes filed at home (RecordPaths, 2026-11-20)
     walkCabinets(File(dir, "cabinets"), 0)
+    walkCabinets(File(dir, "home"), 0)
     (File(dir, "rooms").listFiles() ?: emptyArray()).forEach { room ->
-        if (room.isDirectory) walkCabinets(File(room, "cabinets"), 0)
+        if (room.isDirectory) { walkCabinets(File(room, "cabinets"), 0); walkCabinets(File(room, "home"), 0) }
     }
     return sig
 }

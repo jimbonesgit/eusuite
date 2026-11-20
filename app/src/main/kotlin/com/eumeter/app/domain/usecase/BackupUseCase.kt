@@ -2961,9 +2961,17 @@ class BackupUseCase @Inject constructor(
         // the source; these are read-only conveniences and are never read
         // back (FILING_CABINET_SPEC.md §3: the switch from Obsidian is
         // one-way).
-        //   cabinets/<cabinet>/<drawer>/…/<note>.md — every standing note,
-        //                where it is FILED. The folder tree mirrors the
-        //                drawers, so the record reads like the vault it was.
+        //   home/<note>.md, home/<cabinet>/<drawer>/…/<note>.md — every
+        //                standing note, where it is FILED. THE DISK MIRRORS
+        //                HOME (2026-11-20): notes filed at home at the top,
+        //                each cabinet a folder (Unsorted too), nested as the
+        //                drawers nest. Until then the root was cabinets/ (home
+        //                notes loose at its top); what this app wrote there is
+        //                moved by the prune below, once its new copy is on
+        //                disk, and the person's own files there stay put.
+        //                Rooms keep their own home/ in rooms/<room>/ — a room
+        //                is a separate record, never a folder of this one
+        //                (eu-common RecordPaths).
         //   exports/   — metrics with the "exportAsFile" config flag, as a
         //                dated .md log (text-like) or .csv (numeric / survey).
         // The cabinet folders also hold the user's own files (attachments
@@ -3032,7 +3040,7 @@ class BackupUseCase @Inject constructor(
                 // hides the user's own prose from them.
                 val target: Pair<Long?, List<String>> = housedTarget
                     // Filed AT HOME (or a broken chain): the top of the tree,
-                    // cabinets/<note>.md beside the cabinet folders — home is
+                    // home/<note>.md beside the cabinet folders — home is
                     // the record's root and its notes sit at the root
                     // (FILING_CABINET_SPEC.md §16).
                     ?: (metricRoomId to listOf(com.eumeter.app.domain.sync.CabinetPaths.ROOT))
@@ -3047,7 +3055,12 @@ class BackupUseCase @Inject constructor(
                 // (Jim). Reserve the name so the prune below does not
                 // treat the original as stale, and write nothing.
                 val pristine = pristineState(metric, metricEntries)
-                if (pristine == PristineState.KEEP) {
+                // ...unless what stands at the OLD root is this app's own
+                // copy (the manifest knows it wrote it): then it is moved —
+                // rendered at the new place, the old one pruned once it is
+                // there. A person's own original is never in the manifest,
+                // so it is kept where it is.
+                if (pristine == PristineState.KEEP && !ownCopyAtOldRoot(target, name, roomDirNames)) {
                     // The write loop below reserves the key (so the prune
                     // leaves the original alone) and writes nothing.
                     files[name] = PRISTINE_KEEP
@@ -3128,6 +3141,8 @@ class BackupUseCase @Inject constructor(
             // A folder whose every file is what the last run wrote: no
             // listing, no per-file provider queries, nothing written.
             if (proj.unchanged(label, files)) return@forEach
+            // nothing to write (only kept originals, wherever they stand): no folder made for them
+            if (files.values.all { it === PRISTINE_KEEP }) return@forEach
             val dir = cabinetDir(rid, segments, create = true) ?: return@forEach
             val listing = dir.listFiles()
             files.forEach { (name, content) ->
@@ -3152,35 +3167,10 @@ class BackupUseCase @Inject constructor(
         // Manifest-driven prune: a projection this app wrote under a cabinet
         // path it no longer writes (the note moved, was renamed, archived or
         // deleted) is removed — and nothing else in those folders is touched.
-        manifest?.let { mf ->
-            val stale = mf.entries.keys.filter { key ->
-                (key.startsWith("cabinets/") || key.contains("/cabinets/")) && key !in expectedCabinetKeys
-            }
-            for (key in stale) {
-                val pinned = mf.entries[key]?.third
-                val deleted = runCatching {
-                    val doc = pinned?.let { DocumentFile.fromSingleUri(context, Uri.parse(it)) }
-                    if (doc != null && doc.exists()) doc.delete() else {
-                        // No pin: walk to the folder without creating anything.
-                        val name = key.substringAfterLast('/')
-                        val dirPath = key.substringBeforeLast('/')
-                        val (rid, segs) = if (dirPath.startsWith("rooms/")) {
-                            val label = dirPath.removePrefix("rooms/").substringBefore("/cabinets/")
-                            val ridFound = roomDirNames.entries.firstOrNull { it.value == label }?.key
-                            ridFound to dirPath.substringAfter("$label/").split('/')
-                        } else null to dirPath.split('/')
-                        val dir = if (rid == null && dirPath.startsWith("rooms/")) null
-                            else cabinetDir(rid, segs, create = false)
-                        dir?.listFiles()?.filter { it.name == name && !it.isDirectory }
-                            ?.all { it.delete() } ?: true
-                    }
-                }.getOrDefault(false)
-                if (deleted) {
-                    mf.entries.remove(key)
-                    diag("CABINET pruned stale projection $key")
-                }
-            }
-        }
+        // The same prune moves the OLD root (cabinets/) over to home/: a copy
+        // there goes only once its new copy is on disk (RecordPaths.prunable).
+        // Its own method: performBackup is at the JVM method-size limit.
+        pruneStaleProjections(expectedCabinetKeys, roomDirNames) { rid, segs, create -> cabinetDir(rid, segs, create) }
         // Retire the pre-cabinet folders: standing-notes/ at the top level
         // and inside each room held only regenerated projections, all of
         // which now live under cabinets/. Emptied, then removed.
@@ -4101,6 +4091,113 @@ class BackupUseCase @Inject constructor(
         data class MaybeAdopt(val text: String) : PristineState
     }
 
+    /** A projection target's manifest key for [name]: "home/A/x.md", "rooms/<label>/home/x.md"; null for a room this run has no folder name for. */
+    private fun projectionKey(target: Pair<Long?, List<String>>, name: String, roomDirNames: Map<Long, String>): String? {
+        val (rid, segments) = target
+        val path = (segments + name).joinToString("/")
+        if (rid == null) return path
+        val label = roomDirNames[rid] ?: return null
+        return "rooms/$label/$path"
+    }
+
+    /**
+     * Is the copy at the OLD root (cabinets/, before 2026-11-20) of this
+     * pristine note one this app wrote — and not yet written at the new
+     * place? Then it is this app's own rendering, not the person's file, and
+     * it moves to home/ like any other. A person's own original (copied in
+     * by an import, never written by this app) is not in the manifest and
+     * is kept where it is: eumeter never moves a person's file.
+     */
+    private fun ownCopyAtOldRoot(target: Pair<Long?, List<String>>, name: String, roomDirNames: Map<Long, String>): Boolean {
+        val mf = manifest ?: return false
+        val key = projectionKey(target, name, roomDirNames) ?: return false
+        if (mf.entries.containsKey(key)) return false
+        val old = com.eumeter.common.RecordPaths.toLegacy(key) ?: return false
+        return mf.entries.containsKey(old)
+    }
+
+    /**
+     * The manifest-driven prune of performBackup's projections, extracted
+     * (method-size limit). A file this app wrote under a record's home/ (or
+     * the old cabinets/) that it no longer writes is removed; nothing else
+     * in those folders is touched.
+     *
+     * THE MOVE TO home/ (2026-11-20) rides on it: every copy this app wrote
+     * at the old root is stale now, and goes — but only once its new copy is
+     * on disk ([com.eumeter.common.RecordPaths.prunable]), so a note's
+     * readable copy is never missing from both places. Idempotent: the next
+     * run finds nothing stale there. Once something at the old root went,
+     * its emptied folders are removed too (empty ones only: the person's
+     * own files keep theirs).
+     */
+    private fun pruneStaleProjections(
+        expected: Set<String>,
+        roomDirNames: Map<Long, String>,
+        cabinetDir: (Long?, List<String>, Boolean) -> DocumentFile?,
+    ) {
+        val mf = manifest ?: return
+        fun ridOf(prefix: String): Pair<Boolean, Long?> {
+            val label = com.eumeter.common.RecordPaths.roomLabel(prefix) ?: return true to null
+            val rid = roomDirNames.entries.firstOrNull { it.value == label }?.key
+            return (rid != null) to rid
+        }
+        val listings = HashMap<String, Set<String>>()
+        fun onDisk(path: String): Boolean {
+            val (prefix, inner) = com.eumeter.common.RecordPaths.split(path)
+            val (known, rid) = ridOf(prefix)
+            if (!known || inner.isEmpty()) return false
+            val dirKey = path.substringBeforeLast('/')
+            val names = listings.getOrPut(dirKey) {
+                runCatching { cabinetDir(rid, inner.dropLast(1), false)?.listFiles()?.mapNotNull { it.name }?.toSet() }
+                    .getOrNull().orEmpty()
+            }
+            return inner.last() in names
+        }
+        val stale = mf.entries.keys.filter { key ->
+            com.eumeter.common.RecordPaths.isProjectionArea(key) && key !in expected
+        }
+        val now = com.eumeter.common.RecordPaths.prunable(stale, expected, ::onDisk)
+        if (now.size < stale.size) diag("CABINET ${stale.size - now.size} old-root cop(ies) wait for their home/ copy")
+        val emptied = HashSet<String>()
+        for (key in now) {
+            val pinned = mf.entries[key]?.third
+            val deleted = runCatching {
+                val doc = pinned?.let { DocumentFile.fromSingleUri(context, Uri.parse(it)) }
+                if (doc != null && doc.exists()) doc.delete() else {
+                    // No pin: walk to the folder without creating anything.
+                    val name = key.substringAfterLast('/')
+                    val (prefix, inner) = com.eumeter.common.RecordPaths.split(key)
+                    val (known, rid) = ridOf(prefix)
+                    val dir = if (!known) null else cabinetDir(rid, inner.dropLast(1), false)
+                    dir?.listFiles()?.filter { it.name == name && !it.isDirectory }
+                        ?.all { it.delete() } ?: true
+                }
+            }.getOrDefault(false)
+            if (deleted) {
+                mf.entries.remove(key)
+                diag("CABINET pruned stale projection $key")
+                if (com.eumeter.common.RecordPaths.isLegacy(key)) emptied += com.eumeter.common.RecordPaths.split(key).first
+            }
+        }
+        // the old root's folders, once emptied: gone (a folder with anything in it stays)
+        for (prefix in emptied) {
+            val (known, rid) = ridOf(prefix)
+            if (!known) continue
+            val legacy = runCatching { cabinetDir(rid, listOf(com.eumeter.common.RecordPaths.LEGACY), false) }.getOrNull() ?: continue
+            if (removeEmptyFolders(legacy)) diag("CABINET retired ${prefix}cabinets/ — everything in it moved to home/")
+        }
+    }
+
+    /** Deletes [dir] and every folder under it that holds no file at all; true when [dir] itself went. Files are never touched. */
+    private fun removeEmptyFolders(dir: DocumentFile, depth: Int = 0): Boolean {
+        if (depth > 24) return false
+        var empty = true
+        for (f in dir.listFiles()) {
+            if (f.isDirectory) { if (!removeEmptyFolders(f, depth + 1)) empty = false } else empty = false
+        }
+        return empty && runCatching { dir.delete() }.getOrDefault(false)
+    }
+
     /**
      * Extracted from performBackup, which is at the JVM method-size limit —
      * see [recordPristineAdoptions].
@@ -4746,17 +4843,8 @@ class BackupUseCase @Inject constructor(
      * differs, so at worst one device suffixes a file the other did not
      * rather than the two disagreeing about what the suffix IS.
      */
-    private fun projectionFilename(metricName: String, metricUid: String, ext: String, taken: Set<String>): String {
-        val suffix = com.eumeter.app.domain.sync.CabinetPaths.uidSuffix(metricUid)
-        val base = metricName
-            .replace(Regex("[\\\\/:*?\"<>|]"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-            .ifBlank { "metric-$suffix" }
-        val candidate = "$base.$ext"
-        if (taken.none { it.equals(candidate, ignoreCase = true) }) return candidate
-        return "$base-$suffix.$ext"
-    }
+    private fun projectionFilename(metricName: String, metricUid: String, ext: String, taken: Set<String>): String =
+        com.eumeter.app.domain.sync.CabinetPaths.noteFileName(metricName, metricUid, ext, taken)
 
     /** NOTE metric → markdown document: frontmatter + the latest entry's text verbatim. */
     private fun noteDocument(

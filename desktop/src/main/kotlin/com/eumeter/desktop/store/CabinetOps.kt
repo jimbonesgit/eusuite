@@ -998,12 +998,19 @@ object CabinetOps {
 object CabinetFiles {
     data class Entry(val name: String, val file: java.io.File, val size: Long)
 
-    /** `cabinets/<cabinet>/<drawer>/…` under the record folder for [drawerUid], or null if broken. */
-    fun folderFor(store: DesktopStore, drawerUid: String): java.io.File? {
+    /** `home/<cabinet>/<drawer>/…` under the record folder for [drawerUid], or null if broken (the disk mirrors home, 2026-11-20). */
+    fun folderFor(store: DesktopStore, drawerUid: String): java.io.File? =
+        folderUnder(store, drawerUid, com.eumeter.app.domain.sync.CabinetPaths.ROOT)
+
+    /** The same drawer's folder at the old root, `cabinets/…` — read for files still there, never written. */
+    fun legacyFolderFor(store: DesktopStore, drawerUid: String): java.io.File? =
+        folderUnder(store, drawerUid, com.eumeter.app.domain.sync.CabinetPaths.LEGACY_ROOT)
+
+    private fun folderUnder(store: DesktopStore, drawerUid: String, root: String): java.io.File? {
         val drawers = CabinetOps.drawersLive(store)
         val chain = CabinetOps.chain(drawerUid, drawers)
         if (chain.isEmpty()) return null
-        var dir = java.io.File(store.folder, com.eumeter.app.domain.sync.CabinetPaths.ROOT)
+        var dir = java.io.File(store.folder, root)
         for (d in chain) dir = java.io.File(dir, segmentFor(d, drawers))
         return dir
     }
@@ -1024,11 +1031,16 @@ object CabinetFiles {
             }
         }
 
-    /** The drawer folder's own files — never the note projections, dot-files or conflict copies. */
+    /**
+     * The drawer folder's own files — never the note projections, dot-files
+     * or conflict copies. From its folder under home/ and, for files filed
+     * before 2026-11-20 (never moved: they are the person's), the same
+     * folder at the old root; one name once, home/'s first.
+     */
     fun filesIn(store: DesktopStore, drawerUid: String): List<Entry> {
-        val dir = folderFor(store, drawerUid) ?: return emptyList()
-        return (dir.listFiles() ?: return emptyList())
+        fun own(dir: java.io.File?) = (dir?.listFiles() ?: emptyArray()).toList()
             .filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".md", true) && !it.name.contains(".conflict-") }
+        return com.eumeter.common.RecordPaths.merged(own(folderFor(store, drawerUid)), own(legacyFolderFor(store, drawerUid))) { it.name }
             .sortedBy { it.name.lowercase() }
             .map { Entry(it.name, it, it.length()) }
     }
@@ -1042,7 +1054,11 @@ object CabinetFiles {
     fun trash(store: DesktopStore, drawerUid: String, file: java.io.File): Boolean {
         val drawers = CabinetOps.drawersLive(store)
         val cab = CabinetOps.chain(drawerUid, drawers).firstOrNull() ?: return false
-        val cabDir = java.io.File(java.io.File(store.folder, com.eumeter.app.domain.sync.CabinetPaths.ROOT), segmentFor(cab, drawers))
+        // the cabinet's folder under the root the file is in (home/, or the old cabinets/ for a file filed before 2026-11-20)
+        val legacyRoot = java.io.File(store.folder, com.eumeter.app.domain.sync.CabinetPaths.LEGACY_ROOT)
+        val root = if (file.canonicalPath.startsWith(legacyRoot.canonicalPath + java.io.File.separator)) legacyRoot
+            else java.io.File(store.folder, com.eumeter.app.domain.sync.CabinetPaths.ROOT)
+        val cabDir = java.io.File(root, segmentFor(cab, drawers))
         val dst = java.io.File(java.io.File(cabDir, ".trash"), System.currentTimeMillis().toString())
         return runCatching {
             dst.mkdirs()

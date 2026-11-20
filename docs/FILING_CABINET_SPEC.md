@@ -193,6 +193,9 @@ still holds notes asks, then archives them.
 
 ## 4. On-disk layout
 
+> **Superseded 2026-11-20 — the disk mirrors home.** See §4a below for the
+> layout as it is now; the diagram here is the original (v1) plan.
+
 ```
 [record folder "eumeter"]/
   data.json  journal/  quick-notes/  exports/  audio/
@@ -222,6 +225,64 @@ the "export for Obsidian" feature, one function away when wanted.
 
 **Hidden by default in the viewer:** dot-files/dot-dirs, `.eumeter-*`, and
 `*.conflict-N.*` siblings, with a "show hidden" toggle in the classic view.
+
+## 4a. The disk mirrors home (2026-11-20)
+
+Jim: "should not the disk storage and eufiles correspond? perhaps we
+should store cabinets in home/ instead of a cabinets subfolder? differences
+like this should be justifiable wherever possible." One projection root per
+record, `home/`, laid out as home is:
+
+```
+[record folder "eumeter"]/
+  data.json  journal/  quick-notes/  exports/  audio/
+  home/
+    <note>.md                    ← a note filed at home
+    <Cabinet>/<note>.md          ← a note filed in a cabinet
+    <Cabinet>/<Drawer>/…         ← drawers nest as they nest in eumeter
+    Unsorted/<note>.md           ← Unsorted is a cabinet like any other
+    <Cabinet>/scan.pdf           ← the person's own files filed in a cabinet (imports)
+  rooms/<room>/
+    data.json  journal/  …
+    home/…                       ← the room's own home, the same layout
+  cabinets/…                     ← the OLD root (until 2026-11-20): read, never written; emptied, then gone
+```
+
+**Rooms are not under `home/`, deliberately.** A room is a physically
+separate record: its folder is the sole record of the room, and a shared
+room's folder may live somewhere else entirely (a linked Drive folder). It
+cannot be a sub-folder of the main record's home without making one record
+part of another. eufiles still shows the rooms at the top level beside the
+cabinets (as on home, where a room is a door); on disk each stays in
+`rooms/<room>/`, with a `home/` of its own.
+
+**Names** (unchanged from `cabinets/`, tested in core-sync
+`HomeLayoutNamesTest`): a folder is the cabinet's name with `\ / : * ? " < > |`
+made spaces, runs of space collapsed, trailing dots dropped; when an older
+sibling (smaller uid) makes the same folder name, the younger gets
+`-<first 8 letters/digits of its uid>` (`CabinetPaths.segmentForUid`). A
+note's file is its name made safe + `.md`, suffixed the same way when a
+name already taken in that folder is the same, case-blind
+(`CabinetPaths.noteFileName`). A note "Plan" and a cabinet "Plan" side by
+side are `Plan.md` and `Plan/`: nothing to settle.
+
+**The move** (phone backup, `BackupUseCase.pruneStaleProjections`):
+1. every copy is written at its new place under `home/`;
+2. eusync-core (`ConflictSet.isCabinetNote` → `RecordPaths.isNoteCopy`:
+   any `.md` under `home/` or `cabinets/` is a pull-only projection), every
+   reader (eufiles' `RecordView`/`RecordRefs`/`RecordParts`, the desktop's
+   drawer files, the phone's drawer files) and the clean-up know both roots
+   in the same change;
+3. a copy this app wrote at the old root (it is in the backup manifest)
+   goes only once its new copy is on disk (`RecordPaths.prunable`); emptied
+   folders of `cabinets/` are then removed — never a folder with a file in it.
+
+**The person's own files stay where they are.** An untouched original an
+import copied in (not in the manifest: this app never wrote it) is kept at
+the old root, marked kept (`PRISTINE_KEEP`): eumeter never moves a person's
+file without them knowing. An import's attachments stay in `cabinets/<…>/`
+too; readers list a drawer's folder under both roots, one name once, the
+`home/` one first (`RecordPaths.merged`). New imports write under `home/`.
 
 ## 5. Import — the one-time switch
 
@@ -594,9 +655,10 @@ create form came first, then a panel, then the editor.
   cabinets**, each with its drawers beneath. File-in, Add a window, the
   desktop Standing notes tab and the phone cabinet screen show the same
   tree; the desktop's "cabinet floor" is exactly this.
-- **Projection.** A home note projects at the top of `cabinets/` —
-  `cabinets/<note>.md` beside the cabinet folders — because home is the
-  record's root and its notes sit at the root.
+- **Projection.** A home note projects at the top of `home/` —
+  `home/<note>.md` beside the cabinet folders — because home is the
+  record's root and its notes sit at the root. (Until 2026-11-20 this was
+  the top of `cabinets/`; §4a.)
 
 **The compose button.** A pencil icon first in the home header (phone and
 desktop; desktop also Ctrl+N). One tap: the NOTE metric is made as

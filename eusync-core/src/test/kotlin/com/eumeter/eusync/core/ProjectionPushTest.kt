@@ -123,6 +123,37 @@ class ProjectionPushTest {
         assertEquals(emptyList<String>(), second.conflictPaths)
     }
 
+    /** Home notes moved to home/ (2026-11-20): never pushed, still pulled. */
+    @Test fun `a home note under home is pull-only like a cabinet note`() {
+        writeLocal("home/groceries.md", "rendered here")
+        writeLocal("rooms/Gym/home/warmup.md", "rendered here")
+        writeLocal("home/Unsorted/later.md", "rendered here")
+        remote.files["home/plan.md"] = "rendered there".toByteArray()
+        val r = sync()
+        assertEquals("nothing pushed", emptyList<String>(), r.pushedPaths)
+        assertFalse(remote.files.containsKey("home/groceries.md"))
+        assertEquals(listOf("home/plan.md"), r.pulledPaths)
+    }
+
+    /** Mid-migration: the old copy and the new one side by side — neither pushed, no conflict, and
+     *  the old one's removal (the phone's clean-up) travels as a deletion. */
+    @Test fun `old and new copies coexist then the old one goes`() {
+        for (p in listOf("groceries.md", "Work/plan.md")) {
+            remote.files["cabinets/$p"] = "old place".toByteArray()
+            writeLocal("cabinets/$p", "old place")
+            writeLocal("home/$p", "new place")
+        }
+        val first = sync()
+        assertEquals(emptyList<String>(), first.pushedPaths)
+        assertEquals(emptyList<String>(), first.conflictPaths)
+        File(localDir, "cabinets/groceries.md").delete()
+        File(localDir, "cabinets/Work/plan.md").delete()
+        sync()
+        assertFalse("the clean-up's deletion reached the remote", remote.files.containsKey("cabinets/groceries.md"))
+        assertFalse(remote.files.containsKey("cabinets/Work/plan.md"))
+        assertTrue(File(localDir, "home/groceries.md").exists() && File(localDir, "home/Work/plan.md").exists())
+    }
+
     @Test fun `the user's own files in a cabinet still sync both ways`() {
         // An import copies attachments in beside the notes. Those are real
         // files nobody regenerates, and they must behave normally.

@@ -102,9 +102,9 @@ object RecordRefs {
     private fun suffix(uid: String) = uid.filter { it.isLetterOrDigit() }.take(8).ifBlank { "x" }
 
     /**
-     * The drawer a folder path under the scope's cabinets/ shows: the
-     * segments below "cabinets" walked down the drawer tree. [Unit]-like
-     * answers: null = the cabinets root itself (home); [NOT_A_DRAWER] = a
+     * The drawer a folder path under the scope's home/ (or the old
+     * cabinets/) shows: the segments below the root walked down the drawer
+     * tree. [Unit]-like answers: null = the root itself (home); [NOT_A_DRAWER] = a
      * folder eumeter doesn't know (the person's own, or stale).
      */
     fun drawerAt(scope: RecordScope, below: List<String>): String? {
@@ -123,9 +123,12 @@ object RecordRefs {
 
     const val NOT_A_DRAWER = "\u0000none"
 
+    /** home/ (the disk mirrors home, 2026-11-20) or the old root cabinets/: below either, folders are drawers. */
+    private fun isRoot(seg: String) = com.eumeter.common.RecordPaths.isRoot(seg)
+
     /**
      * The note [fileName] (in the folder of drawer [drawerUid], null = the
-     * cabinets root) is the copy of, among [notes]; [siblings] = the file
+     * root: home) is the copy of, among [notes]; [siblings] = the file
      * names in that folder (to settle "Plan.md" when "Plan-1a2b3c4d.md"
      * is also there). Null when none, or when it can't be told for sure.
      */
@@ -148,12 +151,12 @@ object RecordRefs {
 
     /**
      * The note a file at [rel] (relative to the eumeter folder) is the copy
-     * of: a .md under cabinets/ (or rooms/<room>/cabinets/).
+     * of: a .md under cabinets/ or home/ (or rooms/<room>/cabinets/, rooms/<room>/home/).
      */
     fun noteAt(access: RecordAccess, scopes: List<RecordScope>, rel: String): NoteRef? {
         val (key, inner) = scopeOf(rel)
         val segs = inner.split('/').filter { it.isNotEmpty() }
-        if (segs.size < 2 || segs[0] != "cabinets") return null
+        if (segs.size < 2 || !isRoot(segs[0])) return null
         val scope = scopeFor(scopes, key) ?: return null
         val drawer = drawerAt(scope, segs.subList(1, segs.size - 1))
         if (drawer == NOT_A_DRAWER) return null
@@ -167,7 +170,7 @@ object RecordRefs {
     fun notesIn(access: RecordAccess, scopes: List<RecordScope>, dirRel: String, fileNames: Collection<String>): Map<String, NoteRef> {
         val (key, inner) = scopeOf(dirRel)
         val segs = inner.split('/').filter { it.isNotEmpty() }
-        if (segs.isEmpty() || segs[0] != "cabinets") return emptyMap()
+        if (segs.isEmpty() || !isRoot(segs[0])) return emptyMap()
         val scope = scopeFor(scopes, key) ?: return emptyMap()
         val drawer = drawerAt(scope, segs.drop(1))
         if (drawer == NOT_A_DRAWER) return emptyMap()
@@ -181,7 +184,7 @@ object RecordRefs {
     fun cabinetAt(access: RecordAccess, scopes: List<RecordScope>, rel: String): CabinetRef? {
         val (key, inner) = scopeOf(rel)
         val segs = inner.split('/').filter { it.isNotEmpty() }
-        if (segs.size < 2 || segs[0] != "cabinets") return null
+        if (segs.size < 2 || !isRoot(segs[0])) return null
         val scope = scopeFor(scopes, key) ?: return null
         val uid = drawerAt(scope, segs.drop(1))?.takeIf { it != NOT_A_DRAWER } ?: return null
         return CabinetRef(uid, scope.byUid(uid)?.name ?: segs.last(), key, roomUid(access, key))
@@ -191,7 +194,7 @@ object RecordRefs {
     fun cabinetOfFile(scopes: List<RecordScope>, rel: String): String? {
         val (key, inner) = scopeOf(rel)
         val segs = inner.split('/').filter { it.isNotEmpty() }
-        if (segs.size < 3 || segs[0] != "cabinets") return null
+        if (segs.size < 3 || !isRoot(segs[0])) return null
         val scope = scopeFor(scopes, key) ?: return null
         return drawerAt(scope, segs.subList(1, segs.size - 1))?.takeIf { it != NOT_A_DRAWER }?.let { scope.byUid(it)?.name }
     }

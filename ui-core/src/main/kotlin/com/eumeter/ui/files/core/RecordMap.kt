@@ -108,6 +108,7 @@ object RecordMap {
         fun spotOn(t: Thing, surface: String) = tiles[t.uid]?.get(surface)
         fun hasDoor(r: Room) = r.uid in roomDoors
         fun cabinetDoor(c: Cabinet) = cabinetDoors[c.uid]
+        fun roomDoor(r: Room) = roomDoors[r.uid]
 
         fun children(c: Cabinet) = kids[c.uid].orEmpty()
         fun topCabinets(record: String) = cabinets.filter { it.isTop && it.record == record }

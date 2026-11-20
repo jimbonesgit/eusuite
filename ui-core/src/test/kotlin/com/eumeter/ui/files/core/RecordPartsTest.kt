@@ -51,6 +51,22 @@ class RecordPartsTest {
         assertTrue(RecordParts.rawDeleteWords(f, "Work").contains("“Work”"))
     }
 
+    /** The disk mirrors home (2026-11-20): home notes and every cabinet under home/; the folder itself never deleted. */
+    @Test fun `home - the notes filed at home and the cabinets, as on home`() {
+        assertEquals(Part.HOME, part("home", true))
+        assertEquals(Delete.NEVER, del("home", true))
+        assertEquals(Part.NOTE_COPY, part("home/groceries.md"))
+        assertEquals(Delete.ASK_EUMETER, del("home/groceries.md"))
+        assertEquals(Part.NOTE_COPY, part("rooms/Band/home/setlist.md"))
+        assertEquals(Part.HOME, part("rooms/Band/home", true))
+        assertEquals(Part.CABINET, part("home/Work", true))
+        assertEquals(Delete.ASK_EUMETER, del("home/Unsorted", true))
+        assertEquals(Part.NOTE_COPY, part("home/Work/Tax 2026/receipts.md"))
+        assertEquals(Part.CABINET_FILE, part("home/Work/scan.pdf"))
+        assertEquals(Delete.RAW, del("home/Work/scan.pdf"))
+        assertTrue(RecordParts.whyNot(RecordParts.classify("home", true)).isNotEmpty())
+    }
+
     @Test fun `the person's own things in eumeter's folder are theirs`() {
         val w = RecordParts.classify("holiday plans/flights.pdf", false)
         assertEquals(Part.USER, w.part); assertEquals(Delete.RAW, w.delete)
@@ -84,6 +100,10 @@ class RecordPartsTest {
         File(root, "cabinets/Work/Old.md").writeText("o")
         File(root, "cabinets/Work/Tax 2026/receipts.md").writeText("r")
         File(root, "cabinets/Loose.md").writeText("l")
+        File(root, "home/Work/Tax 2026").mkdirs()
+        File(root, "home/Loose.md").writeText("l")                 // mid-migration: in both places
+        File(root, "home/Work/Plan.md").writeText("p")
+        File(root, "home/Work/Plan-n2abcdef.md").writeText("p2")   // the clash, settled as at the old root
         File(root, "rooms/Band/cabinets/Songs").mkdirs()
         File(root, "rooms/Band/data.json").writeText("""{"rooms":[{"uid":"room-1","name":"Band","deletedAt":null}],
             "drawers":[{"uid":"s1","name":"Songs","parentUid":null}],
@@ -96,6 +116,14 @@ class RecordPartsTest {
         assertEquals("n2abcdefgh", RecordRefs.noteAt(a, scopes, "cabinets/Work/Plan-n2abcdef.md")?.uid)
         assertEquals("n3", RecordRefs.noteAt(a, scopes, "cabinets/Work/Tax 2026/receipts.md")?.uid)
         assertEquals("n4", RecordRefs.noteAt(a, scopes, "cabinets/Loose.md")?.uid)
+        assertEquals("a home note's copy in home/ is the same note", "n4", RecordRefs.noteAt(a, scopes, "home/Loose.md")?.uid)
+        assertEquals(mapOf("Loose.md" to "n4"), RecordRefs.notesIn(a, scopes, "home", listOf("Loose.md")).mapValues { it.value.uid })
+        assertNull("a cabinet's note is never taken for a home one", RecordRefs.noteAt(a, scopes, "home/receipts.md"))
+        assertEquals("cabinets under home are drawers", "n1", RecordRefs.noteAt(a, scopes, "home/Work/Plan.md")?.uid)
+        assertEquals("d1", RecordRefs.cabinetAt(a, scopes, "home/Work/Tax 2026")?.uid)
+        assertEquals("Work", RecordRefs.cabinetOfFile(scopes, "home/Work/scan.pdf"))
+        assertEquals(mapOf("Plan.md" to "n1", "Plan-n2abcdef.md" to "n2abcdefgh"),
+            RecordRefs.notesIn(a, scopes, "home/Work", listOf("Plan.md", "Plan-n2abcdef.md")).mapValues { it.value.uid })
         assertNull("archived notes aren't projected — not a live note", RecordRefs.noteAt(a, scopes, "cabinets/Work/Old.md"))
         val riff = RecordRefs.noteAt(a, scopes, "rooms/Band/cabinets/Songs/riff.md")
         assertEquals("r1", riff?.uid); assertEquals("room-1", riff?.roomUid); assertEquals("Band", riff?.room)

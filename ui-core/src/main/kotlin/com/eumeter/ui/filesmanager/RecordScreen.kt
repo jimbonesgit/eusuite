@@ -108,8 +108,11 @@ import kotlinx.coroutines.withContext
  * EUMETER'S RECORD, NAVIGATED (Jim, 2026-11-20: "we want to navigate whole
  * record, anything in it … long press on things to edit/move/delete …
  * clean up my record in this navigator"). Not the folder's files: the
- * record as eumeter models it ([RecordNav], [RecordMap]) — home, cabinets,
- * Unsorted, rooms, and a Tidy up for what was forgotten. The raw files stay
+ * record as eumeter models it ([RecordNav], [RecordMap]) — shown the way
+ * home is: what home holds (things, each cabinet, each room) in home's
+ * order, many cabinets or rooms folded into an inline section that opens in
+ * place; entering one shows its contents the same way; and a Tidy up for
+ * what was forgotten. The raw files stay
  * one quiet step away (⋮ › Files).
  *
  * eufiles changes nothing here itself. Every act is ASKED of eumeter
@@ -138,6 +141,8 @@ internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit,
         while (true) { delay(2500); if (access != null) withContext(Dispatchers.IO) { runCatching { RecordMap.load(access) } }.getOrNull()?.let { if (it !== model) tick++ } }
     }
     var selected by remember(place) { mutableStateOf(setOf<String>()) }
+    // the inline sections open here (many cabinets, rooms or drawers fold into one, opened in place)
+    var openGroups by remember(place) { mutableStateOf(setOf<String>()) }
     var searching by remember(place) { mutableStateOf(false) }
     var query by remember(place) { mutableStateOf("") }
     var more by remember { mutableStateOf(false) }
@@ -157,10 +162,12 @@ internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit,
         searching && q.length >= 2 -> searchAll(m, q)
         else -> RecordNav.rows(m, place)
     }
+    val shown = RecordNav.visible(rows, openGroups)
     val chosen = rows.filter { it.key in selected }
 
     fun open(r: Row) {
         when {
+            r.kind == RecordNav.RowKind.GROUP -> openGroups = if (r.key in openGroups) openGroups - r.key else openGroups + r.key
             r.opens != null -> onGo(r.opens)
             r.kind == RecordNav.RowKind.THING && r.item != null -> openInEumeter(lib, r)
             r.kind == RecordNav.RowKind.REMOVED -> lib.lastNote = "Restore it in eumeter: the gear › Removed tiles"
@@ -193,7 +200,7 @@ internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit,
         if (selected.isNotEmpty()) {
             // the family's selection bar (eu-look EuSelectionBar)
             com.eumeter.look.EuSelectionBar(selected.size, onClose = { selected = emptySet() }) {
-                IconButton(onClick = { selected = rows.filter { it.item != null }.map { it.key }.toSet() }) { Icon(Icons.Outlined.SelectAll, "Select all") }
+                IconButton(onClick = { selected = shown.filter { it.item != null }.map { it.key }.toSet() }) { Icon(Icons.Outlined.SelectAll, "Select all") }
                 val a = acts(chosen)
                 if (Act.DELETE in a) IconButton(onClick = { asking = Act.DELETE to chosen }) { EuDeleteIcon("Delete in eumeter") }
                 Box {
@@ -209,7 +216,7 @@ internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit,
                 IconButton(onClick = { onUp(up) }) { Icon(com.eumeter.look.EuIcons.Up, if (up != null) "Up to ${RecordNav.title(m, up)}" else "Up to eufiles' home") }
                 Column(Modifier.weight(1f)) {
                     Text(RecordNav.title(m, place), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    if (m != null) Text(if (place == RecordNav.TOP) "Your whole record, as eumeter keeps it" else counted(rows.size, "item"),
+                    if (m != null) Text(if (place == RecordNav.TOP) "Your whole record, as eumeter keeps it" else counted(rows.count { it.kind != RecordNav.RowKind.GROUP }, "item"),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 val tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -247,7 +254,15 @@ internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit,
             m == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
             rows.isEmpty() -> Quiet(if (searching && q.length >= 2) "Nothing in the record is called that." else "Nothing here.")
             else -> LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState()) {
-                items(rows, key = { it.key }) { r ->
+                items(shown, key = { it.key }) { r ->
+                    // an inline section's header: the family's fold (eu-look EuFoldHeader), opened in place
+                    if (r.kind == RecordNav.RowKind.GROUP) {
+                        com.eumeter.look.EuFoldHeader(r.title, rows.count { it.group == r.key }, r.key in openGroups,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) {
+                            openGroups = if (r.key in openGroups) openGroups - r.key else openGroups + r.key
+                        }
+                        return@items
+                    }
                     val sel = r.key in selected
                     Row(Modifier.fillMaxWidth()
                         .background(if (sel) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background)
@@ -257,7 +272,7 @@ internal fun RecordScreen(lib: FilesHost, place: String, onGo: (String) -> Unit,
                                 if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) { e.changes.forEach { it.consume() }; rowMenu = r.key } } }
                         }
                         .combinedClickable(onClick = { if (selected.isNotEmpty()) toggle(r) else open(r) }, onLongClick = { toggle(r) })
-                        .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                        .padding(start = if (r.group != null) 30.dp else 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(iconOf(r), null, tint = if (r.archived) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(28.dp))
@@ -389,11 +404,12 @@ private fun legacyDelete(m: RecordMap.Model?, i: RecordAsk.Item): Pair<String, M
 /** Everything in the record whose name holds [q]: things, cabinets, rooms — each saying where it lives. */
 private fun searchAll(m: RecordMap.Model, q: String): List<Row> {
     val hit = { s: String -> s.contains(q, ignoreCase = true) }
-    val rooms = m.rooms.filter { !it.deleted && hit(it.name) }.flatMap { r -> RecordNav.rows(m, RecordNav.rooms(r.parentRoom.orEmpty())).filter { it.key == "r:" + r.uid } }
+    val rooms = m.rooms.filter { !it.deleted && hit(it.name) }.flatMap { r -> RecordNav.homeRows(m, r.parentRoom.orEmpty()).filter { it.key == "r:" + r.uid }.map { it.copy(group = null) } }
     val cabs = m.cabinets.filter { hit(it.name) }.mapNotNull { c ->
-        val parentPlace = c.parentUid?.let { RecordNav.cab(it) } ?: if (m.isUnsorted(c)) null else RecordNav.cabs(c.record)
-        parentPlace?.let { p -> RecordNav.rows(m, p).firstOrNull { it.key == "c:" + c.uid } }
-            ?.let { it.copy(facts = it.facts + m.whereOf(c.record, c.parentUid)) }
+        // a top cabinet (Unsorted too) shows on its record's home; a drawer in its cabinet
+        val around = c.parentUid?.let { RecordNav.rows(m, RecordNav.cab(it)) } ?: RecordNav.homeRows(m, c.record)
+        around.firstOrNull { it.key == "c:" + c.uid }
+            ?.let { it.copy(group = null, facts = it.facts + m.whereOf(c.record, c.parentUid)) }
     }
     val things = m.things.filter { hit(it.name) }.sortedByDescending { it.changed }.take(300).map { t ->
         Row("t:" + t.uid, RecordNav.RowKind.THING, t.name.ifBlank { "Untitled" },

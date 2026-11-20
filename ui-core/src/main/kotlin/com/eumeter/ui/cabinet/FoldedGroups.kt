@@ -129,32 +129,7 @@ fun <T> FoldedGroups(
             fun emit(g: FoldGroup<T>, depth: Int) {
                 val isOpen = !folding || g.key in open
                 item(key = "h:${g.key}") {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                            .then(
-                                if (folding) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable {
-                                    open = if (g.key in open) open - g.key else open + g.key
-                                } else Modifier,
-                            )
-                            .padding(start = (depth * 14).dp, top = 6.dp, bottom = 2.dp),
-                    ) {
-                        Text(
-                            g.title,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isOpen && folding) MaterialTheme.colorScheme.onSurface else muted,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        if (folding) {
-                            Text("${g.totalCount}", style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1, softWrap = false)
-                            androidx.compose.material3.Icon(
-                                if (isOpen) androidx.compose.material.icons.Icons.Outlined.KeyboardArrowUp else androidx.compose.material.icons.Icons.Outlined.KeyboardArrowDown,
-                                contentDescription = if (isOpen) "Collapse" else "Expand", tint = muted,
-                                modifier = Modifier.padding(start = 4.dp).size(16.dp),
-                            )
-                        }
-                    }
+                    com.eumeter.look.EuFoldHeader(g.title, g.totalCount, isOpen, folding, depth) { open = if (g.key in open) open - g.key else open + g.key }
                 }
                 if (!isOpen) return
                 // Drawers before loose rows: the way deeper first, then what is here.

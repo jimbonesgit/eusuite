@@ -49,29 +49,34 @@ object Virtual {
             val scope = scopeOf(lib, loc) ?: error("This part of eumeter isn't in the eumeter folder.")
             val here = loc.path.ifEmpty { null }
             buildList {
-                // HOME IS NOT A CABINET: the notes filed at home sit at the top of the cabinets folder on
-                // disk, but here they are under Home, where the person sees them (RecordView.HOME_PATH)
+                // HOME IS NOT A CABINET: the notes filed at home (home/ on disk, or still at the old place at the
+                // top of cabinets/) are under Home, where the person sees them (RecordView.HOME_PATH)
                 if (here != null && RecordView.isHome(here)) {
                     val a = lib.recordAccess ?: return@buildList
                     RecordView.homeNotes(a, scope).forEach { n ->
-                        add(Item(Loc("note:${scope.key}", "${scope.cabinetsDir}/${n.name}"), n.name, false, n.size, n.modified, "text/markdown"))
+                        add(Item(Loc("note:${scope.key}", n.path), n.name, false, n.child.size, n.child.modified, "text/markdown"))
                     }
                     return@buildList
                 }
+                // A RECORD'S TOP IS ITS HOME, as eumeter shows it (2026-11-20): the notes filed at home, each
+                // cabinet (Unsorted too) and, in the main record, each room — directly, no Home or Cabinets
+                // folder between (the same as the disk: home/ holds them all; rooms are records of their own)
                 if (here == null) {
-                    val a = lib.recordAccess
-                    val home = a?.let { RecordView.homeNotes(it, scope) }.orEmpty()
-                    if (home.isNotEmpty()) add(Item(Loc(loc.root, RecordView.HOME_PATH), "Home", true, children = home.size))
+                    lib.recordAccess?.let { a -> RecordView.homeNotes(a, scope) }.orEmpty().forEach { n ->
+                        add(Item(Loc("note:${scope.key}", n.path), n.name, false, n.child.size, n.child.modified, "text/markdown"))
+                    }
                 }
                 scope.children(here).forEach { d -> add(Item(Loc(loc.root, d.uid), d.name, true)) }
+                if (here == null && scope.key.isEmpty()) {
+                    scopes(lib).filter { it.key.isNotEmpty() }.forEach { r -> add(Item(Loc("eumeter:${r.key}", ""), r.name, true)) }
+                }
                 if (here != null) {
                     scope.byUid(here)?.folderLink?.let { l ->
                         add(Item(Loc("inv:${l.deviceId}:${l.folderUid}", ""), l.name.ifEmpty { "Folder" }, true))
                     }
                     val a = lib.recordAccess ?: return@buildList
-                    val dir = RecordView.projectionDir(a, scope, here)
                     RecordView.notes(a, scope, here).forEach { n ->
-                        add(Item(Loc("note:${scope.key}", "$dir/${n.name}"), n.name, false, n.size, n.modified, "text/markdown"))
+                        add(Item(Loc("note:${scope.key}", n.path), n.name, false, n.child.size, n.child.modified, "text/markdown"))
                     }
                 }
             }
@@ -97,7 +102,9 @@ object Virtual {
     fun crumbs(lib: FilesHost, loc: Loc): List<Pair<String, Loc>> = when {
         loc.root.startsWith("eumeter:") -> {
             val scope = scopeOf(lib, loc)
-            listOf((scope?.name ?: "eumeter") to Loc(loc.root, "")) +
+            // a room's top sits inside the main record's (eumeter › Band › …), as it does on home
+            (if (scope != null && scope.key.isNotEmpty()) listOf("eumeter" to Loc("eumeter:", "")) else emptyList()) +
+                listOf((scope?.name ?: "eumeter") to Loc(loc.root, "")) +
                 (if (loc.path.isEmpty() || scope == null) emptyList()
                 else if (RecordView.isHome(loc.path)) listOf("Home" to loc)
                 else scope.chain(loc.path).map { it.name to Loc(loc.root, it.uid) })

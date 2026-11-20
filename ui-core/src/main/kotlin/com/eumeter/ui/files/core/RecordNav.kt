@@ -8,13 +8,25 @@ import com.eumeter.ui.files.core.RecordMap.Model
  * THE PLACES OF EUMETER'S RECORD AND WHAT EACH HOLDS — the navigator's
  * listings, pure over a [RecordMap.Model]. A place is a short string:
  *
- *   ""               eumeter (the top)
- *   "home:<rec>"     a record's home ("" = main, else the room's uid)
- *   "cabs:<rec>"     a record's cabinets
+ *   ""               eumeter (the top): the main record's home — see below
+ *   "room:<uid>"     a room: the same, for the room's record
  *   "cab:<uid>"      inside a cabinet or drawer
- *   "rooms:<rec>"    the rooms of a record (main: its rooms; a room: the rooms in it)
- *   "room:<uid>"     a room: its home, cabinets, Unsorted, rooms
  *   "tidy"           tidy up, and "tidy:<group>" for each of its groups
+ *   ("home:<rec>", "cabs:<rec>", "rooms:<rec>": the old separate lists,
+ *   still answered for a place remembered from before, never linked to)
+ *
+ * SHOWN THE WAY HOME IS (Jim, 2026-11-20: "i also dont think we need
+ * 'cabinets' as its own thing, just show each room and cabinet … collapsed
+ * rather than behind a second screen … its seeing all the stuff thats in
+ * home until entering something in home, then you go into that and see
+ * whats there"). A record's place lists what its home holds, directly:
+ * the things filed at home, each cabinet (Unsorted among them) and each
+ * room, in home's own order — where their tiles and doors stand, page by
+ * page, row by row ([homeRows]); never a "Cabinets" or "Rooms" screen.
+ * Entering a cabinet or a room shows its contents the same way. When a
+ * record has more cabinets (or rooms, or a cabinet more drawers) than
+ * [FOLD_AT], they gather in one inline section ([RowKind.GROUP]) that
+ * opens in place, the family's folded shape (ui-core FoldedGroups).
  *
  * Everything a person can act on carries a [RecordAsk.Item] — what eufiles
  * names when it asks eumeter.
@@ -29,7 +41,10 @@ object RecordNav {
     const val TIDY = "tidy"
     val TIDY_GROUPS = listOf("archived", "removed", "notile", "doorless", "empty", "leftover")
 
-    enum class RowKind { PLACE, THING, CABINET, ROOM, REMOVED }
+    enum class RowKind { PLACE, THING, CABINET, ROOM, REMOVED, GROUP }
+
+    /** More cabinets, rooms or drawers than this in one place, and they fold into one inline section. */
+    const val FOLD_AT = 8
     /** A place row's picture. */
     enum class Glyph { HOME, CABINETS, CABINET, UNSORTED, ROOMS, ROOM, TIDY, ARCHIVED, REMOVED, NOTILE, DOORLESS, EMPTY, LEFTOVER }
 
@@ -49,7 +64,12 @@ object RecordNav {
         /** What eumeter is asked about; null when nothing can be asked (a removed tile, a room's left-behind folder). */
         val item: Item? = null,
         val archived: Boolean = false,
+        /** The inline section ([RowKind.GROUP] row's key) this row is folded into; null = always shown. */
+        val group: String? = null,
     )
+
+    /** The rows a host shows with [open] sections open: a folded section's rows only while it is open. */
+    fun visible(rows: List<Row>, open: Set<String>): List<Row> = rows.filter { it.group == null || it.group in open }
 
     private fun counted(n: Int, one: String, many: String = one + "s") = "%,d %s".format(n, if (n == 1) one else many)
     private fun recOf(r: String) = r.ifEmpty { null }
@@ -75,7 +95,7 @@ object RecordNav {
         return Row("c:" + c.uid, RowKind.CABINET, m.label(c),
             listOfNotNull(
                 if (m.isUnsorted(c)) "Unsorted" else if (c.isTop) "Cabinet" else "Drawer",
-                if (where) m.whereOf(c.record, c.parentUid).let { if (c.parentUid == null) m.whereOf(c.record, null).replace("Home", "Cabinets") else it } else null,
+                if (where) m.whereOf(c.record, c.parentUid) else null,
                 if (inside + drawers == 0) "empty" else listOfNotNull(
                     drawers.takeIf { it > 0 }?.let { counted(it, "drawer") }, inside.takeIf { it > 0 }?.let { counted(it, "thing") }).joinToString(", "),
                 if (m.cabinetDoor(c) == null && !m.isUnsorted(c)) "no door" else null,
@@ -106,7 +126,39 @@ object RecordNav {
     /** Things housed at a record's home (no cabinet). */
     fun homeThings(m: Model, rec: String) = m.things.filter { it.record == rec && it.drawerUid == null && !it.archived }
 
-    /** What a record holds, as places: its home, cabinets, Unsorted, rooms. */
+    /**
+     * WHAT A RECORD'S HOME HOLDS, as home shows it: the things filed at home,
+     * its cabinets (Unsorted too) and its rooms, in home's order — by where
+     * each one's tile or door stands (page, row, column); what has none
+     * after, things then cabinets then rooms, each kind in its own usual
+     * order. Many cabinets (or rooms) fold into one inline section.
+     */
+    fun homeRows(m: Model, rec: String): List<Row> {
+        val surface = RecordMap.surfaceKey(rec.ifEmpty { null }, null)
+        val things = m.ordered(homeThings(m, rec), surface)
+        val cabs = m.orderedCabinets(m.topCabinets(rec))
+        val rooms = m.orderedRooms(m.roomsIn(rec))
+        val foldCabs = cabs.size > FOLD_AT
+        val foldRooms = rooms.size > FOLD_AT
+        // (spot or null, kind rank, rank within kind, row)
+        data class Placed(val spot: RecordMap.Spot?, val kind: Int, val i: Int, val row: Row)
+        val placed = ArrayList<Placed>()
+        things.forEachIndexed { i, t -> placed += Placed(m.spotOn(t, surface), 0, i, thingRow(m, t, false)) }
+        if (!foldCabs) cabs.forEachIndexed { i, c -> placed += Placed(m.cabinetDoor(c), 1, i, cabinetRow(m, c, false)) }
+        if (!foldRooms) rooms.forEachIndexed { i, r -> placed += Placed(m.roomDoor(r), 2, i, roomRow(m, r)) }
+        val inline = placed.sortedWith(compareBy<Placed>({ it.spot == null }, { it.spot }).thenBy { it.kind }.thenBy { it.i }).map { it.row }
+        return inline +
+            (if (foldCabs) group("cabinets:$rec", "Cabinets", Glyph.CABINETS, counted(cabs.size, "cabinet"), cabs.map { cabinetRow(m, it, false) }) else emptyList()) +
+            (if (foldRooms) group("rooms:$rec", "Rooms", Glyph.ROOMS, counted(rooms.size, "room"), rooms.map { roomRow(m, it) }) else emptyList())
+    }
+
+    /** An inline section: its header row, then its rows, each marked as folded into it. */
+    private fun group(id: String, title: String, glyph: Glyph, count: String, rows: List<Row>): List<Row> {
+        val key = "g:$id"
+        return listOf(Row(key, RowKind.GROUP, title, listOf(count), glyph = glyph)) + rows.map { it.copy(group = key) }
+    }
+
+    /** What a record holds, as places: its home, cabinets, Unsorted, rooms (the old overview, kept for remembered places). */
     private fun overview(m: Model, rec: String): List<Row> = buildList {
         val home = homeThings(m, rec)
         add(place(home(rec), "Home", Glyph.HOME, listOf(counted(home.size, "thing")), home(rec)))
@@ -141,16 +193,19 @@ object RecordNav {
     }
 
     fun rows(m: Model, place: String): List<Row> = when {
-        place == TOP -> overview(m, "") + listOf(
+        place == TOP -> homeRows(m, "") + listOf(
             place(TIDY, "Tidy up", Glyph.TIDY, listOf(counted(TIDY_GROUPS.sumOf { tidyCount(m, it) }, "thing") + " to look at"), TIDY))
         place.startsWith("home:") -> place.removePrefix("home:").let { rec -> m.ordered(homeThings(m, rec), RecordMap.surfaceKey(rec.ifEmpty { null }, null)).map { thingRow(m, it, false) } }
         place.startsWith("cabs:") -> m.orderedCabinets(m.topCabinets(place.removePrefix("cabs:")).filter { !m.isUnsorted(it) }).map { cabinetRow(m, it, false) }
         place.startsWith("cab:") -> m.cabinetBy[place.removePrefix("cab:")]?.let { c ->
-            m.orderedCabinets(m.children(c)).map { cabinetRow(m, it, false) } +
-                m.ordered(m.thingsIn(c), RecordMap.surfaceKey(null, c.uid)).map { thingRow(m, it, false) }
+            val drawers = m.orderedCabinets(m.children(c)).map { cabinetRow(m, it, false) }
+            val things = m.ordered(m.thingsIn(c), RecordMap.surfaceKey(null, c.uid)).map { thingRow(m, it, false) }
+            // many drawers fold into one inline section, after what is loose here
+            if (drawers.size > FOLD_AT) things + group("drawers:${c.uid}", "Drawers", Glyph.CABINET, counted(drawers.size, "drawer"), drawers)
+            else drawers + things
         }.orEmpty()
         place.startsWith("rooms:") -> m.orderedRooms(m.roomsIn(place.removePrefix("rooms:"))).map { roomRow(m, it) }
-        place.startsWith("room:") -> place.removePrefix("room:").let { uid -> if (uid in m.roomBy) overview(m, uid) else emptyList() }
+        place.startsWith("room:") -> place.removePrefix("room:").let { uid -> if (uid in m.roomBy) homeRows(m, uid) else emptyList() }
         place == TIDY -> TIDY_GROUPS.map { g -> place("$TIDY:$g", tidyTitle(g), tidyGlyph(g), listOf(counted(tidyCount(m, g), "thing"), tidyBlurb(g)), "$TIDY:$g") }
         place == "$TIDY:archived" -> m.archived.map { thingRow(m, it, true) }
         place == "$TIDY:notile" -> m.noTile.map { thingRow(m, it, true) }
@@ -177,14 +232,18 @@ object RecordNav {
     }
 
     /** The place above [place] (Up); null above the top. */
+    /** A record's own place: the top for the main record, the room's for a room. */
+    fun recordPlace(rec: String) = if (rec.isEmpty()) TOP else room(rec)
+
     fun parent(m: Model?, place: String): String? = when {
         place == TOP -> null
-        place.startsWith("home:") || place.startsWith("cabs:") -> place.substringAfter(':').let { rec -> if (rec.isEmpty()) TOP else room(rec) }
+        place.startsWith("home:") || place.startsWith("cabs:") || place.startsWith("rooms:") -> recordPlace(place.substringAfter(':'))
+        // a top cabinet's place above is its record's home (where it shows), a drawer's its cabinet
         place.startsWith("cab:") -> m?.cabinetBy?.get(place.removePrefix("cab:"))?.let { c ->
-            c.parentUid?.let { cab(it) } ?: if (m.isUnsorted(c)) (if (c.record.isEmpty()) TOP else room(c.record)) else cabs(c.record)
+            c.parentUid?.let { cab(it) } ?: recordPlace(c.record)
         } ?: TOP
-        place.startsWith("rooms:") -> place.removePrefix("rooms:").let { rec -> if (rec.isEmpty()) TOP else room(rec) }
-        place.startsWith("room:") -> m?.roomBy?.get(place.removePrefix("room:"))?.let { rooms(it.parentRoom.orEmpty()) } ?: rooms("")
+        // a room's place above is the home it shows in: the main record's, or the room it is in
+        place.startsWith("room:") -> m?.roomBy?.get(place.removePrefix("room:"))?.let { recordPlace(it.parentRoom.orEmpty()) } ?: TOP
         place == TIDY -> TOP
         place.startsWith("$TIDY:") -> TIDY
         else -> TOP

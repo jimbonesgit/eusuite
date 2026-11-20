@@ -53,18 +53,17 @@ object ConflictSet {
      * its own copy over the other's, the signatures flipped on every run,
      * and a note nobody had touched for months was "updated" by every
      * backup (Jim). Any `.md` under `cabinets/` is a projection.
+     *
+     * THE DISK MIRRORS HOME (Jim, 2026-11-20): the projection root is
+     * now `home/` (rooms: `rooms/<r>/home/`) — home notes at its top, each
+     * cabinet a folder under it, Unsorted included. Any `.md` under it is
+     * a projection — learned in the same change that started writing it,
+     * or the phone's new copies would be renderings eusync pushes again.
+     * The old root `cabinets/` stays a projection: it is on disk until the
+     * clean-up retires it. One definition for the family: eu-common's
+     * RecordPaths.
      */
-    fun isCabinetNote(path: String): Boolean {
-        if (!path.endsWith(".md")) return false
-        val segs = path.split('/')
-        val i = segs.indexOf("cabinets")
-        if (i < 0) return false
-        // Inside a room: rooms/<name>/cabinets/… ; at top level: cabinets/…
-        val topLevel = i == 0
-        val inRoom = i >= 2 && segs[i - 2] == "rooms"
-        // At least one segment after cabinets/ — the note itself.
-        return (topLevel || inRoom) && segs.size >= i + 2
-    }
+    fun isCabinetNote(path: String): Boolean = com.eumeter.common.RecordPaths.isNoteCopy(path)
 
     /**
      * A journal file: `journal/<writerId>.jsonl`, append-only, and written

@@ -54,7 +54,7 @@ internal object RecordRoles {
     fun closedFolder(lib: FilesHost, loc: Loc): Boolean {
         val rel = recordRel(lib.recordPath, loc) ?: return false
         return when (RecordParts.classify(rel, true).part) {
-            RecordParts.Part.FOLDER_ITSELF, RecordParts.Part.USER, RecordParts.Part.CABINETS, RecordParts.Part.CABINET -> false
+            RecordParts.Part.FOLDER_ITSELF, RecordParts.Part.USER, RecordParts.Part.CABINETS, RecordParts.Part.HOME, RecordParts.Part.CABINET -> false
             else -> true
         }
     }

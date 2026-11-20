@@ -1213,6 +1213,10 @@ class HomeViewModel @Inject constructor(
             val cabinet = RoomSyncSupport.cabinetOf(drawerUid, live) ?: return@withContext emptyList()
             val segs = com.eumeter.app.domain.usecase.CabinetFolders.segments(drawerUid, live)
                 ?: return@withContext emptyList()
+            // THE DISK MIRRORS HOME (2026-11-20): the drawer's folder is under home/ now; files the
+            // person filed before that (an import's attachments) stay at the old root, cabinets/,
+            // never moved — both are listed, the same name once (RecordPaths.merged).
+            val legacySegs = com.eumeter.app.domain.usecase.CabinetFolders.legacySegments(drawerUid, live).orEmpty()
             var dir = runCatching {
                 androidx.documentfile.provider.DocumentFile.fromTreeUri(appContext, android.net.Uri.parse(rootUri))
             }.getOrNull() ?: return@withContext emptyList()
@@ -1231,8 +1235,13 @@ class HomeViewModel @Inject constructor(
                     if (i < path.lastIndex && !descend("rooms")) return@withContext emptyList()
                 }
             }
-            for (seg in segs) if (!descend(seg)) return@withContext emptyList()
-            dir.listFiles()
+            val recordDir = dir
+            fun listed(path: List<String>): List<androidx.documentfile.provider.DocumentFile> {
+                dir = recordDir
+                for (seg in path) if (!descend(seg)) return emptyList()
+                return dir.listFiles().toList()
+            }
+            com.eumeter.common.RecordPaths.merged(listed(segs), if (legacySegs.isEmpty()) emptyList() else listed(legacySegs)) { it.name.orEmpty() }
                 .filter { f ->
                     val n = f.name ?: return@filter false
                     f.isFile && !n.startsWith(".") && !n.endsWith(".md", ignoreCase = true) && !n.contains(".conflict-")
