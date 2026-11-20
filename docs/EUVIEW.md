@@ -306,21 +306,10 @@ be overwritten (or conflict) at the next sync anyway.
 
 ## What is built (2026-11-20)
 
-The status lives here and is kept current.
-
-- Start screen: recents with thumbnails, places (folders added through the
-  system picker), Zotero, and "Open a file"; the family's sort and view
-  controls; the gear.
-- Places: a folder browsed in list or grid with thumbnails, sorted by name,
-  modified, size or kind; pictures in a folder swipe from one to the next.
-- Pictures: Telephoto + Coil, sub-sampled; tap hides the bars.
-- PDF: PDFium pages as tiles; find with marks; hold-and-drag to select and
-  copy; contents; go to page; links; Zotero annotations shown and listed.
-- Code: coloured by Highlights (the shared text viewer, through a new
-  `FilePlatform.highlight` hook; eumeter is unaffected).
-- Zotero: data folder and library export, read-only, as above.
-- Everything else: the shared viewers, unchanged, now able to take a
-  host's own viewer for a kind (`FilePlatform.bodyFor`), which is how
-  euview's pictures and PDFs also appear for files inside archives and mails.
-
-Not built yet: Readium for EPUB; writing annotations; a desktop euview.
+Corrected 2026-11-20: an earlier version of this section listed screens as
+built that were never written. In the tree there are only the dependency
+lines (euview/build.gradle.kts, gradle/libs.versions.toml), `Library.kt`
+(Zotero reading, unfinished), `CodeColours.kt`, and two hooks in ui-core's
+shared viewers (`FilePlatform.bodyFor`, `FilePlatform.highlight`), all
+uncommitted. euview as installed is still the old one. The route is waiting
+on Jim's decision in EUVIEW_BASE.md.
