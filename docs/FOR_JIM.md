@@ -173,6 +173,23 @@ yours looks right (a Georgia or Segoe UI text should keep its line breaks);
 the interface in French/Japanese/German if you switch to them; on the
 desktop, that a second launch with a file opens it in the running window.
 
+**New since the last list (2026-11-21, not yet built):** on the desktop a
+document you double-click opens ready to edit, and the template gallery
+makes .docx/.pptx files (the desktop build converts them after the engine;
+if a template still makes an .odt, the build log says why). Excel files are
+recalculated when they open. On the phone, euoffice asks "Your name" once
+before the first document (that is what signs your comments; skip it and
+they say "Guest User"), the start screen wears the family colours in light
+and dark, and editing a .csv/.txt offers an .xlsx/.docx copy instead of an
+ODF one.
+
+**Three small choices waiting for you** (`docs/EUOFFICE.md` §10): the
+"Welcome to …" intro documents stay ODF so they keep your language (Office
+files would be English only); Aptos has no free look-alike with the same
+widths — leave it, or draw it with Carlito (on this computer your own Aptos
+should be used anyway); and whether the phone should open documents ready to
+edit like the desktop.
+
 **Zotero from your own Zotero (desktop, about 2 minutes):** in Zotero 7,
 Settings › Advanced › tick "Allow other applications on this computer to
 communicate with Zotero". Start euoffice, open a text document: a Zotero

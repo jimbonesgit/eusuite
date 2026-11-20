@@ -64,14 +64,15 @@ taking a new Collabora release one command (`fetch.sh <tag>`, then build).
 |---|---|
 | `fetch.sh` | Fetches/moves Collabora's source beside the repo (the pinned tag, `latest`, or the one named), and the translations of `layer.LANGS` (`../euoffice-collabora/translations`, linked into both trees as `engine/translations`). |
 | `layer.py` | What the scripts share: identity (name, app id, vendor, info URL), `LANGS`, the engine files, and the `Tree` helper (patch from upstream's text, overlay, fail loudly). |
-| `branding/` | **Upstream's branding hook.** `branding.css` (the family colours over Collabora's CSS variables, light and dark), `branding.js` (the name, and the routing of Zotero to the person's own Zotero on the desktop), `images/` (the mark), `android/` (copied into the phone app's res by upstream's `copyBrandFiles`: launcher icon `ic_launcher_brand`, family colours), `desktop/hicolor/` (menu and window icons). |
-| `android/apply.py` | Phone PATCHES: manifest (seam permission, family `<queries>`, provider, link activity, per-app languages from `LANGS`), the native screens' accent, new documents as .docx/.xlsx/.pptx, the APK carrying Gelasio/Selawik and the thesaurus files. |
+| `branding/` | **Upstream's branding hook.** `branding.css` (the family colours over Collabora's CSS variables, light and dark), `branding.js` (the name, the routing of Zotero to the person's own Zotero on the desktop, and the gallery's Office twins), `images/` (the mark), `android/` (copied into the phone app's res by upstream's `copyBrandFiles`: launcher icon `ic_launcher_brand`, family colours), `desktop/hicolor/` (menu and window icons). |
+| `android/apply.py` | Phone PATCHES: manifest (seam permission, family `<queries>`, provider, link activity, per-app languages from `LANGS`), the native screens' family colours (on `LibreOfficeTheme.Base`: start screen, toolbar, buttons, Settings), new documents as .docx/.xlsx/.pptx, the APK carrying Gelasio/Selawik and the thesaurus files; in the editor (`LOActivity`): the author name asked once before the first document, the .txt/.csv convert offer as .docx/.xlsx. |
 | `android/layer/java/` | `EuofficeFamilyProvider.java` (the seam: `hello`, `recent`), `EuofficeLinkActivity.java` (`eu://euoffice/doc/<uri>`, `eu://euoffice/home`). Java, as the upstream app module is. |
+| `android/layer/lib-java/`, `lib-res/` | Laid into the editor module (`android/lib`): `EuofficeAuthorName.java` (the "Your name" question) and `eu_strings.xml` (its texts and the "Use DOCX/XLSX Format" button; en, fr, ja, de). |
 | `android/build.sh` | Lays, builds the engine (cross, arm64), the app, signs with the family key → `android/out/euoffice.apk`. Hours the first time. |
 | `desktop/apply.py` | Desktop PATCHES: own session-bus name and desktop identity (else a second launch hands files to an installed Collabora Office), command-line texts, new documents as .docx/.xlsx/.pptx (templates keep their own format), the tour's and Zotero's "Collabora Online" swapped for the name at run time, and "local Zotero" (the plugin starts without a web key when local Zotero answers; the page may reach localhost:23119). |
-| `desktop/layer/` | The launcher `euoffice`, the family door `euoffice-family.py` (socket `$XDG_RUNTIME_DIR/eu/euoffice.sock`: hello, status, show, recent, open), the menu entry. |
-| `desktop/build.sh` | Lays, builds the engine and the Qt6 app, packages `desktop/out/euoffice_<ver>_amd64.deb` (installs under `/opt/euoffice`). Hours the first time. |
-| `engine/euoffice.xcd` | **The engine's defaults** (a configuration layer read beside the engine's own, laid into its `share/registry` by both build.sh): Microsoft save formats, no "keep format?" question, Office lock files, Excel formula syntax, Excel results kept on load, the replacement table Georgia→Gelasio, Segoe UI→Selawik. |
+| `desktop/layer/` | The launcher `euoffice` (passes upstream's `--edit`: existing documents open ready to edit), the family door `euoffice-family.py` (socket `$XDG_RUNTIME_DIR/eu/euoffice.sock`: hello, status, show, recent, open), the menu entry. |
+| `desktop/build.sh` | Lays, builds the engine and the Qt6 app; after the engine, converts the template gallery to .docx/.pptx twins (step 4b, the engine's headless converter; `branding.js` points the gallery at them); packages `desktop/out/euoffice_<ver>_amd64.deb` (installs under `/opt/euoffice`). Hours the first time. |
+| `engine/euoffice.xcd` | **The engine's defaults** (a configuration layer read beside the engine's own, laid into its `share/registry` by both build.sh): Microsoft save formats, no "keep format?" question, Office lock files, Excel formula syntax, Excel files recalculated on load, the replacement table Georgia→Gelasio, Segoe UI→Selawik. |
 | `fonts/fetch_fonts.sh` | Fetches Gelasio and Selawik (OFL, pinned + sha256) beside the repo (`../euoffice-collabora/fonts`); both build.sh lay them into the engine's font folder. |
 | `art/` | The mark: **E3** (Jim, 2026-11-20). `candidates.py` writes the sheet `mark-candidates.svg/.png` (E1–E8 beside the family) and each as `mark-En.xml` + `mark-En-512.png`; `lay_mark.py E3` lays it into `branding/`. |
 
@@ -98,4 +99,10 @@ keep their format, desktop "Open with", door `open`, per-app language on the
 phone, engine product name); the .xcd keys checked against the engine's
 schema; laid cleanly again. **euoffice has never been BUILT or run**: the
 engine builds take hours and were not started, so the engine has never read
-`euoffice.xcd` and the Zotero routing has never met a real Zotero.
+`euoffice.xcd` and the Zotero routing has never met a real Zotero. Fourth
+round (2026-11-20/21, Jim: "all Microsoft compatibility to start" + the
+family look): §6 items 1, 2, 3, 6, 7, 10 laid, 9 (Aptos) looked into and left
+as options (no free metric twin); intro documents and the phone's
+open-ready-to-edit wait for Jim (docs/EUOFFICE.md §6, §10). Laid cleanly
+again on both trees; the layer's Java (app and editor modules) compiles
+against android.jar. Still never built.
