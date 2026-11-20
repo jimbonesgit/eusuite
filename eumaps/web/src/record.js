@@ -8,6 +8,9 @@
 //              answer either way (prefs.recordAsked); Settings keeps the switch.
 //   steps      1. Android's location prompt; 2. "Allow all the time", which Android 11+ grants only
 //              in its settings — explained here BEFORE the button that goes there.
+//   at boot    once recording begins, one more plain ask: "Start again after the phone restarts?"
+//              Yes / No, neither preselected (Jim, 2026-11-20: "always let user decide"). Asked once
+//              (the phone keeps the answer: state.boot); Settings keeps a switch. Undecided = no.
 //   the days   newest first; Show draws one day on the map (a line and its points); Delete a day, or all.
 
 import { el, icon } from './ui.js';
@@ -21,10 +24,14 @@ function read(fn, ...args) {
   try { return JSON.parse(bridge()[fn](...args)); } catch { return null; }
 }
 
-/** What the phone says: { wanted, foreground, precise, background, recording, settingsStep, allTheTime }. */
+/** What the phone says: { wanted, foreground, precise, background, recording, settingsStep, allTheTime, boot? }. */
 export function recordState() { return canRecord() ? read('recordState') : null; }
 
 export const RECORD_ASKED_PREF = 'recordAsked';
+
+/** The words of the start-at-boot ask and its Settings switch. */
+export const BOOT_QUESTION = 'Start again after the phone restarts?';
+export const BOOT_WORDS = 'After a restart, recording waits until you next open eumaps — unless you say yes here. You can change this in Settings › Where I go.';
 
 /** The words the ask and Settings share: where it is kept, and the only way it leaves. */
 export const KEPT_WORDS = 'It stays in eumaps on this phone. It leaves eumaps only through eusync — your own carrying, to your own devices — and never goes to anyone you don’t share it with.';
@@ -86,6 +93,17 @@ export function recordController(host) {
   function closeCard() { card?.remove(); card = null; }
   function stopWalking() { closeCard(); walking = false; }
 
+  /** "Start again after the phone restarts?" — once, while recording is on and the person has not answered. */
+  function askBoot() {
+    if (!state?.wanted || typeof state.boot === 'boolean' || typeof bridge()?.recordBoot !== 'function') return false;
+    // Neither answer is pushed: same weight, No first as everywhere else.
+    showCard(BOOT_QUESTION, [BOOT_WORDS], [
+      ['No', () => { closeCard(); bridge().recordBoot(false); }, 'tonal'],
+      ['Yes', () => { closeCard(); bridge().recordBoot(true); }, 'tonal'],
+    ]);
+    return true;
+  }
+
   function showCard(title, lines, acts) {
     card?.remove();
     const wrap = document.getElementById('map-wrap') || document.body;
@@ -103,7 +121,7 @@ export function recordController(host) {
     state = recordState();
     if (!state?.wanted) { stopWalking(); return; }
     if (state.recording) {
-      if (walking) { stopWalking(); host.setStatus('Recording where you go. Settings › Where I go shows the days.'); }
+      if (walking) { stopWalking(); host.setStatus('Recording where you go. Settings › Where I go shows the days.'); askBoot(); }
       return;
     }
     walking = true;
@@ -155,6 +173,12 @@ export function recordController(host) {
       if (!canRecord()) return;
       host.savePref(RECORD_ASKED_PREF, true);
       if (on) { walking = true; bridge().recordOn(); } else { stopWalking(); bridge().recordOff(); }
+    },
+
+    /** The Settings switch "Start again after the phone restarts". */
+    setBoot(on) {
+      if (typeof bridge()?.recordBoot !== 'function') return;
+      bridge().recordBoot(!!on);
     },
 
     /** Settings' "Allow all the time" button (recording wanted, Android not yet allowing it). */

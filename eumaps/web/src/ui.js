@@ -855,6 +855,10 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
           : record.wanted
             ? `Waiting for Android: eumaps may not have your location ${record.foreground ? `all the time (“${record.allTheTime}”)` : 'at all'}, so nothing is recorded yet.`
             : `eumaps can keep where you have been, to look back at a day on the map, and so eumeter’s routines can notice a saved place with eumaps closed. ${record.keptWords}`),
+        // Start again after a restart: the person's choice (asked once when recording begins). Ghosted while recording is off — a restart does nothing then.
+        el('label', { class: 'check', title: record.wanted ? null : 'Only while “Record where I go” is on' },
+          el('input', { type: 'checkbox', checked: record.boot === true, disabled: !record.wanted, dataset: { pref: 'record-boot' }, onChange: (e) => record.onBoot?.(e.target.checked) }),
+          ' Start again after the phone restarts'),
         record.wanted && !record.recording ? el('button', { type: 'button', class: 'btn tonal small', dataset: { act: 'record-steps' }, onClick: record.onSteps }, record.foreground ? `Allow all the time` : 'Open Android’s settings') : null,
         record.days ? el('button', { type: 'button', class: 'btn text small', dataset: { act: 'record-days' }, onClick: record.onOpenDays }, `Where I’ve been · ${record.days} day${record.days === 1 ? '' : 's'}`) : null,
       ] : []),

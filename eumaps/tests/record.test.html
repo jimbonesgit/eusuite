@@ -25,17 +25,20 @@
 
     // The phone side, scripted: permissions as a person answers them, and a small store of days.
     const phone = {
-      wanted: false, foreground: false, background: false, settingsStep: true,
+      wanted: false, foreground: false, background: false, settingsStep: true, boot: null, booted: 0,
       days: { '2026-11-19': [[1763550000000, 51.34, 12.37, 20, 'network'], [1763551000000, 51.345, 12.38, 30, 'passive']], '2026-11-20': [[1763640000000, 51.33, 12.36, 15, 'fused']] },
       calls: [],
     };
-    const state = () => ({ wanted: phone.wanted, foreground: phone.foreground, precise: phone.foreground, background: phone.background, recording: phone.wanted && phone.background, settingsStep: phone.settingsStep, allTheTime: 'Allow all the time' });
+    const state = () => ({ wanted: phone.wanted, foreground: phone.foreground, precise: phone.foreground, background: phone.background, recording: phone.wanted && phone.background, settingsStep: phone.settingsStep, allTheTime: 'Allow all the time', ...(phone.boot === null ? {} : { boot: phone.boot }) });
+    // LocationReceiver's BOOT_COMPLETED rule (LocationRecorder.shouldStartAtBoot): recording on AND an explicit yes.
+    const restart = () => { if (phone.wanted && phone.boot === true) phone.booted++; };
     const tell = () => window.__eumapsRecord?.(state());
     window.EumapsAndroid = {
       recordState: () => JSON.stringify(state()),
       recordOn: () => { phone.calls.push('on'); phone.wanted = true; tell(); },
       recordAllTheTime: () => { phone.calls.push('allTheTime'); },
       recordOpenSettings: () => { phone.calls.push('settings'); },
+      recordBoot: (on) => { phone.calls.push(`boot:${on}`); phone.boot = on; tell(); },
       recordOff: () => { phone.calls.push('off'); phone.wanted = false; tell(); },
       recordDays: () => JSON.stringify(Object.keys(phone.days).sort().reverse().map((d) => ({ date: d, count: phone.days[d].length }))),
       recordDay: (d) => JSON.stringify(phone.days[d] || []),
@@ -82,8 +85,19 @@
       press('Open Android’s settings');
       eq(phone.calls, ['on', 'allTheTime'], '… and only its button goes there');
       phone.background = true; tell();
-      ok(!card(), 'granted: the card goes');
-      ok(status.some((t) => /Recording where you go/.test(t)), 'and the status line says it records');
+      ok(status.some((t) => /Recording where you go/.test(t)), 'granted: the status line says it records');
+      // Start at boot: asked once, plainly, neither answer pushed.
+      ok(card()?.textContent.includes('Start again after the phone restarts?'), 'recording began: one plain ask about restarts');
+      eq([...card().querySelectorAll('button')].map((b) => b.textContent), ['No', 'Yes'], 'two answers: No · Yes');
+      eq([...card().querySelectorAll('button')].map((b) => b.className), ['btn tonal', 'btn tonal'], 'neither is preselected or weightier');
+      restart();
+      eq(phone.booted, 0, 'undecided: a restart starts nothing');
+      press('No');
+      ok(!card() && phone.boot === false, '"No" puts it away and the phone keeps the answer');
+      restart();
+      eq(phone.booted, 0, 'No: a restart starts nothing');
+      rec.set(false); rec.set(true); tell();
+      ok(!card() || !card().textContent.includes('restarts'), 'it never asks twice');
 
       // Declined at step 1.
       phone.foreground = false; phone.background = false; phone.wanted = false;
@@ -101,6 +115,19 @@
       eq(box.querySelector('[data-act="record-days"]').textContent, 'Where I’ve been · 2 days', 'and offers the days');
       ok(whatLeaves({}, [], { wanted: true }).join(' ').includes('kept in the background, in eumaps on this phone'), '"What leaves this phone" says it too');
       ok(!whatLeaves({}, []).join(' ').includes('background'), '… and nothing of it when recording is off');
+      // The start-at-boot switch, visible in Settings.
+      const bootBox = () => box.querySelector('[data-pref="record-boot"]');
+      ok(bootBox() && !bootBox().checked && !bootBox().disabled, 'Settings: "Start again after the phone restarts" is there, off (the answer was No)');
+      box = view({ onBoot: (on) => rec.setBoot(on) });
+      bootBox().click();
+      ok(phone.boot === true, 'the switch turns it on');
+      restart();
+      eq(phone.booted, 1, 'yes + recording: a restart starts recording again');
+      phone.wanted = false; restart(); phone.wanted = true;
+      eq(phone.booted, 1, 'recording off: a restart does nothing, whatever the choice');
+      phone.wanted = false; box = view();
+      ok(bootBox().disabled && bootBox().checked, 'recording off: the switch is ghosted, the choice kept');
+      phone.wanted = true; box = view();
       phone.background = false;
       box = view();
       ok(/^Waiting for Android/.test(box.querySelector('[data-line="record"]').textContent) && box.querySelector('[data-act="record-steps"]'), 'wanted but not allowed: Settings says so and offers the step');

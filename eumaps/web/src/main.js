@@ -2512,6 +2512,7 @@ async function openSettings() {
       record: app.record?.available ? {
         ...app.record.settingsView(), keptWords: KEPT_WORDS,
         onSet: (on) => { app.record.set(on); draw(); },
+        onBoot: (on) => { app.record.setBoot(on); draw(); },
         onSteps: () => { closeModals(); app.record.continueSteps(); },
         onOpenDays: () => app.record.openDays(),
       } : null,

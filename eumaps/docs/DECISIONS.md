@@ -4,6 +4,16 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2026-11-20 — starting again after a restart is the person's choice
+
+Jim: "eumaps can be start at boot but of course always let user decide, can prompt the decision,
+users should decide." When "Record where I go" begins recording, one card asks "Start again after
+the phone restarts?" — No · Yes, same weight, nothing preselected — once (the phone keeps the
+answer). Settings › Where I go has the switch, ghosted while recording is off. `LocationReceiver`
+on BOOT_COMPLETED starts only on recording on AND an explicit yes (`shouldStartAtBoot`); undecided
+counts as no. An update of eumaps (MY_PACKAGE_REPLACED) still carries on recording that was
+running, and opening eumaps sets it up as before. Tests: `tests/record.test.html`.
+
 ## 2026-11-20 — transit: the city you are in, journeys worth taking, the route stays
 
 Jim: "eumaps download local city for everyone and unless saved remove after like a bit outside

@@ -426,6 +426,10 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun recordOff() { runOnUiThread { LocationRecorder.setWanted(applicationContext, false); tellRecord() } }
 
+        /** "Start again after the phone restarts?": the person's answer (the ask, or the Settings switch). */
+        @JavascriptInterface
+        fun recordBoot(on: Boolean) { runOnUiThread { LocationRecorder.setStartAtBoot(applicationContext, on); tellRecord() } }
+
         /** The recorded days, newest first: [{date, count}]. */
         @JavascriptInterface
         fun recordDays(): String = LocationLog.days(applicationContext).toString()
