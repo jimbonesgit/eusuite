@@ -1,4 +1,4 @@
-package com.eumeter.app.ui.screens.home
+package com.eumeter.ui.organise
 
 import com.eumeter.look.EuLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -61,7 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.ui.cabinet.FoldGroup
@@ -105,6 +105,8 @@ fun OrganiseSheet(
     onRemove: (List<OrgItem>) -> Unit,
     onApply: (drawerId: Long, ins: List<OrgItem>, outs: List<OrgItem>) -> Unit,
     onDismiss: () -> Unit,
+    /** An app's own icon by its key ([OrgItem.pkg]) — the phone's launcher icon, the desktop's program icon; null: the kind's glyph. */
+    appIcon: (@Composable (key: String) -> ImageBitmap?)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -224,7 +226,7 @@ fun OrganiseSheet(
                             }
                             .padding(horizontal = 8.dp, vertical = 8.dp),
                     ) {
-                        OrgIcon(item)
+                        OrgIcon(item, appIcon)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -400,13 +402,10 @@ private fun TargetButton(
 private const val MENU_UP_TO = 8
 
 @Composable
-private fun OrgIcon(item: OrgItem) {
+private fun OrgIcon(item: OrgItem, appIcon: (@Composable (String) -> ImageBitmap?)?) {
     val cs = MaterialTheme.colorScheme
-    val host = com.eumeter.ui.widget.LocalWidgetHost.current as? com.eumeter.app.ui.widgets.AndroidWidgetHost
-    if (item.pkg != null && host != null) {
-        val state = remember(item.pkg) { mutableStateOf(host.cachedIcon(item.pkg)) }
-        LaunchedEffect(item.pkg) { if (state.value == null) state.value = host.loadIcon(item.pkg) }
-        val icon = state.value
+    if (item.pkg != null && appIcon != null) {
+        val icon = appIcon(item.pkg)
         if (icon != null) { Image(icon, contentDescription = null, modifier = Modifier.size(36.dp)); return }
     }
     Box(Modifier.size(36.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {

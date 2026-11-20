@@ -848,6 +848,50 @@ object PanelOps {
         if (before.isNotEmpty() && spotsOf(store, likeId) != before) offer(label) { restoreSpots(store, before) }
     }
 
+    // ── The anchored undos (the phone's merge / drawer-drop undos) ────────────
+
+    /** The rows of some panels as they stood — their panel rows and their metric links — for [restoreRows]. */
+    class RowsSnap(val ids: Set<Long>, val panels: List<JSONObject>, val links: List<JSONObject>)
+
+    /** [ids]' panel rows and links, copied, before a merge or a drawer is made of them. */
+    fun rowsSnapshot(store: DesktopStore, ids: Collection<Long>): RowsSnap {
+        val layout = store.ownLayoutOrRoom()
+        val set = ids.toSet()
+        return RowsSnap(
+            set,
+            panelsOf(layout).filter { it.optLong("id") in set }.map { JSONObject(it.toString()) },
+            layout?.optJSONArray("panelMetrics")?.objects().orEmpty().filter { it.optLong("panelId") in set }.map { JSONObject(it.toString()) },
+        )
+    }
+
+    /**
+     * THE PHONE'S undoLastMerge / undoDrawerDrop: every panel of [snap] back
+     * as it was — its row (re-inserted if a flat merge took it away, its
+     * parent as it was if it nested) and exactly its links — and the panels
+     * of [drop] (a drawer the act made) gone. Anything else nested in a
+     * dropped panel comes out onto the grid rather than vanishing.
+     */
+    fun restoreRows(store: DesktopStore, snap: RowsSnap, drop: Set<Long> = emptySet()): Boolean = store.editOwnLayout {
+        val byId = snap.panels.associateBy { it.optLong("id") }
+        val kept = panelsOf(this).filter { it.optLong("id") !in drop }.map { p ->
+            val id = p.optLong("id")
+            byId[id]?.let { JSONObject(it.toString()) }
+                ?: if ((p.opt("parentPanelId") as? Number)?.toLong() in drop) JSONObject(p.toString()).apply { remove("parentPanelId"); remove("positionInParent") } else p
+        }
+        val keptIds = kept.map { it.optLong("id") }.toSet()
+        val missing = snap.panels.filter { it.optLong("id") !in keptIds }.map { JSONObject(it.toString()) }
+        put("panels", (kept + missing).toArray())
+        val gone = snap.ids + drop
+        val links = optJSONArray("panelMetrics")?.objects().orEmpty()
+        put("panelMetrics", (links.filter { it.optLong("panelId") !in gone } + snap.links.map { JSONObject(it.toString()) }).toArray())
+    }
+
+    /** Where [id] stands on the grid, as the edit grid's undo chips anchor to it. */
+    fun boxOf(store: DesktopStore, id: Long): com.eumeter.ui.grid.GridEdit.Box? =
+        panelsOf(store.ownLayoutOrRoom()).firstOrNull { it.optLong("id") == id }?.let { p ->
+            com.eumeter.ui.grid.GridEdit.Box(id, p.optInt("gridCol"), p.optInt("gridRow"), p.optInt("gridColSpan", 1), p.optInt("gridRowSpan", 1))
+        }
+
     /** Move a panel to another page of the grid. */
     fun setPage(store: DesktopStore, panelId: Long, page: Int): Boolean =
         store.editOwnLayout {

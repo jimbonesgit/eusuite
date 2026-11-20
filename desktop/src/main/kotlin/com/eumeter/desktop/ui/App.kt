@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Close
 import com.eumeter.look.EuLabel
 import com.eumeter.desktop.model.renderId
@@ -659,6 +660,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // reports its edit mode here, and the strip's Done bumps the tick that leaves it.
     var homeEditing by remember { mutableStateOf(false) }
     var homeEditDone by remember { mutableStateOf(0) }
+    var homeOrganise by remember { mutableStateOf(0) }
     // One list for the whole window: the capture strip writes into it, the
     // home grid shows it. Two instances would mean captures acknowledged
     // nowhere.
@@ -1408,7 +1410,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             .padding(horizontal = 2.dp)
                         else Modifier,
                     ) {
-                    if (tab == Tab.HOME) {
+                    // ARRANGING, THE WHOLE ROW GIVES WAY to Organise and Done, as on the phone's
+                    // header (FAMILY_UI §13): what the strip does on every other occasion waits.
+                    val arranging = tab == Tab.HOME && homeEditing
+                    if (tab == Tab.HOME && !arranging) {
                         var recentOpen by remember { mutableStateOf(false) }
                         Box {
                             LabelTooltip("Recent captures") {
@@ -1468,6 +1473,7 @@ IconButton(
                         }
 }
                     }
+                    if (!arranging) {
                     // THE BELL: always here, as on the phone's header; what eumessages
                     // desktop keeps, every switch in Settings › Notifications (DesktopBell).
                     DesktopTrayBell(size = 32.dp)
@@ -1547,12 +1553,26 @@ IconButton(
                         )
                     }
 }
+                    }
                     // GEAR LAST — the row's escape hatch, where a hand
                     // reaches for it. Opens the grid's own menu (layout
                     // import, then Settings), which is anchored under here.
-                    if (tab == Tab.HOME && homeEditing) {
-                        // ARRANGING: home's + and gear give way to Done — ui-core's EditDoneButton, the
-                        // phone header's own (and every family grid's), where the gear stood.
+                    if (arranging) {
+                        // ARRANGING: the row gives way to Organise and Done — the phone header's own pair:
+                        // the layer's organiser (ui-core's OrganiseSheet) and ui-core's EditDoneButton.
+                        LabelTooltip("Organise") {
+IconButton(
+                            onClick = { homeOrganise++ },
+                            modifier = Modifier.size(32.dp).handCursor(),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Category,
+                                contentDescription = "Organise",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+}
                         com.eumeter.ui.grid.EditDoneButton(
                             onDone = { homeEditDone++ },
                             modifier = Modifier.padding(start = 4.dp).handCursor(),
@@ -2019,6 +2039,7 @@ androidx.compose.material3.Icon(
                             onLayoutMenuHandled = { openLayoutMenu = false },
                             onEditModeChange = { homeEditing = it },
                             editDoneTick = homeEditDone,
+                            organiseTick = homeOrganise,
                             recent = recent,
                             onResolveRoomStore = { roomUid, roomName ->
                                 roomFolderFor(contentStore, roomUid)

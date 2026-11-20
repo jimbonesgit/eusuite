@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.eumeter.app.ui.screens.home
 
+import com.eumeter.ui.organise.*
 import com.eumeter.look.EuLabel
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -1622,8 +1623,10 @@ fun HomeScreen(
             activeRoomId != null -> rooms[activeRoomId]?.name ?: "this room"
             else -> "Home"
         }
-        val orgItems = remember(layerPanels, apps, elsewhere, rooms, drawerInfo) {
-            buildOrgItems(layerPanels, apps, elsewhere) { door ->
+        // ui-core's model and sheet (com.eumeter.ui.organise), the desktop's too: the phone's panels and apps in
+        val layerShared = remember(layerPanels) { layerPanels.map { it.toPanelWithContent() } }
+        val orgItems = remember(layerShared, apps, elsewhere, rooms, drawerInfo) {
+            buildOrgItems(layerShared, apps.map { OrgApp(it.packageName, it.label) }, elsewhere) { door ->
                 val o = runCatching { org.json.JSONObject(door.panel.displayConfig) }.getOrNull()
                 o?.optLong("roomDoorFor", -1L)?.takeIf { it > 0 }?.let { rooms[it]?.name ?: "Room door" }
                     ?: o?.optString("drawerDoorFor", "")?.takeIf { it.isNotBlank() }?.let { drawerInfo[it]?.name ?: "Cabinet door" }
@@ -1632,13 +1635,21 @@ fun HomeScreen(
         }
         OrganiseSheet(
             items         = orgItems,
-            drawers       = remember(layerPanels) { orgDrawers(layerPanels) },
+            drawers       = remember(layerShared) { orgDrawers(layerShared) },
             surfaceName   = surfaceName,
             focusDrawerId = organiseFocus,
             onPut         = { list, target, move -> viewModel.organisePut(list, target, move) },
             onRemove      = { list -> viewModel.organiseRemove(list) },
             onApply       = { d, ins, outs -> viewModel.organiseApply(d, ins, outs) },
             onDismiss     = { organiseOpen = false },
+            // the launcher's own icon for an app (the widget host's cache)
+            appIcon       = (com.eumeter.ui.widget.LocalWidgetHost.current as? com.eumeter.app.ui.widgets.AndroidWidgetHost)?.let { host ->
+                { pkg ->
+                    val state = remember(pkg) { mutableStateOf(host.cachedIcon(pkg)) }
+                    LaunchedEffect(pkg) { if (state.value == null) state.value = host.loadIcon(pkg) }
+                    state.value
+                }
+            },
         )
     }
 
@@ -3295,7 +3306,7 @@ private fun HomePanelGrid(
                                                 when (gs) {
                                                     PanelGhostState.VALID -> {
                                                         if (landCol != pcol || landRow != prow) {
-                                                            viewModel.updatePanelGrid(pid, landCol, landRow, pcs, prs)
+                                                            viewModel.updatePanelGrid(pid, landCol, landRow, pcs, prs, undoLabel = "Undo move")
                                                         }
                                                     }
                                                     PanelGhostState.DISPLACE -> {
@@ -3538,7 +3549,7 @@ private fun HomePanelGrid(
                 onTogglePick      = onTogglePick,
                 onPutPickedInto   = onPutPickedInto,
                 onMove            = { id, c, r, cs, rs ->
-                    viewModel.updatePanelGrid(id, c, r, cs, rs)
+                    viewModel.updatePanelGrid(id, c, r, cs, rs, undoLabel = "Undo move")
                 },
                 onDisplace        = { movId, newCol, newRow, newColSpan, newRowSpan ->
                     viewModel.movePanelWithDisplacement(movId, newCol, newRow, newColSpan, newRowSpan)

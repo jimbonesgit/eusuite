@@ -163,6 +163,10 @@ internal fun HomeEditGrid(
     face: (@Composable (PanelWithContent) -> Unit)? = null,
     /** The layout undo (ui-core's, as on the phone and every family grid): offered after a move or resize. */
     undo: GridUndoState? = null,
+    /** THE PHONE'S ANCHORED UNDOS — a merge's, a removal's, a drawer drop's — drawn on the grid where they happened. */
+    undos: List<com.eumeter.ui.grid.EditUndo> = emptyList(),
+    /** A centre-drop merge was made into [targetId]; [undo] takes it back (the phone's "Undo merge"). */
+    onMerged: (targetId: Long, undo: () -> Unit) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val offer: (String, () -> Unit) -> Unit = { label, run -> undo?.offer(label, run) }
@@ -177,7 +181,13 @@ internal fun HomeEditGrid(
         lookOf = { pwm -> pwm.editLook(doorRooms[pwm.panel.id]?.second, face) },
         onMove = { id, c, r, _, _ -> PanelOps.undoable(store, id, "Undo move", offer) { PanelOps.move(store, id, c, r) } },
         onDisplace = { id, c, r, _, _ -> PanelOps.undoable(store, id, "Undo move", offer) { PanelOps.moveWithDisplacement(store, id, c, r) } },
-        onCompound = { moving, target -> PanelOps.mergePanelInto(store, moving, target) },
+        onCompound = { moving, target ->
+            // the two as they stood, so the phone's "Undo merge" can put them back
+            val before = PanelOps.rowsSnapshot(store, listOf(moving, target))
+            if (PanelOps.mergePanelInto(store, moving, target)) onMerged(target) {
+                com.eumeter.desktop.store.RemovedPanels.quietly(store) { PanelOps.restoreRows(store, before) }
+            }
+        },
         onRemove = onRemove,
         onOpenSettings = onOpenSettings,
         // Same rule as the phone (GridEdit.resizePushesFor), asked again of
@@ -221,6 +231,7 @@ internal fun HomeEditGrid(
             )
         } },
         secondaryIsHold = true,
+        undos = undos,
         modifier = modifier,
     )
 }

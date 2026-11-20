@@ -270,4 +270,48 @@ class PanelOpsTest {
         assertNull(bare.ownLayout())
         assertFalse("no grid to rearrange", PanelOps.resize(bare, 1, 2, 2))
     }
+
+    // ── The phone's anchored undos (FAMILY_UI §13) ───────────────────────────
+
+    @Test fun `an undone flat merge puts both tiles and their links back`() {
+        val (a, aId) = place("Mood")
+        val (b, bId) = place("Sleep")
+        val before = PanelOps.rowsSnapshot(store, listOf(aId, bId))
+        assertTrue(PanelOps.mergePanelInto(store, aId, bId))
+        assertEquals(1, panels().size)
+        PanelOps.restoreRows(store, before)
+        assertEquals(setOf(aId, bId), panels().map { it.optLong("id") }.toSet())
+        assertEquals(a.optString("uid"), links().single { it.optLong("panelId") == aId }.optString("metricUid"))
+        assertEquals(b.optString("uid"), links().single { it.optLong("panelId") == bId }.optString("metricUid"))
+        assertFalse(com.eumeter.ui.model.DrawerPanel.isDrawer(panels().first { it.optLong("id") == bId }.optString("displayConfig")))
+    }
+
+    @Test fun `an undone new drawer takes the drawer apart and leaves the two as they were`() {
+        val (_, aId) = place("Mood")
+        val (_, bId) = place("Sleep")
+        val before = PanelOps.rowsSnapshot(store, listOf(aId, bId))
+        val drawer = PanelOps.newDrawerWith(store, listOf(aId, bId))!!
+        PanelOps.restoreRows(store, before, drop = setOf(drawer))
+        assertEquals(setOf(aId, bId), panels().map { it.optLong("id") }.toSet())
+        assertTrue(panels().none { it.opt("parentPanelId") is Number })
+        assertEquals(2, links().size)
+    }
+
+    // ── Organise (ui-core's sheet; the desktop's writes) ─────────────────────
+
+    @Test fun `organise moves a loose thing into a new drawer and takes it off again`() {
+        val (m, pid) = place("Mood")
+        val ops = com.eumeter.desktop.store.OrganiseOps(store, { id -> if (id == m.optLong("id")) m.optString("uid") else null }, null, 0)
+        val item = com.eumeter.ui.organise.OrgItem("m:1", "Mood", com.eumeter.ui.organise.OrgKind.METRIC,
+            listOf(com.eumeter.ui.organise.OrgPlace(pid, m.optLong("id"), true, "")))
+        ops.put(listOf(item), com.eumeter.ui.organise.OrgTarget.NewDrawer("Box"), move = true)
+        val drawer = panels().single()
+        assertTrue(com.eumeter.ui.model.DrawerPanel.isDrawer(drawer.optString("displayConfig")))
+        assertEquals(drawer.optLong("id"), links().single().optLong("panelId"))
+        // off the layer: the drawer stays, empty; the metric is untouched
+        ops.remove(listOf(item.copy(places = listOf(com.eumeter.ui.organise.OrgPlace(drawer.optLong("id"), m.optLong("id"), false, "Box")))))
+        assertTrue(links().isEmpty())
+        assertEquals(1, panels().size)
+        assertNotNull(store.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == m.optString("uid") && !it.optBoolean("isArchived") })
+    }
 }

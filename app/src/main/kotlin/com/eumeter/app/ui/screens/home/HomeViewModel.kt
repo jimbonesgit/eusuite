@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.home
 
+import com.eumeter.app.ui.toPanelWithContent
+import com.eumeter.ui.organise.*
 import com.eumeter.ui.note.*
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -2060,8 +2062,10 @@ class HomeViewModel @Inject constructor(
                     if (fits) { freeCol = col; freeRow = row; break@outer }
                 }
             }
+            val before = snapshotSpotsOf(listOf(panel))
             panelRepository.updatePanel(panel.copy(gridPage = target, gridCol = freeCol, gridRow = freeRow))
             activeRoomStore.setPage(target)
+            offerLayoutUndoIfMoved("Undo move", before)
         }
     }
 
@@ -2798,36 +2802,26 @@ class HomeViewModel @Inject constructor(
      * cabinet. "Nowhere" then means nowhere in the record, not just off
      * this layer. Rooms and cabinets are named, never opened up.
      */
-    suspend fun organiseElsewhere(): Map<String, OrgAway> {
+    suspend fun organiseElsewhere(): Map<String, com.eumeter.ui.organise.OrgAway> {
         val here = activeSurface()
         val all = panelRepository.observePanelsWithMetrics().first()
         val roomNames = rooms.value
         val cabinets = drawers.value
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val out = LinkedHashMap<String, Pair<LinkedHashSet<String>, Metric>>()
-            fun metricsOf(p: PanelWithMetrics): List<Metric> = p.metrics + p.childPanels.flatMap { metricsOf(it) }
-            all.filter { it.panel.parentPanelId == null }
+            val others = all.filter { it.panel.parentPanelId == null }
                 .sortedWith(compareBy({ it.panel.roomId ?: -1L }, { it.panel.drawerUid ?: "" }, { it.panel.gridPage }, { it.panel.gridRow }, { it.panel.gridCol }))
-                .forEach { top ->
+                .mapNotNull { top ->
                     val p = top.panel
-                    if (p.roomId == here.roomId && p.drawerUid == here.drawerUid) return@forEach
+                    if (p.roomId == here.roomId && p.drawerUid == here.drawerUid) return@mapNotNull null
                     val name = when {
-                        p.drawerUid != null -> cabinets[p.drawerUid]?.name ?: return@forEach
-                        p.roomId != null -> roomNames[p.roomId]?.name ?: return@forEach
+                        p.drawerUid != null -> cabinets[p.drawerUid]?.name ?: return@mapNotNull null
+                        p.roomId != null -> roomNames[p.roomId]?.name ?: return@mapNotNull null
                         else -> "Home"
                     }
-                    // ROOM SEPARATION: another record's things are only
-                    // named (an app there is still the same app); they are
-                    // never offered to bring onto this layer.
-                    val sameRecord = p.roomId == here.roomId
-                    metricsOf(top).forEach { m ->
-                        if (m.isArchived) return@forEach
-                        val key = orgKeyOf(m)
-                        if (!sameRecord && !key.startsWith("a:")) return@forEach
-                        out.getOrPut(key) { LinkedHashSet<String>() to m }.first += name
-                    }
+                    // ROOM SEPARATION: another record's things are only named (ui-core's orgElsewhere).
+                    com.eumeter.ui.organise.OrgOtherPanel(name, top.toPanelWithContent(), sameRecord = p.roomId == here.roomId)
                 }
-            out.mapValues { (_, v) -> OrgAway(v.first.toList(), v.second) }
+            com.eumeter.ui.organise.orgElsewhere(others)
         }
     }
 
@@ -3077,9 +3071,11 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun updatePanelGrid(panelId: Long, col: Int, row: Int, colSpan: Int, rowSpan: Int) {
+    fun updatePanelGrid(panelId: Long, col: Int, row: Int, colSpan: Int, rowSpan: Int, undoLabel: String? = null) {
         viewModelScope.launch {
             val panel = panelRepository.getPanelById(panelId) ?: return@launch
+            // A MOVE ON THE GRID can be taken back (undoLabel; FAMILY_UI §13): the settings sheet's size does not.
+            val before = if (undoLabel != null) snapshotSpotsOf(listOf(panel)) else null
             panelRepository.updatePanel(
                 panel.copy(
                     gridCol     = col,
@@ -3088,6 +3084,7 @@ class HomeViewModel @Inject constructor(
                     gridRowSpan = rowSpan,
                 )
             )
+            if (before != null && undoLabel != null) offerLayoutUndoIfMoved(undoLabel, before)
         }
     }
 
@@ -3127,6 +3124,7 @@ class HomeViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             val dragging = panelRepository.getPanelById(draggingId) ?: return@launch
+            val before = snapshotSpotsOf(listOf(dragging))
             val pushes = com.eumeter.ui.grid.GridEdit.displacementsFor(
                 draggingId, newCol, newRow, newColSpan, newRowSpan, pageBoxesOf(dragging),
             )
@@ -3135,6 +3133,7 @@ class HomeViewModel @Inject constructor(
                 val pushed = panelRepository.getPanelById(id) ?: return@forEach
                 panelRepository.updatePanel(pushed.copy(gridCol = c, gridRow = r))
             }
+            offerLayoutUndoIfMoved("Undo move", before)
         }
     }
 
@@ -3150,7 +3149,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val panels = panelIds.mapNotNull { panelRepository.getPanelById(it) }
             if (panels.isEmpty()) return@launch
-            val before = snapshotPagesOf(panels)
+            val before = snapshotSpotsOf(panels)
             panels.sortedWith(compareBy({ it.gridPage }, { it.gridRow }, { it.gridCol })).forEach { p ->
                 val panel = panelRepository.getPanelById(p.id) ?: return@forEach
                 val col = panel.gridCol.coerceAtMost(com.eumeter.ui.grid.GRID_COLUMNS - colSpan).coerceAtLeast(0)
@@ -3169,17 +3168,47 @@ class HomeViewModel @Inject constructor(
 
     /** A layout change that can be taken back: where every panel on the
      *  touched pages stood before it. */
-    data class LayoutUndo(val label: String, val boxes: List<com.eumeter.ui.grid.GridEdit.Box>, val stamp: Long)
+    data class LayoutUndo(
+        val label: String,
+        val boxes: List<com.eumeter.ui.grid.GridEdit.Box>,
+        val stamp: Long,
+        /** The page each of [boxes] stood on — a page carry is undone too. */
+        val pages: Map<Long, Int> = emptyMap(),
+    )
+
+    /** Where every panel on the touched pages stood: the cells and the pages. */
+    class LayoutSpots(val boxes: List<com.eumeter.ui.grid.GridEdit.Box>, val pages: Map<Long, Int>)
 
     private val _layoutUndo = MutableStateFlow<LayoutUndo?>(null)
     val layoutUndo: StateFlow<LayoutUndo?> = _layoutUndo.asStateFlow()
     private var layoutUndoClear: kotlinx.coroutines.Job? = null
 
-    private suspend fun snapshotPagesOf(panels: List<Panel>): List<com.eumeter.ui.grid.GridEdit.Box> =
-        panels.distinctBy { Triple(it.gridPage, it.roomId, it.drawerUid) }.flatMap { pageBoxesOf(it) }.distinctBy { it.id }
+    private suspend fun snapshotSpotsOf(panels: List<Panel>): LayoutSpots {
+        val boxes = ArrayList<com.eumeter.ui.grid.GridEdit.Box>()
+        val pages = HashMap<Long, Int>()
+        panels.distinctBy { Triple(it.gridPage, it.roomId, it.drawerUid) }.forEach { p ->
+            pageBoxesOf(p).forEach { b -> if (pages.put(b.id, p.gridPage) == null) boxes += b }
+        }
+        return LayoutSpots(boxes, pages)
+    }
 
-    private fun offerLayoutUndo(label: String, boxes: List<com.eumeter.ui.grid.GridEdit.Box>) {
-        val undo = LayoutUndo(label, boxes, System.currentTimeMillis())
+    /**
+     * THE UNDO CHIP AFTER EVERY LAYOUT CHANGE (Jim, 2026-11-20: "might as
+     * well make those consistent"): a move, a bump, a corner resize, a page
+     * carry and a pick-bar size all offer it, as the desktop and every
+     * family grid (PagedTileGrid) do — when the change moved anything.
+     */
+    private suspend fun offerLayoutUndoIfMoved(label: String, before: LayoutSpots) {
+        val moved = before.boxes.any { b ->
+            val p = panelRepository.getPanelById(b.id) ?: return@any false
+            p.gridCol != b.col || p.gridRow != b.row || p.gridColSpan != b.colSpan || p.gridRowSpan != b.rowSpan ||
+                p.gridPage != (before.pages[b.id] ?: p.gridPage)
+        }
+        if (moved) offerLayoutUndo(label, before)
+    }
+
+    private fun offerLayoutUndo(label: String, before: LayoutSpots) {
+        val undo = LayoutUndo(label, before.boxes, System.currentTimeMillis(), before.pages)
         _layoutUndo.value = undo
         layoutUndoClear?.cancel()
         layoutUndoClear = viewModelScope.launch {
@@ -3195,8 +3224,11 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             undo.boxes.forEach { b ->
                 val p = panelRepository.getPanelById(b.id) ?: return@forEach
-                if (p.gridCol != b.col || p.gridRow != b.row || p.gridColSpan != b.colSpan || p.gridRowSpan != b.rowSpan)
-                    panelRepository.updatePanel(p.copy(gridCol = b.col, gridRow = b.row, gridColSpan = b.colSpan, gridRowSpan = b.rowSpan))
+                val page = undo.pages[b.id] ?: p.gridPage
+                if (p.gridCol != b.col || p.gridRow != b.row || p.gridColSpan != b.colSpan || p.gridRowSpan != b.rowSpan || p.gridPage != page)
+                    panelRepository.updatePanel(p.copy(gridCol = b.col, gridRow = b.row, gridColSpan = b.colSpan, gridRowSpan = b.rowSpan, gridPage = page))
+                // a page carry taken back: the view goes back with the tile, as it followed it there
+                if (p.gridPage != page) activeRoomStore.setPage(page)
             }
         }
     }
@@ -3376,11 +3408,13 @@ class HomeViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             val panel = panelRepository.getPanelById(panelId) ?: return@launch
+            val before = snapshotSpotsOf(listOf(panel))
             panelRepository.updatePanel(panel.copy(gridCol = pcol, gridRow = prow, gridColSpan = finCs, gridRowSpan = finRs))
             pushes.forEach { (pushedId, newCol, newRow) ->
                 val pushed = panelRepository.getPanelById(pushedId) ?: return@forEach
                 panelRepository.updatePanel(pushed.copy(gridCol = newCol, gridRow = newRow))
             }
+            offerLayoutUndoIfMoved("Undo resize", before)
         }
     }
 

@@ -32,6 +32,28 @@ object RemovedPanels {
         return ok
     }
 
+    /**
+     * AN ACT TAKEN BACK LEAVES NOTHING ON THE SHELF (the phone's
+     * undoLastRemove): [act] runs, and any shelf row the layout diff wrote
+     * while it did is retired at once — an undone merge's drawer, say, is
+     * not a removal. Returns what [act] returned.
+     */
+    fun <T> quietly(store: DesktopStore, act: () -> T): T {
+        val before = store.rows(TABLE).map { it.optString("uid") }.toSet()
+        val out = act()
+        retire(store, store.rows(TABLE).map { it.optString("uid") }.filter { it !in before })
+        return out
+    }
+
+    /** The shelf rows [uids] done with: tombstoned, so no device offers them again. */
+    fun retire(store: DesktopStore, uids: Collection<String>) {
+        val now = System.currentTimeMillis()
+        uids.forEach { u -> store.editRow(TABLE, u) { put("restoredAt", now); put("deletedAt", now) } }
+    }
+
+    /** The shelf's row uids as they stand (to see which one a removal writes). */
+    fun uids(store: DesktopStore): Set<String> = store.rows(TABLE).map { it.optString("uid") }.toSet()
+
     /** The per-device shelf file this replaced (one day old): its rows join the table once, then it goes. */
     fun importLegacyShelf(store: DesktopStore) {
         val old = Prefs.removedDrawers()

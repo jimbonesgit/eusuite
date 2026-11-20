@@ -223,6 +223,8 @@ fun LayoutGridScreen(
      */
     onEditModeChange: ((Boolean) -> Unit)? = null,
     editDoneTick: Int = 0,
+    /** The header's ORGANISE (beside Done, as on the phone): bumped to open the layer's organiser. */
+    organiseTick: Int = 0,
 ) {
     val inRoom = roomStore != null
     // Hold-to-slide and type-a-value both open over the whole surface, so
@@ -249,11 +251,29 @@ fun LayoutGridScreen(
     /** THE LAYOUT UNDO — the phone's chip, on ui-core's code (GridUndoState): the newest move,
      *  resize, pick-bar size or page carry, for ten seconds; gone when edit mode ends (the phone's exitEditMode). */
     val layoutUndo = com.eumeter.ui.grid.rememberGridUndo()
-    LaunchedEffect(editMode) { if (!editMode) { editPicked = emptySet(); layoutUndo.dismiss() } }
+    /**
+     * THE PHONE'S ANCHORED UNDOS (FAMILY_UI §13), on the edit grid where the act happened: a merge's
+     * under the drawer it made (three seconds), a removal's where the tile stood and a drawer drop's
+     * under the drawer (eight) — the phone's undoPanelId / lastRemovedPanel / lastDrawerDrop.
+     */
+    var mergeUndo by remember { mutableStateOf<AnchoredUndo?>(null) }
+    var removeUndo by remember { mutableStateOf<AnchoredUndo?>(null) }
+    var drawerUndo by remember { mutableStateOf<AnchoredUndo?>(null) }
+    LaunchedEffect(mergeUndo) { if (mergeUndo != null) { kotlinx.coroutines.delay(3_000L); mergeUndo = null } }
+    LaunchedEffect(removeUndo) { if (removeUndo != null) { kotlinx.coroutines.delay(8_000L); removeUndo = null } }
+    LaunchedEffect(drawerUndo) { if (drawerUndo != null) { kotlinx.coroutines.delay(8_000L); drawerUndo = null } }
+    LaunchedEffect(editMode) {
+        if (!editMode) { editPicked = emptySet(); layoutUndo.dismiss(); mergeUndo = null; removeUndo = null; drawerUndo = null }
+    }
     // the header's Done (App.kt's strip): told when edit mode starts and ends, and pressed through the tick
     val reportEdit by androidx.compose.runtime.rememberUpdatedState(onEditModeChange)
     LaunchedEffect(editMode) { reportEdit?.invoke(editMode) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { reportEdit?.invoke(false) } }
+    /** ORGANISE (ui-core's OrganiseSheet, the phone's): open, and the drawer it is focused on (null = the whole layer). */
+    var organiseOpen by remember { mutableStateOf(false) }
+    var organiseFocus by remember { mutableStateOf<Long?>(null) }
+    var seenOrganiseTick by remember { mutableStateOf(organiseTick) }
+    LaunchedEffect(organiseTick) { if (organiseTick != seenOrganiseTick) { seenOrganiseTick = organiseTick; organiseFocus = null; organiseOpen = true } }
     var seenDoneTick by remember { mutableStateOf(editDoneTick) }
     LaunchedEffect(editDoneTick) { if (editDoneTick != seenDoneTick) { seenDoneTick = editDoneTick; editMode = false } }
     /** A drop on a door, awaiting the informed flow. */
@@ -270,6 +290,28 @@ fun LayoutGridScreen(
     var removeCabinetDoorAsk by remember { mutableStateOf<Triple<DesktopStore, Long, String>?>(null) }
     /** A DRAWER WITH THINGS IN IT about to go (the phone's DrawerRemoveAsk): (store, panel, name to count). */
     var drawerRemoveAsk by remember { mutableStateOf<Triple<DesktopStore, Long, Pair<String, Int>>?>(null) }
+    fun offerRemoveUndo(
+        s: DesktopStore, box: com.eumeter.ui.grid.GridEdit.Box, snap: JSONObject, shelfBefore: Set<String>,
+        unpanelled: List<String>, archived: List<JSONObject>, revivedCabinet: String? = null,
+    ) {
+        val written = com.eumeter.desktop.store.RemovedPanels.uids(s) - shelfBefore
+        removeUndo = AnchoredUndo("Undo remove", box, below = false) {
+            revivedCabinet?.let { u -> s.editRow(com.eumeter.desktop.model.T.DRAWERS, u) { put("deletedAt", JSONObject.NULL) } }
+            com.eumeter.desktop.store.Prefs.clearUnpanelled(unpanelled.toSet())
+            archived.forEach { w -> com.eumeter.desktop.store.Ops.setMetricArchived(s, w, false) }
+            com.eumeter.desktop.store.RemovedPanels.quietly(s) { com.eumeter.desktop.store.PanelOps.restoreSubtree(s, snap) }
+            com.eumeter.desktop.store.RemovedPanels.retire(s, written)
+        }
+    }
+    /** The last door of an empty cabinet, answered: off the grid (the cabinet kept) or with its cabinet — either undoable, as on the phone. */
+    fun removeDoorUndoable(s: DesktopStore, pid: Long, deleteCabinet: Boolean) {
+        val cabinetUid = if (deleteCabinet) com.eumeter.desktop.store.CabinetOps.emptyCabinetBehind(s, pid)?.first else null
+        val snap = if (editMode) com.eumeter.desktop.store.PanelOps.subtreeSnapshot(s, pid) else null
+        val box = com.eumeter.desktop.store.PanelOps.boxOf(s, pid)
+        val shelfBefore = com.eumeter.desktop.store.RemovedPanels.uids(s)
+        com.eumeter.desktop.store.PanelOps.removePanel(s, pid, deleteEmptyCabinet = deleteCabinet)
+        if (snap != null && box != null) offerRemoveUndo(s, box, snap, shelfBefore, emptyList(), emptyList(), revivedCabinet = cabinetUid)
+    }
     fun removePanelAsking(s: DesktopStore, pid: Long, drawerAnswered: Boolean = false) {
         // THE LAST DOOR OF AN EMPTY CABINET ASKS (Jim, 2026-11-07): the same
         // ✕ means "off my grid for now" or "I never wanted this cabinet".
@@ -310,10 +352,16 @@ fun LayoutGridScreen(
         // phone's reviewOrphans): the thing stays housed where it is with no
         // panel, listed under the gear's "No panel here" with Put here /
         // Archive / Open. App tiles alone go quietly to the archive.
+        val snap = if (editMode) com.eumeter.desktop.store.PanelOps.subtreeSnapshot(s, pid) else null
+        val box = com.eumeter.desktop.store.PanelOps.boxOf(s, pid)
+        val shelfBefore = com.eumeter.desktop.store.RemovedPanels.uids(s)
         com.eumeter.desktop.store.Prefs.markUnpanelled(real.map { it.optString("uid") })
         com.eumeter.desktop.store.PanelOps.removePanel(s, pid)
         // The record's `removedPanels` shelf notes what went (DesktopStore.recordRemovedPanels, on the layout write).
         widgets.forEach { com.eumeter.desktop.store.Ops.setMetricArchived(s, it, true) }
+        // THE PHONE'S "Undo remove", where the tile stood: the tile back with all it held, its
+        // things off "No panel here", the app tiles back from the archive, the shelf row retired.
+        if (snap != null && box != null) offerRemoveUndo(s, box, snap, shelfBefore, real.map { it.optString("uid") }, widgets)
     }
     /** Compound quick-access overlay — the phone's tap-a-compound view.
      *  A stack, because a child compound opens one level deeper. Saveable,
@@ -2263,6 +2311,22 @@ fun LayoutGridScreen(
                         onAddMetric = { pid -> openCreate(null); editorTargetPanel = pid },
                         onExit = { editMode = false },
                         undo = layoutUndo,
+                        onMerged = { target, run ->
+                            com.eumeter.desktop.store.PanelOps.boxOf(contentStore, target)?.let { b ->
+                                mergeUndo = AnchoredUndo("Undo merge", b, below = true, anchorId = target, run = run)
+                            }
+                        },
+                        // the phone's anchored undos, each following its tile (its box looked up afresh)
+                        undos = listOfNotNull(
+                            mergeUndo?.let { it to { mergeUndo = null } },
+                            removeUndo?.let { it to { removeUndo = null } },
+                            drawerUndo?.let { it to { drawerUndo = null } },
+                        ).map { (u, clear) ->
+                            val box = u.anchorId?.let { id -> pagePanels.firstOrNull { it.panel.id == id }?.panel?.let { p ->
+                                com.eumeter.ui.grid.GridEdit.Box(id, p.gridCol, p.gridRow, p.gridColSpan, p.gridRowSpan)
+                            } } ?: u.box
+                            com.eumeter.ui.grid.EditUndo(u.label, box, below = u.below, onClick = { clear(); u.run() }, onDismiss = clear)
+                        },
                     )
                 } else if (cabinetSearch) {
                     // SEARCHING: the results stand in for the surface — a
@@ -2507,6 +2571,51 @@ fun LayoutGridScreen(
     // ── Compound quick access — the phone's tap-a-compound overlay ─────
     // Every tile is the full live panel (same renderer, same controls), so
     // a subpanel is tapped/logged here exactly as it would be on the grid.
+    // ── ORGANISE: the layer seen whole — the phone's sheet and model (ui-core
+    // com.eumeter.ui.organise), its moves written by OrganiseOps. ──
+    if (organiseOpen) {
+        val surfaceName = when {
+            drawerUid != null -> drawerRows.firstOrNull { it.optString("uid") == drawerUid }?.optString("name")?.ifBlank { null } ?: "this cabinet"
+            inRoom -> "this room"
+            else -> "Home"
+        }
+        val apps = remember { DesktopApps.list().map { com.eumeter.ui.organise.OrgApp(it.exec, it.name) } }
+        val elsewhere = remember(allPanels, drawerUid, drawerRows) {
+            // The record's other surfaces in this layout — home and its cabinets — in reading order.
+            com.eumeter.ui.organise.orgElsewhere(
+                allPanels.filter { it.panel.parentPanelId == null && it.panel.drawerUid != drawerUid }
+                    .sortedWith(compareBy({ it.panel.drawerUid ?: "" }, { it.panel.gridPage }, { it.panel.gridRow }, { it.panel.gridCol }))
+                    .mapNotNull { top ->
+                        val name = top.panel.drawerUid?.let { u -> drawerRows.firstOrNull { it.optString("uid") == u }?.optString("name") ?: return@mapNotNull null }
+                            ?: if (inRoom) "this room" else "Home"
+                        com.eumeter.ui.organise.OrgOtherPanel(name, top, sameRecord = true)
+                    },
+                appOf = { m -> com.eumeter.ui.organise.orgProgramOf(m) },
+            )
+        }
+        val orgItems = remember(surfacePanels, apps, elsewhere, doorInfo, drawerInfo) {
+            com.eumeter.ui.organise.buildOrgItems(surfacePanels, apps, elsewhere, appOf = { m -> com.eumeter.ui.organise.orgProgramOf(m) }) { door ->
+                val o = runCatching { org.json.JSONObject(door.panel.displayConfig) }.getOrNull()
+                o?.optLong("roomDoorFor", -1L)?.takeIf { it > 0 }?.let { doorInfo[it]?.name ?: "Room door" }
+                    ?: o?.optString("drawerDoorFor", "")?.takeIf { it.isNotBlank() }?.let { drawerInfo[it]?.name ?: "Cabinet door" }
+                    ?: "Door"
+            }
+        }
+        val ops = com.eumeter.desktop.store.OrganiseOps(contentStore, { metricUidById[it] }, drawerUid, page)
+        com.eumeter.ui.organise.OrganiseSheet(
+            items = orgItems,
+            drawers = remember(surfacePanels) { com.eumeter.ui.organise.orgDrawers(surfacePanels) },
+            surfaceName = surfaceName,
+            focusDrawerId = organiseFocus,
+            onPut = { list, target, move -> ops.put(list, target, move) },
+            onRemove = { list -> ops.remove(list) },
+            onApply = { d, ins, outs -> ops.apply(d, ins, outs) },
+            onDismiss = { organiseOpen = false },
+            // a program's own icon, from its menu entry
+            appIcon = { exec -> remember(exec) { DesktopApps.byExec(exec)?.icon?.let { DesktopIcons.load(it) } } },
+        )
+    }
+
     val accessTarget = accessStack.lastOrNull()?.let { findPanelIn(allPanels, it) }
     if (accessTarget != null) {
         val accessTitle = runCatching {
@@ -2518,6 +2627,13 @@ fun LayoutGridScreen(
             title = accessTitle,
             onDismiss = { accessStack = accessStack.dropLast(1) },
             buttons = {
+                // "+": things into this drawer — Organise, focused on it (the phone's drawer view's +)
+                if (com.eumeter.ui.organise.isDrawerLike(accessTarget)) com.eumeter.ui.note.LabelTooltip("Add to this drawer") {
+                    androidx.compose.material3.IconButton(
+                        onClick = { organiseFocus = accessTarget.panel.id; organiseOpen = true },
+                        modifier = Modifier.handCursor(),
+                    ) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Add, contentDescription = "Add to this drawer") }
+                }
                 if (accessStack.size > 1) {
                     TextButton(
                         onClick = { accessStack = accessStack.dropLast(1) },
@@ -2752,7 +2868,7 @@ fun LayoutGridScreen(
             confirmButton = {
                 TextButton(onClick = {
                     removeCabinetDoorAsk = null
-                    com.eumeter.desktop.store.PanelOps.removePanel(s, pid)
+                    removeDoorUndoable(s, pid, deleteCabinet = false)
                 }, modifier = Modifier.handCursor()) { EuLabel("Remove cabinet door") }
             },
             dismissButton = {
@@ -2760,7 +2876,7 @@ fun LayoutGridScreen(
                     TextButton(onClick = { removeCabinetDoorAsk = null }, modifier = Modifier.handCursor()) { EuLabel("Cancel") }
                     TextButton(onClick = {
                         removeCabinetDoorAsk = null
-                        com.eumeter.desktop.store.PanelOps.removePanel(s, pid, deleteEmptyCabinet = true)
+                        removeDoorUndoable(s, pid, deleteCabinet = true)
                     }, modifier = Modifier.handCursor()) { Text("Delete cabinet", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 }
             },
@@ -2850,8 +2966,18 @@ fun LayoutGridScreen(
                         // holding the door and the thing (newDrawerWith) — or,
                         // when the door already sits in a drawer, the thing
                         // joins that drawer.
-                        if (ask.doorInsideDrawer) com.eumeter.desktop.store.PanelOps.mergePanelInto(contentStore, ask.panelId, ask.doorPanelId)
-                        else com.eumeter.desktop.store.PanelOps.newDrawerWith(contentStore, listOf(ask.doorPanelId, ask.panelId))
+                        // The phone's "Undo drawer" under it: the door and the thing back as they were.
+                        val before = com.eumeter.desktop.store.PanelOps.rowsSnapshot(contentStore, listOf(ask.doorPanelId, ask.panelId))
+                        val made = if (ask.doorInsideDrawer) {
+                            if (com.eumeter.desktop.store.PanelOps.mergePanelInto(contentStore, ask.panelId, ask.doorPanelId)) null else return@TextButton
+                        } else com.eumeter.desktop.store.PanelOps.newDrawerWith(contentStore, listOf(ask.doorPanelId, ask.panelId)) ?: return@TextButton
+                        val anchorId = made ?: ask.doorPanelId
+                        val box = com.eumeter.desktop.store.PanelOps.boxOf(contentStore, anchorId)
+                        if (editMode && box != null) drawerUndo = AnchoredUndo("Undo drawer", box, below = true, anchorId = anchorId) {
+                            com.eumeter.desktop.store.RemovedPanels.quietly(contentStore) {
+                                com.eumeter.desktop.store.PanelOps.restoreRows(contentStore, before, drop = setOfNotNull(made))
+                            }
+                        }
                     }) { EuLabel(if (ask.doorInsideDrawer) "Into the drawer" else "Make a drawer") }
                 }
             },
@@ -3605,6 +3731,16 @@ private fun RecentEditDialog(
 }
 
 /** A panel dropped on a door (or a door-holding compound), pending the ask. */
+/** One of the phone's anchored undos on the edit grid: its words, where it sits, and the taking back. */
+private class AnchoredUndo(
+    val label: String,
+    val box: com.eumeter.ui.grid.GridEdit.Box,
+    val below: Boolean,
+    /** The panel it follows on the grid (its box looked up afresh); null: stays at [box]. */
+    val anchorId: Long? = null,
+    val run: () -> Unit,
+)
+
 private data class DrawerDropAsk(
     val panelId: Long,
     val drawerUid: String,
