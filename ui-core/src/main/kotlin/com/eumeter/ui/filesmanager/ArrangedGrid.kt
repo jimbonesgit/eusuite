@@ -1,64 +1,68 @@
 package com.eumeter.ui.filesmanager
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.eumeter.ui.grid.EditPickBar
+import com.eumeter.ui.grid.EditTileGrid
+import com.eumeter.ui.grid.EditTileLook
 import com.eumeter.ui.grid.GRID_COLUMNS
 import com.eumeter.ui.grid.GridEdit
-import kotlin.math.floor
-import kotlin.math.roundToInt
 
-/** A row of the arranged grid: a tile's height. */
-internal val ARRANGED_ROW = 132.dp
+/** eumeter's home grid: a row, and the gap between rows and columns (PanelGridLayout's, EditTileGrid's). */
+internal val GRID_ROW = 36.dp
+internal val GRID_GAP = 8.dp
 /** The grid never spreads wider than this (eumeter's home is one page wide on the desktop too). */
 internal val ARRANGED_MAX_WIDTH = 720.dp
 
 /**
- * THE ARRANGED GRID ([FolderLayout]): rows of eumeter's eight-column grid,
- * drawn lazily (a folder of thousands of photos scrolls like a list), each
- * tile at its cell.
+ * THE ARRANGED GRID ([FolderLayout]) — a folder on eumeter's home grid.
  *
- * In [arranging] mode — eumeter's edit mode — a press on a tile picks it up,
- * a drag carries it (the grid scrolls at its edges), and the cell it would
- * land in is outlined; letting go is [onMove]. Outside it, the tiles take
- * their ordinary taps (the [tile] composable carries them).
+ * Ordinarily it is drawn in bands of rows ([FolderLayout.bands]), lazily, so a
+ * folder of thousands of photos scrolls like a list; the tiles take their own
+ * taps ([tile] carries them), and a HOLD ON EMPTY SPACE starts arranging
+ * ([onArrange]).
+ *
+ * While [arranging] it is EUMETER'S EDIT MODE, the same code
+ * (:ui-core grid/EditTileGrid): drag a tile to move it (neighbours bump aside,
+ * shown while the drag is in hand), drag its corner to resize it, tap to pick
+ * (a hold picks too) and size the picked together on the pick bar; the gear
+ * is the tile's menu ([onTileMenu]); a tap on empty space puts the picked down,
+ * then leaves ([onDone]). Each change is handed up as the arrangement to store
+ * ([onChange]) with words for its undo.
  *
  * [nameOf] is the arrangement key (a name within the folder); [placed] says
  * where every tile goes.
@@ -71,109 +75,130 @@ internal fun ArrangedGrid(
     placed: Map<String, FolderLayout.Cell>,
     arranging: Boolean,
     state: LazyListState,
-    onMove: (name: String, to: FolderLayout.Cell) -> Unit,
+    onArrange: () -> Unit,
+    onDone: () -> Unit,
+    onChange: (after: Map<String, FolderLayout.Cell>, what: String) -> Unit,
+    onTileMenu: (Item) -> Unit,
     modifier: Modifier = Modifier,
     tile: @Composable (Item) -> Unit,
 ) {
-    val byRow = remember(items, placed) { items.groupBy { placed[nameOf(it)]?.row ?: -1 } }
-    val rows = FolderLayout.rows(placed) + if (arranging) 3 else 0     // room below the last row to drop into
     val density = LocalDensity.current
-    val rowPx = with(density) { ARRANGED_ROW.toPx() }
+    val strideDp = GRID_ROW + GRID_GAP
+    val stridePx = with(density) { strideDp.toPx() }
+    val editScroll = rememberScrollState()
+    val bands = remember(placed) { FolderLayout.bands(placed) }
 
-    var dragging by remember { mutableStateOf<String?>(null) }
-    var grab by remember { mutableStateOf(Offset.Zero) }
-    var pointer by remember { mutableStateOf(Offset.Zero) }
-    var heightPx by remember { mutableStateOf(0) }
-    val nowItems by rememberUpdatedState(items)
-    val nowPlaced by rememberUpdatedState(placed)
-    val nowMove by rememberUpdatedState(onMove)
-    if (!arranging && dragging != null) dragging = null
-
-    fun scrolled() = state.firstVisibleItemIndex * rowPx + state.firstVisibleItemScrollOffset
+    // ENTERING AND LEAVING keep the folder where it was: the lazy bands and the
+    // edit grid's plain scroll measure the same rows.
+    var entered by remember { mutableStateOf(arranging) }
+    LaunchedEffect(arranging) {
+        if (arranging == entered) return@LaunchedEffect
+        entered = arranging
+        if (arranging) {
+            val band = bands.getOrNull(state.firstVisibleItemIndex)
+            val px = (band?.first ?: 0) * stridePx + state.firstVisibleItemScrollOffset
+            repeat(3) { if (editScroll.maxValue == 0) withFrameNanos { } }
+            editScroll.scrollTo(px.toInt())
+        } else {
+            val row = (editScroll.value / stridePx).toInt()
+            val b = bands.indexOfFirst { row in it }.takeIf { it >= 0 } ?: 0
+            val off = (editScroll.value - (bands.getOrNull(b)?.first ?: 0) * stridePx).toInt().coerceAtLeast(0)
+            runCatching { state.scrollToItem(b, off) }
+        }
+    }
 
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val w = if (maxWidth < ARRANGED_MAX_WIDTH) maxWidth else ARRANGED_MAX_WIDTH
-        val cellW = w / GRID_COLUMNS
-        val cellPx = with(density) { cellW.toPx() }
-        fun landing(): FolderLayout.Cell {
-            val (c, r) = GridEdit.landingCell(pointer.x - grab.x, pointer.y - grab.y + scrolled(), cellPx, rowPx, FolderLayout.SPAN)
-            return FolderLayout.Cell(c, r)
-        }
-        Box(Modifier.width(w).fillMaxHeight().onSizeChanged { heightPx = it.height }
-            .pointerInput(arranging) {
-                if (!arranging) return@pointerInput
-                // Watched BEFORE the rows see it (Initial pass), so a carried tile never scrolls the grid instead:
-                // a mouse picks a tile up at once; a finger after a short hold, so a swipe still scrolls.
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val y0 = down.position.y + scrolled()
-                    val r = floor(y0 / rowPx).toInt(); val c = floor(down.position.x / cellPx).toInt()
-                    val hit = nowItems.firstOrNull { i -> nowPlaced[nameOf(i)]?.let { it.row == r && c >= it.col && c < it.col + FolderLayout.SPAN } == true }
-                        ?: return@awaitEachGesture
-                    if (down.type != PointerType.Mouse) {
-                        val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                            while (true) {
-                                val ch = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                                if (!ch.pressed || (ch.position - down.position).getDistance() > viewConfiguration.touchSlop) break
-                            }
-                            true
-                        }
-                        if (ended != null) return@awaitEachGesture   // lifted or moved off: a tap, or a scroll
-                    }
-                    val at = nowPlaced.getValue(nameOf(hit))
-                    dragging = nameOf(hit); pointer = down.position
-                    grab = Offset(down.position.x - at.col * cellPx, y0 - at.row * rowPx)
-                    while (true) {
-                        val ch = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
-                        if (!ch.pressed) { dragging?.let { n -> nowMove(n, landing()) }; break }
-                        pointer += ch.positionChange(); ch.consume()
-                    }
-                    dragging = null
-                }
-            }) {
-            LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 48.dp)) {
-                items(rows, key = { it }) { r ->
-                    Box(Modifier.fillMaxWidth().height(ARRANGED_ROW)) {
-                        byRow[r]?.forEach { i ->
-                            val c = placed[nameOf(i)] ?: return@forEach
-                            androidx.compose.runtime.key(keyOf(i)) {
-                                Box(Modifier.offset(x = cellW * c.col).width(cellW * FolderLayout.SPAN).fillMaxHeight()
-                                    .alpha(if (dragging == nameOf(i)) 0.25f else 1f)) { tile(i) }
-                            }
-                        }
-                    }
-                }
+        val w = minOf(maxWidth - 24.dp, ARRANGED_MAX_WIDTH).coerceAtLeast(0.dp)
+        val cellW = (w - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS
+        fun x(c: FolderLayout.Cell): Dp = (cellW + GRID_GAP) * c.col
+        fun width(c: FolderLayout.Cell): Dp = cellW * c.colSpan + GRID_GAP * (c.colSpan - 1)
+        fun height(c: FolderLayout.Cell): Dp = GRID_ROW * c.rowSpan + GRID_GAP * (c.rowSpan - 1)
+
+        if (!arranging) {
+            val byBand = remember(items, placed, bands) {
+                val bandOfRow = IntArray(FolderLayout.rows(placed))
+                bands.forEachIndexed { b, r -> for (row in r) bandOfRow[row] = b }
+                items.groupBy { i -> placed[nameOf(i)]?.row?.let { bandOfRow.getOrNull(it) } ?: -1 }
             }
-            // the carried tile, and where it would land
-            val d = dragging
-            if (d != null) {
-                val landing = landing()
-                val top = (landing.row * rowPx - scrolled()).roundToInt()
-                Box(Modifier.offset { IntOffset((landing.col * cellPx).roundToInt(), top) }
-                    .size(cellW * FolderLayout.SPAN, ARRANGED_ROW)
-                    .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)))
-                items.firstOrNull { nameOf(it) == d }?.let { i ->
-                    Surface(shape = RoundedCornerShape(12.dp), shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.offset { IntOffset((pointer.x - grab.x).roundToInt(), (pointer.y - grab.y).roundToInt()) }
-                            .size(cellW * FolderLayout.SPAN, ARRANGED_ROW)) { tile(i) }
-                }
-                // carried to an edge: the grid scrolls under it
-                LaunchedEffect(d) {
-                    val edge = with(density) { 56.dp.toPx() }
-                    while (dragging != null) {
-                        val y = pointer.y
-                        val step = when { y < edge -> -(edge - y) / 3f; y > heightPx - edge -> (y - (heightPx - edge)) / 3f; else -> 0f }
-                        if (step != 0f) state.scrollBy(step)
-                        kotlinx.coroutines.delay(16)
+            val nowArrange by rememberUpdatedState(onArrange)
+            // a HOLD ON EMPTY SPACE arranges (a hold on a tile is the tile's own: it selects).
+            // [tilesHere]: the tiles' rectangles in this band, in dp (left, top, width, height).
+            fun Modifier.holdToArrange(tilesHere: List<List<Dp>>) = pointerInput(tilesHere) {
+                detectTapGestures(onLongPress = { p ->
+                    val onTile = tilesHere.any { (l, t, tw, th) ->
+                        p.x >= l.toPx() && p.x <= (l + tw).toPx() && p.y >= t.toPx() && p.y <= (t + th).toPx()
+                    }
+                    if (!onTile) nowArrange()
+                })
+            }
+            LazyColumn(Modifier.width(w).fillMaxHeight(), state = state) {
+                items(bands.size, key = { it }) { b ->
+                    val range = bands[b]
+                    val here = byBand[b].orEmpty()
+                    val rects = here.mapNotNull { i -> placed[nameOf(i)]?.let { c -> listOf(x(c), strideDp * (c.row - range.first), width(c), height(c)) } }
+                    Box(Modifier.fillMaxWidth().height(strideDp * (range.last - range.first + 1)).holdToArrange(rects)) {
+                        here.forEach { i ->
+                            val c = placed[nameOf(i)] ?: return@forEach
+                            key(keyOf(i)) {
+                                Box(Modifier.offset(x = x(c), y = strideDp * (c.row - range.first)).size(width(c), height(c))) { tile(i) }
+                            }
+                        }
                     }
                 }
+                item { Box(Modifier.fillMaxWidth().height(160.dp).holdToArrange(emptyList())) }
+            }
+        } else {
+            // ── EDIT MODE: eumeter's, the same code ──
+            val order = remember(items) { items.map(nameOf) }
+            val boxes = remember(order, placed) { FolderLayout.boxes(order, placed) }
+            val tiles = remember(items, boxes) { boxes.map { b -> items[b.id.toInt()] to b } }
+            var picked by remember { mutableStateOf<Set<Long>>(emptySet()) }
+            var viewH by remember { mutableIntStateOf(0) }
+            // only the rows on screen are drawn (with a margin); every tile still counts for placement
+            val window by remember { derivedStateOf {
+                val top = (editScroll.value / stridePx).toInt() / 8 * 8
+                (top - 8)..(top + (viewH / stridePx).toInt() + 16)
+            } }
+            fun nameAt(id: Long) = order.getOrNull(id.toInt())
+            val done = { if (picked.isNotEmpty()) picked = emptySet() else onDone() }
+            Box(Modifier.width(w).fillMaxHeight().onSizeChanged { viewH = it.height }) {
+                Column(Modifier.fillMaxSize().verticalScroll(editScroll)) {
+                    EditTileGrid(
+                        items = tiles,
+                        boxOf = { it.second },
+                        lookOf = { (i, _) -> EditTileLook(label = i.name, face = { tile(i) }) },
+                        onMove = { id, c, r, _, _ -> nameAt(id)?.let { n -> onChange(FolderLayout.dropped(order, placed, n, c, r), "Moved “$n”") } },
+                        onDisplace = { id, c, r, _, _ -> nameAt(id)?.let { n -> onChange(FolderLayout.dropped(order, placed, n, c, r), "Moved “$n”") } },
+                        onRemove = null,
+                        onOpenSettings = { id -> tiles.firstOrNull { it.second.id == id }?.let { onTileMenu(it.first) } },
+                        onResizeWithPush = { id, _, _, cs, rs, pushes ->
+                            nameAt(id)?.let { n -> onChange(FolderLayout.resized(order, placed, n, cs, rs, pushes), "Resized “$n”") }
+                        },
+                        picked = picked,
+                        onTogglePick = { id -> picked = if (id in picked) picked - id else picked + id },
+                        onDeadSpaceTap = done,
+                        rowWindow = window,
+                    )
+                    // below the grid, as on eumeter's home: a tap on nothing is the way out
+                    Spacer(Modifier.fillMaxWidth().height(160.dp).clickable(
+                        interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = done))
+                }
+                val pickedBoxes = boxes.filter { it.id in picked }
+                if (pickedBoxes.isNotEmpty()) EditPickBar(
+                    picked = pickedBoxes,
+                    onCancel = { picked = emptySet() },
+                    onSettings = { id -> tiles.firstOrNull { it.second.id == id }?.let { onTileMenu(it.first) } },
+                    onRemove = null,
+                    onSize = { cs, rs ->
+                        val names = pickedBoxes.mapNotNull { nameAt(it.id) }
+                        onChange(FolderLayout.resizedAll(order, placed, names, cs, rs),
+                            if (names.size == 1) "Resized “${names[0]}”" else "Resized ${names.size}")
+                    },
+                    onNewDrawer = null,
+                    hint = "Hold a tile to pick it too.",
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
         }
     }
 }
-
-/** A quiet hint above the grid while arranging. */
-@Composable
-internal fun ArrangingHint(text: String, modifier: Modifier = Modifier) =
-    androidx.compose.material3.Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 6.dp))

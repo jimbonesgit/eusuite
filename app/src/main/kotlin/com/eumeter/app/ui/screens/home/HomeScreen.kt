@@ -4490,13 +4490,10 @@ private fun CompoundFolderAccessOverlay(
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// Edit-mode grid: ONE pointerInput at the root handles all gestures.
-// Tiles are purely visual (no nested pointerInputs to fight). On DOWN we
-// manually hit-test which panel and which zone (settings pill / remove pill
-// / resize pill / panel body) was touched, then dispatch.
-//
-// Drag-to-move uses ABSOLUTE finger tracking with a grab-offset so the
-// widget stays anchored to the finger — Android-homescreen feel.
+// Edit-mode grid. THE GRID ITSELF LIVES IN :ui-core (grid/EditTileGrid.kt) —
+// one implementation for every app that arranges tiles (eufiles arranges its
+// folders with the same code). This is eumeter's adapter: its panels as
+// GridEdit boxes and edit looks, its undo chips, its folder popup.
 // ──────────────────────────────────────────────────────────────────────────────
 
 @Composable
@@ -4547,707 +4544,117 @@ private fun EditPanelGrid(
     onUndoDrawerDrop  : () -> Unit = {},
     onDismissDrawerDropUndo: () -> Unit = {},
 ) {
-    val density      = androidx.compose.ui.platform.LocalDensity.current
-    val haptics      = LocalHapticFeedback.current
-    val gapPx        = with(density) { 8.dp.toPx() }
-    val cellHeightPx = with(density) { 36.dp.toPx() }
-    // Page-edge drop zone width — drops here move the panel to the adjacent page.
-    val pageEdgePx   = with(density) { com.eumeter.ui.gesture.GestureSpec.PAGE_FLIP_EDGE_DP.toPx() }
-    // 28dp pill + 4dp padding from corner edge (with a little slack)
-    val pillZonePx   = with(density) { 36.dp.toPx() }
-    // Drift thresholds — pulled from GestureSpec so they scale with density
-    // and stay consistent with the rest of the gesture system (see §3 invariants).
-    val tapSlopPx    = with(density) { com.eumeter.ui.gesture.GestureSpec.TAP_MAX_DRIFT_DP.toPx() }
-    val dragSlopPx   = with(density) { com.eumeter.ui.gesture.GestureSpec.DRAG_ACTIVATE_DP.toPx() }
+    val face = LocalEditFace.current
+    val superRoomBorder = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
 
-    // Keep gesture lambda's view of the panel list fresh without restarting the coroutine.
-    val panelsLatest     by rememberUpdatedState(newValue = panels)
-    val openFolderLatest by rememberUpdatedState(newValue = openFolderPanelId)
-
-    // ── Drag-to-move state ────────────────────────────────────────────────
-    var dragId      by remember { mutableStateOf<Long?>(null) }
-    var dragColSpan by remember { mutableStateOf(1) }
-    var dragRowSpan by remember { mutableStateOf(1) }
-    var dragGrabX   by remember { mutableStateOf(0f) }   // finger offset from tile top-left
-    var dragGrabY   by remember { mutableStateOf(0f) }
-    var fingerX     by remember { mutableStateOf(0f) }   // current finger position (canvas-local)
-    var fingerY     by remember { mutableStateOf(0f) }
-    // The bump a DISPLACE drop just made, held on screen until the database
-    // brings the tile's new cell — see BUMP_SETTLE_MS.
-    var settlingBump by remember { mutableStateOf<List<com.eumeter.ui.grid.GridBump>>(emptyList()) }
-    LaunchedEffect(settlingBump) {
-        if (settlingBump.isNotEmpty()) {
-            delay(com.eumeter.ui.grid.BUMP_SETTLE_MS)
-            settlingBump = emptyList()
-        }
+    // ── Undos, anchored as they always were: a merge under the panel merged
+    // into, a remove where the panel stood, a drawer drop under the drawer.
+    val undos = buildList {
+        val undoTarget = if (undoPanelId != null) panels.firstOrNull { it.panel.id == undoPanelId } else null
+        if (undoTarget != null) add(com.eumeter.ui.grid.EditUndo(
+            "Undo merge", undoTarget.panel.toEditBox(), below = true, onClick = onUndoMerge, onDismiss = onDismissUndo,
+        ))
+        if (undoRemovedPanel != null) add(com.eumeter.ui.grid.EditUndo(
+            "Undo remove", undoRemovedPanel.toEditBox(), below = false, onClick = onUndoRemove, onDismiss = onDismissRemoveUndo,
+        ))
+        val dropPanel = undoDrawerDrop?.let { a -> panels.firstOrNull { it.panel.id == a.id }?.panel ?: a }
+        if (dropPanel != null) add(com.eumeter.ui.grid.EditUndo(
+            "Undo drawer", dropPanel.toEditBox(), below = true, onClick = onUndoDrawerDrop, onDismiss = onDismissDrawerDropUndo,
+        ))
     }
-    val pickedLatest by rememberUpdatedState(newValue = picked)
 
-    // ── Resize state ──────────────────────────────────────────────────────
-    var resizeId       by remember { mutableStateOf<Long?>(null) }
-    var resizeColSpan  by remember { mutableStateOf(1) }
-    var resizeRowSpan  by remember { mutableStateOf(1) }
-
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val widthPx     = with(density) { maxWidth.toPx() }
-        val cellWidthPx = (widthPx - gapPx * (GRID_COLUMNS - 1)) / GRID_COLUMNS
-        val colStride   = cellWidthPx + gapPx
-        val rowStride   = cellHeightPx + gapPx
-
-        // Canvas height = enough for existing panels + 2 rows slack for drop targets.
-        val maxRowEnd      = panels.maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 4
-        val canvasRows     = maxRowEnd + 2
-        // ROOM FOR THE FOLDER POPUP. The popup anchors BELOW its panel as a
-        // child of this canvas Box — and Compose never hit-tests a child
-        // outside its parent's bounds. A compound on the grid's bottom rows
-        // hung its popup past the canvas edge: fully drawn, completely
-        // untouchable — reorder, gear, detach all dead (Jim). The grid
-        // growing downward is what turned this on: every new panel pushed
-        // the compounds nearer the edge. While a folder is open the canvas
-        // extends far enough that the popup always lies inside it (the
-        // extra space is just scrollable emptiness below the grid).
-        val canvasHeightDp = with(density) { (canvasRows * rowStride).toDp() } +
-            (if (openFolderPanelId != null) 640.dp else 0.dp)
-
-        // Ghost (landing target) cell — recomputes only when finger crosses a cell boundary.
-        val ghost by remember(colStride, rowStride) {
-            derivedStateOf {
-                val id = dragId ?: return@derivedStateOf null
-                val wx = fingerX - dragGrabX
-                val wy = fingerY - dragGrabY
-                val gc = (wx / colStride).roundToInt().coerceIn(0, GRID_COLUMNS - dragColSpan)
-                val gr = (wy / rowStride).roundToInt().coerceAtLeast(0)
-                val (px, py) = com.eumeter.ui.grid.GridEdit.tileCentre(fingerX, fingerY, dragGrabX, dragGrabY, dragColSpan, dragRowSpan, cellWidthPx, cellHeightPx, gapPx)
-                Triple(gc, gr, panelGhostStateFor(id, gc, gr, dragColSpan, dragRowSpan, panelsLatest, px, py, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx))
-            }
+    // ── The edit-mode folder popup — anchored below the open compound panel ───
+    fun findPanelAnywhere(id: Long, list: List<PanelWithMetrics>): PanelWithMetrics? {
+        for (pwm in list) {
+            if (pwm.panel.id == id) return pwm
+            val found = findPanelAnywhere(id, pwm.childPanels)
+            if (found != null) return found
         }
+        return null
+    }
+    val folderTargetPwm = if (openFolderPanelId != null) findPanelAnywhere(openFolderPanelId, panels) else null
+    // Child panels retain stale grid coords from before they were merged, so
+    // always anchor the popup position to the top-level panel that contains it.
+    val anchorPwm = folderTargetPwm?.let { target ->
+        if (target.panel.parentPanelId == null) target
+        else panels.firstOrNull { top -> findPanelAnywhere(openFolderPanelId!!, top.childPanels) != null } ?: target
+    }
 
-        // Compound target — the panel the drag would merge into on release.
-        val compoundTargetId by remember {
-            derivedStateOf {
-                val g = ghost ?: return@derivedStateOf null
-                val (gc, gr, gs) = g
-                if (gs != PanelGhostState.COMPOUND) return@derivedStateOf null
-                val (px, py) = com.eumeter.ui.grid.GridEdit.tileCentre(fingerX, fingerY, dragGrabX, dragGrabY, dragColSpan, dragRowSpan, cellWidthPx, cellHeightPx, gapPx)
-                panelDropTargetFor(
-                    dragId ?: return@derivedStateOf null, gc, gr, dragColSpan, dragRowSpan, panelsLatest,
-                    px, py, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
-                )
-            }
-        }
-
-        // THE BUMP PREVIEW (Jim, 2026-09-30: "live movement options before
-        // dropping to show where things go like android home screen"): the
-        // neighbour a DISPLACE drop would bump, and the cell it would land
-        // in, shown while the drag is still in hand. Keyed on the ghost, so
-        // it is asked again only when the landing cell or its state changes
-        // — not per pixel.
-        // After a beat (DISPLACE_DWELL_MS): the covered panels stay put
-        // while the finger is still deciding between a join and a bump.
-        var liveBump by remember { mutableStateOf<List<com.eumeter.ui.grid.GridBump>>(emptyList()) }
-        LaunchedEffect(ghost, panels) {
-            val g  = ghost
-            val id = dragId
-            if (g == null || id == null || g.third != PanelGhostState.DISPLACE) { liveBump = emptyList(); return@LaunchedEffect }
-            if (liveBump.isEmpty()) kotlinx.coroutines.delay(GestureSpec.DISPLACE_DWELL_MS)
-            liveBump = panelBumpFor(id, g.first, g.second, dragColSpan, dragRowSpan, panels)
-        }
-
-        // Pulsing glow animation shown on the compound target tile.
-        val compoundGlowTransition = rememberInfiniteTransition(label = "compoundGlow")
-        val compoundGlowAlpha by compoundGlowTransition.animateFloat(
-            initialValue   = 0.25f,
-            targetValue    = 0.75f,
-            animationSpec  = infiniteRepeatable(
-                animation    = tween(durationMillis = 600),
-                repeatMode   = RepeatMode.Reverse,
-            ),
-            label = "compoundGlowAlpha",
-        )
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(canvasHeightDp),
-        ) {
-            // ── 1. Visual tiles (no pointerInputs; root gesture surface handles all input) ──
-            panelsLatest.forEach { pwm ->
-                val effective = if (resizeId == pwm.panel.id) {
-                    pwm.panel.copy(gridColSpan = resizeColSpan, gridRowSpan = resizeRowSpan)
-                } else pwm.panel
-                val isDragging = dragId == pwm.panel.id || externalDragId == pwm.panel.id
-                val tileW = effective.gridColSpan * cellWidthPx + (effective.gridColSpan - 1) * gapPx
-                val tileH = effective.gridRowSpan * cellHeightPx + (effective.gridRowSpan - 1) * gapPx
-                // Drawing only: the bumped tile slides to its previewed cell
-                // and back; its stored cell is not touched until release.
-                val bumpSlide = com.eumeter.ui.grid.rememberBumpSlide(
-                    pwm.panel.id,
-                    liveBump.firstOrNull { it.id == pwm.panel.id }
-                        ?: externalBump.firstOrNull { it.id == pwm.panel.id }
-                        ?: settlingBump.firstOrNull { it.id == pwm.panel.id },
-                    effective.gridCol, effective.gridRow, colStride, rowStride,
-                )
-
-                Box(
-                    modifier = Modifier.offset {
-                        IntOffset(
-                            (effective.gridCol * colStride).roundToInt(),
-                            (effective.gridRow * rowStride).roundToInt(),
-                        ) + bumpSlide()
-                    },
-                ) {
-                    EditPanelTile(
-                        pwm                 = pwm,
-                        widthPx             = tileW,
-                        heightPx            = tileH,
-                        isOriginPlaceholder = isDragging,
-                        viewedChild         = compoundViewedChild[pwm.panel.id],
-                        isCompoundTarget    = (!isDragging && compoundTargetId == pwm.panel.id),
-                        compoundGlowAlpha   = if (!isDragging && compoundTargetId == pwm.panel.id) compoundGlowAlpha else 0f,
-                        pills               = pillsFor(effective.gridColSpan, effective.gridRowSpan),
-                        picked              = pwm.panel.id in picked,
-                    )
-                    if (isSuperRoomConfig(pwm.panel.displayConfig)) {
-                        Box(
-                            Modifier
-                                .matchParentSize()
-                                .border(
-                                    2.dp,
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                    androidx.compose.foundation.shape.CutCornerShape(14.dp),
-                                ),
-                        )
-                    }
-                }
-            }
-
-            // ── 2. Landing ghost outline (only during drag) ───────────────────
-            val g = ghost
-            if (g != null) {
-                val (gc0, gr0, gs) = g
-                // A JOIN OUTLINES WHAT IT JOINS (Jim, 2026-10-31: "add to
-                // drawer seems centered on bottom right of panel … weirdly
-                // uncentered"): the moving tile's landing cell sat in one
-                // corner of a bigger drawer; the drawer itself is the target.
-                val joinTgt = if (gs == PanelGhostState.COMPOUND || gs == PanelGhostState.ROOM_DROP)
-                    com.eumeter.ui.grid.GridEdit.tileCentre(fingerX, fingerY, dragGrabX, dragGrabY, dragColSpan, dragRowSpan, cellWidthPx, cellHeightPx, gapPx).let { (px, py) ->
-                        panelDropTargetFor(
-                            dragId ?: -1L, gc0, gr0, dragColSpan, dragRowSpan, panelsLatest,
-                            px, py, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
-                        )
-                    }?.let { t -> panelsLatest.firstOrNull { it.panel.id == t }?.panel }
-                else null
-                val gc = joinTgt?.gridCol ?: gc0
-                val gr = joinTgt?.gridRow ?: gr0
-                val gcs = joinTgt?.gridColSpan ?: dragColSpan
-                val grs = joinTgt?.gridRowSpan ?: dragRowSpan
-                val ghostW = gcs * cellWidthPx + (gcs - 1) * gapPx
-                val ghostH = grs * cellHeightPx + (grs - 1) * gapPx
-                val ghostColor = when (gs) {
-                    PanelGhostState.VALID     -> MaterialTheme.colorScheme.primary
-                    PanelGhostState.DISPLACE  -> MaterialTheme.colorScheme.secondary
-                    PanelGhostState.COMPOUND  -> MaterialTheme.colorScheme.tertiary
-                    // A door under the drag: release = into the room.
-                    PanelGhostState.ROOM_DROP -> MaterialTheme.colorScheme.tertiary
-                    PanelGhostState.INVALID   -> MaterialTheme.colorScheme.error
-                }
-                Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                (gc * colStride).roundToInt(),
-                                (gr * rowStride).roundToInt(),
-                            )
-                        }
-                        .width(with(density) { ghostW.toDp() })
-                        .height(with(density) { ghostH.toDp() })
-                        .zIndex(15f)
-                        .border(width = 2.dp, color = ghostColor, shape = MaterialTheme.shapes.medium)
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(ghostColor.copy(alpha = 0.15f)),
-                )
-            }
-
-            // ── 3. Floating panel (follows finger; rendered on top) ───────────
-            val floatId = dragId
-            if (floatId != null) {
-                val floatPwm = panelsLatest.firstOrNull { it.panel.id == floatId }
-                if (floatPwm != null) {
-                    val floatW = dragColSpan * cellWidthPx + (dragColSpan - 1) * gapPx
-                    val floatH = dragRowSpan * cellHeightPx + (dragRowSpan - 1) * gapPx
-                    EditPanelTile(
-                        pwm                 = floatPwm,
-                        widthPx             = floatW,
-                        heightPx            = floatH,
-                        isOriginPlaceholder = false,
-                        viewedChild         = compoundViewedChild[floatPwm.panel.id],
-                        isFloating          = true,
-                        modifier            = Modifier
-                            .offset {
-                                IntOffset(
-                                    (fingerX - dragGrabX).roundToInt(),
-                                    (fingerY - dragGrabY).roundToInt(),
-                                )
-                            }
-                            .zIndex(20f)
-                            .shadow(elevation = 16.dp, shape = MaterialTheme.shapes.medium),
-                    )
-                }
-            }
-
-            // Page-edge drop zones are rendered at HomeScreen level (full
-            // height), driven by onEdgeHover → viewModel.dragEdgeDir.
-
-            // ── 4. Gesture surface (LAST sibling = topmost, gets pointer events first) ──
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .zIndex(30f)
-                    .pointerInput(colStride, rowStride) {
-                        // ── Normal gesture loop ─────────────────────────────────────────
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val dx   = down.position.x
-                            val dy   = down.position.y
-                            val list = panelsLatest
-
-                            // If a folder is open, any touch that reaches this gesture surface
-                            // (i.e. was NOT consumed by the folder popup above) closes the folder.
-                            if (openFolderLatest != null) {
-                                while (true) {
-                                    val ev = awaitPointerEvent()
-                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                    ch.consume()
-                                    if (!ch.pressed) { onCloseFolder(); break }
-                                }
-                                return@awaitEachGesture
-                            }
-
-                            // Hit-test: find the panel under the finger (if any).
-                            val hit = list.firstOrNull { p ->
-                                val tx = p.panel.gridCol * colStride
-                                val ty = p.panel.gridRow * rowStride
-                                val tw = p.panel.gridColSpan * cellWidthPx + (p.panel.gridColSpan - 1) * gapPx
-                                val th = p.panel.gridRowSpan * cellHeightPx + (p.panel.gridRowSpan - 1) * gapPx
-                                dx >= tx && dx <= tx + tw && dy >= ty && dy <= ty + th
-                            }
-                            if (hit == null) {
-                                // Dead space — tap exits edit mode; do NOT consume drag events
-                                // so vertical drags propagate to the outer verticalScroll and
-                                // the user can scroll to panels below the fold.
-                                var isTap = true
-                                while (true) {
-                                    val ev = awaitPointerEvent()
-                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                    if ((ch.position - down.position).getDistance() > tapSlopPx) isTap = false
-                                    if (!ch.pressed) {
-                                        if (isTap) { ch.consume(); onDeadSpaceTap() }
-                                        break
-                                    }
-                                }
-                                return@awaitEachGesture
-                            }
-
-                            val tileX = hit.panel.gridCol * colStride
-                            val tileY = hit.panel.gridRow * rowStride
-                            val tileW = hit.panel.gridColSpan * cellWidthPx + (hit.panel.gridColSpan - 1) * gapPx
-                            val tileH = hit.panel.gridRowSpan * cellHeightPx + (hit.panel.gridRowSpan - 1) * gapPx
-                            val localX = dx - tileX
-                            val localY = dy - tileY
-
-                            // Clamp pill zones to half-tile so they NEVER overlap on small
-                            // tiles — without this, a narrow tile's top-right corner would
-                            // satisfy both inSettings and inRemove and the when{} order would
-                            // silently pick the wrong one.
-                            val pillW = minOf(pillZonePx, tileW / 2f)
-                            val pillH = minOf(pillZonePx, tileH / 2f)
-                            // A ONE-ROW or ONE-COLUMN tile wears no pills — three
-                            // 28 dp pills never fit a 36 dp cell (Jim, 2026-10-29:
-                            // "tiny ones don't see the gear and X and arrows").
-                            // Its controls are the pick bar: tap it, act below.
-                            // A 2×1 (or 1×2) has room for two: gear and resize at the
-                            // ends of its long side; X stays in the pick bar (Jim,
-                            // 2026-10-30: "they can fit the drag arrows and gears, just
-                            // then tap for delete").
-                            val pillMode = pillsFor(hit.panel.gridColSpan, hit.panel.gridRowSpan)
-                            val inSettings = when (pillMode) {
-                                EditPills.CORNERS -> localX < pillW && localY < pillH
-                                EditPills.ROW     -> localX < pillW
-                                EditPills.COLUMN  -> localY < pillH
-                                EditPills.NONE    -> false
-                            }
-                            val inRemove   = pillMode == EditPills.CORNERS && localX > tileW - pillW && localY < pillH
-                            val inResize   = when (pillMode) {
-                                EditPills.CORNERS -> localX > tileW - pillW && localY > tileH - pillH
-                                EditPills.ROW     -> localX > tileW - pillW
-                                EditPills.COLUMN  -> localY > tileH - pillH
-                                EditPills.NONE    -> false
-                            }
-
-                            down.consume()
-
-                            when {
-                                inSettings -> {
-                                    var click = true
-                                    while (true) {
-                                        val ev = awaitPointerEvent()
-                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                        ch.consume()
-                                        if ((ch.position - down.position).getDistance() > tapSlopPx) click = false
-                                        if (!ch.pressed) { if (click) onOpenSettings(hit.panel.id); break }
-                                    }
-                                }
-                                inRemove -> {
-                                    var click = true
-                                    while (true) {
-                                        val ev = awaitPointerEvent()
-                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                        ch.consume()
-                                        if ((ch.position - down.position).getDistance() > tapSlopPx) click = false
-                                        if (!ch.pressed) { if (click) onRemove(hit.panel.id); break }
-                                    }
-                                }
-                                inResize -> {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    val pid     = hit.panel.id
-                                    val pcol    = hit.panel.gridCol
-                                    val prow    = hit.panel.gridRow
-                                    val startCs = hit.panel.gridColSpan
-                                    val startRs = hit.panel.gridRowSpan
-                                    resizeId      = pid
-                                    resizeColSpan = startCs
-                                    resizeRowSpan = startRs
-                                    var accX = 0f
-                                    var accY = 0f
-                                    while (true) {
-                                        val ev = awaitPointerEvent()
-                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                        ch.consume()
-                                        val d = ch.position - ch.previousPosition
-                                        accX += d.x
-                                        accY += d.y
-                                        // Allow any candidate size — overlapping panels will be
-                                        // pushed to free cells on release.
-                                        resizeColSpan = (startCs + (accX / colStride).roundToInt()).coerceIn(1, GRID_COLUMNS - pcol)
-                                        resizeRowSpan = (startRs + (accY / rowStride).roundToInt()).coerceIn(1, 16)
-                                        if (!ch.pressed) {
-                                            val finCs = resizeColSpan
-                                            val finRs = resizeRowSpan
-                                            resizeId = null
-                                            if (finCs != startCs || finRs != startRs) {
-                                                val pushes = panelResizePushFor(pid, pcol, prow, finCs, finRs, panelsLatest)
-                                                onResizeWithPush(pid, pcol, prow, finCs, finRs, pushes)
-                                            }
-                                            break
-                                        }
-                                    }
-                                }
-                                else -> {
-                                    // Tap vs drag — uniform for ALL panels. A drag begins only
-                                    // once the finger travels DRAG_ACTIVATE_DP (a sustained,
-                                    // deliberate drag); a quick tap opens the folder (compound)
-                                    // or does nothing (single). A tap must NEVER relocate a
-                                    // panel — starting the drag on touch-down meant a stray tap
-                                    // near the screen edge teleported the panel to a new page.
-                                    val isCompoundPanel = hit.metrics.size > 1 || hit.childPanels.isNotEmpty() ||
-                                        com.eumeter.ui.model.DrawerPanel.isDrawer(hit.panel.displayConfig)
-                                    // A ONE-ROW OR ONE-COLUMN DRAWER carries no corner
-                                    // pills, so a tap PICKS it like every other small
-                                    // tile — its size and remove are on the pick bar
-                                    // (Jim, 2026-10-31: "tiny drawers don't have the
-                                    // same resize and delete options other do"); a
-                                    // second tap opens it.
-                                    val tinyDrawer = isCompoundPanel &&
-                                        (hit.panel.gridColSpan == 1 || hit.panel.gridRowSpan == 1)
-                                    var startDrag = false
-                                    var lastX = dx
-                                    var lastY = dy
-                                    val downAt = System.currentTimeMillis()
-                                    while (true) {
-                                        val ev = awaitPointerEvent()
-                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
-                                        ch.consume()
-                                        lastX = ch.position.x
-                                        lastY = ch.position.y
-                                        val drift = (ch.position - down.position).getDistance()
-                                        if (!ch.pressed) {
-                                            if (drift < dragSlopPx) {
-                                                // PICKING (Jim, 2026-10-29: "take a whole
-                                                // bunch of tiny icons and arrange them into
-                                                // drawers … in one sitting"): a tap picks a
-                                                // panel; a HOLD picks any panel, a drawer
-                                                // too; a tap on a drawer while picking puts
-                                                // the picked in; with nothing picked it
-                                                // opens the drawer as it always did.
-                                                val id = hit.panel.id
-                                                val held = System.currentTimeMillis() - downAt >= PICK_HOLD_MS
-                                                val picking = pickedLatest.isNotEmpty()
-                                                when {
-                                                    held -> onTogglePick(id)
-                                                    isCompoundPanel && picking && id !in pickedLatest -> onPutPickedInto(id)
-                                                    tinyDrawer && pickedLatest == setOf(id) -> { onTogglePick(id); onOpenFolder(id) }
-                                                    tinyDrawer && !picking -> onTogglePick(id)
-                                                    // The small menu first, as always; its "Open drawer"
-                                                    // goes in, still editing (Jim, 2026-10-31: "first
-                                                    // bring up that menu … not automatically jump right in").
-                                                    isCompoundPanel && !picking ->
-                                                        if (openFolderLatest == id) onCloseFolder() else onOpenFolder(id)
-                                                    else -> onTogglePick(id)
-                                                }
-                                            }
-                                            return@awaitEachGesture
-                                        }
-                                        if (drift >= dragSlopPx) { startDrag = true; break }
-                                    }
-                                    if (!startDrag) return@awaitEachGesture
-
-                                    // ── Drag-to-move (sustained drag confirmed) ──
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    val pid  = hit.panel.id
-                                    val pcs  = hit.panel.gridColSpan
-                                    val prs  = hit.panel.gridRowSpan
-                                    dragId      = pid
-                                    settlingBump = emptyList()
-                                    onEdgeHover(0)
-                                    dragColSpan = pcs
-                                    dragRowSpan = prs
-                                    dragGrabX   = localX
-                                    dragGrabY   = localY
-                                    fingerX     = lastX
-                                    fingerY     = lastY
-                                    // Launcher-style page carry: dwelling at a screen edge moves
-                                    // the panel to the adjacent page (creating it if needed) and
-                                    // the pager slides there. This page's grid slides out with
-                                    // the gesture, so the drag ends on the flip — re-grab the
-                                    // panel on the new page to fine-tune. Releasing at the edge
-                                    // does NOT flip; only the sustained hold does.
-                                    var edgeDir    = 0
-                                    var edgeFlipAt = Long.MAX_VALUE
-                                    var edgeAnchorX = 0f
-                                    var edgeAnchorY = 0f
-                                    while (true) {
-                                        val ev = if (edgeDir != 0) {
-                                            val remaining = edgeFlipAt - System.currentTimeMillis()
-                                            if (remaining <= 0L) {
-                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                dragId = null
-                                                onMoveToPage(pid, edgeDir)
-                                                break
-                                            } else {
-                                                try {
-                                                    withTimeout(remaining) { awaitPointerEvent() }
-                                                } catch (_: androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException) {
-                                                    null
-                                                }
-                                            }
-                                        } else awaitPointerEvent()
-                                        if (ev == null) continue
-                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                        ch.consume()
-                                        fingerX = ch.position.x
-                                        fingerY = ch.position.y
-                                        val dir = when {
-                                            fingerX < pageEdgePx           -> -1
-                                            fingerX > widthPx - pageEdgePx -> +1
-                                            else                           -> 0
-                                        }
-                                        // A flip needs a STILL finger at the edge.
-                                        val stirred = dir != 0 && dir == edgeDir &&
-                                            kotlin.math.hypot(fingerX - edgeAnchorX, fingerY - edgeAnchorY) > tapSlopPx
-                                        if (dir != edgeDir || stirred) {
-                                            edgeDir    = dir
-                                            edgeAnchorX = fingerX; edgeAnchorY = fingerY
-                                            edgeFlipAt = if (dir != 0)
-                                                System.currentTimeMillis() +
-                                                    com.eumeter.ui.gesture.GestureSpec.PAGE_FLIP_DWELL_MS
-                                            else Long.MAX_VALUE
-                                        }
-                                        onEdgeHover(dir)
-                                        if (!ch.pressed) {
-                                            val wx = fingerX - dragGrabX
-                                            val wy = fingerY - dragGrabY
-                                            val landCol = (wx / colStride).roundToInt()
-                                                .coerceIn(0, GRID_COLUMNS - pcs)
-                                            val landRow = (wy / rowStride).roundToInt()
-                                                .coerceAtLeast(0)
-                                            val (px, py) = com.eumeter.ui.grid.GridEdit.tileCentre(fingerX, fingerY, dragGrabX, dragGrabY, pcs, prs, cellWidthPx, cellHeightPx, gapPx)
-                                            val gs = panelGhostStateFor(pid, landCol, landRow, pcs, prs, panelsLatest, px, py, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
-                                            dragId = null
-                                            // The panel's coords may have changed mid-drag (edge
-                                            // flips re-home it on the new page) — compare against
-                                            // its CURRENT position, not the drag-start snapshot.
-                                            val cur = panelsLatest.firstOrNull { it.panel.id == pid }?.panel
-                                            when (gs) {
-                                                PanelGhostState.VALID -> {
-                                                    if (cur == null || landCol != cur.gridCol || landRow != cur.gridRow) {
-                                                        onMove(pid, landCol, landRow, pcs, prs)
-                                                    }
-                                                }
-                                                PanelGhostState.DISPLACE -> {
-                                                    // The bumped tiles stay where the preview
-                                                    // slid them while the write comes round.
-                                                    settlingBump = panelBumpFor(pid, landCol, landRow, pcs, prs, panelsLatest)
-                                                    onDisplace(pid, landCol, landRow, pcs, prs)
-                                                }
-                                                PanelGhostState.COMPOUND -> {
-                                                    val tgt = panelDropTargetFor(pid, landCol, landRow, pcs, prs, panelsLatest, px, py, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
-                                                    if (tgt != null) onCompound(pid, tgt)
-                                                }
-                                                // Dropped on a DOOR: hand up — the
-                                                // informed add-to-room flow owns it.
-                                                PanelGhostState.ROOM_DROP -> {
-                                                    val tgt = panelDropTargetFor(pid, landCol, landRow, pcs, prs, panelsLatest, px, py, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
-                                                    if (tgt != null) onDropOnDoor(pid, tgt)
-                                                }
-                                                PanelGhostState.INVALID -> { /* snap back */ }
-                                            }
-                                            break
-                                        }
-                                    }
-                                    onEdgeHover(null)
-                                }
-                            }
-                        }
-                    },
+    com.eumeter.ui.grid.EditTileGrid(
+        items            = panels,
+        boxOf            = { it.toGridBox() },
+        lookOf           = { pwm -> pwm.editLook(face, compoundViewedChild[pwm.panel.id]) },
+        onMove           = onMove,
+        onDisplace       = onDisplace,
+        onCompound       = onCompound,
+        onRemove         = onRemove,
+        onOpenSettings   = onOpenSettings,
+        onResizeWithPush = onResizeWithPush,
+        onMoveToPage     = onMoveToPage,
+        onDropOnDoor     = onDropOnDoor,
+        onEdgeHover      = onEdgeHover,
+        opensFolder      = { hit ->
+            hit.metrics.size > 1 || hit.childPanels.isNotEmpty() ||
+                com.eumeter.ui.model.DrawerPanel.isDrawer(hit.panel.displayConfig)
+        },
+        externalDragId   = externalDragId,
+        externalBump     = externalBump,
+        picked           = picked,
+        onTogglePick     = onTogglePick,
+        onPutPickedInto  = onPutPickedInto,
+        onDeadSpaceTap   = onDeadSpaceTap,
+        openFolderId     = openFolderPanelId,
+        onOpenFolder     = onOpenFolder,
+        onCloseFolder    = onCloseFolder,
+        folderAnchor     = anchorPwm?.panel?.toEditBox(),
+        folderPopup      = folderTargetPwm?.let { target -> { mod ->
+            EditFolderPopup(
+                pwm              = target,
+                showBack         = openFolderNavDepth > 1,
+                onBack           = onFolderBack,
+                onClose          = onCloseFolder,
+                onExtract        = { metricId -> onExtractMetric(target.panel.id, metricId) },
+                onEditMetric     = { metricId -> onEditMetric(metricId) },
+                onViewMetricLog  = { metricId -> onViewMetricLog(metricId) },
+                onReorderFolderItems = { mPos, cPos -> onReorderFolderItems(target.panel.id, mPos, cPos) },
+                onAddMetric      = { onAddMetricToPanel(target.panel.id) },
+                onOpenChildPanel = { childId -> onOpenFolder(childId) },
+                onDetachChild    = { childId -> onDetachChildPanel(childId) },
+                onEditChildPanel = { childId -> onEditChildPanel(childId) },
+                onEnter          = { onEnterDrawer(target.panel.id) },
+                modifier         = mod,
             )
-
-            // ── 5. Undo merge — just below the panel that was merged into ─────────
-            // ── 5b. Undo remove — where the deleted panel stood ──────────────────
-            // NEVER SQUEEZED (Jim, 2026-10-30: "undo button too small, invisible
-            // text when icon is tiny"): the chip keeps its own size whatever it
-            // is anchored to — a 1×1 is narrower than the word "Undo" — centred
-            // on its anchor and nudged inward so it never leaves the grid.
-            val undoTargetPwm = if (undoPanelId != null)
-                panelsLatest.firstOrNull { it.panel.id == undoPanelId } else null
-            if (undoTargetPwm != null) {
-                val p = undoTargetPwm.panel
-                val uw = p.gridColSpan * cellWidthPx + (p.gridColSpan - 1) * gapPx
-                val uh = p.gridRowSpan * cellHeightPx + (p.gridRowSpan - 1) * gapPx
+        } },
+        undos            = undos,
+        tileOverlay      = { pwm ->
+            if (isSuperRoomConfig(pwm.panel.displayConfig)) {
                 Box(
-                    Modifier.zIndex(40f).anchoredUndo(
-                        p.gridCol * colStride, p.gridRow * rowStride + uh + gapPx, uw, 0f, widthPx,
-                    ),
-                ) { UndoChip("Undo merge", onClick = onUndoMerge, onDismiss = onDismissUndo) }
-            }
-            val removedPanel = undoRemovedPanel
-            if (removedPanel != null) {
-                val rw = removedPanel.gridColSpan * cellWidthPx + (removedPanel.gridColSpan - 1) * gapPx
-                val rh = removedPanel.gridRowSpan * cellHeightPx + (removedPanel.gridRowSpan - 1) * gapPx
-                Box(
-                    Modifier.zIndex(40f).anchoredUndo(
-                        removedPanel.gridCol * colStride, removedPanel.gridRow * rowStride, rw, rh, widthPx,
-                    ),
-                ) { UndoChip("Undo remove", onClick = onUndoRemove, onDismiss = onDismissRemoveUndo) }
-            }
-            val dropPanel = undoDrawerDrop?.let { a -> panelsLatest.firstOrNull { it.panel.id == a.id }?.panel ?: a }
-            if (dropPanel != null) {
-                val dw = dropPanel.gridColSpan * cellWidthPx + (dropPanel.gridColSpan - 1) * gapPx
-                val dh = dropPanel.gridRowSpan * cellHeightPx + (dropPanel.gridRowSpan - 1) * gapPx
-                Box(
-                    Modifier.zIndex(40f).anchoredUndo(
-                        dropPanel.gridCol * colStride, dropPanel.gridRow * rowStride + dh + gapPx, dw, 0f, widthPx,
-                    ),
-                ) { UndoChip("Undo drawer", onClick = onUndoDrawerDrop, onDismiss = onDismissDrawerDropUndo) }
-            }
-
-            // ── 6. Edit-mode folder popup — anchored below the open compound panel ───
-            fun findPanelAnywhere(id: Long, list: List<PanelWithMetrics>): PanelWithMetrics? {
-                for (pwm in list) {
-                    if (pwm.panel.id == id) return pwm
-                    val found = findPanelAnywhere(id, pwm.childPanels)
-                    if (found != null) return found
-                }
-                return null
-            }
-            val folderTargetPwm = if (openFolderPanelId != null)
-                findPanelAnywhere(openFolderPanelId, panelsLatest) else null
-            if (folderTargetPwm != null) {
-                // Child panels retain stale grid coords from before they were merged, so
-                // always anchor the popup position to the top-level panel that contains it.
-                val anchorPwm = if (folderTargetPwm.panel.parentPanelId == null) {
-                    folderTargetPwm
-                } else {
-                    panelsLatest.firstOrNull { top ->
-                        findPanelAnywhere(openFolderPanelId!!, top.childPanels) != null
-                    } ?: folderTargetPwm
-                }
-                val fp_left = anchorPwm.panel.gridCol * colStride
-                val fp_top  = anchorPwm.panel.gridRow * rowStride
-                val fp_h    = anchorPwm.panel.gridRowSpan * cellHeightPx + (anchorPwm.panel.gridRowSpan - 1) * gapPx
-                val popupWidthPx = with(density) { 280.dp.toPx() }
-                    .coerceAtMost(widthPx - with(density) { 32.dp.toPx() })
-                val popupLeftPx = fp_left
-                    .coerceAtMost(widthPx - popupWidthPx)
-                    .coerceAtLeast(0f)
-                EditFolderPopup(
-                    pwm              = folderTargetPwm,
-                    showBack         = openFolderNavDepth > 1,
-                    onBack           = onFolderBack,
-                    onClose          = onCloseFolder,
-                    onExtract        = { metricId -> onExtractMetric(folderTargetPwm.panel.id, metricId) },
-                    onEditMetric     = { metricId -> onEditMetric(metricId) },
-                    onViewMetricLog  = { metricId -> onViewMetricLog(metricId) },
-                    onReorderFolderItems = { mPos, cPos -> onReorderFolderItems(folderTargetPwm.panel.id, mPos, cPos) },
-                    onAddMetric      = { onAddMetricToPanel(folderTargetPwm.panel.id) },
-                    onOpenChildPanel = { childId -> onOpenFolder(childId) },
-                    onDetachChild    = { childId -> onDetachChildPanel(childId) },
-                    onEditChildPanel = { childId -> onEditChildPanel(childId) },
-                    onEnter          = { onEnterDrawer(folderTargetPwm.panel.id) },
-                    modifier  = Modifier
-                        .offset {
-                            IntOffset(popupLeftPx.roundToInt(), (fp_top + fp_h + gapPx).roundToInt())
-                        }
-                        .width(with(density) { popupWidthPx.toDp() })
-                        .zIndex(40f),
+                    Modifier
+                        .matchParentSize()
+                        .border(2.dp, superRoomBorder, androidx.compose.foundation.shape.CutCornerShape(14.dp)),
                 )
             }
-        }
-    }
+        },
+    )
 }
 
 /** The panel's own face, drawn inert inside its edit tile (see HomePanelGrid). */
 private val LocalEditFace = androidx.compose.runtime.compositionLocalOf<(@Composable (PanelWithMetrics) -> Unit)?> { null }
 
-// Visual-only tile used in edit mode. NO pointerInputs — gesture surface above handles input.
-@Composable
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun EditPanelTile(
-    pwm                 : PanelWithMetrics,
-    widthPx             : Float,
-    heightPx            : Float,
-    isOriginPlaceholder : Boolean,
-    isFloating          : Boolean = false,
-    isCompoundTarget    : Boolean = false,
-    compoundGlowAlpha   : Float   = 0f,
-    viewedChild         : String? = null,
-    /** Which pills the tile wears — see [pillsFor]. */
-    pills               : EditPills = EditPills.CORNERS,
-    /** Picked for the edit-mode bar. */
-    picked              : Boolean = false,
-    modifier            : Modifier = Modifier,
-) {
-    val density  = androidx.compose.ui.platform.LocalDensity.current
-    val widthDp  = with(density) { widthPx.toDp() }
-    val heightDp = with(density) { heightPx.toDp() }
+private fun Panel.toEditBox() = com.eumeter.ui.grid.GridEdit.Box(id, gridCol, gridRow, gridColSpan, gridRowSpan)
 
-    if (isOriginPlaceholder) {
-        Box(
-            modifier = modifier
-                .width(widthDp)
-                .height(heightDp)
-                .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                    shape = MaterialTheme.shapes.medium,
-                ),
-        )
-        return
-    }
-
-    // The panel's display config, parsed once and shared (ConfigCache): this
-    // composable read it three times per panel per recomposition.
+/**
+ * What a panel shows in edit mode: its own face, drawn inert (none for a
+ * spacer — its colour, or the word); without a face, its name, or its
+ * metrics' — entering edit from a compound's child page keeps that child
+ * identifiable, the tile leads with the child you were on.
+ */
+private fun PanelWithMetrics.editLook(
+    face: (@Composable (PanelWithMetrics) -> Unit)?,
+    viewedChild: String?,
+): com.eumeter.ui.grid.EditTileLook {
+    val pwm = this
+    // The panel's display config, parsed once and shared (ConfigCache).
     val panelCfg = com.eumeter.ui.model.ConfigCache.parse(pwm.panel.displayConfig)
     val isCompound = pwm.metrics.size > 1 || panelCfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false)
     val isSpacerPanel = pwm.metrics.isEmpty() && panelCfg.optBoolean("spacer", false)
@@ -5255,179 +4662,51 @@ private fun EditPanelTile(
         val hex = panelCfg.optString("spacerColor", "")
         if (hex.isBlank()) null else Color(android.graphics.Color.parseColor(hex))
     }.getOrNull() else null
-    // The face the home shows, when there is one to show: no generic label,
-    // no badge — the outline alone says "edit mode".
-    val face = if (isSpacerPanel) null else LocalEditFace.current
-
-    Box(
-        modifier = modifier
-            .width(widthDp)
-            .height(heightDp)
-            .clip(MaterialTheme.shapes.medium)
-            .background(
-                when {
-                    spacerBg != null -> spacerBg
-                    face != null     -> Color.Transparent
-                    isFloating       -> MaterialTheme.colorScheme.surfaceContainerHighest
-                    else             -> MaterialTheme.colorScheme.surfaceContainerHigh
-                }
-            ),
-    ) {
-        if (face != null) Box(Modifier.matchParentSize()) {
-            CompositionLocalProvider(com.eumeter.ui.widget.LocalPanelInert provides true) { face(pwm) }
-        }
-        if (picked) Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)))
-        // THE BOUNDARY, over the face.
-        Box(
-            Modifier.matchParentSize().border(
-                width = if (picked) 3.dp else 2.dp,
-                color = when {
-                    picked     -> MaterialTheme.colorScheme.tertiary
-                    isCompound -> MaterialTheme.colorScheme.secondary
-                    else       -> MaterialTheme.colorScheme.primary
-                },
-                shape = MaterialTheme.shapes.medium,
-            ),
-        )
-        if (face == null) Column(
-            modifier            = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            val panelName = panelCfg.optString("panelName", "")
-            // Entering edit from a child page keeps that child identifiable —
-            // the tile leads with the child you were on.
-            val label = when {
-                isSpacerPanel          -> "Spacer"
-                isCompound && viewedChild != null ->
-                    viewedChild + (if (panelName.isNotBlank()) "\u000A· " + panelName + " ·" else "")
-                panelName.isNotBlank() -> panelName
-                else -> pwm.metrics.joinToString(separator = " · ") { it.label() }
-                            .ifBlank { "Tile" }
-            }
-            // A tiny tile cannot fit its name: once PICKED (a tap) it scrolls
-            // by; every tiny name scrolling at once was "too visually noisy"
-            // (Jim, 2026-10-29).
-            if (pills == EditPills.CORNERS) Text(
-                text      = label,
-                style     = MaterialTheme.typography.bodyMedium,
-                color     = MaterialTheme.colorScheme.onSurface,
-                maxLines  = 3,
-                textAlign = TextAlign.Center,
-            ) else Text(
-                text      = label,
-                style     = MaterialTheme.typography.labelSmall,
-                color     = MaterialTheme.colorScheme.onSurface,
-                maxLines  = 1,
-                softWrap  = false,
-                overflow  = TextOverflow.Ellipsis,
-                modifier  = Modifier
-                    .padding(
-                        horizontal = if (pills == EditPills.ROW) 20.dp else 0.dp,
-                        vertical   = if (pills == EditPills.COLUMN) 26.dp else 0.dp,
-                    )
-                    .then(if (picked) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
-            )
-        }
-
-        if (pills == EditPills.ROW || pills == EditPills.COLUMN) {
-        EditPillVisual(
-            modifier       = Modifier.align(if (pills == EditPills.ROW) Alignment.CenterStart else Alignment.TopCenter).padding(4.dp),
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            iconTint       = MaterialTheme.colorScheme.onSecondaryContainer,
-            icon           = Icons.Outlined.Settings,
-            contentDesc    = "Tile settings",
-        )
-        EditPillVisual(
-            modifier       = Modifier.align(if (pills == EditPills.ROW) Alignment.CenterEnd else Alignment.BottomCenter).padding(4.dp),
-            containerColor = MaterialTheme.colorScheme.primary,
-            iconTint       = MaterialTheme.colorScheme.onPrimary,
-            icon           = Icons.Outlined.OpenInFull,
-            contentDesc    = "Resize tile",
-        )
-        }
-
-        if (pills == EditPills.CORNERS) {
-        EditPillVisual(
-            modifier       = Modifier.align(Alignment.TopStart).padding(4.dp),
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            iconTint       = MaterialTheme.colorScheme.onSecondaryContainer,
-            icon           = Icons.Outlined.Settings,
-            contentDesc    = "Tile settings",
-        )
-        EditPillVisual(
-            modifier       = Modifier.align(Alignment.TopEnd).padding(4.dp),
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-            iconTint       = MaterialTheme.colorScheme.onErrorContainer,
-            icon           = Icons.Outlined.Close,
-            contentDesc    = "Remove tile",
-        )
-        EditPillVisual(
-            modifier       = Modifier.align(Alignment.BottomEnd).padding(4.dp),
-            containerColor = MaterialTheme.colorScheme.primary,
-            iconTint       = MaterialTheme.colorScheme.onPrimary,
-            icon           = Icons.Outlined.OpenInFull,
-            contentDesc    = "Resize tile",
-        )
-        }
-
-        // Drawer badge — folder icon + metric count at bottom-start
-        if (face == null && isCompound && pills == EditPills.CORNERS) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(4.dp)
-                    .shadow(elevation = 3.dp, shape = MaterialTheme.shapes.extraSmall)
-                    .clip(MaterialTheme.shapes.extraSmall)
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                verticalAlignment     = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Icon(
-                    imageVector        = Icons.Outlined.Folder,
-                    contentDescription = null,
-                    tint               = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier           = Modifier.size(10.dp),
-                )
-                Text(
-                    text  = "${pwm.metrics.size}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
-        }
-
-        // Compound-merge glow overlay — pulses when a drag is centered over this tile.
-        if (isCompoundTarget && compoundGlowAlpha > 0f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = compoundGlowAlpha * 0.35f))
-                    .border(
-                        width = 2.dp,
-                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = compoundGlowAlpha),
-                        shape = MaterialTheme.shapes.medium,
-                    ),
-            )
-        }
+    val panelName = panelCfg.optString("panelName", "")
+    val label = when {
+        isSpacerPanel          -> "Spacer"
+        isCompound && viewedChild != null ->
+            viewedChild + (if (panelName.isNotBlank()) "\u000A· " + panelName + " ·" else "")
+        panelName.isNotBlank() -> panelName
+        else -> pwm.metrics.joinToString(separator = " · ") { it.label() }
+                    .ifBlank { "Tile" }
     }
+    val shownFace = if (isSpacerPanel || face == null) null else face
+    return com.eumeter.ui.grid.EditTileLook(
+        label      = label,
+        isCompound = isCompound,
+        background = spacerBg,
+        badgeCount = pwm.metrics.size,
+        face       = shownFace?.let { f -> {
+            CompositionLocalProvider(com.eumeter.ui.widget.LocalPanelInert provides true) { f(pwm) }
+        } },
+    )
 }
 
-/** Edit-mode pills by tile shape: CORNERS = gear, X, resize; ROW/COLUMN = a
- *  two-cell strip with gear and resize at its ends (delete via the pick bar);
- *  NONE = a single cell, all controls in the pick bar. */
-internal enum class EditPills { CORNERS, ROW, COLUMN, NONE }
+// The floating tile of the TRANSITION drag (the hold that enters edit mode,
+// HomePanelGrid): the shared edit tile, in eumeter's look.
+@Composable
+private fun EditPanelTile(
+    pwm                 : PanelWithMetrics,
+    widthPx             : Float,
+    heightPx            : Float,
+    isOriginPlaceholder : Boolean,
+    isFloating          : Boolean = false,
+    viewedChild         : String? = null,
+    modifier            : Modifier = Modifier,
+) = com.eumeter.ui.grid.EditTileFrame(
+    look                = pwm.editLook(LocalEditFace.current, viewedChild),
+    widthPx             = widthPx,
+    heightPx            = heightPx,
+    isOriginPlaceholder = isOriginPlaceholder,
+    isFloating          = isFloating,
+    modifier            = modifier,
+)
 
-internal fun pillsFor(colSpan: Int, rowSpan: Int): EditPills = when {
-    colSpan > 1 && rowSpan > 1 -> EditPills.CORNERS
-    colSpan > 1                -> EditPills.ROW
-    rowSpan > 1                -> EditPills.COLUMN
-    else                       -> EditPills.NONE
-}
+/** Edit-mode pills by tile shape — :ui-core's (EditTileGrid). */
+internal typealias EditPills = com.eumeter.ui.grid.EditPills
+
+internal fun pillsFor(colSpan: Int, rowSpan: Int): EditPills = com.eumeter.ui.grid.editPillsFor(colSpan, rowSpan)
 
 @Composable
 private fun EditPillVisual(
@@ -5436,22 +4715,7 @@ private fun EditPillVisual(
     iconTint       : Color,
     icon           : ImageVector,
     contentDesc    : String,
-) {
-    Box(
-        modifier         = modifier
-            .clip(CircleShape)
-            .background(containerColor)
-            .size(28.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector        = icon,
-            contentDescription = contentDesc,
-            tint               = iconTint,
-            modifier           = Modifier.size(14.dp),
-        )
-    }
-}
+) = com.eumeter.ui.grid.EditPill(modifier, containerColor, iconTint, icon, contentDesc)
 
 // ── Manual numeric entry pop-out ─────────────────────────────────────────────
 
@@ -5955,7 +5219,10 @@ private fun doorRoomIdIn(pwm: com.eumeter.app.domain.model.PanelWithMetrics): Lo
 private typealias PanelGhostState = com.eumeter.ui.grid.GridEdit.GhostState
 
 private fun List<com.eumeter.app.domain.model.PanelWithMetrics>.toGridBoxes():
-    List<com.eumeter.ui.grid.GridEdit.Box> = map { pwm ->
+    List<com.eumeter.ui.grid.GridEdit.Box> = map { it.toGridBox() }
+
+private fun com.eumeter.app.domain.model.PanelWithMetrics.toGridBox(): com.eumeter.ui.grid.GridEdit.Box {
+    val pwm = this
     val cfg = runCatching { org.json.JSONObject(pwm.panel.displayConfig) }
         .getOrDefault(org.json.JSONObject())
     com.eumeter.ui.grid.GridEdit.Box(
@@ -5968,7 +5235,7 @@ private fun List<com.eumeter.app.domain.model.PanelWithMetrics>.toGridBoxes():
         isDoor = pwm.metrics.isEmpty() &&
             (cfg.optLong("roomDoorFor", -1L) > 0 || cfg.optString("drawerDoorFor", "").isNotBlank()),
         doorInside = hasDoorInside(pwm),
-    )
+    ).let { return it }
 }
 
 /** Does this panel hold a nested door child (at any depth)? */
@@ -7314,65 +6581,12 @@ object HomeNudge {
     val openSearch = kotlinx.coroutines.flow.MutableStateFlow(0L)
 }
 
-/** A press this long (no drag) picks any panel in edit mode — a drawer too. */
-private const val PICK_HOLD_MS = 450L
-
-/**
- * An undo, at its own size (never the size of what it undoes): a compact
- * tonal pill with the undo arrow and its words. Swiped sideways, it goes.
- */
+// THE UNDO CHIP AND THE PICK BAR live in :ui-core (grid/EditTileGrid.kt) with
+// the edit grid; these are eumeter's uses of them.
 @Composable
-private fun UndoChip(label: String, onClick: () -> Unit, onDismiss: () -> Unit) {
-    val density = LocalDensity.current
-    var swipeX by remember(label) { mutableStateOf(0f) }
-    val dismissPx = with(density) { 80.dp.toPx() }
-    Surface(
-        onClick         = onClick,
-        shape           = CircleShape,
-        color           = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor    = MaterialTheme.colorScheme.onSecondaryContainer,
-        shadowElevation = 4.dp,
-        modifier        = Modifier
-            .graphicsLayer { translationX = swipeX }
-            .pointerInput(label) {
-                detectHorizontalDragGestures(
-                    onDragEnd        = { if (abs(swipeX) > dismissPx) onDismiss() else swipeX = 0f },
-                    onDragCancel     = { swipeX = 0f },
-                    onHorizontalDrag = { change, d -> change.consume(); swipeX += d },
-                )
-            },
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier          = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-        ) {
-            Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
-        }
-    }
-}
+private fun UndoChip(label: String, onClick: () -> Unit, onDismiss: () -> Unit) =
+    com.eumeter.ui.grid.UndoChip(label, onClick, onDismiss)
 
-/** Places its content at its OWN measured size, centred on the anchor box
- *  ([x],[y],[w],[h] in px) and kept inside 0‥[gridW] horizontally. */
-private fun Modifier.anchoredUndo(x: Float, y: Float, w: Float, h: Float, gridW: Float): Modifier =
-    layout { measurable, _ ->
-        val pl = measurable.measure(androidx.compose.ui.unit.Constraints())
-        layout(0, 0) {
-            val px = (x + w / 2f - pl.width / 2f).coerceIn(0f, (gridW - pl.width).coerceAtLeast(0f))
-            val py = if (h > 0f) y + h / 2f - pl.height / 2f else y
-            pl.place(px.roundToInt(), py.roundToInt())
-        }
-    }
-
-/**
- * THE PICK BAR (Jim, 2026-10-29: arranging "a whole bunch of tiny icons
- * … into drawers and arrangements of different sizes and shapes in one
- * sitting"). Picked panels get their controls here — the gear and X a
- * one-row tile cannot carry, a size, a new drawer holding them all;
- * (page arrows dropped 2026-10-30: "confusing, not symmetric, not even
- * really needed" — a drag to the edge turns the page); a tap on a drawer on the grid puts them in.
- */
 @Composable
 private fun EditPickBar(
     picked     : List<PanelWithMetrics>,
@@ -7384,80 +6598,17 @@ private fun EditPickBar(
     undoLabel  : String? = null,
     onUndo     : () -> Unit = {},
     modifier   : Modifier = Modifier,
-) {
-    val one = picked.singleOrNull()
-    Surface(
-        shape           = MaterialTheme.shapes.large,
-        tonalElevation  = 6.dp,
-        shadowElevation = 6.dp,
-        modifier        = modifier
-            .navigationBarsPadding()
-            .padding(bottom = 96.dp, start = 16.dp, end = 16.dp)
-            .zIndex(50f),
-    ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (one != null) "1 picked" else "${picked.size} picked",
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-                // The same pills the bigger tiles wear in their corners.
-                if (one != null) {
-                    EditPillVisual(
-                        modifier       = Modifier.padding(horizontal = 6.dp).clickable { onSettings(one.panel.id) },
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        iconTint       = MaterialTheme.colorScheme.onSecondaryContainer,
-                        icon           = Icons.Outlined.Settings,
-                        contentDesc    = "Tile settings",
-                    )
-                    EditPillVisual(
-                        modifier       = Modifier.padding(horizontal = 6.dp).clickable { onRemove(one.panel.id) },
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        iconTint       = MaterialTheme.colorScheme.onErrorContainer,
-                        icon           = Icons.Outlined.Close,
-                        contentDesc    = "Remove tile",
-                    )
-                }
-                if (undoLabel != null) IconButton(onClick = onUndo) {
-                    Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "Undo")
-                }
-                IconButton(onClick = onCancel) { Icon(Icons.Outlined.Close, contentDescription = "Put down") }
-            }
-            // ONE SIZE FOR ALL PICKED (Jim, 2026-10-30: "make all 2x2").
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment     = Alignment.CenterVertically,
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-            ) {
-                EditPillVisual(
-                    modifier       = Modifier.padding(end = 2.dp),
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    iconTint       = MaterialTheme.colorScheme.onPrimary,
-                    icon           = Icons.Outlined.OpenInFull,
-                    contentDesc    = "Size",
-                )
-                listOf(1 to 1, 2 to 1, 1 to 2, 2 to 2, 4 to 1, 4 to 2, 4 to 4).forEach { (cs, rs) ->
-                    FilterChip(
-                        selected = picked.all { it.panel.gridColSpan == cs && it.panel.gridRowSpan == rs },
-                        onClick  = { onSize(cs, rs) },
-                        label    = { EuLabel("$cs\u00d7$rs") },
-                    )
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Tap a drawer to put them in. Hold a tile to pick it too.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onNewDrawer) { EuLabel("New drawer") }
-            }
-        }
-    }
-}
+) = com.eumeter.ui.grid.EditPickBar(
+    picked      = picked.map { it.panel.toEditBox() },
+    onCancel    = onCancel,
+    onSettings  = onSettings,
+    onRemove    = onRemove,
+    onSize      = onSize,
+    onNewDrawer = onNewDrawer,
+    undoLabel   = undoLabel,
+    onUndo      = onUndo,
+    modifier    = modifier.navigationBarsPadding(),
+)
 
 /** How far a pull past the top must travel before the shade is asked for. */
 /** How far a pull at the top travels before the shade is asked for —

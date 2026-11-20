@@ -255,7 +255,12 @@ object GridEdit {
         var bestDist = Int.MAX_VALUE
         var freeCol = 0
         var freeRow = 0
-        for (row in 0..999) {
+        // Down to the first row past everything occupied (there is always
+        // room there), and never fewer than eumeter's 1,000 rows: its pages
+        // never reach row 999, so its search is as it always was — but a
+        // folder of thousands of files in eufiles' arranged grid does.
+        val lastRow = maxOf(999, fromRow, (occupied.maxOfOrNull { it.second } ?: 0) + 1)
+        for (row in 0..lastRow) {
             for (col in 0..(GRID_COLUMNS - colSpan)) {
                 val fits = (0 until rowSpan).all { dr ->
                     (0 until colSpan).all { dc -> ((col + dc) to (row + dr)) !in occupied }

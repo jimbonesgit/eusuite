@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
@@ -283,6 +284,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     val arranged = remember(loc, prefs.folderVersion) { prefs.arrangementOf(loc) }
     val placed = remember(shown, arranged, canArrange) { FolderLayout.place(shown.map { it.name }, if (canArrange) arranged else emptyMap()) }
     if (!canArrange && arranging) arranging = false
+    val gridBands = remember(placed) { FolderLayout.bands(placed) }
 
     // EUMETER'S PARTS (RecordRoles, docs/EUFILES_RECORD_OPS.md): inside eumeter's folder, or its own view of cabinets and
     // rooms, each thing's role — what eumeter knows it as, and so what eufiles may do to it or ask eumeter to do.
@@ -371,8 +373,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
         }
     }
     fun bringIntoView(i: Int) = scope.launch {
-        if (gridOn) { shown.getOrNull(i)?.let { placed[it.name] }?.let { c -> val v = gridState.layoutInfo.visibleItemsInfo
-            if (v.size < 3 || c.row <= v.first().index || c.row >= v.last().index) gridState.scrollToItem(maxOf(0, c.row - 1)) } }
+        if (gridOn) { shown.getOrNull(i)?.let { placed[it.name] }?.let { c -> val b = gridBands.indexOfFirst { c.row in it }; val v = gridState.layoutInfo.visibleItemsInfo
+            if (b >= 0 && (v.size < 3 || b <= v.first().index || b >= v.last().index)) gridState.scrollToItem(maxOf(0, b - 1)) } }
         else { val v = listState.layoutInfo.visibleItemsInfo; if (v.size < 3 || i <= v.first().index || i >= v.last().index) listState.scrollToItem(maxOf(0, i - 2)) }
     }
     fun columns(): Int = if (!gridOn) 1 else FolderLayout.PER_ROW
@@ -487,7 +489,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                             eumeterAsk = folderRole?.ask?.takeIf { it.first in offers }?.let { { ask("delete-here", emptyList()) } },
                             ask = { w -> ask(w, emptyList()) }, paste = ::pasteHere, selectAll = { selected = shown.map(::keyOf).toSet() },
                             refresh = { tick++ }, typePath = { editingPath = true }, copyPath = { lib.pathOf(loc)?.let { clipboard.setText(AnnotatedString(it)); lib.lastNote = "Path copied" } },
-                            split = split, splitOn = splitOn, newTab = onNewTab?.let { f -> { f(loc) } })
+                            split = split, splitOn = splitOn, newTab = onNewTab?.let { f -> { f(loc) } },
+                            arrange = if (canArrange && !arranging) ({ selected = emptySet(); arranging = true }) else null)
                     }
                 }
             }
@@ -541,16 +544,22 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 modifier = Modifier.padding(horizontal = 8.dp),
                 // list or grid, for THIS folder (the gear on eufiles' home sets what every other folder shows): its icon, never the word
                 listView = !gridOn, onListView = { list -> prefs.chooseGridFor(loc, !list); arranging = false }) {
-                // ARRANGE: eumeter's edit mode for this folder's grid — drag things where they belong
-                if (canArrange) {
-                    if (arranging) {
-                        if (arranged.isNotEmpty()) TextButton(onClick = {
-                            val before = arranged
-                            prefs.arrange(loc, emptyMap()); prefs.did("Put back in order") { prefs.arrange(loc, before) }
-                        }) { EuLabel("Put back in order", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        FilledTonalButton(onClick = { arranging = false }) { EuLabel("Done") }
-                    } else TextButton(onClick = { selected = emptySet(); arranging = true }) {
-                        EuLabel("Arrange", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // ARRANGING: eumeter's edit mode for this folder's grid, left by eumeter's Done (entered by a hold on
+                // empty space, or ⋮ › Arrange tiles — eumeter's gear › Arrange tiles)
+                if (canArrange && arranging) {
+                    if (arranged.isNotEmpty()) TextButton(onClick = {
+                        val before = arranged
+                        prefs.arrange(loc, emptyMap()); prefs.did("Put back in order") { prefs.arrange(loc, before) }
+                    }) { EuLabel("Put back in order", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    // eumeter's Done (HomeHeader): tonal, the check and the word
+                    FilledTonalButton(
+                        onClick = { arranging = false },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                        modifier = Modifier.height(38.dp),
+                    ) {
+                        Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        EuLabel("Done")
                     }
                 }
             }
@@ -632,26 +641,36 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                 } }
                 if (shown.isEmpty() && searching && q.isNotEmpty() && deepNote == null) Quiet("Nothing called that " + if (deepOn) "here or below." else "in this folder.")
                 if (gridOn) Column(Modifier.fillMaxSize()) {
-                    if (arranging) ArrangingHint("Drag things where you want them — this folder keeps the arrangement on this ${lib.deviceNoun}. New things fill the first free places.")
                     ArrangedGrid(shown, ::keyOf, nameOf = { it.name }, placed = placed, arranging = arranging, state = gridState,
-                        onMove = { name, to ->
+                        onArrange = { if (canArrange) { selected = emptySet(); arranging = true } },
+                        onDone = { arranging = false },
+                        onTileMenu = { i -> selected = emptySet(); cursor = shown.indexOf(i); ctx = Ctx(i, pressAt) },
+                        onChange = { now, what ->
                             val before = arranged
-                            val order = items.map { it.name }
-                            val now = FolderLayout.move(order, arranged, name, to)
                             // A MOVE IS WHAT THE GRID SHOWS CHANGING (Jim, 2026-11-20: "says moved when you didn't move it"):
-                            // dropped back where it stood, the stored map may differ (a flowing tile becomes "arranged" at its own
-                            // cell) but nothing on screen does — then nothing is written and nothing is said.
-                            if (FolderLayout.changes(order, before, now)) { prefs.arrange(loc, now); prefs.did("Moved “$name”") { prefs.arrange(loc, before) } }
+                            // dropped back where it stood, the stored map may differ (the folder pinned as it stands) but
+                            // nothing on screen does — then nothing is written and nothing is said.
+                            if (FolderLayout.changes(shown.map { it.name }, before, now)) { prefs.arrange(loc, now); prefs.did(what) { prefs.arrange(loc, before) } }
                         }) { i ->
                         val idx = shown.indexOf(i)
                         val sel = keyOf(i) in selected
-                        Column(Modifier.fillMaxSize().padding(4.dp).clip(RoundedCornerShape(12.dp))
-                            .background(when { sel -> MaterialTheme.colorScheme.secondaryContainer; kbd && idx == cursor -> MaterialTheme.colorScheme.surfaceVariant; else -> Color.Transparent })
-                            .then(if (arranging) Modifier else Modifier.itemInput(i)).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) { ItemThumb(lib, i, 72.dp, sel, iconSize = 44.dp) }
-                            Spacer(Modifier.height(6.dp))
-                            Text(i.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                            where(i)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        // a tile, as eumeter's: its own rounded ground on the grid
+                        BoxWithConstraints(Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium)
+                            .background(when { sel -> MaterialTheme.colorScheme.secondaryContainer; kbd && idx == cursor -> MaterialTheme.colorScheme.surfaceVariant; else -> MaterialTheme.colorScheme.surfaceContainerHigh })
+                            .then(if (arranging) Modifier else Modifier.itemInput(i)).padding(6.dp), contentAlignment = Alignment.Center) {
+                            val small = maxHeight < 72.dp
+                            val thumb = (if (small) minOf(maxHeight, maxWidth) else minOf(maxHeight - 34.dp, maxWidth)).coerceIn(16.dp, 96.dp)
+                            if (small && maxWidth >= maxHeight * 2) Row(verticalAlignment = Alignment.CenterVertically) {
+                                ItemThumb(lib, i, thumb, sel, iconSize = thumb * 0.6f)
+                                Spacer(Modifier.width(6.dp))
+                                Text(i.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            } else if (small) ItemThumb(lib, i, thumb, sel, iconSize = thumb * 0.6f)
+                            else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                ItemThumb(lib, i, thumb, sel, iconSize = thumb * 0.6f)
+                                Spacer(Modifier.height(4.dp))
+                                Text(i.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                                where(i)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            }
                         }
                     }
                 } else LazyColumn(Modifier.fillMaxSize(), state = listState) {
@@ -692,7 +711,8 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                                 eumeterAsk = folderRole?.ask?.takeIf { it.first in offers }?.let { { ask("delete-here", emptyList()) } },
                                 ask = { w -> ask(w, emptyList()) }, paste = ::pasteHere, selectAll = { selected = shown.map(::keyOf).toSet() },
                                 refresh = { tick++ }, typePath = { editingPath = true },
-                                copyPath = { lib.pathOf(loc)?.let { clipboard.setText(AnnotatedString(it)); lib.lastNote = "Path copied" } })
+                                copyPath = { lib.pathOf(loc)?.let { clipboard.setText(AnnotatedString(it)); lib.lastNote = "Path copied" } },
+                                arrange = if (canArrange && !arranging) ({ selected = emptySet(); arranging = true }) else null)
                             else ItemMenu(lib, prefs, loc, if (keyOf(c.item) in selected) chosen else listOf(c.item), readOnly, basics = true, spot = spot,
                                 roles = roles, offers = offers,
                                 close = { ctx = null }, open = ::openIt, onOpen = onOpen, onArchive = onArchive, ask = { w, t -> ask(w, t) },
@@ -932,7 +952,9 @@ private fun FolderMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, readOnly: Boole
                        refresh: () -> Unit, typePath: () -> Unit, copyPath: () -> Unit,
                        /** This folder is a room or cabinet of eumeter's that eumeter can be asked to delete. */
                        eumeterAsk: (() -> Unit)? = null,
-                       split: (() -> Unit)? = null, splitOn: Boolean = false, newTab: (() -> Unit)? = null) {
+                       split: (() -> Unit)? = null, splitOn: Boolean = false, newTab: (() -> Unit)? = null,
+                       /** Into eumeter's edit mode for this folder's grid (eumeter's gear › Arrange tiles). */
+                       arrange: (() -> Unit)? = null) {
     @Composable fun entry(label: String, enabled: Boolean = true, trailing: (@Composable () -> Unit)? = null, run: () -> Unit) =
         DropdownMenuItem(text = { Text(label) }, enabled = enabled, trailingIcon = trailing, onClick = { close(); run() })
     if (!readOnly) {
@@ -941,6 +963,7 @@ private fun FolderMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, readOnly: Boole
         if (clip != null) entry(if (clip.move) "Move here" else "Paste here", enabled = pasteBlock(clip) == null) { paste() }
         HorizontalDivider()
     }
+    if (arrange != null) entry("Arrange tiles", run = arrange)
     if (newTab != null) entry("Open in new tab", run = newTab)
     if (split != null) entry(if (splitOn) "Close split view" else "Split view", run = split)
     entry("Select all", run = selectAll)

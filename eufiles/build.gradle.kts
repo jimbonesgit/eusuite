@@ -70,13 +70,18 @@ android {
     sourceSets["main"].kotlin.srcDir("../ui-core/src/main/kotlin/com/eumeter/ui/filesmanager")
 }
 
-// eumeter's grid rules (ui-core grid/GridEdit.kt, pure arithmetic): an arranged folder places its tiles by them
-// (filesmanager/FolderLayout.kt). Just those files — GridEdit, the grid's column count beside it (PanelGridLayout)
-// and the plain panel data it names (model/PanelModels); the rest of ui-core is eumeter's.
+// eumeter's grid and its EDIT MODE (2026-11-20: "match eumeter" = the same code): an arranged folder places its
+// tiles by eumeter's rules (grid/GridEdit.kt, pure arithmetic) and is arranged in eumeter's own edit grid
+// (grid/EditTileGrid.kt, with the bump preview beside it and the gesture tuning it reads, gesture/GestureSpec.kt).
+// Just those files — plus the grid's column count (PanelGridLayout) and the plain panel data it names
+// (model/PanelModels); the rest of ui-core is eumeter's.
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     if (!name.contains("Test")) source(
         "../ui-core/src/main/kotlin/com/eumeter/ui/grid/GridEdit.kt",
         "../ui-core/src/main/kotlin/com/eumeter/ui/grid/PanelGridLayout.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/EditTileGrid.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/BumpPreview.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/gesture/GestureSpec.kt",
         "../ui-core/src/main/kotlin/com/eumeter/ui/model/PanelModels.kt",
     )
 }
