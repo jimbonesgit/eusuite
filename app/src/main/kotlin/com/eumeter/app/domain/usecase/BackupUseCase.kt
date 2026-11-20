@@ -4188,15 +4188,21 @@ class BackupUseCase @Inject constructor(
         }
     }
 
-    /** Deletes [dir] and every folder under it that holds no file at all; true when [dir] itself went. Files are never touched. */
-    private fun removeEmptyFolders(dir: DocumentFile, depth: Int = 0): Boolean {
-        if (depth > 24) return false
-        var empty = true
-        for (f in dir.listFiles()) {
-            if (f.isDirectory) { if (!removeEmptyFolders(f, depth + 1)) empty = false } else empty = false
-        }
-        return empty && runCatching { dir.delete() }.getOrDefault(false)
-    }
+    /**
+     * Deletes [dir] and every folder under it that holds no file at all; true when [dir] itself went. Files are never touched.
+     * A folder goes only when its provider CONFIRMS it has no children: listFiles() returns an empty array when its query
+     * fails, and deleting a directory document deletes everything in it (EmptyFolderSweep).
+     */
+    private fun removeEmptyFolders(dir: DocumentFile): Boolean =
+        EmptyFolderSweep.sweep(dir, { it.listFiles().toList() }, { it.isDirectory }, ::providerSaysEmpty, { it.delete() })
+
+    /** The folder's provider, asked directly, says it has no children. A failed or absent answer is NOT empty. */
+    private fun providerSaysEmpty(dir: DocumentFile): Boolean = runCatching {
+        val uri = dir.uri
+        val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(uri, android.provider.DocumentsContract.getDocumentId(uri))
+        context.contentResolver.query(children, arrayOf(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)
+            ?.use { it.count == 0 } ?: false
+    }.getOrDefault(false)
 
     /**
      * Extracted from performBackup, which is at the JVM method-size limit —
