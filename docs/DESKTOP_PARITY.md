@@ -33,7 +33,7 @@ every tile grid in the app's desktop program show with ui-core's
 | euweather | **yes, new 2026-11-20** (`euweather-desktop/`) | euweather `core/` + `shared/` (every screen, the store), eu-look | no tile grid | the map (Explore), "Here" and location, widgets, telling while closed (see below) |
 | eumessages | yes (`eumessages-desktop/`) | eu-common, eu-look | being redone by the eumessages agent | read state, multi-select, mark all read (in hand by the eumessages agent); SMS and Signal clients |
 | eubrowser | yes (Firefox + our layer) | the layer | – | none known (see `eubrowser/CLAUDE.md`) |
-| eumail | **yes, new 2026-11-20** (Thunderbird desktop + our layer, `eumail/desktop/`) | the layer's approach and the seam's shapes (the engine is Thunderbird on each side) | – | eumessages desktop doesn't show mail yet (see below); thread links aren't portable phone ⇄ computer |
+| eumail | **yes, new 2026-11-20** (Thunderbird desktop + our layer, `eumail/desktop/`) | the layer's approach and the seam's shapes (the engine is Thunderbird on each side); eumessages' mail rules and screens (`eumessages/…/shared/`) | – | thread links aren't portable phone ⇄ computer |
 | eulock | yes (`eulock-desktop/`) | eulock-core, eulock-ui (all screens) | no tile grid (the 24 words are a table, not tiles) | none: backups (Protect) are on the desktop and back up every running app that offers `backup` |
 | euclock | **yes, new today** (`euclock-desktop/`) | euclock `core/` + `shared/` (tabs, stopwatch pieces, the editor, the data page), ui-core `ClockConfig` + `AlarmFormFields` | no tile grid | none but the ring itself (see below) |
 
@@ -170,9 +170,8 @@ untouched, own profile/name/icon, family colours, quiet defaults, and the
 family door `eumail.sock` (`accounts`, `inbox`, `search`, `show`, `open`:
 the phone seam's shapes) through a MailExtension + native messaging.
 Headless end-to-end test passes on Thunderbird 160.0; never on Jim's
-screen. Left: **eumessages desktop has no mail client** (the phone's
-`Eumail.kt` / Settings › Mail; `MailView.kt` is plain Kotlin and can be
-compiled as source); desktop thread ids are Message-IDs, phone ids are
+screen. **eumessages desktop shows its mail** (2026-11-20, was #8): see
+EUMAIL.md §9. Left: desktop thread ids are Message-IDs, phone ids are
 Thunderbird-for-Android references, so a thread link only opens on the
 side that made it.
 
@@ -242,9 +241,12 @@ Missing on the desktop, compared with the phone:
 |---|---|---|---|
 | 4 | `ArrangedGrid`'s showing mode onto `PanelGridLayout` (needs a lazy mode, or Jim's word that folders stay lazy) | ui-core (eufiles both) | M |
 | 9 | euweather desktop: Explore's map (needs a web view in Compose Desktop, or the map drawn natively) | euweather | L |
-| 8 | eumessages desktop shows eumail desktop's mail (Settings › Mail, Email view) over `eumail.sock`; eumail desktop itself is done (2026-11-20) | eumessages | M |
 
 ## Fixed in this pass (2026-11-20)
+
+Fourth pass (was #8; compiled and unit-tested against a fake eumail door, never on Jim's screen):
+
+- **eumessages desktop shows eumail's mail**, as the phone does. One copy of the rules and screens: `eumessages/…/eumessages/shared/` (`MailView.kt`: the three choices, the door's shapes, the mix, the links, the words; `MailParts.kt`: a thread's row, Settings › Mail's choices, "Which inboxes") is compiled by the phone as part of its sources and by `:eumessages-desktop` as a source folder; the phone-only side rules (which kind of the phone's store a side lists) are `MailSides.kt`. The desktop's `DeskEumail.kt` asks `eumail.sock` (`accounts`, `inbox` with `max`/`only`, `search` with `words`/`max`, `show`) off the window's thread, again on any change, a paused search, and each minute; nothing is written down (a test checks the folder). Settings › Mail (shown once eumail is on the computer): how mail shows (one place / two sides / mail stays in eumail) and which inboxes, under the phone's pref names. Two sides = the phone's Messages | Email tabs; the Email side lists eumail's threads, then mail programs' own notifications ("From mail apps' notifications"), with the family's sort control (`EuListBar`: Date, From, Subject). Search reaches eumail too ("In eumail"). A click opens the thread in eumail, a right click offers Reply and Write to; the top bar's pen writes a new mail — all `eumail --link=eu://eumail/…`. eumail closed: "eumail is closed — Open". Without eumail the inbox is as before (one list, mail programs' notifications in it).
 
 Third pass (what the second left; compiled and unit-tested, nothing on hardware):
 

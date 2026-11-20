@@ -1,0 +1,154 @@
+package com.eumeter.eumessages.desktop
+
+import com.eumeter.desk.FamilySocket
+import com.eumeter.eumessages.MailView
+import com.eumeter.look.EuSort
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * eumessages desktop reading eumail through its family door. A FAKE eumail
+ * answers on a socket in a temporary folder with made-up mail; nobody's real
+ * mail is ever read.
+ */
+class DeskEumailTest {
+    private lateinit var dir: File
+    private lateinit var store: Store
+    private lateinit var door: File
+    private val asked = mutableListOf<JSONObject>()
+    private val ran = mutableListOf<List<String>>()
+    private var fake: FamilySocket? = null
+    private val launcher = File("/opt/fake/eumail")
+
+    private val threadsJson = JSONArray()
+        .put(JSONObject().put("id", "<b@x>").put("account", "a1").put("folder", "INBOX").put("subject", "Zebra crossing").put("from", "Ann").put("address", "ann@x").put("preview", "").put("time", 200).put("unread", 1).put("count", 2))
+        .put(JSONObject().put("id", "<a@x>").put("account", "a1").put("folder", "INBOX").put("subject", "apples").put("from", "bob").put("address", "bob@x").put("preview", "").put("time", 100).put("unread", 0).put("count", 1))
+        .toString()
+
+    @Before fun setUp() {
+        // short path: a Unix socket's name has a length limit
+        dir = Files.createTempDirectory("eum").toFile()
+        store = Store(File(dir, "home").apply { mkdirs() })
+        door = File(dir, "eumail.sock")
+    }
+
+    @After fun tearDown() { fake?.stop(); dir.deleteRecursively() }
+
+    private fun openEumail() {
+        fake = FamilySocket("eumail", file = door) { op, req ->
+            synchronized(asked) { asked += req }
+            when (op) {
+                "accounts" -> JSONObject().put("ok", true).put("json", """[{"id":"a1","name":"Me","address":"me@x","folders":[{"id":"INBOX","name":"Inbox","inbox":true},{"id":"Work","name":"Work"}]}]""")
+                "inbox" -> JSONObject().put("ok", true).put("unread", 1).put("json", threadsJson)
+                "search" -> JSONObject().put("ok", true).put("json", threadsJson)
+                "show" -> JSONObject().put("ok", true)
+                else -> null
+            }
+        }.also { assertTrue(it.start()) }
+    }
+
+    private fun eumail(installed: Boolean = true) =
+        DeskEumail(store, door, launcher = { if (installed) launcher else null }, run = { ran += it; true }, timeoutMs = 3_000)
+
+    @Test fun inboxIsReadThroughTheDoorWithTheChosenInboxes() {
+        openEumail()
+        val m = eumail()
+        assertTrue(m.running())
+        val (ts, unread) = m.inbox()!!
+        assertEquals(listOf("<b@x>", "<a@x>"), ts.map { it.id })
+        assertEquals(1, unread)
+        val req = asked.last { it.optString("op") == "inbox" }
+        assertEquals(DeskEumail.MAX, req.getInt("max"))
+        assertFalse("no choice = eumail's own default, every Inbox", req.has("only"))
+
+        m.setPicked(setOf("a1/Work", "a1/INBOX"))
+        assertEquals(setOf("a1/Work", "a1/INBOX"), m.picked())
+        m.inbox()
+        val only = asked.last { it.optString("op") == "inbox" }.getJSONArray("only")
+        assertEquals(listOf("a1/INBOX", "a1/Work"), (0 until only.length()).map { only.getString(it) })
+
+        m.setPicked(null)
+        assertNull(m.picked())
+    }
+
+    @Test fun searchAndAccountsUseTheDoorsShapes() {
+        openEumail()
+        val m = eumail()
+        assertEquals(2, m.search("  zebra ")!!.size)
+        val req = asked.last { it.optString("op") == "search" }
+        assertEquals("zebra", req.getString("words"))
+        assertEquals(DeskEumail.MAX, req.getInt("max"))
+        assertTrue(m.search(" ")!!.isEmpty())
+        val accts = m.accounts()!!
+        assertEquals(listOf("a1/INBOX", "a1/Work"), accts.single().folders.map { it.id })
+    }
+
+    @Test fun closedEumailIsAbsentNotAnError() {
+        val m = eumail()
+        assertFalse(m.running())
+        assertNull(m.inbox())
+        assertNull(m.search("x"))
+        assertNull(m.accounts())
+        // Open: the door doesn't answer, so eumail's launcher starts it
+        assertTrue(m.openEumail())
+        assertEquals(listOf(launcher.path), ran.single())
+    }
+
+    @Test fun openReplyComposeAreLinksToEumailsLauncher() {
+        val m = eumail()
+        val t = MailView.Thread("<b@x>", "a1", "INBOX", "Hi there", "Ann", "ann@x", "", 1, 0, 1)
+        m.open(t); m.reply(t); m.compose("ann@x"); m.compose()
+        assertEquals(
+            listOf(
+                listOf(launcher.path, "--link=eu://eumail/thread/%3Cb%40x%3E?label=Hi%20there"),
+                listOf(launcher.path, "--link=eu://eumail/reply/%3Cb%40x%3E?label=Hi%20there"),
+                listOf(launcher.path, "--link=eu://eumail/compose?to=ann%40x"),
+                listOf(launcher.path, "--link=eu://eumail/compose"),
+            ),
+            ran,
+        )
+        // without eumail nothing is started
+        val none = eumail(installed = false)
+        assertFalse(none.open(t))
+    }
+
+    @Test fun theChoiceAppliesOnlyWithEumailInstalled() {
+        assertNull(eumail(installed = false).effective())
+        val m = eumail()
+        assertEquals(MailView.Shows.TWO_SIDES, m.effective())
+        m.setShows(MailView.Shows.ONE_PLACE)
+        assertEquals(MailView.Shows.ONE_PLACE, eumail().effective())
+        assertEquals("the phone's key", "0", store.pref("mailShows"))
+    }
+
+    @Test fun noCopyOfMailIsKept() {
+        openEumail()
+        val m = eumail()
+        m.inbox(); m.search("zebra")
+        val leaked = dir.resolve("home").walkTopDown().filter { it.isFile }.filter { f ->
+            runCatching { String(f.readBytes(), Charsets.ISO_8859_1) }.getOrDefault("").let { "Zebra crossing" in it || "ann@x" in it }
+        }.toList()
+        assertTrue("mail written down in $leaked", leaked.isEmpty())
+    }
+
+    @Test fun mailSidesOwnTheMailProgramsNotifications() {
+        assertTrue(DeskEumail.isMailSource("desktop:thunderbird"))
+        assertFalse(DeskEumail.isMailSource(Sources.SIGNAL))
+    }
+
+    @Test fun theEmailSideSortsByTheFamilysRule() {
+        val ts = MailView.threads(threadsJson)
+        assertEquals(listOf("<b@x>", "<a@x>"), sortThreads(ts, EuSort(MailSort.TIME, false)).map { it.id })
+        assertEquals(listOf("<a@x>", "<b@x>"), sortThreads(ts, EuSort(MailSort.SUBJECT, true)).map { it.id })
+        assertEquals(listOf("<a@x>", "<b@x>"), sortThreads(ts, EuSort(MailSort.FROM, false)).map { it.id })
+    }
+}

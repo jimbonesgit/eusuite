@@ -380,7 +380,7 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         val name = Sources.otherName(n)
         val family = com.eumeter.common.EuApps.ALL.any { it.name.equals(n.app, true) || it.name == n.exe.substringAfterLast('/').lowercase() }
         val pkg = src?.pkg ?: ("desktop:" + name.lowercase())
-        val email = pkg == "desktop:thunderbird" || pkg in com.eumeter.common.NotifBell.mailApps
+        val email = DeskEumail.isMailSource(pkg)
         val facts = com.eumeter.common.DeskBell.facts(pkg, n.category, n.urgency, n.resident, message = src != null, email = email)
             .copy(through = src != null && through(src, n))
         val text = Parse.plain(if (src?.browser == true) Sources.splitSite(n.body).second else n.body)

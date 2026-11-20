@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PushPin
@@ -50,6 +51,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -93,6 +96,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.eumeter.eumessages.MailShowsChoices
+import com.eumeter.eumessages.MailThreadLine
+import com.eumeter.eumessages.MailView
+import com.eumeter.eumessages.WhichInboxesButton
+import com.eumeter.eumessages.WhichInboxesDialog
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuListBar
+import com.eumeter.look.EuListMemory
+import com.eumeter.look.EuSort
+import com.eumeter.look.EuSortKey
+import com.eumeter.look.rememberEuSort
 import java.io.File
 import java.io.RandomAccessFile
 import java.time.Instant
@@ -162,6 +176,8 @@ fun main(args: Array<String>) {
     val link = Link(store, bus).also { it.start() }
     link.web = Web(store).also { it.start() }
     link.own = Own(store, link.web!!).also { own -> bus.owned = own::pkgOf; own.start() }
+    // eumail's mail, read through its door when the inbox shows it (DeskEumail; nothing of it kept here)
+    val mail = DeskEumail(store)
     val shown = mutableStateOf("--hidden" !in args)
     val raise = mutableStateOf(0)
     val wanted = mutableStateOf<Long?>(null)
@@ -192,7 +208,7 @@ fun main(args: Array<String>) {
             state = rememberWindowState(size = DpSize(1080.dp, 740.dp)),
         ) {
             LaunchedEffect(raise.value) { if (raise.value > 0) { window.toFront(); window.requestFocus() } }
-            App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = ::exitApplication)
+            App(store, bus, link, wanted = wanted.value, taken = { wanted.value = null }, quit = ::exitApplication, mail = mail)
         }
     }
 }
@@ -208,6 +224,8 @@ private sealed interface Pane {
 fun App(
     store: Store, bus: Bus?, link: Link? = null, wanted: Long? = null, taken: () -> Unit = {}, quit: () -> Unit = {},
     startOpen: Long? = null, startSettings: Boolean = false,
+    /** eumail's mail (null = none: tests, or a build without it). */
+    mail: DeskEumail? = null,
     send: (Conv, String) -> String = { c, t ->
         when {
             // through the service's own page in eubrowser: no phone needed
@@ -226,12 +244,12 @@ fun App(
     EuTheme(look) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
             Row {
-                Inbox(store, bus, link, (pane as? Pane.Thread)?.id, Modifier.width(380.dp).fillMaxHeight(), open = { pane = Pane.Thread(it) }, settings = { pane = if (pane == Pane.Settings) Pane.None else Pane.Settings })
+                Inbox(store, bus, link, mail, (pane as? Pane.Thread)?.id, Modifier.width(380.dp).fillMaxHeight(), open = { pane = Pane.Thread(it) }, settings = { pane = if (pane == Pane.Settings) Pane.None else Pane.Settings })
                 Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     when (val p = pane) {
                         Pane.None -> Resting(store, bus)
-                        Pane.Settings -> SettingsPane(store, bus, link, quit)
+                        Pane.Settings -> SettingsPane(store, bus, link, mail, quit)
                         is Pane.Thread -> ThreadPane(store, bus, link, p.id, send, gone = { pane = Pane.None })
                     }
                 }
@@ -250,16 +268,34 @@ private fun <T> loaded(store: Store, vararg keys: Any?, read: () -> T): T {
 // ── the inbox ───────────────────────────────────────────────────────────────
 
 @Composable
-private fun Inbox(store: Store, bus: Bus?, link: Link?, selected: Long?, modifier: Modifier, open: (Long) -> Unit, settings: () -> Unit) {
+private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selected: Long?, modifier: Modifier, open: (Long) -> Unit, settings: () -> Unit) {
     val c = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
     var unreadOnly by remember { mutableStateOf(false) }
     var archived by remember { mutableStateOf(false) }
     var pkg by remember { mutableStateOf<String?>(null) }
+    // HOW MAIL SHOWS (Settings › Mail, the phone's MailView.Shows); null = no eumail here: one list, as it always was
+    val shows = loaded(store) { mail?.effective() }
+    var emailSide by remember { mutableStateOf(false) }
+    val onEmailSide = emailSide && shows == MailView.Shows.TWO_SIDES
     val sources = loaded(store) { store.sources().filter { it.included && it.lastTime > 0 } }
     val archivedCount = loaded(store) { store.archivedCount() }
     val unreadCount = loaded(store) { store.unreadCount() }
-    val hits = loaded(store, query, unreadOnly, archived, pkg) { store.conversations(pkg, query, archived, unreadOnly) }
+    val allHits = loaded(store, query, unreadOnly, archived, pkg) { store.conversations(pkg, query, archived, unreadOnly) }
+    // a side lists its own kind of what eumessages holds (mail programs' notifications on the Email side); a search reaches everything
+    val hits = remember(allHits, shows, onEmailSide, query) {
+        when {
+            shows == null || shows == MailView.Shows.ONE_PLACE || query.isNotBlank() -> allHits
+            onEmailSide -> allHits.filter { DeskEumail.isMailSource(it.conv.pkg) }
+            else -> allHits.filterNot { DeskEumail.isMailSource(it.conv.pkg) }
+        }
+    }
+    // eumail's threads, asked through its door when this list shows mail (nothing of them is kept here)
+    val wantsMail = mail != null && shows != null && pkg == null && !archived &&
+        (shows == MailView.Shows.ONE_PLACE || onEmailSide || query.isNotBlank())
+    val got = rememberMail(store, mail, wantsMail, query, unreadOnly)
+    val sort = rememberEuSort("eumail-threads", MailSortKeys, EuSort(MailSort.TIME, ascending = false), remember(store) { storeMemory(store) })
+    val threads = remember(got.threads, sort.value, onEmailSide) { if (onEmailSide) sortThreads(got.threads, sort.value) else got.threads }
     if (archived && archivedCount == 0) archived = false
     // SEVERAL AT ONCE (Selecting.kt): a long press or Ctrl+click picks; Escape or Close leaves
     val selection = com.eumeter.look.rememberEuSelection<Long>()
@@ -274,6 +310,9 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, selected: Long?, modifie
             Text("eumessages", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             // every conversation the list shows (its filter, its search), each read by its own route
             MarkAllReadButton(store, bus, link, hits.map { it.conv })
+            // writing mail is eumail's: its own composer, by a link
+            if (mail != null && (onEmailSide || shows == MailView.Shows.ONE_PLACE))
+                IconButton(onClick = { mail.compose() }) { Icon(Icons.Outlined.Edit, "Write mail in eumail", tint = c.onSurfaceVariant) }
             IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, "Settings", tint = c.onSurfaceVariant) }
         }
         Row(
@@ -287,22 +326,157 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, selected: Long?, modifie
                 BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.onSurface), cursorBrush = SolidColor(c.primary), modifier = Modifier.fillMaxWidth())
             }
         }
-        if (unreadCount > 0 || sources.size > 1 || archivedCount > 0) Row(
+        // TWO SIDES: Messages | Email — the phone's tabs (TabRow + Tab + EuLabel); a search reaches both, so they step aside
+        if (shows == MailView.Shows.TWO_SIDES && query.isBlank()) TabRow(selectedTabIndex = if (onEmailSide) 1 else 0, modifier = Modifier.padding(top = 6.dp)) {
+            Tab(selected = !onEmailSide, onClick = { if (onEmailSide) { emailSide = false; pkg = null; archived = false } }, text = { EuLabel(MailView.SIDE_MESSAGES) })
+            Tab(selected = onEmailSide, onClick = { if (!onEmailSide) { emailSide = true; pkg = null; archived = false } }, text = { EuLabel(MailView.SIDE_EMAIL) })
+        }
+        if (!onEmailSide && (unreadCount > 0 || sources.size > 1 || archivedCount > 0)) Row(
             Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (unreadCount > 0 || unreadOnly) Chip("Unread", unreadOnly) { unreadOnly = !unreadOnly }
             if (sources.size > 1) for (s in sources) Chip(Sources.label(s.pkg), pkg == s.pkg) { pkg = if (pkg == s.pkg) null else s.pkg }
             if (archivedCount > 0) Chip("Archived", archived) { archived = !archived }
         }
+        // the Email side's order: the family's one sort control (eu-look EuListBar), the phone has no other
+        if (onEmailSide && threads.isNotEmpty()) EuListBar(sort.value, MailSortKeys, { sort.set(it) }, Modifier.padding(horizontal = 12.dp).padding(top = 4.dp)) {
+            Chip("Unread", unreadOnly, small = true) { unreadOnly = !unreadOnly }
+        }
         if (bus != null && !bus.listening && bus.trouble.isNotBlank()) Notice("Not listening: ${bus.trouble}")
         for (s in loaded(store) { store.sources().filter { it.included && it.hiddenAt > it.lastTime } })
             Notice("${Sources.label(s.pkg)} is telling the desktop that messages arrived, but not what they say. That is a setting inside ${Sources.label(s.pkg)}.")
+        if (wantsMail && got.closed && mail != null) MailClosed { mail.openEumail() }
         Spacer(Modifier.height(6.dp))
-        if (hits.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text(if (query.isNotBlank() || unreadOnly || pkg != null || archived) "Nothing here." else "No messages yet.", color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+        if (hits.isEmpty() && threads.isEmpty()) Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(
+                when {
+                    onEmailSide && query.isBlank() && !unreadOnly -> if (got.closed) "" else MailView.EMPTY_WITH_EUMAIL
+                    query.isNotBlank() || unreadOnly || pkg != null || archived -> "Nothing here."
+                    else -> "No messages yet."
+                },
+                color = c.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+            )
         } else LazyColumn(Modifier.fillMaxSize()) {
-            items(hits, key = { it.conv.id }) { h -> ConvRow(store, bus, link, h, sources.size > 1, h.conv.id == selected, selection) { open(h.conv.id) } }
+            if (shows == MailView.Shows.ONE_PLACE && query.isBlank()) {
+                // ONE PLACE: chats and eumail's threads in one list, newest first (the phone's MailView.mix)
+                val rows = MailView.mix(hits, threads, time = { it.conv.lastTime }, pinned = { it.conv.pinned })
+                items(rows, key = { r -> if (r is MailView.Row.Conv) r.item.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }) { r ->
+                    when (r) {
+                        is MailView.Row.Conv -> ConvRow(store, bus, link, r.item, sources.size > 1, r.item.conv.id == selected, selection) { open(r.item.conv.id) }
+                        is MailView.Row.Mail -> MailRow(mail, r.thread, showSource = true)
+                    }
+                }
+            } else {
+                // a side (or a search): eumail's threads first, then what eumessages itself holds
+                if (threads.isNotEmpty() && query.isNotBlank()) item("mailHead") { ListHead(MailView.SEARCH_HEAD) }
+                items(threads, key = { "mail" + it.id }) { t -> MailRow(mail, t, showSource = query.isNotBlank()) }
+                if (threads.isNotEmpty() && hits.isNotEmpty() && onEmailSide && query.isBlank()) item("capturedHead") { ListHead(MailView.CAPTURED_HEAD) }
+                items(hits, key = { it.conv.id }) { h -> ConvRow(store, bus, link, h, sources.size > 1, h.conv.id == selected, selection) { open(h.conv.id) } }
+            }
         }
+    }
+}
+
+// ── eumail's mail in the inbox ──────────────────────────────────────────────
+
+/** What eumail answered: its threads, or [closed] when its door didn't answer. */
+private class MailGot(val threads: List<MailView.Thread>, val closed: Boolean)
+
+/**
+ * eumail's threads for this list, asked off the window's thread: again when
+ * the store changes, when the search or filter does, and every minute while
+ * shown (mail arrives in eumail, which tells nobody). The last answer stays
+ * on screen while the next is asked; a search waits for typing to pause.
+ */
+@Composable
+private fun rememberMail(store: Store, mail: DeskEumail?, wants: Boolean, query: String, unreadOnly: Boolean): MailGot {
+    val v by store.version.collectAsState()
+    var got by remember { mutableStateOf(MailGot(emptyList(), closed = false)) }
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(wants) { while (wants) { kotlinx.coroutines.delay(60_000); tick++ } }
+    LaunchedEffect(wants, query, unreadOnly, v, tick) {
+        if (!wants || mail == null) { got = MailGot(emptyList(), closed = false); return@LaunchedEffect }
+        if (query.isNotBlank()) kotlinx.coroutines.delay(300)
+        val answer = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (query.isNotBlank()) mail.search(query) else mail.inbox()?.first
+        }
+        got = if (answer == null) MailGot(emptyList(), closed = true) else MailGot(answer.filter { !unreadOnly || it.unread > 0 }, closed = false)
+    }
+    return got
+}
+
+/** The Email side's orders. */
+internal enum class MailSort { TIME, FROM, SUBJECT }
+internal val MailSortKeys = listOf(
+    EuSortKey(MailSort.TIME, "Date", startsAscending = false),
+    EuSortKey(MailSort.FROM, "From"),
+    EuSortKey(MailSort.SUBJECT, "Subject"),
+)
+
+internal fun sortThreads(ts: List<MailView.Thread>, sort: EuSort<MailSort>): List<MailView.Thread> {
+    val by: Comparator<MailView.Thread> = when (sort.key) {
+        MailSort.TIME -> compareBy { it.time }
+        MailSort.FROM -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.from.ifBlank { it.address } }
+        MailSort.SUBJECT -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.subject }
+    }
+    return ts.sortedWith(if (sort.ascending) by else by.reversed())
+}
+
+/** A screen's order kept in the store's prefs (eu-look's EuListMemory). */
+private fun storeMemory(store: Store) = EuListMemory.of({ store.pref(it).ifBlank { null } }, { k, v -> store.setPref(k, v) })
+
+@Composable
+private fun ListHead(text: String) {
+    Text(text, Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** eumail's door didn't answer: say so, and offer to open it. */
+@Composable
+private fun MailClosed(openEumail: () -> Unit) {
+    Row(
+        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("eumail is closed", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = openEumail) { EuLabel("Open") }
+    }
+}
+
+/** One of eumail's threads (the phone's row, shared): a click opens it in eumail; a right click offers the rest. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun MailRow(mail: DeskEumail?, t: MailView.Thread, showSource: Boolean) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        MailThreadLine(
+            t, showSource, LocalLook.current.compact, shortWhen(t.time), accentBrush(), onAccent(),
+            Modifier.onPointerEvent(PointerEventType.Press) { if (it.buttons.isSecondaryPressed) menu = true }
+                .clickable { mail?.open(t) },
+        )
+        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem({ Text("Open in eumail") }, { menu = false; mail?.open(t) })
+            DropdownMenuItem({ Text("Reply") }, { menu = false; mail?.reply(t) })
+            if (t.address.isNotBlank()) DropdownMenuItem({ Text("Write to ${t.address}") }, { menu = false; mail?.compose(t.address) })
+        }
+    }
+}
+
+/** Settings › Mail, as on the phone (the choices are the phone's own, shared/MailParts.kt). Shown once eumail is on this computer. */
+@Composable
+private fun MailSettings(store: Store, mail: DeskEumail) {
+    val v by store.version.collectAsState()
+    val installed = remember(v) { mail.installed() }
+    if (!installed) return
+    val shows = remember(v) { mail.shows() }
+    var choosing by remember { mutableStateOf(false) }
+    Head(MailView.SETTINGS_TITLE)
+    SelectionContainer { Text(MailView.SETTINGS_ABOUT, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    MailShowsChoices(shows) { mail.setShows(it) }
+    if (shows != MailView.Shows.MAIL_ELSEWHERE) WhichInboxesButton(remember(v) { mail.picked() }) { choosing = true }
+    if (choosing) {
+        var accounts by remember { mutableStateOf<List<MailView.Account>?>(null) }
+        LaunchedEffect(Unit) { accounts = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { mail.accounts() }.orEmpty() }
+        WhichInboxesDialog(accounts, remember { mail.picked() }, done = { mail.setPicked(it) }) { choosing = false }
     }
 }
 
@@ -673,7 +847,7 @@ private fun ReactionChips(lines: List<Msg>, out: Boolean) {
 // ── settings ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun SettingsPane(store: Store, bus: Bus?, link: Link?, quit: () -> Unit) {
+private fun SettingsPane(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, quit: () -> Unit) {
     val v by store.version.collectAsState()
     val look by Look.state.collectAsState()
     val c = MaterialTheme.colorScheme
@@ -743,6 +917,8 @@ private fun SettingsPane(store: Store, bus: Bus?, link: Link?, quit: () -> Unit)
         Head("Notifications")
         Toggle("Notify through eumessages", "One notification per conversation, in one look; a click opens it here.", store.deliver) { store.deliver = it }
         Toggle("Take the program's own notification down", "A message then shows once, not twice.", store.takeOver, enabled = store.deliver) { store.takeOver = it }
+
+        if (mail != null) MailSettings(store, mail)
 
         Head("Appearance")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

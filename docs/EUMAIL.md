@@ -258,12 +258,22 @@ eubrowser desktop's mechanism exactly. How it works, file by file:
   Desktop ids are Message-IDs, so a phone thread link opened on the
   computer finds nothing (eumail comes forward); making ids portable would
   mean the phone seam answering Message-IDs too.
-- **eumessages desktop** has no mail client yet. It needs: `MailView.kt`
-  (pure Kotlin + org.json — compile it as source from `eumessages/`), a
-  `DeskEumail` asking `FamilySocket.ask(EuApps.EUMAIL, {op:"inbox", max,
-  only})` / `accounts` / `search` instead of `EuSeam.call`, links handed
-  to `eumail --link=…` (or the socket's `open`), and Settings › Mail as on
-  the phone (how mail shows, which inboxes).
+- **eumessages desktop shows eumail's mail** (2026-11-20), the phone's
+  way: Settings › Mail with the same three choices and "Which inboxes"
+  (same words, same pref names), the Messages | Email sides or one place,
+  search reaching eumail ("In eumail"), opening / Reply / Write to / a new
+  mail as `eumail --link=eu://eumail/…`, and "eumail is closed — Open"
+  when the door doesn't answer. One copy of the rules and screens:
+  `eumessages/src/main/kotlin/com/eumeter/eumessages/shared/` (`MailView`,
+  `MailParts`) compiled by both apps; `eumessages-desktop/…/DeskEumail.kt`
+  asks `eumail.sock` (`accounts`, `inbox` {max, only}, `search` {words,
+  max}, `show`) instead of `EuSeam.call`. Nothing of the mail is kept.
+  The Email side also has the family's sort (Date / From / Subject, eu-look
+  `EuListBar`; the phone's Email side has none — Jim may drop it).
+  Without eumail on the computer the inbox is as it was. Open: eumail's
+  own desktop notifications (Thunderbird's) still reach eumessages as
+  "Thunderbird" when that source is on; the phone drops eumail's, the
+  desktop can't yet tell eumail's Thunderbird from another one.
 - **Trademarks**: nothing redistributed or modified; what we add says
   eumail and shows M12; Thunderbird's own windows still say Thunderbird,
   which is true.

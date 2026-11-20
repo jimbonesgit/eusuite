@@ -16,6 +16,9 @@ kotlin {
     // THE FAMILY'S LOOK (eu-look/kotlin, compiled here as source): the tide
     // (grounds follow the day and the seasons) and the settings row for it.
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+    // MAIL AS EUMESSAGES SHOWS IT (docs/EUMAIL.md §9): the phone's plain rules and shared screens, one copy
+    // (MailView: the choices, eumail's shapes, the mix; MailParts: a thread's row, Settings › Mail's pieces)
+    sourceSets["main"].kotlin.srcDir("../eumessages/src/main/kotlin/com/eumeter/eumessages/shared")
 }
 
 val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }

@@ -562,9 +562,9 @@ private fun Inbox(
                 }
                 if (shows == MailView.Shows.ONE_PLACE && query.isBlank()) {
                     // ONE PLACE: chats and eumail's threads in one list, newest first
-                    items(MailView.mix(hits, mail), key = { r -> if (r is MailView.Row.Conv) r.hit.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }) { r ->
+                    items(MailView.mix(hits, mail), key = { r -> if (r is MailView.Row.Conv) r.item.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }) { r ->
                         when (r) {
-                            is MailView.Row.Conv -> ConvRow(store, r.hit, showSource = source == null, selection, picking == null, pick) { open(r.hit.conv.id) }
+                            is MailView.Row.Conv -> ConvRow(store, r.item, showSource = source == null, selection, picking == null, pick) { open(r.item.conv.id) }
                             is MailView.Row.Mail -> MailThreadRow(r.thread, showSource = true)
                         }
                     }
