@@ -1,0 +1,223 @@
+# Desktop parity: what the desktop has, app by app (2026-11-20)
+
+Jim, 2026-11-20: "desktop version of course should be built but really
+much less important for this app [euclock], but of course consistency
+should have both always for all apps. make sure desktop in general across
+apps seeing the updates and changes."
+
+This page checks every app of the family, phone against desktop, for the
+features that landed since 2026-11-14 (`git log --since=2026-11-14`,
+`docs/ROUND_2026-11-17.md`, `docs/ROUND_2026-11-18.md`). Where something
+is phone only on purpose, the reason is given. The last section is the
+remaining work, ranked, with sizes.
+
+**How this was checked.** By reading the code and the commits. Nothing
+here has been run on hardware. "Same code" means the desktop compiles the
+very files the phone does (ui-core, eu-look, eulock-ui, euclock's
+`core/` and `shared/`), so the two cannot drift apart.
+
+**Grids** (FAMILY_UI.md §13, one grid everywhere) has its own column: does
+every tile grid in the app's desktop program show with ui-core's
+`PanelGridLayout` and arrange with `EditTileGrid` through a thin adapter?
+
+## Summary
+
+| App | Desktop program | Shares the phone's code | Grids (§13) | Recent phone work missing on desktop |
+|---|---|---|---|---|
+| eumeter | yes (`desktop/`) | ui-core, eu-look, core-sync | yes: `PanelGridLayout` + `EditTileGrid` (HomeEditGrid) | routines (R1/R2) not run; "only in the bell" not acted on; no capture door for other apps |
+| eusync | yes (`eusync-desktop/`) | eusync-core | no tile grid | none found |
+| euhome | no, on purpose | – | – | phone launcher (see below) |
+| eumaps | no program; the web app runs in a browser | the web app is one code | no tile grid | Android-only background location |
+| euview | inside eufiles desktop | ui-core `files/` viewers | – | Media3 player is Android's (desktop opens other media with the system's player) |
+| eufiles | yes (`eufiles-desktop/`) | ui-core `filesmanager/` (all screens) | arranging: `EditTileGrid` yes; showing: own lazy band layout (`ArrangedGrid`), not `PanelGridLayout`, on both platforms | none: record navigator, nav drawer, Home-not-Cabinets, shared sort/view are the same files |
+| euweather | no | `core/` is plain Kotlin (the desktop's tests already compile it) | – | the whole app |
+| eumessages | yes (`eumessages-desktop/`) | eu-common, eu-look | being redone by the eumessages agent | read state, multi-select, mark all read (in hand by the eumessages agent); SMS and Signal clients |
+| eubrowser | yes (Firefox + our layer) | the layer | – | none known (see `eubrowser/CLAUDE.md`) |
+| eumail | no | – | – | the whole app (Thunderbird for Android + layer) |
+| eulock | yes (`eulock-desktop/`) | eulock-core, eulock-ui (all screens) | no tile grid (the 24 words are a table, not tiles) | none: backups (Protect) are on the desktop and back up every running app that offers `backup` |
+| euclock | **yes, new today** (`euclock-desktop/`) | euclock `core/` + `shared/` (tabs, stopwatch pieces), ui-core `ClockConfig` | no tile grid | data page, giving a run to an eumeter metric, `clock-use` rows, the richer editor (see below) |
+
+## eumeter
+
+| Feature (commit) | Phone | Desktop | Notes |
+|---|---|---|---|
+| Other people's sessions view only; several sessions in one room (cd076bd) | yes | yes | desktop `Ops.mayControl`, `SessionsHere`, RoomModeHeader in the same commit |
+| Room banner New note; prepare the session survey before starting (5948c63) | yes | yes | desktop `RoomModeHeader`, `SurveyOps`, shared `ui-core/room/PreparedStartSurvey` |
+| Icons, not words: log views, home and cabinet view toggles, drawer front page (ae75677) | yes | yes | desktop Home, Log, MetricData, PanelSettingsDialog in the same commit; `LogViewPick` shared |
+| One family sort/view control (eb7cb30, FAMILY_UI §12) | yes | yes | `EuSortButton`/`EuViewToggle` in desktop Cabinets, Home, Quick notes; no bespoke sort control left in any desktop module |
+| One edit mode, `EditTileGrid` (1e4885f, 3093707) | yes | yes | desktop `HomeEditGrid` is the thin adapter |
+| Tones per app, "apply to all" (203c73f) | yes | yes | eu-desk `TonesPref`; every desktop app answers `tones` on its socket |
+| Search ranks by fit and use; desktop history shows edits (c889fd2) | yes | yes | |
+| Sealed backups for eulock (6f5670e) | yes | yes | `backup` op on eumeter's socket (`DeskBackup`) |
+| eufiles' record navigator asks (9c69e7d) | yes | yes | `FamilyRecordDesk` answers rename/move/archive/delete after eumeter's own confirmation |
+| euclock's clock ops (d0ea45f) | yes | **yes, added today** | `desktop/store/ClockDesk.kt`; same patching code as the phone (ui-core `ClockConfig`, moved there from `app/` today) |
+| "In euclock" in the metric editor (d0ea45f) | yes | **yes, added today** | MetricEditorScreen; opens `eu://euclock/item/<uid>` over euclock's socket or starts it with `--link=` |
+| `clock-use` / `messages-use` / `weather-use` streams | yes | yes | desktop `FamilyUseFiles.STREAMS` reads all three |
+| Routines R1 (352b075) and family triggers R2 (9bd6b04) | yes | **no** | the desktop door answers `triggers-wanted`/`trigger` but wants none and runs none: there is no routine engine on the desktop |
+| "Only in the bell", "always through" (c5de133, fc0baa7, 8941732) | yes (bell in euhome, switches in eumeter) | **partly** | desktop eumeter writes `context.json` with `onlyInBellNow`, but nothing on the desktop holds notifications back: there is no desktop bell |
+| Capture `entry` from other apps (8c1cfba) | yes | **no** | no capture op on the desktop door, so euclock desktop can't give a run to a metric |
+| Alarm ring sound picker (in progress by another agent) | yes | not needed | on purpose: on the desktop an alarm is one quiet notification and the phone rings (Jim, 2026-09-24) |
+
+On purpose phone only: exact alarms and the ring service (the phone rings,
+the desktop notifies), phone-use storage (Android usage stats), hosted
+widgets and the launcher (euhome), the notification listener.
+
+## eusync
+
+Desktop exists. The carrier for `eusuite/` (55d1d7b) was wired into both
+runs. No grids, no list controls in question. No gap found.
+
+## euhome — phone only, on purpose
+
+euhome is the Android launcher side of eumeter: home-screen accesses, the
+bell, quick settings, hosted widgets, the brightness switch. A desktop
+already has its own shell; eumeter desktop's home and its tray are the
+desktop's equivalent. The one thing that should cross over is the bell's
+"only in the bell" (see eumeter above).
+
+## eumaps
+
+The web app (`eumaps/`) is the desktop version: it runs in any browser,
+eubrowser included. The Android app wraps the same web code. Phone only on
+purpose: background location for "record where I go" (444d7b3, 25eff48)
+and starting again after a restart are Android services.
+
+## euview
+
+On the desktop, euview's viewers live inside eufiles desktop (ui-core
+`files/FileViewers`, `FormatViewers`), as `EuApps.EUFILES` says. The
+Media3 video player (d6778a8) is Android's; the desktop hands media to
+the system's player. `docs/EUVIEW.md` says what is built.
+
+## eufiles
+
+Everything on the desktop is the phone's own screens (ui-core
+`filesmanager/`), so the record navigator (9c69e7d), the nav drawer, Home
+notes shown under Home (99db1df), the shared sort/view, and arranging with
+`EditTileGrid` (1e4885f) are all there by construction. eumeter desktop
+answers the navigator's asks (`FamilyRecordDesk`).
+
+**Grid gap (both platforms).** `ArrangedGrid` arranges with `EditTileGrid`
+but SHOWS a folder with its own lazy layout of row bands, not
+`PanelGridLayout`. It was made lazy because a folder can hold thousands of
+files, which `PanelGridLayout` (one Layout, every child measured) doesn't
+handle. Under §13 the two should be one; this needs either a lazy mode in
+`PanelGridLayout` or Jim's word that a folder view may stay lazy. Not
+changed here: `filesmanager/BrowseScreen.kt` was being edited by another
+agent today.
+
+## euweather — no desktop yet
+
+The phone app is the only one. Its `core/` (graph, tables, explorer,
+plots) is plain Kotlin and already compiles on the desktop JVM (eumeter
+desktop's `GraphPreviewTest` renders the graph to a PNG). A desktop
+program would be: core as source, the screens moved into a shared folder
+the way euclock's are, a window, and the weather fetch. The Explore tables
+(37d8ab2) would come with the screens.
+
+## eumessages
+
+Desktop exists (the notification bus inbox, sending through windowless
+eubrowser and the own messengers). The eumessages agent is doing read
+state, multi-select, mark all read and the tile grid on both, so this
+audit leaves eumessages alone. On purpose phone only: being the default
+SMS app (Android telephony), and the Signal linked device for now.
+
+## eubrowser
+
+Firefox plus our layer on both. Governed by `eubrowser/CLAUDE.md`; no gap
+found from the recent rounds.
+
+## eumail — no desktop yet
+
+Thunderbird for Android plus our layer, phone first (`docs/EUMAIL.md`). A
+desktop version would be Thunderbird desktop plus a layer, built like
+eubrowser. Not started; Jim hasn't asked for it yet.
+
+## eulock
+
+The desktop runs the phone's screens (eulock-ui) over the same core.
+Backups (Protect, 6f5670e, ded87ae) are on the desktop: `DesktopProtect`
+asks every running family app that offers `backup` over its socket
+(eumeter, eumessages today). Phone only on purpose: the Android autofill
+service (the desktop fills through eubrowser's bridge instead).
+
+## euclock
+
+**Built today (stage C5).** `euclock-desktop/`: Clock · Alarms · Timers ·
+Stopwatch, in the phone's order, on the phone's code:
+
+- `euclock/src/main/kotlin/com/eumeter/euclock/core/` (time maths, laps,
+  pauses, own alarms, file formats) and `…/shared/` (the Clock, Alarms and
+  Timers tabs, the stopwatch card, lap lines, name-and-tags dialog,
+  history) are compiled by the phone module AND by euclock-desktop as
+  source. Moved there from the phone's files today, not copied. The
+  screens reach "everything that rings" through one interface, `Clocks`
+  (the phone's `Ringing` answers it, and the desktop's `DeskClocks`).
+- With eumeter desktop running, every alarm, timer and reminder is
+  eumeter's, listed and changed over eumeter's family socket with the
+  phone's ops (`clock-list`, `clock-edit`, `clock-arm`, `clock-delete`,
+  `clock-timer`, `clock-answers`), answered by `desktop/store/ClockDesk.kt`
+  with the same ui-core `ClockConfig` the phone's ClockDoor uses.
+- **One engine.** eumeter desktop already notifies for its alarms and
+  reminders (ReminderTicker: one native notification each, the phone
+  rings) and counts its timers (DesktopTimers). euclock desktop notifies
+  for nothing of eumeter's. Without eumeter running, euclock keeps its own
+  plain alarms and timers (the phone's `own.json` format) and notifies for
+  them while it is open; when eumeter starts they are handed over to it,
+  as on the phone.
+- Stopwatches keep the phone's two clocks: the wall clock and the kernel's
+  boot time (`/proc/uptime`, which counts through suspend), told apart by
+  the boot id.
+- `install-desktop.sh euclock`; a menu entry (`euclock.desktop`, WM class
+  pinned like its siblings); mark C2 rendered from the launcher drawable to
+  `euclock-desktop/src/main/resources/euclock-icon.png`.
+- `eu://euclock/item/<uid>` opens an item's editor (eumeter desktop's "In
+  euclock").
+
+Missing on the desktop, compared with the phone:
+
+| What | Why | Size |
+|---|---|---|
+| The editor is a typed desktop editor, not the phone's | the phone's `Editor.kt` was being changed for the shared sound picker today; once that lands, move it to `shared/` and drop `DeskEditor.kt` | S |
+| Data page | the phone's `DataPage.kt` uses an Android share Intent for the CSV; move the figures into `shared/`, export through a file chooser | S |
+| Give a run or lap to an eumeter metric | eumeter desktop has no capture door (see eumeter) | M |
+| `clock-use` rows offered to eumeter | needs the `use` op on the desktop socket and eumeter desktop asking for it | S |
+| A ring that snoozes | on purpose: on the desktop alarms are one notification, the phone rings | – |
+| Backups through eulock | neither the phone nor the desktop euclock offers `backup` yet; add both together | S |
+
+## Pickers, edit modes, list controls: the whole family
+
+- **Sort and view:** every list control found in the family is
+  `EuListControls` (eumeter phone and desktop, ui-core cabinets and
+  filesmanager, euclock, eumessages). No bespoke sort bar was found in any
+  desktop module.
+- **Edit modes:** eumeter phone, eumeter desktop and eufiles (both) arrange
+  with `EditTileGrid`. No other app arranges tiles.
+- **Choosers:** `FoldedGroups` is used by eumeter phone (log, organise,
+  routines), eumeter desktop (backfill) and ui-core's `ExistingItemPicker`.
+
+## Remaining work, ranked
+
+| # | What | Apps | Size |
+|---|---|---|---|
+| 1 | Routines on the desktop: run R1 routines and take R2 triggers (the door already answers; it wants none) | eumeter desktop | L |
+| 2 | "Only in the bell" on the desktop: hold notifications while a room's rule is on (GNOME do-not-disturb or eumessages desktop holding), "always through" passing | eumeter desktop, eumessages desktop | M |
+| 3 | A capture door on eumeter desktop (`entry` and the rest), then euclock desktop's "Give to an eumeter metric" | eumeter desktop, euclock desktop | M |
+| 4 | `ArrangedGrid`'s showing mode onto `PanelGridLayout` (needs a lazy mode, or Jim's word that folders stay lazy) | ui-core (eufiles both) | M |
+| 5 | euweather desktop: core as source, screens into a shared folder, a window | euweather | L |
+| 6 | euclock: the editor and the data page into `shared/` (after the sound picker lands), `clock-use` from the desktop | euclock | S each |
+| 7 | euclock `backup` on phone and desktop, so eulock protects it | euclock | S |
+| 8 | eumail desktop (Thunderbird + layer), when Jim wants it | eumail | L |
+
+## Fixed in this pass (2026-11-20)
+
+- euclock desktop built (above).
+- eumeter desktop answers euclock's clock ops, with the phone's code.
+- ui-core `ClockConfig`: the phone's ClockDoor and the desktop's ClockDesk
+  build each item, each new item and each quick timer from one place
+  (`itemOf`, `newConfig`, `newName`, `quickConfig`, `answerOutcome`).
+- eumeter desktop's metric editor has "In euclock" for alarms, timers and
+  reminders, as the phone's has.
+- `EuApps.EUCLOCK` names its desktop program, so eumeter desktop's family
+  tiles and the tones "apply to all" reach it.
