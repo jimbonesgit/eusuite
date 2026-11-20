@@ -189,6 +189,20 @@ object TrayBellModel {
     }
 }
 
+private fun TrayBellModel.State.shared(ctx: Context) = com.eumeter.ui.bell.BellState(
+    settings, onlyInBell, since, room,
+    items.map { com.eumeter.ui.bell.BellItem(it.id, it.pkg, it.app, it.title, it.text, it.at) },
+    problem?.let { TrayBellModel.problemText(it) },
+    problem?.let { fixLabel(it) },
+)
+
+private fun fixLabel(p: TrayBellModel.Problem): String? = when (p) {
+    TrayBellModel.Problem.NO_EUHOME -> null
+    TrayBellModel.Problem.NO_ACCESS -> "Allow"
+    else -> "Open euhome"
+}
+
+/** The bell on home's header and the room banner: ui-core's shared bell, read from euhome. */
 @Composable
 fun TrayBell(tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, size: Dp = 48.dp) {
     val ctx = LocalContext.current
@@ -210,151 +224,58 @@ fun TrayBell(tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, size: Dp 
     val asked by TrayBellModel.openRequest.collectAsState()
     LaunchedEffect(asked) { if (asked) { TrayBellModel.openRequest.value = false; open = true; poke++; TrayBellModel.markSeen(ctx) } }
     var seenAt by remember { mutableStateOf(TrayBellModel.seenAt(ctx)) }
-    val fresh = s.items.count { it.at > seenAt }
     // red only while the bell is in use (or a room asks for it) and can't hear
     val inUse = !s.off || FamilyAnnouncer.latest.onlyInBellNow
-    val problem = s.problem
-    val deaf = problem != null && inUse
-    Box {
-        IconButton(onClick = { open = true; poke++; TrayBellModel.markSeen(ctx) }, modifier = Modifier.size(size)) {
-            Box {
-                Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = if (deaf) MaterialTheme.colorScheme.error else tint)
-                if (fresh > 0) Surface(
-                    shape = CircleShape, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp),
-                ) {
-                    Text(
-                        if (fresh > 99) "99+" else fresh.toString(),
-                        fontSize = 9.sp, color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
-            }
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false; seenAt = TrayBellModel.seenAt(ctx) }, modifier = Modifier.widthIn(min = 260.dp, max = 340.dp).heightIn(max = 460.dp)) {
-            val muted = MaterialTheme.colorScheme.onSurfaceVariant
-            // euhome can't hear: said plainly, with the way to fix it
-            if (problem != null) DropdownMenuItem(
-                enabled = problem != TrayBellModel.Problem.NO_EUHOME,
-                onClick = { open = false; TrayBellModel.fix(ctx, problem) },
-                text = {
-                    Text(
-                        TrayBellModel.problemText(problem),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (deaf) MaterialTheme.colorScheme.error else muted,
-                    )
-                },
-            )
-            Text(
-                when {
-                    s.onlyInBell && s.since > 0L && s.room.isNotBlank() -> "Only here since ${clock(ctx, s.since)} · ${s.room}"
-                    s.onlyInBell -> "Notifications show only here"
-                    else -> "Notifications"
-                },
-                style = MaterialTheme.typography.labelMedium, color = muted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-            )
-            // the bell keeps nothing: said, with the choice right here (the same switch as Settings › Notifications)
-            if (s.off) {
-                Text(
-                    "The bell keeps nothing yet. Keep a history of:",
-                    style = MaterialTheme.typography.bodyMedium, color = muted,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-                for ((k, label) in listOf(NotifBell.KEEP_MESSAGES to "Messages", NotifBell.KEEP_ALL to "Everything, calls included")) {
-                    DropdownMenuItem(text = { EuLabel(label) }, onClick = {
-                        val next = s.settings.copy(keep = k)
-                        state = s.copy(settings = next)
-                        TrayBellModel.setSettings(ctx, next); poke++
-                    })
-                }
-            } else if (s.items.isEmpty()) Text(
-                "Nothing yet.", style = MaterialTheme.typography.bodyMedium, color = muted,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            for (it in s.items.take(60)) DropdownMenuItem(
-                onClick = { open = false; TrayBellModel.open(ctx, it.id); poke++ },
-                text = {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(it.app, style = MaterialTheme.typography.labelSmall, color = muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(DateUtils.getRelativeTimeSpanString(it.at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(), style = MaterialTheme.typography.labelSmall, color = muted)
-                        }
-                        if (it.title.isNotBlank()) Text(it.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (it.text.isNotBlank()) Text(it.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                },
-            )
-            if (s.items.isNotEmpty()) {
-                HorizontalDivider()
-                DropdownMenuItem(text = { EuLabel("Clear") }, onClick = {
-                    open = false
-                    state = s.copy(items = emptyList())
-                    Thread { TrayBellModel.clear(ctx) }.start()
-                })
-            }
-        }
-    }
+    com.eumeter.ui.bell.BellButton(
+        state = s.shared(ctx),
+        seenAt = seenAt,
+        inUse = inUse,
+        open = open,
+        onOpen = { open = true; poke++; TrayBellModel.markSeen(ctx) },
+        onDismiss = { open = false; seenAt = TrayBellModel.seenAt(ctx) },
+        onKeep = { k ->
+            val next = s.settings.copy(keep = k)
+            state = s.copy(settings = next)
+            TrayBellModel.setSettings(ctx, next); poke++
+        },
+        onItem = { open = false; TrayBellModel.open(ctx, it.id); poke++ },
+        onClear = {
+            open = false
+            state = s.copy(items = emptyList())
+            Thread { TrayBellModel.clear(ctx) }.start()
+        },
+        onFix = { open = false; s.problem?.let { TrayBellModel.fix(ctx, it) } },
+        ago = { DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString() },
+        clock = { clock(ctx, it) },
+        tint = tint, size = size,
+    )
 }
 
 /**
- * SETTINGS › NOTIFICATIONS (Jim, 2026-11-20): every switch of the bell,
- * here and nowhere else. Two axes, apart: what the bell KEEPS (a history;
- * notifications still arrive) and whether notifications show ONLY in the
- * bell (always here; a room can ask for it in its own settings). This
- * phone's behaviour, not the record: kept on the phone, told to euhome.
+ * SETTINGS › NOTIFICATIONS: ui-core's shared section, kept in this phone's
+ * prefs and told to euhome.
  */
 @Composable
 fun NotificationsSettings() {
     val ctx = LocalContext.current
     val s by TrayBellModel.settingsFlow(ctx).collectAsState()
     val now = s ?: TrayBellModel.settings(ctx)
-    fun set(next: NotifBell.Settings) = TrayBellModel.setSettings(ctx, next)
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Text("Notifications", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-    Text(
-        "The bell at the top of home keeps a history of your notifications, two weeks at most, on this phone only; clear it from the bell. " +
-            "euhome does the listening; eumeter reads no notification itself.",
-        style = MaterialTheme.typography.bodySmall, color = muted,
-    )
-    Spacer(Modifier.height(8.dp))
-    Text("The bell keeps", style = MaterialTheme.typography.bodyMedium)
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((k, label) in listOf(NotifBell.KEEP_OFF to "Off", NotifBell.KEEP_MESSAGES to "Messages", NotifBell.KEEP_ALL to "Everything")) {
-            FilterChip(selected = now.keep == k, onClick = { set(now.copy(keep = k)) }, label = { EuLabel(label) })
-        }
-    }
-    Text(
-        when (now.keep) {
-            NotifBell.KEEP_MESSAGES -> "Messages from every app. They still arrive as usual."
-            NotifBell.KEEP_ALL -> "Every notification that says something — messages, calls, alarms, any app's — but not media, navigation or other things that only run. They still arrive as usual."
-            else -> "Nothing, except while notifications show only in the bell."
-        },
-        style = MaterialTheme.typography.bodySmall, color = muted,
-    )
-    if (now.keep == NotifBell.KEEP_MESSAGES) EuSwitchRow(
-        "Emails count as messages", now.emails, { set(now.copy(emails = it)) },
-        modifier = Modifier.padding(top = 4.dp),
-    )
-    Spacer(Modifier.height(8.dp))
-    EuSwitchRow(
-        "Notifications only in the bell", now.always, { set(now.copy(always = it)) },
-        about = "Nothing pops up or makes a sound: each notification is taken down as it comes and kept in the bell, and the phone is kept on do-not-disturb. " +
-            "Calls and alarms ring as your do-not-disturb allows; media, navigation and timers stay. When it ends, one notification says what came. " +
-            "A room can ask for this during its sessions, in its own settings.",
-    )
-    // what stands in the way, with the way to fix it (only while the bell is in use)
-    val inUse = now.keep != NotifBell.KEEP_OFF || now.always
     val problem by produceState<TrayBellModel.Problem?>(null, now) {
         value = withContext(Dispatchers.IO) { TrayBellModel.read(ctx).problem }
     }
     val p = problem
-    if (inUse && p != null) {
-        Text(TrayBellModel.problemText(p), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
-        if (p != TrayBellModel.Problem.NO_EUHOME) TextButton(onClick = { TrayBellModel.fix(ctx, p) }) {
-            EuLabel(if (p == TrayBellModel.Problem.NO_ACCESS) "Allow" else "Open euhome")
-        }
-    }
+    com.eumeter.ui.bell.BellSettingsSection(
+        now = now,
+        onSet = { TrayBellModel.setSettings(ctx, it) },
+        intro = "The bell at the top of home keeps a history of your notifications, two weeks at most, on this phone only; clear it from the bell. " +
+            "euhome does the listening; eumeter reads no notification itself.",
+        onlyAbout = "Nothing pops up or makes a sound: each notification is taken down as it comes and kept in the bell, and the phone is kept on do-not-disturb. " +
+            "Calls and alarms ring as your do-not-disturb allows; media, navigation and timers stay. When it ends, one notification says what came. " +
+            "A room can ask for this during its sessions, in its own settings.",
+        problem = p?.let { TrayBellModel.problemText(it) },
+        fixLabel = p?.let { fixLabel(it) },
+        onFix = { p?.let { TrayBellModel.fix(ctx, it) } },
+    )
 }
 
 private fun clock(ctx: Context, t: Long): String = android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date(t))

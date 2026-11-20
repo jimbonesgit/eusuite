@@ -20,6 +20,9 @@ import com.eumeter.seam.EuTriggers
  *    only while "Let eumeter record these" is on (Data page), off until the
  *    person turns it on, as every app's `use` is. The very rows euclock's
  *    own data page reads. Answered to eumeter alone.
+ *  - `backup` / `restore` for eulock's sealed backups (EuBackup; euweather's
+ *    shape): the stopwatch book, own alarms, sounds and settings. A restore
+ *    is staged and put in place when euclock next starts ([EuclockApp]).
  */
 class FamilyOffers : EuOffers {
     override fun offers(ctx: Context): List<String> =
@@ -30,6 +33,14 @@ class FamilyOffers : EuOffers {
         "use" -> use(ctx, arg, caller)
         else -> null
     }
+
+    override fun backup(ctx: Context): com.eumeter.seam.EuBackup.Source = com.eumeter.seam.EuBackup.Source { out ->
+        com.eumeter.seam.EuBackup.writeAppData(ctx, out, skipFiles = { p -> p.endsWith(".tmp") })
+    }
+
+    /** Handed back by eulock: staged, put in place when euclock next starts (EuclockApp). */
+    override fun restore(ctx: Context): com.eumeter.seam.EuBackup.Sink =
+        com.eumeter.seam.EuBackup.Sink { input -> com.eumeter.seam.EuBackup.stageRestore(ctx, input, "euclock") }
 
     private fun use(ctx: Context, arg: String?, caller: String?): Bundle? {
         if (caller != com.eumeter.common.EuApps.EUMETER.androidPackage || !Prefs(ctx).shareWithEumeter) return null
@@ -43,21 +54,15 @@ class FamilyOffers : EuOffers {
     }
 }
 
-/** euclock's routine triggers (R2): what it offers, and telling eumeter when one happens. */
+/** euclock's routine triggers (R2): what it offers (core/Triggers.kt, shared with the desktop), and telling eumeter when one happens. */
 object ClockTriggers {
-    const val START = "start"
-    const val STOP = "stop"
+    const val START = com.eumeter.euclock.core.ClockTriggerOffers.START
+    const val STOP = com.eumeter.euclock.core.ClockTriggerOffers.STOP
 
-    val OFFERS = FamilyTriggers.Offers("euclock", listOf(
-        FamilyTriggers.Offer(START, "A stopwatch starts", note = "Fires on this phone the moment a stopwatch is started in euclock."),
-        FamilyTriggers.Offer(STOP, "A stopwatch stops", note = "Fires on this phone when a stopwatch is stopped in euclock (Stop, not Pause)."),
-    ))
+    val OFFERS = com.eumeter.euclock.core.ClockTriggerOffers.offers("this phone")
 
     /** Tells eumeter (when a routine wants it); returns at once. [run] = the stopwatch's own id. */
     fun fire(ctx: Context, trigger: String, run: String, at: Long) {
-        runCatching {
-            EuTriggers.fire(ctx, FamilyTriggers.Fire("euclock", trigger, emptyMap(), at, "$trigger:$run",
-                if (trigger == START) "Stopwatch started" else "Stopwatch stopped"))
-        }
+        runCatching { EuTriggers.fire(ctx, com.eumeter.euclock.core.ClockTriggerOffers.fire(trigger, run, at)) }
     }
 }

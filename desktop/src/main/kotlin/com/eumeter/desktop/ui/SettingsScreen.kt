@@ -47,6 +47,9 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
+    // Settings › Routines (the phone's row): the shared routine screens in place of this page.
+    var routinesOpen by remember { mutableStateOf(false) }
+    if (routinesOpen) { RoutinesPane(store, onClose = { routinesOpen = false }); return }
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
@@ -619,6 +622,16 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                 onDismiss = { newNotesDests = null },
             )
         }
+        // ── Notifications: the bell's switches, all of them (DesktopBell) ──
+        Spacer(Modifier.height(16.dp))
+        DesktopNotificationsSettings()
+        // ── Family: apps that add without asking (shown only when there are any) ──
+        Spacer(Modifier.height(16.dp))
+        FamilyCaptureSettings()
+        // ── Routines (docs/ROUTINES.md) — the phone's row ────────────────
+        Spacer(Modifier.height(8.dp))
+        com.eumeter.look.EuNavRow("Routines", onClick = { routinesOpen = true },
+            about = "At a time or when an app says so: record a value or ask for one")
         Spacer(Modifier.height(16.dp))
         Text("writer id: ${store.writerId}", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)

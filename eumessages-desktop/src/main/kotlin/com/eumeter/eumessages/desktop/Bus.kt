@@ -17,6 +17,8 @@ data class Note(
     val entry: String = "", val iconPath: String = "", val image: BufferedImage? = null,
     /** The program behind it, once looked up (its executable's path). */
     val exe: String = "",
+    /** What it says about itself (freedesktop hints): its category, urgency (2 = critical), whether it stays. Read by the bell. */
+    val category: String = "", val urgency: Int = 1, val resident: Boolean = false,
 )
 
 /** What a notification's program is, to eumessages. */
@@ -179,6 +181,10 @@ class Bus(private val store: Store, private val only: String? = System.getProper
     @Volatile var trouble = ""; private set
     /** A click on eumessages' own notification: the conversation to show. */
     @Volatile var onOpen: ((Long) -> Unit)? = null
+    /** Eumeter's bell (Bell.kt): every notification passes it first. */
+    @Volatile var bell: DeskBellKeeper? = null
+    /** Notify calls the bell takes down, waiting for the id the desktop gives them. */
+    private val bellTake = ConcurrentHashMap.newKeySet<String>()
     /** Sources somebody better placed is carrying right now (the linked phone): their desktop notifications are then not taken in twice. */
     @Volatile var carried: (String) -> Boolean = { false }
 
@@ -247,7 +253,12 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         when (o.optString("type")) {
             "method_call" -> note(o, data)?.let(::take)
             "method_return" -> {
-                val conv = awaiting.remove(o.optString("destination") + "/" + o.optLong("reply_cookie")) ?: return
+                val key = o.optString("destination") + "/" + o.optLong("reply_cookie")
+                val taken = bellTake.remove(key)
+                val conv = awaiting.remove(key)
+                // only in the bell: closed the moment the desktop names it (kept in the bell already)
+                if (taken) { close(data.optLong(0)); return }
+                conv ?: return
                 val id = data.optLong(0)
                 if (store.takeOver) close(id) else theirs[conv] = id
             }
@@ -274,7 +285,10 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         if (app.equals("eumessages", true)) return null       // our own
         val icon = listOf(hint("image-path"), hint("image_path"), d.optString(2)).firstOrNull { it.startsWith("/") || it.startsWith("file://") }.orEmpty().removePrefix("file://")
         val image = (hints.optJSONObject("image-data") ?: hints.optJSONObject("image_data") ?: hints.optJSONObject("icon_data"))?.optJSONArray("data")?.let(::picture)
-        return Note(app, d.optString(3), d.optString(4), o.optString("sender"), o.optLong("cookie"), hint("desktop-entry"), icon, image)
+        val urgency = hints.optJSONObject("urgency")?.optInt("data", 1) ?: 1
+        val resident = hints.optJSONObject("resident")?.optBoolean("data") ?: false
+        return Note(app, d.optString(3), d.optString(4), o.optString("sender"), o.optLong("cookie"), hint("desktop-entry"), icon, image,
+            category = hint("category"), urgency = urgency, resident = resident)
     }
 
     /** The raw picture a notification can carry: width, height, row length, has-alpha, bits, channels, bytes. */
@@ -311,6 +325,7 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         val mine = senderPid[first.sender]?.let(owned)
         val src = mine?.let { Src(it, Sources.label(it), browser = true) }
             ?: Sources.identify(n, chosen = { store.pref("browser.$it").ifBlank { null } }, included = { store.pref("on.$it") == "1" })
+        val kept = bell?.let { runCatching { toBell(it, n, src) }.getOrNull() }
         if (src == null) {
             // not a program known to carry messages: its name is remembered so it can be switched on, its text is not kept
             val name = Sources.otherName(n)
@@ -332,11 +347,37 @@ class Bus(private val store: Store, private val only: String? = System.getProper
         if (Parse.withheld(src, n)) { store.noteHidden(src.pkg, now); return }
         val p = Parse.parse(src, n, now) { title -> store.conversations(src.pkg, "", false, false).any { it.conv.title == title && it.conv.group } } ?: return
         val landed = store.ingest(src.pkg, p)
+        kept?.let { id -> bell?.setRef(id, "conv:${landed.conv}") }
         if (landed.fresh > 0) news[landed.conv] = now
         keepFace(landed.conv, n)
         awaiting[n.sender + "/" + n.cookie] = landed.conv
         if (awaiting.size > 200) awaiting.clear()
-        if (landed.fresh > 0 && store.deliver) deliver(landed.conv)
+        // only in the bell: eumessages' own notification is held too (the program's was kept and taken down)
+        if (landed.fresh > 0 && store.deliver && bell?.onlyInBell() != true) deliver(landed.conv)
+    }
+
+    /**
+     * EUMETER'S BELL (Bell.kt): kept as eumeter's switches say, and taken down
+     * while notifications show only in the bell. Returns the kept item's id.
+     */
+    private fun toBell(b: DeskBellKeeper, n: Note, src: Src?): Long? {
+        val name = Sources.otherName(n)
+        val family = com.eumeter.common.EuApps.ALL.any { it.name.equals(n.app, true) || it.name == n.exe.substringAfterLast('/').lowercase() }
+        val pkg = src?.pkg ?: ("desktop:" + name.lowercase())
+        val email = pkg == "desktop:thunderbird" || pkg in com.eumeter.common.NotifBell.mailApps
+        val facts = com.eumeter.common.DeskBell.facts(pkg, n.category, n.urgency, n.resident, message = src != null, email = email)
+        val text = Parse.plain(if (src?.browser == true) Sources.splitSite(n.body).second else n.body)
+        val ref = n.entry.takeIf { it.isNotBlank() }?.let { "entry:$it" }.orEmpty()
+        val (id, take) = b.heard(pkg, src?.label ?: name, Parse.plain(n.summary), text, facts, family, ref)
+        if (take) bellTake += n.sender + "/" + n.cookie
+        return id
+    }
+
+    /** One notification of eumessages' own (the bell's "what came" line). */
+    fun tell(title: String, body: String) = runCatching {
+        run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
+            "--method", "org.freedesktop.Notifications.Notify", gv("eumessages"), "0", gv(""),
+            gv(title), gv(body.replace("&", "&amp;").replace("<", "&lt;")), "[]", "{'desktop-entry': <'eumessages'>}", "int32 -1")
     }
 
     private fun keepFace(conv: Long, n: Note) = runCatching {
@@ -363,8 +404,13 @@ class Bus(private val store: Store, private val only: String? = System.getProper
 
     private fun close(id: Long) {
         closed += id
-        runCatching { run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
-            "--method", "org.freedesktop.Notifications.CloseNotification", id.toString()) }
+        runCatching { closer(id) }
+    }
+
+    /** Takes one notification off the desktop (a test puts a stand-in here, so it never touches the real session). */
+    internal var closer: (Long) -> Unit = { id ->
+        run("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
+            "--method", "org.freedesktop.Notifications.CloseNotification", id.toString())
     }
 
     /** Takes down what the desktop still shows for a conversation the person has now read here. */

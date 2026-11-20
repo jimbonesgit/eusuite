@@ -23,9 +23,13 @@ import org.json.JSONObject
  *  - `backup {dir}` — eulock asks for the record, written as a tar into
  *    eulock's private work folder ([com.eumeter.desk.DeskBackup]).
  *  - `triggers-wanted`, `trigger` — routine triggers from family desktop
- *    apps (docs/ROUTINES.md R2, [com.eumeter.desk.DeskTriggers]). Routines
- *    are not run on this computer yet, so nothing is wanted and a firing
- *    runs none; the ops are here so a desktop app can fire the day they are.
+ *    apps (docs/ROUTINES.md R2, [com.eumeter.desk.DeskTriggers]), vetted
+ *    there and run by [com.eumeter.desktop.store.DesktopRoutineEngine]
+ *    ([routines]); before the record is open nothing is wanted and a
+ *    firing runs none.
+ *  - `capture {app, kind, …}` — another family desktop app adds an entry
+ *    or a reminder (eu-common FamilyCapture, [com.eumeter.desktop.store.DesktopCapture]):
+ *    asked in eumeter's window the first time, "without asking" per app.
  *  - `clock-list`, `clock-edit`, `clock-arm`, `clock-delete`, `clock-timer`,
  *    `clock-answers` — euclock-desktop lists and edits eumeter's alarms,
  *    timers and reminders (eu-common FamilyClock, the phone's ops; answered
@@ -57,6 +61,10 @@ object FamilyDoor {
     @Volatile var onRecordAsk: ((com.eumeter.ui.files.core.RecordAsk.Request) -> String?)? = null
     /** euclock's clock ops (op, arg) → the reply JSON, or null; set by the UI once the record is open. */
     @Volatile var onClock: ((String, String?) -> String?)? = null
+    /** The routine engine (set by the UI once the main record is open): what routines want, and running a firing. */
+    @Volatile var routines: com.eumeter.desktop.store.DesktopRoutineEngine? = null
+    /** The main record, for another family app's `capture` (DesktopCapture); null until it is open. */
+    @Volatile var captureStore: com.eumeter.desktop.store.DesktopStore? = null
     /** Set by the UI once it is up: asks the person, then places the link. */
     @Volatile var onPin: ((EuLink) -> Boolean)? = null
 
@@ -85,6 +93,7 @@ object FamilyDoor {
             com.eumeter.desk.DeskBackup.BACKUP,
             com.eumeter.common.FamilyTriggers.OP_WANTED, com.eumeter.common.FamilyTriggers.OP_FIRE,
             *com.eumeter.common.FamilyClock.OPS.toTypedArray(),
+            com.eumeter.common.FamilyCapture.OP,
         ),
     ) { op, req ->
         when (op) {
@@ -128,7 +137,16 @@ object FamilyDoor {
                 com.eumeter.desk.DeskBackup.answerBackup(req) { out -> writeRecord(folder, out) }
             }
             com.eumeter.common.FamilyTriggers.OP_WANTED, com.eumeter.common.FamilyTriggers.OP_FIRE ->
-                com.eumeter.desk.DeskTriggers.answer(op, req, wantedBy = { emptyList() }, run = { 0 })
+                com.eumeter.desk.DeskTriggers.answer(op, req,
+                    wantedBy = { app -> routines?.let { e -> runCatching { e.wantedBy(app) }.getOrNull() }.orEmpty() },
+                    run = { f -> routines?.let { e -> runCatching { e.onFamilyFire(f) }.getOrDefault(0) } ?: 0 })
+            // another family app adds to the record (the phone's CaptureActivity): asked in eumeter's window first
+            com.eumeter.common.FamilyCapture.OP -> {
+                val app = com.eumeter.desk.DeskTriggers.callerOf(req.optString(com.eumeter.common.FamilyCapture.KEY_APP))
+                    ?: return@FamilySocket FamilySocket.err("not-family")
+                val store = captureStore ?: return@FamilySocket FamilySocket.err("busy")
+                com.eumeter.desktop.store.DesktopCapture.answer(store, app.name, req, { FamilySocket.ok() }, { FamilySocket.err(it) })
+            }
             // euclock: eumeter's alarms, timers and reminders (ClockDesk); "busy" until the record is open
             in com.eumeter.common.FamilyClock.OPS -> {
                 val h = onClock ?: return@FamilySocket FamilySocket.err("busy")

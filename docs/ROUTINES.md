@@ -152,9 +152,11 @@ the app's choices in its own order; the app's note says when it fires.
 - **euclock — "A stopwatch starts", "A stopwatch stops"**: the moment and
   the run's id only (never its name, tags or laps).
 
-**Desktop:** the ops and shape exist and eumeter's socket answers them, but
-routines are not run on the computer yet, so it wants nothing and runs
-nothing.
+**Desktop (2026-11-20):** routines run on eumeter desktop too
+(`DesktopRoutineEngine`): time triggers while it is open, family triggers from
+desktop apps over its socket (euclock desktop offers its stopwatch triggers),
+the same derived uids as the phone. The editor and list are the phone's
+screens, shared from ui-core. Alarm triggers fire on the phone only.
 
 **Open for Jim:**
 

@@ -1,0 +1,220 @@
+package com.eumeter.ui.bell
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.eumeter.common.NotifBell
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSwitchRow
+
+/*
+ * EUMETER'S BELL, drawn once (moved from the phone's TrayBell, 2026-11-20):
+ * the bell button with its count and drop-down, and Settings ›
+ * Notifications. Shared as source by the phone (the bell is a window on
+ * euhome's listener) and the desktop (a window on eumessages desktop's,
+ * which watches the notification bus). Where the bell is read, and how a
+ * problem is fixed, is each platform's; the rules are eu-common NotifBell.
+ */
+
+/** One notification the bell kept. */
+data class BellItem(val id: Long, val pkg: String, val app: String, val title: String, val text: String, val at: Long)
+
+/** The bell as last read. [problem] = why it can't hear, in words; [fixLabel] = the way to fix it, when there is one. */
+data class BellState(
+    val settings: NotifBell.Settings,
+    val onlyInBell: Boolean,
+    val since: Long,
+    val room: String,
+    val items: List<BellItem>,
+    val problem: String? = null,
+    val fixLabel: String? = null,
+) {
+    /** The bell keeps nothing now. */
+    val off: Boolean get() = settings.keep == NotifBell.KEEP_OFF && !onlyInBell
+}
+
+/**
+ * The bell: a count of what came since [seenAt], red when it can't hear while
+ * in use ([inUse]: the bell keeps something, or a room asks for it), and the
+ * drop-down: the problem with its fix, the line saying what holds, the
+ * keeping choice when the bell is off, the items, Clear.
+ */
+@Composable
+fun BellButton(
+    state: BellState,
+    seenAt: Long,
+    inUse: Boolean,
+    open: Boolean,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    onKeep: (String) -> Unit,
+    onItem: (BellItem) -> Unit,
+    onClear: () -> Unit,
+    onFix: () -> Unit,
+    /** "5 minutes ago". */
+    ago: (Long) -> String,
+    /** "14:05". */
+    clock: (Long) -> String,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    size: Dp = 48.dp,
+) {
+    val s = state
+    val fresh = s.items.count { it.at > seenAt }
+    val problem = s.problem
+    val deaf = problem != null && inUse
+    Box {
+        IconButton(onClick = onOpen, modifier = Modifier.size(size)) {
+            Box {
+                Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = if (deaf) MaterialTheme.colorScheme.error else tint)
+                if (fresh > 0) Surface(
+                    shape = CircleShape, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp),
+                ) {
+                    Text(
+                        if (fresh > 99) "99+" else fresh.toString(),
+                        fontSize = 9.sp, color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = onDismiss, modifier = Modifier.widthIn(min = 260.dp, max = 340.dp).heightIn(max = 460.dp)) {
+            val muted = MaterialTheme.colorScheme.onSurfaceVariant
+            // the listener can't hear: said plainly, with the way to fix it
+            if (problem != null) DropdownMenuItem(
+                enabled = s.fixLabel != null,
+                onClick = onFix,
+                text = {
+                    Text(
+                        problem,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (deaf) MaterialTheme.colorScheme.error else muted,
+                    )
+                },
+            )
+            Text(
+                when {
+                    s.onlyInBell && s.since > 0L && s.room.isNotBlank() -> "Only here since ${clock(s.since)} · ${s.room}"
+                    s.onlyInBell -> "Notifications show only here"
+                    else -> "Notifications"
+                },
+                style = MaterialTheme.typography.labelMedium, color = muted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            // the bell keeps nothing: said, with the choice right here (the same switch as Settings › Notifications)
+            if (s.off) {
+                Text(
+                    "The bell keeps nothing yet. Keep a history of:",
+                    style = MaterialTheme.typography.bodyMedium, color = muted,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                for ((k, label) in listOf(NotifBell.KEEP_MESSAGES to "Messages", NotifBell.KEEP_ALL to "Everything, calls included")) {
+                    DropdownMenuItem(text = { EuLabel(label) }, onClick = { onKeep(k) })
+                }
+            } else if (s.items.isEmpty()) Text(
+                "Nothing yet.", style = MaterialTheme.typography.bodyMedium, color = muted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            for (it in s.items.take(60)) DropdownMenuItem(
+                onClick = { onItem(it) },
+                text = {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(it.app, style = MaterialTheme.typography.labelSmall, color = muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(ago(it.at), style = MaterialTheme.typography.labelSmall, color = muted)
+                        }
+                        if (it.title.isNotBlank()) Text(it.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (it.text.isNotBlank()) Text(it.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+            )
+            if (s.items.isNotEmpty()) {
+                HorizontalDivider()
+                DropdownMenuItem(text = { EuLabel("Clear") }, onClick = onClear)
+            }
+        }
+    }
+}
+
+/**
+ * SETTINGS › NOTIFICATIONS (Jim, 2026-11-20): every switch of the bell,
+ * here and nowhere else. Two axes, apart: what the bell KEEPS (a history;
+ * notifications still arrive) and whether notifications show ONLY in the
+ * bell (always here; a room can ask for it in its own settings). This
+ * device's behaviour, not the record. [intro] and [onlyAbout] say what the
+ * device's listener does; [problem] is shown while the bell is in use.
+ */
+@Composable
+fun BellSettingsSection(
+    now: NotifBell.Settings,
+    onSet: (NotifBell.Settings) -> Unit,
+    intro: String,
+    onlyAbout: String,
+    problem: String?,
+    fixLabel: String?,
+    onFix: () -> Unit,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Text("Notifications", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+    Text(intro, style = MaterialTheme.typography.bodySmall, color = muted)
+    Spacer(Modifier.height(8.dp))
+    Text("The bell keeps", style = MaterialTheme.typography.bodyMedium)
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for ((k, label) in listOf(NotifBell.KEEP_OFF to "Off", NotifBell.KEEP_MESSAGES to "Messages", NotifBell.KEEP_ALL to "Everything")) {
+            FilterChip(selected = now.keep == k, onClick = { onSet(now.copy(keep = k)) }, label = { EuLabel(label) })
+        }
+    }
+    Text(
+        when (now.keep) {
+            NotifBell.KEEP_MESSAGES -> "Messages from every app. They still arrive as usual."
+            NotifBell.KEEP_ALL -> "Every notification that says something — messages, calls, alarms, any app's — but not media, navigation or other things that only run. They still arrive as usual."
+            else -> "Nothing, except while notifications show only in the bell."
+        },
+        style = MaterialTheme.typography.bodySmall, color = muted,
+    )
+    if (now.keep == NotifBell.KEEP_MESSAGES) EuSwitchRow(
+        "Emails count as messages", now.emails, { onSet(now.copy(emails = it)) },
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    Spacer(Modifier.height(8.dp))
+    EuSwitchRow("Notifications only in the bell", now.always, { onSet(now.copy(always = it)) }, about = onlyAbout)
+    // what stands in the way, with the way to fix it (only while the bell is in use)
+    val inUse = now.keep != NotifBell.KEEP_OFF || now.always
+    if (inUse && problem != null) {
+        Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp))
+        if (fixLabel != null) TextButton(onClick = onFix) { EuLabel(fixLabel) }
+    }
+}

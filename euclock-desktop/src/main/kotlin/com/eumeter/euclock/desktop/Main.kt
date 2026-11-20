@@ -1,5 +1,6 @@
 package com.eumeter.euclock.desktop
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timer
@@ -58,6 +60,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.eumeter.common.FamilyClock
 import com.eumeter.euclock.AlarmsTab
 import com.eumeter.euclock.ClockTab
+import com.eumeter.euclock.EditorPage
 import com.eumeter.euclock.HistoryPage
 import com.eumeter.euclock.LabelDialog
 import com.eumeter.euclock.LapLine
@@ -91,6 +94,7 @@ private sealed interface Page {
     data class Run(val id: String) : Page
     data class Edit(val item: FamilyClock.Item?, val kind: FamilyClock.Kind) : Page
     data object Settings : Page
+    data object Data : Page
 }
 
 private val raiseCount = mutableStateOf(0)
@@ -101,7 +105,8 @@ private fun itemOf(link: String?): String? =
     com.eumeter.common.EuLink.parse(link)?.takeIf { it.app == com.eumeter.common.EuApps.EUCLOCK.name && it.kind == "item" }?.id?.ifBlank { null }
 
 /** euclock's family socket (eu-desk): `show` (a second launch brings this one forward), `open {link}`, `hello`, `tones`. */
-private val door = com.eumeter.desk.FamilySocket("euclock", offers = listOf("open")) { op, req ->
+private val door = com.eumeter.desk.FamilySocket("euclock", offers = listOf("open", com.eumeter.common.FamilyTriggers.OP_OFFER,
+    com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE)) { op, req ->
     when (op) {
         "show" -> { raiseCount.value++; com.eumeter.desk.SelfWindow.raise(); com.eumeter.desk.FamilySocket.ok() }
         "open" -> {
@@ -109,8 +114,23 @@ private val door = com.eumeter.desk.FamilySocket("euclock", offers = listOf("ope
             handedItem.value = uid; raiseCount.value++; com.eumeter.desk.SelfWindow.raise(); com.eumeter.desk.FamilySocket.ok()
         }
         "status" -> com.eumeter.desk.FamilySocket.ok()
+        // eumeter's routines (docs/ROUTINES.md §7): the stopwatch triggers, as on the phone
+        com.eumeter.common.FamilyTriggers.OP_OFFER -> com.eumeter.desk.DeskTriggers.offerAnswer(com.eumeter.euclock.core.ClockTriggerOffers.offers("this computer"))
+        // eulock's sealed backups (docs/EULOCK_PROTECT.md): the stopwatch book and own alarms under "data/";
+        // a restore is staged and put in place at the next start
+        com.eumeter.desk.DeskBackup.BACKUP -> com.eumeter.desk.DeskBackup.answerBackup(req) { out -> writeBackup(out) }
+        com.eumeter.desk.DeskBackup.RESTORE -> com.eumeter.desk.DeskBackup.answerRestore(req) { input -> com.eumeter.desk.DeskBackup.stage(DeskFiles.dir, input, "euclock") }
+        // eumeter desktop's ask for the clock-use rows, while "Let eumeter record these" is on (DeskUse)
+        DeskUse.OP -> DeskUse.answer(req)
         else -> null
     }
+}
+
+/** Everything euclock keeps on this computer, as a tar under "data/" (what a restore puts back), file by file. */
+internal fun writeBackup(out: java.io.OutputStream) {
+    val tar = com.eumeter.common.TarOut(out)
+    com.eumeter.common.EuTar.writeTree(DeskFiles.dir, tar, "data/", skip = { p -> p.endsWith(".tmp") })
+    tar.finish()
 }
 
 fun main(args: Array<String>) {
@@ -120,6 +140,8 @@ fun main(args: Array<String>) {
         com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUCLOCK, req)
         return
     }
+    // a backup handed back by eulock is put in place now, before the book is read (this copy holds the socket: no other runs)
+    com.eumeter.desk.DeskBackup.applyPending(DeskFiles.dir)
     handedItem.value = itemOf(link)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("euclock") { com.eumeter.look.EuTide.enabled = it }
     run()
@@ -164,6 +186,8 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
     var page by remember { mutableStateOf<Page>(Page.Home) }
     var adding by remember { mutableStateOf(false) }
     var notificationsOn by remember { mutableStateOf(prefs.notifications) }
+    // the phone's one editor (shared/Editor.kt) with the desktop's words and way into eumeter
+    val editorPlace = remember(clocks) { DeskUse.editorPlace(clocks) }
     LaunchedEffect(Unit) { clocks.refresh() }
     val wanted = handedItem.value
     LaunchedEffect(wanted, listing) {
@@ -181,7 +205,8 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                     if (run == null) LaunchedEffect(Unit) { page = Page.History } else DeskRunPage(store, book, run, onBack = { page = Page.History })
                 }
                 Page.Settings -> DeskSettingsPage(theme, setTheme, notificationsOn, { prefs.notifications = it; notificationsOn = it }, eumeter, onBack = { page = Page.Home })
-                is Page.Edit -> DeskEditorPage(p.item, p.kind, eumeter == true, clocks, onBack = { page = Page.Home })
+                Page.Data -> DeskDataPage(store, prefs, eumeter, clocks, onBack = { page = Page.Home })
+                is Page.Edit -> EditorPage(p.item, p.kind, eumeter == true, clocks, editorPlace, onBack = { page = Page.Home })
                 Page.Home -> {
                     EuTopBar("euclock", onBack = null) {
                         when (tab) {
@@ -199,6 +224,7 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                             Tab.STOPWATCH -> IconButton(onClick = { page = Page.History }) { Icon(Icons.AutoMirrored.Outlined.List, contentDescription = "History") }
                             else -> {}
                         }
+                        IconButton(onClick = { page = Page.Data }) { Icon(Icons.Outlined.BarChart, contentDescription = "Data") }
                         EuGearMenu(onOpenSettings = { page = Page.Settings }) {
                             Choice("Theme", listOf("Dark", "Light", "System"), theme.ordinal) { setTheme(ThemeMode.entries[it]) }
                             Switch("Notify for euclock's own alarms and timers", notificationsOn) { prefs.notifications = it; notificationsOn = it }
@@ -242,11 +268,14 @@ private fun rememberNow(store: DeskStore, book: Book): Mark {
     return now
 }
 
-/** The stopwatches: the phone's cards (shared/Watches.kt), without "give to a metric" (no capture door on the desktop yet). */
+/** The stopwatches: the phone's cards (shared/Watches.kt), "give to a metric" through eumeter desktop's capture door. */
 @Composable
 private fun ColumnScope.DeskWatches(store: DeskStore, book: Book) {
     val now = rememberNow(store, book)
     var labelling by remember { mutableStateOf<String?>(null) }
+    var said by remember { mutableStateOf<String?>(null) }
+    val give = remember(store) { DeskGive(store) { said = it } }
+    var picking by remember { mutableStateOf<String?>(null) }
     if (book.live.isEmpty()) {
         Column(Modifier.fillMaxWidth().weight(1f).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text(TimeText.watch(0), style = Tabular, fontSize = 64.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -265,13 +294,27 @@ private fun ColumnScope.DeskWatches(store: DeskStore, book: Book) {
             items(numbered, key = { it.second.id }) { (n, sw) ->
                 StopwatchCard(sw, n, now, big,
                     onLap = { store.lap(sw.id) }, onPause = { store.pause(sw.id) }, onResume = { store.resume(sw.id) },
-                    onStop = { store.end(sw.id) }, onLabel = { labelling = sw.id }, givenTo = null, onGive = null)
+                    onStop = {
+                        val pending = book.assignedTo(sw.id).firstOrNull { it.at == 0L }
+                        store.end(sw.id)
+                        // given to a metric while it ran: eumeter is asked now, with its length
+                        if (pending != null) store.book.value.run(sw.id)?.let { give.run(it, pending) }
+                    },
+                    onLabel = { labelling = sw.id },
+                    givenTo = book.assignedTo(sw.id).firstOrNull { it.at == 0L }?.metricName,
+                    onGive = { picking = sw.id })
             }
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
             FilledTonalButton(onClick = { store.start() }) { EuLabel("Start another") }
         }
     }
+    picking?.let { id ->
+        DeskAssignDialog(book, title = "When it stops, give it to", onPick = { uid, name ->
+            store.assign(com.eumeter.euclock.core.Assigned(id, uid, name, 0L)); picking = null
+        }, onDismiss = { picking = null })
+    }
+    said?.let { s -> EuConfirm(title = "Not given", text = s, confirm = "OK", onConfirm = { said = null }, onDismiss = { said = null }) }
     labelling?.let { id ->
         val sw = book.stopwatch(id)
         if (sw == null) labelling = null
@@ -279,10 +322,13 @@ private fun ColumnScope.DeskWatches(store: DeskStore, book: Book) {
     }
 }
 
-/** One ended run: its time, laps, name and tags, delete — the phone's run page without "give to a metric". */
+/** One ended run: its time, laps, name and tags, delete, and giving it (or a lap) to an eumeter metric — the phone's run page. */
 @Composable
 private fun DeskRunPage(store: DeskStore, book: Book, run: RunRow, onBack: () -> Unit) {
     val c = MaterialTheme.colorScheme
+    var said by remember { mutableStateOf<String?>(null) }
+    val give = remember(store) { DeskGive(store) { said = it } }
+    var giving by remember { mutableStateOf<String?>(null) }
     var labelling by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val laps = book.lapsOf(run.id)
@@ -303,10 +349,35 @@ private fun DeskRunPage(store: DeskStore, book: Book, run: RunRow, onBack: () ->
                     if (run.tags.isNotEmpty()) Text(run.tags.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = c.primary)
                 }
             }
-            Spacer(Modifier.height(20.dp))
+            // C2: the run (or any lap) given to an eumeter metric, as a duration entry through eumeter's capture
+            Spacer(Modifier.height(8.dp))
+            for (a in book.assignedTo(run.id)) Text(
+                if (a.at == 0L) "To give to ${a.metricName.ifBlank { "a metric" }} — waiting" else "Given to ${a.metricName} in eumeter",
+                style = MaterialTheme.typography.bodySmall, color = c.primary)
+            val pending = book.assignedTo(run.id).firstOrNull { it.at == 0L }
+            androidx.compose.material3.TextButton(onClick = { if (pending != null) give.run(run, pending) else giving = run.id }, contentPadding = PaddingValues(0.dp)) {
+                EuLabel(if (pending != null) "Give to ${pending.metricName.ifBlank { "a metric" }} now" else "Give to an eumeter metric…")
+            }
+            Spacer(Modifier.height(12.dp))
         }
-        items(laps, key = { "l${it.n}" }) { l -> androidx.compose.foundation.text.selection.SelectionContainer { LapLine(l.n, l.splitMs, l.totalMs) } }
+        items(laps, key = { "l${it.n}" }) { l ->
+            val target = com.eumeter.euclock.core.Assigned.lapTarget(run.id, l.n)
+            Column(Modifier.clickable { giving = target }) {
+                androidx.compose.foundation.text.selection.SelectionContainer { LapLine(l.n, l.splitMs, l.totalMs) }
+                book.assignedTo(target).firstOrNull()?.let {
+                    Text("Given to ${it.metricName}", style = MaterialTheme.typography.labelSmall, color = c.primary)
+                }
+            }
+        }
     }
+    giving?.let { target ->
+        DeskAssignDialog(book, title = if (target == run.id) "Give this run to" else "Give lap ${target.substringAfter('#')} to", onPick = { uid, name ->
+            giving = null
+            if (target == run.id) give.run(run, com.eumeter.euclock.core.Assigned(target, uid, name, 0L))
+            else laps.firstOrNull { "${run.id}#${it.n}" == target }?.let { give.lap(run, it, uid, name) }
+        }, onDismiss = { giving = null })
+    }
+    said?.let { s -> EuConfirm(title = "Not given", text = s, confirm = "OK", onConfirm = { said = null }, onDismiss = { said = null }) }
     if (labelling) LabelDialog(run.name, run.tags, book.knownTags(),
         onSave = { n, t -> store.label(run.id, n, t); labelling = false }, onDismiss = { labelling = false })
     if (deleting) EuConfirm(

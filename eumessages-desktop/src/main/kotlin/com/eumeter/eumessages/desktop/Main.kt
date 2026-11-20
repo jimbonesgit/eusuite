@@ -124,15 +124,18 @@ private object Instance {
      * eumessages' family socket (eu-desk). Until 2026-11-18 "show" was a file
      * this process looked for every 400 ms for as long as it ran.
      */
-    fun watch(home: File, show: () -> Unit, open: (String) -> Boolean, backup: (java.io.OutputStream) -> Unit = {}) {
+    fun watch(home: File, show: () -> Unit, open: (String) -> Boolean, backup: (java.io.OutputStream) -> Unit = {},
+              bell: (String, org.json.JSONObject) -> org.json.JSONObject? = { _, _ -> null }) {
         File(home, "show").delete()
-        com.eumeter.desk.FamilySocket("eumessages", offers = listOf("open", com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE)) { op, req ->
+        com.eumeter.desk.FamilySocket("eumessages", offers = listOf("open", com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE) + DeskBellKeeper.OPS) { op, req ->
             when (op) {
                 // eulock's sealed backups (docs/EULOCK_PROTECT.md): written into eulock's work folder; a restore is staged and used at the next start
                 com.eumeter.desk.DeskBackup.BACKUP -> com.eumeter.desk.DeskBackup.answerBackup(req) { out -> backup(out) }
                 com.eumeter.desk.DeskBackup.RESTORE -> com.eumeter.desk.DeskBackup.answerRestore(req) { input -> com.eumeter.desk.DeskBackup.stage(home, input, "eumessages") }
                 "show" -> { show(); com.eumeter.desk.FamilySocket.ok() }
                 "open" -> if (open(req.optString("link"))) com.eumeter.desk.FamilySocket.ok() else com.eumeter.desk.FamilySocket.err("not-found")
+                // eumeter's bell (Bell.kt): eumeter desktop reads it, and tells its switches
+                in DeskBellKeeper.OPS -> bell(op, req)
                 else -> null
             }
         }.start()
@@ -149,7 +152,10 @@ fun main(args: Array<String>) {
     Look.load(store)
     // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eumessages") { com.eumeter.look.EuTide.enabled = it }
-    val bus = Bus(store).also { it.start() }
+    val bus = Bus(store)
+    // eumeter's bell on this computer (docs/DESKTOP_PARITY.md #2): every notification passes it first
+    val bell = DeskBellKeeper(store.home, post = { t, b -> bus.tell(t, b) }).also { bus.bell = it; it.start() }
+    bus.start()
     val link = Link(store, bus).also { it.start() }
     link.web = Web(store).also { it.start() }
     link.own = Own(store, link.web!!).also { own -> bus.owned = own::pkgOf; own.start() }
@@ -164,7 +170,16 @@ fun main(args: Array<String>) {
         wanted.value = c.id; shown.value = true; raise.value++
         return true
     }
-    Instance.watch(store.home, show = { shown.value = true; raise.value++ }, open = ::openLink, backup = store::writeBackup)
+    Instance.watch(store.home, show = { shown.value = true; raise.value++ }, open = ::openLink, backup = store::writeBackup,
+        bell = { op, req ->
+            bell.answer(op, req, bus.listening, bus.trouble) { item ->
+                when {
+                    item.ref.startsWith("conv:") -> item.ref.removePrefix("conv:").toLongOrNull()?.let { c -> bus.onOpen?.invoke(c); true } ?: false
+                    item.ref.startsWith("entry:") -> runCatching { ProcessBuilder("gtk-launch", item.ref.removePrefix("entry:")).start(); true }.getOrDefault(false)
+                    else -> false
+                }
+            }
+        })
     linkArg?.let { openLink(it) }
     bus.onOpen = { wanted.value = it; shown.value = true; raise.value++ }
     application {

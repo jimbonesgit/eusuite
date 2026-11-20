@@ -325,9 +325,10 @@ longer pass the bell); euhome's one notification needs Android's
   (shared `SessionDuringLine`) for a room with *Show what the phone did*,
   read from the record's sealed `phone-use/` and `messages-use/` files.
 
-Not yet: the desktop bell (the desktop notification bus can be watched by
-eumessages-desktop, not held; eumessages-desktop has no bell, hold or room
-rule today).
+Desktop bell (2026-11-20, DESKTOP_PARITY.md): eumessages desktop is the
+listener (keeps, and closes what may go while only in the bell), eumeter
+desktop holds every switch and shows the bell in its top bar. Desktop
+capture: `capture` on eumeter desktop's socket (eu-common FamilyCapture).
 
 ### 5.7 Capture in
 

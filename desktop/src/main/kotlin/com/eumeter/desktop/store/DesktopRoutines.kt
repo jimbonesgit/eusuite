@@ -1,0 +1,320 @@
+package com.eumeter.desktop.store
+
+import com.eumeter.app.domain.sync.SyncStamp
+import com.eumeter.common.FamilyTriggers
+import com.eumeter.desktop.model.T
+import com.eumeter.desktop.model.isLive
+import com.eumeter.desktop.model.lngOrNull
+import com.eumeter.desktop.model.strOrNull
+import com.eumeter.ui.model.PanelInputType
+import com.eumeter.ui.routine.Routine
+import com.eumeter.ui.routine.RoutineChoice
+import com.eumeter.ui.routine.RoutineRecent
+import com.eumeter.ui.routine.RoutineStep
+import com.eumeter.ui.routine.RoutineSurveyChoice
+import com.eumeter.ui.routine.RoutineTrigger
+import com.eumeter.ui.routine.RoutineValues
+import com.eumeter.ui.routine.Routines
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/**
+ * ROUTINES ON THIS COMPUTER (docs/ROUTINES.md; docs/DESKTOP_PARITY.md #1).
+ *
+ * A routine is record data: one row of the record's `settings` table
+ * (uid = key = "routine:<uid>", value = its JSON — ui-core routine/Routine.kt),
+ * merged by stamp like every settings row. So this store keeps nothing of
+ * its own: it reads and writes those rows in the MAIN record (never a room
+ * store — routines are general, §5.3). Kept per computer, never synced: the
+ * Recent list (what a routine recorded here, for Undo) and the engine's
+ * "handled through" mark and firing ledger.
+ */
+object DesktopRoutines {
+    private val recentFile get() = File(Prefs.dir, "routine-recent.json")
+
+    fun routines(store: DesktopStore): List<Routine> =
+        store.rows(RecordSettings.TABLE).mapNotNull { Routines.routineOfRow(it) }
+            .sortedWith(compareBy({ it.createdAt }, { it.uid }))
+
+    fun get(store: DesktopStore, uid: String): Routine? = routines(store).firstOrNull { it.uid == uid }
+
+    /** Saved as the person made it here: a fresh stamp, so it wins over older copies anywhere. */
+    fun save(store: DesktopStore, r: Routine): Routine? {
+        if (store.roomMode) return null
+        val stamp = SyncStamp.now()
+        val saved = r.copy(updatedAt = stamp)
+        val key = Routines.keyOf(r.uid)
+        val value = Routines.toJson(saved)
+        if (store.rows(RecordSettings.TABLE).any { it.optString("uid") == key }) {
+            store.editRow(RecordSettings.TABLE, key) { put("key", key); put("value", value); remove("deletedAt") }
+        } else {
+            store.newRow(RecordSettings.TABLE) { put("uid", key); put("key", key); put("value", value) }
+        }
+        return saved
+    }
+
+    /** Deleted here: a tombstone that travels (the value kept), so no device keeps or revives it. */
+    fun delete(store: DesktopStore, uid: String) {
+        if (store.roomMode) return
+        val key = Routines.keyOf(uid)
+        if (store.rows(RecordSettings.TABLE).any { it.optString("uid") == key && it.isLive }) store.tombstone(RecordSettings.TABLE, key)
+    }
+
+    /** A new routine: at 17:00 every day (the phone's default). */
+    fun newRoutine(): Routine {
+        val now = System.currentTimeMillis()
+        return Routine(uid = SyncStamp.newUid(), name = "", trigger = RoutineTrigger.Time(17, 0), createdAt = now, updatedAt = now)
+    }
+
+    // ── What a routine can point at: the general record only ─────────────
+
+    fun typeOf(row: JSONObject): PanelInputType =
+        runCatching { PanelInputType.valueOf(row.optString("inputType").uppercase()) }.getOrDefault(PanelInputType.STRING)
+
+    private fun nameOf(row: JSONObject): String =
+        row.optString("name").ifBlank { typeOf(row).displayName }
+
+    /** The live, unarchived general metric [uid] names, or null. */
+    fun generalMetric(store: DesktopStore, uid: String?): JSONObject? {
+        if (uid.isNullOrBlank() || store.roomMode) return null
+        return store.row(T.METRICS, uid)?.takeIf { it.isLive && !it.optBoolean("isArchived") && it.strOrNull("roomUid") == null }
+    }
+
+    /**
+     * Every general metric a routine can use, in the order they LIVE (never
+     * alphabetical) — the phone's RoutineCatalog.choices over this computer's
+     * layout: home's tiles page by page, row by row, column by column,
+     * compound tiles' insides in their order; then each general cabinet's
+     * tiles the same way; then whatever has no tile, oldest first.
+     */
+    fun choices(store: DesktopStore): List<RoutineChoice> {
+        val metrics = store.rows(T.METRICS)
+            .filter { it.isLive && !it.optBoolean("isArchived") && it.strOrNull("roomUid") == null }
+            .associateBy { it.optString("uid") }
+        val drawers = store.rows(T.DRAWERS).filter { it.isLive }
+        val drawerByUid = drawers.associateBy { it.optString("uid") }
+        val layout = store.ownLayout() ?: store.otherLayouts().maxByOrNull { it.optLong("updatedAt") }
+        val panels = layout?.optJSONArray("panels")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+        val links = layout?.optJSONArray("panelMetrics")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+            .groupBy { it.optLong("panelId") }
+        val kids = panels.filter { it.lngOrNull("parentPanelId") != null }.groupBy { it.optLong("parentPanelId") }
+        val out = LinkedHashMap<String, RoutineChoice>()
+        val skip = setOf(PanelInputType.SPACER, PanelInputType.WIDGET, PanelInputType.ROOM)
+
+        fun take(uid: String, place: String) {
+            if (uid in out) return
+            val m = metrics[uid] ?: return
+            val type = typeOf(m)
+            if (type in skip) return
+            out[uid] = RoutineChoice(uid, nameOf(m), type, place)
+        }
+        fun walk(p: JSONObject, place: String, depth: Int = 0) {
+            if (depth > 12) return
+            links[p.optLong("id")].orEmpty().sortedBy { it.optInt("position") }.forEach { take(it.optString("metricUid"), place) }
+            kids[p.optLong("id")].orEmpty().sortedBy { it.optInt("positionInParent") }.forEach { walk(it, place, depth + 1) }
+        }
+        val tops = panels.filter { it.lngOrNull("parentPanelId") == null && it.strOrNull("roomUid") == null && it.lngOrNull("roomId") == null }
+        tops.filter { it.strOrNull("drawerUid") == null }
+            .sortedWith(compareBy({ it.optInt("gridPage") }, { it.optInt("gridRow") }, { it.optInt("gridCol") }))
+            .forEach { walk(it, "Home · page ${it.optInt("gridPage") + 1}") }
+        fun roomOfCabinet(uid: String): String? {
+            var cur = drawerByUid[uid]; var hops = 0
+            while (cur != null && hops++ < 32) {
+                cur.strOrNull("roomUid")?.let { return it }
+                cur = cur.strOrNull("parentUid")?.let { drawerByUid[it] }
+            }
+            return null
+        }
+        tops.filter { it.strOrNull("drawerUid") != null }
+            .filter { drawerByUid.containsKey(it.optString("drawerUid")) && roomOfCabinet(it.optString("drawerUid")) == null }
+            .sortedWith(compareBy(
+                { drawerByUid[it.optString("drawerUid")]?.optLong("createdAt") ?: Long.MAX_VALUE }, { it.optString("drawerUid") },
+                { it.optInt("gridPage") }, { it.optInt("gridRow") }, { it.optInt("gridCol") },
+            ))
+            .forEach { walk(it, CabinetOps.placeOf(it.optString("drawerUid"), drawers)) }
+        metrics.values.sortedWith(compareBy({ it.optLong("createdAt") }, { it.optLong("id") })).forEach { take(it.optString("uid"), "No tile") }
+        return out.values.toList()
+    }
+
+    fun surveys(store: DesktopStore): List<RoutineSurveyChoice> =
+        store.rows(T.SURVEYS).filter { it.isLive && !it.optBoolean("isArchived") }
+            .sortedBy { it.optLong("createdAt") }
+            .map { RoutineSurveyChoice(it.optString("uid"), it.optString("title").ifBlank { "Survey" }) }
+
+    fun survey(store: DesktopStore, uid: String?): JSONObject? =
+        uid?.takeIf { it.isNotBlank() }?.let { store.row(T.SURVEYS, it) }?.takeIf { it.isLive }
+
+    // ── Recent (this computer only) ──────────────────────────────────────
+
+    private val _recent = MutableStateFlow(loadRecent())
+    val recent: StateFlow<List<RoutineRecent>> get() = _recent
+
+    private fun loadRecent(): List<RoutineRecent> = runCatching {
+        val a = JSONArray(recentFile.readText())
+        (0 until a.length()).mapNotNull { i ->
+            a.optJSONObject(i)?.let { o -> RoutineRecent(o.optString("routine"), o.optString("entry"), o.optString("metric"), o.optString("what"), o.optLong("at")) }
+        }
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    fun addRecent(item: RoutineRecent) {
+        val list = (listOf(item) + _recent.value.filter { it.entryUid != item.entryUid })
+            .groupBy { it.routineUid }.values.flatMap { it.take(20) }
+            .sortedByDescending { it.at }
+        _recent.value = list
+        runCatching {
+            com.eumeter.common.SafeFile.writeText(recentFile, JSONArray().apply {
+                list.forEach { put(JSONObject().put("routine", it.routineUid).put("entry", it.entryUid).put("metric", it.metricName).put("what", it.what).put("at", it.at)) }
+            }.toString(), ownerOnly = true)
+        }
+    }
+
+    fun entryLive(store: DesktopStore, uid: String): Boolean = store.row(T.ENTRIES, uid)?.isLive == true
+
+    fun undo(store: DesktopStore, entryUid: String) {
+        if (entryLive(store, entryUid)) store.tombstone(T.ENTRIES, entryUid)
+    }
+
+    // ── Asks waiting for the person ──────────────────────────────────────
+
+    /** One Ask a routine made here: answered in eumeter's window ([com.eumeter.desktop.ui.RoutineAskHost]). */
+    data class Ask(
+        val id: String,
+        val routineName: String,
+        val metricUid: String? = null,
+        val surveyUid: String? = null,
+        val what: String,
+    )
+
+    private val _asks = MutableStateFlow<List<Ask>>(emptyList())
+    val asks: StateFlow<List<Ask>> get() = _asks
+
+    fun ask(a: Ask) { synchronized(this) { if (_asks.value.none { it.id == a.id }) _asks.value = _asks.value + a } }
+    fun answered(id: String) { synchronized(this) { _asks.value = _asks.value.filter { it.id != id } } }
+}
+
+/**
+ * FIRES ROUTINES on this computer — the phone's RoutineEngine with the
+ * desktop's means (docs/ROUTINES.md §5):
+ *
+ *  - TIME: [tick] runs every 30 s while eumeter is open; every slot since the
+ *    last look fires (none older than 30 minutes: a laptop waking does not
+ *    replay the evening), with the same derived entry uids as the phone, so
+ *    both devices firing one slot record one row.
+ *  - ALARM: alarms are answered on the phone (the desktop shows one quiet
+ *    notification and records nothing, Reminders.kt), so "when an alarm is
+ *    turned off" fires on the phone only.
+ *  - FAMILY: a desktop family app fires over eumeter's socket
+ *    (eu-desk DeskTriggers, vetted there) → [onFamilyFire].
+ *
+ * Record steps write through [Ops.logEntry] with the derived uid (never into
+ * a room: this is the main record's store). Ask steps post a notification and
+ * wait in eumeter's window ([DesktopRoutines.asks]). Nothing destroys.
+ */
+class DesktopRoutineEngine(
+    private val store: DesktopStore,
+    private val notify: (String, String) -> Unit = { title, body -> DesktopNotifs.post(title, body, "appointment-soon") },
+    private val stateFile: File = File(Prefs.dir, "routine-engine.json"),
+    private val now: () -> Long = System::currentTimeMillis,
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
+) {
+    private val ledger = FamilyTriggers.Ledger()
+    private var handled = 0L
+
+    init {
+        runCatching {
+            val o = JSONObject(stateFile.readText())
+            handled = o.optLong("handled", 0L)
+            ledger.load(o.optJSONObject("ledger")?.toString())
+        }
+    }
+
+    private fun persist() {
+        runCatching {
+            com.eumeter.common.SafeFile.writeText(stateFile,
+                JSONObject().put("handled", handled).put("ledger", JSONObject(ledger.toJson())).toString(), ownerOnly = true)
+        }
+    }
+
+    private fun live(): List<Routine> = if (store.roomMode) emptyList() else DesktopRoutines.routines(store)
+
+    /** The clock's look: every time slot since the last one fires. */
+    @Synchronized
+    fun tick() {
+        val t = now()
+        if (handled <= 0L) { handled = t; persist(); return }   // the first look here: nothing before now is owed
+        val from = maxOf(minOf(handled, t), t - FamilyTriggers.LATE_LIMIT_MS)
+        val z = zone()
+        for (r in live().filter { it.enabled && it.isGeneral }) {
+            val trig = r.trigger as? RoutineTrigger.Time ?: continue
+            // An edit means "from now on": slots before it are not owed.
+            Routines.slotsBetween(trig, from, t, z).filter { it.at > r.updatedAt }
+                .forEach { slot -> runCatching { fire(r, slot.at, slot.date, slot.label) } }
+        }
+        handled = t
+        persist()
+    }
+
+    /** What [app]'s triggers routines use here (answered to that app alone). */
+    fun wantedBy(app: String): List<FamilyTriggers.Want> = Routines.wantsOf(live(), app)
+
+    /** A vetted firing from a desktop family app; returns how many routines it runs. */
+    @Synchronized
+    fun onFamilyFire(f: FamilyTriggers.Fire): Int {
+        val matching = Routines.routinesFor(live(), f)
+        if (matching.isEmpty()) return 0
+        if (!ledger.first(FamilyTriggers.ledgerKey(f), now())) return 0
+        persist()
+        val date = Instant.ofEpochMilli(f.at).atZone(zone()).toLocalDate()
+        val slot = FamilyTriggers.slotLabel(f)
+        matching.forEach { r -> runCatching { fire(r, f.at, date, slot) } }
+        return matching.size
+    }
+
+    private fun fire(routine: Routine, at: Long, date: LocalDate, slot: String) {
+        for (step in routine.steps) when (step) {
+            is RoutineStep.Record -> runCatching { record(routine, step, at, date, slot) }
+            is RoutineStep.Ask -> runCatching { ask(routine, step, slot) }
+            is RoutineStep.Unknown -> Unit
+        }
+    }
+
+    private fun record(routine: Routine, step: RoutineStep.Record, at: Long, date: LocalDate, slot: String) {
+        val metric = DesktopRoutines.generalMetric(store, step.metricUid) ?: return
+        val uid = SyncStamp.routineFireUid(routine.uid, step.id, slot)
+        if (store.row(T.ENTRIES, uid) != null) return   // written here or elsewhere, or undone: never again
+        val metricUid = metric.optString("uid")
+        val v = kotlinx.coroutines.runBlocking {
+            RoutineValues.valueFor(step, DesktopRoutines.typeOf(metric), metric.strOrNull("config"), routine, at, date, zone()) {
+                store.entriesOf(metricUid)
+                    .filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
+                    .maxByOrNull { it.optLong("timestamp") }
+                    ?.let { e -> if (e.has("valueNumeric") && !e.isNull("valueNumeric")) e.optDouble("valueNumeric") else e.lngOrNull("valueInt")?.toDouble() }
+            }
+        } ?: return
+        Ops.logEntry(
+            store, metric,
+            valueNumeric = v.numeric, valueInt = v.int, valueBool = v.bool, valueText = v.text,
+            note = Routines.NOTE_MARK + routine.name.ifBlank { "Routine" },
+            timestamp = at,
+            uid = uid,
+        )
+        DesktopRoutines.addRecent(RoutineRecent(routine.uid, uid, metric.optString("name").ifBlank { "Metric" }, v.describe, now()))
+    }
+
+    private fun ask(routine: Routine, step: RoutineStep.Ask, slot: String) {
+        val title = routine.name.ifBlank { "Routine" }
+        val what = DesktopRoutines.survey(store, step.surveyUid)?.optString("title")?.ifBlank { null }
+            ?: DesktopRoutines.generalMetric(store, step.metricUid)?.let { it.optString("name").ifBlank { DesktopRoutines.typeOf(it).displayName } }
+            ?: return
+        val id = "ask:" + routine.uid + ":" + step.id + ":" + slot
+        DesktopRoutines.ask(DesktopRoutines.Ask(id, title, step.metricUid, step.surveyUid, what))
+        runCatching { notify("$title: $what", "Open eumeter to answer") }
+    }
+}

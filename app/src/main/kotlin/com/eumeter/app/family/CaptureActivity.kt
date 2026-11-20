@@ -297,19 +297,9 @@ class CaptureActivity : ComponentActivity() {
         const val RESULT_METRIC_NAME = "metricName"
         private const val NEW = -1L
 
-        /** A one-off at [at] (local day and time), or no time. */
-        fun itemJson(text: String, at: Long?, link: String): JSONObject = JSONObject().apply {
-            put("text", text)
-            if (at == null) put("none", true)
-            else {
-                val c = java.util.Calendar.getInstance().apply { timeInMillis = at }
-                put("anchor", "%02d:%02d".format(c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE)))
-                put("once", true)
-                put("date", "%04d-%02d-%02d".format(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH)))
-            }
-            put("armed", true)
-            if (link.isNotBlank()) put("link", link)
-        }
+        /** A one-off at [at] (local day and time), or no time — eu-common's shape, shared with the desktop's door. */
+        fun itemJson(text: String, at: Long?, link: String): JSONObject =
+            com.eumeter.common.FamilyCapture.reminderItem(com.eumeter.common.FamilyCapture.Reminder(text, at, link))
 
         private fun when_(ctx: Context, t: Long): String =
             android.text.format.DateUtils.formatDateTime(ctx, t, android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_SHOW_WEEKDAY or android.text.format.DateUtils.FORMAT_ABBREV_ALL)

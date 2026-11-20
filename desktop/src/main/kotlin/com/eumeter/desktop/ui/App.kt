@@ -745,6 +745,28 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         com.eumeter.desktop.FamilyDoor.onClock = handler
         onDispose { if (com.eumeter.desktop.FamilyDoor.onClock === handler) com.eumeter.desktop.FamilyDoor.onClock = null }
     }
+    // euclock's clock-use rows on this computer (its Data › "Let eumeter record these"), sealed into
+    // the main record as the phone seals them (DesktopFamilyUse; FamilyUseFiles reads them)
+    androidx.compose.runtime.LaunchedEffect(store) { com.eumeter.desktop.store.DesktopFamilyUse.loop(store) }
+    // ROUTINES (docs/ROUTINES.md; DESKTOP_PARITY #1): time slots looked at
+    // every 30 s on the main record; family apps' firings come through the
+    // door. The same derived uids as the phone, so a slot both fire is one row.
+    val routineEngine = remember(store) { com.eumeter.desktop.store.DesktopRoutineEngine(store) }
+    // another family app's `capture` writes into the main record, after the person's say (DesktopCapture)
+    androidx.compose.runtime.DisposableEffect(store) {
+        com.eumeter.desktop.FamilyDoor.captureStore = store
+        onDispose { if (com.eumeter.desktop.FamilyDoor.captureStore === store) com.eumeter.desktop.FamilyDoor.captureStore = null }
+    }
+    androidx.compose.runtime.DisposableEffect(routineEngine) {
+        com.eumeter.desktop.FamilyDoor.routines = routineEngine
+        onDispose { if (com.eumeter.desktop.FamilyDoor.routines === routineEngine) com.eumeter.desktop.FamilyDoor.routines = null }
+    }
+    LaunchedEffect(routineEngine) {
+        while (true) {
+            runCatching { withContext(Dispatchers.IO) { routineEngine.tick() } }
+            kotlinx.coroutines.delay(30_000L)
+        }
+    }
     // Reminders fire natively (DesktopNotifs) while the app runs; the phone
     // covers every other hour. Firings converge by derived uid, so both
     // devices notifying is one row, never two.
@@ -1442,6 +1464,9 @@ IconButton(
                         }
 }
                     }
+                    // THE BELL: always here, as on the phone's header; what eumessages
+                    // desktop keeps, every switch in Settings › Notifications (DesktopBell).
+                    DesktopTrayBell(size = 32.dp)
                     // SYNC — the one control eumeter keeps for the carrying.
                     // It writes what is pending, asks eusync to carry (quick
                     // by default; Settings can make it a full check), then
@@ -2121,6 +2146,14 @@ androidx.compose.material3.Icon(
                 // every screen — the phone's root-level overlay, in the shape
                 // a desktop window wants. It records into contentStore, so a
                 // capture made inside a room lands in that room.
+                // Another family app asking to add (DesktopCapture): the main record's.
+                CaptureAskHost(store)
+                // A routine's Ask waiting here (DesktopRoutineEngine): the main record's, never a room's.
+                RoutineAskHost(
+                    store,
+                    onTakeSurvey = { id -> openSurveyId = id; goTo(Tab.SURVEYS, room = null) },
+                    onOpenNote = { uid -> openStandingUid = uid; goTo(Tab.STANDING, room = null) },
+                )
                 CaptureBar(
                     contentStore,
                     roomName = if (inRoom) room?.name else null,

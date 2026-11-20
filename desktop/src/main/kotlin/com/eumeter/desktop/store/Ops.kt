@@ -507,8 +507,12 @@ object Ops {
          *  and the only path every live capture takes). */
         timestamp: Long? = null,
         isBackfill: Boolean = false,
+        /** A DERIVED uid (a routine's firing, SyncStamp.routineFireUid): two
+         *  devices writing the same occurrence write the same row. Null = new. */
+        uid: String? = null,
     ): JSONObject = store.newRow(T.ENTRIES) {
         stampCapture()
+        uid?.let { put("uid", it) }
         timestamp?.let { put("timestamp", it) }
         put("metricId", metric.optLong("id"))
         put("metricUid", metric.optString("uid"))

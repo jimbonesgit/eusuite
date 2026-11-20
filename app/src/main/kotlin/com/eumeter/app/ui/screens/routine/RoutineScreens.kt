@@ -1,84 +1,48 @@
 package com.eumeter.app.ui.screens.routine
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eumeter.app.data.routine.RoutineCatalog
+import com.eumeter.app.data.routine.RoutineStore
 import com.eumeter.app.data.routine.RoutineValues
-import com.eumeter.app.domain.model.Metric
-import com.eumeter.look.EuConfirm
-import com.eumeter.look.EuDeleteIcon
-import com.eumeter.look.EuLabel
-import com.eumeter.look.EuNavRow
-import com.eumeter.look.EuSection
-import com.eumeter.look.EuSwitchRow
-import com.eumeter.look.EuTopBar
-import com.eumeter.ui.cabinet.FoldGroup
-import com.eumeter.ui.cabinet.FoldRow
-import com.eumeter.ui.cabinet.FoldSearchField
-import com.eumeter.ui.cabinet.FoldedGroups
-import com.eumeter.ui.cabinet.foldMatches
-import com.eumeter.ui.routine.RecordMode
 import com.eumeter.ui.routine.Routine
-import com.eumeter.ui.routine.RoutineStep
-import com.eumeter.ui.routine.RoutineTrigger
-import com.eumeter.ui.routine.Routines
-import com.eumeter.ui.routine.TextMode
-import com.eumeter.ui.time.TimePickerField
-import java.time.DayOfWeek
+import com.eumeter.ui.routine.RoutineAskMetric
+import com.eumeter.ui.routine.RoutineChoice
+import com.eumeter.ui.routine.RoutineHost
+import com.eumeter.ui.routine.RoutineRecent
+import com.eumeter.ui.routine.RoutineSurveyChoice
 
-// ── Settings › Routines ──────────────────────────────────────────────────────
-
-/**
- * EVERY ROUTINE (docs/ROUTINES.md), in the order they were made — never
- * alphabetical. A row opens its editor; "New routine" makes one.
+/*
+ * The phone's routine screens: ui-core's shared ones (routine/RoutineScreens.kt,
+ * also the desktop's), fed from this app's view model. Only the insets and the
+ * domain types are the phone's.
  */
+
+private val Screen = Modifier.statusBarsPadding().navigationBarsPadding().imePadding()
+
+private fun RoutineCatalog.Choice.shared() = RoutineChoice(uid, name, RoutineValues.typeOf(type), place)
+private fun RoutineCatalog.SurveyChoice.shared() = RoutineSurveyChoice(uid, title)
+private fun RoutineStore.Recent.shared() = RoutineRecent(routineUid, entryUid, metricName, what, at)
+
+private class PhoneRoutineHost(private val vm: RoutinesViewModel) : RoutineHost {
+    override val device = "this phone"
+    override val alarmNote = "Fires on this phone once the alarm is turned off — never while it rings, never on a snooze."
+    override val askNote = "Asked with its own input: a notification when the routine fires, or straight away when eumeter is open."
+    override fun save(r: Routine) = vm.save(r)
+    override fun delete(uid: String) = vm.delete(uid)
+    override suspend fun entryLive(uid: String) = vm.entryLive(uid)
+    override fun undo(entryUid: String, done: () -> Unit) = vm.undo(entryUid, done)
+}
+
+/** Settings › Routines. */
 @Composable
 fun RoutinesScreen(
     onBack: () -> Unit,
@@ -88,70 +52,11 @@ fun RoutinesScreen(
 ) {
     val routines by viewModel.routines.collectAsStateWithLifecycle()
     val choices by viewModel.choices.collectAsStateWithLifecycle()
-    val names = remember(choices) { choices.associate { it.uid to it.name } }
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        EuTopBar("Routines", onBack = onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "A routine is a moment and what follows it: at a time, or when an alarm is turned off, " +
-                    "record a value or ask for one.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            routines.forEach { r ->
-                EuNavRow(
-                    label = r.name.ifBlank { "Untitled routine" } + if (r.enabled) "" else " (off)",
-                    about = Routines.describe(r.trigger) { names[it] } + stepsSummary(r, names),
-                    onClick = { onOpen(r.uid) },
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            }
-            Spacer(Modifier.height(16.dp))
-            FilledTonalButton(onClick = onNew) { EuLabel("New routine") }
-            Spacer(Modifier.height(24.dp))
-        }
-    }
+    val shared = remember(choices) { choices.map { it.shared() } }
+    com.eumeter.ui.routine.RoutinesScreen(routines, shared, onBack, onOpen, onNew, Screen)
 }
 
-private fun stepsSummary(r: Routine, names: Map<String, String>): String {
-    if (r.steps.isEmpty()) return ""
-    return " → " + r.steps.joinToString(", ") { stepLine(it, names, emptyMap()) }
-}
-
-private fun stepLine(s: RoutineStep, names: Map<String, String>, surveys: Map<String, String>): String = when (s) {
-    is RoutineStep.Record -> {
-        val target = names[s.metricUid] ?: "a metric"
-        when (s.mode) {
-            RecordMode.TRUE -> "$target: yes"
-            RecordMode.FALSE -> "$target: no"
-            RecordMode.NUMBER -> "$target: ${num(s.number)}"
-            RecordMode.ADD -> "$target +${num(s.number ?: 1.0)}"
-            RecordMode.TEXT -> when (s.textMode) {
-                TextMode.FIXED -> "$target: “${s.text}”"
-                TextMode.CYCLE -> "$target: " + s.list.filter { it.isNotBlank() }.joinToString(" → ")
-                TextMode.BY_TIME -> "$target by time of day"
-            }
-        }
-    }
-    is RoutineStep.Ask -> "ask " + (s.surveyUid?.let { surveys[it] ?: "a survey" } ?: names[s.metricUid] ?: "a metric")
-    is RoutineStep.Unknown -> "a step this version can't run"
-}
-
-private fun num(d: Double?): String = when {
-    d == null -> "?"
-    d == Math.floor(d) && !d.isInfinite() -> d.toLong().toString()
-    else -> d.toString()
-}
-
-// ── One routine ──────────────────────────────────────────────────────────────
-
-/**
- * A ROUTINE'S EDITOR — the plain case on one screen (docs/ROUTINES.md §5.5):
- * its name, when it fires, what follows, on/off. Leaving keeps what was
- * changed (an editor saves; nothing typed is lost); Delete asks first.
- */
+/** A routine's editor; from an alarm's settings, a new one on that alarm. */
 @Composable
 fun RoutineEditorScreen(
     uid: String?,
@@ -163,538 +68,21 @@ fun RoutineEditorScreen(
     val surveys by viewModel.surveys.collectAsStateWithLifecycle()
     val familyOffers by viewModel.familyOffers.collectAsStateWithLifecycle()
     val recentAll by viewModel.recent.collectAsStateWithLifecycle()
-    val names = remember(choices) { choices.associate { it.uid to it.name } }
-    val surveyNames = remember(surveys) { surveys.associate { it.uid to it.title } }
-
-    var original by remember { mutableStateOf<Routine?>(null) }
-    var draft by remember { mutableStateOf<Routine?>(null) }
-    LaunchedEffect(uid, alarmMetricId) {
-        val r = uid?.let { viewModel.get(it) } ?: viewModel.newRoutine(alarmMetricId)
-        original = if (uid != null) r else null
-        draft = r
-    }
-    val d = draft ?: return
-    var askDelete by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<Pair<Int, RoutineStep>?>(null) }
-    var pickAlarm by remember { mutableStateOf(false) }
-    var pickFamily by remember { mutableStateOf(false) }
-    var pickParam by remember { mutableStateOf<com.eumeter.common.FamilyTriggers.Param?>(null) }
-
-    fun leave() {
-        val r = draft
-        // An untouched new routine with nothing in it is not kept.
-        val worthKeeping = r != null && (original != null || r.steps.isNotEmpty() || r.name.isNotBlank())
-        if (r != null && worthKeeping && r != original) viewModel.save(r)
-        onBack()
-    }
-    BackHandler { leave() }
-
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        EuTopBar(if (original == null) "New routine" else "Routine", onBack = { leave() }) {
-            if (original != null) IconButton(onClick = { askDelete = true }) { EuDeleteIcon("Delete routine") }
-        }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = d.name,
-                onValueChange = { draft = d.copy(name = it) },
-                label = { Text("Name") },
-                placeholder = { Text("Evening") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(4.dp))
-            EuSwitchRow("On", d.enabled, { draft = d.copy(enabled = it) })
-
-            Spacer(Modifier.height(16.dp))
-            EuSection("When")
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = d.trigger is RoutineTrigger.Time,
-                    onClick = { if (d.trigger !is RoutineTrigger.Time) draft = d.copy(trigger = RoutineTrigger.Time(17, 0)) },
-                    label = { EuLabel("At a time") },
-                )
-                FilterChip(
-                    selected = d.trigger is RoutineTrigger.Alarm,
-                    onClick = { if (d.trigger !is RoutineTrigger.Alarm) draft = d.copy(trigger = RoutineTrigger.Alarm(null)) },
-                    label = { EuLabel("When an alarm is turned off") },
-                )
-                // Another family app's trigger (R2): only when an installed app offers one.
-                if (familyOffers.isNotEmpty() || d.trigger is RoutineTrigger.Family) FilterChip(
-                    selected = d.trigger is RoutineTrigger.Family,
-                    onClick = { pickFamily = true },
-                    label = { EuLabel("From an app") },
-                )
-            }
-            when (val t = d.trigger) {
-                is RoutineTrigger.Time -> {
-                    TimePickerField("Time", t.hhmm) { v ->
-                        Routines.parseHhmm(v)?.let { (h, m) -> draft = d.copy(trigger = t.copy(hour = h, minute = m)) }
-                    }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DayOfWeek.values().forEach { day ->
-                            val on = day in t.days
-                            FilterChip(
-                                selected = on,
-                                onClick = {
-                                    val next = if (on) t.days - day else t.days + day
-                                    // At least one day: a routine with none would never fire.
-                                    if (next.isNotEmpty()) draft = d.copy(trigger = t.copy(days = next))
-                                },
-                                label = { EuLabel(day.name.take(1) + day.name.substring(1, 3).lowercase()) },
-                            )
-                        }
-                    }
-                }
-                is RoutineTrigger.Alarm -> {
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(onClick = { pickAlarm = true }, modifier = Modifier.fillMaxWidth()) {
-                        EuLabel(t.alarmUid?.let { names[it] ?: "An alarm no longer here" } ?: "Any alarm")
-                    }
-                    Text(
-                        "Fires on this phone once the alarm is turned off — never while it rings, never on a snooze.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                is RoutineTrigger.Family -> {
-                    val offer = remember(familyOffers, t.app, t.trigger) {
-                        familyOffers.firstOrNull { it.app == t.app }?.triggers?.firstOrNull { it.id == t.trigger }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(onClick = { pickFamily = true }, modifier = Modifier.fillMaxWidth()) {
-                        EuLabel(t.app + " · " + (offer?.label ?: t.label.ifBlank { t.trigger }))
-                    }
-                    offer?.params?.forEach { p ->
-                        val v = t.params[p.key]?.takeIf { it.isNotBlank() && it != com.eumeter.common.FamilyTriggers.ANY }
-                        OutlinedButton(onClick = { pickParam = p }, modifier = Modifier.fillMaxWidth()) {
-                            EuLabel(v?.let { x -> p.choices.firstOrNull { it.value == x }?.label ?: t.paramLabels[x] ?: x } ?: p.anyLabel)
-                        }
-                    }
-                    val note = offer?.note ?: familyOffers.firstOrNull { it.app == t.app }?.note
-                    Text(
-                        if (offer == null) "${t.app} doesn't offer this on this phone right now; the routine waits until it does."
-                        else note ?: "Fires on this phone when ${t.app} says so.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                is RoutineTrigger.Unknown -> Text(
-                    "This routine's trigger comes from a newer version of eumeter; it is kept as it is.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Spacer(Modifier.height(20.dp))
-            EuSection("Then", "In this order.")
-            Spacer(Modifier.height(6.dp))
-            d.steps.forEachIndexed { i, s ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        "${i + 1}. " + stepLine(s, names, surveyNames).replaceFirstChar { it.uppercase() },
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).clickable(enabled = s !is RoutineStep.Unknown) { editing = i to s }.padding(vertical = 10.dp),
-                    )
-                    if (i > 0) IconButton(onClick = {
-                        val l = d.steps.toMutableList(); l.add(i - 1, l.removeAt(i)); draft = d.copy(steps = l)
-                    }) { Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Move up") }
-                    IconButton(onClick = { draft = d.copy(steps = d.steps.filterIndexed { j, _ -> j != i }) }) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Remove step")
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { editing = -1 to RoutineStep.Record(Routines.newStepId(), "") }) { EuLabel("+ Record") }
-                FilledTonalButton(onClick = { editing = -1 to RoutineStep.Ask(Routines.newStepId()) }) { EuLabel("+ Ask") }
-            }
-
-            // RECENT: what this routine recorded on this phone, each with Undo.
-            val recent = remember(recentAll, d.uid) { recentAll.filter { it.routineUid == d.uid }.take(10) }
-            if (recent.isNotEmpty()) {
-                Spacer(Modifier.height(20.dp))
-                EuSection("Recent", "What it recorded on this phone.")
-                Spacer(Modifier.height(4.dp))
-                recent.forEach { item -> RecentRow(item, viewModel) }
-            }
-            Spacer(Modifier.height(24.dp))
-            FilledTonalButton(onClick = { leave() }) { EuLabel("Done") }
-            Spacer(Modifier.height(24.dp))
-        }
-    }
-
-    editing?.let { (index, step) ->
-        StepDialog(
-            step = step, choices = choices, surveys = surveys,
-            onDone = { s ->
-                val l = d.steps.toMutableList()
-                if (index < 0) l += s else l[index] = s
-                draft = d.copy(steps = l)
-                editing = null
-            },
-            onDismiss = { editing = null },
-        )
-    }
-    if (pickAlarm) {
-        val alarms = remember(choices) { choices.filter { it.type == Metric.InputType.ALARM } }
-        MetricPickDialog(
-            title = "Which alarm?",
-            choices = alarms,
-            extraTop = "Any alarm",
-            onExtraTop = { draft = d.copy(trigger = RoutineTrigger.Alarm(null)); pickAlarm = false },
-            onPick = { c -> draft = d.copy(trigger = RoutineTrigger.Alarm(c.uid)); pickAlarm = false },
-            onDismiss = { pickAlarm = false },
-        )
-    }
-    if (pickFamily) {
-        FamilyTriggerPickDialog(
-            offers = familyOffers,
-            onPick = { app, offer ->
-                draft = d.copy(trigger = RoutineTrigger.Family(app, offer.id, label = offer.label))
-                pickFamily = false
-            },
-            onDismiss = { pickFamily = false },
-        )
-    }
-    pickParam?.let { p ->
-        val t = d.trigger as? RoutineTrigger.Family
-        if (t == null) pickParam = null
-        else ParamPickDialog(
-            param = p,
-            onPick = { c ->
-                val params = if (c == null) t.params - p.key else t.params + (p.key to c.value)
-                val labels = if (c == null) t.paramLabels else t.paramLabels + (c.value to c.label)
-                draft = d.copy(trigger = t.copy(params = params, paramLabels = labels.filterKeys { it in params.values }))
-                pickParam = null
-            },
-            onDismiss = { pickParam = null },
-        )
-    }
-    if (askDelete) {
-        EuConfirm(
-            title = "Delete “${d.name.ifBlank { "this routine" }}”?",
-            text = "It stops firing on every device. What it already recorded stays in the record.",
-            confirm = "Delete",
-            destructive = true,
-            onConfirm = { askDelete = false; viewModel.delete(d.uid); onBack() },
-            onDismiss = { askDelete = false },
-        )
-    }
-}
-
-@Composable
-private fun RecentRow(item: com.eumeter.app.data.routine.RoutineStore.Recent, viewModel: RoutinesViewModel) {
-    var tick by remember { mutableStateOf(0) }
-    val live by produceState<Boolean?>(null, item.entryUid, tick) { value = viewModel.entryLive(item.entryUid) }
-    var ask by remember { mutableStateOf(false) }
-    val time = remember(item.at) { java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(item.at)) }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        SelectionContainer(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Column {
-                Text("${item.metricName}: ${item.what}", style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(time + if (live == false) " · undone" else "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (live == true) TextButton(onClick = { ask = true }) { EuLabel("Undo", color = MaterialTheme.colorScheme.error) }
-    }
-    if (ask) EuConfirm(
-        title = "Undo this entry?",
-        text = "${item.metricName}: ${item.what} leaves the record, on every device.",
-        confirm = "Undo",
-        destructive = true,
-        onConfirm = { ask = false; viewModel.undo(item.entryUid) { tick++ } },
-        onDismiss = { ask = false },
+    val host = remember(viewModel) { PhoneRoutineHost(viewModel) }
+    com.eumeter.ui.routine.RoutineEditorScreen(
+        uid = uid,
+        load = { uid?.let { viewModel.get(it) } ?: viewModel.newRoutine(alarmMetricId) },
+        choices = remember(choices) { choices.map { it.shared() } },
+        surveys = remember(surveys) { surveys.map { it.shared() } },
+        familyOffers = familyOffers,
+        recentAll = remember(recentAll) { recentAll.map { it.shared() } },
+        host = host,
+        onBack = onBack,
+        modifier = Screen,
     )
 }
 
-// ── A step's own small editor ────────────────────────────────────────────────
-
-private val ASKABLE = setOf(
-    Metric.InputType.BOOLEAN, Metric.InputType.NUMERIC, Metric.InputType.INTEGER, Metric.InputType.STRING,
-    Metric.InputType.MULTIPLE_CHOICE, Metric.InputType.SURVEY, Metric.InputType.NOTE, Metric.InputType.TODO,
-)
-
-@Composable
-private fun StepDialog(
-    step: RoutineStep,
-    choices: List<RoutineCatalog.Choice>,
-    surveys: List<RoutineCatalog.SurveyChoice>,
-    onDone: (RoutineStep) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var s by remember(step) { mutableStateOf(step) }
-    var picking by remember { mutableStateOf(false) }
-    val byUid = remember(choices) { choices.associateBy { it.uid } }
-    val record = s as? RoutineStep.Record
-    val ask = s as? RoutineStep.Ask
-    val target = record?.let { byUid[it.metricUid] } ?: ask?.metricUid?.let { byUid[it] }
-    val ready = when {
-        record != null -> target != null && record.mode in RoutineValues.modesFor(target.type) && when (record.mode) {
-            RecordMode.NUMBER -> record.number != null
-            RecordMode.TEXT -> when (record.textMode) {
-                TextMode.FIXED -> record.text.isNotBlank()
-                TextMode.CYCLE -> record.list.any { it.isNotBlank() }
-                TextMode.BY_TIME -> Routines.parseByTime(record.list).isNotEmpty()
-            }
-            else -> true
-        }
-        ask != null -> target != null || ask.surveyUid != null
-        else -> false
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (record != null) "Record" else "Ask") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) {
-                    EuLabel(
-                        target?.name
-                            ?: ask?.surveyUid?.let { su -> surveys.firstOrNull { it.uid == su }?.title }
-                            ?: "Choose…",
-                    )
-                }
-                if (record != null && target != null) {
-                    val modes = RoutineValues.modesFor(target.type)
-                    Spacer(Modifier.height(8.dp))
-                    if (modes.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        modes.forEach { m ->
-                            FilterChip(
-                                selected = record.mode == m,
-                                onClick = { s = record.copy(mode = m) },
-                                label = { EuLabel(when (m) { RecordMode.TRUE -> "Yes"; RecordMode.FALSE -> "No"; RecordMode.ADD -> "Add"; RecordMode.NUMBER -> "Set to"; RecordMode.TEXT -> "Text" }) },
-                            )
-                        }
-                    }
-                    when (record.mode) {
-                        RecordMode.ADD, RecordMode.NUMBER -> {
-                            var text by remember(record.id, record.mode) { mutableStateOf(record.number?.let(::num) ?: if (record.mode == RecordMode.ADD) "1" else "") }
-                            LaunchedEffect(Unit) { if (record.mode == RecordMode.ADD && record.number == null) s = record.copy(number = 1.0) }
-                            OutlinedTextField(
-                                value = text,
-                                onValueChange = { v -> text = v; s = record.copy(number = v.trim().replace(',', '.').toDoubleOrNull()) },
-                                label = { Text(if (record.mode == RecordMode.ADD) "Add" else "Value") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        RecordMode.TEXT -> {
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextMode.values().forEach { tm ->
-                                    FilterChip(
-                                        selected = record.textMode == tm,
-                                        onClick = { s = record.copy(textMode = tm) },
-                                        label = { EuLabel(when (tm) { TextMode.FIXED -> "Fixed"; TextMode.CYCLE -> "Cycle"; TextMode.BY_TIME -> "By time of day" }) },
-                                    )
-                                }
-                            }
-                            when (record.textMode) {
-                                TextMode.FIXED -> OutlinedTextField(
-                                    value = record.text,
-                                    onValueChange = { s = record.copy(text = it) },
-                                    label = { Text("Text") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                TextMode.CYCLE, TextMode.BY_TIME -> {
-                                    var text by remember(record.id, record.textMode) { mutableStateOf(record.list.joinToString("\n")) }
-                                    OutlinedTextField(
-                                        value = text,
-                                        onValueChange = { v -> text = v; s = record.copy(list = v.split('\n')) },
-                                        label = { Text(if (record.textMode == TextMode.CYCLE) "One per line, in order" else "One per line: HH:mm=value") },
-                                        placeholder = { Text(if (record.textMode == TextMode.CYCLE) "morning\nafternoon\nevening" else "06:00=morning\n12:00=afternoon\n17:00=evening") },
-                                        minLines = 3,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                            }
-                            Text(
-                                "{time}, {date} and {routine} are filled in when it fires." +
-                                    if (record.textMode == TextMode.CYCLE) " The next value is taken each day it fires." else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        else -> Unit
-                    }
-                }
-                if (ask != null) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Asked with its own input: a notification when the routine fires, or straight away when eumeter is open.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        },
-        confirmButton = { FilledTonalButton(onClick = { onDone(s) }, enabled = ready) { EuLabel("Done") } },
-        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
-    )
-    if (picking) {
-        if (record != null) {
-            MetricPickDialog(
-                title = "Record into",
-                choices = choices.filter { RoutineValues.canRecord(it.type) },
-                onPick = { c ->
-                    val modes = RoutineValues.modesFor(c.type)
-                    s = record.copy(metricUid = c.uid, mode = if (record.mode in modes) record.mode else modes.first())
-                    picking = false
-                },
-                onDismiss = { picking = false },
-            )
-        } else if (ask != null) {
-            MetricPickDialog(
-                title = "Ask for",
-                choices = choices.filter { it.type in ASKABLE },
-                surveys = surveys,
-                onPick = { c -> s = ask.copy(metricUid = c.uid, surveyUid = null); picking = false },
-                onPickSurvey = { sv -> s = ask.copy(metricUid = null, surveyUid = sv.uid); picking = false },
-                onDismiss = { picking = false },
-            )
-        }
-    }
-}
-
-/**
- * A metric chooser in the family's folded shape (FoldedGroups): one group
- * per place, in the order places and tiles sit (RoutineCatalog.choices) —
- * never A–Z — and a search that opens whatever matches.
- */
-@Composable
-private fun MetricPickDialog(
-    title: String,
-    choices: List<RoutineCatalog.Choice>,
-    onPick: (RoutineCatalog.Choice) -> Unit,
-    onDismiss: () -> Unit,
-    surveys: List<RoutineCatalog.SurveyChoice> = emptyList(),
-    onPickSurvey: (RoutineCatalog.SurveyChoice) -> Unit = {},
-    extraTop: String? = null,
-    onExtraTop: () -> Unit = {},
-) {
-    var query by remember { mutableStateOf("") }
-    val q = query.trim()
-    // Items are Any: a metric choice or a survey choice.
-    val groups = remember(choices, surveys, q) {
-        val shown = choices.filter { foldMatches(q, it.name, it.type.displayName, it.place) }
-        val places = LinkedHashMap<String, MutableList<Any>>()
-        shown.forEach { places.getOrPut(it.place) { mutableListOf() }.add(it) }
-        val out = places.map { (place, items) -> FoldGroup<Any>("p:$place", place, items) }.toMutableList()
-        val sv = surveys.filter { foldMatches(q, it.title, "survey") }
-        if (sv.isNotEmpty()) out += FoldGroup<Any>("surveys", "Surveys", sv)
-        out.toList()
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
-                if (extraTop != null) {
-                    FoldRow(extraTop, onClick = onExtraTop)
-                    HorizontalDivider()
-                }
-                FoldSearchField(query, { query = it })
-                Spacer(Modifier.height(6.dp))
-                FoldedGroups(
-                    groups = groups, query = q,
-                    itemKey = { (it as? RoutineCatalog.Choice)?.let { c -> "m:" + c.uid } ?: ("s:" + (it as RoutineCatalog.SurveyChoice).uid) },
-                    maxHeight = 380.dp,
-                    emptyText = "Nothing to choose from yet.", noMatchText = "Nothing matches “$q”.",
-                ) { item ->
-                    when (item) {
-                        is RoutineCatalog.Choice -> FoldRow(item.name, detail = item.type.displayName, onClick = { onPick(item) })
-                        is RoutineCatalog.SurveyChoice -> FoldRow(item.title, detail = "Survey", onClick = { onPickSurvey(item) })
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
-    )
-}
-
-/**
- * TRIGGERS FROM THE FAMILY (R2), in the family's folded shape: one group per
- * app that offers any, in the family's order (EuApps.ALL, never A–Z), its
- * triggers in the order the app lists them; a search opens what matches.
- */
-@Composable
-private fun FamilyTriggerPickDialog(
-    offers: List<com.eumeter.common.FamilyTriggers.Offers>,
-    onPick: (String, com.eumeter.common.FamilyTriggers.Offer) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var query by remember { mutableStateOf("") }
-    val q = query.trim()
-    val groups = remember(offers, q) {
-        offers.mapNotNull { o ->
-            val shown = o.triggers.filter { foldMatches(q, it.label, o.app) }.map { o.app to it }
-            if (shown.isEmpty()) null else FoldGroup(o.app, o.app, shown)
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("When an app says so") },
-        text = {
-            Column {
-                if (offers.sumOf { it.triggers.size } > 6) {
-                    FoldSearchField(query, { query = it })
-                    Spacer(Modifier.height(6.dp))
-                }
-                FoldedGroups(
-                    groups = groups, query = q,
-                    itemKey = { (app, t) -> app + ":" + t.id },
-                    maxHeight = 380.dp,
-                    emptyText = "No family app on this phone offers a trigger yet.", noMatchText = "Nothing matches “$q”.",
-                ) { (app, t) -> FoldRow(t.label, onClick = { onPick(app, t) }) }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
-    )
-}
-
-/** One parameter of a family trigger: "any" first, then the app's choices in its own order. */
-@Composable
-private fun ParamPickDialog(
-    param: com.eumeter.common.FamilyTriggers.Param,
-    onPick: (com.eumeter.common.FamilyTriggers.Choice?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var query by remember { mutableStateOf("") }
-    val q = query.trim()
-    val shown = remember(param, q) { param.choices.filter { foldMatches(q, it.label) } }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(param.label) },
-        text = {
-            Column {
-                FoldRow(param.anyLabel, onClick = { onPick(null) })
-                HorizontalDivider()
-                if (param.choices.size > 8) {
-                    FoldSearchField(query, { query = it })
-                    Spacer(Modifier.height(6.dp))
-                }
-                Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-                    shown.forEach { c -> FoldRow(c.label, onClick = { onPick(c) }) }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
-    )
-}
-
-// ── A routine's Ask ──────────────────────────────────────────────────────────
-
-/**
- * WHAT A ROUTINE ASKS, answered here: the metric's value in the kind of
- * input it takes (Yes/No, a number, a choice, a text), saved as an ordinary
- * entry of the general record. Opened from the routine's notification, or
- * straight away when eumeter was in front.
- */
+/** What a routine asks, answered here (from its notification, or at once when eumeter was in front). */
 @Composable
 fun RoutineAskScreen(
     metricId: Long,
@@ -702,66 +90,15 @@ fun RoutineAskScreen(
     onBack: () -> Unit,
     viewModel: RoutinesViewModel = hiltViewModel(),
 ) {
-    val metric by produceState<Metric?>(null, metricId) { value = viewModel.metric(metricId) }
-    val routine = remember(routineUid) { routineUid?.let { viewModel.get(it) } }
-    val m = metric
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        EuTopBar(routine?.name?.ifBlank { null } ?: "Routine", onBack = onBack)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            if (m == null) return@Column
-            SelectionContainer { Text(m.name.ifBlank { m.inputType.displayName }, style = MaterialTheme.typography.headlineSmall) }
-            m.description?.takeIf { it.isNotBlank() }?.let {
-                SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            Spacer(Modifier.height(16.dp))
-            when (m.inputType) {
-                Metric.InputType.BOOLEAN -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FilledTonalButton(onClick = { viewModel.answer(m.id, bool = true, done = onBack) }) { EuLabel("Yes") }
-                    FilledTonalButton(onClick = { viewModel.answer(m.id, bool = false, done = onBack) }) { EuLabel("No") }
-                }
-                Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
-                    var text by remember { mutableStateOf("") }
-                    val v = text.trim().replace(',', '.').toDoubleOrNull()
-                    OutlinedTextField(
-                        value = text, onValueChange = { text = it },
-                        label = { Text("Value" + (m.unit?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    FilledTonalButton(enabled = v != null, onClick = {
-                        if (m.inputType == Metric.InputType.INTEGER) viewModel.answer(m.id, int = Math.round(v!!), done = onBack)
-                        else viewModel.answer(m.id, numeric = v, done = onBack)
-                    }) { EuLabel("Save") }
-                }
-                Metric.InputType.MULTIPLE_CHOICE -> {
-                    val options = remember(m.config) {
-                        runCatching {
-                            val a = org.json.JSONObject(m.config ?: "{}").optJSONArray("options")
-                            (0 until (a?.length() ?: 0)).map { a!!.getString(it) }
-                        }.getOrDefault(emptyList())
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        options.forEach { o ->
-                            FilledTonalButton(onClick = { viewModel.answer(m.id, text = o, done = onBack) }, modifier = Modifier.fillMaxWidth()) { EuLabel(o) }
-                        }
-                    }
-                }
-                Metric.InputType.STRING -> {
-                    var text by remember { mutableStateOf("") }
-                    OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Text") }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(12.dp))
-                    FilledTonalButton(enabled = text.isNotBlank(), onClick = { viewModel.answer(m.id, text = text.trim(), done = onBack) }) { EuLabel("Save") }
-                }
-                else -> Text(
-                    "This kind is answered on its tile.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onBack) { EuLabel("Not now") }
-        }
+    val metric by produceState<RoutineAskMetric?>(null, metricId) {
+        value = viewModel.metric(metricId)?.let { RoutineAskMetric(it.name, RoutineValues.typeOf(it.inputType), it.description, it.unit, it.config) }
     }
+    val routine = remember(routineUid) { routineUid?.let { viewModel.get(it) } }
+    com.eumeter.ui.routine.RoutineAskScreen(
+        title = routine?.name.orEmpty(),
+        metric = metric,
+        onAnswer = { n, i, b, t -> viewModel.answer(metricId, numeric = n, int = i, bool = b, text = t, done = onBack) },
+        onBack = onBack,
+        modifier = Screen,
+    )
 }

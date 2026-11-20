@@ -24,7 +24,7 @@ every tile grid in the app's desktop program show with ui-core's
 
 | App | Desktop program | Shares the phone's code | Grids (§13) | Recent phone work missing on desktop |
 |---|---|---|---|---|
-| eumeter | yes (`desktop/`) | ui-core, eu-look, core-sync | yes: `PanelGridLayout` + `EditTileGrid` (HomeEditGrid) | routines (R1/R2) not run; "only in the bell" not acted on; no capture door for other apps |
+| eumeter | yes (`desktop/`) | ui-core, eu-look, core-sync | yes: `PanelGridLayout` + `EditTileGrid` (HomeEditGrid) | none of the ranked gaps left (routines, bell, capture door closed 2026-11-20) |
 | eusync | yes (`eusync-desktop/`) | eusync-core | no tile grid | none found |
 | euhome | no, on purpose | – | – | phone launcher (see below) |
 | eumaps | no program; the web app runs in a browser | the web app is one code | no tile grid | Android-only background location |
@@ -35,7 +35,7 @@ every tile grid in the app's desktop program show with ui-core's
 | eubrowser | yes (Firefox + our layer) | the layer | – | none known (see `eubrowser/CLAUDE.md`) |
 | eumail | no | – | – | the whole app (Thunderbird for Android + layer) |
 | eulock | yes (`eulock-desktop/`) | eulock-core, eulock-ui (all screens) | no tile grid (the 24 words are a table, not tiles) | none: backups (Protect) are on the desktop and back up every running app that offers `backup` |
-| euclock | **yes, new today** (`euclock-desktop/`) | euclock `core/` + `shared/` (tabs, stopwatch pieces), ui-core `ClockConfig` | no tile grid | data page, giving a run to an eumeter metric, `clock-use` rows, the richer editor (see below) |
+| euclock | **yes, new today** (`euclock-desktop/`) | euclock `core/` + `shared/` (tabs, stopwatch pieces), ui-core `ClockConfig` | no tile grid | data page, `clock-use` rows, the richer editor (see below) |
 
 ## eumeter
 
@@ -53,9 +53,9 @@ every tile grid in the app's desktop program show with ui-core's
 | euclock's clock ops (d0ea45f) | yes | **yes, added today** | `desktop/store/ClockDesk.kt`; same patching code as the phone (ui-core `ClockConfig`, moved there from `app/` today) |
 | "In euclock" in the metric editor (d0ea45f) | yes | **yes, added today** | MetricEditorScreen; opens `eu://euclock/item/<uid>` over euclock's socket or starts it with `--link=` |
 | `clock-use` / `messages-use` / `weather-use` streams | yes | yes | desktop `FamilyUseFiles.STREAMS` reads all three |
-| Routines R1 (352b075) and family triggers R2 (9bd6b04) | yes | **no** | the desktop door answers `triggers-wanted`/`trigger` but wants none and runs none: there is no routine engine on the desktop |
-| "Only in the bell", "always through" (c5de133, fc0baa7, 8941732) | yes (bell in euhome, switches in eumeter) | **partly** | desktop eumeter writes `context.json` with `onlyInBellNow`, but nothing on the desktop holds notifications back: there is no desktop bell |
-| Capture `entry` from other apps (8c1cfba) | yes | **no** | no capture op on the desktop door, so euclock desktop can't give a run to a metric |
+| Routines R1 (352b075) and family triggers R2 (9bd6b04) | yes | **yes, added 2026-11-20** | Settings › Routines and the editor are the phone's screens, moved to ui-core `routine/RoutineScreens.kt` (+ `RoutineValues.kt`); `DesktopRoutineEngine` fires time slots (every 30 s while open, none older than 30 min) and family firings through the door, with the phone's derived entry uids; Ask steps notify and wait in the window (`RoutineAskHost`). Alarm triggers fire on the phone only (desktop alarms are a notification, never answered). euclock desktop offers its stopwatch triggers too (`core/Triggers.kt`, shared with the phone) |
+| "Only in the bell", "always through" (c5de133, fc0baa7, 8941732) | yes (bell in euhome, switches in eumeter) | **yes, added 2026-11-20** | the listener is eumessages desktop (`Bell.kt`, it already watches the notification bus): keeps by eumeter's switches, closes takeable notifications the moment the desktop names them while only-in-the-bell (always, or a room's rule via `context.json`), holds its own deliveries, one "N came while you were in X" at the end. Every switch is eumeter desktop's (Settings › Notifications, `DesktopBell`), the bell is in its top bar; view and settings section are ui-core `bell/Bell.kt`, which the phone's TrayBell now uses too; rules eu-common `NotifBell`, history `BellBook`, wire `DeskBell`. Not on the desktop: "always through" (eumessages desktop has no per-conversation setting yet), so nothing passes by conversation; family programs' own notifications (eumeter's alarms) are kept but never taken down |
+| Capture `entry` from other apps (8c1cfba) | yes | **yes, added 2026-11-20** | `capture` on the door (eu-common `FamilyCapture`, the phone's extras): `entry` and `reminder`, asked in eumeter's window the first time (`CaptureAskHost`), "without asking" per app, listed and turned off in Settings › Family (`DesktopCapture`); the caller waits for the answer up to 10 min |
 | Alarm ring sound picker (in progress by another agent) | yes | not needed | on purpose: on the desktop an alarm is one quiet notification and the phone rings (Jim, 2026-09-24) |
 
 On purpose phone only: exact alarms and the ring service (the phone rings,
@@ -181,10 +181,8 @@ Missing on the desktop, compared with the phone:
 |---|---|---|
 | The editor is a typed desktop editor, not the phone's | the phone's `Editor.kt` was being changed for the shared sound picker today; once that lands, move it to `shared/` and drop `DeskEditor.kt` | S |
 | Data page | the phone's `DataPage.kt` uses an Android share Intent for the CSV; move the figures into `shared/`, export through a file chooser | S |
-| Give a run or lap to an eumeter metric | eumeter desktop has no capture door (see eumeter) | M |
 | `clock-use` rows offered to eumeter | needs the `use` op on the desktop socket and eumeter desktop asking for it | S |
 | A ring that snoozes | on purpose: on the desktop alarms are one notification, the phone rings | – |
-| Backups through eulock | neither the phone nor the desktop euclock offers `backup` yet; add both together | S |
 
 ## Pickers, edit modes, list controls: the whole family
 
@@ -201,16 +199,22 @@ Missing on the desktop, compared with the phone:
 
 | # | What | Apps | Size |
 |---|---|---|---|
-| 1 | Routines on the desktop: run R1 routines and take R2 triggers (the door already answers; it wants none) | eumeter desktop | L |
-| 2 | "Only in the bell" on the desktop: hold notifications while a room's rule is on (GNOME do-not-disturb or eumessages desktop holding), "always through" passing | eumeter desktop, eumessages desktop | M |
-| 3 | A capture door on eumeter desktop (`entry` and the rest), then euclock desktop's "Give to an eumeter metric" | eumeter desktop, euclock desktop | M |
+| 1 | "Always through" conversations on eumessages desktop, so they pass the desktop bell | eumessages desktop | S |
 | 4 | `ArrangedGrid`'s showing mode onto `PanelGridLayout` (needs a lazy mode, or Jim's word that folders stay lazy) | ui-core (eufiles both) | M |
 | 5 | euweather desktop: core as source, screens into a shared folder, a window | euweather | L |
 | 6 | euclock: the editor and the data page into `shared/` (after the sound picker lands), `clock-use` from the desktop | euclock | S each |
-| 7 | euclock `backup` on phone and desktop, so eulock protects it | euclock | S |
 | 8 | eumail desktop (Thunderbird + layer), when Jim wants it | eumail | L |
 
 ## Fixed in this pass (2026-11-20)
+
+Second pass (the four ranked gaps; compiled and unit-tested, nothing on hardware):
+
+- **Routines on eumeter desktop** (was #1): shared screens + engine, above.
+- **The bell on the desktop** (was #2): eumessages desktop listens, eumeter desktop holds the switches and shows it; the phone's TrayBell draws with the same ui-core view.
+- **Capture door** (was #3): `capture` on eumeter desktop's socket; **euclock desktop "Give to an eumeter metric"** for runs, laps and "when it stops" (`DeskGive.kt`), as on the phone.
+- **euclock backups** (was #7): phone `FamilyOffers.backup/restore` (EuBackup, staged, applied in the new `EuclockApp`), desktop `backup`/`restore` on its socket (DeskBackup, applied at start). eulock's Protect now reaches euclock on both.
+
+First pass:
 
 - euclock desktop built (above).
 - eumeter desktop answers euclock's clock ops, with the phone's code.
