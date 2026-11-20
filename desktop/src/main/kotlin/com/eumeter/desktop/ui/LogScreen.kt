@@ -160,22 +160,12 @@ fun LogScreen(
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         // ── View toggle ─────────────────────────────────────────────────
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LogViewMode.entries.forEach { m ->
-                FilterChip(
-                    selected = mode == m,
-                    onClick = { mode = m },
-                    label = {
-                        Text(
-                            when (m) {
-                                LogViewMode.BROWSE -> "Browse"
-                                LogViewMode.TIMELINE -> "Timeline"
-                                LogViewMode.GRID -> "Grid"
-                            },
-                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                )
-            }
+            // The log's views as glyphs (ui-core LogViewPick), the words in tooltips.
+            com.eumeter.ui.log.LogViewPick(
+                mode, { mode = it },
+                Modifier.align(Alignment.CenterVertically),
+                tooltip = { label, content -> com.eumeter.ui.note.LabelTooltip(label) { content() } },
+            )
             Spacer(Modifier.weight(1f))
             // Backfill — the phone's own header affordance, same words.
             TextButton(

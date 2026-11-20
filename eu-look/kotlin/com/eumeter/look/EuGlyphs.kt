@@ -2,6 +2,8 @@ package com.eumeter.look
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,30 @@ internal object EuGlyphs {
     /** Shown as a grid (Material's outlined GridView). */
     val GridView: ImageVector by lazy {
         glyph("GridView", "M3,3v8h8V3H3zM9,9H5V5h4V9zM3,13v8h8v-8H3zM9,19H5v-4h4V19zM13,3v8h8V3H13zM19,9h-4V5h4V9zM13,13v8h8v-8H13zM19,19h-4v-4h4V19z")
+    }
+
+    /**
+     * Browse by kind (Material's outlined Category: a triangle, a circle and
+     * a square — things sorted into their kinds): eumeter's log Browse, the
+     * index of what data there is. Candidate B1 of docs/icons/log-view-candidates.png.
+     */
+    val Browse: ImageVector by lazy {
+        glyph("Browse", "M12,2l-5.5,9h11L12,2zM12,5.84L13.93,9h-3.87L12,5.84zM17.5,13c-2.49,0 -4.5,2.01 -4.5,4.5s2.01,4.5 4.5,4.5 4.5,-2.01 4.5,-4.5 -2.01,-4.5 -4.5,-4.5zM17.5,20c-1.38,0 -2.5,-1.12 -2.5,-2.5s1.12,-2.5 2.5,-2.5 2.5,1.12 2.5,2.5 -1.12,2.5 -2.5,2.5zM3,21.5h8v-8H3v8zM5,15.5h4v4H5v-4z")
+    }
+
+    /**
+     * In time order (drawn for the family, 2026-11-20): a spine of three
+     * rings, an entry beside each — eumeter's log Timeline. The outlined
+     * weight: 2-unit strokes, square ends, on the 24-unit grid. Candidate
+     * T1 of docs/icons/log-view-candidates.png.
+     */
+    val Timeline: ImageVector by lazy {
+        ImageVector.Builder("Timeline", 24.dp, 24.dp, 24f, 24f, autoMirror = true)
+            .addPath(
+                addPathNodes("M6,7v3M6,14v3M11,5h9M11,12h6M11,19h8M6,3a2,2 0 1 1 0,4a2,2 0 1 1 0,-4zM6,10a2,2 0 1 1 0,4a2,2 0 1 1 0,-4zM6,17a2,2 0 1 1 0,4a2,2 0 1 1 0,-4z"),
+                fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Butt, strokeLineJoin = StrokeJoin.Miter,
+            ).build()
     }
 
     /** A row that leads somewhere (eumeter's ArrowForwardIos). */

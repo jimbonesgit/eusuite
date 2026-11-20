@@ -99,6 +99,10 @@ object EuIcons {
     val ListView: ImageVector get() = EuGlyphs.ListView
     /** Shown as a grid ([EuViewToggle]): Material's GridView, as eumeter's cabinets use it. */
     val GridView: ImageVector get() = EuGlyphs.GridView
+    /** Browse by kind: eumeter's log Browse (Material's outlined Category). */
+    val Browse: ImageVector get() = EuGlyphs.Browse
+    /** In time order: eumeter's log Timeline (drawn in [EuGlyphs]). */
+    val Timeline: ImageVector get() = EuGlyphs.Timeline
 }
 
 /**

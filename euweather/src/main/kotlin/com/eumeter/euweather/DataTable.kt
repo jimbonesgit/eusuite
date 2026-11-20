@@ -34,13 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.eumeter.common.Csv
@@ -51,6 +47,10 @@ import com.eumeter.euweather.core.TableView
 import com.eumeter.euweather.core.arrangeRows
 import com.eumeter.euweather.core.tableCsvRows
 import com.eumeter.look.EuLabel
+import com.eumeter.look.EuSort
+import com.eumeter.look.EuSortArrow
+import com.eumeter.look.EuSortHead
+import com.eumeter.look.EuSortKey
 import java.io.File
 
 /** How each table was left (sorted, columns put away, filtered), while the app is open — a table reopened is as it was. */
@@ -66,7 +66,8 @@ class RowLook(val tint: Color? = null, val strong: Boolean = false)
  *
  * Plain, it is the table: a header and the rows. A TAP ON A HEADER sorts by
  * that column (figures largest first, then smallest first, then the table's
- * own order again) — the arrow beside the name says which. The ⋯ at the
+ * own order again) — the arrow beside the name says which. The heading is
+ * the family's EuSortHead, with its table cycle (EuSorts.cycle). The ⋯ at the
  * header's end opens the tools IN PLACE (never a dialog): which columns
  * show, a filter ("High > 25, 2003" — conditions by column, or words), and
  * the table as CSV — copied, shared, or saved as a file — exactly as shown,
@@ -108,14 +109,20 @@ internal fun DataTable(
         // What has been done to it, while anything has — with the way back.
         val sortedCol = cols.firstOrNull { it.id == view.sortBy }
         if (sortedCol != null || view.filter.isNotBlank() || view.hidden != hiddenAtFirst) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                listOfNotNull(
-                    sortedCol?.let { "By ${it.title} ${if (view.descending) "↓" else "↑"}" },
-                    if (view.filter.isNotBlank()) "${order.size} of ${rows.size} rows" else null,
-                    if (view.hidden != hiddenAtFirst) "${cols.size - shown.size} of ${cols.size} columns put away" else null,
-                ).joinToString(" · "),
-                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-            )
+            // The direction is the family's arrow, never a typed "↓" (FAMILY_UI.md §12).
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                if (sortedCol != null) {
+                    Text("By ${sortedCol.title}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
+                    EuSortArrow(!view.descending, size = 14.dp)
+                }
+                Text(
+                    listOfNotNull(
+                        if (view.filter.isNotBlank()) "${order.size} of ${rows.size} rows" else null,
+                        if (view.hidden != hiddenAtFirst) "${cols.size - shown.size} of ${cols.size} columns put away" else null,
+                    ).joinToString(" · ").let { if (sortedCol != null && it.isNotEmpty()) " · $it" else it },
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                )
+            }
             TextButton(onClick = { use(TableView(hidden = hiddenAtFirst)) }) { EuLabel("Reset") }
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -125,16 +132,19 @@ internal fun DataTable(
             Column(inner) {
                 // ── The header: a tap sorts. ──
                 Row(Modifier.then(if (fits) Modifier.fillMaxWidth() else Modifier).heightIn(min = 32.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // The family's column heading (eu-look EuSortHead, FAMILY_UI.md §12):
+                    // the word, the arrow on the sorted one; its cycle (EuSorts.cycle)
+                    // is this table's own — its way, the other way, the table's order.
+                    val sort = view.sortBy?.let { EuSort(it, !view.descending) }
                     for (c in shown) {
                         val col = cols[c]
-                        val sorted = view.sortBy == col.id
                         val w = if (c == 0) Modifier.width(first) else if (fits) Modifier.weight(1f) else Modifier.width(cellMin + 8.dp)
-                        Text(
-                            (if (sorted && c != 0) (if (view.descending) "↓ " else "↑ ") else "") + col.title + (if (sorted && c == 0) (if (view.descending) " ↓" else " ↑") else ""),
-                            w.clickable(role = Role.Button) { use(view.tapped(col)) }.padding(vertical = 6.dp)
-                                .semantics { contentDescription = "${col.title}. Sort by it" },
-                            style = MaterialTheme.typography.labelMedium, color = if (sorted) scheme.primary else scheme.onSurfaceVariant,
-                            textAlign = if (c == 0) TextAlign.Start else TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        EuSortHead(
+                            col.sortKey(), sort,
+                            onSort = { use(view.copy(sortBy = it.key, descending = !it.ascending)) },
+                            modifier = w,
+                            alignEnd = c != 0,
+                            onClear = { use(view.copy(sortBy = null, descending = false)) },
                         )
                     }
                     IconBtn(Glyph.MORE, if (tools) "Close the table's tools" else "Columns, filter, copy as CSV", onClick = { tools = !tools }, size = 40.dp, tint = if (tools) scheme.primary else scheme.onSurfaceVariant)
@@ -170,6 +180,9 @@ internal fun DataTable(
         if (order.isEmpty() && rows.isNotEmpty()) Text("No row meets the filter.", Modifier.padding(horizontal = 8.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
     }
 }
+
+/** A column as the family's sort key: figures start largest first, labels A first (as [TableView.tapped]). */
+private fun TableCol.sortKey() = EuSortKey(id, title, startsAscending = !numeric)
 
 /** The ⋯'s tools, in place above the table: columns, filter, CSV. */
 @Composable

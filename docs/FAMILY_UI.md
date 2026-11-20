@@ -149,6 +149,8 @@ One icon per meaning:
 | Star | `Star` (`StarOutline` when not) | |
 | Tags | `Sell` | |
 | List / grid view | `EuIcons.ListView` / `EuIcons.GridView` (Material's `AutoMirrored.ViewList` / `GridView`) | never the words "List" / "Grid" (§12) |
+| Log: Browse | `EuIcons.Browse` (Material's outlined `Category`) | eumeter's log view of what kinds of data there are; candidates in `docs/icons/log-view-candidates.png` (B1 wired) |
+| Log: Timeline | `EuIcons.Timeline` (drawn: a spine of rings, an entry beside each) | the log's view in time order, and the metric data page's way into it; candidates as above (T1 wired) |
 | Sort direction | `EuIcons.Ascending` / `EuIcons.Descending` (Material's `ArrowUpward` / `ArrowDownward`) | beside the key's word, never `▲ ▼ ↑ ↓` typed in a label (§12) |
 | Resize | `OpenInFull` | |
 | Drag | `DragHandle` | |
@@ -161,7 +163,8 @@ One icon per meaning:
 | My location (eumaps) | `MyLocation` | |
 
 `EuIcons` names the ones every app needs (they are in Material's core set,
-plus three drawn in `EuGlyphs`); apps with the extended icon library use the
+plus the ones drawn in `EuGlyphs`: Up, Down, Drag, OpenWith, Into, the
+list and grid views, and the log's Browse and Timeline); apps with the extended icon library use the
 table for the rest. On the web the same Outlined paths are inline SVG
 (`icon()` in `eumaps/web/src/ui.js`).
 
@@ -470,8 +473,9 @@ What is still open, each with its reason:
   placed behind that gear one by one (manage pages, the log, recent notes,
   "No tile here", "Removed tiles", "Import a layout…", "Open eusync")
   are still in the same menu, under a divider. Moving them is his call.
-  "View home as a list" is there as an action, not as a `Choice`: it is
-  not on the settings page, and a quick item must be.
+  "View home as a list" became the gear's `View(label = "Home")` item on
+  2026-11-20; it is still not on the settings page, where a quick item
+  must also be.
 - **eumeter's menus are labelLarge, not bodyLarge** (§6): Material's
   default, the same in every eumeter menu on the phone and the desktop.
   The family's shared menus are bodyLarge. Changing eumeter's is one
@@ -508,8 +512,10 @@ from `eu-look/kotlin/com/eumeter/look/EuListControls.kt` and nowhere else:
 |---|---|---|
 | `EuSortButton(sort, keys, onSort)` | a quiet text button: the key's word and the arrow ("Modified ↓"); a tap opens the keys (the chosen one in the accent, with its arrow). One key only (a list sorted by date): a tap flips it | above a list, at the start of its row |
 | `EuSortHead(key, sort, onSort)` | a table's column heading: the word, and on the sorted column the accent, semibold, and the arrow | the header row of a table (the host keeps its column widths) |
+| `EuSortHead(…, onClear = …)` | the same heading for a table with an order of its own: `sort` may be null (in its own order), and a tap goes by `EuSorts.cycle` — its own way, the other way, then `onClear` gives the table its own order back | euweather's `DataTable` (added 2026-11-20; without `onClear` the heading is unchanged) |
 | `EuViewToggle(listView, onChange)` | ONE icon button showing the view a tap goes TO (grid glyph while you look at a list); its words `euViewToggleLabel` are the tooltip and the content description | a bar or a list's row, at the end |
 | `EuViewPick(listView, onChange)` | both glyphs in one soft pill, the chosen one lit | where a view is chosen rather than flipped: a setting |
+| `EuViewPick(options, selected, onSelect, tooltip)` | the same pill for any number of views, each an `EuViewOption(value, icon, label)`; the label is the content description and, where the host passes its `tooltip` (eumeter: `LabelTooltip`), the tooltip | a screen with several views that are not list/grid: eumeter's log (`ui-core/…/log/LogViewPick.kt`: Browse · Timeline · Grid) |
 | `EuListBar(sort, keys, onSort, listView, onListView, actions)` | the order at the start, the screen's own actions, the view toggle at the end | the row above a list |
 | `EuGearMenuScope.Sort` / `.View` | the gear's rows: "Sort by   Modified ↓" (unfolds the keys) and "View" + `EuViewPick` | an app's gear (§6) |
 | `EuSortRow` / `EuViewRow` | a settings row: label (and muted about) on the left, `EuSortButton` / `EuViewPick` at the end | settings pages (§8) |
@@ -535,8 +541,10 @@ from `eu-look/kotlin/com/eumeter/look/EuListControls.kt` and nowhere else:
   does. Not a control of their own here: Material's chip already is one
   look; what drifted is the apps that drew their own (eumessages' `Chip`).
 - **Several views that are not list/grid** (eumeter's log: Browse ·
-  Timeline · Grid) stay `FilterChip`s with words for now: Browse and
-  Timeline have no icon in the family. Giving them icons is Jim's call.
+  Timeline · Grid) are glyphs too, in `EuViewPick(options, …)` (Jim,
+  2026-11-20: "design icons i think"; "same icons everywhere yes"). The
+  Browse and Timeline glyphs wired are the first choices from
+  `docs/icons/log-view-candidates.png`; Jim picks.
 
 ### Inventory (2026-11-20)
 
@@ -548,11 +556,13 @@ What every list in the family showed before this section, and where it stands.
 | eumeter desktop · Cabinets page (`desktop/…/ui/CabinetsScreen.kt`) | the same table | the same | drawn sortable but a click did nothing | sorts, remembered (`list.cabinets.sort`) |
 | eumeter phone · Quick notes (`app/…/log/QuickNotesScreen.kt`) | icon button `SwapVert` | newest / oldest | not remembered | `EuSortButton` ("Date ↓"), remembered (`list.quick-notes.sort`) |
 | eumeter desktop · Quick notes (`desktop/…/ui/QuickNotesScreen.kt`) | the same `SwapVert` | the same | the same | the same as the phone |
-| eumeter phone · cabinet header (`app/…/home/HomeScreen.kt` ~5817) | `GridView` / `ViewList` icon, the view a tap goes to | list ⇄ grid | the model | to adopt `EuViewToggle` (adoption list) |
-| eumeter desktop · cabinet bar (`desktop/…/ui/HomeScreen.kt` ~1127) | the same | the same | the model | to adopt `EuViewToggle` |
-| eumeter phone + desktop · gear "View home as a list / grid" | a menu action in words | home as list ⇄ grid | words | open: §11 says it is an action, not a `Choice`; a `View` item would make it one |
+| eumeter phone · cabinet header (`app/…/home/HomeScreen.kt` ~5815) | `GridView` / `ViewList` icon, the view a tap goes to | list ⇄ grid | the model | `EuViewToggle` in `LabelTooltip(euViewToggleLabel(…))` |
+| eumeter desktop · cabinet bar (`desktop/…/ui/HomeScreen.kt` ~1125) | the same | the same | the model | `EuViewToggle` (hand cursor), the same tooltip |
+| eumeter phone + desktop · gear "View home as a list / grid" | a menu action in words | home as list ⇄ grid | words | the gear's `View(label = "Home")` item, among the quick settings (2026-11-20) |
+| eumeter phone + desktop · tile settings, a drawer's front page | `FilterChip`s "List" / "Icons" | names, or tiny versions of what is inside | **words for the view** | `EuViewRow(label = "Front page")` (the grid glyph for the tiny versions) |
+| eumeter phone + desktop · metric data page | text button "Timeline" | opens the log's Timeline on this metric | a word | `EuIcons.Timeline` icon button, the word in its tooltip |
 | eumeter phone · edit mode "Arrange A–Z" (`SortByAlpha`) | icon | arranges a page's tiles once | an act, not a sort | unchanged |
-| eumeter phone + desktop · Log | `FilterChip`s Browse / Timeline / Grid; kind, metric, date filters as chips | views; filters | words | unchanged (see the last rule) |
+| eumeter phone + desktop · Log | `FilterChip`s Browse / Timeline / Grid; kind, metric, date filters as chips | views; filters | words | the views: `LogViewPick` (glyphs, tooltips), both apps; the filters stay chips |
 | eumeter · Metric data, Period reports, Standing note history | `FilterChip`s (grouping, aggregate, "Final states / All edits", report shapes) | filters, not order | chips | unchanged: already the family's filters |
 | eufiles + eufiles-desktop · folder (`ui-core/…/filesmanager/BrowseScreen.kt` 543, 567) | text button "Modified ↓" + menu (`↑ ↓` typed); view `IconButton` | Name, Modified, Size, Type; list ⇄ grid | own copy | to adopt `EuSortButton` + `EuViewToggle` |
 | eufiles · gear (`ManagerUi.kt` 479, 481) | `Choice("View", ["List","Grid"])`, `Choice("Sort by", …)` | default view, default order | **words for the view**; no direction | to adopt `View` / `Sort` gear items |
@@ -560,5 +570,7 @@ What every list in the family showed before this section, and where it stands.
 | eumessages · inbox row (`MainActivity.kt` ~461) | two-icon pill (`ViewList` / `GridView`), chosen one lit | home as list / grid | its own pill (the model for `EuViewPick`) | to adopt `EuViewToggle` in the row |
 | eumessages · gear (`MainActivity.kt` ~434) | `Choice("Home", ["List","Grid"])` | the same | **words for the view** | to adopt `View(label = "Home")` |
 | eumessages · inbox filters | own `Chip` (pill, accent border) | All, kinds, unread, to answer, spaces, sources, archived | its own chip | open: to `FilterChip` (the family's filter) — the inbox's look, Jim's call |
-| eumessages-desktop, eulock (+ui, desktop), eusync (+desktop), euclock, euview, euhome, euweather | — | no list in them is sortable or switches view | — | nothing to change (euweather's chips choose settings, not a list's order) |
+| euweather · every table of figures (`euweather/…/DataTable.kt`) | header text with `↑ ↓` typed beside the word; "By High ↓" above | any column, three-state (its way, the other, the table's own order) | own header, typed arrows | `EuSortHead(…, onClear)` with `EuSorts.cycle`; the summary line draws `EuSortArrow` |
+| euview · folder grid (`euview/…/FolderGrid.kt` 90–103) | text button "Name ↓" + menu (`↑ ↓` typed); own view `IconButton` | name, date, size; list ⇄ grid | own copy | to adopt `EuSortButton` + `EuViewToggle` (euview was being changed by other work on 2026-11-20) |
+| eumessages-desktop, eulock (+ui, desktop), eusync (+desktop), euclock, euhome | — | no list in them is sortable or switches view | — | nothing to change |
 | eumaps (web) · results (`index.html` 99–101) | pill buttons "Best match / Nearest / Google rank" | result order | words in pills, no direction | noted only: eumaps is web; it should take the same words and the `ArrowDownward` path when it next changes |

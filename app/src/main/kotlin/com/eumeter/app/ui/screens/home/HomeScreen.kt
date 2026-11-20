@@ -2666,6 +2666,10 @@ private fun HomeHeader(
                 ) { settingsVm.setSyncMode(if (it == 1) "full" else "quick") }
                 // EDIT MODE BY NAME, as the desktop's gear has it: a hold
                 // nobody told you about is not a door.
+                // HOW HOME IS SHOWN, the family's view item (FAMILY_UI.md §12,
+                // Jim 2026-11-20 "same icons everywhere"): the list and grid
+                // glyphs, the chosen one lit — once the words "View home as a list".
+                View(listView = homeListView, label = "Home") { if (it != homeListView) onToggleHomeList() }
                 if (!homeListView) Action("Arrange tiles") { onArrange() }
                 Divider()
                 DropdownMenuItem(
@@ -2713,10 +2717,6 @@ private fun HomeHeader(
                 if (onRemovedPanels != null) DropdownMenuItem(
                     text    = { EuLabel("Removed tiles") },
                     onClick = { menuExpanded = false; onRemovedPanels() },
-                )
-                DropdownMenuItem(
-                    text    = { EuLabel(if (homeListView) "View home as a grid" else "View home as a list") },
-                    onClick = { menuExpanded = false; onToggleHomeList() },
                 )
                 HorizontalDivider()
                 DropdownMenuItem(
@@ -5811,14 +5811,8 @@ private fun DrawerBreadcrumb(
                 Icon(Icons.Outlined.Search, contentDescription = "Search this cabinet", tint = tint)
             }
             // Spatial ⇄ classic: the same surface, as a grid or as a list.
-            com.eumeter.ui.note.LabelTooltip(if (listView) "View as a grid" else "View as a list") {
-                IconButton(onClick = onToggleView, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        if (listView) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList,
-                        contentDescription = if (listView) "View as a grid" else "View as a list",
-                        tint = tint,
-                    )
-                }
+            com.eumeter.ui.note.LabelTooltip(com.eumeter.look.euViewToggleLabel(listView)) {
+                com.eumeter.look.EuViewToggle(listView, { onToggleView() }, Modifier.size(34.dp), tint = tint)
             }
             // The rest, behind one "⋮" (sleek until asked). Always there, so
             // the row's end never jumps between grid and list; Tidy is

@@ -381,7 +381,12 @@ fun MetricDataScreen(
                     if (onSearchEverything != null) IconButton(onClick = onSearchEverything) {
                         Icon(androidx.compose.material.icons.Icons.Outlined.Search, contentDescription = "Search everything")
                     }
-                    TextButton(onClick = { onOpenTimeline(viewModel.metricId) }) { EuLabel("Timeline") }
+                    // This metric in the log's Timeline: the log's own glyph (FAMILY_UI.md §4).
+                    com.eumeter.ui.note.LabelTooltip("Timeline") {
+                        IconButton(onClick = { onOpenTimeline(viewModel.metricId) }) {
+                            Icon(com.eumeter.look.EuIcons.Timeline, contentDescription = "Timeline")
+                        }
+                    }
                 }
                 if (loaded == null || entries.isNotEmpty()) {
                     Text(

@@ -186,16 +186,11 @@ internal fun PanelSettingsDialog(
                             checked         = showFrontPage,
                             onCheckedChange = { showFrontPage = it; pushDisplayConfig() },
                         )
-                        if (showFrontPage) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(com.eumeter.ui.panel.FRONT_STYLE_LIST to "List", com.eumeter.ui.panel.FRONT_STYLE_ICONS to "Icons")
-                                .forEach { (key, label) ->
-                                    FilterChip(
-                                        selected = frontStyle == key,
-                                        onClick  = { frontStyle = key; pushDisplayConfig() },
-                                        label    = { EuLabel(label) },
-                                    )
-                                }
-                        }
+                        if (showFrontPage) com.eumeter.look.EuViewRow(
+                            listView = frontStyle != com.eumeter.ui.panel.FRONT_STYLE_ICONS,
+                            onChange = { frontStyle = if (it) com.eumeter.ui.panel.FRONT_STYLE_LIST else com.eumeter.ui.panel.FRONT_STYLE_ICONS; pushDisplayConfig() },
+                            label    = "Front page",
+                        )
                         if (showFrontPage && hasNumericOrInteger) {
                             Spacer(Modifier.height(8.dp))
                             Text(

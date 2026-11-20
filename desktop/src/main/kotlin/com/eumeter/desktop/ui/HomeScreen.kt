@@ -1125,19 +1125,12 @@ fun LayoutGridScreen(
                     // An ICON for the view it switches to, not the word
                     // (Jim): the grid glyph while you look at the list,
                     // the list glyph while you look at the grid.
-                    com.eumeter.ui.note.LabelTooltip(if (listView) "View as a grid" else "View as a list") {
-                        androidx.compose.material3.IconButton(
-                            onClick = {
-                                listView = !listView
-                                com.eumeter.desktop.store.Prefs.setCabinetListViewFor(drawerUid, listView)
-                            },
+                    com.eumeter.ui.note.LabelTooltip(com.eumeter.look.euViewToggleLabel(listView)) {
+                        com.eumeter.look.EuViewToggle(
+                            listView,
+                            onChange = { listView = it; com.eumeter.desktop.store.Prefs.setCabinetListViewFor(drawerUid, it) },
                             modifier = Modifier.handCursor(),
-                        ) {
-                            androidx.compose.material3.Icon(
-                                if (listView) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList,
-                                contentDescription = if (listView) "View as a grid" else "View as a list",
-                            )
-                        }
+                        )
                     }
                     // A FOLDER SHOWN IN THIS CABINET (folderLink): choose or change it.
                     com.eumeter.ui.note.LabelTooltip(if (cabLink != null) "Change the folder shown here" else "Show a folder's files here") {
@@ -1385,14 +1378,21 @@ fun LayoutGridScreen(
                     ) {
                     // What the sync arrow beside the gear asks for (Settings › Sync).
                     // eusync is named only where it is installed (never a prompt).
+                    // HOW HOME IS SHOWN, the family's view item (FAMILY_UI.md §12,
+                    // Jim 2026-11-20 "same icons everywhere"): the list and
+                    // grid glyphs, the chosen one lit — the phone's gear too.
+                    if (!inRoom) View(listView = homeListView, label = "Home") {
+                        homeListView = it
+                        com.eumeter.desktop.store.Prefs.setHomeListView(it)
+                    }
                     if (!inRoom && eusyncHere) {
                         var syncMode by remember { mutableStateOf(Prefs.syncMode()) }
                         Choice("Sync button", listOf("Quick sync", "Full check"), if (syncMode == "full") 1 else 0) {
                             syncMode = if (it == 1) "full" else "quick"
                             Prefs.setSyncMode(syncMode)
                         }
-                        Divider()
                     }
+                    if (!inRoom) Divider()
                     others.forEach { other ->
                         DropdownMenuItem(
                             text = {
@@ -1468,14 +1468,6 @@ fun LayoutGridScreen(
                     if (!inRoom && removedPanels.isNotEmpty()) DropdownMenuItem(
                         text = { EuLabel("Removed tiles") },
                         onClick = { layoutMenu = false; removedOpen = true },
-                    )
-                    if (!inRoom) DropdownMenuItem(
-                        text = { EuLabel(if (homeListView) "View home as a grid" else "View home as a list") },
-                        onClick = {
-                            layoutMenu = false
-                            homeListView = !homeListView
-                            com.eumeter.desktop.store.Prefs.setHomeListView(homeListView)
-                        },
                     )
                     androidx.compose.material3.HorizontalDivider()
                     // ARRANGE, findable. Hold or right-click a panel gets

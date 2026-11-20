@@ -61,4 +61,18 @@ class EuListControlsTest {
         assertEquals(EuSort("date", true), EuSorts.pick(start, one[0]))
         assertEquals(EuSort("date", true), EuSorts.decode("date:asc", one, start))
     }
+
+    @Test fun aTableWithItsOwnOrderCyclesBackToIt() {
+        // euweather's tables: figures largest first, then smallest, then the table's own order.
+        val high = EuSortKey("high", "High", startsAscending = false)
+        val day = EuSortKey("day", "Day", startsAscending = true)
+        val first = EuSorts.cycle(null, high)
+        assertEquals(EuSort("high", false), first)
+        val second = EuSorts.cycle(first, high)
+        assertEquals(EuSort("high", true), second)
+        assertNull(EuSorts.cycle(second, high))
+        // Another column starts its own way, whatever stood before.
+        assertEquals(EuSort("day", true), EuSorts.cycle(second, day))
+        assertEquals(EuSort("day", false), EuSorts.cycle(EuSort("day", true), day))
+    }
 }

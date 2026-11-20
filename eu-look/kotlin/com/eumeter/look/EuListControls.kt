@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -30,6 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,7 +51,8 @@ import androidx.compose.ui.unit.dp
  *  - [EuSortButton]  a list's order, compact: "Modified ↓", a tap opens the keys.
  *  - [EuSortHead]    a table's column heading: the same words, the same arrow.
  *  - [EuViewToggle]  list ⇄ grid in a bar: ONE icon, the view a tap goes to.
- *  - [EuViewPick]    list | grid where a setting is chosen (gear, settings page).
+ *  - [EuViewPick]    list | grid where a setting is chosen (gear, settings page);
+ *                    or any screen's several views as glyphs ([EuViewOption]).
  *  - [EuListBar]     the order and the view in one quiet row above a list.
  *  - [EuGearMenuScope.Sort] / [EuGearMenuScope.View], [EuSortRow] / [EuViewRow]
  *    the same choices in the gear and on a settings page.
@@ -71,6 +78,18 @@ object EuSorts {
     fun <K> pick(current: EuSort<K>, option: EuSortKey<K>): EuSort<K> =
         if (option.key == current.key) current.copy(ascending = !current.ascending)
         else EuSort(option.key, option.startsAscending)
+
+    /**
+     * The same rule for a TABLE THAT HAS ITS OWN ORDER (euweather's tables:
+     * years in time order, months in the calendar's): a new key starts its
+     * own way, the next pick of it flips it, and the pick after that gives
+     * the table back its own order (null). [current] null = in its own order.
+     */
+    fun <K> cycle(current: EuSort<K>?, option: EuSortKey<K>): EuSort<K>? = when {
+        current == null || current.key != option.key -> EuSort(option.key, option.startsAscending)
+        current.ascending == option.startsAscending -> current.copy(ascending = !current.ascending)
+        else -> null
+    }
 
     /** "NAME:asc" / "MODIFIED:desc" — the form eumeter's cabinets have stored since 2026-09-09. */
     fun <K> encode(sort: EuSort<K>, name: (K) -> String = { it.toString() }): String =
@@ -202,19 +221,31 @@ fun <K> EuSortButton(
  * A TABLE'S COLUMN HEADING: the key's word, and on the column the table is
  * sorted by the accent, semibold, and the arrow. A tap sorts by it
  * ([EuSorts.pick]). The host lays the columns out (their widths are its own).
+ *
+ * A table with an order of its own passes [onClear] (and [sort] null while
+ * it stands in that order): then a tap goes by [EuSorts.cycle] — its own
+ * way, the other way, then [onClear] gives the table back its own order.
+ * Added 2026-11-20 for euweather's tables; without [onClear] nothing changes.
  */
 @Composable
 fun <K> EuSortHead(
     key: EuSortKey<K>,
-    sort: EuSort<K>,
+    sort: EuSort<K>?,
     onSort: (EuSort<K>) -> Unit,
     modifier: Modifier = Modifier,
     alignEnd: Boolean = false,
+    onClear: (() -> Unit)? = null,
 ) {
-    val active = key.key == sort.key
+    val active = sort != null && key.key == sort.key
     val colour = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        modifier.clickable { onSort(EuSorts.pick(sort, key)) }.padding(vertical = 6.dp),
+        modifier
+            .clickable(role = Role.Button, onClickLabel = "Sort by ${key.label}") {
+                if (onClear != null) EuSorts.cycle(sort, key).let { if (it == null) onClear() else onSort(it) }
+                else onSort(if (sort == null) EuSort(key.key, key.startsAscending) else EuSorts.pick(sort, key))
+            }
+            .pointerHoverIcon(PointerIcon.Hand)
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.Start,
     ) {
@@ -227,7 +258,7 @@ fun <K> EuSortHead(
             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        if (active) EuSortArrow(sort.ascending, tint = colour, size = 14.dp)
+        if (active) EuSortArrow(sort!!.ascending, tint = colour, size = 14.dp)
     }
 }
 
@@ -252,30 +283,63 @@ fun EuViewToggle(
 /** What [EuViewToggle] does, in words: for its tooltip and for screen readers. */
 fun euViewToggleLabel(listView: Boolean): String = if (listView) "View as a grid" else "View as a list"
 
+/** One of a screen's views for [EuViewPick]: its glyph, and its name for the tooltip and screen readers. */
+data class EuViewOption<V>(val value: V, val icon: ImageVector, val label: String)
+
+/** A host's tooltip around one control ([EuViewPick]'s segments): desktop passes its LabelTooltip; null = none (a phone). */
+typealias EuTooltip = @Composable (label: String, content: @Composable () -> Unit) -> Unit
+
+/** The list and the grid, as [EuViewPick] offers them. */
+fun euListGridOptions(): List<EuViewOption<Boolean>> = listOf(
+    EuViewOption(true, EuIcons.ListView, "List"),
+    EuViewOption(false, EuIcons.GridView, "Grid"),
+)
+
 /**
  * LIST | GRID where a view is CHOSEN rather than flipped (a gear item, a
  * settings row, a default for every folder): both glyphs in one soft pill,
  * the chosen one lit in the accent.
  */
 @Composable
-fun EuViewPick(listView: Boolean, onChange: (listView: Boolean) -> Unit, modifier: Modifier = Modifier) {
+fun EuViewPick(listView: Boolean, onChange: (listView: Boolean) -> Unit, modifier: Modifier = Modifier, tooltip: EuTooltip? = null) {
+    EuViewPick(euListGridOptions(), listView, onChange, modifier, tooltip)
+}
+
+/**
+ * A SCREEN'S VIEWS, any number of them (eumeter's log: Browse · Timeline ·
+ * Grid): one soft pill of glyphs, the chosen one lit in the accent — never
+ * the words. Each glyph's [EuViewOption.label] is its content description
+ * and, where the host passes [tooltip], its tooltip.
+ */
+@Composable
+fun <V> EuViewPick(
+    options: List<EuViewOption<V>>,
+    selected: V,
+    onSelect: (V) -> Unit,
+    modifier: Modifier = Modifier,
+    tooltip: EuTooltip? = null,
+) {
     val c = MaterialTheme.colorScheme
-    Row(modifier.clip(RoundedCornerShape(50)).background(c.surfaceVariant)) {
-        for (list in listOf(true, false)) {
-            val on = list == listView
-            Box(
-                Modifier.clip(RoundedCornerShape(50))
-                    .then(if (on) Modifier.background(c.primary.copy(alpha = 0.20f)) else Modifier)
-                    .clickable { onChange(list) }
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
-            ) {
-                Icon(
-                    if (list) EuIcons.ListView else EuIcons.GridView,
-                    contentDescription = if (list) "List" else "Grid",
-                    tint = if (on) c.primary else c.onSurfaceVariant,
-                    modifier = Modifier.size(19.dp),
-                )
+    Row(modifier.clip(RoundedCornerShape(50)).background(c.surfaceVariant).selectableGroup()) {
+        for (option in options) {
+            val on = option.value == selected
+            val segment: @Composable () -> Unit = {
+                Box(
+                    Modifier.clip(RoundedCornerShape(50))
+                        .then(if (on) Modifier.background(c.primary.copy(alpha = 0.20f)) else Modifier)
+                        .selectable(selected = on, role = Role.Tab, onClick = { onSelect(option.value) })
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                ) {
+                    Icon(
+                        option.icon,
+                        contentDescription = option.label,
+                        tint = if (on) c.primary else c.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
             }
+            if (tooltip != null) tooltip(option.label, segment) else segment()
         }
     }
 }

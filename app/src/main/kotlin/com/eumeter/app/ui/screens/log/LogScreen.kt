@@ -2249,28 +2249,13 @@ private fun BrowseView(
     }
 }
 
+/** The log's views as the family's one view control (ui-core LogViewPick): glyphs, never word chips. */
 @Composable
 private fun LogViewToggle(mode: LogViewMode, onSelect: (LogViewMode) -> Unit) {
-    Row(
-        modifier              = Modifier.padding(top = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        FilterChip(
-            selected = mode == LogViewMode.BROWSE,
-            onClick  = { onSelect(LogViewMode.BROWSE) },
-            label    = { EuLabel("Browse") },
-        )
-        FilterChip(
-            selected = mode == LogViewMode.TIMELINE,
-            onClick  = { onSelect(LogViewMode.TIMELINE) },
-            label    = { EuLabel("Timeline") },
-        )
-        FilterChip(
-            selected = mode == LogViewMode.GRID,
-            onClick  = { onSelect(LogViewMode.GRID) },
-            label    = { EuLabel("Grid") },
-        )
-    }
+    com.eumeter.ui.log.LogViewPick(
+        mode, onSelect, Modifier.padding(top = 8.dp),
+        tooltip = { label, content -> com.eumeter.ui.note.LabelTooltip(label) { content() } },
+    )
 }
 
 /**

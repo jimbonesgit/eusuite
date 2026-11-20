@@ -215,7 +215,12 @@ fun MetricDataScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = { onOpenTimeline(metricUid) }, modifier = Modifier.handCursor()) { EuLabel("Timeline") }
+            // This metric in the log's Timeline: the log's own glyph (FAMILY_UI.md §4).
+            com.eumeter.ui.note.LabelTooltip("Timeline") {
+                androidx.compose.material3.IconButton(onClick = { onOpenTimeline(metricUid) }, modifier = Modifier.handCursor()) {
+                    androidx.compose.material3.Icon(com.eumeter.look.EuIcons.Timeline, contentDescription = "Timeline")
+                }
+            }
         }
         entries.takeIf { it.isNotEmpty() }?.let { list ->
             Text(
