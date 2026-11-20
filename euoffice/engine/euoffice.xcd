@@ -7,6 +7,13 @@
      Why each: docs/EUOFFICE.md §5. -->
 <oor:data xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:oor="http://openoffice.org/2001/registry">
 <dependency file="main"/>
+<!-- The engine reads its .xcd files in directory order, not by name. The Office save formats below
+     change entries (Setup/Office/Factories/…) that writer.xcd, calc.xcd and impress.xcd create; read
+     before them, a change to an entry not there yet is dropped without a word ("ignoring modify of
+     unknown set member node"). Optional: a build without one of them still starts. -->
+<dependency file="writer" optional="true"/>
+<dependency file="calc" optional="true"/>
+<dependency file="impress" optional="true"/>
 
 <!-- Save in Word / Excel / PowerPoint formats by default (Options › Load/Save › "Always save as") -->
 <oor:component-data oor:package="org.openoffice" oor:name="Setup">
