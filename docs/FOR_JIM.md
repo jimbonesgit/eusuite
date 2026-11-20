@@ -22,15 +22,20 @@ Last updated 2026-11-20.
 ## 2. Publish the eumaps maps and timetables (about 15 minutes once, then 2 minutes per refresh)
 
 The app already looks for its maps and timetables at
-`https://the private account.github.io/eumaps-layer/`. Until this is published, nobody's
+`https://jimbonesgit.github.io/eumaps-layer/`. Until this is published, nobody's
 phone finds a city to download (yours included). Everything is already
 baked on this computer:
 - the food layer in `eumaps/bake/out/food` (148 MB);
 - Leipzig and Paris timetables in `eumaps/bake/timetables/transit` (3 MB).
 
-**Once:** create the site (skip this if `github.com/the private account/eumaps-layer` already exists):
+**Public things go under `jimbonesgit`, never `the private account`** (the private account is the private
+account this repo lives in). This computer's `gh` is signed in as the private account, so
+first run `gh auth login` and sign in as jimbonesgit (`gh auth switch`
+changes between them later; `gh auth status` shows which is active).
 
-    gh repo create the private account/eumaps-layer --public --description "eumaps food layer and timetables (OpenStreetMap, ODbL; GTFS)"
+**Once:** create the site (skip this if `github.com/jimbonesgit/eumaps-layer` already exists):
+
+    gh repo create jimbonesgit/eumaps-layer --public --description "eumaps food layer and timetables (OpenStreetMap, ODbL; GTFS)"
 
 **Each time you publish.** Paste this whole block from the `eumaps/` folder:
 
@@ -41,15 +46,15 @@ baked on this computer:
     touch /tmp/eumaps-layer/.nojekyll
     printf 'OpenStreetMap food places for eumaps.\n\n(c) OpenStreetMap contributors, Open Database Licence (ODbL).\n\nPublic-transport timetables for eumaps, baked from the operators'"'"' GTFS feeds; licences per city in transit/catalogue.json.\n' > /tmp/eumaps-layer/README.md
     cd /tmp/eumaps-layer && git init -q -b gh-pages && git add -A && git commit -q -m "publish $(date +%F)"
-    git push --force https://github.com/the private account/eumaps-layer.git gh-pages
+    git push --force https://github.com/jimbonesgit/eumaps-layer.git gh-pages
 
 **Once, after the first push:** turn the site on. On github.com, open the
 repository, then Settings › Pages › Source "Deploy from a branch" ›
 `gh-pages`, folder `/`, then Save. It takes a minute or two to go live.
 
 **Check it** by opening these in a browser. Both should show text, not "404":
-- https://the private account.github.io/eumaps-layer/transit/catalogue.json
-- https://the private account.github.io/eumaps-layer/food/index.json
+- https://jimbonesgit.github.io/eumaps-layer/transit/catalogue.json
+- https://jimbonesgit.github.io/eumaps-layer/food/index.json
 
 **Keeping timetables fresh.** Paris's feed only covers about four weeks, and
 Leipzig's covers a year. When a city runs out, its row in eumaps says

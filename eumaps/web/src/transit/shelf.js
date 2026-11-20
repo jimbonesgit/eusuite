@@ -37,7 +37,7 @@ export const TIMETABLES = {
    * device. NOT YET PUBLISHED (2026-11-19): until Jim puts the shelf folder there, the picker
    * says it could not read the list.
    */
-  catalogue: 'https://the private account.github.io/eumaps-layer/transit/catalogue.json',
+  catalogue: 'https://jimbonesgit.github.io/eumaps-layer/transit/catalogue.json',
   /** The row says "Ends 12 Dec — Refresh" from this many days before the window's last day. */
   endingDays: 7,
   /** "Keep up to date" (per city, off by default): the catalogue is read at most this often, at start. */

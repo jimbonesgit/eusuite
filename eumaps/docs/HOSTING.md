@@ -298,8 +298,8 @@ files (another party in the path).
 
 ## 4. Putting it on GitHub Pages
 
-Names used below: account `the private account`, repository `eumaps-layer`, giving the
-address `https://the private account.github.io/eumaps-layer/food/`. Change to taste.
+Names used below: account `jimbonesgit`, repository `eumaps-layer`, giving the
+address `https://jimbonesgit.github.io/eumaps-layer/food/`. Change to taste.
 
 **Layout of the published branch** (`gh-pages`):
 
@@ -313,7 +313,7 @@ Licence, and a public copy must say where it is from.
 
 **Once:**
 
-    gh repo create the private account/eumaps-layer --public --description "eumaps food layer (OpenStreetMap, ODbL)"
+    gh repo create jimbonesgit/eumaps-layer --public --description "eumaps food layer (OpenStreetMap, ODbL)"
 
 **Every bake** (from `eumaps/`, after §2). This builds a one-commit branch
 from the fresh bake and replaces the published one:
@@ -326,20 +326,20 @@ from the fresh bake and replaces the published one:
     git init -q -b gh-pages
     git add -A
     git commit -q -m "bake $(python3 -c "import json;print(json.load(open('food/index.json'))['baked'])")"
-    git push --force https://github.com/the private account/eumaps-layer.git gh-pages
+    git push --force https://github.com/jimbonesgit/eumaps-layer.git gh-pages
 
 **Once, after the first push:** turn Pages on for that branch. In the
 browser: repository → Settings → Pages → Source "Deploy from a branch" →
 `gh-pages`, folder `/`. Or:
 
-    gh api -X POST repos/the private account/eumaps-layer/pages -f 'source[branch]=gh-pages' -f 'source[path]=/'
+    gh api -X POST repos/jimbonesgit/eumaps-layer/pages -f 'source[branch]=gh-pages' -f 'source[path]=/'
 
 (**to verify**: the exact form of that call; the Settings page always works.)
 
 **Check it** (one request each; it is your own site):
 
-    curl -sI https://the private account.github.io/eumaps-layer/food/index.json | grep -i -E 'HTTP|access-control|content-type|content-encoding'
-    curl -s --compressed https://the private account.github.io/eumaps-layer/food/index.json | head -c 200
+    curl -sI https://jimbonesgit.github.io/eumaps-layer/food/index.json | grep -i -E 'HTTP|access-control|content-type|content-encoding'
+    curl -s --compressed https://jimbonesgit.github.io/eumaps-layer/food/index.json | head -c 200
 
 Expect `200`, `access-control-allow-origin: *`, `application/json`. If the
 CORS header is absent, the phone app cannot use this host and the choice
@@ -348,10 +348,10 @@ falls to a bucket with a CORS rule.
 **Archive the bake** (optional, recommended):
 
     tar -C bake/out -czf /tmp/food-$(date +%F).tar.gz food
-    gh release create bake-$(date +%F) /tmp/food-$(date +%F).tar.gz --repo the private account/eumaps-layer --title "bake $(date +%F)" --notes "extracts: sachsen, ontario, …"
+    gh release create bake-$(date +%F) /tmp/food-$(date +%F).tar.gz --repo jimbonesgit/eumaps-layer --title "bake $(date +%F)" --notes "extracts: sachsen, ontario, …"
 
 **A custom domain** (optional): Settings → Pages → Custom domain, plus a
-CNAME record at the domain's DNS pointing to `the private account.github.io`; https is
+CNAME record at the domain's DNS pointing to `jimbonesgit.github.io`; https is
 issued automatically (**to verify**). Worth doing before many people have
 the address typed into Settings, because the address then survives a later
 move to another host.
@@ -361,7 +361,7 @@ move to another host.
 ## 5. Pointing eumaps at it
 
 **No code change (works today).** In eumaps: tap the mark → Settings →
-**Food layer address** → `https://the private account.github.io/eumaps-layer/food/`. The
+**Food layer address** → `https://jimbonesgit.github.io/eumaps-layer/food/`. The
 setting is per device and per browser. Settings then reads "Places here
 come from the food layer baked …".
 
@@ -434,7 +434,7 @@ written by `bake/bake_transit.py` into `bake/timetables/transit/`:
 
     cp -r bake/timetables/transit /tmp/eumaps-layer/transit      # in the "every bake" step, before git add
 
-giving `https://the private account.github.io/eumaps-layer/transit/catalogue.json` — the address built into the
+giving `https://jimbonesgit.github.io/eumaps-layer/transit/catalogue.json` — the address built into the
 app (`TIMETABLES.catalogue` in `web/src/transit/shelf.js`; Settings › Timetables address replaces
 it per device). Change the constant if the host differs. Pages answers with open CORS (to verify,
 §4), which the phone's download needs.
@@ -548,7 +548,7 @@ group pays once; keeps the OSM ↔ Google id links.
 
 Then set `ALLOWED_ORIGINS` in `wrangler.toml` from `"*"` to the real ones:
 
-    ALLOWED_ORIGINS = "https://appassets.androidplatform.net,https://the private account.github.io"
+    ALLOWED_ORIGINS = "https://appassets.androidplatform.net,https://jimbonesgit.github.io"
 
 and in eumaps → Settings → "Google, through a group proxy": the Worker's
 address and the group key. Settings shows the month's use per tier.

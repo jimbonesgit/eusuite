@@ -78,7 +78,7 @@ downloaded weekly by everyone." Built (docs/TRANSIT_PLAN.md › Per city, on dem
   the phone's caches can hand out an old file under a new catalogue entry.
 - **Host:** the shelf folder is published by hand beside the web app's static files (HOSTING.md ›
   Timetables). The built-in address follows HOSTING.md §4's example
-  (`https://the private account.github.io/eumaps-layer/transit/catalogue.json`) and is **not published yet**:
+  (`https://jimbonesgit.github.io/eumaps-layer/transit/catalogue.json`) and is **not published yet**:
   until it is, the picker says the list could not be read. Jim's call: that host, or another.
 - **Transitous:** eumaps is open source and non-commercial (Jim). The contact is ONE constant,
   `TRANSITOUS_CONTACT` in `web/src/route.js` — set 2026-11-20 to the address Jim gave; `TRANSIT_CLIENT` = `eumaps/0.1 (open source, non-commercial; contact: …)`. A page
