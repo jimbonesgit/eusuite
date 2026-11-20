@@ -528,11 +528,10 @@ for tile layouts, lazy grids, pagers, page dots, edit modes and arrangers.
   eumessages-desktop draw no grid of tiles.
 - **Brought into line, 2026-11-20 (second pass):**
   - eumeter desktop's edit mode says Done **in the header**, as the phone
-    does: the window's strip (`App.kt`) shows ui-core's `EditDoneButton` in
-    place of home's + and gear while Home is arranging
-    (`LayoutGridScreen.onEditModeChange` / `editDoneTick`). The floating
-    banner at the bottom (`HomeEditGrid.EditGridBanner`, with its hint line)
-    is gone.
+    does: the window's strip (`App.kt`) shows ui-core's `EditDoneButton`
+    while Home is arranging (`LayoutGridScreen.onEditModeChange` /
+    `editDoneTick`). The floating banner at the bottom
+    (`HomeEditGrid.EditGridBanner`, with its hint line) is gone.
   - eumeter desktop has **the undo chip**: ui-core's `GridUndoState` +
     `UndoChip`, and the pick bar's undo (`EditPickBar.undoLabel`), as the
     phone and `PagedTileGrid` draw them. Every move, bump, corner resize,
@@ -552,21 +551,48 @@ for tile layouts, lazy grids, pagers, page dots, edit modes and arrangers.
     — by default; the shared sort button offers Home first, then Name,
     Modified, Size, Type, remembered apart from eufiles' own folders
     (`record.sort`).
+- **Brought into line, 2026-11-20 (third pass, Jim: "might as well make
+  those consistent"; the phone is the model):**
+  - **The undo chip follows the same acts on every grid.** The phone's home
+    now offers its layout undo after a move, a bump, a corner resize and a
+    page carry as well as a pick-bar size (`HomeViewModel.offerLayoutUndoIfMoved`
+    — only when something moved; a carry is undone with its page,
+    `LayoutUndo.pages`), as eumeter desktop, eufiles and eumessages did. The
+    desktop now has the phone's anchored undos too, drawn by `EditTileGrid`'s
+    `undos` where the act happened: "Undo merge" under the drawer a
+    centre-drop made (three seconds), "Undo remove" where a removed tile
+    stood (eight; the tile back with all it held, its things off "No panel
+    here", app tiles back from the archive, a deleted empty cabinet revived,
+    the shelf row retired), "Undo drawer" after a cabinet-door drop's "Make
+    a drawer" / "Into the drawer" (eight). `PanelOps.rowsSnapshot` /
+    `restoreRows` are the phone's `undoLastMerge` / `undoDrawerDrop`;
+    `RemovedPanels.quietly` keeps an undone act off the shelf.
+  - **The header in edit mode.** The desktop strip's whole button row
+    (history, +, bell, new note, search, sync, gear) gives way to Organise
+    and Done while Home is arranging, as the phone's header does.
+  - **Organise is one sheet on both.** The phone's organiser (the layer seen
+    whole: every tile kind, where it is, twice, elsewhere, nowhere; Move to /
+    Add to / Take off; a drawer's + focuses it) moved to ui-core
+    (`com.eumeter.ui.organise`: `OrganiseModel`, `OrganiseSheet`), over
+    ui-core's panel models; the phone and the desktop compile the same files.
+    Each writes the moves through its own store — the phone's
+    `HomeViewModel.organise*`, the desktop's `OrganiseOps`. What an app is
+    is passed in: the phone's an APP tile's package (`orgPackageOf`, its
+    launcher icon), the desktop's its program (`orgProgramOf`, the menu
+    entry's icon). The desktop's drawer view has the phone's + ("Add to
+    this drawer").
+  - **No tile in the family wears a ⋮.** eumeter's tiles (phone and
+    desktop) and eufiles' folder tiles open their menu with a right-click or
+    by picking them and using the bar (arranging: the tile's gear); eufiles'
+    record tiles already did the same, so nothing changed there. Rows in a
+    list keep their ⋮ (§12).
 - **Still differs, inside eumeter:**
-  - **Which changes the undo chip offers.** The phone's home offers its
-    layout undo after a pick-bar size only (moves and corner resizes have
-    none; merge, remove and drawer drops have their own anchored undos);
-    the desktop now offers it after every move, resize and page carry too,
-    as eufiles' and eumessages' grids (`PagedTileGrid`) do. Giving the
-    phone the same is two calls in `HomeViewModel` (`offerLayoutUndo` in
-    `movePanelWithDisplacement` / `resizePanelWithPush` /
-    `movePanelToAdjacentPage`); not done, because it changes what the
-    phone shows — Jim's call. The desktop has none of the phone's
-    anchored merge/remove/drawer undos yet.
-  - **The header in edit mode.** The phone's whole button row gives way to
-    Organise and Done; the desktop's + and gear give way to Done, while
-    the strip's every-tab controls (bell, new note, search, sync) stay. The
-    desktop has no Organise sheet.
+  - **Organise's "Elsewhere" on the desktop names home and its cabinets,
+    not rooms.** A room's arrangement is in the room's own folder on the
+    desktop, read only when the room is entered; the phone's database holds
+    every room's tiles at once and names the apps found in them. Reading
+    every room folder to name an app would cost a walk of all of them each
+    time the sheet opens.
   - **eumeter's home is not drawn by `PagedTileGrid`**, on either device,
     and should not be made to be: the phone's home is one pager over many
     surfaces (home, a room, a cabinet; `AnimatedContent` on the room, the
