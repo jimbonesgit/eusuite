@@ -85,6 +85,8 @@ themes; password-protected files; save in place or as a copy; read aloud.
   pdf.js editor, MuPDF (the full app).
 
 ### Office documents
+> Deeper office research (2026-11-20; it supersedes the office notes in §2.3, §2.4, §2.14 and §5.3 here): `docs/EUOFFICE_RESEARCH.md`.
+
 Expected: open docx/xlsx/pptx/odt/ods/odp/rtf/doc/xls/ppt **with real
 layout** (pages, fonts, tables, charts, slides as drawn); edit text and
 formatting; edit cells with formulas that recalculate; light slide edits;
