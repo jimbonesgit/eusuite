@@ -87,6 +87,22 @@ android {
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
 }
 
+// eumeter's grid and its EDIT MODE (Jim, 2026-11-20: "why are not all the grids sharing the code"): the people grid
+// (TileGrid.kt) is drawn by eumeter's PanelGridLayout and arranged in eumeter's own edit grid (grid/EditTileGrid.kt, with
+// the bump preview and the gesture tuning it reads), its placement answered by eumeter's rules (grid/GridEdit.kt).
+// Just those files, as eufiles takes them — plus the plain panel data they name (model/PanelModels); the rest of
+// ui-core is eumeter's.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    if (!name.contains("Test")) source(
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/GridEdit.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/PanelGridLayout.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/EditTileGrid.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/grid/BumpPreview.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/gesture/GestureSpec.kt",
+        "../ui-core/src/main/kotlin/com/eumeter/ui/model/PanelModels.kt",
+    )
+}
+
 
 dependencies {
     // the family seam: one permission, one provider, one client (eu-seam)
