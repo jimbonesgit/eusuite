@@ -89,6 +89,44 @@ rm -f "$STAGE$PREFIX"/share/applications/com.collaboraoffice.* "$STAGE$PREFIX"/s
 find "$STAGE$PREFIX/share/icons" -name 'com.collaboraoffice.*' -delete 2>/dev/null || true
 mkdir -p "$STAGE$ENGINE_AT"
 cp -a "$TREE/engine/instdir/." "$STAGE$ENGINE_AT/"
+
+# 4b · the template gallery in Office formats too (docs/EUOFFICE.md §6.3; Jim: "all microsoft
+#      compatibility to start"). Needs the engine just built, so it runs here, after the engine:
+#      each gallery template (.odt/.odp) is converted once into a twin beside it (.docx/.pptx) by
+#      the engine's own headless converter, and the ODF paths that got a twin are appended to the
+#      INSTALLED branding.js (window.euofficeOfficeTemplates), which points the gallery at them
+#      (branding/branding.js). A conversion that fails leaves that template as upstream's ODF one
+#      and says so; it never stops the build. The intro documents ("Welcome to Spreadsheet …")
+#      stay OpenDocument on purpose: their translations ride in an ODF stream the editor applies
+#      when the copy opens, which a converted file would lose (docs/EUOFFICE.md §6.3).
+office_templates() {
+  local manifest dist soffice prof listed=() src twin
+  manifest="$(find "$STAGE$PREFIX" -path '*/templates/templates.js' -print -quit)"
+  dist="$(dirname "$(dirname "${manifest:-/nonexistent/templates/templates.js}")")"
+  soffice="$TREE/engine/instdir/program/soffice"
+  if [ ! -f "$dist/branding.js" ] || [ ! -x "$soffice" ]; then
+    echo "euoffice: gallery templates left as OpenDocument (no installed branding.js or no engine soffice)" >&2
+    return 0
+  fi
+  prof="$(mktemp -d)"
+  for kind in "text odt docx:MS Word 2007 XML" "presentation odp pptx:Impress MS PowerPoint 2007 XML"; do
+    set -- $kind; local dir="$dist/templates/files/$1" from="$2"; shift 2; local to="$*"
+    ls "$dir"/*."$from" >/dev/null 2>&1 || continue
+    timeout 900 "$soffice" --headless --norestore --nologo "-env:UserInstallation=file://$prof" \
+      --convert-to "$to" --outdir "$dir" "$dir"/*."$from" >/dev/null 2>&1 || true
+  done
+  rm -rf "$prof"
+  for src in "$dist"/templates/files/text/*.odt "$dist"/templates/files/presentation/*.odp; do
+    [ -f "$src" ] || continue
+    case "$src" in *.odt) twin="${src%.odt}.docx" ;; *.odp) twin="${src%.odp}.pptx" ;; esac
+    if [ -s "$twin" ]; then listed+=("${src#"$dist"/}")
+    else echo "euoffice: no Office twin for ${src#"$dist"/}; it stays OpenDocument" >&2; fi
+  done
+  python3 -I -c 'import json, sys; print("\n/* euoffice build: the gallery templates with an Office twin (desktop/build.sh 4b) */\nwindow.euofficeOfficeTemplates = " + json.dumps(sys.argv[1:]) + ";")' \
+    "${listed[@]}" >> "$dist/branding.js"
+  echo "euoffice: ${#listed[@]} gallery template(s) as Office files"
+}
+office_templates
 install -Dm755 "$HERE/layer/euoffice" "$STAGE$PREFIX/bin/euoffice"
 install -Dm644 "$HERE/layer/euoffice-family.py" "$STAGE$PREFIX/lib/euoffice/euoffice-family.py"
 install -Dm644 "$HERE/layer/euoffice.desktop" "$STAGE/usr/share/applications/euoffice.desktop"

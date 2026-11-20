@@ -81,3 +81,41 @@ window.brandProductURL = 'https://www.collaboraoffice.com/';
 			.catch(function () { local = false; });
 	}
 })();
+
+/* ── The template gallery in Office formats (desktop; docs/EUOFFICE.md §6.3) ──
+ *
+ * Upstream's gallery (templates/templates.js, loaded after this file) lists
+ * OpenDocument templates: Business Letter.odt, CV.odt, Beehive.odp … The
+ * desktop's build.sh converts each, once, with the freshly built engine, into
+ * an Office twin beside it (CV.odt → CV.docx, Beehive.odp → Beehive.pptx) and
+ * appends to the INSTALLED copy of this file the list of ODF paths that got a
+ * twin (window.euofficeOfficeTemplates). Here, the gallery's entries listed
+ * there point at their twin, so a new document made from one is a .docx/.pptx
+ * (the desktop names the copy by the template's own extension).
+ *
+ * No list (the phone, or a build whose conversion failed): upstream's gallery,
+ * unchanged. A twin that went missing would give the blank document instead
+ * (the app's own fallback), never a broken one. Upstream's code is not edited.
+ */
+(function () {
+	var TWIN = { odt: 'docx', odp: 'pptx', ods: 'xlsx' };
+	var list;
+	try {
+		Object.defineProperty(window, 'CODA_TEMPLATES', {
+			configurable: true,
+			enumerable: true,
+			get: function () { return list; },
+			set: function (entries) {
+				var office = window.euofficeOfficeTemplates || [];
+				list = !Array.isArray(entries) ? entries : entries.map(function (e) {
+					var m = e && typeof e.path === 'string' && /^(.*)\.(odt|odp|ods)$/.exec(e.path);
+					if (!m || office.indexOf(e.path) < 0) return e;
+					var c = {};
+					for (var k in e) c[k] = e[k];
+					c.path = m[1] + '.' + TWIN[m[2]];
+					return c;
+				});
+			}
+		});
+	} catch (e) { /* the gallery stays upstream's */ }
+})();
