@@ -461,3 +461,14 @@ and cancellations — up-to-date info for timetables … live vs scheduled, and 
   between their GTFS and RT feeds, CORS on the web build. Tests: `tests/realtime.test.js` (reader,
   overlay on the made-up town, fetcher, words, card), `tests/transit.app.test.html` (the journey
   and a board, live, in the real app; the switch).
+- **Which cities (researched 2026-11-21, Jim: "the biggest cities globally to start, then Germany,
+  then Europe")**: `bake/feeds/catalogue_sources.json` (90 rows: addresses, keys, licences,
+  whether phones may fetch, sources); `bake/fetch_and_bake.py` (Jim runs it) downloads and bakes a
+  city with its feeds only when its row is `ready`; HOSTING.md §6a lists the feeds that need a relay.
+  Gaps in the engine this research found:
+  - **HSL (Helsinki)** trip updates carry no `trip_id`. They are matched by route + start date/time
+    + direction, which rtlive.js does not do yet. Its alerts do work.
+  - **One trip-updates URL per city.** NYC subway (8 feeds), Kraków (bus/tram), Sydney and
+    Melbourne (by mode), and OVapi (trains apart) split their feeds.
+  - **Trip updates and alerts in one feed** (gtfs.de, Tisséo `GtfsRt.pb`): the alerts in it are not
+    read.

@@ -1,0 +1,3433 @@
+{
+ "about": "Where each city's timetable (GTFS) and live feeds (GTFS-Realtime) come from, for bake/fetch_and_bake.py and docs/FOR_JIM.md section 2. Researched 2026-11-21 from documentation pages only (no feed was downloaded). Facts marked \"unverified\" were not confirmed on a page. status: ready = no key, terms allow it, https, ids match | needs key = a personal key the phone cannot carry (it would be published in catalogue.json) | needs proxy = terms forbid phones fetching it directly | no RT = no public trip updates | unclear = see notes. Only \"ready\" rows are baked with live feeds; the rest can still be baked without them.",
+ "checked": "2026-11-21",
+ "cities": [
+  {
+   "id": "new-york",
+   "city": "New York",
+   "country": "US",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "needs proxy",
+   "operator": "MTA (NYCT subway, LIRR, Metro-North, buses)",
+   "static": {
+    "url": "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs (1-7,S; seven more line-group feeds: -ace -bdfm -g -jz -nqrw -l -si)",
+    "alerts": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2Fsubway-alerts",
+    "vehicle_positions": null,
+    "key": "subway/rail: none since 2023; buses: query parameter key (BusTime)",
+    "key_signup": "https://register.developer.obanyc.com (buses)",
+    "split": "subway trip updates split into 8 line-group feeds; the app takes one"
+   },
+   "licence": {
+    "name": "MTA Developer Terms and Conditions",
+    "url": "https://www.mta.info/developers/terms-and-conditions",
+    "attribution": "may say \"data obtained from MTA\"; must not imply MTA endorsement; must tell users data may not be real time if it lags > 1 min"
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "NO - terms: \"MTA prohibits the development of an app that would make the data available to others directly from MTA's server(s)\"; data must be served from a non-MTA server",
+   "ids_match_static": "unverified (subway uses the NYCT proto extension)",
+   "feed_size": null,
+   "sources": [
+    "https://www.mta.info/developers",
+    "https://www.mta.info/developers/terms-and-conditions",
+    "https://github.com/Andrew-Dickinson/nyct-gtfs",
+    "https://bt.mta.info/wiki/Developers/GTFSRt"
+   ],
+   "notes": "Needs our own relay (and a merge of the 8 feeds) before it can be used."
+  },
+  {
+   "id": "london",
+   "city": "London",
+   "country": "GB",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "TfL",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://tfl.gov.uk/info-for/open-data-users/our-open-data",
+    "https://techforum.tfl.gov.uk/t/do-tfl-plan-on-releasing-their-network-in-gtfs-format/98"
+   ],
+   "notes": "TfL publishes neither GTFS nor GTFS-RT; its Unified API is its own JSON format (registration). Bus Open Data (BODS) has vehicle positions only, with a key."
+  },
+  {
+   "id": "paris",
+   "city": "Paris",
+   "country": "FR",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "Ile-de-France Mobilites (PRIM)",
+   "static": {
+    "url": "https://data.iledefrance-mobilites.fr/explore/dataset/offre-horaires-tc-gtfs-idfm/ (already baked)",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "HTTP header apikey (SIRI Lite, not GTFS-RT)",
+    "key_signup": "https://prim.iledefrance-mobilites.fr",
+    "split": null
+   },
+   "licence": {
+    "name": "ODbL (static); Licence Mobilite (real time)",
+    "url": "https://prim.iledefrance-mobilites.fr/en/licences",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "no (key + quota 1,000/day on next departures)",
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://prim.iledefrance-mobilites.fr/en/actualites/article/temps-reel",
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-1026"
+   ],
+   "notes": "Real time is SIRI Lite only. SNCF trains in the region are in the france-sncf entry. PRIM pages refuse automated reads; facts from search snippets."
+  },
+  {
+   "id": "tokyo",
+   "city": "Tokyo",
+   "country": "JP",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "Toei Bus via ODPT (Tokyo Metro / Toei subway: none)",
+   "static": {
+    "url": "https://api-public.odpt.org/api/v4/files/Toei/data/ToeiBus-GTFS.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": "https://api-public.odpt.org/api/v4/gtfs/realtime/ToeiBus",
+    "key": "none on api-public.odpt.org",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "CC BY 4.0",
+    "url": "https://ckan.odpt.org/dataset/b_bus_gtfs_rt-toei",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://ckan.odpt.org/dataset/b_bus_gtfs_rt-toei",
+    "https://minitokyo3d.com/docs/master/user-guide/gtfs.html"
+   ],
+   "notes": "Vehicle positions only (no trip updates or alerts), which eumaps does not read."
+  },
+  {
+   "id": "seoul",
+   "city": "Seoul",
+   "country": "KR",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "Seoul TOPIS",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://seoulsolution.kr/sites/default/files/vimeo/3.%20TOPIS%20Bus%20Information%20System.pdf"
+   ],
+   "notes": "Own APIs only (data.go.kr); search only."
+  },
+  {
+   "id": "sao-paulo",
+   "city": "Sao Paulo",
+   "country": "BR",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "SPTrans",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "Olho Vivo token (REST/JSON, not GTFS-RT)",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://github.com/jtrecenti/sptrans",
+    "https://www.transit.land/feeds/f-6gy-sptrans"
+   ],
+   "notes": null
+  },
+  {
+   "id": "mexico-city",
+   "city": "Mexico City",
+   "country": "MX",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "unclear",
+   "operator": "Metrobus / SEMOVI",
+   "static": {
+    "url": "https://datos.cdmx.gob.mx/dataset/gtfs",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mexico.itdp.org/wp-content/uploads/2026/06/GTFS-Nota-tecnica-eventos-masivos-Jun-2026-.pdf",
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-1830"
+   ],
+   "notes": "Metrobus \"dynamic GTFS\" reported (ITDP, June 2026); no URL found; older reports say registration needed."
+  },
+  {
+   "id": "toronto",
+   "city": "Toronto",
+   "country": "CA",
+   "tier": "world",
+   "first_batch_rank": 3,
+   "status": "ready",
+   "operator": "TTC",
+   "static": {
+    "url": "http://opendata.toronto.ca/toronto.transit.commission/ttc-routes-and-schedules/OpenData_TTC_Schedules.zip",
+    "key": null,
+    "file": "OpenData_TTC_Schedules.zip"
+   },
+   "bake": {
+    "name": "Toronto · TTC"
+   },
+   "rt": {
+    "trip_updates": "https://gtfsrt.ttc.ca/trips/update?format=binary",
+    "alerts": "https://gtfsrt.ttc.ca/alerts/all?format=binary",
+    "vehicle_positions": "https://gtfsrt.ttc.ca/vehicles/position?format=binary",
+    "key": "none",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "Open Government Licence - Toronto",
+    "url": "https://open.toronto.ca/open-data-licence/",
+    "attribution": "Contains information licensed under the Open Government Licence - Toronto"
+   },
+   "credit": "TTC (City of Toronto open data)|https://open.toronto.ca/dataset/ttc-routes-and-schedules/|Open Government Licence - Toronto",
+   "rt_credit": "TTC|https://gtfsrt.ttc.ca/|Open Government Licence - Toronto",
+   "phones_direct_ok": "likely yes (no key, no restriction found)",
+   "ids_match_static": "route/stop ids = GTFS ids since v2.2.0 (May 2025); Mobility Database also lists a separate \"static feed for beta realtime\" (mdb-2253) - check which static matches",
+   "feed_size": null,
+   "sources": [
+    "https://gtfsrt.ttc.ca/",
+    "https://gtfsrt.ttc.ca/release-notes",
+    "https://mobilitydatabase.org/feeds/gtfs_rt/mdb-2140",
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-732"
+   ],
+   "notes": "The page gives relative paths; the host gtfsrt.ttc.ca is inferred - open https://gtfsrt.ttc.ca/ in a browser first."
+  },
+  {
+   "id": "chicago",
+   "city": "Chicago",
+   "country": "US",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "CTA; Metra",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "https://transitdata.transitchicago.com/GtfsRealtime/TripUpdates.pb?key=",
+    "alerts": "https://transitdata.transitchicago.com/GtfsRealtime/ServiceAlerts.pb?key=",
+    "vehicle_positions": null,
+    "key": "query parameter key (CTA); Metra api_token",
+    "key_signup": "https://www.transitchicago.com/developers ; https://metra.com/gtfs-realtime-api-key-request-license-agreement",
+    "split": null
+   },
+   "licence": {
+    "name": "CTA Developer License Agreement",
+    "url": "https://www.transitchicago.com/developers/terms",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "no (key)",
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://transitdata.transitchicago.com/",
+    "https://www.transitchicago.com/developers/terms"
+   ],
+   "notes": "CTA GTFS-RT page is titled \"Beta Testing\"."
+  },
+  {
+   "id": "los-angeles",
+   "city": "Los Angeles",
+   "country": "US",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "LA Metro",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "api.metro.net /agencies/lametro-rail/gtfs-rt/trip-updates/ (unverified)",
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "header Authorization: apikey (unverified)",
+    "key_signup": "https://api.metro.net",
+    "split": "bus and rail separate"
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "no/unclear",
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://api.metro.net",
+    "https://lacmta.github.io/metro-api-v2/docs/intro"
+   ],
+   "notes": null
+  },
+  {
+   "id": "sydney",
+   "city": "Sydney",
+   "country": "AU",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "Transport for NSW",
+   "static": {
+    "url": null,
+    "key": {
+     "how": "header",
+     "name": "Authorization",
+     "prefix": "apikey ",
+     "env": "TFNSW_KEY"
+    },
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "https://api.transport.nsw.gov.au/v2/gtfs/realtime/{mode} (split by mode)",
+    "alerts": "https://api.transport.nsw.gov.au/v2/gtfs/alerts/all",
+    "vehicle_positions": null,
+    "key": "header Authorization: apikey <key>",
+    "key_signup": "https://opendata.transport.nsw.gov.au",
+    "split": "trip updates split by mode"
+   },
+   "licence": {
+    "name": "CC BY 4.0",
+    "url": "https://opendata.transport.nsw.gov.au/data-licence",
+    "attribution": "Transport for NSW"
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "no (key; 5/s and 60,000/day per key)",
+   "ids_match_static": "use the \"Timetables for Realtime\" GTFS bundle",
+   "feed_size": null,
+   "sources": [
+    "https://opendata.transport.nsw.gov.au/developers/api-basics",
+    "https://opendata.transport.nsw.gov.au/dataset/public-transport-realtime-alerts-v2"
+   ],
+   "notes": null
+  },
+  {
+   "id": "melbourne",
+   "city": "Melbourne",
+   "country": "AU",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "Victoria DTP (PTV)",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "https://api.opendata.transport.vic.gov.au/opendata/public-transport/gtfs/realtime/v1/metro/trip-updates (also tram, bus, vline)",
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "header KeyID",
+    "key_signup": "https://opendata.transport.vic.gov.au",
+    "split": "by mode"
+   },
+   "licence": {
+    "name": "CC BY 4.0",
+    "url": "https://opendata.transport.vic.gov.au/dataset/gtfs-realtime",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "no (key; 24 calls / 60 s)",
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://opendata.transport.vic.gov.au/dataset/gtfs-realtime"
+   ],
+   "notes": null
+  },
+  {
+   "id": "singapore",
+   "city": "Singapore",
+   "country": "SG",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "LTA DataMall",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "AccountKey header (own REST API)",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://datamall.lta.gov.sg/content/datamall/en/dynamic-data.html"
+   ],
+   "notes": null
+  },
+  {
+   "id": "madrid-emt",
+   "city": "Madrid (EMT/CRTM buses, metro)",
+   "country": "ES",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "EMT Madrid / CRTM",
+   "static": {
+    "url": "https://servicios.emtmadrid.es:8443/gtfs/transitemt.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "MobilityLabs token (own REST API)",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-793",
+    "https://datos.gob.es/en/catalogo/l01280796-emt-api-de-emt1"
+   ],
+   "notes": "Madrid commuter rail (Cercanias) is open: see madrid-cercanias."
+  },
+  {
+   "id": "boston",
+   "city": "Boston",
+   "country": "US",
+   "tier": "world",
+   "first_batch_rank": 2,
+   "status": "ready",
+   "operator": "MBTA",
+   "static": {
+    "url": "https://cdn.mbta.com/MBTA_GTFS.zip",
+    "key": null,
+    "file": "MBTA_GTFS.zip"
+   },
+   "bake": {
+    "name": "Boston · MBTA"
+   },
+   "rt": {
+    "trip_updates": "https://cdn.mbta.com/realtime/TripUpdates.pb",
+    "alerts": "https://cdn.mbta.com/realtime/Alerts.pb",
+    "vehicle_positions": "https://cdn.mbta.com/realtime/VehiclePositions.pb",
+    "key": "none",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "MassDOT Developers License Agreement",
+    "url": "https://cdn.mbta.com/sites/default/files/2023-08/mbta-massdot-develop-license-agreement.pdf",
+    "attribution": "clearly acknowledge MassDOT as the provider of the data; no MBTA logos"
+   },
+   "credit": "MassDOT / MBTA|https://www.mbta.com/developers/gtfs|MassDOT Developers License Agreement",
+   "rt_credit": "MassDOT / MBTA|https://www.mbta.com/developers/gtfs-realtime|MassDOT Developers License Agreement",
+   "phones_direct_ok": "yes (licence allows use and redistribution; nothing forbids direct fetch)",
+   "ids_match_static": "same agency; not stated but expected",
+   "feed_size": "static zip about 10-30 MB",
+   "sources": [
+    "https://www.mbta.com/developers/gtfs",
+    "https://www.mbta.com/developers/gtfs-realtime",
+    "https://github.com/mbta/gtfs-documentation/blob/master/reference/gtfs-realtime.md"
+   ],
+   "notes": null
+  },
+  {
+   "id": "bay-area-bart",
+   "city": "San Francisco Bay Area (BART)",
+   "country": "US",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "unclear",
+   "operator": "BART (Muni and others via 511)",
+   "static": {
+    "url": "https://www.bart.gov/dev/schedules/google_transit.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "http://api.bart.gov/gtfsrt/tripupdate.aspx",
+    "alerts": "http://api.bart.gov/gtfsrt/alerts.aspx",
+    "vehicle_positions": null,
+    "key": "BART none; 511: query parameter api_key (60 requests/hour)",
+    "key_signup": "https://511.org/open-data/token",
+    "split": null
+   },
+   "licence": {
+    "name": "BART Developer License Agreement",
+    "url": "https://www.bart.gov/dla",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "BART yes; 511 no",
+   "ids_match_static": "mostly; 600-range trip_ids (Pittsburg Center-Antioch) have no match",
+   "feed_size": null,
+   "sources": [
+    "https://www.bart.gov/schedules/developers/gtfs-realtime",
+    "https://www.bart.gov/schedules/developers/developer-license-agreement",
+    "https://511.org/open-data/transit"
+   ],
+   "notes": "BART feeds are documented as http://; eumaps accepts only https. Try the https:// address in a browser; if it answers, BART is ready."
+  },
+  {
+   "id": "montreal",
+   "city": "Montreal",
+   "country": "CA",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "STM",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "header apiKey",
+    "key_signup": "https://www.stm.info/en/about/developers",
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "no (key)",
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://www.stm.info/en/node/30168"
+   ],
+   "notes": null
+  },
+  {
+   "id": "vancouver",
+   "city": "Vancouver",
+   "country": "CA",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "TransLink",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "https://gtfsapi.translink.ca/v3/gtfsrealtime?apikey=",
+    "alerts": "https://gtfsapi.translink.ca/v3/gtfsalerts?apikey=",
+    "vehicle_positions": null,
+    "key": "query parameter apikey",
+    "key_signup": "https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/gtfs/gtfs-realtime",
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "no (key)",
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/gtfs/gtfs-realtime"
+   ],
+   "notes": null
+  },
+  {
+   "id": "seattle",
+   "city": "Seattle",
+   "country": "US",
+   "tier": "world",
+   "first_batch_rank": 4,
+   "status": "ready",
+   "operator": "King County Metro",
+   "static": {
+    "url": "https://metro.kingcounty.gov/GTFS/google_transit.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": {
+    "name": "Seattle · King County Metro"
+   },
+   "rt": {
+    "trip_updates": "https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb",
+    "alerts": "https://s3.amazonaws.com/kcm-alerts-realtime-prod/alerts.pb",
+    "vehicle_positions": "https://s3.amazonaws.com/kcm-alerts-realtime-prod/vehiclepositions.pb",
+    "key": "none",
+    "key_signup": null,
+    "split": "Sound Transit (Link light rail) is a separate agency with its own feeds; bake it as its own city if wanted"
+   },
+   "licence": {
+    "name": "King County Terms of Use",
+    "url": "https://kingcounty.gov/depts/transportation/metro/travel-options/bus/app-center/developer-resources/terms-of-use.aspx",
+    "attribution": "must display prominently: \"Transit scheduling, geographic, and real-time data provided by permission of King County\""
+   },
+   "credit": "Transit scheduling, geographic, and real-time data provided by permission of King County|https://kingcounty.gov/en/dept/metro/rider-tools/mobile-and-web-apps|King County Terms of Use",
+   "rt_credit": "Transit scheduling, geographic, and real-time data provided by permission of King County|https://kingcounty.gov/en/dept/metro/rider-tools/mobile-and-web-apps|King County Terms of Use",
+   "phones_direct_ok": "yes (no restriction or rate limit stated)",
+   "ids_match_static": "\"must be used in conjunction with King County Metro's GTFS\"",
+   "feed_size": null,
+   "sources": [
+    "https://kingcounty.gov/en/dept/metro/rider-tools/mobile-and-web-apps",
+    "https://soundtransit.org/help-contacts/business-information/open-transit-data-otd/otd-downloads"
+   ],
+   "notes": "Sound Transit: static https://www.soundtransit.org/GTFS-rail/40_gtfs.zip, TU https://feeds.sound-transit.continuousgtfs.io/trip_updates.pb, alerts https://s3.amazonaws.com/st-service-alerts-prod/alerts.pb (terms: pass similar terms to users, report usage on request)."
+  },
+  {
+   "id": "auckland",
+   "city": "Auckland",
+   "country": "NZ",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "Auckland Transport",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "header Ocp-Apim-Subscription-Key",
+    "key_signup": "https://dev-portal.at.govt.nz",
+    "split": "one combined feed (trip updates + positions + alerts)"
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "no (key)",
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://dev-portal.at.govt.nz/realtime-api"
+   ],
+   "notes": null
+  },
+  {
+   "id": "santiago",
+   "city": "Santiago",
+   "country": "CL",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "DTPM / Red Movilidad",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-3357"
+   ],
+   "notes": null
+  },
+  {
+   "id": "buenos-aires",
+   "city": "Buenos Aires",
+   "country": "AR",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "GCBA API Transporte",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "client_id / client_secret (unverified)",
+    "key_signup": "https://buenosaires.gob.ar/infraestructura/movilidad/api-transporte",
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://buenosaires.gob.ar/infraestructura/movilidad/api-transporte"
+   ],
+   "notes": "\"GTFS dynamic\" data behind a key; exact GTFS-RT paths unverified."
+  },
+  {
+   "id": "bogota",
+   "city": "Bogota",
+   "country": "CO",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "unclear",
+   "operator": "TransMilenio",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://bogota.gov.co/mi-ciudad/movilidad/2026-11/transmilenio-conecta-la-operacion-del-sistema-con-tecnologia-bogota"
+   ],
+   "notes": "GTFS-RT announced 4 Nov 2026; URLs not found; portal unreachable."
+  },
+  {
+   "id": "istanbul",
+   "city": "Istanbul",
+   "country": "TR",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "IETT / IBB",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://data.ibb.gov.tr/en/dataset/public-transport-gtfs-data"
+   ],
+   "notes": null
+  },
+  {
+   "id": "delhi",
+   "city": "Delhi",
+   "country": "IN",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "Delhi Transport Dept / IIIT-Delhi OTD",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": "https://otd.delhi.gov.in/api/realtime/VehiclePositions.pb?key=",
+    "key": "query parameter key",
+    "key_signup": "https://otd.delhi.gov.in",
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": "https://otd.delhi.gov.in/terms",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://otd.delhi.gov.in/documentation"
+   ],
+   "notes": "Vehicle positions only."
+  },
+  {
+   "id": "bangalore",
+   "city": "Bangalore",
+   "country": "IN",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "BMTC / BMRCL",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [],
+   "notes": "no public GTFS-RT found (search only for some)"
+  },
+  {
+   "id": "hong-kong",
+   "city": "Hong Kong",
+   "country": "HK",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "Transport Department (ETA JSON APIs only)",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [],
+   "notes": "no public GTFS-RT found (search only for some)"
+  },
+  {
+   "id": "taipei",
+   "city": "Taipei",
+   "country": "TW",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "TDX (own JSON)",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [],
+   "notes": "no public GTFS-RT found (search only for some)"
+  },
+  {
+   "id": "beijing-shanghai",
+   "city": "Beijing / Shanghai",
+   "country": "CN",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [],
+   "notes": "no public GTFS-RT found (search only for some)"
+  },
+  {
+   "id": "cairo",
+   "city": "Cairo",
+   "country": "EG",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [],
+   "notes": "no public GTFS-RT found (search only for some)"
+  },
+  {
+   "id": "lagos",
+   "city": "Lagos",
+   "country": "NG",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "LAMATA",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [],
+   "notes": "no public GTFS-RT found (search only for some)"
+  },
+  {
+   "id": "jakarta",
+   "city": "Jakarta",
+   "country": "ID",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "Transjakarta (static GTFS only)",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [],
+   "notes": "no public GTFS-RT found (search only for some)"
+  },
+  {
+   "id": "mumbai",
+   "city": "Mumbai",
+   "country": "IN",
+   "tier": "world",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "BEST",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [],
+   "notes": "no public GTFS-RT found (search only for some)"
+  },
+  {
+   "id": "germany-gtfsde",
+   "city": "Germany (nationwide, gtfs.de)",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "ready",
+   "operator": "gtfs.de (built from DELFI e.V.)",
+   "static": {
+    "url": "https://download.gtfs.de/germany/nv_free/latest.zip",
+    "key": null,
+    "file": "de_nv_latest.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "https://realtime.gtfs.de/realtime-free.pb",
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "none stated",
+    "key_signup": null,
+    "split": "one feed carries trip updates and alerts; eumaps reads it as trip updates only (alerts in it are not read yet)"
+   },
+   "licence": {
+    "name": "CC BY-SA 4.0 (realtime); CC BY 4.0 (static, per gtfs.de)",
+    "url": "https://gtfs.de/en/realtime/",
+    "attribution": "gtfs.de / DELFI e.V. as source (no wording given)"
+   },
+   "credit": "gtfs.de (from DELFI e.V.)|https://gtfs.de/en/feeds/de_nv/|CC BY 4.0",
+   "rt_credit": "gtfs.de|https://gtfs.de/en/realtime/|CC BY-SA 4.0",
+   "phones_direct_ok": "unclear - no key, nothing forbids it, no rate limit stated; but BETA, no warranty, and one nationwide feed of undocumented size (every phone downloads all of Germany each minute). Ask info@gtfs.de first.",
+   "ids_match_static": "yes, with gtfs.de's own static feeds (de_full, de_nv, de_rv, de_fv) of the same build - NOT with DELFI's zip or city feeds",
+   "feed_size": "static de_nv 269 MB (de_full 284 MB); realtime size not documented - measure it once before publishing",
+   "sources": [
+    "https://gtfs.de/en/realtime/",
+    "https://gtfs.de/de/realtime/",
+    "https://gtfs.de/en/feeds/de_nv/",
+    "https://gtfs.de/en/services/"
+   ],
+   "notes": "The way to give every German city live times. Bake each city as a --bbox cut of de_nv. Free static covers only 7-30 days (gtfs.de pages disagree): re-bake often, and RT ids may change between builds. Coverage listed: VBB, VVO, VRS, VBN, VRR, NVBW (BW), VAG Nuernberg, DEFAS Bayern, VRN, Muenster, DELFI RT (parts), SIRI for most Laender; Hamburg Hochbahn \"in preparation\"; Leipzig/MDV, Hannover, Aachen not named."
+  },
+  {
+   "id": "munich-gtfsde",
+   "city": "Munich (via gtfs.de)",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": 9,
+   "status": "ready",
+   "operator": "MVV/MVG data via gtfs.de",
+   "static": {
+    "url": "https://download.gtfs.de/germany/nv_free/latest.zip",
+    "key": null,
+    "file": "de_nv_latest.zip"
+   },
+   "bake": {
+    "name": "München · gtfs.de",
+    "bbox": "11.20,47.95,11.95,48.35",
+    "days": 30
+   },
+   "rt": {
+    "trip_updates": "https://realtime.gtfs.de/realtime-free.pb",
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "none stated",
+    "key_signup": null,
+    "split": "one feed carries trip updates and alerts; eumaps reads it as trip updates only (alerts in it are not read yet)"
+   },
+   "licence": {
+    "name": "CC BY-SA 4.0 (realtime); CC BY 4.0 (static, per gtfs.de)",
+    "url": "https://gtfs.de/en/realtime/",
+    "attribution": "gtfs.de / DELFI e.V. as source (no wording given)"
+   },
+   "credit": "gtfs.de (from DELFI e.V.)|https://gtfs.de/en/feeds/de_nv/|CC BY 4.0",
+   "rt_credit": "gtfs.de|https://gtfs.de/en/realtime/|CC BY-SA 4.0",
+   "phones_direct_ok": "unclear - no key, nothing forbids it, no rate limit stated; but BETA, no warranty, and one nationwide feed of undocumented size (every phone downloads all of Germany each minute). Ask info@gtfs.de first.",
+   "ids_match_static": "yes, with gtfs.de's own static feeds (de_full, de_nv, de_rv, de_fv) of the same build - NOT with DELFI's zip or city feeds",
+   "feed_size": "static de_nv 269 MB (de_full 284 MB); realtime size not documented - measure it once before publishing",
+   "sources": [
+    "https://gtfs.de/en/realtime/",
+    "https://gtfs.de/de/realtime/",
+    "https://gtfs.de/en/feeds/de_nv/",
+    "https://gtfs.de/en/services/"
+   ],
+   "notes": null
+  },
+  {
+   "id": "berlin",
+   "city": "Berlin / Brandenburg",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": 1,
+   "status": "ready",
+   "operator": "VBB",
+   "static": {
+    "url": "https://unternehmen.vbb.de/gtfs",
+    "key": null,
+    "file": "vbb_gtfs.zip"
+   },
+   "bake": {
+    "name": "Berlin · VBB"
+   },
+   "rt": {
+    "trip_updates": "https://production.gtfsrt.vbb.de/data",
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "none stated",
+    "key_signup": null,
+    "split": "trip updates only; no alerts feed"
+   },
+   "licence": {
+    "name": "CC BY 4.0",
+    "url": "https://unternehmen.vbb.de/en/digital-services/datasets/",
+    "attribution": "VBB Verkehrsverbund Berlin-Brandenburg GmbH (exact wording unverified)"
+   },
+   "credit": "VBB Verkehrsverbund Berlin-Brandenburg|https://unternehmen.vbb.de/en/digital-services/datasets/|CC BY 4.0",
+   "rt_credit": "VBB Verkehrsverbund Berlin-Brandenburg|https://github.com/OpenDataVBB/gtfs-rt-feed|CC BY 4.0",
+   "phones_direct_ok": "likely yes (no key, no restriction found; rate limits not documented)",
+   "ids_match_static": "matches the VBB GTFS Schedule (README); presumably the weekly VBB zip",
+   "feed_size": null,
+   "sources": [
+    "https://unternehmen.vbb.de/en/digital-services/datasets/",
+    "https://mobilitydatabase.org/feeds/gtfs_rt/mdb-2378",
+    "https://github.com/OpenDataVBB/gtfs-rt-feed"
+   ],
+   "notes": "Static is the whole of Berlin + Brandenburg; add a bbox (13.05,52.33,13.78,52.68) if the file is too big. Static link: the datasets page links \"/gtfs\" - check it in a browser first."
+  },
+  {
+   "id": "bremen",
+   "city": "Bremen / Lower Saxony",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "unclear",
+   "operator": "VBN / Connect",
+   "static": {
+    "url": "Connect OpenData portal (registration): https://www.connect-info.net/opendata/",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "http://gtfsr.vbn.de/gtfsr_connect.bin",
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "none",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "CC BY-SA 4.0 (realtime)",
+    "url": "https://www.vbn.de/service/entwicklerinfos/open-data-und-open-service",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": "yes, to the Connect static GTFS",
+   "feed_size": null,
+   "sources": [
+    "https://www.vbn.de/service/entwicklerinfos/open-data-und-open-service"
+   ],
+   "notes": "RT is http:// only (eumaps needs https) and the static needs registration. Use the gtfs.de route instead (lists VBN as a source)."
+  },
+  {
+   "id": "munich",
+   "city": "Munich (own)",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "MVV / MVG",
+   "static": {
+    "url": "https://www.mvv-muenchen.de/fileadmin/mediapool/developer/opendata/gesamt_gtfs.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "CC BY",
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://www.mvv-muenchen.de/service-hilfe/mvv-content-fuer-entwickler",
+    "https://gtfs.de/de/realtime/"
+   ],
+   "notes": "No own GTFS-RT. Live times only through the gtfs.de route (bake a --bbox cut of gtfs.de de_nv, not this operator's own zip)."
+  },
+  {
+   "id": "hamburg",
+   "city": "Hamburg",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "HVV / Hochbahn",
+   "static": {
+    "url": "Transparenzportal (dated file names)",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "DL-DE-BY-2.0",
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/mdb-3362",
+    "https://gtfs.de/de/realtime/"
+   ],
+   "notes": "No own GTFS-RT. Live times only through the gtfs.de route (bake a --bbox cut of gtfs.de de_nv, not this operator's own zip)."
+  },
+  {
+   "id": "leipzig",
+   "city": "Leipzig",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "MDV / LVB",
+   "static": {
+    "url": "https://www.mdv.de/media/file/ec70a5a9 (mdv_mastscharf_gtfs.zip, already baked)",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "CC BY 4.0 DE",
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://www.mdv.de/informationen/downloads/",
+    "https://gtfs.de/de/realtime/"
+   ],
+   "notes": "No own GTFS-RT. Live times only through the gtfs.de route (bake a --bbox cut of gtfs.de de_nv, not this operator's own zip). Leipzig/MDV is not named in gtfs.de's source list."
+  },
+  {
+   "id": "frankfurt",
+   "city": "Frankfurt",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "RMV",
+   "static": {
+    "url": "none from RMV (use gtfs.de)",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "",
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://www.rmv.de/s/en/rmv-open-data",
+    "https://gtfs.de/de/realtime/"
+   ],
+   "notes": "No own GTFS-RT. Live times only through the gtfs.de route (bake a --bbox cut of gtfs.de de_nv, not this operator's own zip)."
+  },
+  {
+   "id": "karlsruhe",
+   "city": "Karlsruhe",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "KVV",
+   "static": {
+    "url": "https://projekte.kvv-efa.de/GTFS/google_transit.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "CC0",
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://www.kvv.de/fahrplan/fahrplaene/open-data.html",
+    "https://gtfs.de/de/realtime/"
+   ],
+   "notes": "No own GTFS-RT. Live times only through the gtfs.de route (bake a --bbox cut of gtfs.de de_nv, not this operator's own zip)."
+  },
+  {
+   "id": "duesseldorf",
+   "city": "Duesseldorf / Rhein-Ruhr",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "VRR",
+   "static": {
+    "url": "opendata-oepnv.de (registration)",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "",
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://gtfs.de/de/realtime/",
+    "https://gtfs.de/de/realtime/"
+   ],
+   "notes": "No own GTFS-RT. Live times only through the gtfs.de route (bake a --bbox cut of gtfs.de de_nv, not this operator's own zip)."
+  },
+  {
+   "id": "dresden",
+   "city": "Dresden",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "VVO / DVB",
+   "static": {
+    "url": "use gtfs.de",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "",
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://gtfs.de/de/realtime/",
+    "https://gtfs.de/de/realtime/"
+   ],
+   "notes": "No own GTFS-RT. Live times only through the gtfs.de route (bake a --bbox cut of gtfs.de de_nv, not this operator's own zip)."
+  },
+  {
+   "id": "nuernberg",
+   "city": "Nuernberg",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "VGN / VAG",
+   "static": {
+    "url": "https://www.vgn.de/opendata/GTFS.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "CC BY 3.0 DE",
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://www.vgn.de/web-entwickler/open-data/",
+    "https://gtfs.de/de/realtime/"
+   ],
+   "notes": "No own GTFS-RT. Live times only through the gtfs.de route (bake a --bbox cut of gtfs.de de_nv, not this operator's own zip)."
+  },
+  {
+   "id": "aachen",
+   "city": "Aachen",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "AVV",
+   "static": {
+    "url": "http://opendata.avv.de/current_GTFS/AVV_GTFS_mit_SPNV.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "",
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-1094",
+    "https://gtfs.de/de/realtime/"
+   ],
+   "notes": "No own GTFS-RT. Live times only through the gtfs.de route (bake a --bbox cut of gtfs.de de_nv, not this operator's own zip)."
+  },
+  {
+   "id": "hannover",
+   "city": "Hannover",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "unclear",
+   "operator": "GVH / UESTRA",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://gtfs.de/de/realtime/"
+   ],
+   "notes": "No own GTFS or RT found; gtfs.de lists VBN (Lower Saxony) as a source."
+  },
+  {
+   "id": "koeln",
+   "city": "Koeln / Bonn",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "needs proxy",
+   "operator": "VRS (KVB, SWB, RVK ...)",
+   "static": {
+    "url": "https://www.vrs.de/fileadmin/05_Zukunftsmobilitaet/Fuer_Unternehmen/GTFS_VRS_mit_SPNV.zip",
+    "key": null,
+    "file": "GTFS_VRS_mit_SPNV.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "signed agreement + password / client certificate",
+    "key_signup": "https://www.vrs.de/en/future-mobility/for-companies/open-data-service",
+    "split": null
+   },
+   "licence": {
+    "name": "static DL-DE Zero 2.0; realtime under the VRS usage agreement",
+    "url": "https://www.vrs.de/fileadmin/05_Zukunftsmobilitaet/Fuer_Unternehmen/NutzervereinbarungODOS.pdf",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "NO - agreement s7(1) forbids passing credentials to third parties; s4(4) no redistribution; ~10,000 requests/day guide value",
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://www.vrs.de/en/future-mobility/for-companies/open-data-service",
+    "https://www.vrs.de/fileadmin/05_Zukunftsmobilitaet/Fuer_Unternehmen/NutzervereinbarungODOS.pdf"
+   ],
+   "notes": "gtfs.de carries VRS data (separate agreement) - use the gtfs.de route for Koeln."
+  },
+  {
+   "id": "stuttgart",
+   "city": "Stuttgart",
+   "country": "DE",
+   "tier": "germany",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "VVS",
+   "static": {
+    "url": "https://download.vvs.de/gtfs_realtime.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "on request (opendata@vvs.de), usage agreement",
+    "key_signup": "https://www.opendata-oepnv.de/ht/de/organisation/verkehrsverbuende/vvs/startseite",
+    "split": null
+   },
+   "licence": {
+    "name": "static CC BY 4.0",
+    "url": "https://www.mobidata-bw.de/dataset/soll-fahrplandaten-vvs",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "no/unclear",
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://www.opendata-oepnv.de/ht/de/organisation/verkehrsverbuende/vvs/startseite",
+    "https://www.mobidata-bw.de/dataset/soll-fahrplandaten-vvs"
+   ],
+   "notes": "gtfs.de covers BW via NVBW - use the gtfs.de route."
+  },
+  {
+   "id": "netherlands",
+   "city": "Amsterdam (Netherlands, OVapi)",
+   "country": "NL",
+   "tier": "europe",
+   "first_batch_rank": 10,
+   "status": "ready",
+   "operator": "OVapi / Stichting OpenGeo (all Dutch operators)",
+   "static": {
+    "url": "https://gtfs.ovapi.nl/nl/gtfs-nl.zip",
+    "key": null,
+    "file": "gtfs-nl.zip"
+   },
+   "bake": {
+    "name": "Amsterdam · OVapi",
+    "bbox": "4.70,52.27,5.10,52.44"
+   },
+   "rt": {
+    "trip_updates": "https://gtfs.ovapi.nl/nl/tripUpdates.pb",
+    "alerts": "https://gtfs.ovapi.nl/nl/alerts.pb",
+    "vehicle_positions": "https://gtfs.ovapi.nl/nl/vehiclePositions.pb",
+    "key": "none",
+    "key_signup": null,
+    "split": "train trip updates are in a separate trainUpdates.pb; the app takes one - trains may be missing"
+   },
+   "licence": {
+    "name": "free use, best effort; do not claim to represent the agencies",
+    "url": "https://gtfs.ovapi.nl/README",
+    "attribution": "suggested: \"Dutch integrated real-time transit data\", Stichting OpenGeo, https://gtfs.openov.nl/"
+   },
+   "credit": "OVapi / Stichting OpenGeo|https://gtfs.ovapi.nl/|open data (see README)",
+   "rt_credit": "OVapi / Stichting OpenGeo|https://gtfs.ovapi.nl/|open data (see README)",
+   "phones_direct_ok": "unclear - nothing forbids it, but the README asks for an identifying User-Agent, If-Modified-Since when polling more than once a minute, and gzip",
+   "ids_match_static": "yes (gtfs-nl.zip); trip_ids kept stable between schedules for a grace period",
+   "feed_size": "static 266 MB; tripUpdates.pb 2.9 MB, trainUpdates.pb 2.0 MB, alerts.pb 762 KB (directory listing 2026-11-21)",
+   "sources": [
+    "https://gtfs.ovapi.nl/",
+    "https://gtfs.ovapi.nl/README",
+    "https://gtfs.ovapi.nl/nl/"
+   ],
+   "notes": "Heaviest of the batch: about 3.7 MB per minute while a journey is open. Contact ovinfo at ovapi.nl."
+  },
+  {
+   "id": "switzerland",
+   "city": "Zurich (Switzerland)",
+   "country": "CH",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "opentransportdata.swiss",
+   "static": {
+    "url": "https://data.opentransportdata.swiss/dataset/timetable-2026-gtfs2020",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "https://api.opentransportdata.swiss/la/gtfs-rt",
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "header Authorization: Bearer <key>",
+    "key_signup": "https://api-manager.opentransportdata.swiss/",
+    "split": null
+   },
+   "licence": {
+    "name": "opentransportdata.swiss Terms of Use",
+    "url": "https://opentransportdata.swiss/en/terms-of-use/",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "no - personal key, 2 requests/min per key; over-limit leads to block or a paid contract",
+   "ids_match_static": "only the exact static version named in the FeedVersion header; static changes twice a week",
+   "feed_size": null,
+   "sources": [
+    "https://opentransportdata.swiss/en/cookbook/gtfs-rt/",
+    "https://opentransportdata.swiss/en/terms-of-use/"
+   ],
+   "notes": null
+  },
+  {
+   "id": "oslo",
+   "city": "Oslo (Norway, Entur)",
+   "country": "NO",
+   "tier": "europe",
+   "first_batch_rank": 6,
+   "status": "ready",
+   "operator": "Entur (Ruter = datasource RUT)",
+   "static": {
+    "url": "https://storage.googleapis.com/marduk-production/outbound/gtfs/rb_norway-aggregated-gtfs.zip",
+    "key": null,
+    "file": "rb_norway-aggregated-gtfs.zip"
+   },
+   "bake": {
+    "name": "Oslo · Entur",
+    "bbox": "10.45,59.75,11.20,60.10"
+   },
+   "rt": {
+    "trip_updates": "https://api.entur.io/realtime/v1/gtfs-rt/trip-updates?datasource=RUT",
+    "alerts": "https://api.entur.io/realtime/v1/gtfs-rt/alerts?datasource=RUT",
+    "vehicle_positions": "https://api.entur.io/realtime/v1/gtfs-rt/vehicle-positions",
+    "key": "none; header ET-Client-Name \"<company>-<application>\" requested",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "NLOD",
+    "url": "https://data.norge.no/nlod/en/",
+    "attribution": "\"distributed under the Norwegian licence for Open Government data by Entur\" (unverified wording)"
+   },
+   "credit": "Entur|https://developer.entur.org/|NLOD",
+   "rt_credit": "Entur|https://developer.entur.no/open-data/realtime.md|NLOD",
+   "phones_direct_ok": "probably yes (open licence, no key); unidentified clients get strict rate limits - phones send no ET-Client-Name yet",
+   "ids_match_static": "same Entur pipeline as the aggregated GTFS (expected, not stated)",
+   "feed_size": "not documented; ?datasource=RUT cuts it to Ruter",
+   "sources": [
+    "https://developer.entur.no/open-data/realtime.md",
+    "https://developer.entur.org/pages-intro-authentication",
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-1078"
+   ],
+   "notes": null
+  },
+  {
+   "id": "stockholm",
+   "city": "Stockholm (SL, Trafiklab)",
+   "country": "SE",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "Samtrafiken via Trafiklab",
+   "static": {
+    "url": "https://opendata.samtrafiken.se/gtfs/sl/sl.zip",
+    "key": {
+     "how": "query",
+     "name": "key",
+     "env": "TRAFIKLAB_STATIC_KEY"
+    },
+    "file": "sl.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "https://opendata.samtrafiken.se/gtfs-rt/sl/TripUpdates.pb?key=",
+    "alerts": "https://opendata.samtrafiken.se/gtfs-rt/sl/ServiceAlerts.pb?key=",
+    "vehicle_positions": null,
+    "key": "query parameter key",
+    "key_signup": "https://www.trafiklab.se",
+    "split": null
+   },
+   "licence": {
+    "name": "CC0 1.0",
+    "url": "https://www.trafiklab.se/api/gtfs-datasets/gtfs-regional/",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "no - personal key with monthly quotas (Bronze 30,000 RT calls/month)",
+   "ids_match_static": "regional RT matches the regional GTFS",
+   "feed_size": null,
+   "sources": [
+    "https://www.trafiklab.se/api/gtfs-datasets/gtfs-regional/",
+    "https://www.trafiklab.se/api/gtfs-datasets/gtfs-sweden/"
+   ],
+   "notes": null
+  },
+  {
+   "id": "helsinki",
+   "city": "Helsinki (HSL)",
+   "country": "FI",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "unclear",
+   "operator": "HSL",
+   "static": {
+    "url": "https://infopalvelut.storage.hsl.fi/gtfs/hsl.zip",
+    "key": null,
+    "file": "hsl.zip"
+   },
+   "bake": {
+    "name": "Helsinki · HSL"
+   },
+   "rt": {
+    "trip_updates": "https://realtime.hsl.fi/realtime/trip-updates/v2/hsl",
+    "alerts": "https://realtime.hsl.fi/realtime/service-alerts/v2/hsl",
+    "vehicle_positions": "https://realtime.hsl.fi/realtime/vehicle-positions/v2/hsl",
+    "key": "none",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "CC BY 4.0",
+    "url": "https://www.hsl.fi/en/opendata",
+    "attribution": "\"(c) HSL <year>\""
+   },
+   "credit": "HSL|https://www.hsl.fi/en/opendata|CC BY 4.0",
+   "rt_credit": "HSL|https://hsldevcom.github.io/gtfs_rt/|CC BY 4.0",
+   "phones_direct_ok": "yes (open; no limits stated)",
+   "ids_match_static": "NO trip_id in the trip updates (static ids change on regeneration): matched by route_id + start_date + start_time + direction_id, which eumaps does not do yet. Alerts (route/stop ids) do match.",
+   "feed_size": null,
+   "sources": [
+    "https://hsldevcom.github.io/gtfs_rt/",
+    "https://www.hsl.fi/en/opendata"
+   ],
+   "notes": "Works for alerts today; delays need a second way of matching trips in rtlive.js. The static URL is the commonly used one (unverified)."
+  },
+  {
+   "id": "waltti",
+   "city": "Tampere / Turku / Oulu (Waltti)",
+   "country": "FI",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "Waltti",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "https://data.waltti.fi/tampere/api/gtfsrealtime/v1.0/feed/tripupdate",
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "HTTP header (token)",
+    "key_signup": "https://opendata.waltti.fi/getting-started#api-tokens",
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs_rt/mdb-1586"
+   ],
+   "notes": null
+  },
+  {
+   "id": "copenhagen",
+   "city": "Copenhagen (Denmark)",
+   "country": "DK",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "Rejseplanen; Movia; Midttrafik",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "Rejseplanen REST API 2.0 key (not GTFS-RT)",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-1292",
+    "https://help.rejseplanen.dk/en-us/about-rejseplanen"
+   ],
+   "notes": null
+  },
+  {
+   "id": "brussels",
+   "city": "Brussels (STIB-MIVB)",
+   "country": "BE",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "STIB-MIVB",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "account + token (own waiting-times API)",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://transportdata.be/dataset/opendata-stib-mivb"
+   ],
+   "notes": null
+  },
+  {
+   "id": "flanders",
+   "city": "Flanders (De Lijn)",
+   "country": "BE",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "De Lijn",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "header Ocp-Apim-Subscription-Key",
+    "key_signup": "https://data.delijn.be",
+    "split": null
+   },
+   "licence": {
+    "name": "CC BY 4.0 (via Transitland)",
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://transportdata.be/dataset/gtfs-realtime-v2",
+    "https://data.delijn.be/products"
+   ],
+   "notes": null
+  },
+  {
+   "id": "belgium-sncb",
+   "city": "Belgium rail (SNCB/NMBS)",
+   "country": "BE",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "SNCB/NMBS",
+   "static": {
+    "url": "https://data.gtfs.be/sncb/gtfs/be-sncb-gtfs.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "header Ocp-Apim-Subscription-Key",
+    "key_signup": "https://www.belgiantrain.be/en/3rd-party-services/mobility-service-providers/public-data",
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://www.belgiantrain.be/en/support/faq/faq-developers/faq-developers-description"
+   ],
+   "notes": null
+  },
+  {
+   "id": "madrid-cercanias",
+   "city": "Madrid (Cercanias)",
+   "country": "ES",
+   "tier": "europe",
+   "first_batch_rank": 5,
+   "status": "ready",
+   "operator": "Renfe Cercanias",
+   "static": {
+    "url": "https://ssl.renfe.com/ftransit/Fichero_CER_FOMENTO/fomento_transit.zip",
+    "key": null,
+    "file": "fomento_transit.zip"
+   },
+   "bake": {
+    "name": "Madrid · Cercanías",
+    "bbox": "-4.30,40.00,-3.10,40.80"
+   },
+   "rt": {
+    "trip_updates": "https://gtfsrt.renfe.com/trip_updates.pb",
+    "alerts": "https://gtfsrt.renfe.com/alerts.pb",
+    "vehicle_positions": "https://gtfsrt.renfe.com/vehicle_positions.pb",
+    "key": "none",
+    "key_signup": null,
+    "split": "one feed for all Cercanias networks (whole Spain); commuter rail only - no metro, bus or long distance"
+   },
+   "licence": {
+    "name": "CC BY 4.0",
+    "url": "https://data.renfe.com/dataset/horarios-viaje-cercanias",
+    "attribution": "Renfe as the source"
+   },
+   "credit": "Renfe Cercanias|https://data.renfe.com/dataset/horarios-viaje-cercanias|CC BY 4.0",
+   "rt_credit": "Renfe|https://data.renfe.com/dataset/ubicacion-vehiculos|CC BY 4.0",
+   "phones_direct_ok": "probably yes (CC BY, no key, no rate limit stated; https://data.renfe.com/legal not read)",
+   "ids_match_static": "intended to match fomento_transit.zip; some Catalonia runs (RG1, RT2) reported missing from the static",
+   "feed_size": null,
+   "sources": [
+    "https://data.renfe.com/dataset/horarios-viaje-cercanias",
+    "https://mobilitydatabase.org/feeds/gtfs_rt/mdb-2834",
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-2653"
+   ],
+   "notes": null
+  },
+  {
+   "id": "barcelona-rodalies",
+   "city": "Barcelona (Rodalies)",
+   "country": "ES",
+   "tier": "europe",
+   "first_batch_rank": 5,
+   "status": "ready",
+   "operator": "Renfe Rodalies",
+   "static": {
+    "url": "https://ssl.renfe.com/ftransit/Fichero_CER_FOMENTO/fomento_transit.zip",
+    "key": null,
+    "file": "fomento_transit.zip"
+   },
+   "bake": {
+    "name": "Barcelona · Rodalies",
+    "bbox": "1.30,41.10,2.95,42.30"
+   },
+   "rt": {
+    "trip_updates": "https://gtfsrt.renfe.com/trip_updates.pb",
+    "alerts": "https://gtfsrt.renfe.com/alerts.pb",
+    "vehicle_positions": "https://gtfsrt.renfe.com/vehicle_positions.pb",
+    "key": "none",
+    "key_signup": null,
+    "split": "one feed for all Cercanias networks (whole Spain); commuter rail only - no metro, bus or long distance"
+   },
+   "licence": {
+    "name": "CC BY 4.0",
+    "url": "https://data.renfe.com/dataset/horarios-viaje-cercanias",
+    "attribution": "Renfe as the source"
+   },
+   "credit": "Renfe Cercanias|https://data.renfe.com/dataset/horarios-viaje-cercanias|CC BY 4.0",
+   "rt_credit": "Renfe|https://data.renfe.com/dataset/ubicacion-vehiculos|CC BY 4.0",
+   "phones_direct_ok": "probably yes (CC BY, no key, no rate limit stated; https://data.renfe.com/legal not read)",
+   "ids_match_static": "intended to match fomento_transit.zip; some Catalonia runs (RG1, RT2) reported missing from the static",
+   "feed_size": null,
+   "sources": [
+    "https://data.renfe.com/dataset/horarios-viaje-cercanias",
+    "https://mobilitydatabase.org/feeds/gtfs_rt/mdb-2834",
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-2653"
+   ],
+   "notes": null
+  },
+  {
+   "id": "barcelona-tmb",
+   "city": "Barcelona (TMB metro/bus, FGC)",
+   "country": "ES",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "TMB; FGC",
+   "static": {
+    "url": "https://www.fgc.cat/google/google_transit.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "TMB app_id/app_key (own API)",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://tmb.cat/en/tmb-app-and-other-apps/tools-for-developers"
+   ],
+   "notes": "FGC \"GTFS-RT style\" realtime unclear."
+  },
+  {
+   "id": "valencia",
+   "city": "Valencia (EMT, Metrovalencia)",
+   "country": "ES",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "EMT Valencia; FGV",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://opendata.vlci.valencia.es/en/dataset/google-transit-lines-stops-bus-schedules"
+   ],
+   "notes": "Valencia Cercanias: same Renfe feed (bake with a Valencia bbox)."
+  },
+  {
+   "id": "rome",
+   "city": "Rome",
+   "country": "IT",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "unclear",
+   "operator": "Roma Servizi per la Mobilita",
+   "static": {
+    "url": "https://romamobilita.it/sites/default/files/rome_static_gtfs.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "CC BY 3.0 IT (snippet)",
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-1294",
+    "https://github.com/ivandorte/rome-in-transit"
+   ],
+   "notes": "GTFS-RT exists per community projects; URL not confirmed (site pages 404). Check https://romamobilita.it by hand."
+  },
+  {
+   "id": "milan",
+   "city": "Milan",
+   "country": "IT",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "ATM",
+   "static": {
+    "url": "https://dati.comune.milano.it/gtfs.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-2666"
+   ],
+   "notes": null
+  },
+  {
+   "id": "turin",
+   "city": "Turin",
+   "country": "IT",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "ready",
+   "operator": "GTT",
+   "static": {
+    "url": "https://www.gtt.to.it/open_data/gtt_gtfs.zip",
+    "key": null,
+    "file": "gtt_gtfs.zip"
+   },
+   "bake": {
+    "name": "Torino · GTT"
+   },
+   "rt": {
+    "trip_updates": "https://percorsieorari.gtt.to.it/das_gtfsrt/trip_update.aspx",
+    "alerts": "https://percorsieorari.gtt.to.it/das_gtfsrt/alerts.aspx",
+    "vehicle_positions": "https://percorsieorari.gtt.to.it/das_gtfsrt/vehicle_position.aspx",
+    "key": "none",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "GTFS Open Data License - GTT S.p.A. (NON-COMMERCIAL only)",
+    "url": "https://www.gtt.to.it/gtt_gtfs_license.html",
+    "attribution": "\"Data source: GTT S.p.A. - Gruppo Torinese Trasporti\" + link to https://www.gtt.to.it"
+   },
+   "credit": "Data source: GTT S.p.A. - Gruppo Torinese Trasporti|https://www.gtt.to.it|GTT GTFS Open Data License (non-commercial)",
+   "rt_credit": "Data source: GTT S.p.A. - Gruppo Torinese Trasporti|https://www.gtt.to.it|GTT GTFS Open Data License (non-commercial)",
+   "phones_direct_ok": "technically yes (no key); fine only while eumaps stays non-commercial; GTT may suspend access",
+   "ids_match_static": "unverified",
+   "feed_size": null,
+   "sources": [
+    "https://aperto.comune.torino.it/dataset/feed-gtfs-real-time-trasporti-gtt",
+    "https://www.gtt.to.it/gtt_gtfs_license.html"
+   ],
+   "notes": null
+  },
+  {
+   "id": "krakow-tram",
+   "city": "Krakow (trams)",
+   "country": "PL",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "ready",
+   "operator": "ZTP Krakow (MPK)",
+   "static": {
+    "url": "https://gtfs.ztp.krakow.pl/GTFS_KRK_T.zip",
+    "key": null,
+    "file": "GTFS_KRK_T.zip"
+   },
+   "bake": {
+    "name": "Kraków · tram"
+   },
+   "rt": {
+    "trip_updates": "https://gtfs.ztp.krakow.pl/TripUpdates_T.pb",
+    "alerts": "https://gtfs.ztp.krakow.pl/ServiceAlerts_T.pb",
+    "vehicle_positions": "https://gtfs.ztp.krakow.pl/VehiclePositions_T.pb",
+    "key": "none",
+    "key_signup": null,
+    "split": "split into A (bus), T (tram), M; bake krakow-bus as a second city for buses"
+   },
+   "licence": {
+    "name": "CC BY 4.0",
+    "url": "https://gtfs.ztp.krakow.pl/",
+    "attribution": null
+   },
+   "credit": "ZTP Kraków|https://gtfs.ztp.krakow.pl/|CC BY 4.0",
+   "rt_credit": "ZTP Kraków|https://gtfs.ztp.krakow.pl/|CC BY 4.0",
+   "phones_direct_ok": "yes (open; nothing against it found)",
+   "ids_match_static": "each RT suffix pairs with the same-suffix static zip (inferred from naming)",
+   "feed_size": null,
+   "sources": [
+    "https://gtfs.ztp.krakow.pl/",
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-1326"
+   ],
+   "notes": null
+  },
+  {
+   "id": "krakow-bus",
+   "city": "Krakow (buses)",
+   "country": "PL",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "ready",
+   "operator": "ZTP Krakow (MPK)",
+   "static": {
+    "url": "https://gtfs.ztp.krakow.pl/GTFS_KRK_A.zip",
+    "key": null,
+    "file": "GTFS_KRK_A.zip"
+   },
+   "bake": {
+    "name": "Kraków · bus"
+   },
+   "rt": {
+    "trip_updates": "https://gtfs.ztp.krakow.pl/TripUpdates_A.pb",
+    "alerts": "https://gtfs.ztp.krakow.pl/ServiceAlerts_A.pb",
+    "vehicle_positions": null,
+    "key": "none",
+    "key_signup": null,
+    "split": "see krakow-tram"
+   },
+   "licence": {
+    "name": "CC BY 4.0",
+    "url": "https://gtfs.ztp.krakow.pl/",
+    "attribution": null
+   },
+   "credit": "ZTP Kraków|https://gtfs.ztp.krakow.pl/|CC BY 4.0",
+   "rt_credit": "ZTP Kraków|https://gtfs.ztp.krakow.pl/|CC BY 4.0",
+   "phones_direct_ok": "yes",
+   "ids_match_static": "same-suffix static (inferred)",
+   "feed_size": null,
+   "sources": [
+    "https://gtfs.ztp.krakow.pl/"
+   ],
+   "notes": null
+  },
+  {
+   "id": "szczecin",
+   "city": "Szczecin",
+   "country": "PL",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "ready",
+   "operator": "ZDiTM Szczecin",
+   "static": {
+    "url": "https://www.zditm.szczecin.pl/storage/gtfs/gtfs.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": {
+    "name": "Szczecin · ZDiTM"
+   },
+   "rt": {
+    "trip_updates": "https://www.zditm.szczecin.pl/storage/gtfs/gtfs-rt-trips.pb",
+    "alerts": "https://www.zditm.szczecin.pl/storage/gtfs/gtfs-rt-alerts.pb",
+    "vehicle_positions": "https://www.zditm.szczecin.pl/storage/gtfs/gtfs-rt-vehicles.pb",
+    "key": "none",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "CC0 1.0",
+    "url": "https://www.zditm.szczecin.pl/en/zditm/for-developers",
+    "attribution": "requested, not required: \"ZDiTM Szczecin\" + link"
+   },
+   "credit": "ZDiTM Szczecin|https://www.zditm.szczecin.pl/en/zditm/for-developers|CC0 1.0",
+   "rt_credit": "ZDiTM Szczecin|https://www.zditm.szczecin.pl/en/zditm/for-developers|CC0 1.0",
+   "phones_direct_ok": "yes; they ask for an identifying User-Agent if possible",
+   "ids_match_static": "yes (same publisher)",
+   "feed_size": null,
+   "sources": [
+    "https://www.zditm.szczecin.pl/en/zditm/for-developers"
+   ],
+   "notes": null
+  },
+  {
+   "id": "warsaw",
+   "city": "Warsaw",
+   "country": "PL",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "ZTM Warszawa (third-party mkuran.pl build)",
+   "static": {
+    "url": "https://mkuran.pl/gtfs/warsaw.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": "https://mkuran.pl/gtfs/warsaw/alerts.pb",
+    "vehicle_positions": "https://mkuran.pl/gtfs/warsaw/vehicles.pb",
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": "https://mkuran.pl/gtfs",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "unclear - one person's server, \"as is\"; heavy phone traffic would be unfair",
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mkuran.pl/gtfs"
+   ],
+   "notes": "No trip updates. Alerts only; not worth it on an individual's server."
+  },
+  {
+   "id": "gdansk",
+   "city": "Gdansk / Tri-city",
+   "country": "PL",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "unclear",
+   "operator": "ZTM Gdansk; ZKM Gdynia",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-2093"
+   ],
+   "notes": null
+  },
+  {
+   "id": "wroclaw",
+   "city": "Wroclaw",
+   "country": "PL",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "MPK Wroclaw",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [],
+   "notes": null
+  },
+  {
+   "id": "poznan",
+   "city": "Poznan",
+   "country": "PL",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "unclear",
+   "operator": "ZTM Poznan",
+   "static": {
+    "url": "https://www.ztm.poznan.pl/pl/dla-deweloperow/getGTFSFile",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-982"
+   ],
+   "notes": "Possibly trip_updates.pb under ztm.poznan.pl/pl/dla-deweloperow/ (unverified; page 404)."
+  },
+  {
+   "id": "dublin",
+   "city": "Dublin (Ireland)",
+   "country": "IE",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "National Transport Authority",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "https://api.nationaltransport.ie/gtfsr/v2/TripUpdates",
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "header x-api-key",
+    "key_signup": "https://developer.nationaltransport.ie/signup",
+    "split": null
+   },
+   "licence": {
+    "name": "CC BY 4.0",
+    "url": "https://developer.nationaltransport.ie/usagepolicy",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "no - non-transferable token, one GTFS-RT call per 60 s per token",
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://developer.nationaltransport.ie/usagepolicy"
+   ],
+   "notes": null
+  },
+  {
+   "id": "prague",
+   "city": "Prague",
+   "country": "CZ",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "unclear",
+   "operator": "PID / ROPID (Golemio)",
+   "static": {
+    "url": "http://data.pid.cz/PID_GTFS.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "Golemio token (probably)",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "CC BY 4.0",
+    "url": "https://pid.cz/o-systemu/opendata/",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://pid.cz/en/?p=131727",
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-767"
+   ],
+   "notes": null
+  },
+  {
+   "id": "vienna",
+   "city": "Vienna",
+   "country": "AT",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "Wiener Linien",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "CC BY",
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-648",
+    "https://www.wienerlinien.at/open-data"
+   ],
+   "notes": null
+  },
+  {
+   "id": "lisbon",
+   "city": "Lisbon (Carris Metropolitana)",
+   "country": "PT",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "Carris Metropolitana",
+   "static": {
+    "url": "https://api.carrismetropolitana.pt/gtfs",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": "https://api.carrismetropolitana.pt/v2/alerts.pb",
+    "vehicle_positions": "https://api.carrismetropolitana.pt/v2/vehicles.pb",
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://github.com/carrismetropolitana/api"
+   ],
+   "notes": "No trip updates; alerts open."
+  },
+  {
+   "id": "uk-bods",
+   "city": "UK outside London (BODS)",
+   "country": "GB",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "DfT Bus Open Data Service",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": "https://data.bus-data.dft.gov.uk/api/v1/gtfsrtdatafeed/?api_key=",
+    "key": "query parameter api_key",
+    "key_signup": "https://data.bus-data.dft.gov.uk",
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://www.gov.uk/guidance/find-and-use-bus-open-data"
+   ],
+   "notes": "Vehicle positions only, no trip updates."
+  },
+  {
+   "id": "budapest",
+   "city": "Budapest",
+   "country": "HU",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "needs key",
+   "operator": "BKK (FUTAR)",
+   "static": {
+    "url": "https://go.bkk.hu/api/static/v1/public-gtfs/budapest_gtfs.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "query parameter key",
+    "key_signup": "https://opendata.bkk.hu",
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-990"
+   ],
+   "notes": null
+  },
+  {
+   "id": "baltics",
+   "city": "Tallinn / Riga / Vilnius",
+   "country": "EE/LV/LT",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs/mdb-3047"
+   ],
+   "notes": null
+  },
+  {
+   "id": "luxembourg",
+   "city": "Luxembourg",
+   "country": "LU",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "unclear",
+   "operator": "ATP / openov.lu",
+   "static": {
+    "url": "https://data.public.lu/en/datasets/horaires-et-arrets-des-transport-publics-gtfs",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": null,
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://data.public.lu/en/reuses/gtfs-rt"
+   ],
+   "notes": null
+  },
+  {
+   "id": "bucharest",
+   "city": "Bucharest",
+   "country": "RO",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "unclear",
+   "operator": "TPBI",
+   "static": {
+    "url": "https://gtfs.tpbi.ro/regional/BUCHAREST-REGION.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "https://gtfs.tpbi.ro/api/gtfs-rt/tripUpdates",
+    "alerts": "https://gtfs.tpbi.ro/api/gtfs-rt/serviceAlerts",
+    "vehicle_positions": null,
+    "key": "none stated",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs_rt/mdb-2103",
+    "https://mobilitydatabase.org/feeds/gtfs_rt/mdb-2105"
+   ],
+   "notes": "Open URLs but no licence found - ask before using."
+  },
+  {
+   "id": "toulouse",
+   "city": "Toulouse",
+   "country": "FR",
+   "tier": "europe",
+   "first_batch_rank": 7,
+   "status": "ready",
+   "operator": "Tisseo",
+   "static": {
+    "url": "https://data.toulouse-metropole.fr/explore/dataset/tisseo-gtfs/files/fc1dda89077cf37e4f7521760e0ef4e9/download/",
+    "key": null,
+    "file": "tisseo_gtfs.zip"
+   },
+   "bake": {
+    "name": "Toulouse · Tisséo"
+   },
+   "rt": {
+    "trip_updates": "https://api.tisseo.fr/opendata/gtfsrt/GtfsRt.pb",
+    "alerts": "https://api.tisseo.fr/opendata/gtfsrt/Alert.pb",
+    "vehicle_positions": null,
+    "key": "none",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "ODbL",
+    "url": "https://transport.data.gouv.fr/datasets/tisseo-reseau-transport-urbain-toulousain",
+    "attribution": null
+   },
+   "credit": "Tisséo|https://transport.data.gouv.fr/datasets/tisseo-reseau-transport-urbain-toulousain|ODbL",
+   "rt_credit": "Tisséo|https://transport.data.gouv.fr/datasets/tisseo-reseau-transport-urbain-toulousain|ODbL",
+   "phones_direct_ok": "probably yes (no key; ETags supported)",
+   "ids_match_static": "not stated; RT covers only Tisseo-run lines",
+   "feed_size": null,
+   "sources": [
+    "https://transport.data.gouv.fr/datasets/tisseo-reseau-transport-urbain-toulousain"
+   ],
+   "notes": "Beta. Refreshes every ~5 s."
+  },
+  {
+   "id": "bordeaux",
+   "city": "Bordeaux",
+   "country": "FR",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "ready",
+   "operator": "TBM (Bordeaux Metropole)",
+   "static": {
+    "url": "https://transport.data.gouv.fr/datasets (search \"TBM\", Mobility Database tdg-83024; direct URL not read)",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": {
+    "name": "Bordeaux · TBM"
+   },
+   "rt": {
+    "trip_updates": "https://www.data.gouv.fr/api/1/datasets/r/bd01907f-4756-43f4-8eb3-6a9650d6e4b5",
+    "alerts": "https://www.data.gouv.fr/api/1/datasets/r/a635ff4f-7515-4e4c-a755-7523bbdbe7c9",
+    "vehicle_positions": null,
+    "key": "none for users (a public key is embedded in the producer address the redirect leads to)",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "Etalab 2.0 (Licence Ouverte)",
+    "url": "https://www.data.gouv.fr/pages/legal/licences/etalab-2.0",
+    "attribution": "Bordeaux Metropole"
+   },
+   "credit": "Bordeaux Métropole (TBM)|https://transport.data.gouv.fr/|Licence Ouverte 2.0",
+   "rt_credit": "Bordeaux Métropole (TBM)|https://transport.data.gouv.fr/|Licence Ouverte 2.0",
+   "phones_direct_ok": "probably yes (open licence; direct to the producer, no proxy)",
+   "ids_match_static": "one validator error (start time mismatch) reported",
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs_rt/tdg-83025",
+    "https://mobilitydatabase.org/feeds/gtfs_rt/tdg-83027"
+   ],
+   "notes": "The data.gouv.fr address redirects; the Android app follows redirects (HttpURLConnection, same protocol). Static URL must be filled in by hand from transport.data.gouv.fr."
+  },
+  {
+   "id": "lille",
+   "city": "Lille",
+   "country": "FR",
+   "tier": "europe",
+   "first_batch_rank": 8,
+   "status": "ready",
+   "operator": "ilevia (MEL)",
+   "static": {
+    "url": "https://media.ilevia.fr/opendata/gtfs.zip",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": {
+    "name": "Lille · ilévia"
+   },
+   "rt": {
+    "trip_updates": "https://proxy.transport.data.gouv.fr/resource/ilevia-lille-gtfs-rt",
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "none",
+    "key_signup": null,
+    "split": "trip updates only"
+   },
+   "licence": {
+    "name": "Licence Ouverte 2.0",
+    "url": "https://transport.data.gouv.fr/datasets/ilevia-localisation-des-arrets-bus-metro-et-tram-gtfs",
+    "attribution": null
+   },
+   "credit": "ilévia (MEL)|https://transport.data.gouv.fr/datasets/ilevia-localisation-des-arrets-bus-metro-et-tram-gtfs|Licence Ouverte 2.0",
+   "rt_credit": "ilévia (MEL) via transport.data.gouv.fr|https://transport.data.gouv.fr/resources/81981|Licence Ouverte 2.0",
+   "phones_direct_ok": "yes - transport.data.gouv.fr proxy: the national access point caches the producer's feed so \"the producer sees a single request regardless of reuse volume\" - the safest kind of address for phones",
+   "ids_match_static": "mostly; ~7% of validations show trip_ids not in the GTFS",
+   "feed_size": null,
+   "sources": [
+    "https://transport.data.gouv.fr/datasets/ilevia-localisation-des-arrets-bus-metro-et-tram-gtfs",
+    "https://doc.transport.data.gouv.fr/type-donnees/operateurs-de-transport-regulier-de-personnes/administration-des-donnees-transport-collectif/publier-des-donnees-temps-reel/serveur-proxy-gtfs-rt"
+   ],
+   "notes": null
+  },
+  {
+   "id": "rennes",
+   "city": "Rennes",
+   "country": "FR",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "ready",
+   "operator": "STAR (Rennes Metropole)",
+   "static": {
+    "url": "https://eu.ftp.opendatasoft.com/star/gtfs/GTFS_STAR_BUS_METRO_EN_COURS.zip",
+    "key": null,
+    "file": "GTFS_STAR_BUS_METRO_EN_COURS.zip"
+   },
+   "bake": {
+    "name": "Rennes · STAR"
+   },
+   "rt": {
+    "trip_updates": "https://proxy.transport.data.gouv.fr/resource/star-rennes-integration-gtfs-rt-trip-update",
+    "alerts": "https://proxy.transport.data.gouv.fr/resource/star-rennes-integration-gtfs-rt-alerts",
+    "vehicle_positions": null,
+    "key": "none",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "ODbL",
+    "url": "https://transport.data.gouv.fr/datasets/versions-des-horaires-theoriques-des-lignes-de-bus-et-de-metro-du-reseau-star-au-format-gtfs",
+    "attribution": null
+   },
+   "credit": "STAR (Rennes Métropole)|https://transport.data.gouv.fr/|ODbL",
+   "rt_credit": "STAR via transport.data.gouv.fr|https://transport.data.gouv.fr/|ODbL",
+   "phones_direct_ok": "yes - transport.data.gouv.fr proxy: the national access point caches the producer's feed so \"the producer sees a single request regardless of reuse volume\" - the safest kind of address for phones",
+   "ids_match_static": "the EN_COURS (current) GTFS",
+   "feed_size": null,
+   "sources": [
+    "https://transport.data.gouv.fr/datasets/versions-des-horaires-theoriques-des-lignes-de-bus-et-de-metro-du-reseau-star-au-format-gtfs?locale=en"
+   ],
+   "notes": "Alerts feed open but empty so far."
+  },
+  {
+   "id": "nantes",
+   "city": "Nantes",
+   "country": "FR",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "ready",
+   "operator": "Naolib (Nantes Metropole)",
+   "static": {
+    "url": "https://data.nantesmetropole.fr/explore/dataset/244400404_transports_commun_naolib_nantes_metropole_gtfs/files/0cc0469a72de54ee045cb66d1a21de9e/download/",
+    "key": null,
+    "file": "naolib_gtfs.zip"
+   },
+   "bake": {
+    "name": "Nantes · Naolib"
+   },
+   "rt": {
+    "trip_updates": "https://proxy.transport.data.gouv.fr/resource/naolib-nantes-gtfs-rt-trip-update",
+    "alerts": "https://proxy.transport.data.gouv.fr/resource/naolib-nantes-gtfs-rt-alerts",
+    "vehicle_positions": null,
+    "key": "none",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "Licence Ouverte 2.0",
+    "url": "https://transport.data.gouv.fr/datasets/reseau-de-transports-collectifs-naolib?locale=en",
+    "attribution": null
+   },
+   "credit": "Naolib (Nantes Métropole)|https://transport.data.gouv.fr/|Licence Ouverte 2.0",
+   "rt_credit": "Naolib via transport.data.gouv.fr|https://transport.data.gouv.fr/|Licence Ouverte 2.0",
+   "phones_direct_ok": "yes - transport.data.gouv.fr proxy: the national access point caches the producer's feed so \"the producer sees a single request regardless of reuse volume\" - the safest kind of address for phones",
+   "ids_match_static": "unverified",
+   "feed_size": null,
+   "sources": [
+    "https://transport.data.gouv.fr/datasets/reseau-de-transports-collectifs-naolib?locale=en"
+   ],
+   "notes": "Alerts feed only ~28% available."
+  },
+  {
+   "id": "france-sncf",
+   "city": "France rail (SNCF)",
+   "country": "FR",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "ready",
+   "operator": "SNCF Voyageurs",
+   "static": {
+    "url": "https://www.data.gouv.fr/datasets/horaires-sncf (direct URL not read)",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": "https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-trip-updates",
+    "alerts": "https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-service-alerts",
+    "vehicle_positions": null,
+    "key": "none",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "ODbL (per Mobility Database; confirm on data.gouv.fr)",
+    "url": "https://www.data.gouv.fr/datasets/horaires-sncf",
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": "yes - transport.data.gouv.fr proxy: the national access point caches the producer's feed so \"the producer sees a single request regardless of reuse volume\" - the safest kind of address for phones",
+   "ids_match_static": "some trip_ids reported missing from the static",
+   "feed_size": null,
+   "sources": [
+    "https://www.data.gouv.fr/datasets/horaires-sncf",
+    "https://mobilitydatabase.org/feeds/gtfs_rt/tdg-83583"
+   ],
+   "notes": "Static URL must be filled in by hand. National: bake with a city bbox (e.g. Paris region trains, which IDFM lacks live)."
+  },
+  {
+   "id": "lyon",
+   "city": "Lyon",
+   "country": "FR",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "unclear",
+   "operator": "TCL (SYTRAL)",
+   "static": {
+    "url": "https://www.data.gouv.fr/api/1/datasets/r/abebedc6-28cf-4e2e-9c64-db57a40156f8",
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "data.grandlyon account (basic auth), unverified",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": "Licence Mobilites (Grand Lyon)",
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://mobilitydatabase.org/feeds/gtfs/tdg-81943",
+    "https://rdata-grandlyon.readthedocs.io/en/latest/authentification.html"
+   ],
+   "notes": null
+  },
+  {
+   "id": "strasbourg",
+   "city": "Strasbourg",
+   "country": "FR",
+   "tier": "europe",
+   "first_batch_rank": null,
+   "status": "no RT",
+   "operator": "CTS",
+   "static": {
+    "url": null,
+    "key": null,
+    "file": "gtfs.zip"
+   },
+   "bake": null,
+   "rt": {
+    "trip_updates": null,
+    "alerts": null,
+    "vehicle_positions": null,
+    "key": "SIRI-lite token by email (not GTFS-RT)",
+    "key_signup": null,
+    "split": null
+   },
+   "licence": {
+    "name": null,
+    "url": null,
+    "attribution": null
+   },
+   "credit": null,
+   "rt_credit": null,
+   "phones_direct_ok": null,
+   "ids_match_static": null,
+   "feed_size": null,
+   "sources": [
+    "https://www.data.gouv.fr/datasets/donnees-theoriques-gtfs-et-temps-reel-siri-lite-du-reseau-cts"
+   ],
+   "notes": null
+  }
+ ]
+}

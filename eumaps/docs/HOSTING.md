@@ -471,6 +471,43 @@ it per device). Change the constant if the host differs. Pages answers with open
   cities' feed addresses for the page (an operator seldom sends CORS headers); the web build can
   read only feeds that send `Access-Control-Allow-Origin`. Settings › Transit › "Live times
   from a city's own feed" (on) switches all of it off.
+- **Which feeds a phone may fetch itself (researched 2026-11-21 from the publishers' pages;
+  every row, with sources, in `bake/feeds/catalogue_sources.json`).** `bake/fetch_and_bake.py`
+  bakes live feeds in only for rows whose status is `ready`. Not usable from phones as things stand:
+  - **Terms forbid it.** *New York (MTA)*: "MTA prohibits the development of an app that would
+    make the data available to others directly from MTA's server(s)". The data must be served
+    from a non-MTA server, so it needs our own relay. *Köln/Bonn (VRS)*: the usage agreement
+    forbids passing the credentials to third parties and forbids redistribution (§4(4), §7(1)).
+  - **A personal key, and quotas sized for one server, not for every phone.**
+    - Switzerland (opentransportdata.swiss, 2 requests/min per key).
+    - Ireland (NTA, 1 call/min per token, non-transferable).
+    - Sweden (Trafiklab, monthly quota).
+    - Sydney (TfNSW, 5/s and 60,000/day).
+    - Melbourne (24 per 60 s).
+    - Bay Area 511 (60/hour).
+    - Chicago (CTA, Metra), LA Metro, Montreal, Vancouver, Auckland, Budapest, De Lijn,
+      SNCB, Waltti, Stuttgart (VVS), Delhi, UK BODS.
+
+    A key in the address would also be published in `catalogue.json`. All of these would need a
+    relay that holds the key and caches the feed, like `worker/` does for Google. That relay is
+    not built.
+  - **Licence limits, not fetch limits.** *Turin (GTT)* is non-commercial only. eumaps is
+    non-commercial today; if that changes, GTT must come off.
+  - **Courtesy the phone does not yet give.**
+    - OVapi (Netherlands) asks for an identifying User-Agent, `If-Modified-Since` when polling
+      more than once a minute, and gzip. Its feeds are about 3.7 MB a minute.
+    - Entur (Norway) asks for an `ET-Client-Name` header and rate-limits clients without one.
+    - ZDiTM (Szczecin) asks for an identifying User-Agent.
+
+    The Android app's `realtimeFeed` sends none of these yet. Adding a User-Agent / `ET-Client-Name`
+    there, as is done for Transitous, is a small follow-up.
+  - **One nationwide feed for all of Germany** (gtfs.de, `realtime-free.pb`, CC BY-SA 4.0, beta).
+    Nothing forbids phones from fetching it, but its size is undocumented and every phone would
+    download the whole of Germany each minute. Measure it once in a browser, and write to
+    info@gtfs.de, before publishing more than one trial city with it.
+  - **French cities through `proxy.transport.data.gouv.fr`** are the best case. The national
+    access point caches each feed so that "the producer sees a single request regardless of
+    reuse volume".
 - **The catalogue is read by itself** (since 2026-11-20): at most once a day per device while
   eumaps knows where the person is, to find the city they are in, and that city's file is then
   downloaded. Size the host for every user's local city, not only for taps (the files are small;

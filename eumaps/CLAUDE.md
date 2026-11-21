@@ -72,7 +72,7 @@ where the spec left them open.
   routing lives in its details. Transit: `docs/TRANSIT_PLAN.md` (plan, › Built, › Per city, on demand) — baked
   city timetables (`bake/bake_transit.py` → the shelf `bake/timetables/transit/` = versioned
   `<id>-<hash>.bin` + `catalogue.json`; RAPTOR in a worker; feeds in the gitignored
-  `data/gtfs-src/`, downloaded once by hand, never by a script). **Per city, on demand, never
+  `data/gtfs-src/`, downloaded by Jim by hand or by his running `bake/fetch_and_bake.py` — never by an agent; which city's feeds may be used, with sources: `bake/feeds/catalogue_sources.json`). **Per city, on demand, never
   bundled** (Jim, 2026-11-19): Jim publishes the shelf beside the web app (HOSTING.md §6a); a
   person opens Settings › Transit › "Timetables for a city" (only then is the catalogue read), taps
   "Get <city> timetable · N MB", the file is checked (size + SHA-256) before it replaces the old
