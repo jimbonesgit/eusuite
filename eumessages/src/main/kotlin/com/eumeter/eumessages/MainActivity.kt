@@ -381,7 +381,8 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
         // THE FAMILY'S CHIP, where eumeter shows it: bottom centre, 80 dp up (clear of a composer), above the keyboard
         com.eumeter.look.EuChipHost(
             LocalChips.current,
-            Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(start = 16.dp, end = 16.dp, bottom = 80.dp),
+            lifeMs = HeldReads.HOLD_MS,
+            modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(start = 16.dp, end = 16.dp, bottom = 80.dp),
         )
     }
     if (shared is Shared.NotAnExport) AlertDialog(
@@ -516,7 +517,7 @@ private fun Inbox(
                     EuGearMenu(onOpenSettings = openSettings) {
                         // every conversation this list shows (side, filter, search), each read by its own route; the
                         // chip after it has Undo. In the menu, never a bar button: one stray tap read everything.
-                        MarkAllRead(store, hits?.map { it.conv }, mailUnread = mail.sumOf { it.unread }, enabled = content == null, scope = scope)
+                        MarkAllRead(store, hits?.map { it.conv }, mail, enabled = content == null, scope = scope)
                         Divider()
                         View(look.home == 0, label = "Home") { list -> Look.set(context) { it.copy(home = if (list) 0 else 1) }; clear() }
                         Divider()

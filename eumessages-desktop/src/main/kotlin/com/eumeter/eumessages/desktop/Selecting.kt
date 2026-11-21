@@ -29,7 +29,8 @@ import com.eumeter.look.EuSelection
 import com.eumeter.look.EuSelectionBar
 import com.eumeter.look.EuSelections
 import com.eumeter.look.EuTooltipBox
-import com.eumeter.eumessages.ReadSnapshot
+import com.eumeter.eumessages.MailView
+import kotlinx.coroutines.launch
 
 /**
  * READ ON THE COMPUTER, by one path: the count here goes, whatever the
@@ -46,22 +47,6 @@ internal object Reading {
         store.markRead(c.id)
         link?.read(c)
         bus?.seen(c.id)
-    }
-
-    /** Several at once: each by [markRead]. Returns what was unread, to undo by. */
-    fun markAllRead(store: Store, bus: Bus?, link: Link?, convs: Collection<Conv>): ReadSnapshot {
-        val before = ReadSnapshot.of(convs.map { it.id to it.unread })
-        for (c in convs) if (c.unread > 0) runCatching { markRead(store, bus, link, c) }
-        return before
-    }
-
-    /**
-     * UNDO of [markAllRead] (Jim, 2026-11-21): each conversation back to the unread count it had, here
-     * (unread is here only, as Mark unread is: the phone keeps its own, and its next word may read it again).
-     */
-    fun restore(store: Store, snapshot: ReadSnapshot) {
-        val now = snapshot.counts.keys.mapNotNull { id -> store.conv(id)?.let { id to it.unread } }.toMap()
-        store.restoreUnread(snapshot.toRestore(now))
     }
 }
 
@@ -125,17 +110,23 @@ internal fun InboxSelectionBar(store: Store, bus: Bus?, link: Link?, selection: 
 }
 
 /**
- * MARK ALL READ: every conversation the list shows (its filter, its search), each by [Reading]. Ghosted while
- * none is unread. What it did comes back in the family's chip with Undo (Jim, 2026-11-21: "has no undo").
+ * MARK ALL READ: every conversation the list shows (its filter, its search) and eumail's threads it shows,
+ * read. An item in the gear's menu, as on the phone (Jim, 2026-11-21: "consistency for desktop of
+ * course"); ghosted while nothing shown is unread. Read here at once, the rest held for the chip's Undo
+ * ([DeskHeldRead]).
  */
 @Composable
-internal fun MarkAllReadButton(store: Store, bus: Bus?, link: Link?, shown: List<Conv>) {
+internal fun com.eumeter.look.EuGearMenuScope.MarkAllRead(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, shown: List<Conv>, threads: List<MailView.Thread>) {
     val chips = LocalChips.current
-    EuIconAction(
-        Icons.Outlined.DoneAll, "Mark all read", {
-            val before = Reading.markAllRead(store, bus, link, shown)
-            if (before.size > 0) chips.offer(com.eumeter.eumessages.markedWords(before.size)) { Reading.restore(store, before) }
-        },
-        enabled = shown.any { it.unread > 0 }, tint = MaterialTheme.colorScheme.onSurfaceVariant, tooltip = EuMouseTooltip,
-    )
+    val unread = shown.count { it.unread > 0 } + threads.count { it.unread > 0 }
+    Action("Mark all read", enabled = unread > 0) {
+        // the door to eumail may take a moment: off the window's thread
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            val done = DeskHeldRead.markAllRead(store, bus, link, mail, shown, threads)
+            val n = done.batch.counts.size + done.batch.mail.size
+            val left = if (done.mailLeft) "this eumail can't mark mail yet" else null
+            if (n > 0) chips.offer(listOfNotNull(com.eumeter.eumessages.markedWords(n), left).joinToString(" · ")) { DeskHeldRead.undo(store, done.batch) }
+            else if (left != null) chips.say("Mail stays unread: $left")
+        }
+    }
 }

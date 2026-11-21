@@ -43,12 +43,36 @@ class BusTest {
         bus.take(note("Signal", "Bo", "hi", signal, 3))
         val before = store.conversations(null, "", false, false).associate { it.conv.title to it.conv.unread }
         assertEquals(mapOf("Ada" to 2, "Bo" to 1), before)
-        val snap = Reading.markAllRead(store, null, null, store.conversations(null, "", false, false).map { it.conv })
-        assertEquals(2, snap.size)
+        val done = DeskHeldRead.markAllRead(store, null, null, null, store.conversations(null, "", false, false).map { it.conv }, emptyList())
+        assertEquals(2, done.batch.counts.size)
         assertEquals(0, store.unreadCount())
-        Reading.restore(store, snap)
+        // held, written down: a restart would find it
+        assertEquals(listOf(done.batch.id), DeskHeldRead.of(Store(store.home)).all().map { it.id })
+        DeskHeldRead.undo(store, done.batch)
         assertEquals(before, store.conversations(null, "", false, false).associate { it.conv.title to it.conv.unread })
         assertEquals(listOf(Sources.SIGNAL, Sources.SIGNAL), store.unreadSources())
+        // taken back: nothing is left to send
+        assertTrue(DeskHeldRead.of(store).all().isEmpty())
+    }
+
+    @Test fun aHeldReadKeepsThePhonesOldCountOut() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        bus.take(note("Signal", "Ada", "one", signal))
+        val ada = store.conversations(null, "", false, false).single().conv
+        DeskHeldRead.resume(store, null, null, null)
+        DeskHeldRead.markAllRead(store, null, null, null, listOf(ada), emptyList())
+        // the phone, not told yet, still says 1: the held read stands
+        store.setUnread(setOf(ada.pkg), mapOf((ada.pkg to ada.key) to 1))
+        assertEquals(0, store.conv(ada.id)!!.unread)
+    }
+
+    @Test fun aSentBatchIsGoneAndUndoAfterwardsSendsNothing() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        bus.take(note("Signal", "Ada", "one", signal))
+        val ada = store.conversations(null, "", false, false).single().conv
+        val done = DeskHeldRead.markAllRead(store, null, null, null, listOf(ada), emptyList())
+        DeskHeldRead.send(store, null, null, null, done.batch.id)
+        assertTrue(DeskHeldRead.of(store).all().isEmpty())
     }
 
     @Test fun signalWithholdingContentIsNotedNotKept() {

@@ -203,7 +203,9 @@ lists) themed by Material 3 XML themes. The family colours reach both
 ## 7. The seam (M0, written)
 
 Authority `com.eumeter.eumail.family`, permission
-`com.eumeter.permission.FAMILY_SEAM` (signature). Read-only:
+`com.eumeter.permission.FAMILY_SEAM` (signature). It reads, and since
+version 2 (2026-11-21, Jim: "why cant eumessage communicate with eumail")
+marks mail read / unread. Nothing else changes: nothing is moved, deleted or sent.
 
 | method | arg / extras | answer |
 |---|---|---|
@@ -211,6 +213,15 @@ Authority `com.eumeter.eumail.family`, permission
 | `accounts` | — | `json`: `[{"id","name","address","folders":[{"id","name","inbox"}]}]` (S0: each account's Inbox and Archive) |
 | `inbox` | arg = how many; extras `only` = `["<account>/<folder>"]` (absent = every Inbox) | `unread`, `json`: threads newest first |
 | `search` | arg = words | `json`: threads |
+| `read` (v2) | extras `ids` = thread ids (as `inbox` / `search` gave them) | `changed`: the references of the mails that went from unread to read (every unread mail of each thread, through Thunderbird's own `MessagingController.setFlag`, so the server learns it as from eumail itself) |
+| `unread` (v2) | extras `ids` = mail references (what `read` answered) | `changed`: each one unread again (the exact way back) |
+
+eumessages' Mark all read uses `read`, after its Undo chip has gone
+(eumessages holds the batch 5 s, so an Undo in time never reaches eumail);
+an eumail whose `hello` doesn't offer `read` is left alone and the chip says
+so. **Unbuilt and unverified**: the thread lookup (`threads.root` in the
+selection) and `setFlag(account, folderId, uid, Flag.SEEN, …)` are written
+from Thunderbird's code as it stood, not compiled (§8).
 
 A thread: `{"id","account","folder","subject","from","address","preview","time","unread","count"}`;
 `id` = Thunderbird's message reference of the thread's newest message.
@@ -220,7 +231,11 @@ Links (VIEW, not BROWSABLE): `eu://eumail/thread/<id>`,
 
 Desktop: the same ops over the family socket `$XDG_RUNTIME_DIR/eu/eumail.sock`
 (`hello`, `status`, `show`, `accounts`, `inbox` {max, only}, `search` {words,
-max}, `open` {link}); the answers carry the same `json` / `unread`. §9.
+max}, `open` {link}, `read` {ids: thread ids}, `unread` {ids: Message-IDs});
+the answers carry the same `json` / `unread` / `changed`. On the desktop a
+thread's mails are its subject's within its folder, as the inbox groups them;
+read / unread use `messages.update` (extension 1.2, permission
+`messagesUpdate`). §9.
 
 ## 8. Checks before the first build
 
@@ -254,7 +269,8 @@ eubrowser desktop's mechanism exactly. How it works, file by file:
   phone's M1 decides the latter first).
 - **The family door**: a MailExtension (public API, installed by policy)
   ↔ native messaging ↔ `eumail-family.py` serving the socket while eumail
-  runs. Read-only; open/reply/compose only bring eumail's window forward.
+  runs. It reads, and marks read / unread (`read`, `unread`, 2026-11-21);
+  open/reply/compose only bring eumail's window forward.
   Desktop ids are Message-IDs, so a phone thread link opened on the
   computer finds nothing (eumail comes forward); making ids portable would
   mean the phone seam answering Message-IDs too.

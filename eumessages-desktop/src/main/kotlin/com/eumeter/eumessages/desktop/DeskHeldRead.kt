@@ -1,0 +1,71 @@
+package com.eumeter.eumessages.desktop
+
+import com.eumeter.eumessages.HeldReads
+import com.eumeter.eumessages.MailView
+import com.eumeter.eumessages.ReadSnapshot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * MARK ALL READ ON THE COMPUTER, held for the chip's life, as on the phone
+ * ([HeldReads] has the rule). Read here at once; told [HeldReads.HOLD_MS]
+ * later unless Undo came first: the phone over the link ([Link.read]), the
+ * desktop's notifications closed ([Bus.seen]), eumail's threads through its
+ * door. Written down in the store's prefs, so a batch whose time came while
+ * eumessages was closed goes on the next start.
+ */
+object DeskHeldRead {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun of(store: Store) = HeldReads({ store.pref("heldReads").ifBlank { null } }, { store.setPref("heldReads", it) })
+
+    /** What a Mark all read did: the batch to undo by, and whether eumail's mail had to stay unread. */
+    class Marked(val batch: HeldReads.Batch, val mailLeft: Boolean)
+
+    fun markAllRead(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, convs: Collection<Conv>, threads: List<MailView.Thread>): Marked {
+        val unreadMail = threads.filter { it.unread > 0 }.map { it.id }
+        val canMail = unreadMail.isNotEmpty() && mail?.canMarkRead() == true
+        val snap = ReadSnapshot.of(convs.map { it.id to it.unread })
+        val batch = of(store).hold(snap.counts, if (canMail) unreadMail else emptyList(), System.currentTimeMillis())
+        for (id in snap.counts.keys) runCatching { store.markRead(id) }   // here only: the rest waits
+        store.bump()
+        schedule(store, bus, link, mail, batch)
+        return Marked(batch, mailLeft = unreadMail.isNotEmpty() && !canMail)
+    }
+
+    /** Undo: each conversation back to the count it had (and what came since on top). Nothing held went out. */
+    fun undo(store: Store, batch: HeldReads.Batch) {
+        of(store).take(batch.id)
+        val now = batch.counts.keys.mapNotNull { id -> store.conv(id)?.let { id to it.unread } }.toMap()
+        store.restoreUnread(batch.snapshot.toRestore(now))
+    }
+
+    /** At start: every batch still written down goes when its time comes (at once when it is past). */
+    fun resume(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?) {
+        store.heldConvs = { of(store).heldConvs() }
+        for (b in of(store).all()) schedule(store, bus, link, mail, b)
+    }
+
+    private fun schedule(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, batch: HeldReads.Batch) {
+        scope.launch {
+            delay((batch.due - System.currentTimeMillis()).coerceAtLeast(0))
+            send(store, bus, link, mail, batch.id)
+        }
+    }
+
+    /** Tells the world about batch [id] — only when this call is the one that took it out of the list. */
+    internal fun send(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, id: Long) {
+        val batch = of(store).take(id) ?: return
+        for (convId in batch.counts.keys) {
+            val c = store.conv(convId) ?: continue
+            runCatching { link?.read(c) }
+            runCatching { bus?.seen(c.id) }
+        }
+        if (batch.mail.isNotEmpty()) runCatching { mail?.markRead(batch.mail) }
+        store.bump()
+    }
+}

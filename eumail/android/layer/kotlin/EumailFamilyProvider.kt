@@ -12,6 +12,8 @@ import app.k9mail.legacy.di.DI
 import app.k9mail.legacy.mailstore.MessageListRepository
 import app.k9mail.legacy.mailstore.MessageMapper
 import app.k9mail.legacy.message.controller.MessageReference
+import com.fsck.k9.controller.MessagingController
+import com.fsck.k9.mail.Flag
 import net.thunderbird.core.android.account.LegacyAccount
 import net.thunderbird.core.android.account.LegacyAccountManager
 import org.json.JSONArray
@@ -28,11 +30,19 @@ import org.json.JSONObject
  *                 extras `only` = ["<account>/<folder>", …] (absent = every account's Inbox)
  *  - `search`   → `json` (threads). arg = the words; EVERY word must be in the subject,
  *                 the sender or the preview (in any order), as the family's other searches
+ *  - `read`     → `changed` (the mails' references that went from unread to read).
+ *                 extras `ids` = thread ids as `inbox` / `search` gave them: every unread
+ *                 mail of each thread is marked read, by Thunderbird's own controller (so
+ *                 the server is told as when the person marks it read in eumail). (v2)
+ *  - `unread`   → `changed`. extras `ids` = mails' references (what `read` answered):
+ *                 each is unread again — the exact way back. (v2)
  *
  * A thread: {"id" (Thunderbird's message reference of the thread's newest
  * message), "account", "folder", "subject", "from", "address", "preview",
- * "time", "unread", "count"}. Read-only: nothing here changes mail; opening,
- * replying and writing are eu:// links handled by [EumailLinkActivity].
+ * "time", "unread", "count"}. The one change a caller may make is read /
+ * unread (Jim, 2026-11-21: "why cant eumessage communicate with eumail");
+ * nothing is moved, deleted or sent. Opening, replying and writing are eu://
+ * links handled by [EumailLinkActivity].
  *
  * eumessages calls this only while a screen of its shows mail, and keeps no copy.
  */
@@ -43,15 +53,61 @@ class EumailFamilyProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? = runCatching {
         when (method) {
             "hello" -> Bundle().apply {
-                putInt("version", 1); putString("app", "eumail")
-                putStringArrayList("offers", arrayListOf("accounts", "inbox", "search"))
+                putInt("version", VERSION); putString("app", "eumail")
+                putStringArrayList("offers", arrayListOf("accounts", "inbox", "search", "read", "unread"))
             }
             "accounts" -> Bundle().apply { putString("json", accountsJson().toString()) }
             "inbox" -> inbox(arg?.toIntOrNull()?.coerceIn(1, 200) ?: 60, extras?.getStringArrayList("only"))
             "search" -> Bundle().apply { putString("json", search(arg.orEmpty(), 60).toString()) }
+            "read" -> Bundle().apply { putStringArrayList("changed", markThreadsRead(extras?.getStringArrayList("ids").orEmpty())) }
+            "unread" -> Bundle().apply { putStringArrayList("changed", markUnread(extras?.getStringArrayList("ids").orEmpty())) }
             else -> null
-        }?.apply { putInt("version", 1) }
+        }?.apply { putInt("version", VERSION) }
     }.getOrNull()
+
+    private companion object {
+        /** 2 = `read` / `unread` (2026-11-21). */
+        const val VERSION = 2
+    }
+
+    private val controller get() = DI.get(MessagingController::class.java)
+
+    private fun accountOf(ref: MessageReference): LegacyAccount? = accounts.firstOrNull { it.id.toString() == ref.accountUuid.toString() }
+
+    /** Every unread mail in the thread of each [ids] (a thread's newest mail, as the seam names it) read. */
+    private fun markThreadsRead(ids: List<String>): ArrayList<String> {
+        val changed = ArrayList<String>()
+        for (id in ids) {
+            val ref = MessageReference.parse(id) ?: continue
+            val acct = accountOf(ref) ?: continue
+            // the thread's unread mails: the same thread root as the named mail, in its folder
+            val unread = repository.getMessages(
+                acct.id,
+                "messages.read = 0 AND messages.deleted = 0 AND messages.empty = 0 AND messages.folder_id = ? AND threads.root = " +
+                    "(SELECT t.root FROM threads t JOIN messages m ON t.message_id = m.id WHERE m.folder_id = ? AND m.uid = ?)",
+                arrayOf(ref.folderId.toString(), ref.folderId.toString(), ref.uid),
+                "date DESC",
+                MessageMapper { m -> MessageReference(acct.id, m.folderId, m.messageServerId) },
+            )
+            for (r in unread) {
+                controller.setFlag(acct, r.folderId, r.uid, Flag.SEEN, true)
+                changed += r.toIdentityString()
+            }
+        }
+        return changed
+    }
+
+    /** Each mail [ids] (references) unread again. */
+    private fun markUnread(ids: List<String>): ArrayList<String> {
+        val changed = ArrayList<String>()
+        for (id in ids) {
+            val ref = MessageReference.parse(id) ?: continue
+            val acct = accountOf(ref) ?: continue
+            controller.setFlag(acct, ref.folderId, ref.uid, Flag.SEEN, false)
+            changed += id
+        }
+        return changed
+    }
 
     private val accounts get() = DI.get(LegacyAccountManager::class.java).findAll()
     private val repository get() = DI.get(MessageListRepository::class.java)

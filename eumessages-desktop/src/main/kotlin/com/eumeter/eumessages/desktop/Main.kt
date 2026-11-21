@@ -177,6 +177,8 @@ fun main(args: Array<String>) {
     link.own = Own(store, link.web!!).also { own -> bus.owned = own::pkgOf; own.start() }
     // eumail's mail, read through its door when the inbox shows it (DeskEumail; nothing of it kept here)
     val mail = DeskEumail(store)
+    // a Mark all read whose Undo time passed while eumessages was closed goes now; the rest when theirs comes
+    DeskHeldRead.resume(store, bus, link, mail)
     val shown = mutableStateOf("--hidden" !in args)
     val raise = mutableStateOf(0)
     val wanted = mutableStateOf<Long?>(null)
@@ -258,7 +260,7 @@ fun App(
                 }
             }
             // THE FAMILY'S CHIP (eu-look EuChip), as the phone shows it: bottom centre, Undo where there is one
-            com.eumeter.look.EuChipHost(chips, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
+            com.eumeter.look.EuChipHost(chips, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), lifeMs = com.eumeter.eumessages.HeldReads.HOLD_MS)
           }
           }
         }
@@ -334,12 +336,14 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
             EuMark(30.dp)
             Spacer(Modifier.width(10.dp))
             Text("eumessages", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            // every conversation the list shows (its filter, its search), each read by its own route
-            MarkAllReadButton(store, bus, link, hits.map { it.conv })
             // writing mail is eumail's: its own composer, by a link
             if (mail != null && (onEmailSide || shows == MailView.Shows.ONE_PLACE))
                 IconButton(onClick = { mail.compose() }) { Icon(Icons.Outlined.Edit, "Write mail in eumail", tint = c.onSurfaceVariant) }
-            IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, "Settings", tint = c.onSurfaceVariant) }
+            // the gear, as on the phone: Mark all read (every conversation and thread the list shows; the chip
+            // after it has Undo), then the way to every setting
+            com.eumeter.look.EuGearMenu(onOpenSettings = settings, tint = c.onSurfaceVariant) {
+                MarkAllRead(store, bus, link, mail, hits.map { it.conv }, if (wantsMail) threads else emptyList())
+            }
         }
         Row(
             Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(c.surfaceVariant.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 8.dp),

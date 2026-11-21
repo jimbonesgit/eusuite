@@ -133,33 +133,37 @@ internal fun deleteWords(titles: List<String>, texts: Boolean, from: String): St
 /**
  * MARK ALL READ (Jim, 2026-11-20: "eumessages mark all as read button
  * available"): every conversation in the list as it stands — the side, the
- * filter, the search — read, each by its own route ([Reading]). Ghosted
- * while nothing there is unread. eumail's threads are said, not marked: its
- * seam is read-only.
+ * filter, the search — and eumail's threads it shows, read. Ghosted while
+ * nothing there is unread.
  *
- * 2026-11-21 (Jim: "too easy to misclick and has no undo"): it is an item
- * in the gear's menu, not a button in the bar, and what it did comes back in
- * the family's chip (eu-look EuChip) with Undo, which puts each conversation
- * back to the unread count it had ([Reading.restore]).
+ * 2026-11-21 (Jim: "too easy to misclick and has no undo"; "do it on a 5
+ * second delay so the undo can work before its sent"): an item in the gear's
+ * menu, not a bar button; read here at once, the world outside told only
+ * when the chip's Undo has gone ([HeldRead]). Undo puts each conversation
+ * back to the unread count it had, and nothing ever left the phone.
  */
 @Composable
 internal fun com.eumeter.look.EuGearMenuScope.MarkAllRead(
-    store: Store, shown: List<Conv>?, mailUnread: Int, enabled: Boolean,
+    store: Store, shown: List<Conv>?, mail: List<MailView.Thread>, enabled: Boolean,
     /** The inbox's scope: the menu's own goes with the menu, which closes as this is pressed. */
     scope: kotlinx.coroutines.CoroutineScope,
 ) {
     val context = LocalContext.current.applicationContext
     val chips = LocalChips.current
-    val unread = shown.orEmpty().count { it.unread > 0 }
-    Action("Mark all read", enabled = enabled && (unread > 0 || mailUnread > 0)) {
+    val unread = shown.orEmpty().count { it.unread > 0 } + mail.count { it.unread > 0 }
+    Action("Mark all read", enabled = enabled && unread > 0) {
         val list = shown.orEmpty()
         scope.launch {
-            val before = withContext(Dispatchers.IO) { Reading.markAllRead(context, store, list) }
-            val mailWord = if (mailUnread > 0) "mail stays unread until read in eumail" else null
-            if (before.size > 0) chips.offer(listOfNotNull(markedWords(before.size), mailWord).joinToString(" · ")) {
+            val done = withContext(Dispatchers.IO) { HeldRead.markAllRead(context, store, list, mail) }
+            val n = done.batch.counts.size + done.batch.mail.size
+            val words = listOfNotNull(
+                if (n > 0) markedWords(n) else null,
+                if (done.mailLeft) "this eumail can't mark mail yet" else null,
+            ).joinToString(" · ")
+            if (n > 0) chips.offer(words) {
                 // the undo outlives whatever screen is showing by then
-                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { Reading.restore(context, store, before) }
-            } else if (mailWord != null) chips.say("eumail's " + mailWord)
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { HeldRead.undo(context, store, done.batch) }
+            } else if (words.isNotEmpty()) chips.say("Mail stays unread: $words")
         }
     }
 }

@@ -13,7 +13,7 @@ What it runs: install.sh into the throwaway HOME (the engine already in
 place, so nothing is downloaded), a profile with one POP3 account on a
 .invalid host (nothing is fetched) whose Inbox holds three made-up mails,
 then the launcher with --headless. Then it asks the door, as eumessages
-would: hello, accounts, inbox, search, open (thread and reply links),
+would: hello, accounts, inbox, search, read and unread, open (thread and reply links),
 show — and checks the shapes. Last, it lists what Thunderbird made outside
 eumail's own folders.
 """
@@ -183,6 +183,18 @@ def main():
             check("open eu://eumail/thread/<id>", bool(r and r.get("ok")), r)
             r = ask(sock, {"op": "open", "link": "eu://eumail/reply/" + lunch["id"].replace("@", "%40")})
             check("open eu://eumail/reply/<id>", bool(r and r.get("ok")), r)
+        check("hello offers read and unread", bool(hello and {"read", "unread"} <= set(hello.get("offers", []))), hello)
+        if lunch and lunch.get("unread"):
+            r = ask(sock, {"op": "read", "ids": [lunch["id"]]})
+            changed = (r or {}).get("changed") or []
+            check("read: the lunch thread's unread mails", bool(r and r.get("ok") and len(changed) == lunch["unread"]), r)
+            after = ask(sock, {"op": "inbox", "max": 60})
+            row = next((t for t in json.loads(after["json"]) if t["id"] == lunch["id"]), None) if after else None
+            check("read: the thread shows nothing unread", bool(row and row["unread"] == 0), row)
+            r = ask(sock, {"op": "unread", "ids": changed})
+            back = ask(sock, {"op": "inbox", "max": 60})
+            row = next((t for t in json.loads(back["json"]) if t["id"] == lunch["id"]), None) if back else None
+            check("unread: exactly as it was", bool(r and r.get("ok") and row and row["unread"] == lunch["unread"]), row)
         r = ask(sock, {"op": "open", "link": "eu://eumail/thread/nobody%40nowhere.invalid"})
         check("an unknown thread answers not-found", bool(r and r.get("error") == "not-found"), r)
         colours = os.path.join(profile, "eumail-test-colours.json")

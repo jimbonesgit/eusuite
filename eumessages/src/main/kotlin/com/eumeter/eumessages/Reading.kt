@@ -23,9 +23,11 @@ import android.content.Context
  *   read" button on its notification is pressed, which records it read there
  *   and takes the notification down. An app whose notification has no such
  *   button (or whose notification is gone) is not told.
- * - **eumail's threads** are not eumessages' to mark: eumail's family seam is
- *   read-only (docs/EUMAIL.md M0), so mail shown through it stays as eumail
- *   has it until eumail itself is read.
+ * - **eumail's threads** are marked through eumail's seam (`read`, layer
+ *   version 2) by Mark all read ([HeldRead]); an eumail without it is left
+ *   as it is, and the chip says so.
+ *
+ * Mark all read holds everything outside eumessages for its Undo ([HeldRead]).
  *
  * Everything here touches the database and the network: call it off the
  * main thread.
@@ -65,27 +67,5 @@ object Reading {
         if (conv.unread > 0) return
         if (conv.pkg == Sms.PKG) Sms.markUnread(context, conv.key)
         store.markUnread(conv.id)
-    }
-
-    /** Several at once (the selection bar, Mark all read): each by its own route. Returns what was unread, to undo by. */
-    fun markAllRead(context: Context, store: Store, convs: Collection<Conv>): ReadSnapshot {
-        val before = ReadSnapshot.of(convs.map { it.id to it.unread })
-        for (c in convs) if (c.unread > 0) runCatching { markRead(context, store, c) }
-        return before
-    }
-
-    /**
-     * UNDO (Jim, 2026-11-21: mark all read "has no undo"): each conversation
-     * back to the unread count it had, here; a text message's newest text
-     * back to unread in the phone's message store too (as Mark unread does).
-     * Signal has no "unread" to tell, and an app's notification once its
-     * "mark as read" was pressed is the app's: those are put back here only.
-     * What arrived since is added on top (it was never read).
-     */
-    fun restore(context: Context, store: Store, snapshot: ReadSnapshot) {
-        val now = snapshot.counts.keys.mapNotNull { store.conv(it) }
-        val back = snapshot.toRestore(now.associate { it.id to it.unread })
-        for (c in now) if (c.id in back && c.unread == 0 && c.pkg == Sms.PKG) runCatching { Sms.markUnread(context, c.key) }
-        store.restoreUnread(back)
     }
 }

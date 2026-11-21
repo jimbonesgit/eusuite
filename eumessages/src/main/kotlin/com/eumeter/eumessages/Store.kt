@@ -906,8 +906,9 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     fun archivedCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM conv WHERE archived=1" + kindClause(), null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
     /** The newest messages from the other side that are still unread — what a notification for this conversation shows. Oldest first. */
-    fun unreadMessages(conv: Long, max: Int = 8): List<Msg> {
-        val n = (conv(conv)?.unread ?: 0).coerceIn(1, max)
+    fun unreadMessages(conv: Long, max: Int = 8, count: Int? = null): List<Msg> {
+        // [count]: how many were unread when that is no longer what the row says (a Mark all read sent later, HeldRead)
+        val n = (count ?: conv(conv)?.unread ?: 0).coerceIn(1, max)
         return readableDatabase.rawQuery("SELECT id, sender, text, time, out, media FROM msg WHERE conv=? AND out=0 ORDER BY time DESC, id DESC LIMIT $n", arrayOf(conv.toString())).use { c ->
             buildList { while (c.moveToNext()) add(Msg(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), false, c.getString(5))) }
         }.asReversed()

@@ -64,11 +64,29 @@ object Eumail {
     fun inbox(context: Context, max: Int = 60): Pair<List<MailView.Thread>, Int>? {
         val extras = MailView.only(picked(context))?.let { Bundle().apply { putStringArrayList("only", it) } }
         val b = EuSeam.call(context, EuApps.EUMAIL, "inbox", max.toString(), extras) ?: return null
-        return MailView.threads(b.getString("json")) to b.getInt("unread")
+        return heldAsRead(context, MailView.threads(b.getString("json"))) to b.getInt("unread")
     }
 
     fun search(context: Context, words: String): List<MailView.Thread> =
-        if (words.isBlank()) emptyList() else MailView.threads(EuSeam.call(context, EuApps.EUMAIL, "search", words.trim())?.getString("json"))
+        if (words.isBlank()) emptyList() else heldAsRead(context, MailView.threads(EuSeam.call(context, EuApps.EUMAIL, "search", words.trim())?.getString("json")))
+
+    /** A Mark all read waiting for its Undo ([HeldRead]) already shows its threads read here. */
+    private fun heldAsRead(context: Context, threads: List<MailView.Thread>): List<MailView.Thread> {
+        val held = HeldRead.of(context).heldMail()
+        return if (held.isEmpty()) threads else threads.map { if (it.id in held) it.copy(unread = 0) else it }
+    }
+
+    /**
+     * MARKING MAIL READ (Jim, 2026-11-21: "why cant eumessage communicate with eumail"): eumail's seam
+     * offers `read` / `unread` from layer version 2 (EumailFamilyProvider). An eumail that doesn't offer it
+     * yet is left as it is, and the chip says so.
+     */
+    fun canMarkRead(context: Context): Boolean =
+        EuSeam.call(context, EuApps.EUMAIL, "hello")?.getStringArrayList("offers")?.contains("read") == true
+
+    /** Every unread mail of these threads (ids as the inbox gave them) read in eumail; false = not done. */
+    fun markRead(context: Context, threads: List<String>): Boolean =
+        threads.isEmpty() || EuSeam.call(context, EuApps.EUMAIL, "read", null, Bundle().apply { putStringArrayList("ids", ArrayList(threads)) }) != null
 
     // ── into eumail: links, started from the screen the person is on ────────
     fun open(context: Context, t: MailView.Thread) = EuSeam.open(context, MailView.openLink(t))

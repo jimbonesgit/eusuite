@@ -12,6 +12,9 @@
  *   search   → {ok, json: threads}                          req: words, max (60)
  *   show     → eumail's main window comes forward
  *   open     → req.link: eu://eumail/thread/<id> | reply/<id> | compose?to=<address>
+ *   read     → {ok, changed: [Message-ID…]}   req.ids: thread ids as inbox/search gave them;
+ *              every unread message of each thread (its subject, in its folder) is marked read
+ *   unread   → {ok, changed}                   req.ids: Message-IDs (what read answered), unread again
  *
  * A thread: {"id","account","folder","subject","from","address","preview",
  * "time","unread","count"}. On the desktop "id" is the newest message's
@@ -20,8 +23,10 @@
  * reading every body), and a thread is the messages of one subject
  * (Re:/Fwd: set aside) within the folder.
  *
- * Read-only: nothing here marks, moves or changes mail; open/reply/compose
- * only put a window in front of the person. Nothing is kept.
+ * The one change a caller may make is read / unread (Jim, 2026-11-21:
+ * "why cant eumessage communicate with eumail"); nothing is moved, deleted
+ * or sent; open/reply/compose only put a window in front of the person.
+ * Nothing is kept.
  */
 "use strict";
 
@@ -66,6 +71,8 @@ async function answer(req) {
     case "search": return { ok: true, json: JSON.stringify(await search(String(req.words || ""), clamp(req.max, 60))) };
     case "show": return { ok: await show() };
     case "open": return open(String(req.link || ""));
+    case "read": return { ok: true, changed: await markThreadsRead(strings(req.ids)) };
+    case "unread": return { ok: true, changed: await markUnread(strings(req.ids)) };
     default: return { ok: false, error: "unknown" };
   }
 }
@@ -186,6 +193,40 @@ async function search(words, max) {
   }
   const newest = [...seen.values()].sort((a, b) => new Date(b.date) - new Date(a.date));
   return threads(newest, null, null, max);
+}
+
+// ── read / unread ──────────────────────────────────────────────────────────
+
+function strings(a) {
+  return Array.isArray(a) ? a.map(String).filter(Boolean).slice(0, 500) : [];
+}
+
+/** Every unread message of each thread — the same subject in the same folder, as threads() groups them — read. */
+async function markThreadsRead(ids) {
+  const changed = [];
+  for (const id of ids) {
+    const m = await byHeaderId(id);
+    if (!m || !m.folder) continue;
+    const key = threadKey(m.subject);
+    const page = await messenger.messages.list(m.folder.id || m.folder, { sortType: "date", sortOrder: "descending" });
+    for (const x of page.messages || []) {
+      if (x.read || threadKey(x.subject) !== key) continue;
+      await messenger.messages.update(x.id, { read: true });
+      if (x.headerMessageId) changed.push(x.headerMessageId);
+    }
+  }
+  return changed;
+}
+
+async function markUnread(ids) {
+  const changed = [];
+  for (const id of ids) {
+    const m = await byHeaderId(id);
+    if (!m) continue;
+    await messenger.messages.update(m.id, { read: false });
+    changed.push(id);
+  }
+  return changed;
 }
 
 // ── opening (into eumail's own windows) ────────────────────────────────────

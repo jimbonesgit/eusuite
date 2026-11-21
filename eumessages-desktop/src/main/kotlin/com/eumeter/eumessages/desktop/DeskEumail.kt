@@ -73,14 +73,31 @@ class DeskEumail(
         val req = JSONObject().put("op", "inbox").put("max", max)
         MailView.only(picked())?.let { req.put("only", JSONArray(it)) }
         val r = ask(req) ?: return null
-        return MailView.threads(r.optString("json")) to r.optInt("unread")
+        return heldAsRead(MailView.threads(r.optString("json"))) to r.optInt("unread")
     }
 
     /** eumail's threads holding [words]; null = eumail closed or silent. */
     fun search(words: String, max: Int = MAX): List<MailView.Thread>? {
         if (words.isBlank()) return emptyList()
-        return ask(JSONObject().put("op", "search").put("words", words.trim()).put("max", max))?.let { MailView.threads(it.optString("json")) }
+        return ask(JSONObject().put("op", "search").put("words", words.trim()).put("max", max))?.let { heldAsRead(MailView.threads(it.optString("json"))) }
     }
+
+    /** A Mark all read waiting for its Undo ([DeskHeldRead]) already shows its threads read here. */
+    private fun heldAsRead(threads: List<MailView.Thread>): List<MailView.Thread> {
+        val held = DeskHeldRead.of(store).heldMail()
+        return if (held.isEmpty()) threads else threads.map { if (it.id in held) it.copy(unread = 0) else it }
+    }
+
+    /**
+     * MARKING MAIL READ (Jim, 2026-11-21: "why cant eumessage communicate with eumail"): eumail's door
+     * offers `read` / `unread` from its extension 1.2. An eumail that doesn't (or is closed) is left as it
+     * is, and the chip says so.
+     */
+    fun canMarkRead(): Boolean =
+        FamilySocket.ask(door, JSONObject().put("op", "hello"), 800)?.optJSONArray("offers")?.let { a -> (0 until a.length()).any { a.optString(it) == "read" } } == true
+
+    /** Every unread mail of these threads (ids as the inbox gave them) read in eumail; false = not done. */
+    fun markRead(threads: List<String>): Boolean = threads.isEmpty() || ask(JSONObject().put("op", "read").put("ids", JSONArray(threads))) != null
 
     // ── into eumail: links through its launcher ─────────────────────────────
     fun open(t: MailView.Thread) = hand(MailView.openLink(t))

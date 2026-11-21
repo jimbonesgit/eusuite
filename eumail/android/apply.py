@@ -19,14 +19,15 @@ What the layer does (docs/EUMAIL.md has the why and the plan):
   - the family's colours for the legacy (XML) screens: an app-module
     resource file that overrides the theme library's colour names
   - the family seam provider com.eumeter.eumail.family (accounts, inbox,
-    search) and the eu://eumail links (thread, reply, compose)
+    search; read / unread through Thunderbird's own controller, v2) and the
+    eu://eumail links (thread, reply, compose)
   - the launcher mark (M12, Jim 2026-11-20)
   PATCHES TO UPSTREAM FILES (small, named, re-applied each release)
   - app id com.eumeter.eumail, name "eumail" (system and every text shown)
   - the client name sent to mail servers (IMAP ID): "eumail"
   - the Compose screens' colours (Thunderbird's Bolt theme colour values)
   - the app module's manifest: the provider, the link activity, the seam permission
-  - the app module's dependencies: the four modules the provider reads through
+  - the app module's dependencies: the five modules the provider reads through
   - release signing: left to build.sh (the family's key), never Thunderbird's
 """
 import os, re, shutil, subprocess, sys
@@ -116,7 +117,8 @@ def main(src):
          "    implementation(projects.legacy.di)\n"
          "    implementation(projects.legacy.mailstore)\n"
          "    implementation(projects.legacy.message)\n"
-         "    implementation(projects.core.android.account)\n")
+         "    implementation(projects.core.android.account)\n"
+         "    implementation(projects.mail.common)\n")
     edit(f"{APP}/src/main/res/values/strings.xml", "app name",
          '<string name="app_name" translatable="false">Thunderbird</string>',
          f'<string name="app_name" translatable="false">{NAME}</string>')

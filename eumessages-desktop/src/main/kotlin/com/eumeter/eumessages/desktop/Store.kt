@@ -265,13 +265,18 @@ class Store(val home: File) {
 
     fun convByKey(pkg: String, key: String): Conv? = q("SELECT $convCols FROM conv WHERE pkg=? AND key=?", pkg, key) { if (it.next()) conv(it) else null }
 
+    /** The conversations a held Mark all read keeps read here (set by DeskHeldRead). */
+    @Volatile var heldConvs: () -> Set<Long> = { emptySet() }
+
     /** How things stand on the phone: its unread counts replace this computer's for the sources it carries. */
     fun setUnread(pkgs: Set<String>, counts: Map<Pair<String, String>, Int>) {
         if (pkgs.isEmpty()) return
         val now = q("SELECT id, pkg, key, unread FROM conv") { buildList { while (it.next()) add(Triple(it.getLong(1), it.getString(2) to it.getString(3), it.getInt(4))) } }
         var changed = false
         val read = ArrayList<Long>()
-        tx { for ((id, k, unread) in now) if (k.first in pkgs && id != openConv) { val n = counts[k] ?: 0; if (n != unread) { x("UPDATE conv SET unread=? WHERE id=?", n, id); changed = true; if (n == 0) read += id } } }
+        // a Mark all read waiting for its Undo (DeskHeldRead) hasn't told the phone yet: the phone's old count must not undo it
+        val held = heldConvs()
+        tx { for ((id, k, unread) in now) if (k.first in pkgs && id != openConv && id !in held) { val n = counts[k] ?: 0; if (n != unread) { x("UPDATE conv SET unread=? WHERE id=?", n, id); changed = true; if (n == 0) read += id } } }
         // read on the phone (or wherever the phone learnt it was read): what this computer still shows for it goes too
         for (id in read) onRead?.invoke(id)
         if (changed) bump()

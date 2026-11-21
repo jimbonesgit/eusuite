@@ -85,7 +85,7 @@ change is Jim's call).
   `$XDG_RUNTIME_DIR/eu/eumail.sock` (eu-desk's FamilySocket protocol) while
   eumail runs. The manifest goes to `~/.mozilla/native-messaging-hosts/`
   (where Thunderbird 160 looks — tested; it names only eumail's extension).
-  Ops: `hello`, `status`, `show`, `accounts`, `inbox` (`max`, `only`),
+  Ops: `hello`, `status`, `show`, `accounts`, `inbox` (`max`, `only`), `read` (`ids`), `unread` (`ids`),
   `search` (`words`, `max`), `open` (`link`) — the phone provider's shapes.
   Desktop differences: a thread `id` is the newest mail's Message-ID (a
   phone id means nothing here and answers `not-found`, eumail comes
@@ -112,7 +112,7 @@ change is Jim's call).
 |---|---|
 | `fetch.sh` | Fetches/moves Thunderbird for Android's source beside the repo (newest release tag, or the one named). |
 | `android/apply.py` | **The layer.** Resets the tree to upstream, then: app id `com.eumeter.eumail`, name, client name sent to servers, the family colours (XML overlay + Compose patch), the family seam provider + links, the placeholder mark. Each change named and marked LAYER-ONLY or PATCH in its docstring. |
-| `android/layer/` | The layer's own files: `kotlin/EumailFamilyProvider.kt` (the seam: accounts, inbox, search — read-only), `kotlin/EumailLinkActivity.kt` (eu://eumail/thread, reply, compose), the placeholder mark. |
+| `android/layer/` | The layer's own files: `kotlin/EumailFamilyProvider.kt` (the seam: accounts, inbox, search; read / unread since v2), `kotlin/EumailLinkActivity.kt` (eu://eumail/thread, reply, compose), the placeholder mark. |
 | `android/build.sh` | Lays the layer, builds Thunderbird's release, signs with the family key → `android/out/eumail.apk`. |
 | `desktop/install.sh` | Installs the desktop eumail (engine, layer, launcher, icon, menu entry). |
 | `desktop/eumail` | The launcher (`~/.local/bin/eumail`): lays the layer, runs Thunderbird as eumail, hands `--link=eu://eumail/…` over. |
@@ -124,14 +124,18 @@ change is Jim's call).
 ## The seam (what the family may ask)
 
 `com.eumeter.eumail.family`, FAMILY_SEAM (signature): `hello`, `accounts`,
-`inbox`, `search` — read-only, JSON in a Bundle (shape in the provider's
+`inbox`, `search`, and since v2 (2026-11-21) `read` / `unread` — the one
+change the family may make (eumessages' Mark all read and its Undo; never
+move, delete or send). JSON in a Bundle (shape in the provider's
 doc comment and in eumessages' `MailView.kt`, which reads it). Opening,
 replying and writing are eu:// links. eumessages keeps no copy of mail.
 
 ## State
 
 Desktop (2026-11-20): written and tested headless against Thunderbird
-160.0 (all 18 checks of `family_door_test.py` pass). **Not installed on
+160.0 (all 18 checks of `family_door_test.py` pass). `read` / `unread` (extension
+1.2, 2026-11-21) are written and their checks added to the test, **not run
+yet** (no Thunderbird engine on the machine it was written on). **Not installed on
 Jim's computer** and never seen in a real window.
 
 Phone:
@@ -139,4 +143,5 @@ Phone:
 Written 2026-11-20 against Thunderbird for Android main at
 2d881297d9 (2026-11-19). `apply.py` was run against that tree and laid
 cleanly; **eumail has never been BUILT or run** (Thunderbird's build is
-large and needs its own JDK; the layer's Kotlin was never compiled).
+large and needs its own JDK; the layer's Kotlin was never compiled). The
+seam's `read` / `unread` (v2, 2026-11-21) are likewise unbuilt.

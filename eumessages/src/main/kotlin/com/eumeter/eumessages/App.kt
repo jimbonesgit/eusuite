@@ -13,6 +13,8 @@ class App : Application() {
         com.eumeter.seam.EuBackup.applyPendingRestore(this)
         super.onCreate()
         letTheOldBellGo()
+        // a Mark all read whose Undo time passed while eumessages was gone goes now (HeldRead)
+        HeldRead.resume(this)
     }
 
     /**
