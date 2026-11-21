@@ -444,6 +444,8 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
     var totp by remember { mutableStateOf(code?.text ?: start.totp) }
     var notes by remember { mutableStateOf(start.notes) }
     var fields by remember { mutableStateOf(start.fields) }
+    // Which hidden fields are shown while editing (by position; memory only, like the password's eye).
+    var shownFields by remember { mutableStateOf(emptySet<Int>()) }
     var generating by remember { mutableStateOf(false) }
     val isNote = start.kind == EntryVersion.KIND_NOTE
 
@@ -475,8 +477,7 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
                 textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.fillMaxWidth(),
                 trailingIcon = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconAction(if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (showPassword) "Hide" else "Show",
-                            onClick = { showPassword = !showPassword })
+                        RevealToggle(showPassword) { showPassword = !showPassword }
                         // Copied as a secret, cleared again like any other (selecting the text left it on the clipboard for good).
                         if (password.isNotEmpty()) IconAction(Icons.Outlined.ContentCopy, "Copy the password", onClick = { model.copy(password, sensitive = true, what = "Password copied") })
                     }
@@ -505,11 +506,18 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
                     label = { Label("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(f.value, { v -> fields = fields.toMutableList().also { it[i] = f.copy(value = v) } },
                     label = { Label("Value") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    visualTransformation = if (f.hidden) PasswordVisualTransformation() else VisualTransformation.None)
+                    visualTransformation = if (f.hidden && i !in shownFields) PasswordVisualTransformation() else VisualTransformation.None,
+                    // A hidden field gets the password's own eye (2026-11-21: it could not be shown while editing).
+                    trailingIcon = if (!f.hidden) null else ({
+                        RevealToggle(i in shownFields) { shownFields = if (i in shownFields) shownFields - i else shownFields + i }
+                    }))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(f.hidden, { v -> fields = fields.toMutableList().also { it[i] = f.copy(hidden = v) } })
                     Text("Hidden", modifier = Modifier.weight(1f), maxLines = 1)
-                    IconAction(Icons.Outlined.Delete, "Remove this field", onClick = { fields = fields.toMutableList().also { it.removeAt(i) } },
+                    IconAction(Icons.Outlined.Delete, "Remove this field", onClick = {
+                        fields = fields.toMutableList().also { it.removeAt(i) }
+                        shownFields = shownFields.filter { it != i }.map { if (it > i) it - 1 else it }.toSet()
+                    },
                         tint = MaterialTheme.colorScheme.error)
                 }
             }
@@ -534,6 +542,11 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
         dismissButton = { TextButton(onClick = { askLeave = false }) { Label("Keep editing") } },
     )
 }
+
+/** The show/hide eye of a secret field in the editor: the password's and every hidden field's. */
+@Composable
+internal fun RevealToggle(shown: Boolean, onToggle: () -> Unit) =
+    IconAction(if (shown) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (shown) "Hide" else "Show", onClick = onToggle)
 
 @Composable
 fun GeneratorDialog(onUse: (String) -> Unit, onDismiss: () -> Unit) {
