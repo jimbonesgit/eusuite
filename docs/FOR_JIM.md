@@ -4,7 +4,7 @@ Everything that's waiting on you, in one place, in the order I'd do it.
 Each step says what to run or tap, and what you should see.
 Tick things off here (or tell me) and I'll keep this list up to date.
 
-Last updated 2026-11-20.
+Last updated 2026-11-21.
 
 ---
 
@@ -12,12 +12,18 @@ Last updated 2026-11-20.
 
 | What | Where to look | What I need |
 |---|---|---|
-| **eumail's mark** | `eumail/art/` (candidate sheet, M1–M8, beside the family) | the one you like |
 | **euoffice: what to change after a first try** | `docs/EUOFFICE.md` §6 "Likely changes Jim may want" | nothing until you've used it; then the ones you want |
 | **euoffice: the intro documents** | `docs/EUOFFICE.md` §6.3, §10 | keep ODF (as now, translated), Office files in English only, or one per language |
 | **euoffice: Word's "Simple Markup"** | `docs/EUOFFICE.md` §14.1 | the engine has no such view; yes/no to trying a one-line engine patch (change bars kept while the changes are hidden) |
-| **euview** | `docs/EUVIEW.md`, "Decisions still open" | Zotero's own reader for PDFs (annotating; makes euview AGPL) instead of plain pdf.js? Zotero sync through eusync, a separate app, or none? Where new annotations go. |
-| **Home notes on disk** | the next round report | yes or no, if moving them out of `cabinets/` on disk needs your sign-off |
+| **euview: annotating** | `docs/EUVIEW.md`, "Decisions still open" | Zotero sync is settled (Zotero's own apps). Only open: do you also want marking up PDFs inside euview (written into the PDF)? Default: no, Zotero does it. |
+| **euview: background audio** | `docs/WALKTHROUGH_2026-11-21.md`, euview | lock-screen audio controls need a permission euview doesn't have by rule. Allow it, or keep the rule? |
+| **eubrowser: options findable** | `docs/WALKTHROUGH_2026-11-21.md`, eubrowser | put "eubrowser options…", "Bring over from Firefox…", "Add an ad blocker…" in the browser's own menu (today: launcher right-click only)? |
+| **eumeter: room captures** | `docs/WALKTHROUGH_2026-11-21.md`, eumeter | pulses, quick notes, audio made inside a room go to the main record unless the room says otherwise. Should the default be the room? |
+| **eumeter: routines "Run now"** | same | want one? |
+| **eumeter: early "also" reminder** | same | Done on an early "also" nudge also cancels the main time. Keep, or Done only that nudge? |
+| **eulock: unsaved editor on auto-lock** | `docs/WALKTHROUGH_2026-11-21.md`, eulock | typed-but-unsaved entry is lost when eulock locks after 30 s away. Keep (safest) or hold it past the lock? |
+| **eumaps: live feeds per city** | §2 below, "Live times" | which cities get their operator's GTFS-Realtime feeds (you look up the addresses and terms); live times are on by default |
+| **euweather: rain chance cut-off** | — | the day's chance of rain shows from 10% up; another threshold? |
 
 ---
 
