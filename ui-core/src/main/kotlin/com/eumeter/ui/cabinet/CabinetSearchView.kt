@@ -215,7 +215,9 @@ fun CabinetSearchResults(
                     ResultRow(p, p.detail, null, menuFor == p.key, { menuFor = it }, onOpen, actionsFor, onAltOpen)
                 }
             }
-            SectionHead(if (recent.isEmpty()) "Nothing opened here yet" else "Recently opened")
+            // Never a heading over an absence: with nothing opened yet,
+            // the space stays empty.
+            if (recent.isNotEmpty()) SectionHead("Recently opened")
             recent.forEach { r ->
                 ResultRow(r.asItem(), r.place, null, menuFor == r.key, { menuFor = it }, onOpen, actionsFor, onAltOpen)
             }

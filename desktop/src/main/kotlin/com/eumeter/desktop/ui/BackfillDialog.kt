@@ -78,6 +78,11 @@ internal fun BackfillDialog(
     }
 
     var metric by remember { mutableStateOf<JSONObject?>(null) }
+    // Where each metric lives, in the order things live — the routine
+    // picker's order, never A–Z (the phone does the same).
+    val places = remember(store) {
+        runCatching { com.eumeter.desktop.store.DesktopRoutines.choices(store).map { it.uid to it.place } }.getOrDefault(emptyList())
+    }
 
     val nowCal = remember { Calendar.getInstance() }
     var dateMs by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -164,16 +169,14 @@ internal fun BackfillDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (picking) {
-                    val groups = remember(metrics, metricQuery) {
-                        metrics
-                            .filter { foldMatches(metricQuery, TapLog.labelOf(it)) }
-                            .groupBy { kindOf(it) }
-                            .entries
-                            .sortedBy { (kind, _) -> kind?.ordinal ?: PanelInputType.values().size }
-                            .map { (kind, rows) ->
-                                val title = kind?.displayName ?: rows.first().optString("inputType")
-                                FoldGroup(title, title, rows.sortedBy { TapLog.labelOf(it).lowercase() })
-                            }
+                    val groups = remember(metrics, places, metricQuery) {
+                        com.eumeter.ui.cabinet.placedMetricGroups(
+                            items = metrics.filter { foldMatches(metricQuery, TapLog.labelOf(it), kindOf(it)?.displayName.orEmpty()) },
+                            places = places,
+                            idOf = { it.optString("uid") },
+                            nameOf = { TapLog.labelOf(it) },
+                            ageOf = { it.optLong("createdAt") },
+                        )
                     }
                     FoldedGroups(groups, metricQuery, itemKey = { it.optString("uid") }, maxHeight = 320.dp) { candidate ->
                         FoldRow(TapLog.labelOf(candidate), onClick = {

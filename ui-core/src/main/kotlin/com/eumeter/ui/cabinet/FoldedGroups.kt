@@ -55,6 +55,9 @@ class FoldGroup<T>(
      *  pursue through"): a cabinet's drawers under the cabinet, each closed
      *  until opened, so a big library is walked, never scrolled. */
     val children: List<FoldGroup<T>> = emptyList(),
+    /** STARTS OPEN (a chooser's "Home", where the person usually is): shown
+     *  open until its header is tapped, like any group after a first tap. */
+    val startsOpen: Boolean = false,
 ) {
     val totalCount: Int get() = items.size + children.sumOf { it.totalCount }
 }
@@ -98,7 +101,8 @@ fun <T> FoldedGroups(
     val shown = groups.filter { it.totalCount > 0 }
     val total = shown.sumOf { it.totalCount }
     val folding = query.isBlank() && !(shown.size == 1 && total <= OPEN_ALONE_UP_TO)
-    var open by remember { mutableStateOf(setOf<String>()) }
+    /** Groups whose header was tapped: each flips from how it started. */
+    var flipped by remember { mutableStateOf(setOf<String>()) }
     /** Groups whose "… n more" was pressed: shown whole. */
     var full by remember { mutableStateOf(setOf<String>()) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -127,9 +131,9 @@ fun <T> FoldedGroups(
             }
             first = false
             fun emit(g: FoldGroup<T>, depth: Int) {
-                val isOpen = !folding || g.key in open
+                val isOpen = !folding || (g.startsOpen != (g.key in flipped))
                 item(key = "h:${g.key}") {
-                    com.eumeter.look.EuFoldHeader(g.title, g.totalCount, isOpen, folding, depth) { open = if (g.key in open) open - g.key else open + g.key }
+                    com.eumeter.look.EuFoldHeader(g.title, g.totalCount, isOpen, folding, depth) { flipped = if (g.key in flipped) flipped - g.key else flipped + g.key }
                 }
                 if (!isOpen) return
                 // Drawers before loose rows: the way deeper first, then what is here.
@@ -180,3 +184,33 @@ fun FoldRow(
 
 /** A lone group up to this many rows shows open: nothing worth a fold. */
 const val OPEN_ALONE_UP_TO = 6
+
+/**
+ * A METRIC PICKER'S GROUPS, BY WHERE THINGS LIVE (Jim: never A–Z). [places]
+ * is the host's ordered "id → place" list — home page by page and tile by
+ * tile, then cabinets, then "No tile" (the phone's RoutineCatalog.choices,
+ * the desktop's DesktopRoutines.choices) — and each place becomes a group,
+ * its rows in that order. What the list does not hold (a room's metrics) is
+ * one last group, oldest first by [ageOf]; a name breaks no tie but the last.
+ */
+fun <T, K> placedMetricGroups(
+    items: List<T>,
+    places: List<Pair<K, String>>,
+    idOf: (T) -> K,
+    nameOf: (T) -> String,
+    ageOf: (T) -> Long = { 0L },
+    elsewhere: String = "In rooms",
+): List<FoldGroup<T>> {
+    val rank = HashMap<K, Int>(places.size * 2)
+    val placeOf = HashMap<K, String>(places.size * 2)
+    places.forEachIndexed { i, (id, place) -> if (id !in rank) { rank[id] = i; placeOf[id] = place } }
+    val (placed, rest) = items.partition { idOf(it) in rank }
+    val groups = LinkedHashMap<String, MutableList<T>>()
+    placed.sortedBy { rank.getValue(idOf(it)) }.forEach { groups.getOrPut(placeOf.getValue(idOf(it))) { mutableListOf() }.add(it) }
+    val out = groups.map { (place, rows) -> FoldGroup("p:$place", place, rows.toList()) }.toMutableList()
+    if (rest.isNotEmpty()) out += FoldGroup(
+        "p:\u0000elsewhere", elsewhere,
+        rest.sortedWith(compareBy<T>(ageOf).thenBy { nameOf(it).lowercase() }),
+    )
+    return out
+}

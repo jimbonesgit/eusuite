@@ -137,7 +137,14 @@ class LogViewModel @Inject constructor(
     private val roomDao         : RoomDao,
     private val settings        : SettingsDataStore,
     private val undoStore       : com.eumeter.app.ui.EntryUndoStore,
+    private val routineCatalog  : com.eumeter.app.data.routine.RoutineCatalog,
 ) : ViewModel() {
+
+    /** Every general metric with WHERE IT LIVES ("Home · page 1", a cabinet,
+     *  "No tile"), in that order — the routine picker's order (never A–Z),
+     *  reused by "Add past entry". */
+    suspend fun metricPlaces(): List<Pair<Long, String>> =
+        runCatching { routineCatalog.choices().map { it.id to it.place } }.getOrDefault(emptyList())
 
     // Expose pulse grace window as a StateFlow so LogScreen can use the live setting.
     val pulseGraceMs: StateFlow<Long> = settings.pulseGraceMinutes

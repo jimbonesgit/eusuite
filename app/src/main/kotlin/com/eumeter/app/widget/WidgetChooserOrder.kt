@@ -130,30 +130,14 @@ private fun <T> List<T>.inDoorOrder(door: (T) -> ChooserPanel?, name: (T) -> Str
 }
 
 /**
- * The chooser's whole list: "Home", then each room, then each cabinet with
- * its drawers beneath it, each in grid order; in [ChooserMode.METRIC] a last
- * folded "Not on home" holds what is on no panel, most recently used first.
- *
- * [panels] are the top-level panels of every surface; [metrics] is every
- * live metric (only read in metric mode). Doors and spacers are never
- * offered, nor are ROOM and SPACER metrics.
+ * ROOMS WHERE THEY LIVE: each room after the room it is inside, siblings in
+ * the order their doors stand on that surface (page, row, column), the
+ * doorless after by name — never one A–Z run. Each comes with its chain
+ * title ("Work › Lab"). Shared by the widget choosers and Manage › Rooms.
  */
-fun chooserSections(
-    mode: ChooserMode,
-    panels: List<ChooserPanel>,
-    rooms: List<ChooserRoom> = emptyList(),
-    drawers: List<ChooserDrawer> = emptyList(),
-    metrics: List<ChooserMetric> = emptyList(),
-): List<ChooserSection> {
+fun roomsInDoorOrder(panels: List<ChooserPanel>, rooms: List<ChooserRoom>): List<Pair<ChooserRoom, String>> {
     val roomUids = rooms.map { it.uid }.toSet()
-    val drawersByUid = drawers.associateBy { it.uid }
-
     fun roomSurface(roomId: Long?) = panels.filter { it.roomId == roomId && it.drawerUid == null }
-    // A drawer inside a room carries the room's id as well; the drawer uid
-    // alone names its surface.
-    fun drawerSurface(uid: String) = panels.filter { it.drawerUid == uid }
-
-    // ── Rooms, each under the room it is inside ─────────────────────────
     val orderedRooms = ArrayList<Pair<ChooserRoom, String>>()
     fun walkRooms(parent: ChooserRoom?, chain: String, depth: Int) {
         if (depth > 32) return
@@ -173,6 +157,37 @@ fun chooserSections(
         }
     }
     walkRooms(null, "", 0)
+    // A room whose parent chain loops is never reached from the top: kept, last.
+    rooms.filter { r -> orderedRooms.none { it.first.id == r.id } }
+        .forEach { orderedRooms += it to it.name }
+    return orderedRooms
+}
+
+/**
+ * The chooser's whole list: "Home", then each room, then each cabinet with
+ * its drawers beneath it, each in grid order; in [ChooserMode.METRIC] a last
+ * folded "Not on home" holds what is on no panel, most recently used first.
+ *
+ * [panels] are the top-level panels of every surface; [metrics] is every
+ * live metric (only read in metric mode). Doors and spacers are never
+ * offered, nor are ROOM and SPACER metrics.
+ */
+fun chooserSections(
+    mode: ChooserMode,
+    panels: List<ChooserPanel>,
+    rooms: List<ChooserRoom> = emptyList(),
+    drawers: List<ChooserDrawer> = emptyList(),
+    metrics: List<ChooserMetric> = emptyList(),
+): List<ChooserSection> {
+    val drawersByUid = drawers.associateBy { it.uid }
+
+    fun roomSurface(roomId: Long?) = panels.filter { it.roomId == roomId && it.drawerUid == null }
+    // A drawer inside a room carries the room's id as well; the drawer uid
+    // alone names its surface.
+    fun drawerSurface(uid: String) = panels.filter { it.drawerUid == uid }
+
+    // ── Rooms, each under the room it is inside ─────────────────────────
+    val orderedRooms = roomsInDoorOrder(panels, rooms)
 
     // ── Cabinets: home's first, then each room's; drawers under their parent ──
     val orderedDrawers = ArrayList<Pair<ChooserDrawer, String>>()

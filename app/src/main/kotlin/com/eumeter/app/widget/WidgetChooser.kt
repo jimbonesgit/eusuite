@@ -1,10 +1,8 @@
 package com.eumeter.app.widget
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,15 +10,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +38,10 @@ import com.eumeter.app.ui.toPanelBox
 import com.eumeter.ui.model.doorDrawerUid
 import com.eumeter.ui.model.doorRoomId
 import com.eumeter.ui.model.isSpacer
+import com.eumeter.ui.cabinet.FoldGroup
+import com.eumeter.ui.cabinet.FoldSearchField
+import com.eumeter.ui.cabinet.FoldedGroups
+import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.flow.first
 
 /**
@@ -112,8 +108,6 @@ internal fun WidgetChooserScreen(
         sections = if (d == null) emptyList() else chooserSections(mode, d.panels, d.rooms, d.drawers, d.metrics)
     }
     var query by rememberSaveable { mutableStateOf("") }
-    // Which sections the person opened or closed; the rest as they start.
-    var opened by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
 
     Surface(Modifier.fillMaxSize()) {
         Column(
@@ -123,17 +117,11 @@ internal fun WidgetChooserScreen(
             Text(title, style = MaterialTheme.typography.titleLarge)
             Text(blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = query, onValueChange = { query = it },
-                placeholder = { Text("Find") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            FoldSearchField(query, { query = it }, placeholder = "Find")
             Spacer(Modifier.height(8.dp))
             HorizontalDivider()
             Spacer(Modifier.height(8.dp))
             val all = sections
-            val shown = all?.let { filterChooserSections(it, query) }
             when {
                 all == null -> Unit
                 all.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -144,70 +132,63 @@ internal fun WidgetChooserScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    shown.orEmpty().forEach { section ->
-                        // A search opens everything it matches: a hit folded
-                        // away would be a hit not found.
-                        val open = query.isNotBlank() || !section.foldable ||
-                            (opened[section.key] ?: !section.startsFolded)
-                        item(key = "s:" + section.key) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .then(
-                                        if (section.foldable && query.isBlank())
-                                            Modifier.clickable { opened = opened + (section.key to !open) }
-                                        else Modifier,
-                                    )
-                                    .padding(vertical = 6.dp),
+                // THE FAMILY'S FOLDED CHOOSER (FoldedGroups): one group per
+                // place, Home open to start, the rest as the order says; a
+                // search opens whatever it matches.
+                else -> {
+                    val groups = remember(all, query) { chooserFoldGroups(filterChooserSections(all, query)) }
+                    FoldedGroups(
+                        groups = groups, query = query.trim(),
+                        itemKey = { it.key },
+                        maxHeight = Dp.Infinity,
+                        noMatchText = "Nothing matches \u201C${query.trim()}\u201D.",
+                    ) { entry ->
+                        when (entry) {
+                            is ChooserEntry.PageLabel -> Text(
+                                entry.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                            )
+                            is ChooserEntry.Pick -> Card(
+                                Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { onPick(entry.row.pickId) },
                             ) {
-                                Text(
-                                    section.title,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (section.foldable && query.isBlank()) Icon(
-                                    if (open) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        if (!open) return@forEach
-                        section.pages.forEach { page ->
-                            if (page.number != null) item(key = "pg:${section.key}:${page.number}") {
-                                Text(
-                                    "Page ${page.number}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-                                )
-                            }
-                            page.rows.forEach { row ->
-                                item(key = row.key) {
-                                    Card(Modifier.fillMaxWidth().clickable { onPick(row.pickId) }) {
-                                        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                                            Text(
-                                                row.title, style = MaterialTheme.typography.titleMedium,
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                row.detail, style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
+                                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                    Text(
+                                        entry.row.title, style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        entry.row.detail, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
                     }
-                    item { Spacer(Modifier.height(24.dp)) }
                 }
             }
         }
     }
 }
+
+/** One line in a chooser group: a page's label, or something to pick. */
+internal sealed class ChooserEntry(val key: String) {
+    class PageLabel(key: String, val label: String) : ChooserEntry(key)
+    class Pick(val row: ChooserRow) : ChooserEntry(row.key)
+}
+
+/** The chooser's sections as the shared fold groups, pages flattened under
+ *  a "Page n" line each; Home (and whatever the order says) starts open. */
+internal fun chooserFoldGroups(sections: List<ChooserSection>): List<FoldGroup<ChooserEntry>> =
+    sections.map { s ->
+        FoldGroup(
+            key = s.key, title = s.title,
+            items = s.pages.flatMap { pg ->
+                (if (pg.number != null) listOf(ChooserEntry.PageLabel("pg:${s.key}:${pg.number}", "Page ${pg.number}")) else emptyList()) +
+                    pg.rows.map { ChooserEntry.Pick(it) }
+            },
+            startsOpen = !s.startsFolded,
+        )
+    }

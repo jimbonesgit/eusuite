@@ -35,6 +35,8 @@ import com.eumeter.ui.room.RoomCodec
 import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.repository.PanelRepository
 import com.eumeter.ui.grid.GRID_COLUMNS
+import com.eumeter.app.ui.toPanelBox
+import com.eumeter.ui.model.doorRoomId
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -188,8 +190,27 @@ class RoomsManageViewModel @Inject constructor(
         }
     }
 
-    val rooms: StateFlow<List<RoomEntity>> = roomDao.observeRooms()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** Rooms WHERE THEY LIVE, never A–Z (the DAO's order): each after the
+     *  room it is inside, in the order their doors stand on the grid —
+     *  page, row, column — the doorless (archived ones) after. The same
+     *  order the widget choosers use (roomsInDoorOrder). */
+    val rooms: StateFlow<List<RoomEntity>> = kotlinx.coroutines.flow.combine(
+        roomDao.observeRooms(),
+        panelRepository.observePanelsWithMetrics(),
+    ) { rooms, panels ->
+        val boxes = panels.map { pwm ->
+            com.eumeter.app.widget.ChooserPanel(
+                id = pwm.panel.id,
+                page = pwm.panel.gridPage, row = pwm.panel.gridRow, col = pwm.panel.gridCol,
+                roomId = pwm.panel.roomId, drawerUid = pwm.panel.drawerUid,
+                doorRoomId = pwm.panel.toPanelBox().doorRoomId,
+            )
+        }
+        val byId = rooms.associateBy { it.id }
+        com.eumeter.app.widget.roomsInDoorOrder(
+            boxes, rooms.map { com.eumeter.app.widget.ChooserRoom(it.id, it.uid, it.name, it.parentRoomUid) },
+        ).mapNotNull { (r, _) -> byId[r.id] }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
      * Unarchive ⇔ back on home (the archive invariant): clearing the flag and
@@ -290,6 +311,12 @@ fun RoomsManageContent(
     val rooms by viewModel.rooms.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val context   = androidx.compose.ui.platform.LocalContext.current
+    // eusync is named here only for someone who HAS it (Jim: never brought
+    // up unprompted). Without it, "(no eusync)" labels an absence and the
+    // line about invite codes points at an app they chose not to have.
+    val eusyncHere = androidx.compose.runtime.remember {
+        runCatching { context.packageManager.getPackageInfo("com.eumeter.eusync", 0) }.isSuccess
+    }
     var importError  by remember { mutableStateOf<String?>(null) }
     var pendingShareText by remember { mutableStateOf<String?>(null) }
     val shareLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -356,11 +383,12 @@ fun RoomsManageContent(
         // are no invite codes down this path and eusync is not involved:
         // it is a folder somebody put in front of you.
         Button(onClick = { linkLauncher.launch(null) }) {
-            EuLabel("Join a room from a folder (no eusync)…")
+            EuLabel(if (eusyncHere) "Join a room from a folder (no eusync)…" else "Join a room from a folder…")
         }
         Text(
-            "For Syncthing, a USB stick or a folder you manage yourself. " +
-                "Rooms shared through eusync are joined in eusync, with an invite code.",
+            if (eusyncHere) "For Syncthing, a USB stick or a folder you manage yourself. " +
+                "Rooms shared through eusync are joined in eusync, with an invite code."
+            else "For Syncthing, a USB stick or a folder you manage yourself.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -466,7 +494,7 @@ fun RoomsManageContent(
                         TextButton(onClick = {
                             pendingShareRoom = room
                             shareFolderLauncher.launch(null)
-                        }) { EuLabel("Share to a folder (no eusync)…") }
+                        }) { EuLabel(if (eusyncHere) "Share to a folder (no eusync)…" else "Share to a folder…") }
                     }
                     if (room.isArchived) {
                         TextButton(onClick = { viewModel.unarchiveRoom(room) }) { EuLabel("Unarchive") }

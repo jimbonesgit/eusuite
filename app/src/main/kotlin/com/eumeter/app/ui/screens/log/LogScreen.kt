@@ -170,8 +170,10 @@ fun LogScreen(
                 !it.isArchived && it.inputType != PanelInputType.SPACER && it.inputType != PanelInputType.WIDGET &&
                     it.inputType != PanelInputType.SURVEY && !it.inputType.isNoteLike
             }
+        val places by androidx.compose.runtime.produceState(emptyList<Pair<Long, String>>()) { value = viewModel.metricPlaces() }
         BackfillEntrySheet(
             metrics           = backfillMetrics,
+            places            = places,
             latestTimestampOf = { viewModel.latestEntryTimestamp(it) },
             onDismiss         = { showBackfillSheet = false },
             onSave            = { metricId, ts, num, int, bool, text, note ->
@@ -2115,11 +2117,14 @@ private fun BrowseView(
                             color = if (bm.count > 0) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Text(
-                            text  = bm.latestTs?.let { dateFmt.format(Date(it)) } ?: "no entries",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        // Never a label for an absence: the ghosted 0 says it.
+                        bm.latestTs?.let {
+                            Text(
+                                text  = dateFmt.format(Date(it)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -2534,6 +2539,9 @@ private fun HabitCell(
 @Composable
 private fun BackfillEntrySheet(
     metrics: List<PanelMetric>,
+    /** Metric id → where it lives, in the order things live (home page by
+     *  page, cabinets, no tile). What is not listed (a room's) comes last. */
+    places: List<Pair<Long, String>> = emptyList(),
     latestTimestampOf: suspend (metricId: Long) -> Long?,
     onDismiss: () -> Unit,
     onSave: (
@@ -2629,13 +2637,17 @@ private fun BackfillEntrySheet(
                 modifier      = Modifier.fillMaxWidth(),
             )
             if (picking) {
-                val groups = remember(metrics, metricQuery) {
-                    metrics
-                        .filter { foldMatches(metricQuery, it.label()) }
-                        .groupBy { it.inputType.displayName }
-                        .entries
-                        .sortedBy { (_, rows) -> rows.minOf { it.inputType.ordinal } }
-                        .map { (kind, rows) -> FoldGroup(kind, kind, rows.sortedBy { it.label().lowercase() }) }
+                // WHERE THEY LIVE, never A–Z (Jim): one group per place
+                // in the order places and tiles sit, a name only as the
+                // last tie-break. Shared ordering: placedMetricGroups.
+                val groups = remember(metrics, places, metricQuery) {
+                    com.eumeter.ui.cabinet.placedMetricGroups(
+                        items = metrics.filter { foldMatches(metricQuery, it.label(), it.inputType.displayName) },
+                        places = places,
+                        idOf = { it.id },
+                        nameOf = { it.label() },
+                        ageOf = { it.id },
+                    )
                 }
                 FoldedGroups(groups, metricQuery, itemKey = { it.id.toString() }, maxHeight = 320.dp) { candidate ->
                     FoldRow(candidate.label(), onClick = {
