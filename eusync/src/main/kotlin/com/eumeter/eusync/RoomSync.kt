@@ -341,9 +341,12 @@ class RoomSync(
      */
     @Volatile private var lastPreSizes: Map<String, Long>? = null
 
-    /** A walk may be (re)attempted for [room]: hand-pressed thorough runs always; otherwise not within WALK_RETRY_MS of the last attempt. */
+    /** A walk may be (re)attempted for [room]: hand-pressed thorough runs always; otherwise not within WALK_RETRY_MS of the last attempt,
+     *  and not on mobile data when the person chose "Wi-Fi only for the full check" ([Net.holdFullCheck]). Every unattended walk
+     *  (the nightly one, an escalation) passes through here; a hand-pressed Full check (thorough) never does. */
     private fun walkRetryOk(room: EusyncStore.Room): Boolean =
-        System.currentTimeMillis() - store.lastWalkAttemptAt(room.key) >= WALK_RETRY_MS
+        System.currentTimeMillis() - store.lastWalkAttemptAt(room.key) >= WALK_RETRY_MS &&
+            !Net.holdFullCheck(context)
 
     private fun syncLocked(
         room: EusyncStore.Room,
@@ -590,6 +593,9 @@ class RoomSync(
             // stuck. One attempt per WALK_RETRY_MS; the ticks between say
             // so honestly instead.
             if (!escalate || !walkRetryOk(room)) {
+                if (escalate && Net.holdFullCheck(context)) throw java.io.IOException(
+                    "couldn't exchange quickly — the full check waits for Wi-Fi",
+                )
                 // A hand-pressed "Quick sync" (or eumeter's opportunistic
                 // poke) whose exchange declined must NOT silently become
                 // the most expensive run available — that was the button

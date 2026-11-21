@@ -2136,20 +2136,17 @@ private fun EusyncWindow(manager: SyncManager) {
             StatusLine(status, error)
             Spacer(Modifier.height(8.dp2p()))
             Text("First: connect your eumeter.", style = MaterialTheme.typography.titleMedium)
+            // ONE CARD, NOT TWO: "I already use eumeter on this computer" and
+            // "My record is on another device or in the cloud" opened the very
+            // same wizard (walkthrough 2026-11-21) — two doors to one room read
+            // as a choice that mattered. The carrier is picked next either way;
+            // a record already there flows down, one here goes up.
             ChoiceCard(
-                title = "I already use eumeter on this computer",
-                sub = "eusync finds its home here and takes over all its backup " +
-                    "and sync — you pick where the record is carried.",
-                onClick = {
-                    wizardLocalDir = DeskPrefs.ensureEumeterHome()
-                    recordWizard = 2
-                },
-            )
-            ChoiceCard(
-                title = "My record is on another device or in the cloud",
-                sub = "Bring it here: point eusync at the Drive or server folder " +
-                    "your record lives in and it flows down onto this computer — " +
-                    "then keeps flowing both ways.",
+                title = "I already use eumeter — here or on another device",
+                sub = "eusync finds eumeter's home on this computer, then you pick " +
+                    "where your record is carried: Drive or your own server. A " +
+                    "record already there flows down onto this computer, one here " +
+                    "goes up — and from then on both ways.",
                 onClick = {
                     wizardLocalDir = DeskPrefs.ensureEumeterHome()
                     recordWizard = 2
@@ -3376,29 +3373,6 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
             Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
                 Text("Google Drive", style = MaterialTheme.typography.titleMedium)
                 val connected = !DeskPrefs.driveRefreshToken.isNullOrBlank()
-                // FACT 4 of the Drive sharing experiment (phone: ShareTest.kt):
-                // does this desktop — a different OAuth client in the same
-                // Google project, same account — inherit a pick made on the
-                // phone? Paste a picked file's id and read it.
-                var testId by remember { mutableStateOf("") }
-                var testSaid by remember { mutableStateOf<String?>(null) }
-                if (connected) {
-                    OutlinedTextField(testId, { testId = it },
-                        label = { EuLabel("Drive sharing test: a file id picked on the phone") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = {
-                        val id = testId.trim()
-                        if (id.isNotBlank()) job("reading\u2026") {
-                            testSaid = runCatching {
-                                val text = String(manager.driveRest().download(id), Charsets.UTF_8)
-                                "Reads: \u201C$text\u201D \u2192 FACT 4 (the desktop inherits the phone's pick): YES"
-                            }.getOrElse {
-                                "Failed: ${it.message} \u2192 FACT 4: NO \u2014 each device must pick for itself"
-                            }
-                        }
-                    }) { EuLabel("Read it here") }
-                    testSaid?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.labelSmall) } }
-                }
                 Text(
                     when {
                         connected -> "Connected. eusync sees only the " +
@@ -3441,6 +3415,37 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                             onConnected = { DriveAuth.invalidate() },
                         )
                     }
+                }
+                // FACT 4 of the Drive sharing experiment (phone: ShareTest.kt):
+                // does this desktop — a different OAuth client in the same
+                // Google project, same account — inherit a pick made on the
+                // phone? Paste a picked file's id and read it.
+                // A developer's experiment, so FOLDED under Diagnostics at the
+                // card's foot — never a field everyone sees (walkthrough 2026-11-21).
+                var testId by remember { mutableStateOf("") }
+                var testSaid by remember { mutableStateOf<String?>(null) }
+                var diagnosticsOpen by remember { mutableStateOf(false) }
+                if (connected) {
+                    com.eumeter.look.EuFoldHeader("Diagnostics", count = 1, isOpen = diagnosticsOpen) {
+                        diagnosticsOpen = !diagnosticsOpen
+                    }
+                }
+                if (connected && diagnosticsOpen) {
+                    OutlinedTextField(testId, { testId = it },
+                        label = { EuLabel("Drive sharing test: a file id picked on the phone") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = {
+                        val id = testId.trim()
+                        if (id.isNotBlank()) job("reading\u2026") {
+                            testSaid = runCatching {
+                                val text = String(manager.driveRest().download(id), Charsets.UTF_8)
+                                "Reads: \u201C$text\u201D \u2192 FACT 4 (the desktop inherits the phone's pick): YES"
+                            }.getOrElse {
+                                "Failed: ${it.message} \u2192 FACT 4: NO \u2014 each device must pick for itself"
+                            }
+                        }
+                    }) { EuLabel("Read it here") }
+                    testSaid?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.labelSmall) } }
                 }
             }
         }

@@ -2211,11 +2211,8 @@ private fun HomeScreen(
             Column(Modifier.weight(1f)) {
                 Text("eusync", style = MaterialTheme.typography.titleLarge,
                     color = EuColors.OnSurfaceWarm)
-                Text(
-                    "build ${com.eumeter.eusync.BuildConfig.BUILD_TIME}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = EuColors.OnSurfaceMuted,
-                )
+                // The build time is a developer's fact: it lives in Settings ›
+                // Checks › Diagnostics, not under the name everyone sees.
                 Text(
                     "all of eumeter's sync and backup",
                     style = MaterialTheme.typography.labelSmall,
@@ -2590,7 +2587,8 @@ private fun HomeScreen(
                 FootLink("Change eumeter folder", onClick = onChangeBaseFolder)
                 FootLink("Switch Google account", onClick = onSwitchAccount)
                 FootLink("Connection check", onClick = onConnCheck)
-                FootLink("Drive sharing test", onClick = onShareTest)
+                // "Drive sharing test" is a developer's experiment: Settings ›
+                // Checks › Diagnostics only.
             }
         }
     }
@@ -2820,6 +2818,14 @@ private fun HomeScreen(
                             about = if (paused) "Paused: nothing runs on its own until this is back on. Quick sync and Full check still work."
                             else "Every 15 minutes for recent changes; a proper check overnight.",
                         )
+                        val wifiCtx = LocalContext.current
+                        var wifiOnly by remember { mutableStateOf(EusyncStore.get(wifiCtx).wifiOnlyFullCheck) }
+                        EuSwitchRow(
+                            "Full check on Wi-Fi only", wifiOnly,
+                            { wifiOnly = it; EusyncStore.get(wifiCtx).wifiOnlyFullCheck = it },
+                            about = if (wifiOnly) "The overnight check waits for Wi-Fi. Quick syncs still use mobile data; a Full check pressed here always runs."
+                            else "The overnight check may use mobile data.",
+                        )
                         EuNavRow("Quick sync", onClick = { showSettings = false; onQuickSync() }, about = "Exchanges what changed recently — a few seconds.")
                         EuNavRow("Full check", onClick = { showSettings = false; onSyncRecord() }, about = "Compares every file here and in the folder.")
                         Spacer(Modifier.height(20.dp))
@@ -2843,7 +2849,22 @@ private fun HomeScreen(
                     EuSection("Checks")
                     // What these find is said on home (its status lines), so they go back there.
                     EuNavRow("Connection check", onClick = { showSettings = false; onConnCheck() })
-                    EuNavRow("Drive sharing test", onClick = { showSettings = false; onShareTest() })
+                    // DEVELOPER LEFTOVERS, FOLDED: the Drive sharing experiment
+                    // and the build time are for someone diagnosing eusync,
+                    // never in front of everyone (walkthrough 2026-11-21).
+                    var diagnosticsOpen by remember { mutableStateOf(false) }
+                    Spacer(Modifier.height(12.dp))
+                    com.eumeter.look.EuFoldHeader("Diagnostics", count = 2, isOpen = diagnosticsOpen) {
+                        diagnosticsOpen = !diagnosticsOpen
+                    }
+                    if (diagnosticsOpen) {
+                        EuNavRow("Drive sharing test", onClick = { showSettings = false; onShareTest() })
+                        Text(
+                            "build ${com.eumeter.eusync.BuildConfig.BUILD_TIME}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EuColors.OnSurfaceMuted,
+                        )
+                    }
                     Spacer(Modifier.height(24.dp))
                 }
             }

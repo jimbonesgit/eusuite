@@ -153,7 +153,9 @@ class EusyncWorker(
         // The desktop's heartbeat already works this way: quick, and a
         // walk only when WalkSchedule says the nightly one is owed.
         val walkDue = isPeriodic() && !inputData.getBoolean(KEY_QUICK, false) &&
-            store.rooms().any { it.mirrored && WalkSchedule.due(store.lastFullWalkAt(it.key)) }
+            store.rooms().any { it.mirrored && WalkSchedule.due(store.lastFullWalkAt(it.key)) } &&
+            // "Wi-Fi only for the full check": on mobile data the pass stays quick.
+            !Net.holdFullCheck(applicationContext)
         val quick = inputData.getBoolean(KEY_QUICK, false) || (isPeriodic() && !walkDue)
         // The CONNECTED constraint is satisfied by networks that still can't
         // carry this app's traffic — unvalidated Wi-Fi, Data Saver blocking

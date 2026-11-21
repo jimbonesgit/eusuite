@@ -143,6 +143,14 @@ class EusyncStore private constructor(private val context: Context) {
         get() = load().optBoolean("paused", false)
         set(v) = edit { it.put("paused", v) }
 
+    /** "Wi-Fi only for the full check": the nightly walk (and an unattended
+     *  escalation into one — the big transfers) waits for an unmetered
+     *  network. Quick passes go on any network; a hand-pressed Full check
+     *  is the person asking and is never held back. Off by default. */
+    var wifiOnlyFullCheck: Boolean
+        get() = load().optBoolean("wifiOnlyFullCheck", false)
+        set(v) = edit { it.put("wifiOnlyFullCheck", v) }
+
     var baseFolderUri: String?
         get() = load().optString("baseFolder").takeIf { it.isNotBlank() }
         set(v) = edit { it.put("baseFolder", v ?: "") }

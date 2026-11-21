@@ -61,6 +61,15 @@ object Net {
                 ?.isBackgroundRestricted == true
     }.getOrDefault(false)
 
+    /**
+     * The full check must wait: the person chose "Wi-Fi only for the full
+     * check" and the active network is metered (mobile data, a hotspot).
+     * Unknown network state never holds anything back.
+     */
+    fun holdFullCheck(context: Context): Boolean =
+        EusyncStore.get(context).wifiOnlyFullCheck &&
+            runCatching { manager(context)?.isActiveNetworkMetered == true }.getOrDefault(false)
+
     fun problem(context: Context, background: Boolean): String? {
         val cm = manager(context) ?: return null
         val active = cm.activeNetwork
