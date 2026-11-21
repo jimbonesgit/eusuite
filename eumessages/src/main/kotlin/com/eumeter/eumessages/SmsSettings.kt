@@ -35,6 +35,13 @@ internal fun SmsSettings(store: Store) {
     val scope = rememberCoroutineScope()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var isDefault by remember { mutableStateOf(Sms.isDefault(context)) }
+    // read again on coming back: "Choose another SMS app" is answered in Android's settings, not here
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val watch = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) isDefault = Sms.isDefault(context) }
+        lifecycle.addObserver(watch)
+        onDispose { lifecycle.removeObserver(watch) }
+    }
     var brought by remember { mutableStateOf<String?>(null) }
     var bringing by remember { mutableStateOf(false) }
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }

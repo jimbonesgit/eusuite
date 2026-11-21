@@ -280,11 +280,15 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
     val sources = loaded(store) { store.sources().filter { it.included && it.lastTime > 0 } }
     val archivedCount = loaded(store) { store.archivedCount() }
     val unreadCount = loaded(store) { store.unreadCount() }
-    val allHits = loaded(store, query, unreadOnly, archived, pkg) { store.conversations(pkg, query, archived, unreadOnly) }
+    // what the list searches: the typed words once typing pauses (the search reads every message, on the window's
+    // thread: one per key pressed made typing stutter on a long history). Clearing is at once.
+    var asked by remember { mutableStateOf("") }
+    LaunchedEffect(query) { if (query.isBlank()) asked = query else { kotlinx.coroutines.delay(250); asked = query } }
+    val allHits = loaded(store, asked, unreadOnly, archived, pkg) { store.conversations(pkg, asked, archived, unreadOnly) }
     // a side lists its own kind of what eumessages holds (mail programs' notifications on the Email side); a search reaches everything
-    val hits = remember(allHits, shows, onEmailSide, query) {
+    val hits = remember(allHits, shows, onEmailSide, asked) {
         when {
-            shows == null || shows == MailView.Shows.ONE_PLACE || query.isNotBlank() -> allHits
+            shows == null || shows == MailView.Shows.ONE_PLACE || asked.isNotBlank() -> allHits
             onEmailSide -> allHits.filter { DeskEumail.isMailSource(it.conv.pkg) }
             else -> allHits.filterNot { DeskEumail.isMailSource(it.conv.pkg) }
         }
@@ -561,6 +565,8 @@ private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: ()
         DropdownMenuItem({ Text(if (c.group) "Not a group" else "This is a group") }, { more = false; close(); store.setGroup(c.id, !c.group) })
         DropdownMenuItem({ Text("Colour…") }, { pick("colour") })
         DropdownMenuItem({ Text("Details") }, { pick("details") })
+        // the destructive item last, after a divider (FAMILY_UI §6), as on the phone
+        androidx.compose.material3.HorizontalDivider()
         DropdownMenuItem({ Text("Delete…", color = MaterialTheme.colorScheme.error) }, { pick("delete") })
     }
     when (dialog) {

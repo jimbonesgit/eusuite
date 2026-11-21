@@ -75,6 +75,7 @@ import androidx.compose.material.icons.outlined.Share
 import com.eumeter.look.EuViewToggle
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
@@ -234,8 +235,7 @@ class MainActivity : ComponentActivity() {
                 val store = Store.get(this)
                 lifecycleScope.launch {
                     val id = withContext(Dispatchers.IO) {
-                        val key = SmsRules.key(to)
-                        val id = store.convByKey(Sms.PKG, key)?.id ?: store.convForShortcut(Sms.PKG, key, to).also { store.setAddr(it, to) }
+                        val id = Sms.convFor(this@MainActivity, store, to)
                         if (!body.isNullOrBlank()) store.conv(id)?.let { c -> store.setDraft(id, listOf(c.draft, body).filter { it.isNotBlank() }.joinToString("\n")) }
                         id
                     }
@@ -412,6 +412,10 @@ private fun Inbox(
     val kind = MailView.kindFor(shows, onEmailSide)
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    // what the list searches: the typed words once typing pauses (each search reads every message; one per key
+    // pressed piled up behind each other on a long history). Clearing is at once.
+    var asked by remember { mutableStateOf(query) }
+    LaunchedEffect(query) { if (query.isBlank()) asked = query else { delay(250); asked = query } }
     LaunchedEffect(showUnread) { if (showUnread > 0) { unreadOnly = true; archived = false; later = false; space = null; source = null; content = null } }
     val spaces = loaded(store, initial = emptyList()) { store.spaces() }
     val allSources = loaded(store, initial = emptyList()) { store.sources() }
@@ -425,15 +429,15 @@ private fun Inbox(
     val held = loaded(store, initial = 0) { if (Later.holding(store)) store.held else 0 }
     val nextRound = loaded(store, initial = null as Long?) { if (Later.holding(store)) Later.nextRound(store.rounds, System.currentTimeMillis()) else null }
     // a search reaches everything eumessages holds, whichever side it was typed on (search is shared)
-    val hits = loaded(store, source, query, archived, unreadOnly, space, later, kind, initial = null as List<Hit>?) {
-        store.conversations(source, query, archived, unreadOnly, space, later, if (query.isNotBlank()) null else kind)
+    val hits = loaded(store, source, asked, archived, unreadOnly, space, later, kind, initial = null as List<Hit>?) {
+        store.conversations(source, asked, archived, unreadOnly, space, later, if (asked.isNotBlank()) null else kind)
     }
     // eumail's threads, asked over the seam when this list shows mail (nothing of them is kept here)
     val wantsMail = picking == null && (shows == MailView.Shows.ONE_PLACE || onEmailSide || query.isNotBlank()) &&
         source == null && !archived && !later && space == null
-    val mail = loaded(store, wantsMail, query, unreadOnly, initial = emptyList<MailView.Thread>()) {
+    val mail = loaded(store, wantsMail, asked, unreadOnly, initial = emptyList<MailView.Thread>()) {
         if (!wantsMail) emptyList()
-        else if (query.isNotBlank()) Eumail.search(context, query)
+        else if (asked.isNotBlank()) Eumail.search(context, asked)
         else Eumail.inbox(context)?.first.orEmpty().filter { !unreadOnly || it.unread > 0 }
     }
     val hasEumail = loaded(store, initial = false) { Eumail.installed(context) }
@@ -551,7 +555,7 @@ private fun Inbox(
             hits.isEmpty() && mail.isEmpty() && !access && picking == null -> Welcome(askAccess)
             hits.isEmpty() && mail.isEmpty() && (hiding.isEmpty() || picking != null || query.isNotBlank()) -> Quiet(if (query.isNotBlank() || filtered) "Nothing here." else "Messages appear here as they arrive.", waiting = query.isBlank() && !filtered)
             else -> LazyColumn(Modifier.fillMaxSize()) {
-                if (!access) item("access") { AccessLost(askAccess) }
+                if (!access) item("access") { AccessLost(askAccess, smsApp = Sms.isDefault(context)) }
                 if (picking == null) items(hiding, key = { "hid" + it.pkg }) { s ->
                     val app = appLabel(context, s.pkg)
                     Row(
@@ -820,11 +824,17 @@ private fun Welcome(askAccess: () -> Unit) {
 }
 
 @Composable
-private fun AccessLost(askAccess: () -> Unit) {
+private fun AccessLost(askAccess: () -> Unit, smsApp: Boolean = false) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = askAccess).padding(14.dp),
-    ) { Text("Notification access is off, so new messages are not arriving here. Tap to allow it.", style = MaterialTheme.typography.bodyMedium) }
+    ) {
+        Text(
+            if (smsApp) "Notification access is off: texts still arrive (eumessages is the SMS app), other apps' messages do not. Tap to allow it."
+            else "Notification access is off, so new messages are not arriving here. Tap to allow it.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
 }
 
 @Composable
@@ -1315,6 +1325,10 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 }
                 Spacer(Modifier.height(20.dp))
             }
+            // WHERE MESSAGES COME FROM, together at the top: notifications (above), then the SMS app and Signal —
+            // what a person setting eumessages up looks for first (they sat below the mirror and appearance before)
+            item { SmsSettings(store) }
+            item { com.eumeter.eumessages.signal.SignalSettings(store) }
             item {
                 Text("Mirror", style = MaterialTheme.typography.titleMedium)
                 Text("When messages reach you, and through which apps: counted here, from what arrived here.", style = MaterialTheme.typography.bodySmall, color = muted)
@@ -1331,8 +1345,6 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 AppearanceSettings()
                 Spacer(Modifier.height(20.dp))
             }
-            item { SmsSettings(store) }
-            item { com.eumeter.eumessages.signal.SignalSettings(store) }
             item { ComputerSettings(store) }
             item {
                 Text("Contacts", style = MaterialTheme.typography.titleMedium)
@@ -1380,7 +1392,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                         "Signal, everything: Settings › Chats › Export chat history, then choose the main.jsonl file it wrote.",
                     style = MaterialTheme.typography.bodySmall, color = muted,
                 )
-                Button(enabled = !importing, onClick = { pickSignal.launch(arrayOf("*/*")) }) {
+                FilledTonalButton(enabled = !importing, onClick = { pickSignal.launch(arrayOf("*/*")) }) {
                     EuLabel(if (importing) "Reading Signal's export…" else "Choose Signal's main.jsonl")
                 }
                 imported?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
@@ -1447,12 +1459,22 @@ private const val CAN_AND_CANNOT =
 
 // ── small parts ─────────────────────────────────────────────────────────────
 
+/** Faces decoded lately (conversation id and file stamp), and each app's icon: so a long list scrolls without decoding again. */
+private val faces = object : android.util.LruCache<String, ImageBitmap>(12 shl 20) { override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 }
+private val appIcons = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+private val NO_ICON = ImageBitmap(1, 1)
+
 /** The conversation's face as its app showed it (else its initial), with the source app's icon at its corner. */
 @Composable
 internal fun Face(store: Store, c: Conv, sizeDp: Int, badge: Boolean) {
     val file = store.avatarFile(c.id)
     val stamp = file.lastModified()
-    val bmp by produceState<ImageBitmap?>(null, c.id, stamp) { value = if (stamp > 0) withContext(Dispatchers.IO) { decode(file, 200) } else null }
+    // kept once decoded: a row scrolled back into view shows its face at once instead of its initial first
+    val faceKey = "${c.id}:$stamp"
+    val bmp by produceState(faces.get(faceKey), c.id, stamp) {
+        // a new picture (a new stamp) is decoded afresh; the one before stays on screen meanwhile
+        value = faces.get(faceKey) ?: if (stamp > 0) withContext(Dispatchers.IO) { decode(file, 200)?.also { faces.put(faceKey, it) } } else null
+    }
     Box(Modifier.size(sizeDp.dp)) {
         val face = bmp
         if (face != null) Image(face, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
@@ -1468,7 +1490,11 @@ internal fun Face(store: Store, c: Conv, sizeDp: Int, badge: Boolean) {
 @Composable
 internal fun AppIcon(pkg: String, sizeDp: Int, modifier: Modifier = Modifier.size(sizeDp.dp)) {
     val context = LocalContext.current
-    val bmp = remember(pkg) { runCatching { context.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull() }
+    // texts eumessages carries itself belong to no installed app ("sms"): the text-message icon stands for them
+    if (pkg == Sms.PKG) { Icon(Icons.Outlined.Sms, Sms.LABEL, modifier, tint = MaterialTheme.colorScheme.onSurfaceVariant); return }
+    // one decode per app, not per row: every row entering a long list used to ask the package manager again
+    val bmp = remember(pkg) { appIcons.getOrPut(pkg) { runCatching { context.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull() ?: NO_ICON } }
+        .takeIf { it !== NO_ICON }
     if (bmp != null) Image(bmp, null, modifier)
     else Box(modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant))
 }

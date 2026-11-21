@@ -80,10 +80,11 @@ object Sms {
         )?.use { if (it.moveToFirst()) it.getString(0) else null } ?: address
     }.getOrDefault(address)
 
-    private fun convFor(context: Context, store: Store, address: String): Long {
+    /** The conversation texts with [address] land in (created when there is none; [name] when known, else the contacts' or the number). */
+    internal fun convFor(context: Context, store: Store, address: String, name: String = ""): Long {
         val key = SmsRules.key(address)
         store.convByKey(PKG, key)?.let { return it.id }
-        val id = store.convForShortcut(PKG, key, nameFor(context, address))
+        val id = store.convForShortcut(PKG, key, name.ifBlank { nameFor(context, address) })
         store.setAddr(id, address)
         return id
     }

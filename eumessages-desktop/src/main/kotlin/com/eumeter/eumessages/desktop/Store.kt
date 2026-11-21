@@ -378,13 +378,21 @@ class Store(val home: File) {
         val where = StringBuilder("archived=?"); val args = mutableListOf<Any?>(if (archived) 1 else 0)
         if (pkg != null) { where.append(" AND pkg=?"); args += pkg }
         if (unreadOnly) where.append(" AND unread>0")
-        val t = query.trim()
-        if (t.isNotEmpty()) { where.append(" AND (title LIKE ? OR id IN (SELECT conv FROM msg WHERE text LIKE ?))"); args += "%$t%"; args += "%$t%" }
+        // every word, in any order, in the name or a message (the phone's rule: shared/Search.kt)
+        val words = com.eumeter.eumessages.Search.words(query)
+        com.eumeter.eumessages.Search.convClause(words).let { (sql, a) -> where.append(sql); args.addAll(a) }
         val convs = q("SELECT $convCols FROM conv WHERE $where ORDER BY pinned DESC, last_time DESC", *args.toTypedArray()) { buildList { while (it.next()) add(conv(it)) } }
         return convs.map { cv ->
-            Hit(cv, if (t.isEmpty() || cv.title.contains(t, ignoreCase = true)) null
-            else q("SELECT text FROM msg WHERE conv=? AND text LIKE ? ORDER BY time DESC LIMIT 1", cv.id, "%$t%") { if (it.next()) it.getString(1) else null })
+            val rest = com.eumeter.eumessages.Search.notInName(cv.title, words)
+            Hit(cv, if (rest.isEmpty()) null else snippet(cv.id, rest))
         }
+    }
+
+    /** The newest message holding every word in [words]; failing that, the newest holding any. */
+    private fun snippet(conv: Long, words: List<String>): String? {
+        for ((sql, a) in listOf(com.eumeter.eumessages.Search.snippetAll(words), com.eumeter.eumessages.Search.snippetAny(words)))
+            q("SELECT text FROM msg WHERE conv=? AND $sql ORDER BY time DESC LIMIT 1", conv, *a.toTypedArray()) { if (it.next()) it.getString(1) else null }?.let { return it }
+        return null
     }
 
     fun unreadCount(): Int = long("SELECT COUNT(*) FROM conv WHERE unread>0 AND archived=0", none = 0).toInt()

@@ -77,7 +77,16 @@ private val routes = listOf(
 /** The phone's text-message app, if it names one. */
 private fun smsApp(context: Context): String? = runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
 
-private fun routeFor(context: Context, pkg: String): Route? = routes.firstOrNull { it.pkg == pkg } ?: routes.last().takeIf { pkg == smsApp(context) }
+private fun routeFor(context: Context, pkg: String): Route? = routes.firstOrNull { it.pkg == pkg } ?: routes.last().takeIf { pkg == Sms.PKG || pkg == smsApp(context) }
+
+/**
+ * The text-message choice under New: while eumessages is the phone's SMS app
+ * the texts are its own ([Sms.PKG], sent from here); otherwise the SMS app's
+ * package, whose chat the words are handed to. (Before 2026-11-21 the SMS
+ * role made New offer "eumessages" itself, whose chats could not send and
+ * left a stray empty conversation behind.)
+ */
+private fun textApp(context: Context): String? = if (Sms.isDefault(context)) Sms.PKG else smsApp(context)
 
 private fun digitsOf(number: String): String = number.trim().let { t -> t.filter { it.isDigit() }.let { if (t.startsWith("00")) it.drop(2) else it } }
 private fun international(number: String) = number.trim().let { it.startsWith("+") || it.startsWith("00") }
@@ -157,8 +166,10 @@ fun NewMessage(store: Store, openThread: (Long) -> Unit, startWithMail: Boolean 
     // The apps to choose from: those heard from, the most recent first (never A–Z), then the known ones that are installed.
     val apps by produceState(emptyList<String>()) {
         value = withContext(Dispatchers.IO) {
-            (store.sources().filter { it.kind == Rules.MESSAGES }.map { it.pkg } + knownApps + listOfNotNull(smsApp(context))).distinct()
-                .filter { context.packageManager.getLaunchIntentForPackage(it) != null }
+            val own = Sms.isDefault(context)
+            (store.sources().filter { it.kind == Rules.MESSAGES }.map { it.pkg } + knownApps + listOfNotNull(textApp(context))).distinct()
+                // eumessages itself is never one of the apps to write in; its own texts are Sms.PKG (only while it is the SMS app)
+                .filter { if (it == Sms.PKG) own else it != context.packageName && context.packageManager.getLaunchIntentForPackage(it) != null }
         }
     }
     var chosen by rememberSaveable { mutableStateOf<String?>(if (startWithMail) MAIL else null) }
@@ -177,7 +188,12 @@ fun NewMessage(store: Store, openThread: (Long) -> Unit, startWithMail: Boolean 
     val typedNumber = query.trim().takeIf { q -> route != null && q.count { it.isDigit() } >= 5 && q.all { it.isDigit() || it in "+ ()-." } }
 
     fun go(pkg: String, name: String, number: String) {
-        scope.launch { openThread(withContext(Dispatchers.IO) { store.convForPerson(pkg, name, number) }) }
+        scope.launch {
+            openThread(withContext(Dispatchers.IO) {
+                // a text as the SMS app: the conversation a text from that number lands in (keyed by its last digits), so it sends from here
+                if (pkg == Sms.PKG) Sms.convFor(context, store, number, name) else store.convForPerson(pkg, name, number)
+            })
+        }
     }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val uri = r.data?.data ?: return@rememberLauncherForActivityResult
@@ -244,7 +260,8 @@ fun NewMessage(store: Store, openThread: (Long) -> Unit, startWithMail: Boolean 
             item("about") {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    if (route != null) "A chat that is new opens here, and its first message is handed to ${appLabel(context, app)} to send. To send later, write it in the chat and use the clock beside Send."
+                    if (app == Sms.PKG) "Texts go from here: eumessages is this phone's SMS app. To send later, write it in the chat and use the clock beside Send."
+                    else if (route != null) "A chat that is new opens here, and its first message is handed to ${appLabel(context, app)} to send. To send later, write it in the chat and use the clock beside Send."
                     else "${appLabel(context, app)} gives no way to start a chat with someone new from outside it: the people here are the ones it has already shown. To send later, write in the chat and use the clock beside Send.",
                     style = MaterialTheme.typography.bodySmall, color = muted,
                 )

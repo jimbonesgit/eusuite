@@ -693,9 +693,14 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         else -> "m.star=1"
     }
 
-    /** How many messages carry each kind of thing — the content chips show only the kinds that exist. */
+    /**
+     * Which kinds of thing any message carries (1 = some, 0 = none) — the content chips show only the kinds that
+     * exist. Asked again on every change in the store, so it stops at the first message found: counting every
+     * message (four whole-history scans, one of them reading every message's words) made each arrival cost more
+     * the longer the history grew.
+     */
     fun contentCounts(): Map<String, Int> = listOf("pictures", "links", "files", "starred").associateWith { k ->
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM msg m JOIN conv c ON c.id=m.conv WHERE ${carries(k)}" + kindClause("c.kind"), null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        readableDatabase.rawQuery("SELECT EXISTS(SELECT 1 FROM msg m JOIN conv c ON c.id=m.conv WHERE ${carries(k)}" + kindClause("c.kind") + ")", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
     }
 
     /** Messages carrying [kind], newest first, across every conversation (or within [conv]). */
@@ -846,24 +851,29 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
         if (unreadOnly) where.append(" AND unread>0")
         if (space != null) { where.append(" AND space=?"); args += space }
         if (later) where.append(" AND remind_at>0")
-        val q = query.trim()
-        if (q.isNotEmpty()) {
-            where.append(" AND (title LIKE ? OR id IN (SELECT conv FROM msg WHERE text LIKE ?))"); args += "%$q%"; args += "%$q%"
-        }
+        // every word, in any order, in the name or a message (shared/Search.kt, the desktop's rule too)
+        val words = Search.words(query)
+        Search.convClause(words).let { (sql, a) -> where.append(sql); args.addAll(a) }
         return readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE $where ORDER BY pinned DESC, last_time DESC", args.toTypedArray()).use { c ->
             buildList {
                 while (c.moveToNext()) {
                     val cv = conv(c)
-                    add(Hit(cv, if (q.isEmpty() || cv.title.contains(q, ignoreCase = true)) null else snippet(cv.id, q)))
+                    val rest = Search.notInName(cv.title, words)
+                    add(Hit(cv, if (rest.isEmpty()) null else snippet(cv.id, rest)))
                 }
             }
         }
     }
 
-    private fun snippet(conv: Long, q: String): String? =
-        readableDatabase.rawQuery("SELECT text FROM msg WHERE conv=? AND text LIKE ? ORDER BY time DESC LIMIT 1", arrayOf(conv.toString(), "%$q%")).use {
-            if (it.moveToFirst()) it.getString(0) else null
+    /** The newest message holding every word in [words]; failing that, the newest holding any. */
+    private fun snippet(conv: Long, words: List<String>): String? {
+        for ((sql, a) in listOf(Search.snippetAll(words), Search.snippetAny(words))) {
+            readableDatabase.rawQuery("SELECT text FROM msg WHERE conv=? AND $sql ORDER BY time DESC LIMIT 1", arrayOf(conv.toString()) + a).use {
+                if (it.moveToFirst()) return it.getString(0)
+            }
         }
+        return null
+    }
 
     /** One app's conversations whose name matches, the most recently active first — the people to pick from under New. */
     fun convsOf(pkg: String, query: String, max: Int = 40): List<Conv> =
