@@ -260,6 +260,17 @@ fun alarmItemsProblem(items: List<AlarmEditItem>): String? {
     return null
 }
 
+/** Why a typed snooze list cannot be saved, or null when it can ("" is no
+ *  snooze). Every comma-separated part must be whole minutes above zero:
+ *  "ten" or "5 min" used to save as NO snooze while the switch read on, so
+ *  the ring screen had nothing to snooze with (walkthrough 2026-11-21). */
+fun alarmSnoozeProblem(snooze: String): String? {
+    if (snooze.isBlank()) return null
+    val parts = snooze.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    return if (parts.isEmpty() || parts.any { (it.toIntOrNull() ?: 0) <= 0 })
+        "Snooze takes minutes, like 10 or 5, 10." else null
+}
+
 /** The "HH:mm" of the first row that has a time of day — the form-side
  *  twin of alarmFirstTime (config-side); the two must agree, since the
  *  automatic name is derived from one at save and checked with the other. */

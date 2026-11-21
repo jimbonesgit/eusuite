@@ -126,7 +126,7 @@ class VoiceNoteImporter @Inject constructor(
             runCatching { run(items) }
                 .onFailure { e ->
                     _progress.value = (_progress.value ?: Progress(0, items.size))
-                        .copy(finished = true, error = e.message ?: e.toString())
+                        .copy(finished = true, error = com.eumeter.app.domain.plainError(e))
                 }
         }
     }

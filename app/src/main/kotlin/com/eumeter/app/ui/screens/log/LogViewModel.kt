@@ -136,6 +136,7 @@ class LogViewModel @Inject constructor(
     private val panelDao        : com.eumeter.app.data.local.dao.PanelDao,
     private val roomDao         : RoomDao,
     private val settings        : SettingsDataStore,
+    private val undoStore       : com.eumeter.app.ui.EntryUndoStore,
 ) : ViewModel() {
 
     // Expose pulse grace window as a StateFlow so LogScreen can use the live setting.
@@ -723,7 +724,11 @@ class LogViewModel @Inject constructor(
 
     fun deleteEntry(entryId: Long) {
         viewModelScope.launch {
-            metricRepository.getEntryById(entryId)?.let { metricRepository.deleteEntry(it) }
+            val entry = metricRepository.getEntryById(entryId) ?: return@launch
+            metricRepository.deleteEntry(entry)
+            // Deletes are tombstones: offer the row back.
+            val label = metricRepository.getMetricById(entry.metricId)?.name.orEmpty()
+            undoStore.deleted(entry.metricId, label, entry)
         }
     }
 

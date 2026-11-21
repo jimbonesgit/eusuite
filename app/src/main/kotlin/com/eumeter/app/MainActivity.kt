@@ -933,7 +933,7 @@ private fun chipText(chip: UndoChip): String {
     val name = chip.metricLabel.ifBlank { "Entry" }
     return when (chip.phase) {
         is UndoChip.Phase.Pending -> "$name  ·  Undo" // segments are built inline; kept for exhaustiveness
-        is UndoChip.Phase.Undone  -> "$name  ·  Undone — tap to redo"
+        is UndoChip.Phase.Undone  -> if (chip.isDelete) "$name  ·  Deleted — tap to undo" else "$name  ·  Undone — tap to redo"
         is UndoChip.Phase.Notice  -> chip.phase.text
     }
 }

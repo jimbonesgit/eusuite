@@ -128,6 +128,8 @@ import androidx.compose.foundation.background
 import com.eumeter.ui.gesture.GestureSpec
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.width
@@ -519,9 +521,12 @@ fun HomeScreen(
             }
         }
     }
+    // ALWAYS THE CHOOSER (walkthrough 2026-11-21): on a fresh record this
+    // used to jump straight to "New metric", so a first-time person could not
+    // make a note, alarm, timer, reminder, room or cabinet until they had
+    // made a metric. With nothing yet, the "what you have" rows are ghosted.
     val requestAddPanel: () -> Unit = {
-        if (allMetrics.isEmpty()) onCreatePanel(null)
-        else { addPickMetric = false; addSuperRoom = false; addHouseHere = false; addChooserOpen = true }
+        addPickMetric = false; addSuperRoom = false; addHouseHere = false; addChooserOpen = true
     }
     // Surface switches close every panel-scoped overlay. These states are
     // hoisted ABOVE key(activeRoomId): a folder, compound manager or edit
@@ -568,6 +573,9 @@ fun HomeScreen(
             cabinetSearch            -> { cabinetSearch = false; cabinetQueryState.value = "" }
             folderNavStack.isNotEmpty() -> folderNavStack = folderNavStack.dropLast(1)
             compoundManageId != null -> compoundManageId = null
+            // Tiles picked: Back lets go of them first, as a tap on empty
+            // space does; the next Back leaves arranging.
+            editModeActive && editPicked.isNotEmpty() -> editPicked = emptySet()
             editModeActive           -> viewModel.exitEditMode()
             activeDrawerUid != null  -> viewModel.backRoomView()
             activeRoomId != null     -> viewModel.backRoomView()
@@ -753,7 +761,8 @@ fun HomeScreen(
                 title = { Text("eumeter records. eusync carries.") },
                 text = {
                     Text(
-                        "Your record currently writes straight into your cloud " +
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        text = "Your record currently writes straight into your cloud " +
                             "folder \u2014 the old way. The new way: eumeter keeps " +
                             "your record on this phone, and the eusync companion " +
                             "carries it onward in the " +
@@ -780,7 +789,7 @@ fun HomeScreen(
             )
         }
         val chromeRoom = activeRoomId?.let { rooms[it] }
-        var roomSettingsOpen by remember { mutableStateOf(false) }
+        var roomSettingsOpen by rememberSaveable { mutableStateOf(false) }
         val preparedSurveys by viewModel.preparedSurveys.collectAsStateWithLifecycle()
         if (chromeRoom != null) {
             // The room's own Unsorted (§17.8), reachable as home's is from the
@@ -1676,16 +1685,19 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier          = Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
             ) {
+                // Readable on any room colour: dark ink on a pale banner.
+                val nudgeInk = if (accent.luminance() > 0.5f) Color.Black else Color.White
                 Text(
                     text  = "No session running — start one to record here",
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
+                    color = nudgeInk,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = {
                     viewModel.dismissSessionNudge()
                     viewModel.requestStartSession(nudgeRoomId)
-                }) { Text("Start", color = Color.White, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                }) { Text("Start", color = nudgeInk, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -1723,12 +1735,13 @@ fun HomeScreen(
                         // types. One reusable row keeps the six of them
                         // scannable.
                         @Composable
-                        fun addOption(label: String, hint: String, keepOpen: Boolean = false, onPick: () -> Unit) {
+                        fun addOption(label: String, hint: String, keepOpen: Boolean = false, enabled: Boolean = true, onPick: () -> Unit) {
                             TextButton(
                                 onClick  = { if (!keepOpen) addChooserOpen = false; onPick() },
+                                enabled  = enabled,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Column(Modifier.fillMaxWidth()) {
+                                Column(Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.38f)) {
                                     Text(label, style = MaterialTheme.typography.bodyLarge)
                                     Text(
                                         text  = hint,
@@ -1738,6 +1751,9 @@ fun HomeScreen(
                                 }
                             }
                         }
+                        // Nothing made yet (a fresh record): the rows about
+                        // what you already have are ghosted, not hidden.
+                        val haveAnything = allMetrics.isNotEmpty() || drawers.isNotEmpty() || noPanelItems.isNotEmpty()
                         // THE ORDER IS JIM'S (2026-09-23): the things you
                         // make, then the places, then the windows and gaps,
                         // then what only a cabinet offers.
@@ -1804,6 +1820,7 @@ fun HomeScreen(
                                 (if (noPanelItems.isNotEmpty()) " — ${noPanelItems.size} here with no tile yet come first" else "") +
                                 ". It stays housed where it is.",
                             keepOpen = true,
+                            enabled  = haveAnything,
                         ) { addHouseHere = false; addPickMetric = true }
                         addOption(
                             "New widget",
@@ -1829,6 +1846,7 @@ fun HomeScreen(
                             "Refile items here",
                             "Move something you already have $here: it becomes where it lives. Its tile comes along; any windows stay.",
                             keepOpen = true,
+                            enabled  = haveAnything,
                         ) { addHouseHere = true; addPickMetric = true }
                         addOption(
                             "Import a folder of notes here",
@@ -3853,16 +3871,21 @@ private fun CompoundFolderOverlay(
                             // onSurface and Text falls back to Color.Black. Also: when
                             // the row is dragged sideways out of the folder it sits over
                             // the dark scrim/homescreen, where only white reads.
+                            // ...but white only while it flies over the scrim: on
+                            // the card itself it is the theme's text colour — white
+                            // on the light theme's pale card could not be read
+                            // (walkthrough 2026-11-21).
+                            val rowInk = if (isDragging) Color.White else MaterialTheme.colorScheme.onSurface
                             Text(
                                 text  = metric.label(),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White,
+                                color = rowInk,
                             )
                             if (valueStr.isNotBlank()) {
                                 Text(
                                     text  = valueStr,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.7f),
+                                    color = rowInk.copy(alpha = 0.7f),
                                 )
                             }
                         }
@@ -5466,7 +5489,9 @@ private fun EditFolderPopup(
                         // at the default (Color.Black). Forcing white keeps the name
                         // readable on the folder background AND on the homescreen
                         // scrim when this row is dragged sideways out of the popup.
-                        color    = Color.White,
+                        // On the card itself: the theme's text colour (white on the
+                        // light theme's pale card could not be read).
+                        color    = if (isDragging) Color.White else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
                     // History icon — metrics only: jump to this metric's entries in the log
@@ -5948,8 +5973,8 @@ private fun RoomSettingsDialog(
 ) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var showDeleteConfirm by remember(room.id) { mutableStateOf(false) }
-    var name by remember(room.id) { mutableStateOf(room.name) }
-    var colorHex by remember(room.id) { mutableStateOf(HomeViewModel.roomBannerColor(room) ?: "") }
+    var name by rememberSaveable(room.id) { mutableStateOf(room.name) }
+    var colorHex by rememberSaveable(room.id) { mutableStateOf(HomeViewModel.roomBannerColor(room) ?: "") }
     // (colour edited below with the app's ONE standard picker — the banner is
     // simply the room's colour, not a separate decision)
     var roomTags by remember(room.id) { mutableStateOf(HomeViewModel.roomTags(room)) }

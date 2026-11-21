@@ -137,7 +137,21 @@ fun CabinetSearchResults(
     uses: Map<String, OpenedLedger.Use> = emptyMap(),
 ) {
     val result = rememberCabinetSearch(query.value, entries, uses)
-    val fileHits = remember(query.value, files) { if (files == null || query.value.isBlank()) emptyList() else files(query.value.trim()) }
+    // OFF THE MAIN THREAD, after the same pause as the record search
+    // (walkthrough 2026-11-21): every device's file list was lowercased and
+    // scanned on the UI thread per keystroke. [files] is read through
+    // rememberUpdatedState — hosts pass a fresh lambda each recomposition,
+    // which as a key restarted the search every frame.
+    val filesNow by androidx.compose.runtime.rememberUpdatedState(files)
+    var fileHits by remember { mutableStateOf<List<DrawerListItem>>(emptyList()) }
+    val hasFiles = files != null
+    LaunchedEffect(query.value, hasFiles) {
+        val q = query.value.trim()
+        val f = filesNow
+        if (f == null || q.isEmpty()) { fileHits = emptyList(); return@LaunchedEffect }
+        kotlinx.coroutines.delay(SEARCH_DEBOUNCE_MS)
+        fileHits = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { f(q) }
+    }
     // A query typed but not yet run shows the recents until the first result
     // lands; CabinetSearchResults keys the empty state on the RESULT's query.
     CabinetSearchResults(

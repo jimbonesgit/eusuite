@@ -215,6 +215,7 @@ fun MetricEditorScreen(
             !form.isSingleReminder && form.name.isBlank() -> "Give the metric a name."
         isNew && nameTaken -> "You already have a metric called that."
         form.inputType == PanelInputType.ALARM -> com.eumeter.ui.util.alarmItemsProblem(form.alarmItems)
+            ?: com.eumeter.ui.util.alarmSnoozeProblem(form.alarmSnooze)
         form.inputType == PanelInputType.TIMER ->
             com.eumeter.ui.time.timerFormProblem(form.timerMode, form.timerLength)
         form.inputType == PanelInputType.MULTIPLE_CHOICE &&

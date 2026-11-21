@@ -161,7 +161,8 @@ fun LogScreen(
     val uiState           by viewModel.uiState.collectAsStateWithLifecycle()
     val availableTagNames by viewModel.availableTagNames.collectAsStateWithLifecycle()
     val timeFormat = com.eumeter.app.ui.util.DateFormatting.timeFormat()
-    var showBackfillSheet by remember { mutableStateOf(false) }
+    // Saveable, like the sheet's fields: a turn of the phone kept nothing typed.
+    var showBackfillSheet by rememberSaveable { mutableStateOf(false) }
 
     if (showBackfillSheet) {
         val backfillMetrics = (uiState as? LogUiState.Success)?.allMetrics.orEmpty()
@@ -296,6 +297,10 @@ fun LogScreen(
                     val hasArchived = state.allMetrics.any { it.isArchived }
                     var metricSearchOpen  by remember { mutableStateOf(false) }
                     var metricSearchQuery by remember { mutableStateOf("") }
+                    // Back closes the search first, as on home, before leaving the log.
+                    androidx.activity.compose.BackHandler(enabled = metricSearchOpen) {
+                        metricSearchOpen = false; metricSearchQuery = ""
+                    }
                     val displayedMetrics = if (metricSearchQuery.isBlank()) state.metrics
                                           else state.metrics.filter {
                                               it.label().contains(metricSearchQuery, ignoreCase = true)
@@ -422,7 +427,11 @@ fun LogScreen(
                                     modifier = Modifier.padding(vertical = 8.dp),
                                 )
                             }
-                            itemsIndexed(day.entries) { entryIdx, logEntry ->
+                            // KEYED (walkthrough 2026-11-21): unkeyed rows on a long
+                            // record recomposed everything below a new or deleted
+                            // entry, and the scroll position could jump.
+                            val rowKeys = logRowKeys(day.dateLabel, day.entries)
+                            itemsIndexed(day.entries, key = { i, _ -> rowKeys[i] }) { entryIdx, logEntry ->
                                 // Entries blend without a boundary — a faint
                                 // rule between rows keeps them separable.
                                 if (entryIdx > 0) {
@@ -767,7 +776,7 @@ private fun PulseEditDetail(pulse: LogPulse, viewModel: LogViewModel) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title   = { Text("Delete pulse?") },
-            text    = { Text("This action cannot be undone.") },
+            text    = { Text("Deleting marks, never erases — the pulse stays in your record as deleted.") },
             confirmButton = {
                 TextButton(
                     onClick = { viewModel.deletePulse(pulse.id) },
@@ -1017,7 +1026,7 @@ private fun MetricEntryEditDetail(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title   = { Text("Delete entry?") },
-            text    = { Text("This action cannot be undone.") },
+            text    = { Text("You can take it back from the chip that appears.") },
             confirmButton = {
                 TextButton(
                     onClick = { viewModel.deleteEntry(entry.id) },
@@ -2533,21 +2542,25 @@ private fun BackfillEntrySheet(
         note: String?,
     ) -> Unit,
 ) {
-    var metric by remember { mutableStateOf<PanelMetric?>(null) }
+    // SAVEABLE (walkthrough 2026-11-21): a turn of the phone rebuilds the
+    // screen, and a past entry half filled in was lost with it. The metric
+    // is kept by id and found again in [metrics].
+    var metricId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val metric: PanelMetric? = metricId?.let { id -> metrics.firstOrNull { it.id == id } }
 
     // Date + time default to now; the pickers walk backwards from there.
     val nowCal = remember { java.util.Calendar.getInstance() }
-    var dateMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    var hour   by remember { mutableStateOf(nowCal.get(java.util.Calendar.HOUR_OF_DAY)) }
-    var minute by remember { mutableStateOf(nowCal.get(java.util.Calendar.MINUTE)) }
+    var dateMs by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
+    var hour   by rememberSaveable { mutableStateOf(nowCal.get(java.util.Calendar.HOUR_OF_DAY)) }
+    var minute by rememberSaveable { mutableStateOf(nowCal.get(java.util.Calendar.MINUTE)) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
 
-    var numberText by remember { mutableStateOf("") }
-    var textValue  by remember { mutableStateOf("") }
-    var boolValue  by remember { mutableStateOf<Boolean?>(null) }
-    var choice     by remember { mutableStateOf<String?>(null) }
-    var noteText   by remember { mutableStateOf("") }
+    var numberText by rememberSaveable { mutableStateOf("") }
+    var textValue  by rememberSaveable { mutableStateOf("") }
+    var boolValue  by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var choice     by rememberSaveable { mutableStateOf<String?>(null) }
+    var noteText   by rememberSaveable { mutableStateOf("") }
 
     val timestampMs = remember(dateMs, hour, minute) {
         java.util.Calendar.getInstance().apply {
@@ -2626,7 +2639,7 @@ private fun BackfillEntrySheet(
                 }
                 FoldedGroups(groups, metricQuery, itemKey = { it.id.toString() }, maxHeight = 320.dp) { candidate ->
                     FoldRow(candidate.label(), onClick = {
-                        metric = candidate
+                        metricId = candidate.id
                         metricQuery = ""
                         numberText = ""; textValue = ""; boolValue = null; choice = null
                         picking = false
@@ -2788,5 +2801,26 @@ private fun BackfillEntrySheet(
                 TextButton(onClick = { showTimePicker = false }) { EuLabel("Cancel") }
             },
         )
+    }
+}
+
+/** One stable key per row of a day: kind and record id, made unique within
+ *  the day if anything ever appears twice (a duplicate key would crash the
+ *  list, so a repeat gets a counter rather than trust). */
+private fun logRowKeys(day: String, entries: List<LogEntry>): List<String> {
+    val seen = HashMap<String, Int>()
+    return entries.map { e ->
+        val base = day + "|" + when (e) {
+            is LogEntry.PulseLogEntry     -> "pulse-${e.pulse.id}"
+            is LogEntry.MetricLogEntry    -> "entry-${e.entry.id}"
+            is LogEntry.NoteLogEntry      -> "note-${e.note.id}"
+            is LogEntry.SessionLogEntry   -> "session-${e.session.id}"
+            is LogEntry.HueLogEntry       -> "hue-${e.hue.id}"
+            is LogEntry.AudioLogEntry     -> "audio-${e.audio.id}"
+            is LogEntry.SurveyLogEntry    -> "survey-${e.response.id}"
+            is LogEntry.LifecycleLogEntry -> "life-${e.metricId}-${e.event}-${e.timestamp}"
+        }
+        val n = seen.merge(base, 1, Int::plus)!!
+        if (n == 1) base else "$base#$n"
     }
 }

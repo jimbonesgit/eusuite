@@ -2075,7 +2075,7 @@ class HomeViewModel @Inject constructor(
                 // Write bursts (session clean-slate, tap streaks) collapse to
                 // the latest snapshot instead of queueing N full recomputes.
                 .conflate()
-                .catch { e -> _uiState.value = HomeUiState.Error(e.message ?: "Unknown error") }
+                .catch { e -> _uiState.value = HomeUiState.Error(com.eumeter.app.domain.plainError(e)) }
                 .collect { panels ->
                     _uiState.value = HomeUiState.Success(panels)
                 }

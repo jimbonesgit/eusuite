@@ -70,7 +70,8 @@ fun EntryEditSheet(
         return
     }
 
-    var valueText by remember(entry.id) {
+    // Saveable: a turn of the phone kept nothing typed (walkthrough 2026-11-21).
+    var valueText by androidx.compose.runtime.saveable.rememberSaveable(entry.id) {
         mutableStateOf(
             entry.valueNumeric?.toString()
                 ?: entry.valueInt?.toString()
@@ -78,10 +79,10 @@ fun EntryEditSheet(
                 ?: "",
         )
     }
-    var noteText by remember(entry.id) { mutableStateOf(entry.note ?: "") }
-    var tags     by remember(entry.id) { mutableStateOf(entry.tags) }
-    var pendingTimestamp by remember(entry.id) { mutableStateOf(entry.timestamp) }
-    var annotationText by remember(entry.id) { mutableStateOf(initialAnnotation ?: "") }
+    var noteText by androidx.compose.runtime.saveable.rememberSaveable(entry.id) { mutableStateOf(entry.note ?: "") }
+    var tags     by androidx.compose.runtime.saveable.rememberSaveable(entry.id) { mutableStateOf(entry.tags) }
+    var pendingTimestamp by androidx.compose.runtime.saveable.rememberSaveable(entry.id) { mutableStateOf(entry.timestamp) }
+    var annotationText by androidx.compose.runtime.saveable.rememberSaveable(entry.id) { mutableStateOf(initialAnnotation ?: "") }
     var askDiscard by remember(entry.id) { mutableStateOf(false) }
 
     val isNumeric = metric.inputType == Metric.InputType.NUMERIC

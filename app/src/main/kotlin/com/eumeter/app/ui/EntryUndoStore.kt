@@ -21,6 +21,10 @@ data class UndoChip(
     val isRedo      : Boolean = false,
     /** Back after an edit made from it was saved — the label says so. */
     val isSaved     : Boolean = false,
+    /** Raised by a Delete in a history (the log, a metric's data page): the
+     *  chip offers the row back ("Deleted — tap to undo") and goes once it
+     *  is restored. */
+    val isDelete    : Boolean = false,
 ) {
     sealed class Phase {
         /** "Saved · Undo" — these entries can still be deleted. */
@@ -141,6 +145,23 @@ class EntryUndoStore @Inject constructor() {
             _chips.value = current + chip.copy(id = id)
         }
         scheduleExpiry(id)
+        return id
+    }
+
+    /**
+     * A row deleted from a history (walkthrough 2026-11-21): deletes are
+     * tombstones, so the row can come back — the same chip as an undone
+     * log, worded for a delete. Before this, a mis-tapped Delete on the
+     * data page or in the log was final.
+     */
+    @Synchronized
+    fun deleted(metricId: Long, metricLabel: String, entry: MetricEntry): Long {
+        val id = nextId++
+        _chips.value = _chips.value + UndoChip(
+            id = id, metricId = metricId, metricLabel = metricLabel,
+            phase = UndoChip.Phase.Undone(listOf(entry)), isDelete = true,
+        )
+        scheduleExpiry(id, 6_000L)
         return id
     }
 

@@ -38,6 +38,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -201,11 +202,25 @@ fun RoutineEditorScreen(
     val names = remember(choices) { choices.associate { it.uid to it.name } }
     val surveyNames = remember(surveys) { surveys.associate { it.uid to it.title } }
 
-    var original by remember { mutableStateOf<Routine?>(null) }
-    var draft by remember { mutableStateOf<Routine?>(null) }
+    // SAVEABLE (walkthrough 2026-11-21): edits are only written on leaving,
+    // so a turn of the phone or a theme switch — which rebuild the screen —
+    // used to reload the routine from the store and drop everything typed.
+    val routineSaver = remember {
+        androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.MutableState<Routine?>, String>(
+            save    = { st -> st.value?.let { Routines.toJson(it) } },
+            restore = { mutableStateOf(Routines.fromJson(it)) },
+        )
+    }
+    var original by rememberSaveable(uid, saver = routineSaver) { mutableStateOf<Routine?>(null) }
+    var draft by rememberSaveable(uid, saver = routineSaver) { mutableStateOf<Routine?>(null) }
+    // As it was first shown: a NEW routine left exactly so is not kept, even
+    // with a name filled in for it ("Morning", from an alarm's settings).
+    var initial by rememberSaveable(uid, saver = routineSaver) { mutableStateOf<Routine?>(null) }
     LaunchedEffect(uid) {
+        if (draft != null) return@LaunchedEffect   // restored after a rebuild
         val r = load() ?: run { onBack(); return@LaunchedEffect }
         original = if (uid != null) r else null
+        initial = r
         draft = r
     }
     val d = draft ?: return
@@ -218,7 +233,7 @@ fun RoutineEditorScreen(
     fun leave() {
         val r = draft
         // An untouched new routine with nothing in it is not kept.
-        val worthKeeping = r != null && (original != null || r.steps.isNotEmpty() || r.name.isNotBlank())
+        val worthKeeping = r != null && (original != null || r.steps.isNotEmpty() || r != initial)
         if (r != null && worthKeeping && r != original) host.save(r)
         onBack()
     }

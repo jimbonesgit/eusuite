@@ -426,8 +426,14 @@ private fun QuickNoteDialog(
             dismissButton    = { TextButton(onClick = { lockPrompt = false }) { EuLabel("Cancel") } },
         )
     }
+    // An edit with changes in it is not thrown away by a stray tap outside or
+    // Back: Save or Cancel say what happens to it (walkthrough 2026-11-21).
+    val unsaved = editing && (text != note.text || tags != note.tags)
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!unsaved) onDismiss() },
+        properties       = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = !unsaved, dismissOnClickOutside = !unsaved,
+        ),
         title            = {
             Text(
                 formatAtRecordedOffset(note.timestamp, note.tzOffsetMin, "MMM d yyyy, HH:mm")
@@ -456,11 +462,13 @@ private fun QuickNoteDialog(
                         startFolded   = true,
                     )
                 } else {
-                    Text(
-                        text  = note.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(
+                            text  = note.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                     note.tags?.takeIf { it.isNotBlank() }?.let { t ->
                         Spacer(Modifier.height(6.dp))
                         Text(

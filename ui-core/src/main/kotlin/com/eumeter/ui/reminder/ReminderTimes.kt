@@ -349,6 +349,10 @@ private fun QuietField(
     var focused by remember { mutableStateOf(false) }
     var bad by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf(false) }
+    // What was saved when typing began: a reading that never made sense puts
+    // it back, so a half-typed step ("7:7" on the way to the mistyped "7:75")
+    // is never what gets saved behind a red box (walkthrough 2026-11-21).
+    var atFocus by remember { mutableStateOf<String?>(null) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val committedNow by rememberUpdatedState(committed)
     val commit by rememberUpdatedState(onCommit)
@@ -364,7 +368,11 @@ private fun QuietField(
         val t = text.trim()
         if (t.isEmpty()) { bad = false; return }
         val v = parse(t)
-        if (v == null) { bad = true; return }
+        if (v == null) {
+            bad = true
+            atFocus?.let { before -> if (before != committedNow) commit(before.ifEmpty { null }) }
+            return
+        }
         bad = false
         text = display(v)
         if (v != committedNow) commit(v)
@@ -397,7 +405,8 @@ private fun QuietField(
                     .onFocusChanged { f ->
                         val was = focused
                         focused = f.isFocused
-                        if (was && !f.isFocused) tidy()
+                        if (!was && f.isFocused) atFocus = committedNow
+                        if (was && !f.isFocused) { tidy(); atFocus = null }
                     }
                     .onPreviewKeyEvent { ev ->
                         if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {

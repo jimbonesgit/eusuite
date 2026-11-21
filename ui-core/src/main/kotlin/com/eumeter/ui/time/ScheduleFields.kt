@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.ui.util.AlarmEditItem
@@ -116,7 +117,13 @@ fun TimePickerDialog(value: String, onPick: (String) -> Unit, onDismiss: () -> U
     AlertDialog(
         onDismissRequest = onDismiss,
         text             = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // Scrolls: the dial is tall, and a phone on its side has little
+            // height — OK and Cancel must stay in reach (AlertDialog's text
+            // slot never scrolls itself).
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            ) {
                 if (typeMode) TimeInput(state = pickerState)
                 else          TimePicker(state = pickerState)
                 TextButton(onClick = { typeMode = !typeMode }) {

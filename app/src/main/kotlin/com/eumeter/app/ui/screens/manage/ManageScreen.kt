@@ -125,7 +125,7 @@ fun ManageScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val metricIdsWithPanels by viewModel.metricIdsWithPanels.collectAsStateWithLifecycle()
-    var selectedTab by remember { mutableStateOf(1) }
+    var selectedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(1) }
     var pendingDeleteMetric by remember { mutableStateOf<Metric?>(null) }
 
     val sections = listOf("metrics" to "Metrics", "surveys" to "Surveys", "rooms" to "Rooms", "tags" to "Tags")
@@ -222,7 +222,13 @@ fun ManageScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text      = "No metrics yet.\nTap + to create your first one.",
+                            // Says what is empty: on Archived with plenty of
+                            // live metrics, "No metrics yet" was false.
+                            text      = when {
+                                metrics.isEmpty()  -> "No metrics yet.\nTap + to create your first one."
+                                selectedTab == 2   -> "Nothing archived."
+                                else               -> "Every metric is archived."
+                            },
                             style     = MaterialTheme.typography.bodyMedium,
                             color     = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,

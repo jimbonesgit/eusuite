@@ -396,10 +396,10 @@ fun TodoEditorScreen(
 
     val rows = parseTodoRows(lines)
 
-    var newTask      by remember { mutableStateOf("") }
-    var editIndex    by remember { mutableStateOf<Int?>(null) }
-    var editText     by remember { mutableStateOf("") }
-    var editRaw      by remember { mutableStateOf(false) }
+    var newTask      by rememberSaveable { mutableStateOf("") }
+    var editIndex    by rememberSaveable { mutableStateOf<Int?>(null) }
+    var editText     by rememberSaveable { mutableStateOf("") }
+    var editRaw      by rememberSaveable { mutableStateOf(false) }
     var showHistory  by remember { mutableStateOf(false) }
 
     // Drag reorder: the gesture lives on the LIST, not the rows — a row's key
@@ -418,11 +418,23 @@ fun TodoEditorScreen(
 
     // Saves are immediate per action; this is belt-and-braces for a pending
     // inline edit when the screen goes away.
+    // A task typed in the add field but never added is the person's words
+    // too: leaving keeps it as a task (walkthrough 2026-11-21 — Back used to
+    // drop it). Not on a mere rebuild (a turn of the phone): the field is
+    // saveable and still holds it then.
+    val hostActivity = androidx.compose.ui.platform.LocalContext.current.let { c ->
+        generateSequence(c) { (it as? android.content.ContextWrapper)?.baseContext }
+            .firstOrNull { it is android.app.Activity } as? android.app.Activity
+    }
+    val pendingTask by androidx.compose.runtime.rememberUpdatedState(newTask)
     DisposableEffect(Unit) {
         onDispose {
             editIndex?.let { idx ->
                 if (editRaw) viewModel.editLine(idx, editText)
                 else viewModel.editTask(idx, editText)
+            }
+            if (pendingTask.isNotBlank() && hostActivity?.isChangingConfigurations != true) {
+                viewModel.addTask(pendingTask)
             }
         }
     }

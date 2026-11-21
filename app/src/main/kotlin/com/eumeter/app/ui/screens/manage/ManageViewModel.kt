@@ -37,7 +37,7 @@ class ManageViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             metricRepository.observeAll()
-                .catch { e -> _uiState.value = ManageUiState.Error(e.message ?: "Unknown error") }
+                .catch { e -> _uiState.value = ManageUiState.Error(com.eumeter.app.domain.plainError(e)) }
                 .collect { metrics ->
                     _uiState.value = ManageUiState.Success(metrics)
                 }

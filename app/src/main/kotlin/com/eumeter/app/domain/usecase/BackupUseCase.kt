@@ -2517,7 +2517,7 @@ class BackupUseCase @Inject constructor(
             try {
                 performBackup(Uri.parse(uriString), trigger)
             } catch (e: Exception) {
-                BackupResult.Error(e.message ?: "Backup failed")
+                BackupResult.Error(plainBackupFailure(e))
             }
         }
     }

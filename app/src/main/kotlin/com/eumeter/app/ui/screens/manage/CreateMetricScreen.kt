@@ -366,7 +366,21 @@ fun CreateMetricScreen(
                 enabled  = !state.isSaving,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                EuLabel(if (state.isSaving) "Saving…" else if (state.targetPanelId > 0L) "Add to compound tile" else "Create metric & tile")
+                EuLabel(
+                    if (state.isSaving) "Saving…"
+                    else if (state.targetPanelId > 0L) "Add to compound tile"
+                    // The button names what is being made, like the title above.
+                    else when (lockedType) {
+                        Metric.InputType.ROOM     -> "Create room"
+                        Metric.InputType.NOTE     -> "Create standing note"
+                        Metric.InputType.TODO     -> "Create to-do list"
+                        Metric.InputType.ALARM    -> "Create alarm"
+                        Metric.InputType.TIMER    -> "Create timer"
+                        Metric.InputType.REMINDER -> "Create reminder"
+                        Metric.InputType.SPACER   -> "Create spacer"
+                        else                      -> "Create metric & tile"
+                    }
+                )
             }
             Spacer(Modifier.height(32.dp))
         }

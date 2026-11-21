@@ -113,7 +113,7 @@ class BackupRunner @Inject constructor(
                 throw e
             } catch (e: Throwable) {
                 com.eumeter.app.FreezeWatch.note("backup threw [$trigger]: $e")
-                State.Failed(e.message ?: e::class.java.simpleName)
+                State.Failed(plainBackupFailure(e))
             }
             com.eumeter.app.FreezeWatch.note("backup end [$trigger]: ${_state.value::class.simpleName}")
             // The run that was in flight may have started BEFORE the change
@@ -131,4 +131,22 @@ class BackupRunner @Inject constructor(
     fun acknowledge() {
         if (_state.value !is State.Running) _state.value = State.Idle
     }
+}
+
+/**
+ * A failed write, in plain words (walkthrough 2026-11-21): the Settings row
+ * used to show the raw exception text, or a bare class name such as
+ * "SecurityException". The messages eumeter writes itself (IOException with
+ * a sentence) pass through; the platform's own become what to do about them.
+ */
+fun plainBackupFailure(e: Throwable): String = when (e) {
+    is SecurityException ->
+        "eumeter no longer has access to the record folder — choose it again under Storage folder."
+    is java.io.FileNotFoundException ->
+        "The record folder can't be found — it may have been moved or deleted. Choose it again under Storage folder."
+    is OutOfMemoryError ->
+        "The phone ran out of memory while writing the record. It will try again."
+    is java.io.IOException -> e.message?.takeIf { it.isNotBlank() }
+        ?: "The record folder couldn't be written to. It will try again."
+    else -> "Something unexpected stopped the record being written. It will try again."
 }

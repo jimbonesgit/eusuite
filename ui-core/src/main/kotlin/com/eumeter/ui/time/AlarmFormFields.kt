@@ -152,6 +152,7 @@ fun AlarmFormFields(
                 value         = snooze,
                 onValueChange = onSnooze,
                 label         = { Text("Minutes (comma for several)") },
+                isError       = com.eumeter.ui.util.alarmSnoozeProblem(snooze) != null,
                 singleLine    = true,
                 modifier      = Modifier.fillMaxWidth(),
             )

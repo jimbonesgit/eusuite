@@ -125,9 +125,15 @@ class MetricDataViewModel @Inject constructor(
     tagRepository: com.eumeter.app.domain.repository.TagRepository,
     annotationDao: AnnotationDao,
     settings: SettingsDataStore,
+    private val undoStore: com.eumeter.app.ui.EntryUndoStore,
 ) : ViewModel() {
 
     val metricId: Long = checkNotNull(savedStateHandle["metricId"])
+
+    /** The id names nothing (deleted elsewhere, a stale widget or link):
+     *  say so instead of loading forever. */
+    private val _missing = MutableStateFlow(false)
+    val missing: StateFlow<Boolean> = _missing.asStateFlow()
 
     private val _metric = MutableStateFlow<Metric?>(null)
     val metric: StateFlow<Metric?> = _metric.asStateFlow()
@@ -153,7 +159,8 @@ class MetricDataViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val m = metricRepository.getMetricById(metricId) ?: return@launch
+            val m = metricRepository.getMetricById(metricId)
+            if (m == null) { _missing.value = true; return@launch }
             _metric.value = m
             val cfg = runCatching { JSONObject(m.config ?: "{}") }.getOrDefault(JSONObject())
             val semantics = effectiveEntrySemantics(cfg, m.inputType)
@@ -237,7 +244,10 @@ class MetricDataViewModel @Inject constructor(
 
     /** Tombstone, never erase: the row stays in the record as deleted. */
     fun deleteEntry(entry: com.eumeter.app.domain.model.MetricEntry) {
-        viewModelScope.launch { metricRepository.deleteEntry(entry) }
+        viewModelScope.launch {
+            metricRepository.deleteEntry(entry)
+            undoStore.deleted(entry.metricId, _metric.value?.name.orEmpty(), entry)
+        }
     }
 }
 
@@ -252,6 +262,7 @@ fun MetricDataScreen(
     viewModel     : MetricDataViewModel = hiltViewModel(),
 ) {
     val metric        by viewModel.metric.collectAsStateWithLifecycle()
+    val missing       by viewModel.missing.collectAsStateWithLifecycle()
     val rows          by viewModel.rows.collectAsStateWithLifecycle()
     val annotations   by viewModel.annotations.collectAsStateWithLifecycle()
     val grouping      by viewModel.grouping.collectAsStateWithLifecycle()
@@ -402,6 +413,16 @@ fun MetricDataScreen(
         }
 
         // Still loading is not empty: quiet shapes stand where the data will be.
+        if (missing) {
+            item(key = "missing", contentType = "empty") {
+                Text(
+                    text  = "This is no longer in your record — it may have been deleted on another device.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            return@LazyColumn
+        }
         if (m == null || loaded == null) {
             item(key = "loading", contentType = "loading") { LoadingPlaceholder(chart = !isNote) }
             return@LazyColumn
@@ -556,7 +577,8 @@ fun MetricDataScreen(
             text             = {
                 Text(
                     (if (e.editLockedAt != null) "This entry is edit-locked. " else "") +
-                        "Deleting marks, never erases — the row stays in your record as deleted.",
+                        "Deleting marks, never erases — the row stays in your record as deleted, " +
+                        "and you can take it back from the chip that appears.",
                 )
             },
             confirmButton    = {
@@ -676,7 +698,9 @@ private fun EntryRow(
                                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
                            else MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Column(Modifier.weight(1f)) {
+            // COPYABLE — the record's own words (the log rows do the same).
+            // Selection is a long press; a tap still expands a note.
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { androidx.compose.foundation.text.selection.SelectionContainer { Column {
                 Text(
                     text     = value.ifBlank { "—" },
                     style    = MaterialTheme.typography.bodyMedium,
@@ -712,7 +736,7 @@ private fun EntryRow(
                         color = MaterialTheme.colorScheme.tertiary,
                     )
                 }
-            }
+            } } }
             // The edit affordance is a BUTTON, not an easter egg: every entry
             // row carries it, lock icon when the entry is edit-locked (the
             // sheet asks before opening a locked one).

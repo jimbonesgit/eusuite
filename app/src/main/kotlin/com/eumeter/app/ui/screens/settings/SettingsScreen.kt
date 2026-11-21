@@ -44,6 +44,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -177,7 +179,8 @@ fun SettingsScreen(
     }
     // Auto-dismiss success/error after a moment — user can also tap to dismiss
     LaunchedEffect(backupState) {
-        if (backupState is BackupState.Success || backupState is BackupState.Error) {
+        // A failure stays until the next try: four seconds was easy to miss.
+        if (backupState is BackupState.Success) {
             kotlinx.coroutines.delay(4_000)
             backupViewModel.acknowledge()
         }
@@ -213,12 +216,30 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
+        // TYPED, CHECKED (walkthrough 2026-11-21): every keystroke used to be
+        // stored and synced as it stood ("0", "04", "04:", or "4pm" taken
+        // as nothing). Now only a real time is saved — read by the same
+        // parser as the alarm fields ("4", "430", "4:30am") — a reading that
+        // isn't one turns the box red, and leaving shows the saved time.
+        var dayChangeText by rememberSaveable { mutableStateOf(dayChangeTime) }
+        var dayChangeFocused by remember { mutableStateOf(false) }
+        LaunchedEffect(dayChangeTime) { if (!dayChangeFocused) dayChangeText = dayChangeTime }
+        val dayChangeBad = dayChangeText.isNotBlank() && com.eumeter.ui.time.parseTypedTime(dayChangeText) == null
         OutlinedTextField(
-            value         = dayChangeTime,
-            onValueChange = { viewModel.setDayChangeTime(it) },
+            value         = dayChangeText,
+            onValueChange = { t ->
+                dayChangeText = t
+                com.eumeter.ui.time.parseTypedTime(t)?.let { if (it != dayChangeTime) viewModel.setDayChangeTime(it) }
+            },
             label         = { Text("Time (HH:MM)") },
+            isError       = dayChangeBad,
+            supportingText = if (dayChangeBad) { { Text("Not a time — like 04:00 or 4am") } } else null,
             singleLine    = true,
-            modifier      = Modifier.fillMaxWidth(),
+            modifier      = Modifier.fillMaxWidth().onFocusChanged { f ->
+                val was = dayChangeFocused
+                dayChangeFocused = f.isFocused
+                if (was && !f.isFocused) dayChangeText = dayChangeTime
+            },
         )
 
         Spacer(Modifier.height(16.dp))
@@ -898,7 +919,7 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text  = "This area is eumeter's control panel for eusync, the " +
+            text  = "This section is eumeter's side of eusync, the " +
                 "companion app that does ALL carrying — backup, sync between " +
                 "your devices, shared rooms. eumeter itself never touches " +
                 "the internet.",
@@ -1215,7 +1236,7 @@ fun SettingsScreen(
                     if (changed == 0) "Record written \u2014 nothing changed$carry"
                     else "Record written \u2014 $changed file${if (changed == 1) "" else "s"} updated$carry"
                 }
-                is BackupState.Error      -> "Error: ${s.message}"
+                is BackupState.Error      -> "Not written \u2014 ${s.message}"
             }
             val labelColor = when (backupState) {
                 is BackupState.Error   -> MaterialTheme.colorScheme.error

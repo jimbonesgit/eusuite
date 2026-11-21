@@ -72,6 +72,8 @@ class EntryUndoViewModel @Inject constructor(
             // their original ids) never left the database.
             val ids = undone.entries.map { it.id }
             ids.forEach { metricRepository.restoreEntry(it) }
+            // A delete taken back: the row is home again, nothing more to offer.
+            if (chip.isDelete) { store.remove(chipId); return@launch }
             store.replace(chipId) { it.copy(
                 phase  = UndoChip.Phase.Pending(ids),
                 isRedo = true,

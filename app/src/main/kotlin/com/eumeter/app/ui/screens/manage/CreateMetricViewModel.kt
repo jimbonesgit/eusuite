@@ -301,7 +301,8 @@ class CreateMetricViewModel @Inject constructor(
             return
         }
         if (state.inputType == Metric.InputType.ALARM) {
-            com.eumeter.ui.util.alarmItemsProblem(state.alarmItems)?.let { why ->
+            (com.eumeter.ui.util.alarmItemsProblem(state.alarmItems)
+                ?: com.eumeter.ui.util.alarmSnoozeProblem(state.alarmSnooze))?.let { why ->
                 _uiState.value = state.copy(error = why)
                 return
             }
@@ -561,7 +562,7 @@ class CreateMetricViewModel @Inject constructor(
                 if (state.inputType == Metric.InputType.ALARM && com.eumeter.ui.time.alarmsOn(config)) exactAlarmAsk.requestForAlarm()
                 _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(isSaving = false, error = e.message)
+                _uiState.value = _uiState.value.copy(isSaving = false, error = "Not saved — " + com.eumeter.app.domain.plainError(e))
             }
         }
     }

@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.usecase.VaultImporter
 import com.eumeter.ui.cabinet.humanListSize
@@ -53,7 +54,13 @@ internal fun VaultImportDialog(
         onDismissRequest = onDismiss,
         title = { Text("Import a folder of notes") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Scrolls: three blurbs, three choices and a name field outgrow a
+            // small phone once the keyboard is up (AlertDialog's text slot
+            // never scrolls itself).
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            ) {
                 val p = planned
                 when {
                     failed -> Text("That folder could not be read.")

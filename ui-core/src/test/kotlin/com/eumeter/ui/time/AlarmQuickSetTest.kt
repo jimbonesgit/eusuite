@@ -2,6 +2,7 @@ package com.eumeter.ui.time
 
 import com.eumeter.ui.util.AlarmEditItem
 import com.eumeter.ui.util.alarmItemsProblem
+import com.eumeter.ui.util.alarmSnoozeProblem
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -151,5 +152,16 @@ class AlarmSetNoticeTest {
         assertFalse(on.has("alarmsOn"))
         // No stored row (a creation): the form's value stands.
         assertFalse(JSONObject(configKeepingStoredReminders("""{"alarms":[],"alarmsOn":false}""", null)).getBoolean("alarmsOn"))
+    }
+
+    @Test
+    fun `a snooze list is whole minutes or nothing`() {
+        assertNull(alarmSnoozeProblem(""))
+        assertNull(alarmSnoozeProblem("10"))
+        assertNull(alarmSnoozeProblem("5, 10"))
+        assertEquals("Snooze takes minutes, like 10 or 5, 10.", alarmSnoozeProblem("ten"))
+        assertEquals("Snooze takes minutes, like 10 or 5, 10.", alarmSnoozeProblem("5 min"))
+        assertEquals("Snooze takes minutes, like 10 or 5, 10.", alarmSnoozeProblem("0"))
+        assertEquals("Snooze takes minutes, like 10 or 5, 10.", alarmSnoozeProblem("5, x"))
     }
 }

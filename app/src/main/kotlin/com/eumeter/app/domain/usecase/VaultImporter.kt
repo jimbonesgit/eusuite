@@ -108,7 +108,7 @@ class VaultImporter @Inject constructor(
             runCatching { run(treeUri, destination) }
                 .onFailure { e ->
                     _progress.value = (_progress.value ?: Progress("failed", 0, 0))
-                        .copy(finished = true, error = e.message ?: e.toString())
+                        .copy(finished = true, error = com.eumeter.app.domain.plainError(e))
                 }
         }
     }
