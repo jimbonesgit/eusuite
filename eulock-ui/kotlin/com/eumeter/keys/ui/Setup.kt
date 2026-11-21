@@ -325,7 +325,9 @@ fun ConfirmScreen(model: LockModel, phrase: Phrase) {
     val positions = remember(phrase) { (0 until 24).shuffled(SecureRandom()).take(4).sorted() }
     val typed = remember(phrase) { mutableStateOf(List(4) { "" }) }
     var wrong by remember(phrase) { mutableStateOf<String?>(null) }
-    Page("Check your paper", onBack = { model.backToWelcome() }) {
+    // ONE BACK = ONE STEP: back to the same words (2026-11-21). Back to the welcome threw them away, and
+    // starting again showed NEW words — the paper already written no longer matched, with nothing to say so.
+    Page("Check your paper", onBack = { model.beginNewFrom(phrase) }) {
         Steps(3, model.setupSteps)
         Text("Type these four words", style = MaterialTheme.typography.titleLarge)
         Hint("From your paper, not from memory. This shows the paper can be read when you need it.")

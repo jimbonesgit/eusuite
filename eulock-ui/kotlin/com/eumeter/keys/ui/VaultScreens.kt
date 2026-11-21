@@ -459,7 +459,14 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
         }
     }
 
-    Page(if (uid == null) (if (isNote) "New secret" else "New login") else "Edit", onBack = { done(null) }) {
+    // LEAVING ASKS WHEN SOMETHING WAS TYPED (2026-11-21): Back used to drop the editor at once, so a
+    // generated password already given to a site could be lost with one stray Back. Memory only, as before.
+    val draftNow = EntryDraft(start.kind, title.trim(), user.trim(), password, urls.lines(), notes, totp, fields).normalized()
+    val initial = remember(uid) { draftNow }
+    var askLeave by remember { mutableStateOf(false) }
+    val leave: () -> Unit = { if (draftNow != initial) askLeave = true else done(null) }
+
+    Page(if (uid == null) (if (isNote) "New secret" else "New login") else "Edit", onBack = leave) {
         OutlinedTextField(title, { title = it }, label = { Label(if (isNote) "What it is" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         if (!isNote) {
             OutlinedTextField(user, { user = it }, label = { Label("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -467,8 +474,12 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.fillMaxWidth(),
                 trailingIcon = {
-                    IconAction(if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (showPassword) "Hide" else "Show",
-                        onClick = { showPassword = !showPassword })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconAction(if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (showPassword) "Hide" else "Show",
+                            onClick = { showPassword = !showPassword })
+                        // Copied as a secret, cleared again like any other (selecting the text left it on the clipboard for good).
+                        if (password.isNotEmpty()) IconAction(Icons.Outlined.ContentCopy, "Copy the password", onClick = { model.copy(password, sensitive = true, what = "Password copied") })
+                    }
                 })
             TextButton(onClick = { generating = true }) { Label("Generate…") }
             OutlinedTextField(urls, { urls = it }, label = { Label("Websites (one per line)") }, minLines = 1, modifier = Modifier.fillMaxWidth())
@@ -515,6 +526,13 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
         if (uid != null) Hint("Saving keeps the previous version in its history.")
     }
     if (generating) GeneratorDialog(onUse = { password = it; showPassword = true; generating = false }, onDismiss = { generating = false })
+    if (askLeave) AlertDialog(
+        onDismissRequest = { askLeave = false },
+        title = { Text("Leave without saving?") },
+        text = { Text("What you typed here isn't kept. Save first to keep it" + (if (uid != null) "; the entry stays as it was." else ".")) },
+        confirmButton = { TextButton(onClick = { askLeave = false; done(null) }) { Text("Leave", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) } },
+        dismissButton = { TextButton(onClick = { askLeave = false }) { Label("Keep editing") } },
+    )
 }
 
 @Composable
