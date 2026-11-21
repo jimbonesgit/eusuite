@@ -1,5 +1,6 @@
 package com.eumeter.euweather.desktop
 
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -64,6 +65,10 @@ class DeskHost(private val back: DeskBack) : WeatherHost {
     @Composable override fun HistoryFollow(store: Store) = Unit
     @Composable override fun WidgetsFold() = Unit
     @Composable override fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Place) -> Unit, onClimate: (Place) -> Unit) = Unit
+
+    /** A radar tile: Skia reads the PNG. */
+    override fun decodeImage(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap? =
+        runCatching { org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
 
     override fun shareCsv(title: String, csv: String): String? = "There's no share sheet on this computer: save it as a file, or copy it."
 

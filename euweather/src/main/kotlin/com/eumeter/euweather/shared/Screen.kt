@@ -128,10 +128,10 @@ private const val MANNERS_MS = 60_000L
 /** The phone's position is read again on coming back only after this long: weather does not move with a street. */
 private const val LOCATE_MS = 10 * 60_000L
 
-private enum class Overlay { NONE, PLACES, MORE, PAST, SOURCE, ACCURACY }
+private enum class Overlay { NONE, PLACES, MORE, PAST, SOURCE, ACCURACY, EXPLORE }
 
-/** The Explore page's name among the pages (the places go by [Place.page]). */
-private const val EXPLORE = "explore"
+/** The Map page's name among the pages (the places go by [Place.page]). */
+private const val MAP = "map"
 
 /** The page after the last place: add one. */
 private const val ADD = "add"
@@ -325,7 +325,7 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
 }
 
 /**
- * THE APP: pages side by side. EXPLORE (the map) is the leftmost; then
+ * THE APP: pages side by side. The MAP (radar for any place) is the leftmost; then
  * HERE — the phone's own position, the page the app opens on once location
  * has been allowed; then the saved places, in the person's order. The bar
  * across the top names the page, shows where it stands among the others
@@ -339,11 +339,13 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
     // Where Back (and Done) return to from a view: More if it was opened there, else the forecast.
     var back by remember { mutableStateOf(Overlay.NONE) }
     fun open(view: Overlay, from: Overlay = Overlay.NONE) { back = from; overlay = view }
+    // Back from a view: to where it was opened from (Explore, Settings) or the forecast; never round in a loop.
+    fun goBack() { overlay = back; back = Overlay.NONE }
     var climateDate by remember { mutableStateOf<LocalDate?>(null) }
     val host = LocalHost.current
     val h24 = host.is24Hour
     val states = remember { HashMap<String, PlaceState>() }
-    /** A page to bring into view: a place's [Place.page], or [EXPLORE]. */
+    /** A page to bring into view: a place's [Place.page], or [MAP]. */
     var goTo by remember { mutableStateOf<String?>(null) }
     // a page asked for from outside: a family link (eu://euweather/place/<key>)
     LaunchedEffect(wanted) { if (wanted != null) { goTo = wanted; overlay = Overlay.NONE; onWantedTaken() } }
@@ -416,8 +418,8 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             }
             LaunchedEffect(goTo, places) {
                 val g = goTo ?: return@LaunchedEffect
-                val i = when (g) { EXPLORE -> 0; ADD -> places.size + 1; else -> places.indexOfFirst { it.page == g } + 1 }
-                if (i > 0 || g == EXPLORE) pager.animateScrollToPage(i)
+                val i = when (g) { MAP -> 0; ADD -> places.size + 1; else -> places.indexOfFirst { it.page == g } + 1 }
+                if (i > 0 || g == MAP) pager.animateScrollToPage(i)
                 goTo = null
             }
             // A turn asked by the desktop's keys (Ctrl+PageUp/PageDown): to the next or the previous page, never past the ends.
@@ -429,13 +431,13 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             val adding = page == places.size + 1
             val shown = places.getOrNull(page - 1)
             val st = shown?.let { stateOf(it) }
-            // Back from Explore is back to the weather, not out of the app.
+            // Back from the map is back to the weather, not out of the app.
             BackHandler(enabled = (page == 0 || adding) && overlay == Overlay.NONE) { scope.launch { pager.animateScrollToPage(1 + max(0, places.indexOf(store.selected))) } }
 
             Column(Modifier.fillMaxSize()) {
                 val f = st?.forecast
                 val status = when {
-                    page == 0 -> if (host.hasMap) "Map · climate · models · around" else "Data · climate · models · around"
+                    page == 0 -> if (host.hasMap) "Radar anywhere · the next hour · satellite" else "Radar round any place"
                     adding -> if (host.canLocate) "Search by name, or use the phone's location" else "Search by name"
                     st == null -> ""
                     st.busy -> "Updating…"
@@ -448,22 +450,22 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                     }
                 }
                 TopBar(
-                    title = when { page == 0 -> "Explore"; adding -> "Add a place"; else -> shown?.name.orEmpty() }, here = shown?.here == true, status = status,
+                    title = when { page == 0 -> if (host.hasMap) "Map" else "Radar"; adding -> "Add a place"; else -> shown?.name.orEmpty() }, here = shown?.here == true, status = status,
                     pages = places.size + 2, page = page, herePage = places.indexOfFirst { it.here } + 1,
                     onPlaces = { overlay = Overlay.PLACES },
                     onRefresh = if (st != null && !st.busy) ({ st.force = true; st.asked++ }) else null,
-                    onExplore = { scope.launch { pager.animateScrollToPage(if (page == 0) 1 + max(0, places.indexOf(store.selected)) else 0) } },
+                    onExplore = { open(Overlay.EXPLORE) },
                     gear = gear,
                     onPage = if (host.pointer) ({ i -> scope.launch { pager.animateScrollToPage(i) } }) else null,
                 )
                 HorizontalPager(
                     state = pager, modifier = Modifier.fillMaxWidth().weight(1f),
-                    key = { if (it == 0) EXPLORE else if (it == places.size + 1) ADD else places.getOrNull(it - 1)?.page ?: "gone$it" },
+                    key = { if (it == 0) MAP else if (it == places.size + 1) ADD else places.getOrNull(it - 1)?.page ?: "gone$it" },
                 ) { n ->
                     if (n == 0) {
                         val about = store.selected
                         // The map itself is made only once the page is settled on: a peek mid-swipe must not start a map (or its requests).
-                        if (about != null) ExplorePage(store, about, forecastOf = { stateOf(it).forecast }, live = pager.settledPage == 0, onOpen = { goTo = it.page })
+                        if (about != null) MapPage(store, about, forecastOf = { stateOf(it).forecast }, live = pager.settledPage == 0, onOpen = { goTo = it.page }, onExplore = { open(Overlay.EXPLORE) })
                     } else if (n == places.size + 1) {
                         AddPlacePage(store, onAdded = { goTo = it.page })
                     } else {
@@ -497,7 +499,8 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                             onSource = { open(Overlay.SOURCE) },
                             onClimate = { d -> climateDate = d; open(Overlay.PAST) },
                             onAccuracy = { open(Overlay.ACCURACY) },
-                            onExplore = { goTo = EXPLORE },
+                            onExplore = { open(Overlay.EXPLORE) },
+                            onMap = { goTo = MAP },
                         )
                         }
                         }
@@ -508,8 +511,8 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
 
         // Places and More lie OVER the pages, so they are as they were on return.
         if (overlay != Overlay.NONE) Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            BackHandler { overlay = if (overlay == Overlay.PLACES || overlay == Overlay.MORE) Overlay.NONE else back }
-            val done = { overlay = back }
+            BackHandler { if (overlay == Overlay.PLACES || overlay == Overlay.MORE || overlay == Overlay.EXPLORE) { overlay = Overlay.NONE; back = Overlay.NONE } else goBack() }
+            val done = { goBack() }
             val place = store.selected
             val st = place?.let { states[it.page + "|" + it.key] }
             when (overlay) {
@@ -517,6 +520,12 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                 Overlay.PAST -> if (place != null) ClimateScreen(store, place, st?.forecast, climateDate, done)
                 Overlay.SOURCE -> st?.forecast?.let { f -> if (place != null) SourceScreen(store, place, f, st.runs, done) }
                 Overlay.ACCURACY -> if (place != null) AccuracyScreen(store, place, done)
+                // EXPLORE: the past of any places, asked any way; Climate and the models' record open from it and come back to it.
+                Overlay.EXPLORE -> if (place != null) ExploreScreen(
+                    store, place, st?.forecast?.zone, onDone = { overlay = Overlay.NONE; back = Overlay.NONE },
+                    onClimate = { climateDate = null; open(Overlay.PAST, from = Overlay.EXPLORE) },
+                    onModels = { open(Overlay.ACCURACY, from = Overlay.EXPLORE) },
+                )
                 else -> MoreScreen(store, onDone = { overlay = Overlay.NONE })
             }
         }
@@ -537,6 +546,11 @@ private fun TopBar(
     onPage: ((Int) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    // The status has its own line when the marks and it would not fit beside each other (measured at the person's text size).
+    val tm = androidx.compose.ui.text.rememberTextMeasurer()
+    val statusW = with(androidx.compose.ui.platform.LocalDensity.current) { tm.measure(status, MaterialTheme.typography.bodySmall).size.width.toDp() }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val narrow = statusW + (pages * 14).dp + 48.dp * 4 > maxWidth
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(
             Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onPlaces).padding(horizontal = 8.dp, vertical = 4.dp)
@@ -560,15 +574,24 @@ private fun TopBar(
                         else -> Box(turn.padding(end = 5.dp).size(6.dp).clip(CircleShape).background(tint))
                     }
                 }
-                if (status.isNotBlank()) Text(status, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                // Beside the marks while there is room; else on its own line under them (a narrow phone, large text).
+                if (status.isNotBlank() && !narrow) Text(status, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
+            if (status.isNotBlank() && narrow) Text(status, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (page != 0 && page != pages - 1) IconBtn(Glyph.REFRESH, "Update the forecast", onClick = { onRefresh?.invoke() }, enabled = onRefresh != null)
-        IconBtn(Glyph.MAP, if (page == 0) "Back to the weather" else "Explore the map", onClick = onExplore, tint = if (page == 0) scheme.primary else scheme.onSurfaceVariant)
+        // Explore: the past of any places, asked any way (the map is the page at the far left).
+        IconBtn(Glyph.CHART, "Explore the past", onClick = onExplore)
         // The gear is the LAST action: a tap drops the quick settings down, "Open settings" under them.
         gear()
     }
+    }
 }
+
+/** The bar as a preview draws it (euweather-desktop's ExploreScreensPreview): [pages] marks, the third the shown one. */
+@Composable
+internal fun TopBarPreview(title: String, status: String, pages: Int) =
+    TopBar(title, here = false, status = status, pages = pages, page = 2, herePage = 1, onPlaces = {}, onRefresh = {}, onExplore = {}, gear = { IconBtn(Glyph.GEAR, "Settings", onClick = {}) })
 
 /** A colour per model — none of them the forecast's warm line, the rain's blue or the conditions' green. */
 internal fun modelColor(m: Model): Color = when (m) {
@@ -613,6 +636,7 @@ private fun PlacePage(
     onClimate: (LocalDate) -> Unit,
     onAccuracy: () -> Unit,
     onExplore: () -> Unit,
+    onMap: () -> Unit,
 ) {
     val usual = st.usual
     val is24 = LocalHost.current.is24Hour
@@ -755,9 +779,9 @@ private fun PlacePage(
         Spacer(Modifier.height(8.dp))
         DayList(f, st, store, colors, words, nowF, nowIdx, today, modelLines, drawn, usualOf)
 
-        // ── Explore this place: its radar map, its climate, the models' record, the land around. ──
+        // ── Explore the past here (and anywhere): years along, summers, first frosts, any quantity since 1940. ──
         Spacer(Modifier.height(8.dp))
-        EuNavRow("Explore ${place.name}", onClick = onExplore, modifier = Modifier.padding(horizontal = 8.dp), about = "Radar and the next hour · 30 years of climate · how the models have done · around")
+        EuNavRow("Explore the past of ${place.name}", onClick = onExplore, modifier = Modifier.padding(horizontal = 8.dp), about = "Getting warmer? Every summer since 1940 · first frost · days over 30° · any quantity, any way")
 
         // ── A level deeper, for whoever wants it. Closed, each fold is one line with its own key figure. ──
         Spacer(Modifier.height(4.dp))
@@ -838,6 +862,12 @@ private fun PlacePage(
         } else Fold("Which model does best here", "Each model's last 30 days of forecasts for ${place.name}, measured", key = "main-models") {
             Note("What each model said one to three days ahead, set against what then happened here. Two requests; kept a day.")
             EuNavRow("Measure them", onClick = onAccuracy, modifier = Modifier.padding(horizontal = 8.dp))
+        }
+
+        // Radar round this place — on every device, for every place (the map page reaches anywhere else).
+        Fold("Radar", "What has fallen within $RADAR_KM km, measured, the last two hours", key = "main-radar") {
+            val host = LocalHost.current
+            RadarView(store, place, store.places, f.zone, onMap = if (host.hasMap) onMap else null)
         }
 
         Fold("Around here", "The eight compass points 100 km away, hour by hour", key = "main-around") {

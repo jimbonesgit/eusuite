@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
  * here from the same outline paths, so no icon library is added to the app.
  * Weather's own marks (the sky, the wind's arrow, sunrise) are in Glyph.kt.
  */
-enum class Glyph { REFRESH, MAP, GEAR, HERE, NOW, PLAY, PAUSE, DOWN, UP, INFO, BACK, LEFT, RIGHT, ADD, MORE }
+enum class Glyph { REFRESH, MAP, GEAR, HERE, NOW, PLAY, PAUSE, DOWN, UP, INFO, BACK, LEFT, RIGHT, ADD, MORE, CHART }
 
 private fun outline(name: String, path: String): ImageVector =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(addPathNodes(path), fill = SolidColor(Color.Black)).build()
@@ -46,6 +46,9 @@ private val MapOutline: ImageVector by lazy {
     outline("Map", "M20.5,3l-0.16,0.03L15,5.1 9,3 3.36,4.9c-0.21,0.07 -0.36,0.25 -0.36,0.48V20.5c0,0.28 0.22,0.5 0.5,0.5l0.16,-0.03L9,18.9l6,2.1 5.64,-1.9c0.21,-0.07 0.36,-0.25 0.36,-0.48V3.5c0,-0.28 -0.22,-0.5 -0.5,-0.5zM10,5.47l4,1.4v11.66l-4,-1.4V5.47zM5,6.46l3,-1.01v11.7l-3,1.16V6.46zM19,17.54l-3,1.01V6.86l3,-1.16v11.84z")
 }
 private val Pause: ImageVector by lazy { outline("Pause", "M6,19h4V5H6v14zM14,5v14h4V5h-4z") }
+
+/** Material's "Show chart" (Explore: the past, asked any way). */
+private val ShowChart: ImageVector by lazy { outline("ShowChart", "M3.5,18.49l6,-6.01 4,4L22,6.92l-1.41,-1.41 -7.09,7.97 -4,-4L2,16.99z") }
 
 /** The family's icon for [glyph]. */
 fun glyphVector(glyph: Glyph): ImageVector = when (glyph) {
@@ -64,6 +67,7 @@ fun glyphVector(glyph: Glyph): ImageVector = when (glyph) {
     Glyph.MAP -> MapOutline
     Glyph.ADD -> Icons.Outlined.Add
     Glyph.MORE -> Icons.Outlined.MoreVert
+    Glyph.CHART -> ShowChart
 }
 
 /** [glyph] in [tint], at whatever size [modifier] gives it; decoration only (the control it sits in says what it does). */

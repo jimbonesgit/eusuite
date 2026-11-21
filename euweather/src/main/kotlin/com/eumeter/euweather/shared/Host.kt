@@ -71,11 +71,14 @@ interface WeatherHost {
     /** Settings › Widgets (the phone's home-screen widgets); nothing where there are none. */
     @Composable fun WidgetsFold()
 
-    /** Is there a map for Explore (the phone's WebView with eumaps' base)? */
+    /** Is there a real map (the phone's WebView with eumaps' base)? Without one the Map page is the radar round a place ([RadarPage]). */
     val hasMap: Boolean
 
-    /** Explore's map. Only called when [hasMap]. */
+    /** The map page. Only called when [hasMap]. */
     @Composable fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Place) -> Unit, onClimate: (Place) -> Unit)
+
+    /** A picture's bytes (a radar tile, PNG) as something to draw; null when it can't be read. */
+    fun decodeImage(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap?
 
     /** Can a table go out through a share sheet? */
     val canShare: Boolean

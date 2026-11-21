@@ -46,3 +46,40 @@ fun parseRadar(json: String): List<RadarFrame> {
     }
     return out.sortedBy { it.time }
 }
+
+/**
+ * What a radar picture says round a place, from its pixels: the share of the
+ * ground within 25 and 50 km with an echo, and the nearest echo's distance
+ * (km; NaN when none within [reachKm]) and compass bearing from the place.
+ */
+class RadarRead(val within25: Float, val within50: Float, val nearestKm: Float, val nearestBearing: Float)
+
+/** A pixel counts as an echo from this opacity (the service draws faint fringes round every echo). */
+const val ECHO_ALPHA = 40
+
+/**
+ * [pixels] (ARGB, [n] × [n]) of [patch], read round ([lat], [lon]): counted
+ * over pixels as squares of the same size (the patch is small enough that a
+ * pixel's ground size barely changes across it), distances along the ground.
+ */
+fun readRadar(pixels: IntArray, n: Int, patch: Patch, lat: Double, lon: Double, reachKm: Double = 150.0): RadarRead {
+    val mpp = patch.metresPerPixel(lat) / 1000.0
+    val px = (tileX(lon, patch.z) - patch.x0) * patch.tilePx
+    val py = (tileY(lat, patch.z) - patch.y0) * patch.tilePx
+    var in25 = 0; var wet25 = 0; var in50 = 0; var wet50 = 0
+    var best = Double.MAX_VALUE; var bx = 0.0; var by = 0.0
+    val r = (reachKm / mpp).toInt() + 1
+    val x0 = (px - r).toInt().coerceAtLeast(0); val x1 = (px + r).toInt().coerceAtMost(n - 1)
+    val y0 = (py - r).toInt().coerceAtLeast(0); val y1 = (py + r).toInt().coerceAtMost(n - 1)
+    for (y in y0..y1) for (x in x0..x1) {
+        val dx = (x + 0.5 - px) * mpp; val dy = (y + 0.5 - py) * mpp
+        val d = kotlin.math.sqrt(dx * dx + dy * dy)
+        if (d > reachKm) continue
+        val wet = pixels[y * n + x] ushr 24 >= ECHO_ALPHA
+        if (d <= 25.0) { in25++; if (wet) wet25++ }
+        if (d <= 50.0) { in50++; if (wet) wet50++ }
+        if (wet && d < best) { best = d; bx = dx; by = dy }
+    }
+    val bearing = if (best == Double.MAX_VALUE) Float.NaN else ((Math.toDegrees(kotlin.math.atan2(bx, -by)) + 360.0) % 360.0).toFloat()
+    return RadarRead(if (in25 == 0) 0f else wet25.toFloat() / in25, if (in50 == 0) 0f else wet50.toFloat() / in50, if (best == Double.MAX_VALUE) Float.NaN else best.toFloat(), bearing)
+}

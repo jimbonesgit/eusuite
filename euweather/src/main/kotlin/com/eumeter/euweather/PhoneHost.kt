@@ -1,5 +1,6 @@
 package com.eumeter.euweather
 
+import androidx.compose.ui.graphics.asImageBitmap
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -130,6 +131,9 @@ class PhoneHost(private val ctx: Context) : WeatherHost {
 
     @Composable override fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Place) -> Unit, onClimate: (Place) -> Unit) =
         com.eumeter.euweather.ExploreMap(store, place, shown, onOpen, onClimate)
+
+    override fun decodeImage(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap? =
+        runCatching { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
 
     /**
      * The CSV out through the system's share sheet, as a FILE (a long table

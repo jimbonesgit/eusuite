@@ -178,7 +178,7 @@ internal fun AddPlacePage(store: Store, onAdded: (Place) -> Unit, modifier: Modi
         }
         if (host.canLocate && store.places.none { it.here }) Note("Once allowed, “Here” is the first page and follows the phone: its position is read when euweather is opened, rounded to about a kilometre before anything is asked for it.")
         note?.let { Text(it, Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (host.hasMap) Note("A spot without a name can be held on Explore's map and saved from there.")
+        if (host.hasMap) Note("A spot without a name can be held on the map (the page at the far left) and saved from there.")
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -465,6 +465,7 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
                             "phone; with nothing to tell and no widget placed, euweather fetches only while it is open. "
                         else "This ${host.device}'s location is never read: places are found by name. What you ask to be told is worked out on this " +
                             "${host.device}, and euweather fetches only while it is open. ") +
+                        "Radar (a place's Radar fold, or the ${if (host.hasMap) "map" else "Radar page"}) asks RainViewer for the radar tiles round the place: each tile is about 200 km across, so it learns no finer position than that. " +
                         (if (host.hasMap) "The map asks its tile services for the tiles in view, as any map does. " else "") +
                         "Measuring the models against a thermometer " +
                         "— only if you ask for it — sends aviationweather.gov a box about 150 km across around the place.\n\n" +
