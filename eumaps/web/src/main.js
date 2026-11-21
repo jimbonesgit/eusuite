@@ -1350,6 +1350,9 @@ function goTo(hit) {
   }
   app.map.jumpTo({ center: [hit.lon, hit.lat], zoom: Math.max(hit.zoom || 15, MIN_ZOOM_FOR_PLACES) });
   openLoose(place);
+  // "By that name, nearby" (a place of the typed name just beyond the searched area): the list moves
+  // there with the same words (Jim, 2026-11-21) — that tap is the search there.
+  if (hit.near && app.state.query.trim() && searchHere('around')) { setStatus(`${hit.name} — the list is now around it.`); return; }
   setStatus(`${hit.name} — ${app.state.query.trim() ? '“Search this area” looks for places here' : 'its places come with “Load places here” or a search'}.`);
 }
 

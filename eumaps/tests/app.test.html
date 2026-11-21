@@ -441,6 +441,23 @@
         await sleep(300);
         ok(!d.querySelector('#app').classList.contains('list-closed') && d.querySelector('#list-wrap').getBoundingClientRect().height > 100, 'a tap on the bar brings it back');
       }
+      // ── "By that name, nearby": the tap moves the list there (2026-11-21) ──
+      {
+        const E = w.__eumaps, c = A.map.getCenter();
+        const far = { ...[...A.places.values()].find((p) => p.name && !p.general), key: 'node/99123', name: 'Zum Fernen Hirsch', lat: c.lat + 0.08, lon: c.lng + 0.05 };
+        q.value = 'zum fernen hirsch'; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(450);
+        const s0 = A.session.searches;
+        E.goTo({ name: far.name, what: 'Restaurant', lat: far.lat, lon: far.lon, key: far.key, kind: far.kind, place: far, zoom: 17, near: true });
+        await sleep(200);
+        const area = A.session.area;
+        ok(A.session.searches === s0 + 1 && area && far.lat > area.south && far.lat < area.north && far.lon > area.west && far.lon < area.east, `the list is searched around the place tapped (${A.session.searches - s0} search)`);
+        ok(A.state.query === 'zum fernen hirsch' && A.results.some((r) => r.place.key === far.key), 'with the same words: the place is in the list there');
+        ok(!d.querySelector('#sheet').hidden && d.querySelector('#sheet').dataset.key === far.key, 'and its card is up');
+        d.querySelector('#sheet .icon-btn').click(); await sleep(40);
+        A.map.jumpTo({ center: [c.lng, c.lat] });
+        q.value = ''; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(450);
+        E.searchHere('around'); await sleep(300);
+      }
       // ── recent places: what was opened, on this device, clearable (2026-11-21) ──
       {
         const rows = [...d.querySelectorAll('#list .row')];
