@@ -59,6 +59,8 @@ import com.eumeter.ui.cabinet.DrawerListItem
 import com.eumeter.ui.cabinet.RowAction
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -263,7 +265,8 @@ fun LayoutGridScreen(
     LaunchedEffect(removeUndo) { if (removeUndo != null) { kotlinx.coroutines.delay(8_000L); removeUndo = null } }
     LaunchedEffect(drawerUndo) { if (drawerUndo != null) { kotlinx.coroutines.delay(8_000L); drawerUndo = null } }
     LaunchedEffect(editMode) {
-        if (!editMode) { editPicked = emptySet(); layoutUndo.dismiss(); mergeUndo = null; removeUndo = null; drawerUndo = null }
+        // The layout undo outlives Done (the phone's, every grid's): its chip runs its ten seconds out.
+        if (!editMode) { editPicked = emptySet(); mergeUndo = null; removeUndo = null; drawerUndo = null }
     }
     // the header's Done (App.kt's strip): told when edit mode starts and ends, and pressed through the tick
     val reportEdit by androidx.compose.runtime.rememberUpdatedState(onEditModeChange)
@@ -1678,6 +1681,19 @@ fun LayoutGridScreen(
                                 "New widget",
                                 "Flashlight, a program, a website, an app drawer — or a phone app, faded here until linked",
                             ) { newWidget = true }
+                            // SLEEK UNTIL ASKED (the phone's): the rarer four
+                            // — a file, a spacer, refiling and importing —
+                            // wait behind one "More", in the decided order.
+                            var addMore by remember { mutableStateOf(false) }
+                            TextButton(onClick = { addMore = !addMore }, modifier = Modifier.handCursor()) {
+                                Text(if (addMore) "Less" else "More", style = MaterialTheme.typography.labelLarge)
+                                Icon(
+                                    if (addMore) androidx.compose.material.icons.Icons.Outlined.KeyboardArrowUp
+                                    else androidx.compose.material.icons.Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = null, modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            if (addMore) {
                             addOption(
                                 "A file",
                                 "Any file on any of your devices — clicking it opens it through eufiles",
@@ -1739,6 +1755,7 @@ fun LayoutGridScreen(
                                         )
                                     }
                                 }
+                            }
                             }
                         } else {
                             if (inRoom) {
@@ -2560,7 +2577,7 @@ fun LayoutGridScreen(
                     .widthIn(max = pageWidth),
             )
             // Picks put down with a layout change still fresh: its undo stays at hand (the phone's chip, its place).
-            else if (editMode) layoutUndo.current?.let { u ->
+            else layoutUndo.current?.let { u ->
                 Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp).zIndex(50f)) {
                     com.eumeter.ui.grid.UndoChip(u.label, onClick = { layoutUndo.take() }, onDismiss = { layoutUndo.dismiss() })
                 }

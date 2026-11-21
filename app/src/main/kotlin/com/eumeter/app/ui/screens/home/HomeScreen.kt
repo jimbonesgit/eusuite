@@ -755,7 +755,17 @@ fun HomeScreen(
         // once with a safe default and full reassurance (beta data-loss
         // scars — users panic when storage questions appear). "Later"
         // parks it in Settings; it never nags again.
-        if (viewModel.cloudMigrationPrompt.collectAsStateWithLifecycle().value) {
+        // ONLY WITH EUSYNC INSTALLED: moving the record off the cloud folder
+        // hands its carrying to eusync, so without eusync the move would
+        // quietly stop the person's cloud copy — and the prompt would be the
+        // unprompted eusync push Jim ruled out (2026-09-01). The move stays
+        // in Settings' eusync area; the prompt simply waits (not dismissed),
+        // so it appears if eusync is installed later.
+        val migrationContext = androidx.compose.ui.platform.LocalContext.current
+        val eusyncForMigration = remember {
+            runCatching { migrationContext.packageManager.getPackageInfo("com.eumeter.eusync", 0) }.isSuccess
+        }
+        if (eusyncForMigration && viewModel.cloudMigrationPrompt.collectAsStateWithLifecycle().value) {
             AlertDialog(
                 onDismissRequest = { viewModel.dismissCloudMigrationPrompt() },
                 title = { Text("eumeter records. eusync carries.") },
@@ -779,7 +789,7 @@ fun HomeScreen(
                         // Straight into the action: the picker opens NOW, on
                         // this screen — no detour through Settings.
                         com.eumeter.app.ui.screens.settings.MoveNudge.request.value = true
-                    }) { EuLabel("Set it up (recommended)") }
+                    }) { EuLabel("Set it up") }
                 },
                 dismissButton = {
                     TextButton(onClick = { viewModel.dismissCloudMigrationPrompt() }) {
@@ -1609,8 +1619,9 @@ fun HomeScreen(
         onUndo      = viewModel::undoLayout,
         modifier    = Modifier.align(Alignment.BottomCenter),
     )
-    // Picks put down with a layout change still fresh: its undo stays at hand.
-    else if (editModeActive) layoutUndo?.let { undo ->
+    // Picks put down, or Done tapped, with a layout change still fresh: its
+    // undo stays at hand for the rest of its ten seconds (every grid alike).
+    else layoutUndo?.let { undo ->
         Box(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                 .padding(bottom = 96.dp).zIndex(50f),
@@ -1826,6 +1837,18 @@ fun HomeScreen(
                             "New widget",
                             "Flashlight, camera, another app, a website or an app drawer — a tile that does something",
                         ) { newWidgetDialog = true }
+                        // SLEEK UNTIL ASKED (Jim): the rarer four — a file,
+                        // a spacer, refiling and importing — wait behind one
+                        // "More", in the same decided order.
+                        var addMore by remember { mutableStateOf(false) }
+                        TextButton(onClick = { addMore = !addMore }) {
+                            Text(if (addMore) "Less" else "More", style = MaterialTheme.typography.labelLarge)
+                            Icon(
+                                if (addMore) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = null, modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        if (addMore) {
                         addOption(
                             "A file",
                             "Any file on any of your devices — tapping it opens it through eufiles",
@@ -1854,6 +1877,7 @@ fun HomeScreen(
                              else "Copy a vault or folder of markdown into a new cabinet here — ") +
                                 "every note housed where its folder was. One-time; the source is never touched.",
                         ) { importLauncher.launch(null) }
+                        }
                     } else {
                         if (inRoom) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2295,7 +2319,7 @@ fun HomeScreen(
                     allMetrics            = allMetrics,
                     onDismiss             = { settingsPanelId = null },
                     onSizeChange          = { col, row ->
-                        viewModel.updatePanelGrid(targetPwm.panel.id, targetPwm.panel.gridCol, targetPwm.panel.gridRow, col, row)
+                        viewModel.updatePanelGrid(targetPwm.panel.id, targetPwm.panel.gridCol, targetPwm.panel.gridRow, col, row, undoLabel = "Undo resize")
                     },
                     onMetricsChange       = { ids -> viewModel.updatePanelMetrics(targetPwm.panel.id, ids) },
                     onDisplayConfigChange = { cfg -> viewModel.updatePanelDisplayConfig(targetPwm.panel.id, cfg) },
@@ -3404,7 +3428,7 @@ private fun HomePanelGrid(
                                 viewModel.activateSlider(metricId, value, min, max, isInteger, unit)
                             },
                             onSizeChange      = { colSpan, rowSpan ->
-                                viewModel.updatePanelGrid(pwm.panel.id, pwm.panel.gridCol, pwm.panel.gridRow, colSpan, rowSpan)
+                                viewModel.updatePanelGrid(pwm.panel.id, pwm.panel.gridCol, pwm.panel.gridRow, colSpan, rowSpan, undoLabel = "Undo resize")
                             },
                             onMetricsChange   = { metricIds -> viewModel.updatePanelMetrics(pwm.panel.id, metricIds) },
                             onDisplayConfigChange = { config -> viewModel.updatePanelDisplayConfig(pwm.panel.id, config) },

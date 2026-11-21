@@ -315,8 +315,11 @@ fun <T> PagedTileGrid(
                 }
             }
         }
-        if (editing) {
-            val pickedBoxes = tiles.map { it.box }.filter { it.id in picked }
+        // THE UNDO OUTLIVES DONE (walkthrough 2026-11-21): a change made just
+        // before leaving edit mode keeps its chip for the rest of its ten
+        // seconds, on every grid alike (eumeter's home, the desktop's, here).
+        run {
+            val pickedBoxes = if (editing) tiles.map { it.box }.filter { it.id in picked } else emptyList()
             val u = undo?.current
             if (pickedBoxes.isNotEmpty()) EditPickBar(
                 picked = pickedBoxes,
@@ -330,7 +333,7 @@ fun <T> PagedTileGrid(
                 onUndo = { undo?.take() },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
-            // a change still fresh with nothing picked: its undo stays at hand (eumeter's home)
+            // a change still fresh with nothing picked (or after Done): its undo stays at hand (eumeter's home)
             else if (u != null) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp).zIndex(50f)) {
                 UndoChip(u.label, onClick = { undo?.take() }, onDismiss = { undo?.dismiss() })
             }

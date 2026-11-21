@@ -446,7 +446,8 @@ fun SettingsScreen(
         Spacer(Modifier.height(8.dp))
         // The family's switch row (docs/FAMILY_UI.md §8): the whole row flips it.
         EuSwitchRow(
-            if (isDarkTheme) "Dark theme" else "Light theme",
+            // A fixed label: a flipping one read "Light theme" switched OFF.
+            "Dark theme",
             isDarkTheme,
             onChange = { viewModel.setIsDarkTheme(it) },
         )
@@ -905,6 +906,68 @@ fun SettingsScreen(
                         "only through eusync.",
         )
 
+        // ── Diagnostics: the logs and the playground, folded (Jim: sleek
+        // until asked). Above eusync, which stays the LAST thing in Settings
+        // — findable at the bottom, never pushed.
+        Spacer(Modifier.height(16.dp))
+        var diagnosticsOpen by rememberSaveable { mutableStateOf(false) }
+        com.eumeter.look.EuFoldHeader("Diagnostics", 3, diagnosticsOpen) { diagnosticsOpen = !diagnosticsOpen }
+        if (diagnosticsOpen) {
+            // THE FREEZE LOG, sendable. FreezeWatch records every main-thread
+            // stall to filesDir/freeze.log; "leaving a room freezes the app"
+            // has only ever been reasoned about from the code, and the answer
+            // is in this file — so it must be possible to hand it over.
+            val freezeCtx = androidx.compose.ui.platform.LocalContext.current
+            TextButton(onClick = {
+                val f = java.io.File(freezeCtx.filesDir, "freeze.log")
+                val freeze = if (f.exists()) runCatching { f.readText().takeLast(60_000) }.getOrDefault("")
+                             else ""
+                // crash.log has been written since the crash hook landed but was
+                // never readable from the app — an uncaught exception on the way
+                // out of a room would have sat there unseen.
+                val c = java.io.File(freezeCtx.filesDir, "crash.log")
+                val crash = if (c.exists()) runCatching { c.readText().takeLast(20_000) }.getOrDefault("")
+                            else ""
+                val text = freeze + (if (crash.isNotBlank()) "\n\n--- crash.log (tail) ---\n$crash" else "")
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "eumeter freeze log")
+                    putExtra(Intent.EXTRA_TEXT, text.ifBlank { "(no stalls recorded yet)" })
+                }
+                freezeCtx.startActivity(Intent.createChooser(send, "Share freeze log"))
+            }) {
+                Text("Share freeze log\u2026", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
+            // THE ALARM LOG, sendable: every ring's steps (AlarmLog) — the
+            // answer to "it never made a sound" is in this file.
+            TextButton(onClick = {
+                // Newest first: a target that cuts a long message cuts the old end.
+                val text = com.eumeter.app.data.time.AlarmLog.forSharing(freezeCtx)
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "eumeter alarm log")
+                    putExtra(Intent.EXTRA_TEXT, if (text.isBlank()) "(no rings recorded yet)" else "eumeter alarm log, newest first\n$text")
+                }
+                freezeCtx.startActivity(Intent.createChooser(send, "Share alarm log"))
+            }) {
+                Text("Share alarm log\u2026", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
+
+            // A place to compare candidate animations on pretend panels (Jim,
+            // 2026-10-30) — nothing there touches the record.
+            TextButton(onClick = {
+                freezeCtx.startActivity(Intent(freezeCtx, com.eumeter.app.ui.playground.AnimationPlaygroundActivity::class.java))
+            }) {
+                Text("Animation playground\u2026", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
+        }
+
         Spacer(Modifier.height(24.dp))
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
@@ -1352,59 +1415,6 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-        // THE FREEZE LOG, sendable. FreezeWatch records every main-thread
-        // stall to filesDir/freeze.log; "leaving a room freezes the app"
-        // has only ever been reasoned about from the code, and the answer
-        // is in this file — so it must be possible to hand it over.
-        val freezeCtx = androidx.compose.ui.platform.LocalContext.current
-        TextButton(onClick = {
-            val f = java.io.File(freezeCtx.filesDir, "freeze.log")
-            val freeze = if (f.exists()) runCatching { f.readText().takeLast(60_000) }.getOrDefault("")
-                         else ""
-            // crash.log has been written since the crash hook landed but was
-            // never readable from the app — an uncaught exception on the way
-            // out of a room would have sat there unseen.
-            val c = java.io.File(freezeCtx.filesDir, "crash.log")
-            val crash = if (c.exists()) runCatching { c.readText().takeLast(20_000) }.getOrDefault("")
-                        else ""
-            val text = freeze + (if (crash.isNotBlank()) "\n\n--- crash.log (tail) ---\n$crash" else "")
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "eumeter freeze log")
-                putExtra(Intent.EXTRA_TEXT, text.ifBlank { "(no stalls recorded yet)" })
-            }
-            freezeCtx.startActivity(Intent.createChooser(send, "Share freeze log"))
-        }) {
-            Text("Share freeze log\u2026", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-        }
-        // THE ALARM LOG, sendable: every ring's steps (AlarmLog) — the
-        // answer to "it never made a sound" is in this file.
-        TextButton(onClick = {
-            // Newest first: a target that cuts a long message cuts the old end.
-            val text = com.eumeter.app.data.time.AlarmLog.forSharing(freezeCtx)
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "eumeter alarm log")
-                putExtra(Intent.EXTRA_TEXT, if (text.isBlank()) "(no rings recorded yet)" else "eumeter alarm log, newest first\n$text")
-            }
-            freezeCtx.startActivity(Intent.createChooser(send, "Share alarm log"))
-        }) {
-            Text("Share alarm log\u2026", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-        }
-
-        // A place to compare candidate animations on pretend panels (Jim,
-        // 2026-10-30) — nothing there touches the record.
-        TextButton(onClick = {
-            freezeCtx.startActivity(Intent(freezeCtx, com.eumeter.app.ui.playground.AnimationPlaygroundActivity::class.java))
-        }) {
-            Text("Animation playground\u2026", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
 
         Spacer(Modifier.height(24.dp))

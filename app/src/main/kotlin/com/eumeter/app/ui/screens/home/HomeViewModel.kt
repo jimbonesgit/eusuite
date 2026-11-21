@@ -3074,7 +3074,7 @@ class HomeViewModel @Inject constructor(
     fun updatePanelGrid(panelId: Long, col: Int, row: Int, colSpan: Int, rowSpan: Int, undoLabel: String? = null) {
         viewModelScope.launch {
             val panel = panelRepository.getPanelById(panelId) ?: return@launch
-            // A MOVE ON THE GRID can be taken back (undoLabel; FAMILY_UI §13): the settings sheet's size does not.
+            // A MOVE ON THE GRID, or a size from the tile's settings sheet, can be taken back (undoLabel; FAMILY_UI §13).
             val before = if (undoLabel != null) snapshotSpotsOf(listOf(panel)) else null
             panelRepository.updatePanel(
                 panel.copy(
@@ -3837,7 +3837,8 @@ class HomeViewModel @Inject constructor(
     val editModeActive: StateFlow<Boolean> = _editModeActive.asStateFlow()
 
     fun enterEditMode() { _editModeActive.value = true }
-    fun exitEditMode()  { _editModeActive.value = false; _layoutUndo.value = null }
+    // The layout undo outlives Done: its chip runs its ten seconds out.
+    fun exitEditMode()  { _editModeActive.value = false }
 
     // ── Recently-logged flash (for Track 7 illuminate-fade) ────────────────
 
