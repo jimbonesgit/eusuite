@@ -1,22 +1,48 @@
 // A city's own live feeds (GTFS-Realtime, decoded by gtfsrt.js) laid over its baked timetable:
 // which of OUR trips are late, cancelled or skip a stop, and which service alerts concern a journey
 // or a stop's board. Needs a timetable baked with the feeds' ids (bake_transit.py --rt-*: trKey,
-// stopIds, stationIds, routeIds). Pure functions: the engine (engine.js) keeps the decoded feeds.
+// stopIds, stationIds, routeIds, trDir). Pure functions: the engine (engine.js) keeps the decoded feeds.
 // No DOM in here.
 
 import { TRIP_REL, STOP_REL, fnv1a32 } from './gtfsrt.js';
 import { momentOf } from './timetable.js';
 
-/** The feed's trip updates, indexed for one city: trip id hash → updates (one per service day). */
-export function indexTrips(feed) {
-  const byTrip = new Map();
-  for (const tu of feed.trips || []) {
-    if (!tu.trip?.tripId) continue;
-    const h = fnv1a32(tu.trip.tripId);
-    let l = byTrip.get(h); if (!l) byTrip.set(h, (l = []));
-    l.push(tu);
+/** GTFS "HH:MM:SS" (hours may pass 24, a single-digit hour is tolerated) → seconds, else null. */
+export function hmsSecs(t) {
+  const m = /^(\d{1,3}):(\d{2}):(\d{2})$/.exec(String(t || '').trim());
+  return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : null;
+}
+
+/** An update's scheduled moment at a stop (s since 1970), when the feed says it: scheduled_time, else time − delay. */
+function scheduledOf(ev) {
+  if (!ev) return null;
+  if (ev.scheduled != null && ev.scheduled > 0) return ev.scheduled;
+  return ev.time != null && ev.time > 0 && ev.delay != null ? ev.time - ev.delay : null;
+}
+
+/**
+ * The trip updates of one city (from every feed it has: `feeds` = decoded feeds or plain lists of updates),
+ * indexed three ways, as GTFS-Realtime allows a trip to be named:
+ *   byTrip   trip_id hash → updates (the usual way; one per service day)
+ *   byStart  "route_id|start secs|start_date" → updates without trip_id (HSL: route + start time + date + direction)
+ *   byStop   "stop_id|scheduled s" → updates with neither (a stop and its scheduled time: scheduled_time, or time − delay)
+ */
+export function indexTrips(...feeds) {
+  const byTrip = new Map(), byStart = new Map(), byStop = new Map(), stopIds = new Set();
+  const add = (m, k, tu) => { let l = m.get(k); if (!l) m.set(k, (l = [])); l.push(tu); };
+  for (const f of feeds) {
+    for (const tu of (Array.isArray(f) ? f : f?.trips) || []) {
+      const t = tu.trip || {};
+      if (t.tripId) { add(byTrip, fnv1a32(t.tripId), tu); continue; }
+      const st = hmsSecs(t.startTime);
+      if (t.routeId != null && st != null) { add(byStart, `${t.routeId}|${st}|${t.startDate || ''}`, tu); continue; }
+      for (const u of tu.stus || []) {
+        if (u.stopId == null) continue;
+        for (const ev of [u.dep, u.arr]) { const s = scheduledOf(ev); if (s != null) { add(byStop, `${u.stopId}|${s}`, tu); stopIds.add(u.stopId); } }
+      }
+    }
   }
-  return byTrip;
+  return { byTrip, byStart, byStop, stopIds };
 }
 
 /** Lookups built once per timetable: GTFS stop id → our stop, station id → its stops, route id → our route, trip hash → our trips. */
@@ -44,13 +70,10 @@ function dateOf(tt, day) { const d = new Date(tt.dayZeroUtc + day * 86400000); r
  * → null (the feed says nothing of this trip) | { cancelled } | { skipped } | { known: false } |
  *   { known: true, dep, arr } (delays in seconds at that stop: the latest update at or before it, carried on).
  */
-export function tripAt(tt, byTrip, { pattern: p, trip: k, day }, pos) {
+export function tripAt(tt, index, { pattern: p, trip: k, day }, pos) {
   const a = tt.a;
-  if (!byTrip || !a.trKey) return null;
-  const list = byTrip.get(a.trKey[k]);
-  if (!list) return null;
-  const want = ymdOf(tt, day);
-  const tu = list.find((x) => x.trip.startDate === want) || list.find((x) => !x.trip.startDate);
+  if (!index || !a.trKey) return null;
+  const tu = updateFor(tt, index, p, k, day);
   if (!tu) return null;
   if (tu.trip.rel === TRIP_REL.CANCELED || tu.trip.rel === TRIP_REL.DELETED) return { cancelled: true };
   const { stop } = ids(tt);
@@ -82,6 +105,56 @@ export function tripAt(tt, byTrip, { pattern: p, trip: k, day }, pos) {
   // carried on from an earlier stop: what the vehicle left there with
   const v = delayOf(q, u.dep, 'dep') ?? delayOf(q, u.arr, 'arr');
   return v == null ? { known: false } : { known: true, dep: v, arr: v };
+}
+
+/**
+ * The feed's update for our trip k (pattern p) on window day `day`, or null. By trip_id first; a feed that
+ * names trips without it (HSL) by route + start time + start date (+ direction, where both sides know it);
+ * else by one of the trip's stops and its scheduled time there. A match without trip_id must also agree
+ * with the pattern: every stop the update names that this timetable knows is on it.
+ */
+export function updateFor(tt, index, p, k, day) {
+  const a = tt.a, want = ymdOf(tt, day);
+  const pick = (list) => list && (list.find((x) => x.trip.startDate === want) || list.find((x) => !x.trip.startDate));
+  const byId = pick(index.byTrip?.get(a.trKey[k]));
+  if (byId) return byId;
+  if (!index.byStart?.size && !index.byStop?.size) return null;
+  const S = tt.meta.strings || {};
+  const routeId = S.routeIds?.[a.ptRoute[p]];
+  const base = a.ptStops[p], n = a.ptStops[p + 1] - base;
+  const dir = a.trDir ? a.trDir[k] : 255;
+  const onPattern = (tu) => {
+    const { stop } = ids(tt);
+    for (const u of tu.stus || []) {
+      if (u.stopId == null) continue;
+      const s = stop.get(u.stopId);
+      if (s == null) continue;                       // a stop outside what was baked (a bbox): no verdict
+      let found = false;
+      for (let i = 0; i < n; i++) if (a.psStop[base + i] === s) { found = true; break; }
+      if (!found) return false;
+    }
+    return true;
+  };
+  const fits = (tu) => (tu.trip.routeId == null || tu.trip.routeId === routeId) && (tu.trip.dir == null || dir === 255 || tu.trip.dir === dir) && onPattern(tu);
+  if (index.byStart?.size && routeId != null) {
+    const st = tt.depAt(k, 0);
+    const list = index.byStart.get(`${routeId}|${st}|${want}`) || index.byStart.get(`${routeId}|${st}|`);
+    const tu = list?.find(fits);
+    if (tu) return tu;
+  }
+  if (index.byStop?.size) {
+    const [y, m, d] = dateOf(tt, day), tz = tt.meta.tz;
+    for (let i = 0; i < n; i++) {
+      const sid = S.stopIds?.[a.psStop[base + i]];
+      if (sid == null || !index.stopIds.has(sid)) continue;
+      for (const secs of new Set([tt.depAt(k, i), tt.arrAt(k, i)])) {
+        const list = index.byStop.get(`${sid}|${Math.round(momentOf(y, m, d, secs, tz) / 1000)}`);
+        const tu = list?.find(fits);
+        if (tu) return tu;
+      }
+    }
+  }
+  return null;
 }
 
 /** Position of our stop `s` in pattern p, at or after `from` (−1 if absent). */
@@ -117,7 +190,7 @@ export function alertsFor(tt, feed, { routes = new Set(), stops = new Set(), tri
  * cancelled, skipped }], arr, risk, alt: null, anyLive, alerts }.
  */
 export function journeyLive(tt, rt, journey, nowMs) {
-  const byTrip = rt?.trips?.byTrip || null;
+  const byTrip = rt?.trips?.index || null;
   const out = { legs: [], arr: null, risk: [], alt: null, anyLive: false, alerts: [] };
   const routes = new Set(), stops = new Set(), trips = new Set();
   let shift = 0, lastArr = null, lastWait = 0;
@@ -152,7 +225,7 @@ export function journeyLive(tt, rt, journey, nowMs) {
 
 /** The board's rows (raptor.js departures, each with its trip and stop) + the feeds → each row's live news, and the alerts for these stops and lines. */
 export function boardLive(tt, rt, rows, stopsNear, nowMs) {
-  const byTrip = rt?.trips?.byTrip || null;
+  const byTrip = rt?.trips?.index || null;
   const routes = new Set(), trips = new Set();
   for (const r of rows) {
     if (r.trip) { routes.add(tt.a.ptRoute[r.trip.pattern]); if (tt.a.trKey) trips.add(tt.a.trKey[r.trip.trip]); }

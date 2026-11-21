@@ -25,11 +25,11 @@
     "footpaths": 3
    },
    "end": "20261129",
-   "version": "3828bd2c8b60",
-   "file": "town-3828bd2c8b60.bin",
-   "bytes": 3139,
-   "rawBytes": 10987,
-   "sha256": "3828bd2c8b60fc78f6a4976d4231a5018754dfaae310857a71f50704d5374f3b",
+   "version": "8a9cbf46fb3a",
+   "file": "town-8a9cbf46fb3a.bin",
+   "bytes": 3202,
+   "rawBytes": 11612,
+   "sha256": "8a9cbf46fb3a0170d1055840e237cbe034f56d777ab328871b612aff23ce1c68",
    "sources": [
     {
      "name": "made up",
@@ -39,12 +39,21 @@
     }
    ],
    "realtime": {
-    "tripUpdates": "rt/trip-updates.pb",
-    "alerts": "rt/alerts.pb",
+    "tripUpdates": [
+     "rt/trip-updates.pb",
+     "rt/combined.pb"
+    ],
+    "alerts": [
+     "rt/alerts.pb",
+     "rt/combined.pb"
+    ],
     "source": {
      "name": "Town Transit",
      "url": "https://example.invalid/rt",
      "licence": "none"
+    },
+    "headers": {
+     "ET-Client-Name": "jimbonesgit-eumaps"
     }
    }
   }

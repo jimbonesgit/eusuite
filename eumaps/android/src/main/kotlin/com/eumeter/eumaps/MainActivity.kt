@@ -42,9 +42,17 @@ class MainActivity : Activity() {
     private var pendingGeo: Pair<String, GeolocationPermissions.Callback>? = null
     /** The page's identification for Transitous (route.js TRANSIT_CLIENT), handed over at start. */
     @Volatile private var transitClient: String? = null
-    /** The live feeds (GTFS-Realtime) of the cities kept on this phone, as the page handed them over: the only addresses [realtimeFeed] fetches. */
-    @Volatile private var realtimeUrls: Set<String> = emptySet()
+    /**
+     * The live feeds (GTFS-Realtime) of the cities kept on this phone, as the page handed them over: the only
+     * addresses [realtimeFeed] fetches, each with the headers its operator asks for (from [FEED_HEADERS] only).
+     */
+    @Volatile private var realtimeUrls: Map<String, Map<String, String>> = emptyMap()
     private val ground = Color.parseColor("#14110E")
+    /** "eumaps/0.1.0 (+https://jimbonesgit.github.io/eumaps-layer/)": the app and its page, nothing about the person. */
+    private val feedUserAgent: String by lazy {
+        val v = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0"
+        "eumaps/$v (+$FEED_CONTACT)"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -240,7 +248,7 @@ class MainActivity : Activity() {
                 u.host == TRANSITOUS_HOST && request.method == "GET" -> transitClient?.let { transitous(request, it) }
                 // A city's own live feed (asked by the page only while a journey or a stop's board is open):
                 // fetched here because an operator's address seldom lets a web page read it (CORS).
-                request.method == "GET" && u.scheme == "https" && u.toString() in realtimeUrls -> realtimeFeed(request)
+                request.method == "GET" && u.scheme == "https" && u.toString() in realtimeUrls -> realtimeFeed(request, realtimeUrls[u.toString()].orEmpty())
                 else -> null
             }
         }
@@ -289,14 +297,21 @@ class MainActivity : Activity() {
         }
     }
 
-    /** One live feed, as plain bytes, with no identification beyond Android's own; any failure answers 502 (the page keeps the timetable's times). */
-    private fun realtimeFeed(request: WebResourceRequest): WebResourceResponse {
+    /**
+     * One live feed, as plain bytes; any failure answers 502 (the page keeps the timetable's times). Sent with what
+     * operators ask clients for: a User-Agent naming the app and its page ([feedUserAgent] — never the person), and
+     * the city's own headers from the catalogue (Entur's ET-Client-Name). gzip is asked for and undone by
+     * HttpURLConnection itself.
+     */
+    private fun realtimeFeed(request: WebResourceRequest, extra: Map<String, String>): WebResourceResponse {
         val headers = mutableMapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-store")
         return try {
             val c = URL(request.url.toString()).openConnection() as HttpURLConnection
             c.connectTimeout = 10_000
             c.readTimeout = 20_000
+            c.setRequestProperty("User-Agent", feedUserAgent)
             c.setRequestProperty("Accept", "application/x-protobuf, application/octet-stream")
+            for ((k, v) in extra) c.setRequestProperty(k, v)
             val code = c.responseCode
             if (code in 300..399 || code < 100) { c.disconnect(); return WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", headers, "".byteInputStream()) }
             val body = (if (code >= 400) c.errorStream else c.inputStream) ?: "".byteInputStream()
@@ -429,13 +444,29 @@ class MainActivity : Activity() {
             if (line.length in 1..300 && line.all { it in ' '..'~' }) transitClient = line
         }
 
-        /** The live feed addresses of the kept cities (https only, at most 64): the page's whole list, replacing the last. */
+        /**
+         * The live feed addresses of the kept cities (https only, at most 64): the page's whole list, replacing the last.
+         * Each entry is { url, headers } (or, from an older page, a plain address); headers off [FEED_HEADERS] are dropped.
+         */
         @JavascriptInterface
         fun realtimeFeeds(json: String) {
             realtimeUrls = runCatching {
                 val a = org.json.JSONArray(json)
-                (0 until minOf(a.length(), 64)).map { a.getString(it) }.filter { it.startsWith("https://") && it.length < 2000 }.toSet()
-            }.getOrDefault(emptySet())
+                (0 until minOf(a.length(), 64)).mapNotNull { i ->
+                    val o = a.optJSONObject(i)
+                    val url = o?.optString("url") ?: a.optString(i)
+                    if (!url.startsWith("https://") || url.length >= 2000) return@mapNotNull null
+                    val h = o?.optJSONObject("headers")
+                    val allowed = buildMap {
+                        if (h != null) for (k in h.keys()) {
+                            val name = FEED_HEADERS.firstOrNull { it.equals(k, ignoreCase = true) } ?: continue
+                            val v = h.optString(k)
+                            if (v.length in 1..200 && v.all { it in ' '..'~' }) put(name, v)
+                        }
+                    }
+                    url to allowed
+                }.toMap()
+            }.getOrDefault(emptyMap())
         }
 
         /**
@@ -519,6 +550,10 @@ class MainActivity : Activity() {
         private const val HOST = "appassets.androidplatform.net"
         private const val ORIGIN = "https://$HOST"
         private const val TRANSITOUS_HOST = "api.transitous.org"
+        /** Headers a city's catalogue may ask to be sent with its feeds: the same closed list as realtime.js FEED_HEADERS. Never a key. */
+        private val FEED_HEADERS = listOf("ET-Client-Name")
+        /** Where to read about the app, in the User-Agent of feed requests (realtime.js FEED_USER_AGENT). */
+        private const val FEED_CONTACT = "https://jimbonesgit.github.io/eumaps-layer/"
         private const val KEY_URL = "last_url"
         private const val KEY_URL_AT = "last_url_at"
         /** How long after its last use a rebuilt activity still counts as a return (see [startUrl]). */

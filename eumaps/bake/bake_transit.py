@@ -83,14 +83,21 @@ THE FILE (little-endian; gzip-wrapped):
     fpStart u32[N+1]         CSR: footpaths out of each stop
     fpTo u32[sum]  fpSec u16[sum]
 
-  LIVE FEEDS (only when the city is baked with --rt-trip-updates and/or --rt-alerts): the phone then
-  reads the city's own GTFS-Realtime feeds (web/src/transit/realtime.js, gtfsrt.js) and needs the
-  feed's ids to find our trips, stops and routes in them. The file then also carries
+  LIVE FEEDS (only when the city is baked with --rt-trip-updates, --rt-alerts and/or --rt-feed): the
+  phone then reads the city's own GTFS-Realtime feeds (web/src/transit/realtime.js, gtfsrt.js) and
+  needs the feed's ids to find our trips, stops and routes in them. The file then also carries
     trKey u32[T]             FNV-1a 32 of each trip's GTFS trip_id (fnv1a32 below; a collision is
                              caught by checking the update's stops and times)
+    trDir u8[T]              each trip's direction_id (0 / 1; 255 = not given) — for feeds that name
+                             trips by route + start time + direction instead of trip_id (HSL)
   and meta.strings gains stopIds [N], stationIds [S] (a station's own id, or its stop's) and
   routeIds [R]; meta.realtime (and the catalogue entry's `realtime`) = { tripUpdates, alerts,
-  source: { name, url, licence } }. A city without feeds pays nothing for this.
+  source: { name, url, licence }, headers? }. tripUpdates and alerts are each ONE address (a
+  string, the first form, still read by every app) or, when there are several (New York's eight,
+  a city's trains apart from its buses), a list. A feed carrying both (gtfs.de, Tisseo) is listed
+  under both (--rt-feed) and fetched once. headers: what the operator asks clients to send
+  (Entur's ET-Client-Name), from the closed list RT_HEADERS — never a key: the catalogue is public.
+  A city without feeds pays nothing for this.
 """
 import argparse, csv, datetime, glob, gzip, hashlib, io, json, math, os, sys, time, zipfile
 from collections import defaultdict
@@ -104,6 +111,53 @@ M_LAT = 111194.93
 
 # GTFS route_type (basic and extended) → our kinds.
 KIND = {'tram': 0, 'metro': 1, 'rail': 2, 'bus': 3, 'ferry': 4, 'cable': 5, 'funicular': 6, 'coach': 7}
+
+
+# Request headers a catalogue may ask the phone to send with a city's feeds (realtime.js FEED_HEADERS,
+# MainActivity.FEED_HEADERS: the same closed list). Never a key: catalogue.json is public.
+RT_HEADERS = ('ET-Client-Name',)
+# What an operator asks every client for, added when its feeds are baked without saying it.
+OPERATOR_HEADERS = {'api.entur.io': {'ET-Client-Name': 'jimbonesgit-eumaps'}}
+
+
+def rt_headers(pairs, urls):
+    """["Name: value", …] + the operators' own asks → the catalogue's headers map; refuses names off the list."""
+    from urllib.parse import urlparse
+    out = {}
+    for u in urls:
+        out.update(OPERATOR_HEADERS.get(urlparse(u).hostname or '', {}))
+    for p in pairs:
+        name, sep, val = p.partition(':')
+        name, val = name.strip(), val.strip()
+        canon = next((h for h in RT_HEADERS if h.lower() == name.lower()), None)
+        if not sep or not canon:
+            raise ValueError(f'--rt-header "{p}": only {", ".join(RT_HEADERS)} may be sent (and never a key — the catalogue is public)')
+        if not (1 <= len(val) <= 200) or any(not (0x20 <= ord(c) <= 0x7e) for c in val):
+            raise ValueError(f'--rt-header "{p}": the value must be 1–200 printable ASCII characters')
+        out[canon] = val
+    return out
+
+
+def rt_block(trip_updates=(), alerts=(), feeds=(), headers=(), source='', name=''):
+    """The `realtime` block from the command line's lists: one address stays a string, several are a list."""
+    tu = list(dict.fromkeys([*trip_updates, *feeds]))
+    al = list(dict.fromkeys([*alerts, *feeds]))
+    for u in tu + al:
+        if not u.startswith('https://'):
+            raise ValueError(f'a live feed must be https:// (the phone refuses anything else): {u}')
+        if any(c in u for c in ' {}') or u.rstrip().endswith('='):
+            raise ValueError(f'a live feed address must be plain (no key, no placeholder): {u}')
+    if len(tu) > 16 or len(al) > 16:
+        raise ValueError('at most 16 feeds of each kind (the phone reads no more)')
+    if not (tu or al):
+        return None
+    one = lambda l: l[0] if len(l) == 1 else l
+    rt = {k: one(v) for k, v in (('tripUpdates', tu), ('alerts', al)) if v}
+    rt['source'] = dict(zip(('name', 'url', 'licence'), source.split('|'))) if source else {'name': name}
+    h = rt_headers(headers, tu + al)
+    if h:
+        rt['headers'] = h
+    return rt
 
 
 def fnv1a32(s):
@@ -416,7 +470,7 @@ def bake(gtfs_path, *, city_id, name, start=None, days=60, walk_m=300, walk_k=12
     # services in use, renumbered
     svc_ix, svc_list = {}, []
     pt_route, pt_stops, pt_trips, ps_stop, ps_flags = [], [0], [0], [], []
-    tr_dep, tr_prof, tr_svc, tr_head, tr_key = [], [], [], [], []
+    tr_dep, tr_prof, tr_svc, tr_head, tr_key, tr_dir = [], [], [], [], [], []
     prof_ix2, pr_start, pr_val = {}, [0], []
     for rid, sids, flags, lst in final:
         pt_route.append(route_ix[rid])
@@ -425,6 +479,8 @@ def bake(gtfs_path, *, city_id, name, start=None, days=60, walk_m=300, walk_k=12
         for k, (dep, f, svc, head, _a, _d, tid) in enumerate(lst):
             tr_dep.append(dep if k == 0 else dep - prev); prev = dep
             tr_key.append(fnv1a32(tid))
+            d = (trips[tid].get('direction_id') or '').strip()
+            tr_dir.append(int(d) if d in ('0', '1') else 255)
             if f not in prof_ix2:
                 prof_ix2[f] = len(pr_start) - 1; pr_val.extend(profile_vals[f]); pr_start.append(len(pr_val))
             tr_prof.append(prof_ix2[f])
@@ -461,7 +517,7 @@ def bake(gtfs_path, *, city_id, name, start=None, days=60, walk_m=300, walk_k=12
         ('svBits', 'u8', sv_bits),
         ('fpStart', 'u32', fp_start), ('fpTo', 'u32', fp_to), ('fpSec', 'u16', fp_sec),
     ]
-    if realtime: sections.append(('trKey', 'u32', tr_key))
+    if realtime: sections += [('trKey', 'u32', tr_key), ('trDir', 'u8', tr_dir)]
     lats = [s[1] for s in stations]; lons = [s[2] for s in stations]
     meta = {
         'format': FORMAT, 'id': city_id, 'name': name, 'tz': tz,
@@ -558,8 +614,10 @@ def main(argv=None):
     ap.add_argument('--walk-k', type=int, default=12, help='at most this many walking links per stop to other stations (default 12)')
     ap.add_argument('--bbox', help='keep only stops inside west,south,east,north')
     ap.add_argument('--source', action='append', default=[], help='credit line(s): "name|url|licence|date"')
-    ap.add_argument('--rt-trip-updates', metavar='URL', help='the city\'s GTFS-Realtime TripUpdates feed (delays, cancellations): read by the phone, only while a journey or a stop\'s departures are open')
-    ap.add_argument('--rt-alerts', metavar='URL', help='the city\'s GTFS-Realtime service alerts feed')
+    ap.add_argument('--rt-trip-updates', metavar='URL', action='append', default=[], help='a GTFS-Realtime TripUpdates feed of the city (delays, cancellations): read by the phone, only while a journey or a stop\'s departures are open. Repeat it for a city whose updates are split (by line group, by mode)')
+    ap.add_argument('--rt-alerts', metavar='URL', action='append', default=[], help='a GTFS-Realtime service alerts feed of the city (repeatable)')
+    ap.add_argument('--rt-feed', metavar='URL', action='append', default=[], help='one feed carrying both trip updates and alerts (gtfs.de): read for both, fetched once (repeatable)')
+    ap.add_argument('--rt-header', metavar='"NAME: value"', action='append', default=[], help='a header the operator asks clients to send with its feeds; only ' + ', '.join(RT_HEADERS) + ' (repeatable; never a key)')
     ap.add_argument('--rt-source', default='', help='credit for the live feeds: "name|url|licence"')
     ap.add_argument('--drop', metavar='ID', help='take this city off the shelf instead of baking')
     ap.add_argument('-o', '--out', default='bake/timetables', help='the shelf folder; the city goes into <out>/transit/ (default bake/timetables)')
@@ -572,12 +630,10 @@ def main(argv=None):
         ap.error('bake/out rides in the Android app (its assets); timetables are downloaded per city, never bundled — use the default bake/timetables')
     bbox = [float(x) for x in a.bbox.split(',')] if a.bbox else None
     print(f'baking {a.gtfs} → {a.id}')
-    realtime = None
-    if a.rt_trip_updates or a.rt_alerts:
-        for u in (a.rt_trip_updates, a.rt_alerts):
-            if u and not u.startswith('https://'): ap.error(f'a live feed must be https:// (the phone refuses anything else): {u}')
-        realtime = {k: v for k, v in (('tripUpdates', a.rt_trip_updates), ('alerts', a.rt_alerts)) if v}
-        realtime['source'] = dict(zip(('name', 'url', 'licence'), a.rt_source.split('|'))) if a.rt_source else {'name': a.name}
+    try:
+        realtime = rt_block(a.rt_trip_updates, a.rt_alerts, a.rt_feed, a.rt_header, a.rt_source, a.name)
+    except ValueError as e:
+        ap.error(str(e))
     raw, meta = bake(a.gtfs, city_id=a.id, name=a.name, start=a.start, days=a.days, walk_m=a.walk_m, walk_k=a.walk_k, bbox=bbox, realtime=realtime)
     sources = [dict(zip(('name', 'url', 'licence', 'date'), s.split('|'))) for s in a.source]
     gz, entry = write(raw, meta, a.out, sources)

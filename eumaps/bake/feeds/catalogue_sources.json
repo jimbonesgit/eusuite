@@ -1,5 +1,5 @@
 {
- "about": "Where each city's timetable (GTFS) and live feeds (GTFS-Realtime) come from, for bake/fetch_and_bake.py and docs/FOR_JIM.md section 2. Researched 2026-11-21 from documentation pages only (no feed was downloaded). Facts marked \"unverified\" were not confirmed on a page. status: ready = no key, terms allow it, https, ids match | needs key = a personal key the phone cannot carry (it would be published in catalogue.json) | needs proxy = terms forbid phones fetching it directly | no RT = no public trip updates | unclear = see notes. Only \"ready\" rows are baked with live feeds; the rest can still be baked without them.",
+ "about": "Where each city's timetable (GTFS) and live feeds (GTFS-Realtime) come from, for bake/fetch_and_bake.py and docs/FOR_JIM.md section 2. Researched 2026-11-21 from documentation pages only (no feed was downloaded). Facts marked \"unverified\" were not confirmed on a page. status: ready = no key, terms allow it, https, ids match | needs key = a personal key the phone cannot carry (it would be published in catalogue.json) | needs proxy = terms forbid phones fetching it directly | no RT = no public trip updates | unclear = see notes. Only \"ready\" rows are baked with live feeds; the rest can still be baked without them. rt.trip_updates and rt.alerts are one address or a list (several feeds of one kind: a city split by line group or mode); an address listed under both is one feed carrying both (fetched once, read for both). rt.headers: what the operator asks clients to send, from the closed list in bake_transit.py RT_HEADERS (never a key). Every live-feed request from the Android app also carries User-Agent \"eumaps/<version> (+https://jimbonesgit.github.io/eumaps-layer/)\".",
  "checked": "2026-11-21",
  "cities": [
   {
@@ -17,12 +17,21 @@
    },
    "bake": null,
    "rt": {
-    "trip_updates": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs (1-7,S; seven more line-group feeds: -ace -bdfm -g -jz -nqrw -l -si)",
+    "trip_updates": [
+     "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs",
+     "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-ace",
+     "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-bdfm",
+     "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-g",
+     "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-jz",
+     "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-nqrw",
+     "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-l",
+     "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs-si"
+    ],
     "alerts": "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2Fsubway-alerts",
     "vehicle_positions": null,
     "key": "subway/rail: none since 2023; buses: query parameter key (BusTime)",
     "key_signup": "https://register.developer.obanyc.com (buses)",
-    "split": "subway trip updates split into 8 line-group feeds; the app takes one"
+    "split": "subway trip updates split into 8 line-group feeds (1-7/S, ACE, BDFM, G, JZ, NQRW, L, SIR): listed here, all eight read side by side once relayed"
    },
    "licence": {
     "name": "MTA Developer Terms and Conditions",
@@ -40,7 +49,7 @@
     "https://github.com/Andrew-Dickinson/nyct-gtfs",
     "https://bt.mta.info/wiki/Developers/GTFSRt"
    ],
-   "notes": "Needs our own relay (and a merge of the 8 feeds) before it can be used."
+   "notes": "Needs our own relay before it can be used (terms). The app reads several trip-updates feeds per city, so the relay can pass the 8 feeds through as they are."
   },
   {
    "id": "london",
@@ -412,7 +421,7 @@
     "vehicle_positions": null,
     "key": "header Authorization: apikey <key>",
     "key_signup": "https://opendata.transport.nsw.gov.au",
-    "split": "trip updates split by mode"
+    "split": "trip updates split by mode; several feeds per city are read now, but each needs a key (a relay)"
    },
    "licence": {
     "name": "CC BY 4.0",
@@ -450,7 +459,7 @@
     "vehicle_positions": null,
     "key": "header KeyID",
     "key_signup": "https://opendata.transport.vic.gov.au",
-    "split": "by mode"
+    "split": "by mode; several feeds per city are read now, but each needs a key (a relay)"
    },
    "licence": {
     "name": "CC BY 4.0",
@@ -1254,11 +1263,11 @@
    "bake": null,
    "rt": {
     "trip_updates": "https://realtime.gtfs.de/realtime-free.pb",
-    "alerts": null,
+    "alerts": "https://realtime.gtfs.de/realtime-free.pb",
     "vehicle_positions": null,
     "key": "none stated",
     "key_signup": null,
-    "split": "one feed carries trip updates and alerts; eumaps reads it as trip updates only (alerts in it are not read yet)"
+    "split": "one feed carries trip updates and alerts: listed under both, so it is fetched once and read for both"
    },
    "licence": {
     "name": "CC BY-SA 4.0 (realtime); CC BY 4.0 (static, per gtfs.de)",
@@ -1298,11 +1307,11 @@
    },
    "rt": {
     "trip_updates": "https://realtime.gtfs.de/realtime-free.pb",
-    "alerts": null,
+    "alerts": "https://realtime.gtfs.de/realtime-free.pb",
     "vehicle_positions": null,
     "key": "none stated",
     "key_signup": null,
-    "split": "one feed carries trip updates and alerts; eumaps reads it as trip updates only (alerts in it are not read yet)"
+    "split": "one feed carries trip updates and alerts: listed under both, so it is fetched once and read for both"
    },
    "licence": {
     "name": "CC BY-SA 4.0 (realtime); CC BY 4.0 (static, per gtfs.de)",
@@ -1873,12 +1882,15 @@
     "bbox": "4.70,52.27,5.10,52.44"
    },
    "rt": {
-    "trip_updates": "https://gtfs.ovapi.nl/nl/tripUpdates.pb",
+    "trip_updates": [
+     "https://gtfs.ovapi.nl/nl/tripUpdates.pb",
+     "https://gtfs.ovapi.nl/nl/trainUpdates.pb"
+    ],
     "alerts": "https://gtfs.ovapi.nl/nl/alerts.pb",
     "vehicle_positions": "https://gtfs.ovapi.nl/nl/vehiclePositions.pb",
     "key": "none",
     "key_signup": null,
-    "split": "train trip updates are in a separate trainUpdates.pb; the app takes one - trains may be missing"
+    "split": "train trip updates are in a separate trainUpdates.pb: both are listed and read (the trainUpdates.pb address is inferred from the publisher's naming, unverified)"
    },
    "licence": {
     "name": "free use, best effort; do not claim to represent the agencies",
@@ -1956,9 +1968,12 @@
     "trip_updates": "https://api.entur.io/realtime/v1/gtfs-rt/trip-updates?datasource=RUT",
     "alerts": "https://api.entur.io/realtime/v1/gtfs-rt/alerts?datasource=RUT",
     "vehicle_positions": "https://api.entur.io/realtime/v1/gtfs-rt/vehicle-positions",
-    "key": "none; header ET-Client-Name \"<company>-<application>\" requested",
+    "key": "none; header ET-Client-Name \"<company>-<application>\" requested — sent as \"jimbonesgit-eumaps\" (rt.headers)",
     "key_signup": null,
-    "split": null
+    "split": null,
+    "headers": {
+     "ET-Client-Name": "jimbonesgit-eumaps"
+    }
    },
    "licence": {
     "name": "NLOD",
@@ -2051,13 +2066,13 @@
    "credit": "HSL|https://www.hsl.fi/en/opendata|CC BY 4.0",
    "rt_credit": "HSL|https://hsldevcom.github.io/gtfs_rt/|CC BY 4.0",
    "phones_direct_ok": "yes (open; no limits stated)",
-   "ids_match_static": "NO trip_id in the trip updates (static ids change on regeneration): matched by route_id + start_date + start_time + direction_id, which eumaps does not do yet. Alerts (route/stop ids) do match.",
+   "ids_match_static": "NO trip_id in the trip updates (static ids change on regeneration): matched by route_id + start_date + start_time + direction_id (built 2026-11-21, not yet checked on the real feed). Alerts (route/stop ids) do match.",
    "feed_size": null,
    "sources": [
     "https://hsldevcom.github.io/gtfs_rt/",
     "https://www.hsl.fi/en/opendata"
    ],
-   "notes": "Works for alerts today; delays need a second way of matching trips in rtlive.js. The static URL is the commonly used one (unverified)."
+   "notes": "Trip updates carry no trip_id: eumaps now matches them by route_id + start_time + start_date + direction_id (rtlive.js updateFor; tested on hand-written fixtures only). Kept \"unclear\" until one real feed has been checked against the baked timetable (start times, direction ids). The static URL is the commonly used one (unverified)."
   },
   {
    "id": "waltti",
@@ -2541,7 +2556,7 @@
     "vehicle_positions": "https://gtfs.ztp.krakow.pl/VehiclePositions_T.pb",
     "key": "none",
     "key_signup": null,
-    "split": "split into A (bus), T (tram), M; bake krakow-bus as a second city for buses"
+    "split": "split into A (bus), T (tram), M, each with its own static zip: the baker takes one zip, so bus and tram stay two cities (krakow-bus), each with its own feeds"
    },
    "licence": {
     "name": "CC BY 4.0",
@@ -3137,11 +3152,14 @@
    },
    "rt": {
     "trip_updates": "https://api.tisseo.fr/opendata/gtfsrt/GtfsRt.pb",
-    "alerts": "https://api.tisseo.fr/opendata/gtfsrt/Alert.pb",
+    "alerts": [
+     "https://api.tisseo.fr/opendata/gtfsrt/Alert.pb",
+     "https://api.tisseo.fr/opendata/gtfsrt/GtfsRt.pb"
+    ],
     "vehicle_positions": null,
     "key": "none",
     "key_signup": null,
-    "split": null
+    "split": "GtfsRt.pb carries trip updates and alerts (listed under both: fetched once); Alert.pb too — the same alert in both is shown once"
    },
    "licence": {
     "name": "ODbL",

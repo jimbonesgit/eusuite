@@ -8,7 +8,7 @@
 //   TripUpdate  { 1 trip, 2 stop_time_update*, 4 timestamp, 5 delay }
 //   TripDescriptor { 1 trip_id, 2 start_time, 3 start_date, 4 schedule_relationship, 5 route_id, 6 direction_id }
 //   StopTimeUpdate { 1 stop_sequence, 2 arrival, 3 departure, 4 stop_id, 5 schedule_relationship }
-//   StopTimeEvent  { 1 delay (int32), 2 time (int64), 3 uncertainty }
+//   StopTimeEvent  { 1 delay (int32), 2 time (int64), 3 uncertainty, 4 scheduled_time (int64, experimental) }
 //   Alert { 1 active_period* {1 start, 2 end}, 5 informed_entity* EntitySelector, 6 cause, 7 effect,
 //           8 url, 10 header_text, 11 description_text }   TranslatedString { 1 translation* {1 text, 2 language} }
 //   EntitySelector { 1 agency_id, 2 route_id, 3 route_type, 4 trip, 5 stop_id, 6 direction_id }
@@ -57,7 +57,7 @@ class Reader {
   }
 }
 
-function event(r) { const o = {}; while (r.more()) { const [f, w] = r.tag(); if (f === 1 && w === 0) o.delay = (r.int() << 0); else if (f === 2 && w === 0) o.time = r.int(); else r.skip(w); } return o; }
+function event(r) { const o = {}; while (r.more()) { const [f, w] = r.tag(); if (f === 1 && w === 0) o.delay = (r.int() << 0); else if (f === 2 && w === 0) o.time = r.int(); else if (f === 4 && w === 0) o.scheduled = r.int(); else r.skip(w); } return o; }
 function descriptor(r) {
   const o = {};
   while (r.more()) {

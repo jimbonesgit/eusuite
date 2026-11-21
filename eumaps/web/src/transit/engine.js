@@ -15,7 +15,7 @@ export class TransitEngine {
   constructor({ read = (city) => readStored(city) } = {}) {
     this.read = read;
     this.tables = new Map();    // city key → Promise<Timetable>
-    this.rt = new Map();        // city key → { trips: { at, fetchedAt, byTrip }, alerts: { at, fetchedAt, feed } } — the city's own live feeds
+    this.rt = new Map();        // city key → { parts: url → one feed's copy, trips: { at, fetchedAt, index }, alerts: { at, fetchedAt, feed } } — the city's own live feeds
     this.stats = { loads: 0, loadMs: 0 };
   }
 
@@ -91,18 +91,37 @@ export class TransitEngine {
   }
 
   /**
-   * A city's live feed, read by the page (realtime.js) → kept for that city: kind 'trips' | 'alerts', bytes = the
-   * FeedMessage. → { ok, at (the feed's own time, ms), n } | { ok: false, why }.
+   * A city's live feed, read by the page (realtime.js) → kept for that city. A city may have several feeds
+   * of each kind (New York's eight, a city's trains apart from its buses), and one feed may carry both
+   * (gtfs.de): kind 'trips' | 'alerts' | 'both', `url` names the feed (one copy per feed; a new copy
+   * replaces that feed's last). bytes = the FeedMessage. → { ok, at (the feed's own time, ms), n } | { ok: false, why }.
    */
-  async realtime({ key, kind, bytes, fetchedAt }) {
+  async realtime({ key, kind, url, bytes, fetchedAt }) {
     let feed;
     try { feed = decodeFeed(new Uint8Array(bytes)); } catch (e) { return { ok: false, why: String(e?.message || e) }; }
     const at = feed.timestamp ? feed.timestamp * 1000 : fetchedAt;
-    const cur = this.rt.get(key) || {};
-    if (kind === 'trips') cur.trips = { at, fetchedAt, byTrip: indexTrips(feed) };
-    else cur.alerts = { at, fetchedAt, feed: { alerts: feed.alerts } };
+    const cur = this.rt.get(key) || { parts: new Map() };
+    const trips = kind === 'trips' || kind === 'both', alerts = kind === 'alerts' || kind === 'both';
+    cur.parts.set(url || kind, { at, fetchedAt, trips: trips ? feed.trips : null, alerts: alerts ? feed.alerts : null });
+    TransitEngine.merge(cur);
     this.rt.set(key, cur);
-    return { ok: true, at, n: kind === 'trips' ? feed.trips.length : feed.alerts.length };
+    return { ok: true, at, n: (trips ? feed.trips.length : 0) + (alerts ? feed.alerts.length : 0) };
+  }
+
+  /** A city's feeds as one: every feed's trip updates in one index, every alert once (by its id, else its text); the oldest copy's age. */
+  static merge(cur) {
+    const parts = [...cur.parts.values()];
+    const tp = parts.filter((x) => x.trips), ap = parts.filter((x) => x.alerts);
+    const oldest = (l) => ({ at: Math.min(...l.map((x) => x.at)), fetchedAt: Math.min(...l.map((x) => x.fetchedAt)) });
+    cur.trips = tp.length ? { ...oldest(tp), index: indexTrips(...tp.map((x) => x.trips)) } : null;
+    if (ap.length) {
+      const seen = new Set(), list = [];
+      for (const x of ap) for (const al of x.alerts) {
+        const k = al.id ? `id:${al.id}` : `text:${JSON.stringify([al.header, al.entities])}`;
+        if (!seen.has(k)) { seen.add(k); list.push(al); }
+      }
+      cur.alerts = { ...oldest(ap), feed: { alerts: list } };
+    } else cur.alerts = null;
   }
 
   /** A journey planned on this device + the city's live feeds → mergeLive's shape + { at, fetchedAt, alerts } | { ok: false }. */

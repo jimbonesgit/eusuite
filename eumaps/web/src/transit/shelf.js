@@ -150,7 +150,9 @@ export function parseCatalogue(json, url, cfg = TIMETABLES) {
     typeof c.file === 'string' && c.bytes > 0 && /^[0-9a-f]{64}$/.test(c.sha256 || '') && c.version;
   // A city's live feeds (bake_transit.py --rt-*) may be written relative to the catalogue, like its file.
   const abs = (u) => { try { return new URL(u, url).href; } catch { return ''; } };
-  const rt = (r) => (r && typeof r === 'object' ? { ...r, ...(r.tripUpdates ? { tripUpdates: abs(r.tripUpdates) } : {}), ...(r.alerts ? { alerts: abs(r.alerts) } : {}) } : undefined);
+  // Each kind is one address or a list of them (bake_transit.py writes a list only when there are several).
+  const absAll = (v) => (Array.isArray(v) ? v.filter((u) => typeof u === 'string').map(abs) : abs(v));
+  const rt = (r) => (r && typeof r === 'object' ? { ...r, ...(r.tripUpdates ? { tripUpdates: absAll(r.tripUpdates) } : {}), ...(r.alerts ? { alerts: absAll(r.alerts) } : {}) } : undefined);
   return json.cities.filter(ok).map((c) => ({ ...c, end: endOf(c), url: new URL(c.file, url).href, ...(c.realtime ? { realtime: rt(c.realtime) } : {}) }));
 }
 

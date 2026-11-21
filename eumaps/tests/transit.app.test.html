@@ -139,8 +139,8 @@
       // the city's own live feed (on by default; nothing about the journey is sent): read when the journey is shown
       {
         ok(await until(() => A.tplan?.live?.src === 'feed'), 'the journey shown: the city\'s own live feed is read');
-        const fed = w.performance.getEntriesByType('resource').filter((e) => /\/rt\/(trip-updates|alerts)\.pb/.test(e.name));
-        ok(fed.length === 2 && fed.every((e) => !/[?&](from|to)/.test(e.name)), `two downloads, the feeds as they are — nothing about the journey in them (${fed.map((e) => e.name.split('/').pop()).join(', ')})`);
+        const fed = w.performance.getEntriesByType('resource').filter((e) => /\/rt\/(trip-updates|alerts|combined)\.pb/.test(e.name));
+        ok(fed.length === 3 && fed.filter((e) => /combined/.test(e.name)).length === 1 && fed.every((e) => !/[?&](from|to)/.test(e.name)), `three downloads (the feed with both trip updates and alerts once), the feeds as they are — nothing about the journey in them (${fed.map((e) => e.name.split('/').pop()).join(', ')})`);
         ok(await until(() => /\+4 min/.test($('#sheet .transit-legs')?.textContent || '')) && /Arrive \(live 08:20\)/.test($('#sheet .transit-legs').textContent), 'the bus 4 min late, the live arrival 08:20');
         ok(/Roadworks on the Ring/.test($('#sheet [data-line="alerts"]')?.textContent || '') && /Live times from Town Transit’s own feed, 40 s old/.test($('#sheet [data-line="live-feed"]').textContent), `the line's alert, and where the live times come from and how old: ${$('#sheet [data-line="live-feed"]')?.textContent}`);
         eq(asked.length, 0, 'no journey server asked');
@@ -149,6 +149,7 @@
         E.openLoose({ key: 'test:centre', source: 'test', osm: null, kind: 'tram_stop', name: 'Centre', label: 'Tram stop', lat: S('C:B').lat, lon: S('C:B').lon, cuisines: [], diet: {}, names: {}, tags: {}, hours: null, hoursRaw: null, general: true });
         ok(await until(() => $('#sheet .departures .dep-row[data-rt="cancelled"]')), 'the board at Centre: the cancelled 08:26 bus is struck through');
         const live = $$('#sheet .departures .dep-row').map((r) => r.dataset.rt);
+        ok(live.includes('180'), `the westbound tram, named in its feed without trip_id (route, start, direction), is +3 at Centre (${live.join(',')})`);
         ok(live.includes('240') && /Live times from Town Transit’s own feed/.test($('#sheet [data-line="dep-source"]').textContent) && /Roadworks/.test($('#sheet .departures [data-line="alerts"]')?.textContent || ''), `rows marked live where the feed knows them (${live.join(',')}), the source and its age, the alert`);
         $('#sheet .card-head .icon-btn').click(); await sleep(60);
         $('#route-pill [data-act="route-pill-open"]').click(); await sleep(150);

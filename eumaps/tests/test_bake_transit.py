@@ -93,6 +93,30 @@ def alerts():
     )
 
 
+def _local(h, m, s=0):
+    """2026-11-16 h:m:s in Berlin → s since 1970 (CET: UTC+1)."""
+    import datetime
+    return int(datetime.datetime(2026, 11, 16, h, m, s, tzinfo=datetime.timezone(datetime.timedelta(hours=1))).timestamp())
+
+def combined():
+    """ONE feed with trip updates AND alerts (as gtfs.de, Tisseo), its trips named WITHOUT trip_id (as HSL):
+    the 08:00 tram 1 WESTBOUND by route + start time + date + direction 1, +3 min from East (the eastbound 08:00
+    has the same route, start and date: only the direction tells them apart); bus E's 08:10 and 08:30 by a stop
+    and its scheduled time only (scheduled_time given; time − delay), +5 and +2 min at Harbour; the roadworks
+    alert again (the same alert in two feeds is said once) and Harbour's lift out of order."""
+    ev = lambda delay=None, time=None, sched=None: b''.join([*([pb_int(1, delay)] if delay is not None else []), *([pb_int(2, time)] if time is not None else []), *([pb_int(4, sched)] if sched is not None else [])])
+    stu = lambda stop, dep: pb_msg(2, pb_msg(3, dep), pb_str(4, stop))
+    period = lambda a, b: pb_msg(1, pb_int(1, a), pb_int(2, b))
+    return feed(
+        pb_msg(2, pb_str(1, 'hsl-1'), pb_msg(3, pb_msg(1, pb_str(2, '08:00:00'), pb_str(3, '20261116'), pb_str(5, 'A'), pb_int(6, 1)), stu('A5', ev(delay=180)))),
+        pb_msg(2, pb_str(1, 'stop-1'), pb_msg(3, pb_msg(1, pb_str(5, 'E')), stu('E1', ev(time=_local(8, 14, 30) + 300, sched=_local(8, 14, 30))))),
+        pb_msg(2, pb_str(1, 'stop-2'), pb_msg(3, pb_msg(1), stu('E1', ev(delay=120, time=_local(8, 34, 30) + 120)))),
+        pb_msg(2, pb_str(1, 'roadworks'), pb_msg(5, period(RT_AT - 86400, RT_AT + 7 * 86400), pb_msg(5, pb_str(2, 'B')), pb_int(6, 10), pb_int(7, 3),
+               pb_tr(10, ('Roadworks on the Ring', 'en'), ('Bauarbeiten am Ring', 'de')), pb_tr(11, ('Line 22 runs up to 5 min late.', 'en')))),
+        pb_msg(2, pb_str(1, 'harbour-lift'), pb_msg(5, pb_msg(5, pb_str(5, 'E1')), pb_int(7, 11), pb_tr(10, ('Harbour: lift out of order', 'en')))),
+    )
+
+
 def hms(s): return f'{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}'
 
 
@@ -100,7 +124,7 @@ def network():
     trips, st = [], []
 
     def trip(tid, route, svc, head, start, stops, hops, dwell=30, pickup=None):
-        trips.append((route, svc, tid, head))
+        trips.append((route, svc, tid, head, '1' if tid.startswith('Ar') else '0'))
         t = start
         for i, s in enumerate(stops):
             if i: t += hops[i - 1] if isinstance(hops, list) else hops
@@ -137,7 +161,7 @@ def write_gtfs(path):
         'calendar_dates.txt': 'service_id,date,exception_type\nWD,20261119,2\nWE,20261119,1\n',
         'stops.txt': 'stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,platform_code\n' + ''.join(
             f'{k},{v[0]},{v[1]:.6f},{v[2]:.6f},{1 if k == "C" else 0},{v[3]},{v[4]}\n' for k, v in STOPS.items()),
-        'trips.txt': 'route_id,service_id,trip_id,trip_headsign\n' + ''.join(f'{r},{s},{t},{h}\n' for r, s, t, h in trips),
+        'trips.txt': 'route_id,service_id,trip_id,trip_headsign,direction_id\n' + ''.join(f'{r},{s},{t},{h},{d}\n' for r, s, t, h, d in trips),
         'stop_times.txt': 'trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type\n' + ''.join(','.join(map(str, r)) + '\n' for r in st),
         'transfers.txt': 'from_stop_id,to_stop_id,transfer_type,min_transfer_time\nC,C,2,180\nA5,E1,3,\n',
     }
@@ -151,7 +175,9 @@ def main():
     os.makedirs(OUT)
     src = os.path.join(OUT, 'town-gtfs.zip')
     n_trips = write_gtfs(src)
-    rt = {'tripUpdates': 'rt/trip-updates.pb', 'alerts': 'rt/alerts.pb', 'source': {'name': 'Town Transit', 'url': 'https://example.invalid/rt', 'licence': 'none'}}
+    # several feeds of each kind, one of them carrying both (written relative: the phone reads them beside catalogue.json)
+    rt = {'tripUpdates': ['rt/trip-updates.pb', 'rt/combined.pb'], 'alerts': ['rt/alerts.pb', 'rt/combined.pb'], 'source': {'name': 'Town Transit', 'url': 'https://example.invalid/rt', 'licence': 'none'},
+          'headers': {'ET-Client-Name': 'jimbonesgit-eumaps'}}
     raw, meta = bt.bake(src, city_id='town', name='Town', start='20261116', days=14, realtime=rt, log=lambda *_: None)
     credit = [{'name': 'made up', 'url': '', 'licence': 'none', 'date': '2026-11-18'}]
     fails = []
@@ -227,10 +253,29 @@ def main():
     check(m['realtime'] == rt and entry['realtime'] == rt, 'the live feeds are in the file and in the catalogue')
     check(len(a['trKey']) == c['trips'] and len(set(a['trKey'])) == c['trips'] and bt.fnv1a32('Ax1') in a['trKey'], 'each trip carries the hash of its trip_id')
     check(m['strings']['stopIds'][ca] == 'C:A' and m['strings']['stationIds'][a['spStation'][ca]] == 'C' and 'B' in m['strings']['routeIds'], 'stop, station and route ids are kept for the live feeds')
-    check('trKey' not in [x[0] for x in plain_meta['sections']] and 'stopIds' not in plain_meta['strings'] and 'realtime' not in plain_meta, f'a city baked without live feeds carries none of it ({len(plain_raw)} bytes raw against {len(raw)})')
+    dirs = [a['trDir'][k] for k in range(c['trips'])]
+    check(len(dirs) == c['trips'] and set(dirs) == {0, 1} and sum(dirs) == len([t for t in network()[0] if t[2].startswith('Ar')]),
+          'each trip carries its direction_id (the westbound trams are 1)')
+    # the command line's live-feed lists → the catalogue's block
+    B = 'https://rt.example.invalid/'
+    one = bt.rt_block([B + 'tu.pb'], [B + 'al.pb'], source='Op|https://op.invalid|CC0')
+    check(one == {'tripUpdates': B + 'tu.pb', 'alerts': B + 'al.pb', 'source': {'name': 'Op', 'url': 'https://op.invalid', 'licence': 'CC0'}}, 'one feed of each kind: written as before (a plain address), so older apps read it')
+    many = bt.rt_block([B + 'tu-a.pb', B + 'tu-b.pb'], [], [B + 'both.pb'], ['et-client-name: jimbonesgit-eumaps'], name='X')
+    check(many == {'tripUpdates': [B + 'tu-a.pb', B + 'tu-b.pb', B + 'both.pb'], 'alerts': B + 'both.pb', 'source': {'name': 'X'}, 'headers': {'ET-Client-Name': 'jimbonesgit-eumaps'}}, f'several trip-updates feeds as a list, a combined feed under both, an allowed header in its own spelling — {many}')
+    entur = bt.rt_block(['https://api.entur.io/realtime/v1/gtfs-rt/trip-updates?datasource=RUT'], name='Oslo')
+    check(entur.get('headers') == {'ET-Client-Name': 'jimbonesgit-eumaps'}, 'Entur\'s feeds get the ET-Client-Name it asks for, unasked')
+    def refused(*args):
+        try: bt.rt_block(*args); return False
+        except ValueError: return True
+    check(refused([B + 'tu.pb'], [], [], ['Authorization: apikey 123']) and refused([B + 'tu.pb'], [], [], ['x-api-key: 1']) and refused([B + 'tu.pb'], [], [], ['ET-Client-Name: two\nlines']),
+          'a header off the closed list (a key) or with a broken value is refused')
+    check(refused(['http://rt.example.invalid/tu.pb']) and refused([B + '{mode}']) and refused([B + 'tu.pb?key=']) and refused([B + f'{i}.pb' for i in range(17)]),
+          'a feed not on https, a placeholder, a key left blank, more than 16 of a kind: refused')
+    check('trKey' not in [x[0] for x in plain_meta['sections']] and 'trDir' not in [x[0] for x in plain_meta['sections']] and 'stopIds' not in plain_meta['strings'] and 'realtime' not in plain_meta, f'a city baked without live feeds carries none of it ({len(plain_raw)} bytes raw against {len(raw)})')
     rtdir = os.path.join(shelf, 'rt'); os.makedirs(rtdir, exist_ok=True)
     open(os.path.join(rtdir, 'trip-updates.pb'), 'wb').write(trip_updates())
     open(os.path.join(rtdir, 'alerts.pb'), 'wb').write(alerts())
+    open(os.path.join(rtdir, 'combined.pb'), 'wb').write(combined())
     with open(os.path.join(OUT, 'town.json'), 'w', encoding='utf-8') as f:
         json.dump({'stops': {k: [v[1], v[2]] for k, v in STOPS.items()}, 'tz': 'Europe/Berlin', 'start': '2026-11-16'}, f, indent=1)
     print(f'\n{len(fails)} failed; timetable {gz} bytes gzip, {len(raw)} raw → {OUT}')

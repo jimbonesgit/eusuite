@@ -24,8 +24,13 @@ Keys (only some STATIC downloads need one, e.g. Trafiklab, TfNSW) come from envi
 variables, or from bake/feeds/keys.env (gitignored; lines NAME=value). The variable each city
 needs is in its catalogue row (static.key.env).
 
-Downloads send the User-Agent in EUMAPS_USER_AGENT (default "eumaps-timetable-baker"); some
-publishers (OVapi, ZDiTM) ask for one that says who you are.
+Downloads send the User-Agent in EUMAPS_USER_AGENT (default
+"eumaps-timetable-baker (+https://jimbonesgit.github.io/eumaps-layer/)"); some publishers (OVapi,
+ZDiTM) ask for one that says who is asking. It names the app and its page, never a person.
+
+A city's live feeds may be several per kind (rt.trip_updates / rt.alerts: one address or a list);
+an address under both is one feed carrying both (--rt-feed); rt.headers (e.g. Entur's
+ET-Client-Name) go to the baker as --rt-header and on into the catalogue the phones read.
 """
 import argparse, datetime, hashlib, json, os, shutil, subprocess, sys, time, urllib.request, zipfile
 from urllib.parse import urlencode, urlparse, urlunparse, parse_qsl
@@ -56,19 +61,29 @@ def is_plain_url(u):
     return bool(u) and u.startswith(('https://', 'http://')) and ' ' not in u
 
 
+def as_list(v):
+    """A catalogue address field: one address, a list of them, or nothing."""
+    return [u for u in (v if isinstance(v, list) else [v]) if u]
+
+
 def rt_usable(c):
-    """(trip_updates, alerts, why_not) — live feeds only for 'ready' rows with clean https addresses."""
+    """(trip_updates, alerts, both, headers, why_not) — live feeds only for 'ready' rows with clean https addresses.
+
+    trip_updates / alerts may each be one address or a list; an address under both is ONE feed carrying both
+    (gtfs.de): it goes to the baker as --rt-feed, so the phone fetches it once and reads it for both."""
     rt = c.get('rt') or {}
-    tu, al = rt.get('trip_updates'), rt.get('alerts')
+    tu, al = as_list(rt.get('trip_updates')), as_list(rt.get('alerts'))
     if not (tu or al):
-        return None, None, 'no live feed'
+        return [], [], [], {}, 'no live feed'
     if c['status'] != 'ready':
-        return None, None, f'live feeds left out (status: {c["status"]})'
-    ok = lambda u: u if (u and u.startswith('https://') and ' ' not in u and '{' not in u and not u.rstrip().endswith('=')) else None
-    tu, al = ok(tu), ok(al)
+        return [], [], [], {}, f'live feeds left out (status: {c["status"]})'
+    ok = lambda u: u.startswith('https://') and ' ' not in u and '{' not in u and not u.rstrip().endswith('=')
+    tu, al = [u for u in tu if ok(u)], [u for u in al if ok(u)]
     if not (tu or al):
-        return None, None, 'live feed address is not plain https'
-    return tu, al, ''
+        return [], [], [], {}, 'live feed address is not plain https'
+    both = [u for u in tu if u in al]
+    tu, al = [u for u in tu if u not in both], [u for u in al if u not in both]
+    return tu, al, both, dict(rt.get('headers') or {}), ''
 
 
 def store_path(c, shared):
@@ -98,7 +113,7 @@ def with_key(url, key_spec, keys):
 def download(url, headers, dest, log):
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     part = dest + '.part'
-    req = urllib.request.Request(url, headers={'User-Agent': os.environ.get('EUMAPS_USER_AGENT', 'eumaps-timetable-baker'),
+    req = urllib.request.Request(url, headers={'User-Agent': os.environ.get('EUMAPS_USER_AGENT', 'eumaps-timetable-baker (+https://jimbonesgit.github.io/eumaps-layer/)'),
                                                'Accept-Encoding': 'identity', **headers})
     t0 = time.time()
     with urllib.request.urlopen(req, timeout=120) as r, open(part, 'wb') as f:
@@ -156,14 +171,22 @@ def one(c, a, keys, shared, log):
         cmd += ['--bbox', b['bbox']]
     if c.get('credit'):
         cmd += ['--source', f'{c["credit"]}|{datetime.date.today().isoformat()}']
-    tu, al, why_no_rt = rt_usable(c) if not a.no_live else (None, None, 'live feeds left out (--no-live)')
-    if tu:
-        cmd += ['--rt-trip-updates', tu]
-    if al:
-        cmd += ['--rt-alerts', al]
-    if (tu or al) and c.get('rt_credit'):
+    tu, al, both, headers, why_no_rt = rt_usable(c) if not a.no_live else ([], [], [], {}, 'live feeds left out (--no-live)')
+    for u in tu:
+        cmd += ['--rt-trip-updates', u]
+    for u in al:
+        cmd += ['--rt-alerts', u]
+    for u in both:
+        cmd += ['--rt-feed', u]
+    any_rt = tu or al or both
+    for k, v in headers.items():
+        if any_rt:
+            cmd += ['--rt-header', f'{k}: {v}']
+    if any_rt and c.get('rt_credit'):
         cmd += ['--rt-source', c['rt_credit']]
-    live = 'live: ' + ', '.join(x for x, u in (('trip updates', tu), ('alerts', al)) if u) if (tu or al) else why_no_rt
+    count = lambda n, word: f'{n} {word}' + ('s' if n > 1 else '')
+    live = ('live: ' + ', '.join(x for x in (tu and count(len(tu), 'trip-updates feed'), al and count(len(al), 'alerts feed'),
+                                               both and count(len(both), 'feed with both')) if x)) if any_rt else why_no_rt
     if a.dry_run:
         log('  would run: ' + ' '.join(repr(x) if ' ' in x else x for x in cmd))
         return 'dry run', live

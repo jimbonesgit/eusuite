@@ -183,7 +183,8 @@ async function boot() {
   // the city they are in, by itself, once eumaps knows where they are (cityHere).
   app.shelf = new Shelf({ catalogueUrl: timetablesUrl });
   app.travel = new Travel({ onChange: onTravelChange, ...(app.shelf.store.shared ? {} : { transitRead: (c) => readStored(c, app.shelf.store) }) });
-  app.rtFeeds = new RealtimeFeeds({ send: (key, kind, bytes, fetchedAt) => app.travel.transit.realtime({ key, kind, bytes, fetchedAt }) });
+  // (In the app, the app adds the headers an operator asks for and its User-Agent itself: the page's GET stays plain.)
+  app.rtFeeds = new RealtimeFeeds({ pageHeaders: !IN_ANDROID_APP, send: (key, kind, bytes, fetchedAt, url) => app.travel.transit.realtime({ key, kind, url, bytes, fetchedAt }) });
   refreshShelf().then(() => app.shelf.sweep()).then(() => app.shelf.keepUpToDate()).then((done) => {
     if (done?.length) { refreshShelf(); setStatus(`Timetable kept up to date: ${done.length} cit${done.length === 1 ? 'y' : 'ies'} refreshed.`); }
   }).catch(() => {});
@@ -2931,8 +2932,9 @@ function timetablesUrl() { return app.prefs.timetablesUrl?.trim() || TIMETABLES.
 async function refreshShelf() {
   const kept = await app.shelf.list();
   app.travel?.setCities(kept);
-  // The Android app reads a city's live feeds for the page (an operator's address seldom allows a web page to read it): exactly these addresses, nothing else.
-  if (IN_ANDROID_APP) { try { window.EumapsAndroid?.realtimeFeeds?.(JSON.stringify(kept.flatMap((c) => feedsOf(c).map((f) => f.url)))); } catch { /* an older app */ } }
+  // The Android app reads a city's live feeds for the page (an operator's address seldom allows a web page to read it): exactly these
+  // addresses, nothing else, each with the headers its operator asks for (the catalogue's, from a closed list — realtime.js FEED_HEADERS).
+  if (IN_ANDROID_APP) { try { window.EumapsAndroid?.realtimeFeeds?.(JSON.stringify(kept.flatMap((c) => feedsOf(c).map((f) => ({ url: f.url, headers: f.headers }))))); } catch { /* an older app */ } }
   app.cardDirty = true;
   return kept;
 }
