@@ -38,6 +38,12 @@ object AppBlocks {
     const val GENTLE_WAIT_S = 10
     /** Gentle: how long an app opened anyway stays open. */
     const val GENTLE_PASS_MIN = 5
+    /**
+     * Firm: the wait before an emergency end takes effect (Jim, 2026-11-21:
+     * "emergency end with a wait"). A visible countdown on euhome's block
+     * screen, cancellable; the book refuses an emergency end asked sooner.
+     */
+    const val EMERGENCY_WAIT_S = 60
     /** How long finished blocks are kept for eumeter to collect. */
     const val KEEP_MS = 30L * 24 * 3_600_000L
 
@@ -85,6 +91,9 @@ object AppBlocks {
         "com.android.mms", "com.google.android.apps.messaging", "com.samsung.android.messaging",
         // clocks and alarms
         "com.android.deskclock", "com.google.android.deskclock", "com.sec.android.app.clockpackage",
+        // Android's Settings (Jim, 2026-11-21: "keep settings open"): open in every
+        // mode, so a person can always reach euhome's switch and turn blocking off
+        "com.android.settings", "com.google.android.settings.intelligence", "com.samsung.android.settings",
     )
 
     fun isEssential(pkg: String, deviceEssentials: Set<String> = emptySet()): Boolean =
@@ -113,6 +122,17 @@ object AppBlocks {
         val endedHow: String? = null,
         val tzOffsetMin: Int? = null,
         val tzId: String? = null,
+        /**
+         * LET THROUGH (Jim, 2026-11-21): null = off — the block keeps apps
+         * closed and nothing else. Set = while it runs, calls and messages
+         * from these people and sets ([LetThrough] keys) come as usual and
+         * everyone else's are held quietly until it ends. Empty = nobody.
+         */
+        val through: Set<String>? = null,
+        /** Let through: messages and calls it held quietly. */
+        val held: Int = 0,
+        /** Firm: seconds an emergency end waits ([EMERGENCY_WAIT_S]). */
+        val emergencyWaitS: Int = EMERGENCY_WAIT_S,
     ) {
         val finished: Boolean get() = endedAt != null
         fun live(now: Long): Boolean = endedAt == null && now >= startAt && now < endAt
@@ -142,6 +162,9 @@ object AppBlocks {
         put("apps", b.apps); put("attempts", b.attempts); put("openedAnyway", b.openedAnyway)
         b.endedAt?.let { put("endedAt", it) }; b.endedHow?.let { put("endedHow", it) }
         b.tzOffsetMin?.let { put("tzOffsetMin", it) }; b.tzId?.let { put("tzId", it) }
+        b.through?.let { t -> put("through", JSONArray().also { a -> t.sorted().forEach { a.put(it) } }) }
+        if (b.held > 0) put("held", b.held)
+        if (b.emergencyWaitS != EMERGENCY_WAIT_S) put("emergencyWaitS", b.emergencyWaitS)
     }
 
     fun fromJson(o: JSONObject?): Block? = runCatching {
@@ -163,6 +186,9 @@ object AppBlocks {
             endedHow = o.optString("endedHow").takeIf { it.isNotBlank() },
             tzOffsetMin = if (o.has("tzOffsetMin") && !o.isNull("tzOffsetMin")) o.getInt("tzOffsetMin") else null,
             tzId = o.optString("tzId").takeIf { it.isNotBlank() },
+            through = o.optJSONArray("through")?.let { a -> (0 until a.length()).map { a.optString(it, "") }.filter { it.isNotBlank() }.toSet() },
+            held = o.optInt("held", 0),
+            emergencyWaitS = o.optInt("emergencyWaitS", EMERGENCY_WAIT_S).coerceIn(0, 3600),
         )
     }.getOrNull()
 
@@ -233,19 +259,22 @@ object AppBlocks {
             if (b.endAt <= b.startAt || b.endAt - b.startAt > MAX_MS) return Answer(false, "length")
             if (b.startAt > now + AHEAD_MS) return Answer(false, "ahead")
             if (b.what == What.BLOCK && b.packages.isEmpty()) return Answer(false, "nothing")
-            val kept = b.copy(apps = apps, attempts = 0, openedAnyway = 0, endedAt = null, endedHow = null)
+            val kept = b.copy(apps = apps, attempts = 0, openedAnyway = 0, held = 0, endedAt = null, endedHow = null)
             blocks[b.id] = kept
             return Answer(true, null, kept)
         }
 
         /**
-         * Ends block [id] before its time. A firm block only as an
-         * [emergency] (euhome's own screen); a gentle one any time.
+         * Ends block [id] before its time. A gentle one any time. A firm one
+         * only as an emergency from euhome's own screen, and only once its
+         * wait has run: [emergencyAskedAt] is when the countdown began, and
+         * an end asked before [Block.emergencyWaitS] has passed is refused.
          */
-        fun stop(id: String, now: Long, emergency: Boolean = false): Answer {
+        fun stop(id: String, now: Long, emergencyAskedAt: Long? = null): Answer {
             val b = blocks[id] ?: return Answer(false, "unknown")
             if (b.finished || now >= b.endAt) return Answer(true, "over", reconcileOne(b, now))
-            if (b.firm && !emergency) return Answer(false, "firm", b)
+            if (b.firm && emergencyAskedAt == null) return Answer(false, "firm", b)
+            if (b.firm && !EmergencyWait(emergencyAskedAt!!, b.emergencyWaitS).done(now)) return Answer(false, "wait", b)
             val done = b.copy(endedAt = maxOf(now, b.startAt), endedHow = if (b.firm) END_EMERGENCY else END_STOPPED)
             blocks[id] = done
             if (active(now).none { !it.firm }) passes.clear()
@@ -285,6 +314,20 @@ object AppBlocks {
             val holding = if (pass) by.filter { it.firm } else by
             return holding.maxByOrNull { it.endAt }
         }
+
+        /** Let through: one message or call [id] held quietly. */
+        fun heldOne(id: String) { blocks[id]?.let { blocks[id] = it.copy(held = it.held + 1) } }
+
+        /**
+         * The let-through blocks live at [now] — what quiets calls and
+         * messages. Empty = nothing is held. Several: a person gets through
+         * only if every one of them lets them ([LetThrough.admitsAll]), as an
+         * app is closed if any block closes it.
+         */
+        fun quieting(now: Long): List<Block> = blocks.values.filter { it.live(now) && it.through != null }
+
+        /** The soonest end still to come (euhome wakes then to settle and release). */
+        fun nextEnd(now: Long): Long? = blocks.values.filter { !it.finished && it.endAt > now }.minOfOrNull { it.endAt }
 
         /** One open stopped by [id]. */
         fun attempt(id: String) { blocks[id]?.let { blocks[id] = it.copy(attempts = it.attempts + 1) } }
@@ -340,11 +383,28 @@ object AppBlocks {
     fun subjectOf(b: Block): String = listOf(
         "routine" to b.routineUid, "what" to b.what.key, "apps" to b.apps.toString(),
         "ended" to (b.endedHow ?: END_TIME), "opened" to b.openedAnyway.toString(),
-    ).joinToString(";") { (k, v) -> k + "=" + v.replace(";", "").replace("=", "") }
+    ).let { if (b.through != null) it + ("held" to b.held.toString()) else it }.joinToString(";") { (k, v) -> k + "=" + v.replace(";", "").replace("=", "") }
 
-    /** A row's subject read back: "routine", "what", "apps", "ended", "opened". */
+    /** A row's subject read back: "routine", "what", "apps", "ended", "opened", and "held" for a let-through block. */
     fun subjectFields(subject: String): Map<String, String> =
         subject.split(';').mapNotNull { p -> p.indexOf('=').takeIf { it > 0 }?.let { p.substring(0, it) to p.substring(it + 1) } }.toMap()
+
+    // ── The emergency end's wait ──────────────────────────────────────────
+
+    /**
+     * A firm block's emergency end, counting down: begun at [startedAt],
+     * done after [waitS] seconds. Plain state, so euhome's screen and the
+     * book read the same rule. Leaving the screen or "Keep the block"
+     * drops it; nothing is kept.
+     */
+    data class EmergencyWait(val startedAt: Long, val waitS: Int = EMERGENCY_WAIT_S) {
+        /** Whole seconds still to wait, rounded up (0 = done). */
+        fun remaining(now: Long): Int {
+            val left = startedAt + waitS * 1000L - now
+            return if (left <= 0) 0 else ((left + 999) / 1000).toInt()
+        }
+        fun done(now: Long): Boolean = now >= startedAt + waitS * 1000L
+    }
 
     // ── Words ─────────────────────────────────────────────────────────────
 

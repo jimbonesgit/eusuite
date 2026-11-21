@@ -50,7 +50,7 @@ class NotifService : NotificationListenerService() {
     }
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         rebuild()
-        if (sbn != null) Bell.removed(sbn)
+        if (sbn != null) Bell.removed(this, sbn)
     }
 
     private fun rebuild() {

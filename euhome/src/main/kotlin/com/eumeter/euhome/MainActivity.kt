@@ -105,7 +105,14 @@ class MainActivity : ComponentActivity() {
         blocks = runCatching { Blocks.pending(this) }.getOrDefault(emptyList())
         // blocking in use: its notification's channel exists, so Android can ask here (once) whether euhome may post it
         if (blockOn || blocks.isNotEmpty()) Blocks.prepareChannel(this)
+        contactsOn = People.allowed(this)
+        screenOn = CallGate.held(this)
+        if (contactsOn) People.forget()
+        runCatching { Quiet.settle(this) }
     }
+    /** Let through during a block (People, CallGate, Quiet): its grants. */
+    private var contactsOn by mutableStateOf(false)
+    private var screenOn by mutableStateOf(false)
     /** App blocking (Blocks): its switch, and what runs now. */
     private var blockOn by mutableStateOf(false)
     private var blocks by mutableStateOf<List<com.eumeter.common.AppBlocks.Block>>(emptyList())
@@ -133,8 +140,38 @@ class MainActivity : ComponentActivity() {
             // eumeter's first Block apps step (docs/ROUTINES.md §8): the page
             // shows its section, and Android's switch is one tap on
             "block" -> Blocks.prepareChannel(this)
+            // a Block apps step's "let through" was turned on: the page shows its section,
+            // each grant explained, each asked only by its own button
+            "through" -> Blocks.prepareChannel(this)
         }
     }
+
+    /**
+     * Contacts, for let through. Asked once with Android's question; after a
+     * no it is never asked again — the button then opens euhome's own page in
+     * Android's settings, where the person may allow it themselves.
+     */
+    private fun askContacts() {
+        val p = getSharedPreferences("asks", Context.MODE_PRIVATE)
+        if (p.getBoolean("contactsAsked", false)) runCatching {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        } else {
+            p.edit().putBoolean("contactsAsked", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), 8)
+        }
+    }
+
+    /** The call-screening role, the same way: Android's question once, then the phone's default-apps page. */
+    private fun askScreening() {
+        val p = getSharedPreferences("asks", Context.MODE_PRIVATE)
+        val ask = CallGate.ask(this)
+        if (ask != null && !p.getBoolean("screenAsked", false)) {
+            p.edit().putBoolean("screenAsked", true).apply()
+            @Suppress("DEPRECATION")
+            runCatching { startActivityForResult(ask, 9) }
+        } else runCatching { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
+    }
+
     private fun askBluetooth() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         // Android stops showing its question after it was refused twice; a press then did nothing at all.
@@ -158,7 +195,7 @@ class MainActivity : ComponentActivity() {
     private var settingsOn by mutableStateOf(false)
 
     companion object {
-        /** Extra naming the one grant to go to: "bluetooth" | "dnd" | "settings" | "service" | "notifs" | "block". */
+        /** Extra naming the one grant to go to: "bluetooth" | "dnd" | "settings" | "service" | "notifs" | "block" | "through". */
         const val EXTRA_ASK = "com.eumeter.euhome.ASK"
     }
     private var notifCount by mutableStateOf(0)
@@ -251,7 +288,8 @@ class MainActivity : ComponentActivity() {
                     "App blocking",
                     "Lets a routine in eumeter keep chosen apps closed for a while — everything but the essentials, or a list you choose. " +
                         "euhome is told only which app comes to the front, and acts only while a block runs. " +
-                        "Calls, emergency calls, texts, alarms, eumeter, euclock and the home screen always open.",
+                        "Calls, emergency calls, texts, alarms, eumeter, euclock, the home screen and Android's Settings always open — " +
+                        "so you can always switch this off there, even during a firm block.",
                 )
                 Spacer(Modifier.height(12.dp))
                 State(blockOn, "Switched on.", "Switched off — turn on “euhome · App blocking” under Accessibility.")
@@ -268,6 +306,40 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
+                // LET THROUGH (docs/ROUTINES.md §8.6): only for a block whose step
+                // says so; each grant here, explained, asked by its own button.
+                Spacer(Modifier.height(24.dp))
+                EuSection(
+                    "Let people through a block",
+                    "When a routine's block lets chosen people through, their calls ring and their messages sound as usual, " +
+                        "and everyone else's wait quietly until the block ends — then one notification says what came, and eumeter's bell has them. " +
+                        "Alarms always ring. A second call from the same number within 15 minutes rings too. " +
+                        "Nothing here is used unless a block asks for it.",
+                )
+                Spacer(Modifier.height(12.dp))
+                Grant("Knowing who calls or writes, and your groups", "Contacts", contactsOn) { askContacts() }
+                Text(
+                    "Read on this phone only. eumeter gets the names of your groups and people to choose from — never a number.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Grant("Silencing calls from everyone else", "Caller ID & spam (call screening)", screenOn) { askScreening() }
+                    Text(
+                        "A call that isn't let through still shows on screen to answer, and is in missed calls; it just doesn't ring. " +
+                            "If another app screens your calls now, this takes its place.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Grant("Keeping the phone quiet meanwhile", "Do not disturb access", dndOn) {
+                        runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    State(notifsOn, "Messages — notification access allowed (above).", "Messages — allow notification access above.")
+                } else Text(
+                    "Letting people through a block needs Android 10 or newer.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 // QUICK-SETTINGS SWITCHES (Jim, 2026-11-07): the few Android
                 // lets any app flip, each behind its own grant.
                 Spacer(Modifier.height(24.dp))

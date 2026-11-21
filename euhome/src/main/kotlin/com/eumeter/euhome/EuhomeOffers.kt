@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import com.eumeter.common.AppBlocks
 import com.eumeter.common.EuApps
+import com.eumeter.common.LetThrough
 import com.eumeter.common.UseRows
 import com.eumeter.seam.EuOffers
 
@@ -15,7 +16,7 @@ import com.eumeter.seam.EuOffers
  * as if euhome were absent.
  */
 class EuhomeOffers : EuOffers {
-    override fun offers(ctx: Context): List<String> = listOf(AppBlocks.OP_START, AppBlocks.OP_STOP, AppBlocks.OP_STATE, "use")
+    override fun offers(ctx: Context): List<String> = listOf(AppBlocks.OP_START, AppBlocks.OP_STOP, AppBlocks.OP_STATE, LetThrough.OP_PEOPLE, "use")
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?): Bundle? = null
 
@@ -41,6 +42,9 @@ class EuhomeOffers : EuOffers {
                 putBoolean("ready", Blocks.ready(ctx))
                 putString("blocks", AppBlocks.listJson(Blocks.pending(ctx)))
             }
+            // LET THROUGH (§8.6): the sets and people eumeter's chooser may show — names
+            // and keys only, never a number — and what euhome has to apply a choice
+            LetThrough.OP_PEOPLE -> Bundle().apply { putString("offer", People.offer(ctx).toJson()) }
             // block-use rows: finished blocks, for eumeter's record (FamilyUseImportUseCase)
             "use" -> {
                 val parts = arg?.split("..")

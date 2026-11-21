@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.eumeter.common.AppBlocks
-import com.eumeter.look.EuConfirm
 import com.eumeter.look.EuFamily
 import com.eumeter.look.EuLabel
 import kotlinx.coroutines.delay
@@ -42,13 +41,22 @@ import kotlinx.coroutines.delay
  * when. Home is the main way on; the phone is always one tap away.
  *
  * Firm: nothing opens the app before the end. "Emergency: end this block"
- * asks once, ends it, and the row in eumeter's record says it ended in an
- * emergency. Gentle: after a short pause "Open anyway" opens the app for a
+ * starts a visible countdown (AppBlocks.EMERGENCY_WAIT_S, a minute; Jim,
+ * 2026-11-21: "emergency end with a wait"); "Keep the block" or leaving
+ * this screen cancels it; at zero the block ends and the row in eumeter's
+ * record says it ended in an emergency. Gentle: after a short pause "Open anyway" opens the app for a
  * few minutes, and the block can be ended.
  */
 class BlockedActivity : ComponentActivity() {
     private var blockId by mutableStateOf("")
     private var pkg by mutableStateOf("")
+    /** The emergency end's countdown, while one runs (null = none). Leaving the screen drops it. */
+    private var emergency by mutableStateOf<AppBlocks.EmergencyWait?>(null)
+
+    override fun onStop() {
+        super.onStop()
+        emergency = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,7 +82,9 @@ class BlockedActivity : ComponentActivity() {
     }
 
     private fun read(i: Intent?) {
-        blockId = i?.getStringExtra(EXTRA_ID).orEmpty()
+        val id = i?.getStringExtra(EXTRA_ID).orEmpty()
+        if (id != blockId) emergency = null
+        blockId = id
         pkg = i?.getStringExtra(EXTRA_PKG).orEmpty()
     }
 
@@ -96,7 +106,6 @@ class BlockedActivity : ComponentActivity() {
     private fun Screen() {
         val block = remember(blockId) { Blocks.get(this, blockId) }
         val name = remember(pkg) { appName(pkg) }
-        var askEnd by remember { mutableStateOf(false) }
         Column(
             Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -141,19 +150,40 @@ class BlockedActivity : ComponentActivity() {
                 }) { EuLabel(if (wait > 0) "Open anyway in $wait s" else "Open anyway for ${AppBlocks.GENTLE_PASS_MIN} minutes") }
                 TextButton(onClick = { Blocks.stop(this@BlockedActivity, block.id); finish() }) { EuLabel("End this block") }
             } else {
-                TextButton(onClick = { askEnd = true }) {
-                    EuLabel("Emergency: end this block", color = MaterialTheme.colorScheme.error)
+                val wait = emergency
+                if (wait == null) {
+                    TextButton(onClick = { emergency = AppBlocks.EmergencyWait(System.currentTimeMillis(), block.emergencyWaitS) }) {
+                        EuLabel("Emergency: end this block", color = MaterialTheme.colorScheme.error)
+                    }
+                } else {
+                    // THE WAIT: counted down where it can be seen; at zero the block ends.
+                    var left by remember(wait) { mutableStateOf(wait.remaining(System.currentTimeMillis())) }
+                    LaunchedEffect(wait) {
+                        while (!wait.done(System.currentTimeMillis())) { left = wait.remaining(System.currentTimeMillis()); delay(250L) }
+                        left = 0
+                        val a = Blocks.stop(this@BlockedActivity, block.id, emergencyAskedAt = wait.startedAt)
+                        emergency = null
+                        if (a.ok) finish()
+                    }
+                    Text(
+                        "Ending “${block.routineName}” in $left s",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Every app opens again, and eumeter's record will say this block was ended early in an emergency. " +
+                            "Leaving this screen keeps the block.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(onClick = { emergency = null }) { EuLabel("Keep the block") }
                 }
             }
         }
-        if (askEnd && block != null) EuConfirm(
-            title = "End “${block.routineName}” now?",
-            text = "Every app opens again. eumeter's record will say this block was ended early in an emergency.",
-            confirm = "End it",
-            destructive = true,
-            onConfirm = { askEnd = false; Blocks.stop(this, block.id, emergency = true); finish() },
-            onDismiss = { askEnd = false },
-        )
     }
 
     companion object {

@@ -37,6 +37,16 @@
          An install-time permission, no prompt. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- LET THROUGH DURING A BLOCK (docs/ROUTINES.md §8.6): contacts, to
+         know whose call or message it is and to offer the person's own
+         groups ("Family") in eumeter's chooser. Asked on euhome's page only
+         once the person turns "let through" on, never again after a no;
+         never in eumeter. A block's end wakes euhome to lift the quiet on
+         time (exact alarm: granted at install for an app targeting 32, no
+         prompt). -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
     <!-- The seam eumeter speaks over — signature-level, our own apps only.
          Same definition as eumeter's; co-installation is fine.
          NOTE the two services below keep their com.eumeter.eulock class
@@ -83,6 +93,10 @@
         </intent>
         <intent>
             <action android:name="android.view.InputMethod" />
+        </intent>
+        <!-- Android's Settings, always open in a block -->
+        <intent>
+            <action android:name="android.settings.SETTINGS" />
         </intent>
     </queries>
 
@@ -185,6 +199,19 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- LET THROUGH (docs/ROUTINES.md §8.6): Android hands each incoming
+             call here before it rings, once the person gives euhome the
+             "call screening" role. Only while a let-through block runs does
+             it silence a call (never reject it); otherwise every call is as usual. -->
+        <service
+            android:name=".CallGate"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
 
         <!-- NOTIFICATION PRESENCE (Jim, 2026-10-29): which apps have a
              notification right now. AND EUMETER'S BELL (2026-11-20), only

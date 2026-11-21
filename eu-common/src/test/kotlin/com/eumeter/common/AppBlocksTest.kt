@@ -114,11 +114,60 @@ class AppBlocksTest {
         val refused = book.stop("b1", t0 + 60_000)
         assertFalse(refused.ok); assertEquals("firm", refused.why)
         assertNotNull(book.blockerOf("com.instagram.android", t0 + 60_000))
-        val emergency = book.stop("b1", t0 + 120_000, emergency = true)
+        // the emergency end waits: asked at +60 s, refused until its 60 s have run
+        val early = book.stop("b1", t0 + 119_999, emergencyAskedAt = t0 + 60_000)
+        assertFalse(early.ok); assertEquals("wait", early.why)
+        assertNotNull(book.blockerOf("com.instagram.android", t0 + 119_999))
+        val emergency = book.stop("b1", t0 + 120_000, emergencyAskedAt = t0 + 60_000)
         assertTrue(emergency.ok)
         assertEquals(AppBlocks.END_EMERGENCY, book.get("b1")!!.endedHow)
         assertEquals(t0 + 120_000, book.get("b1")!!.endedAt)
         assertNull(book.blockerOf("com.instagram.android", t0 + 130_000))
+    }
+
+    @Test fun theEmergencyCountdownCountsWholeSecondsAndEnds() {
+        val w = AppBlocks.EmergencyWait(startedAt = t0)
+        assertEquals(AppBlocks.EMERGENCY_WAIT_S, w.remaining(t0))
+        assertEquals(60, w.remaining(t0 + 1))          // rounded up: never "0 s" while still waiting
+        assertEquals(1, w.remaining(t0 + 59_001))
+        assertFalse(w.done(t0 + 59_999))
+        assertEquals(0, w.remaining(t0 + 60_000))
+        assertTrue(w.done(t0 + 60_000))
+        assertTrue(AppBlocks.EmergencyWait(t0, 0).done(t0))
+    }
+
+    @Test fun aGentleBlockNeedsNoWait() {
+        val book = AppBlocks.Book()
+        book.start(block(firm = false), t0)
+        assertTrue(book.stop("b1", t0 + 1000).ok)
+        assertEquals(AppBlocks.END_STOPPED, book.get("b1")!!.endedHow)
+    }
+
+    @Test fun settingsAreAlwaysOpen() {
+        for (what in AppBlocks.What.entries) {
+            val b = block(what = what, pkgs = setOf("com.android.settings"))
+            assertFalse(b.blocks("com.android.settings", t0 + 1))
+        }
+    }
+
+    @Test fun letThroughRoundTripsAndCountsHeld() {
+        val b = block().copy(through = setOf("g:Family", LetThrough.STARRED))
+        val back = AppBlocks.parse(AppBlocks.toJson(b).toString())!!
+        assertEquals(setOf("g:Family", LetThrough.STARRED), back.through)
+        // off stays off (null), on with nobody stays on (empty)
+        assertNull(AppBlocks.parse(AppBlocks.toJson(block()).toString())!!.through)
+        assertEquals(emptySet<String>(), AppBlocks.parse(AppBlocks.toJson(block().copy(through = emptySet())).toString())!!.through)
+
+        val book = AppBlocks.Book()
+        book.start(b, t0); book.start(block(id = "b2"), t0)
+        assertEquals(listOf("b1"), book.quieting(t0 + 1).map { it.id })
+        book.heldOne("b1"); book.heldOne("b1")
+        book.reconcile(b.endAt)
+        assertTrue(book.quieting(b.endAt).isEmpty())
+        assertEquals(2, book.get("b1")!!.held)
+        assertEquals("2", AppBlocks.subjectFields(AppBlocks.rowOf(book.get("b1")!!).subject)["held"])
+        assertNull(AppBlocks.subjectFields(AppBlocks.rowOf(book.get("b2")!!).subject)["held"])
+        assertEquals(b.endAt, AppBlocks.Book().also { it.start(b, t0) }.nextEnd(t0))
     }
 
     @Test fun aGentleBlockEndsWhenAskedAndGivesPasses() {

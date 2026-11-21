@@ -61,28 +61,89 @@ object Blocks {
         val a = b.start(asked, now, apps)
         if (a.ok && a.why == null) { save(ctx, b); a.block?.let { notify(ctx, it) } }
         a
-    }
+    }.also { if (it.ok && it.why == null) changed(ctx, emptyList()) }
 
-    /** Ends block [id] early: a gentle one when asked; a firm one only with [emergency] (euhome's own screen). */
-    fun stop(ctx: Context, id: String, emergency: Boolean = false): AppBlocks.Answer = synchronized(lock) {
+    /**
+     * Ends block [id] early: a gentle one when asked; a firm one only from
+     * euhome's own screen, once its emergency countdown begun at
+     * [emergencyAskedAt] has run (AppBlocks.EmergencyWait).
+     */
+    fun stop(ctx: Context, id: String, emergencyAskedAt: Long? = null): AppBlocks.Answer = synchronized(lock) {
         val b = book(ctx)
-        val a = b.stop(id, System.currentTimeMillis(), emergency)
+        val a = b.stop(id, System.currentTimeMillis(), emergencyAskedAt)
         if (a.ok) { save(ctx, b); cancel(ctx, id) }
         a
-    }
+    }.also { a -> if (a.ok) changed(ctx, listOfNotNull(a.block)) }
 
     /** Running or about to (for eumeter's routine line and euhome's page). */
-    fun pending(ctx: Context): List<AppBlocks.Block> = synchronized(lock) {
-        val b = book(ctx); val now = System.currentTimeMillis()
-        if (b.reconcile(now).isNotEmpty()) save(ctx, b)
-        b.pending(now)
+    fun pending(ctx: Context): List<AppBlocks.Block> {
+        var ended: List<AppBlocks.Block> = emptyList()
+        val out = synchronized(lock) {
+            val b = book(ctx); val now = System.currentTimeMillis()
+            ended = b.reconcile(now)
+            if (ended.isNotEmpty()) save(ctx, b)
+            b.pending(now)
+        }
+        if (ended.isNotEmpty()) changed(ctx, ended)
+        return out
     }
 
     /** Finished blocks that began in [from, to], as eumeter's rows. */
-    fun rows(ctx: Context, from: Long, to: Long) = synchronized(lock) {
-        val b = book(ctx)
-        if (b.reconcile(System.currentTimeMillis()).isNotEmpty()) save(ctx, b)
-        b.rows(from, to)
+    fun rows(ctx: Context, from: Long, to: Long): List<com.eumeter.common.UseRows.Row> {
+        var ended: List<AppBlocks.Block> = emptyList()
+        val out = synchronized(lock) {
+            val b = book(ctx)
+            ended = b.reconcile(System.currentTimeMillis())
+            if (ended.isNotEmpty()) save(ctx, b)
+            b.rows(from, to)
+        }
+        if (ended.isNotEmpty()) changed(ctx, ended)
+        return out
+    }
+
+    /** The let-through blocks running now: their choices (Quiet; LetThrough.admitsAll). */
+    fun quieting(ctx: Context): List<AppBlocks.Block> {
+        if (!anyPending && book != null) return emptyList()
+        var ended: List<AppBlocks.Block> = emptyList()
+        val out = synchronized(lock) {
+            val b = book(ctx); val now = System.currentTimeMillis()
+            ended = b.reconcile(now)
+            if (ended.isNotEmpty()) save(ctx, b)
+            b.quieting(now)
+        }
+        if (ended.isNotEmpty()) changed(ctx, ended)
+        return out
+    }
+
+    /** Let through: one call or message block [id] held quietly. */
+    fun heldOne(ctx: Context, id: String) = synchronized(lock) { val b = book(ctx); b.heldOne(id); save(ctx, b) }
+
+    /**
+     * After a block began or ended: calls and messages quieted or let go
+     * (Quiet), what a finished block held said once, and a wake set for the
+     * next end — so a block's quiet never outlasts it, with nothing running.
+     */
+    private fun changed(ctx: Context, ended: List<AppBlocks.Block>) {
+        runCatching { Quiet.settle(ctx) }
+        if (ended.isNotEmpty()) runCatching { Quiet.release(ctx, ended) }
+        runCatching { wakeAtNextEnd(ctx) }
+    }
+
+    private fun wakeAtNextEnd(ctx: Context) {
+        val am = ctx.getSystemService(android.app.AlarmManager::class.java) ?: return
+        val pi = PendingIntent.getBroadcast(
+            ctx, 0x30EE0001, Intent(ctx, BlockActionReceiver::class.java).setAction(BlockActionReceiver.ACTION_SETTLE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val next = synchronized(lock) { book(ctx).nextEnd(System.currentTimeMillis()) }
+        if (next == null) { am.cancel(pi); return }
+        // a second after the end; exact where Android lets euhome (it targets 32: granted at install), else as near as it allows
+        val at = next + 1_000L
+        val exact = android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+        runCatching {
+            if (exact) am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi)
+            else am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi)
+        }.onFailure { runCatching { am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi) } }
     }
 
     // ── The service's questions ───────────────────────────────────────────
@@ -90,11 +151,15 @@ object Blocks {
     /** The block that keeps [pkg] closed now, if one does. */
     fun blockerOf(ctx: Context, pkg: String): AppBlocks.Block? {
         if (!anyPending && book != null) return null
-        return synchronized(lock) {
+        var ended: List<AppBlocks.Block> = emptyList()
+        val out = synchronized(lock) {
             val b = book(ctx); val now = System.currentTimeMillis()
-            if (b.reconcile(now).isNotEmpty()) save(ctx, b)
+            ended = b.reconcile(now)
+            if (ended.isNotEmpty()) save(ctx, b)
             b.blockerOf(pkg, now, essentials(ctx))
         }
+        if (ended.isNotEmpty()) changed(ctx, ended)
+        return out
     }
 
     fun attempt(ctx: Context, id: String) = synchronized(lock) { val b = book(ctx); b.attempt(id); save(ctx, b) }
@@ -112,14 +177,16 @@ object Blocks {
      * and put each running block's notification back (a reboot clears them).
      */
     fun reconcile(ctx: Context) {
+        var ended: List<AppBlocks.Block> = emptyList()
         val running = synchronized(lock) {
             val b = book(ctx); val now = System.currentTimeMillis()
-            val ended = b.reconcile(now)
+            ended = b.reconcile(now)
             save(ctx, b)
             ended.forEach { cancel(ctx, it.id) }
             b.pending(now)
         }
         running.forEach { notify(ctx, it) }
+        changed(ctx, ended)
     }
 
     // ── This phone's own essentials ───────────────────────────────────────
@@ -143,6 +210,8 @@ object Blocks {
         out += resolvers(Intent(android.provider.AlarmClock.ACTION_SET_ALARM))
         out += resolvers(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS))
         out += resolvers(Intent(Intent.ACTION_DIAL))
+        // Android's Settings, always open (Jim, 2026-11-21), whatever this phone calls it
+        out += resolvers(Intent(android.provider.Settings.ACTION_SETTINGS))
         runCatching { ctx.getSystemService(android.telecom.TelecomManager::class.java)?.let { t -> t.defaultDialerPackage?.let(out::add); t.systemDialerPackage?.let(out::add) } }
         runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(ctx)?.let(out::add) }
         runCatching {

@@ -66,7 +66,7 @@ object Bell {
     private const val MAX = 1000
     /** A notification stands this long before it is taken down (Android notes a listener that clears them the instant they come). */
     private const val TAKE_AFTER = 6000L
-    private const val CHANNEL_AFTER = "bell_after"
+    internal const val CHANNEL_AFTER = "bell_after"
     private const val AFTER_ID = 4711
 
     private const val PREFS = "bell"
@@ -103,6 +103,9 @@ object Bell {
         }
         return through
     }
+
+    /** From an always-through conversation, against eumessages' list asked afresh when stale. Blocking: off the main thread. */
+    internal fun throughFresh(ctx: Context, sbn: StatusBarNotification): Boolean = isThrough(sbn, runCatching { throughNow(ctx) }.getOrDefault(through))
 
     /** From an always-through conversation: eumessages' own notification says so; an app's is matched against eumessages' list. */
     private fun isThrough(sbn: StatusBarNotification, list: Set<String>): Boolean {
@@ -217,6 +220,8 @@ object Bell {
     /** A notification came (or changed): kept, and taken down, as the settings say. */
     fun posted(svc: NotifService, sbn: StatusBarNotification) {
         if (sbn.packageName == svc.packageName) return
+        // a block letting chosen people through (Quiet): their messages ring, everyone else's wait
+        facts(sbn)?.let { f -> runCatching { Quiet.posted(svc, sbn, f) } }
         val s = settings(svc)
         val only = NotifBell.onlyInBell(s, roomAsks(svc))
         if (!NotifBell.reads(s, only)) return        // the bell is off: presence only, nothing read
@@ -236,9 +241,26 @@ object Bell {
         if (only && NotifBell.takeable(f)) takeDown(svc, sbn)
     }
 
-    /** It went (its app, the person, or euhome): no longer waiting to be taken down. */
-    fun removed(sbn: StatusBarNotification) {
+    /** It went (its app, the person, or euhome): no longer waiting to be taken down; a let-through copy goes with it. */
+    fun removed(ctx: Context, sbn: StatusBarNotification) {
         pendingTake.remove(sbn.key)?.let { main.removeCallbacks(it) }
+        Quiet.removed(ctx, sbn)
+    }
+
+    /** A message a block held (Quiet): kept here like any kept notification. Off the main thread. */
+    internal fun keepHeld(ctx: Context, pkg: String, title: String, text: String, at: Long, open: PendingIntent?) {
+        if (title.isNotBlank() || text.isNotBlank()) runCatching { add(ctx, pkg, title, text, at, open) }
+    }
+
+    /** A message a block held: taken off the shade after its moment, if a let-through block still runs then. */
+    internal fun holdDown(svc: NotifService, sbn: StatusBarNotification) {
+        val key = sbn.key
+        val r = Runnable {
+            pendingTake.remove(key)
+            io.execute { if (Quiet.holding(svc)) runCatching { svc.cancelNotification(key) } }
+        }
+        pendingTake.put(key, r)?.let { main.removeCallbacks(it) }
+        main.postDelayed(r, TAKE_AFTER)
     }
 
     private fun takeDown(svc: NotifService, sbn: StatusBarNotification) {
