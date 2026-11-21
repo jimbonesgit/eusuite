@@ -486,16 +486,8 @@ Jim, after using it on the phone (twelve points). What was chosen:
   labelled, by request); Google Maps · Share · More. Details under More.
   Share copies when nothing can share, so the slot never goes.
   "Google Maps" is tonal (FAMILY_UI §10: opens another app), not filled.
-- **Google Maps hand-off** (`mapsHandoff`): Google id → the documented
-  `?api=1&query=…&query_place_id=…`; a findable name → name (+ street, number,
-  town) searched at `@lat,lng,18z`; a generic or missing name without a house
-  number → the documented `?api=1&query=lat,lng` pin. Limits: only the first
-  and last are documented forms and exact; the middle one is Google's own
-  search-here URL and can still show a list for a chain with two branches in
-  sight (the details offer "Exact spot as a pin"); "generic" is a word list
-  (European languages mostly) plus the place's own type and cuisines — a
-  generic name in a script the list lacks is searched by name as before. Maps
-  URLs cannot carry a text query AND a point in the documented form.
+- **Google Maps hand-off** (`mapsHandoff`): see 2026-11-21 below — a name is
+  never sent without a full address; else the documented pin.
   `geo:lat,lng?q=lat,lng(Label)` is offered in the Android app as "Other map
   apps" (the chooser, without eumaps itself).
 - **No search on a fresh start.** "Always opens with a search for Nepali" was
@@ -1225,3 +1217,24 @@ back to anyone you dont share it with." And: "a lot of hours are also wrong."
   own identification line (`TRANSIT_CLIENT`), unchanged.
 - Tested only on hand-written protobuf fixtures (`tests/test_bake_transit.py` → `rt/combined.pb`);
   no real feed was fetched.
+
+## 2026-11-21 — the hand-off lands on THE place (Jim: "Killimanjaro" opened the mountain in Tanzania)
+
+- **A name is never sent alone.** `mapsHandoff` (places.js) has three forms, all Google's documented
+  `https://www.google.com/maps/search/?api=1&query=…`:
+  `id` — Google's id known (through the proxy): `query=<name>&query_place_id=<id>`, that very card;
+  `address` — a name AND a full address (street + house number + postcode or town, the country when
+  tagged): `query=<name, street number, postcode town>` — the address holds the search to that door;
+  `pin` — anything less: `query=<lat>,<lng>`, a pin on the exact spot.
+- The old middle form, `/maps/search/<name>/@lat,lng,18z`, was Google's undocumented "search here":
+  a famous namesake (a mountain, a city) beat the viewport. A distinctive-looking name is exactly the
+  one that has namesakes, so "generic name" no longer decides anything (`isGenericName` is gone).
+- Every path uses the same forms: the card's Google Maps button, "Check reviews for …", the shared
+  text's link, "Exact spot as a pin" (offered under an address search); directions are
+  `dir/?api=1&destination=<lat>,<lng>` (or the place id), never a name; "Other map apps" is the
+  Android chooser with `geo:lat,lng?q=lat,lng(Name)` (the platform's documented labelled point).
+  The Google Maps button still goes to the Google Maps app (it says Google Maps); every other link
+  goes to the phone's default or its chooser.
+- Cost: without a Google id or a full address, Google Maps shows a dropped pin, not the place's card —
+  the place is the one under the pin (the card's details say so). Never the wrong place is worth that.
+

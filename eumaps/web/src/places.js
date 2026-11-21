@@ -298,32 +298,6 @@ export function fmtDistance(m, units = 'metric') {
   return m < 10000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 1000)} km`;
 }
 
-// Words that name a KIND of place, in the languages they are signed in. A name made only
-// of these ("Kiosk", "Pizzeria", "Asia Imbiss", "Bäckerei") is one of thousands: searched
-// for by name, Google answers with a list. Not complete, and it need not be — a name it
-// misses is simply searched for around the spot, as before.
-const GENERIC_WORDS = new Set(('restaurant restaurante ristorante restoran cafe caffe cafeteria coffee kaffee kaffeehaus bar pub bistro brasserie imbiss kiosk spati spatkauf '
-  + 'backerei backer bakery boulangerie panaderia padaria panetteria pizzeria pizza doner kebab kebap grill bbq asia asian sushi takeaway snack snackbar shop store market markt mini '
-  + 'supermarket supermarkt supermercado kantine canteen mensa eis eiscafe gelateria gelato konditorei patisserie pasticceria taverna trattoria osteria cantina comedor taqueria '
-  + 'tacos food foods fast burger burgers chicken noodles noodle curry house haus casa chez tea teahouse deli delicatessen diner eatery kitchen kuche cocina cucina cuisine '
-  + 'grocery groceries lebensmittel getranke bottle wine wines vino butcher metzgerei fleischerei the and und et y e de der die das la le el il a an am zum zur am im').split(' '));
-
-function plain(text) {
-  return String(text).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-}
-
-/**
- * Is this place's name too common to find it by? No name at all, or every word of it a
- * kind-of-place word, the place's own type or one of its cuisines.
- */
-export function isGenericName(place) {
-  if (!place.name) return true;
-  const own = new Set([place.kind, ...(place.cuisines || [])].filter(Boolean).flatMap((v) => plain(v).split(/[^\p{L}\p{N}]+/u)));
-  const words = plain(place.name).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  if (!words.length) return true;
-  return words.every((w) => GENERIC_WORDS.has(w) || own.has(w) || /^\d+$/.test(w));
-}
-
 /** The street address OSM holds, as one line; '' without a street. `exact` = it has a house number. */
 export function streetAddress(place) {
   const t = place.tags || {};
@@ -336,23 +310,34 @@ const coord = (n) => n.toFixed(6);
 
 /**
  * The Google Maps hand-off (free, no key, nothing asked of Google until it is tapped).
- * Returns { url, how }, the most exact form the place's facts allow:
+ * Returns { url, how }, the most exact form the place's facts allow — and it ALWAYS lands
+ * on this place, never on whatever else in the world shares its name (Jim, 2026-11-21:
+ * a restaurant called "Killimanjaro" opened the mountain in Tanzania). Only Google's
+ * documented forms (developers.google.com/maps/documentation/urls):
  *
- *   'id'      Google's own id is known → the documented Maps URL with query_place_id:
- *             that place's card, exactly.
- *   'near'    a name worth searching (distinctive, or with a house-number address) →
- *             the name and address, looked for AT the spot (…/search/<text>/@lat,lng,18z).
- *   'pin'     a generic or missing name with no house number → the documented Maps URL
- *             with query=<lat>,<lng>: a pin on the exact spot. Searching "Kiosk" here
- *             gave a list of kiosks; the pin is never the wrong place.
+ *   'id'       Google's own id is known → ?api=1&query=<name>&query_place_id=<id>:
+ *              that place's card, exactly (the name is only the fallback Google reads
+ *              when the id fails).
+ *   'address'  a name AND a full address (street, house number, and a postcode or a town)
+ *              → ?api=1&query=<name, street number, postcode town[, country]>: the address
+ *              pins the search to that door, the name picks the place standing there.
+ *   'pin'      anything less → ?api=1&query=<lat>,<lng>: a pin on the exact spot. Google's
+ *              URLs cannot carry a name AND a point (a name searched "at" a point was read
+ *              as a world-wide search), so the point wins: never the wrong place.
+ *
+ * A bare name is never sent, however distinctive it looks.
  */
 export function mapsHandoff(place) {
   const at = `${coord(place.lat)},${coord(place.lon)}`;
-  if (place.google?.id) return { how: 'id', url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name || at)}&query_place_id=${encodeURIComponent(place.google.id)}` };
+  const base = 'https://www.google.com/maps/search/?api=1&query=';
+  if (place.google?.id) return { how: 'id', url: `${base}${encodeURIComponent(place.name || at)}&query_place_id=${encodeURIComponent(place.google.id)}` };
   const addr = streetAddress(place);
-  if (!place.name || (isGenericName(place) && !addr.exact)) return { how: 'pin', url: `https://www.google.com/maps/search/?api=1&query=${at}` };
-  const label = [place.name, addr.street, (place.tags || {})['addr:city'] || (place.tags || {})['addr:suburb']].filter(Boolean).join(', ');
-  return { how: 'near', url: `https://www.google.com/maps/search/${encodeURIComponent(label).replace(/%20/g, '+')}/@${at},18z` };
+  const t = place.tags || {};
+  if (place.name && addr.exact && (t['addr:postcode'] || t['addr:city'] || t['addr:suburb'])) {
+    const label = [place.name, addr.line, t['addr:country']].filter(Boolean).join(', ');
+    return { how: 'address', url: `${base}${encodeURIComponent(label)}` };
+  }
+  return { how: 'pin', url: `${base}${at}` };
 }
 
 export function googleMapsUrl(place) { return mapsHandoff(place).url; }

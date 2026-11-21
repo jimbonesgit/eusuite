@@ -4,7 +4,7 @@
 
 import { Knowledge, normalize } from '../web/src/knowledge.js';
 import { parseOpeningHours, evaluate, opensAfter, opensBefore, hoursStaleness, nowAt, nowIn, weekHours, sunTimes, easter, openThrough } from '../web/src/hours.js';
-import { placeFromOsm, distanceM, kindsCompatible, mapsHandoff, googleMapsUrl, geoUri, isGenericName } from '../web/src/places.js';
+import { placeFromOsm, distanceM, kindsCompatible, mapsHandoff, googleMapsUrl, geoUri } from '../web/src/places.js';
 import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES, TIER, nameTyped } from '../web/src/search.js';
 import { encodeState, parseState } from '../web/src/state.js';
 import { hoursLabel, renderGearMenu, renderPlaceCard, renderLegend } from '../web/src/ui.js';
@@ -601,25 +601,22 @@ async function main() {
     // Google's own id: the documented URL that opens that very place.
     const linked = P({ name: 'Kiosk' }, { google: { id: 'ChIJabc123' } });
     eq(mapsHandoff(linked), { how: 'id', url: 'https://www.google.com/maps/search/?api=1&query=Kiosk&query_place_id=ChIJabc123' }, 'a known Google id → query_place_id, whatever the name');
-    // A name worth searching: looked for at the spot.
-    eq(mapsHandoff(P({ name: 'Pizzeria Da Salvo' })), { how: 'near', url: 'https://www.google.com/maps/search/Pizzeria+Da+Salvo/@51.340123,12.375679,18z' }, 'a distinctive name → the name, at the spot');
-    eq(mapsHandoff(P({ name: 'Zest', 'addr:street': 'Bornaische Straße', 'addr:housenumber': '54', 'addr:city': 'Leipzig' })).url, 'https://www.google.com/maps/search/Zest%2C+Bornaische+Stra%C3%9Fe+54%2C+Leipzig/@51.340123,12.375679,18z', 'with its street, number and town when OSM has them');
-    // A generic name: by name it is "just a search" — so the exact spot, as a pin.
-    for (const [tags, why] of [[{ name: 'Kiosk', amenity: undefined, shop: 'kiosk' }, 'Kiosk'], [{ name: 'Pizzeria' }, 'Pizzeria'], [{ name: 'Asia Imbiss' }, 'Asia Imbiss'], [{ name: 'Bäckerei' }, 'Bäckerei (accents)'], [{ name: 'Döner Kebab' }, 'Döner Kebab'], [{ name: 'Thai Restaurant', cuisine: 'thai' }, 'its own cuisine + a kind word'], [{ name: 'Café 2' }, 'a kind word and a number'], [{}, 'no name at all']]) {
+    // A name alone is never sent (Jim, 2026-11-21: "Killimanjaro" opened the mountain in Tanzania): the spot, as a pin.
+    for (const [tags, why] of [[{ name: 'Killimanjaro' }, 'a distinctive name with no address'], [{ name: 'Pizzeria Da Salvo' }, 'a distinctive name'], [{ name: 'Kiosk', amenity: undefined, shop: 'kiosk' }, 'Kiosk'], [{ name: 'Café 2' }, 'a kind word and a number'], [{}, 'no name at all'],
+      [{ name: 'Killimanjaro', 'addr:street': 'Eisenbahnstraße' }, 'a street without a number'], [{ name: 'Killimanjaro', 'addr:street': 'Eisenbahnstraße', 'addr:housenumber': '12' }, 'street and number but no town or postcode']]) {
       const t = { ...tags }; if (t.amenity === undefined && 'amenity' in tags) delete t.amenity;
       const pl = placeFromOsm({ type: 'node', id: 2, lat: 51.3401234, lon: 12.3756789, tags: 'shop' in t ? t : { amenity: 'restaurant', ...t } });
-      eq(mapsHandoff(pl), { how: 'pin', url: PIN }, `generic → a pin on the exact spot: ${why}`);
+      eq(mapsHandoff(pl), { how: 'pin', url: PIN }, `no full address → a pin on the exact spot: ${why}`);
     }
-    ok(!isGenericName(P({ name: 'Kiosk am Ring' })), 'a name with one word of its own is not generic (“Kiosk am Ring”)');
-    ok(!isGenericName(P({ name: 'Vapiano' })) && !isGenericName(P({ name: '饺子馆' })) && isGenericName(P({ name: 'The Pub' })), 'Vapiano and 饺子馆 are names; “The Pub” is not');
-    // A generic name WITH a house-number address is findable again: name + address, at the spot.
-    eq(mapsHandoff(P({ name: 'Kiosk', 'addr:street': 'Karl-Liebknecht-Straße', 'addr:housenumber': '12', 'addr:city': 'Leipzig' })), { how: 'near', url: 'https://www.google.com/maps/search/Kiosk%2C+Karl-Liebknecht-Stra%C3%9Fe+12%2C+Leipzig/@51.340123,12.375679,18z' }, 'generic name + street and number → name, address and the spot');
-    eq(mapsHandoff(P({ name: 'Kiosk', 'addr:street': 'Karl-Liebknecht-Straße' })).how, 'pin', 'a street without a number is not enough: still the pin');
+    // A name with a full address: the address holds the search to that door.
+    eq(mapsHandoff(P({ name: 'Killimanjaro', 'addr:street': 'Eisenbahnstraße', 'addr:housenumber': '12', 'addr:postcode': '04315', 'addr:city': 'Leipzig' })), { how: 'address', url: 'https://www.google.com/maps/search/?api=1&query=Killimanjaro%2C%20Eisenbahnstra%C3%9Fe%2012%2C%2004315%20Leipzig' }, 'name + street, number, postcode and town → the documented search for that address');
+    eq(mapsHandoff(P({ name: 'Zest', 'addr:street': 'Bornaische Straße', 'addr:housenumber': '54', 'addr:city': 'Leipzig', 'addr:country': 'DE' })).url, 'https://www.google.com/maps/search/?api=1&query=Zest%2C%20Bornaische%20Stra%C3%9Fe%2054%2C%20Leipzig%2C%20DE', 'the country too, when OSM has it');
+    ok(['Killimanjaro', 'Zest', 'Vapiano'].every((n) => !/\/maps\/search\/[^?]/.test(mapsHandoff(P({ name: n })).url)), 'never the undocumented search-by-name-at-a-point form');
     eq(googleMapsUrl(P({ name: 'Kiosk' })), PIN, 'googleMapsUrl is the same hand-off');
     // The generic chooser: geo:lat,lng?q=lat,lng(Label).
     eq(geoUri(P({ name: 'Café (am Markt)' })), 'geo:51.340123,12.375679?q=51.340123,12.375679(Caf%C3%A9%20%20am%20Markt)', 'geo: link carries the spot twice and the name as its label');
     eq(geoUri(P({})), 'geo:51.340123,12.375679?q=51.340123,12.375679(Restaurant)', 'an unnamed place is labelled by what it is');
-    ok([mapsHandoff(linked), mapsHandoff(P({ name: 'Zest' })), mapsHandoff(P({}))].every((h) => h.url.startsWith('https://www.google.com/maps/search/')), 'every form is a google.com/maps/search link (opened only when tapped)');
+    ok([mapsHandoff(linked), mapsHandoff(P({ name: 'Zest' })), mapsHandoff(P({}))].every((h) => h.url.startsWith('https://www.google.com/maps/search/?api=1&query=')), 'every form is the documented google.com/maps/search/?api=1 link (opened only when tapped)');
   }
 
   section('the place card: one shape');
@@ -628,7 +625,7 @@ async function main() {
       const place = placeFromOsm({ type: 'node', id: 7, lat: 51.34, lon: 12.375, timestamp: '2026-01-01T00:00:00Z', tags });
       return searchPlaces([place], [], DEFAULT_FILTERS, 'nearest', { knowledge: K, now: WED_NOON, center: { lat: 51.341, lon: 12.375 }, localCuisines: new Map(), googleRanks: new Map(), googleQuery: '' })[0];
     };
-    const rich = mk({ amenity: 'restaurant', name: 'Trattoria Lunga con un Nome Molto Lungo', 'name:en': 'Long Trattoria', cuisine: 'italian;pizza;pasta', opening_hours: 'Mo-Su 10:00-22:00', website: 'https://example.org', phone: '+49 341 000', 'addr:street': 'Hainstraße', 'addr:housenumber': '1', 'diet:vegan': 'yes', takeaway: 'yes', description: 'A long description.' });
+    const rich = mk({ amenity: 'restaurant', name: 'Trattoria Lunga con un Nome Molto Lungo', 'name:en': 'Long Trattoria', cuisine: 'italian;pizza;pasta', opening_hours: 'Mo-Su 10:00-22:00', website: 'https://example.org', phone: '+49 341 000', 'addr:street': 'Hainstraße', 'addr:housenumber': '1', 'addr:city': 'Leipzig', 'diet:vegan': 'yes', takeaway: 'yes', description: 'A long description.' });
     const bare = mk({ shop: 'kiosk' });
     const odd = mk({ amenity: 'cafe', name: 'Odd', opening_hours: 'Mo-Fr 9-17 Uhr' });
     const draw = (r, opts = {}) => { const box = document.createElement('aside'); renderPlaceCard(box, r, { query: '', units: 'metric', onClose() {}, onToggle() {}, onShare() {}, onCopyAndOpen() {}, ...opts }); return box; };
@@ -645,8 +642,8 @@ async function main() {
     ok(full.classList.contains('is-full') && full.querySelector('[data-act="more"]').textContent === 'Less' && full.querySelector('[data-act="more"]').getAttribute('aria-expanded') === 'true', 'opened: More reads Less');
     eq(shape(full).slice(0, 3), shape(a).slice(0, 3), 'opened, the strip keeps its shape');
     ok(/Hainstraße 1/.test(full.querySelector('.card-details').textContent) && /Check reviews for “pizza”/.test(full.textContent) && /Fix in OSM/.test(full.textContent), 'the details hold the address, the review check and the OSM fix');
-    eq([a.querySelector('[data-act="maps"]').dataset.how, b.querySelector('[data-act="maps"]').dataset.how], ['near', 'pin'], 'the hand-off is as exact as each place allows');
-    ok(/pin on the exact spot/.test(b.querySelector('.handoff-note').textContent) && /right at this spot/.test(a.querySelector('.handoff-note').textContent), 'and the details say which it is');
+    eq([a.querySelector('[data-act="maps"]').dataset.how, b.querySelector('[data-act="maps"]').dataset.how], ['address', 'pin'], 'the hand-off is as exact as each place allows');
+    ok(/pin on the exact spot/.test(b.querySelector('.handoff-note').textContent) && /keeps it to this door/.test(a.querySelector('.handoff-note').textContent), 'and the details say which it is');
     ok(!draw(rich).querySelector('[data-act="geo"]') && draw(rich, { geoLinks: true }).querySelector('[data-act="geo"]').textContent === 'Other map apps', 'the any-map-app link only where a phone can answer it');
     let shared = 0, toggled = 0; const live = draw(bare, { onShare: () => shared++, onToggle: () => toggled++ });
     live.querySelector('[data-act="share"]').click(); live.querySelector('[data-act="more"]').click();

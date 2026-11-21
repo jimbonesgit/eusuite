@@ -120,7 +120,7 @@
       ok([...sheet.querySelectorAll('.card-actions > *')].every((n) => n.getBoundingClientRect().right <= sheet.getBoundingClientRect().right - 8) && new Set([...sheet.querySelectorAll('.card-actions > *')].map((n) => Math.round(n.getBoundingClientRect().top))).size === 1, 'all four on one line, inside the card');
       ok(sheet.querySelector('.card-state').textContent.trim().length > 0, `the open/closed slot is never blank: “${sheet.querySelector('.card-state').textContent}”`);
       const maps = sheet.querySelector('[data-act="maps"]');
-      ok({ near: /^https:\/\/www\.google\.com\/maps\/search\/.+\/@-?\d+\.\d+,-?\d+\.\d+,18z$/, pin: /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=-?\d+\.\d+,-?\d+\.\d+$/, id: /query_place_id=/ }[maps.dataset.how].test(maps.href), `Google Maps hand-off (${maps.dataset.how}): ${maps.href}`);
+      ok({ address: /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=[^&]+%2C[^&]+$/, pin: /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=-?\d+\.\d+,-?\d+\.\d+$/, id: /query_place_id=/ }[maps.dataset.how].test(maps.href), `Google Maps hand-off (${maps.dataset.how}): ${maps.href}`);
       ok(w.location.hash.includes('p=osm:'), 'open place recorded in the URL');
       const shape0 = shape(), h0 = stripH(), key0 = sheet.dataset.key, before1 = keys();
       // Every place in the list: the same shape and the same height, however much is known about it.

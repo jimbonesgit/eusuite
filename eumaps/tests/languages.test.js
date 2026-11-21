@@ -239,7 +239,8 @@ export async function languageTests({ ok, eq, section, K, WED_NOON }) {
   eq([canRead(['en'], 'Café Ω 12'), canRead(['en'], '東京駅'), canRead(['ja'], '東京駅'), canRead(['ru'], 'Лодзь'), canRead(['ka'], 'თბილისი'), canRead(['ar'], 'Thomaskirche'), canRead(['xx-not-a-language'], '東京駅')],
     [false, false, true, true, true, false, true], 'readable = every letter is in the writing of one of the phone’s languages (any script, by its Unicode name); nothing known of the reader → nothing is called unreadable');
   eq([nameLine(thomas, ['en']), nameLine(tokyo, ['en']), nameLine(gruen(), ['en'])], ['Thomaskirche (St. Thomas Church)', '東京駅 (Tokyo Station)', 'Grünes Gewölbe'], 'shared as text: the local name, the readable form in brackets');
-  ok(decodeURIComponent(mapsHandoff(tokyo).url).includes('東京駅') && !/Tokyo/.test(mapsHandoff(tokyo).url) && decodeURIComponent(mapsHandoff(thomas).url).includes('Thomaskirche'), 'the Google Maps hand-off carries the local name — it is what resolves there');
+  { const at = (pl, a) => mapsHandoff({ ...pl, tags: { ...pl.tags, ...a } }).url; const tk = at(tokyo, { 'addr:street': '丸の内', 'addr:housenumber': '1', 'addr:postcode': '100-0005' });
+    ok(decodeURIComponent(tk).includes('東京駅') && !/Tokyo/.test(tk) && decodeURIComponent(at(thomas, { 'addr:street': 'Thomaskirchhof', 'addr:housenumber': '18', 'addr:city': 'Leipzig' })).includes('Thomaskirche'), 'the Google Maps hand-off carries the local name with the address — it is what resolves there'); }
   {
     const card = document.createElement('div');
     setLanguage({ langs: () => ['en'] });

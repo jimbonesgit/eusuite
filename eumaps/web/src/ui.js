@@ -403,8 +403,8 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
       // How exact the Google Maps button can be for THIS place, said plainly.
       el('div', { class: 'line handoff-note' }, {
         id: 'Google Maps opens this very place (its Google id is known).',
-        near: `Google Maps looks for “${p.name}”${addr.street ? ` at ${addr.street}` : ''} right at this spot. If it shows a list, the place is the one under the map’s middle.`,
-        pin: `${p.name ? `“${p.name}” is too common a name to search for` : 'It has no name to search for'}, so Google Maps opens a pin on the exact spot instead.`,
+        address: `Google Maps looks for “${p.name}” at ${addr.line}${(p.tags || {})['addr:country'] ? `, ${p.tags['addr:country']}` : ''} — the address keeps it to this door.`,
+        pin: `Google Maps opens a pin on the exact spot${p.name ? ` — “${p.name}” has no full address here, and a name alone can find a namesake anywhere in the world` : ''}. The place is the one under the pin.`,
       }[handoff.how]),
       el('div', { class: 'card-more-actions' },
         query ? el('button', { type: 'button', class: 'btn text', title: 'Copies the search term, then opens Google Maps — paste it into the reviews search there', onClick: () => onCopyAndOpen(p, query) }, `Check reviews for “${query}”`) : null,
