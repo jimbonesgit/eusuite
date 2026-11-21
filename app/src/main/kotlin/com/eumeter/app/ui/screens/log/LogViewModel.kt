@@ -140,6 +140,9 @@ class LogViewModel @Inject constructor(
     private val routineCatalog  : com.eumeter.app.data.routine.RoutineCatalog,
 ) : ViewModel() {
 
+    /** A word after an act, in the family's chip stack (EntryUndoStore.say; docs/FAMILY_UI.md §14). */
+    fun say(text: String) { undoStore.say(text) }
+
     /** Every general metric with WHERE IT LIVES ("Home · page 1", a cabinet,
      *  "No tile"), in that order — the routine picker's order (never A–Z),
      *  reused by "Add past entry". */

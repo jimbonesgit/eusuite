@@ -1087,46 +1087,21 @@ fun EditPill(
 }
 
 /**
- * An undo, at its own size (never the size of what it undoes): a compact
- * tonal pill with the undo arrow and its words. Swiped sideways, it goes.
+ * An undo, at its own size (never the size of what it undoes): THE FAMILY'S
+ * CHIP (eu-look `EuChip`, docs/FAMILY_UI.md §14), the one a recorded metric
+ * raises. A tap takes the act back; swiped sideways, it goes.
  */
 @Composable
-fun UndoChip(label: String, onClick: () -> Unit, onDismiss: () -> Unit) {
-    val density = LocalDensity.current
-    var swipeX by remember(label) { mutableStateOf(0f) }
-    val dismissPx = with(density) { 80.dp.toPx() }
-    Surface(
-        onClick         = onClick,
-        shape           = CircleShape,
-        color           = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor    = MaterialTheme.colorScheme.onSecondaryContainer,
-        shadowElevation = 4.dp,
-        modifier        = Modifier
-            .graphicsLayer { translationX = swipeX }
-            .pointerInput(label) {
-                detectHorizontalDragGestures(
-                    onDragEnd        = { if (abs(swipeX) > dismissPx) onDismiss() else swipeX = 0f },
-                    onDragCancel     = { swipeX = 0f },
-                    onHorizontalDrag = { change, d -> change.consume(); swipeX += d },
-                )
-            },
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier          = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-        ) {
-            Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
-        }
-    }
-}
+fun UndoChip(label: String, onClick: () -> Unit, onDismiss: () -> Unit) =
+    com.eumeter.look.EuChip(text = label, onDismiss = onDismiss, onText = onClick)
 
 /** Places its content at its OWN measured size, centred on the anchor box
  *  ([x],[y],[w],[h] in px) and kept inside 0‥[gridW] horizontally. */
 fun Modifier.anchoredUndo(x: Float, y: Float, w: Float, h: Float, gridW: Float): Modifier =
     layout { measurable, _ ->
-        val pl = measurable.measure(Constraints())
+        // bounded by the grid: the chip's words give way (ellipsis) within it, and a
+        // Row's weighted text measured against an unbounded width would get none
+        val pl = measurable.measure(Constraints(maxWidth = gridW.roundToInt().coerceAtLeast(1)))
         layout(0, 0) {
             val px = (x + w / 2f - pl.width / 2f).coerceIn(0f, (gridW - pl.width).coerceAtLeast(0f))
             val py = if (h > 0f) y + h / 2f - pl.height / 2f else y

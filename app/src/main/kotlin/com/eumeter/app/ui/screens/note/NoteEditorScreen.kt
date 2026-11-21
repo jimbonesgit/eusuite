@@ -226,7 +226,6 @@ fun NoteEditorScreen(
                     overflow   = TextOverflow.Ellipsis,
                 )
                 // Add a window: another panel onto this note, wherever you like.
-                val windowCtx = androidx.compose.ui.platform.LocalContext.current
                 val windowDests by viewModel.windowDestinations.collectAsStateWithLifecycle()
                 windowDests?.let { dests ->
                     com.eumeter.ui.cabinet.WindowDestinationDialog(
@@ -234,10 +233,7 @@ fun NoteEditorScreen(
                         destinations = dests,
                         onPick = { d ->
                             viewModel.addWindow(d.key) { ok ->
-                                android.widget.Toast.makeText(
-                                    windowCtx, if (ok) "Window added to ${d.label}" else "Couldn't add the window",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
+                                viewModel.say(if (ok) "Window added to ${d.label}" else "Couldn't add the window")
                             }
                         },
                         onDismiss = { viewModel.closeAddWindow() },
@@ -252,13 +248,9 @@ fun NoteEditorScreen(
                 // current place; a loose note's icon is tinted.
                 val filing by viewModel.filing.collectAsStateWithLifecycle()
                 val fileDests by viewModel.fileDestinations.collectAsStateWithLifecycle()
-                val fileCtx = androidx.compose.ui.platform.LocalContext.current
                 fileDests?.let { dests ->
                     val toast = { where: String? ->
-                        android.widget.Toast.makeText(
-                            fileCtx, if (where != null) "Filed in $where" else "Couldn't file the note",
-                            android.widget.Toast.LENGTH_SHORT,
-                        ).show()
+                        viewModel.say(if (where != null) "Filed in $where" else "Couldn't file the note")
                     }
                     com.eumeter.ui.cabinet.WindowDestinationDialog(
                         title = "File in\u2026",
@@ -463,30 +455,16 @@ fun NoteEditorScreen(
             if (mergeNoticeVisible) {
                 // Quiet by design: a merge that worked is not an event to
                 // celebrate, just something the user should know happened.
-                androidx.compose.material3.Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14).
+                androidx.compose.foundation.layout.Box(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
-                        androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
-                            Text(
-                                text = "Merged with another device's edits — both versions " +
-                                    "are kept in history.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        } }
-                        androidx.compose.material3.IconButton(onClick = { mergeNoticeVisible = false }, modifier = Modifier.size(28.dp)) {
-                            androidx.compose.material3.Icon(
-                                Icons.Outlined.Close, contentDescription = "Dismiss",
-                                modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    com.eumeter.look.EuChip(
+                        text = "Merged with another device's edits · both kept in history",
+                        onDismiss = { mergeNoticeVisible = false },
+                        onText = { mergeNoticeVisible = false },
+                    )
                 }
             }
 

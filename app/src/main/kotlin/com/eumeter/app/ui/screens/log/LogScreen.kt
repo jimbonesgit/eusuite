@@ -1579,9 +1579,7 @@ private fun HueRow(hue: LogHue, timeFormat: SimpleDateFormat, viewModel: LogView
                 onClick     = {},
                 onLongClick = {
                     clipboard.setText(AnnotatedString(hex))
-                    android.widget.Toast
-                        .makeText(context, "Copied $hex", android.widget.Toast.LENGTH_SHORT)
-                        .show()
+                    viewModel.say("Copied $hex")
                 },
             )
             .padding(vertical = 6.dp),

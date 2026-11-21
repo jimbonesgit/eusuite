@@ -2,6 +2,7 @@ package com.eumeter.ui.reminder
 
 import com.eumeter.look.EuLabel
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -642,19 +643,13 @@ fun ReminderManagerContent(
                 }
             }
             // THE QUICK WAY BACK, for a moment after a check.
+            // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14), as a recorded metric raises it.
             justDone?.let { (uid, words) ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = "Done · $words",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+                    com.eumeter.look.EuChip(
+                        text = "Done · $words", onDismiss = { justDone = null },
+                        action = "Undo", onAction = { justDone = null; onRestore(uid) },
                     )
-                    TextButton(onClick = { justDone = null; onRestore(uid) }) { EuLabel("Undo") }
                 }
             }
             Spacer(Modifier.height(4.dp))

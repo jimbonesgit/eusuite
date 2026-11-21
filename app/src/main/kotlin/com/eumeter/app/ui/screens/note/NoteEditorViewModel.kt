@@ -43,7 +43,11 @@ class NoteEditorViewModel @Inject constructor(
     private val roomDao: com.eumeter.app.data.local.dao.RoomDao,
     private val metricDao: com.eumeter.app.data.local.dao.MetricDao,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
+    private val chips: com.eumeter.app.ui.EntryUndoStore,
 ) : ViewModel() {
+
+    /** A word after an act, in the family's chip stack (EntryUndoStore.say; docs/FAMILY_UI.md §14). */
+    fun say(text: String) { chips.say(text) }
 
     // ── ANOTHER DEVICE IN A SESSION (docs/SESSIONS_ACROSS_DEVICES.md §3) ──
     // Asked once, quietly, when the person's other device has written this

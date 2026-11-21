@@ -116,6 +116,14 @@ class EntryUndoStore @Inject constructor() {
     }
 
     /**
+     * A word after an act that is about no one metric ("Filed in Work",
+     * "No app can open x.pdf"): the same chip stack, where every other app's
+     * word goes too (docs/FAMILY_UI.md §14; these were system toasts). A
+     * newer word replaces the older.
+     */
+    fun say(text: String): Long = notice(GENERAL, text)
+
+    /**
      * Put [chip] back on screen with a fresh 4 s — the chip an edit sheet was
      * opened from, returning once the sheet closes (it is off screen while
      * the sheet is open, so it cannot run out underneath the edit).
@@ -205,5 +213,10 @@ class EntryUndoStore @Inject constructor() {
 
     private fun cancelExpiry(chipId: Long) {
         expiryJobs.remove(chipId)?.cancel()
+    }
+
+    private companion object {
+        /** The "metric" of [say]'s words: no metric has this id. */
+        const val GENERAL = Long.MIN_VALUE
     }
 }

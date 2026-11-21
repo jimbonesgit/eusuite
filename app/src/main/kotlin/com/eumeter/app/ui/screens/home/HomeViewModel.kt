@@ -1415,6 +1415,9 @@ class HomeViewModel @Inject constructor(
     /** The row menu's Delete for a note: archive it (ArchiveNoteUseCase), after the ask. */
     fun archiveNote(metricId: Long) { viewModelScope.launch { archiveNoteUseCase(metricId) } }
 
+    /** A word after an act, in the family's chip stack (EntryUndoStore.say; docs/FAMILY_UI.md §14). */
+    fun say(text: String) { entryUndoStore.say(text) }
+
     /** Where a note can be filed (recents first) — the editor's File-in list, for the row menu. */
     suspend fun noteDestinations(metricId: Long) = fileNote.destinations(metricId)
 

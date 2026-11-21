@@ -1344,26 +1344,14 @@ private fun StandingEditor(
             resolveWith(mergedText)
             mergedFlash = store.displayNameFor(fork.strOrNull("writerId"))
         }
+        // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14), the phone's.
         mergedFlash?.let { who ->
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
-                    // the weight is on a Box: SelectionContainer drops it on this Compose version
-                    Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
-                        Text(
-                            "Merged with $who's edits — both versions are in history.",
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(12.dp),
-                        )
-                    } }
-                    IconButton(onClick = { mergedFlash = null }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                }
+            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                com.eumeter.look.EuChip(
+                    text = "Merged with $who's edits · both kept in history",
+                    onDismiss = { mergedFlash = null },
+                    onText = { mergedFlash = null },
+                )
             }
         }
         // Two readings of the same lines — a normal decision, not an error,

@@ -485,9 +485,9 @@ fun HomeScreen(
                     }
             }
             DrawerListItem.Kind.FILE -> com.eumeter.ui.filesmanager.EFileKey.parse(item.key)?.let { (dev, uid, path) ->
-                openInEufiles(context, dev, uid, path)
+                openInEufiles(context, dev, uid, path, viewModel::say)
             } ?: drawerFiles.firstOrNull { "file:" + it.uri == item.key }?.let {
-                    viewModel.markCabinetOpened(item.key); openCabinetFile(context, it)
+                    viewModel.markCabinetOpened(item.key); openCabinetFile(context, it, viewModel::say)
                 }
         }
     }
@@ -1031,7 +1031,10 @@ fun HomeScreen(
             if (folderPickerOpen) com.eumeter.ui.filesmanager.FolderLinkPicker(fileCatalog, link,
                 onPick = { l -> folderPickerOpen = false; viewModel.setCabinetFolderLink(cur, l) }, onDismiss = { folderPickerOpen = false })
             if (folderPanelOpen && link != null) com.eumeter.ui.filesmanager.LinkedFolderPanel(fileCatalog, link,
-                onOpenFile = { inv, e -> openInEufiles(context, inv.source.deviceId, inv.source.uid, e.path) }, onDismiss = { folderPanelOpen = false })
+                onOpenFile = { inv, e -> openInEufiles(context, inv.source.deviceId, inv.source.uid, e.path) {
+                    // over the folder panel (its own window) the chip stack would sit underneath: the system's word
+                    android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+                } }, onDismiss = { folderPanelOpen = false })
             if (cabinetSearch) {
                 com.eumeter.ui.cabinet.CabinetSearchField(
                     query = cabinetQueryState,
@@ -1040,7 +1043,7 @@ fun HomeScreen(
                     modifier = Modifier.padding(top = 6.dp),
                 )
             } else if (drawerFiles.isNotEmpty() && !listView) {
-                DrawerFilesStrip(files = drawerFiles, onOpen = { openCabinetFile(context, it) })
+                DrawerFilesStrip(files = drawerFiles, onOpen = { openCabinetFile(context, it, viewModel::say) })
             }
             Spacer(Modifier.height(6.dp))
         }
@@ -1069,7 +1072,7 @@ fun HomeScreen(
                     if (isNote) {
                         rowMetricId(item)?.let { id ->
                             viewModel.fileNoteAt(id, d.key) { where ->
-                                if (where != null) android.widget.Toast.makeText(context, "Now in $where", android.widget.Toast.LENGTH_SHORT).show()
+                                if (where != null) viewModel.say("Now in $where")
                             }
                         }
                     } else {
@@ -1275,7 +1278,7 @@ fun HomeScreen(
                             item.key.removePrefix("note:").toLongOrNull()?.let { viewModel.archiveNote(it) }
                         } else if (isFile) {
                             viewModel.deleteCabinetFile(item.key.removePrefix("file:")) { ok ->
-                                if (!ok) android.widget.Toast.makeText(context, "Could not delete ${item.name}", android.widget.Toast.LENGTH_SHORT).show()
+                                if (!ok) viewModel.say("Could not delete ${item.name}")
                                 cabinetScope.launch { drawerFiles = activeDrawerUid?.let { viewModel.listDrawerFiles(it) } ?: emptyList() }
                             }
                         } else viewModel.deleteDrawer(item.key.removePrefix("drawer:"))
@@ -5036,23 +5039,24 @@ private fun humanSize(bytes: Long): String = when {
  * to eufiles, which opens it when it's on this phone, offers the backup copy,
  * or says which device has it.
  */
-private fun openInEufiles(context: android.content.Context, deviceId: String, folderUid: String, path: String) {
+private fun openInEufiles(context: android.content.Context, deviceId: String, folderUid: String, path: String, say: (String) -> Unit) {
     val i = android.content.Intent("com.eumeter.eufiles.action.OPEN_PLACE").setPackage("com.eumeter.eufiles")
         .putExtra("deviceId", deviceId).putExtra("folderUid", folderUid).putExtra("path", path)
         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(i) }.onFailure {
-        android.widget.Toast.makeText(context, "Install eufiles to open files", android.widget.Toast.LENGTH_SHORT).show()
+        say("Install eufiles to open files")
     }
 }
 
-private fun openCabinetFile(context: android.content.Context, f: HomeViewModel.CabinetFile) {
+/** [say]: the word when nothing can open it (the family chip, docs/FAMILY_UI.md §14). */
+private fun openCabinetFile(context: android.content.Context, f: HomeViewModel.CabinetFile, say: (String) -> Unit) {
     runCatching {
         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
             .setDataAndType(android.net.Uri.parse(f.uri), f.mime)
             .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(android.content.Intent.createChooser(intent, "Open ${f.name}"))
     }.onFailure {
-        android.widget.Toast.makeText(context, "No app can open ${f.name}", android.widget.Toast.LENGTH_SHORT).show()
+        say("No app can open ${f.name}")
     }
 }
 

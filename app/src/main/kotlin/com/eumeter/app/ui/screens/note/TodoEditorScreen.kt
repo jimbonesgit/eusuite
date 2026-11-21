@@ -143,7 +143,11 @@ class TodoEditorViewModel @Inject constructor(
     private val fileNote: com.eumeter.app.domain.usecase.FileNoteUseCase,
     private val archiveNoteUseCase: com.eumeter.app.domain.usecase.ArchiveNoteUseCase,
     ingestBusy: com.eumeter.app.domain.usecase.IngestBusy,
+    private val chips: com.eumeter.app.ui.EntryUndoStore,
 ) : ViewModel() {
+
+    /** A word after an act, in the family's chip stack (EntryUndoStore.say; docs/FAMILY_UI.md §14). */
+    fun say(text: String) { chips.say(text) }
 
     /** DELETE this list (the editor's bin, after the ask): archived, every version kept — ArchiveNoteUseCase. */
     fun archiveNote() { saveScope.launch { runCatching { flush() }; runCatching { archiveNoteUseCase(metricId) } } }
@@ -473,7 +477,6 @@ fun TodoEditorScreen(
                     )
                 }
                 // Add a window: another panel onto this list, wherever you like.
-                val windowCtx = androidx.compose.ui.platform.LocalContext.current
                 val windowDests by viewModel.windowDestinations.collectAsStateWithLifecycle()
                 windowDests?.let { dests ->
                     com.eumeter.ui.cabinet.WindowDestinationDialog(
@@ -481,10 +484,7 @@ fun TodoEditorScreen(
                         destinations = dests,
                         onPick = { d ->
                             viewModel.addWindow(d.key) { ok ->
-                                android.widget.Toast.makeText(
-                                    windowCtx, if (ok) "Window added to ${d.label}" else "Couldn't add the window",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
+                                viewModel.say(if (ok) "Window added to ${d.label}" else "Couldn't add the window")
                             }
                         },
                         onDismiss = { viewModel.closeAddWindow() },
@@ -500,13 +500,9 @@ fun TodoEditorScreen(
                 // FILE IN… — the note editor's icon, here too; only when asked.
                 val filing by viewModel.filing.collectAsStateWithLifecycle()
                 val fileDests by viewModel.fileDestinations.collectAsStateWithLifecycle()
-                val fileCtx = androidx.compose.ui.platform.LocalContext.current
                 fileDests?.let { dests ->
                     val toast = { where: String? ->
-                        android.widget.Toast.makeText(
-                            fileCtx, if (where != null) "Filed in $where" else "Couldn't file the list",
-                            android.widget.Toast.LENGTH_SHORT,
-                        ).show()
+                        viewModel.say(if (where != null) "Filed in $where" else "Couldn't file the list")
                     }
                     com.eumeter.ui.cabinet.WindowDestinationDialog(
                         title = "File in\u2026",

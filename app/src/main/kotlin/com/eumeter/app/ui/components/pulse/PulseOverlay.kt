@@ -101,7 +101,7 @@ import com.eumeter.app.ui.components.pulse.internal.NoteButton
 import com.eumeter.ui.theme.ArcHigh
 import com.eumeter.ui.theme.ArcLow
 import com.eumeter.ui.theme.ArcMid
-import com.eumeter.app.ui.components.pulse.internal.PostPulseChip
+import com.eumeter.ui.capture.PostPulseChip
 import com.eumeter.app.ui.components.pulse.internal.PulseArcCanvas
 import com.eumeter.app.ui.components.pulse.internal.PulseButton
 import com.eumeter.app.ui.components.pulse.internal.computeArcAngles
