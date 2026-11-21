@@ -265,3 +265,106 @@ right, the change would be: home notes at `home/<note>.md` (rooms:
 
 Recommended only together with the next projection change, behind Jim's
 sign-off (where data appears on disk is his call).
+
+## 7. Redesign, 2026-11-21: a file manager that works
+
+Jim, after using eufiles on his phone: Back closed the app instead of
+going up a level; the record's list opened with tiny Bluetooth-style tiles
+burying everything meaningful; the grid was the same order wrapped; a note
+in a room "opened a new version of it" with no session going; Back from it
+"closes everything and drops me at home". And: "i go from hamburger menu to
+like pictures, but then the 'up' button i cant even get back to home/top
+without going through multiple sublevels i never previously went through."
+
+### 7.1 Why each of those happened
+
+| What Jim hit | Cause |
+|---|---|
+| Back closed the app | A place opened from outside — a folder tile on eumeter's home, the bookmarks widget, another app's "open folder" — became the **first and only** screen of the history ("so Back returns to the app that asked"), so the first Back left. A second such open while eufiles was running started **another** EufilesActivity on top (standard launch mode) with its own one-screen history, so Back finished it and showed whatever the older one had. And Back was split over six handlers (app, drawer, home, folder, record, archive) whose priority was their composition order — correct only as long as every screen composed in the expected order. |
+| The arrow climbed sublevels never visited | The bar's arrow in a folder was **Up** (the parent folder), not Back: from Pictures, reached from the drawer, it walked storage › 0 › … one level at a time. The crumbs always started at the device root. |
+| Bluetooth tiles first in the record | The record's places listed *home's* order: tiles by page, row, column. eumeter's home usually starts with controls (quick settings, apps), so those led. |
+| The grid was the list wrapped | It flowed the same rows into four small tiles a row: nothing a grid can show that a list can't. |
+| "A new version" on opening a note | Opening wrote: the editor's dirty check compared the stored text with the text rebuilt from its pages (`parsePages` → `buildDoc`), and the two differ for any note with `## ` pages whose blank lines don't match the rebuilt form (the desktop writes one). An untouched note was therefore "dirty", and leaving it saved a new version, stamped with the room's session. |
+| Back from the note dropped him on eumeter's home | The link opened in eumeter's MainActivity — the launcher's own task (eumeter is the home app). Back from the editor popped to eumeter's home in that task; eufiles' task was behind it. |
+
+### 7.2 The navigation model
+
+- **One history per pane** (`NavStack`). Every move between screens is a
+  step: into a folder, a crumb, the drawer, a search hit, a link.
+- **Back is the history, everywhere**: the system's Back (gesture and
+  button), the bar's top-left arrow, Alt+Left, the mouse's back button. It
+  first puts away what lies over the screen (the drawer, a typed path,
+  arranging), then the selection, then the search, then goes to the
+  previous screen, then closes an extra tab; only at eufiles' top does it
+  leave. One handler per window runs that chain (`backStep`), so nothing
+  depends on the order screens happen to compose in.
+- **Up is the crumbs' job.** Every folder and record place shows its path
+  as crumbs, starting with ⌂ (eufiles' top, always one tap away). Tapping a
+  crumb returns to it: if it is in your history you go back to it (the
+  screens above it are dropped, as several Backs would); otherwise it is a
+  step. Alt+Up and Backspace still go to the parent folder.
+- **A jump starts the crumbs where you landed.** A place reached by a jump
+  (drawer, a home row, a bookmark, Recent, a link) is the crumbs' anchor:
+  Pictures shows "⌂ › … › Pictures › 2024"; the "…" unfolds the full path
+  (storage › 0 › Pictures) on request.
+- **Opened from outside**, the history begins at eufiles' top with the
+  place on it: Back goes to the top, then leaves. A second open while
+  eufiles is running lands in the running window as a step
+  (`singleTop` + `onNewIntent`), never as a second eufiles underneath.
+- **Scroll is kept** for every screen you return to (folders, the top,
+  record places).
+
+### 7.3 The record: a list grouped by kind
+
+A record place (the top, a room, a cabinet) lists by **kind**, each kind
+under a plain header, in this order:
+
+1. **Cabinets** (inside a cabinet: Drawers) — cabinets and Unsorted;
+2. **Rooms**;
+3. **Notes & to-dos**;
+4. **Tracking** — counters, yes/no, numbers, durations, text, surveys;
+5. **Alarms, timers & reminders**;
+6. **On home only** — apps, quick-settings tiles, spacers: things that do
+   something on a device and hold no record. Folded and closed at the end.
+7. **Tidy up** (the top only), last.
+
+Why this order: a file manager shows the ways deeper first (folders), and
+there are few of them, so they never bury the rest; then what the person
+writes and tracks. Home-only controls are kept (they are in the record and
+can be archived or deleted from here) but out of the way: they say nothing
+about what you keep. A kind with nothing in it shows no header; a place
+with one kind shows no header at all (sleek until asked).
+
+Inside a kind the order is eumeter's (no alphabetical navigation): where
+the tile or door stands on that place's surface (page, row, column), then
+the most recently changed, names only to break a tie.
+
+Each row: a real-sized icon, the name, and one quiet line with what matters
+for its kind — "12 versions · edited yesterday", "340 entries · last
+today", "2 drawers, 14 things", "24 things"; "archived", "no tile",
+"no door" when true.
+
+### 7.4 The record's grid: the house, with what's inside
+
+The grid is the same kinds in the same order, as large tiles (two to a row
+on a phone, more on a wide window), and each tile shows what a list row
+can't: a cabinet's tile lists the first things inside it (its drawers and
+notes by name), a room's tile is a door with what it holds, a note's tile
+its versions and when it was last edited. Browsing the house is then one
+look per cabinet instead of a step into each. It is the family's grid
+(`PagedTileGrid`), never edited here (eumeter arranges its home).
+
+### 7.5 Opening a note, its versions, and coming back
+
+- A tap on a note opens it in eumeter's editor; on the phone in eumeter's
+  **link window** (`FamilyLinkActivity`, the work task's rules: it shows the
+  one thing, and backing out of it ends it), launched **into eufiles' own
+  task**. Back from the note returns to eufiles. eumeter's home, its task
+  and its launcher role are untouched.
+- The row menu has **Versions**: eumeter's log narrowed to that note —
+  every version, each with Edit (`eu://eumeter/note/<uid>?do=versions`).
+- **Opening is looking.** The editor is dirty only when what it would save
+  differs from the stored text *as the editor reads it* (both through the
+  same page rebuild), so an untouched note is never saved again. A merge of
+  two devices' versions at open is unchanged (that resolves a real fork).
+- eufiles never writes the record: every act is still an ask (§5.1).
