@@ -26,7 +26,8 @@ import org.json.JSONObject
  *  - `accounts` → `json`: [{"id","name","address","folders":[{"id","name","inbox"}]}]
  *  - `inbox`    → `unread`, `json` (threads, newest first). arg = how many;
  *                 extras `only` = ["<account>/<folder>", …] (absent = every account's Inbox)
- *  - `search`   → `json` (threads). arg = the words
+ *  - `search`   → `json` (threads). arg = the words; EVERY word must be in the subject,
+ *                 the sender or the preview (in any order), as the family's other searches
  *
  * A thread: {"id" (Thunderbird's message reference of the thread's newest
  * message), "account", "folder", "subject", "from", "address", "preview",
@@ -93,21 +94,27 @@ class EumailFamilyProvider : ContentProvider() {
         var unread = 0
         for ((acct, folder) in folders(only)) {
             rows += repository.getThreadedMessages(acct.id, "messages.folder_id = ?", arrayOf(folder.toString()), "date DESC", mapper(acct)).take(max)
-            unread += repository.getMessages(acct.id, "messages.folder_id = ? AND messages.read = 0", arrayOf(folder.toString()), "date DESC", MessageMapper { 1 }).size
+            // a mail deleted on the server but not yet expunged (deleted = 1) or a thread's placeholder (empty = 1) is not unread mail
+            unread += repository.getMessages(acct.id, "messages.folder_id = ? AND messages.read = 0 AND messages.deleted = 0 AND messages.empty = 0",
+                arrayOf(folder.toString()), "date DESC", MessageMapper { 1 }).size
         }
         val json = JSONArray().apply { rows.sortedByDescending { it.optLong("time") }.take(max).forEach { put(it) } }
         return Bundle().apply { putString("json", json.toString()); putInt("unread", unread) }
     }
 
     private fun search(words: String, max: Int): JSONArray {
-        val w = words.trim()
-        if (w.isEmpty()) return JSONArray()
-        val like = "%$w%"
+        // "anna invoice" finds "Invoice from Anna": each word anywhere, not the words as one phrase
+        val parts = words.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(8)
+        if (parts.isEmpty()) return JSONArray()
+        val one = "(messages.subject LIKE ? ESCAPE '\\' OR messages.sender_list LIKE ? ESCAPE '\\' OR messages.preview LIKE ? ESCAPE '\\')"
+        val selection = parts.joinToString(" AND ") { one }
+        // a typed % or _ is that character, not a wildcard
+        val args = parts.flatMap { w ->
+            val like = "%" + w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            listOf(like, like, like)
+        }.toTypedArray()
         val rows = accounts.flatMap { acct ->
-            repository.getThreadedMessages(
-                acct.id, "(messages.subject LIKE ? OR messages.sender_list LIKE ? OR messages.preview LIKE ?)",
-                arrayOf(like, like, like), "date DESC", mapper(acct),
-            ).take(max)
+            repository.getThreadedMessages(acct.id, selection, args, "date DESC", mapper(acct)).take(max)
         }
         return JSONArray().apply { rows.sortedByDescending { it.optLong("time") }.take(max).forEach { put(it) } }
     }

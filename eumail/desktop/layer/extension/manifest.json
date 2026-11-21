@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "eumail family door",
   "description": "Lets the eu family's desktop apps (eumessages) see eumail's inboxes, read-only, and open a thread, a reply or a new mail in eumail. Answers only on this computer, through eumail-family (native messaging); keeps nothing.",
-  "version": "1.0",
+  "version": "1.1",
   "author": "the eu family",
   "browser_specific_settings": {
     "gecko": {

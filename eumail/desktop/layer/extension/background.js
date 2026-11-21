@@ -169,13 +169,19 @@ async function inbox(max, only) {
 }
 
 async function search(words, max) {
-  const w = words.trim();
-  if (!w) return [];
+  // EVERY word must be in the subject or the sender, in any order ("anna invoice" finds "Invoice from Anna"),
+  // as on the phone. Thunderbird's query matches one field with one text: it is asked for the longest word,
+  // and what comes back is kept only when all the words are there.
+  const parts = words.trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+  if (!parts.length) return [];
+  const key = parts.reduce((a, b) => (b.length > a.length ? b : a));
+  const every = (m) => { const hay = ((m.subject || "") + " " + (m.author || "")).toLowerCase(); return parts.every((p) => hay.includes(p)); };
   const seen = new Map();
-  for (const q of [{ subject: w }, { author: w }]) {
+  for (const q of [{ subject: key }, { author: key }]) {
     try {
-      const page = await messenger.messages.query(Object.assign({ messagesPerPage: max }, q));
-      for (const m of page.messages || []) if (m.headerMessageId && !seen.has(m.headerMessageId)) seen.set(m.headerMessageId, m);
+      const page = await messenger.messages.query(Object.assign({ messagesPerPage: parts.length > 1 ? Math.max(max * 4, 200) : max }, q));
+      for (const m of page.messages || []) if (m.headerMessageId && !seen.has(m.headerMessageId) && every(m)) seen.set(m.headerMessageId, m);
+      if (page.id && messenger.messages.abandonList) messenger.messages.abandonList(page.id).catch(() => {});
     } catch (e) { /* one half failing still gives the other */ }
   }
   const newest = [...seen.values()].sort((a, b) => new Date(b.date) - new Date(a.date));
