@@ -314,7 +314,7 @@ class ReminderManagerHarnessTest {
             assertEquals(1, rows.size)
             assertEquals("bins", rows[0].optString("valueText"))
             assertEquals(0L, rows[0].optLong("valueInt", -1L))
-            r.click(849f, 145f); r.frames(200); r.shot("done-2-undone")    // Undo on the line below
+            r.click(505f, 147f); r.frames(200); r.shot("done-2-undone")    // Undo: the family chip's far end, centred on the line below
             assertEquals(listOf("water plants", "bins"), r.stored().map { it.text })
             assertEquals(0, r.s.entriesOf(r.uid).size)
             assertEquals("07:00", r.stored()[1].schedule.time)
