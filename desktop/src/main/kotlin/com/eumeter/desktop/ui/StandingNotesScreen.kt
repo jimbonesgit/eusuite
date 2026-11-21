@@ -1780,13 +1780,34 @@ private fun StandingEditor(
                     },
                 )
             }
+            // WITH WORDS IN IT, the bin asks first (the phone's ask): a
+            // mis-click must not lose the words. An empty one goes at once.
+            var askDiscard by remember(metric.rowUid) { mutableStateOf(false) }
+            val discardNow = {
+                discarded = true
+                Ops.deleteMetricPermanently(store, metric)
+                onDiscarded()
+            }
+            if (askDiscard) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { askDiscard = false },
+                    title = { Text("Discard this note?") },
+                    text = { Text("What you wrote here is not kept anywhere else.") },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = { askDiscard = false; discardNow() }, modifier = Modifier.handCursor()) {
+                            Text("Discard", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { askDiscard = false }, modifier = Modifier.handCursor()) { EuLabel("Keep writing") }
+                    },
+                )
+            }
             if (untitled) {
                 LabelTooltip("Discard") {
                     IconButton(
                         onClick = {
-                            discarded = true
-                            Ops.deleteMetricPermanently(store, metric)
-                            onDiscarded()
+                            if (field.text.isNotBlank()) askDiscard = true else discardNow()
                         },
                         modifier = Modifier.size(HEADER_BUTTON).handCursor(),
                     ) {

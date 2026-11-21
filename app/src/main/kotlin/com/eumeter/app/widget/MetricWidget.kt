@@ -15,6 +15,7 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -62,7 +63,17 @@ class MetricWidget : GlanceAppWidget() {
                 metric = runCatching { entry.metricRepository().getMetricById(metricId) }.getOrNull()
             }
         }
-        provideContent { MetricWidgetContent(owner, metric) }
+        // NOTHING TO SHOW (its metric was deleted, or none was ever picked):
+        // a tap reopens the chooser for THIS widget, to point it elsewhere.
+        val repick = if (metric != null) null else runCatching {
+            val appWidgetId = androidx.glance.appwidget.GlanceAppWidgetManager(context).getAppWidgetId(id)
+            android.content.Intent(context, MetricWidgetConfigActivity::class.java)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                // One intent per widget, so two orphaned widgets never share one.
+                .setData(android.net.Uri.parse("eumeter-widget://metric/$appWidgetId"))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }.getOrNull()
+        provideContent { MetricWidgetContent(owner, metric, repick, wasSet = metricId != null) }
     }
 
     companion object {
@@ -75,7 +86,7 @@ class MetricWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 @androidx.compose.runtime.Composable
-private fun MetricWidgetContent(owner: PanelWithMetrics?, metric: Metric?) {
+private fun MetricWidgetContent(owner: PanelWithMetrics?, metric: Metric?, repick: android.content.Intent?, wasSet: Boolean) {
     if (metric == null) {
         Box(
             modifier = GlanceModifier
@@ -83,11 +94,14 @@ private fun MetricWidgetContent(owner: PanelWithMetrics?, metric: Metric?) {
                 .appWidgetBackground()
                 .background(ColorProvider(BackgroundDeep))
                 .cornerRadius(16.dp)
-                .clickable(actionStartActivity<MainActivity>()),
+                .clickable(if (repick != null) actionStartActivity(repick) else actionStartActivity<MainActivity>()),
             contentAlignment = Alignment.Center,
         ) {
+            // Plainly what happened, and both ways on: pick another here, or
+            // remove the widget the launcher's way (a hold).
             Text(
-                text  = "Metric not found\nTap to open eumeter",
+                text  = (if (wasSet) "Its metric was deleted.\n" else "No metric chosen.\n") +
+                    "Tap to pick another \u00b7 hold to remove",
                 style = TextStyle(color = ColorProvider(OnSurfaceWarm.copy(alpha = 0.7f)), fontSize = 11.sp),
             )
         }

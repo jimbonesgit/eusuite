@@ -376,7 +376,8 @@ fun MultipleChoicePanelContent(
                 )
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = {
+                // Ghosted while empty, as Duration's is.
+                androidx.compose.material3.TextButton(enabled = freeTextInput.isNotBlank(), onClick = {
                     if (freeTextInput.isNotBlank()) {
                         onLogChoice(freeTextInput.trim())
                         showFreeTextDialog = false

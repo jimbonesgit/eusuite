@@ -301,11 +301,31 @@ fun NoteEditorScreen(
                 // A red bin, not a word: the "Discard" label was the child
                 // that squashed Save on a phone-width row (Jim); the icon
                 // says the same thing in 36dp and names itself on long press.
+                // WITH WORDS IN IT, the bin asks first — the same ask every
+                // other note's delete has: a mis-tap must not lose the words.
+                // An empty one has nothing to lose and goes at once.
+                var askDiscard by remember { mutableStateOf(false) }
                 if (com.eumeter.app.domain.model.Filing.isUntitled(metric?.config) && !versionMode) {
                     CompactIconButton(
                         icon = Icons.Outlined.Delete, label = "Discard",
                         tint = MaterialTheme.colorScheme.error,
-                        onClick = { viewModel.discardUntitled(); onBack() },
+                        onClick = {
+                            if (pages.any { it.content.isNotBlank() }) askDiscard = true
+                            else { viewModel.discardUntitled(); onBack() }
+                        },
+                    )
+                }
+                if (askDiscard) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { askDiscard = false },
+                        title = { Text("Discard this note?") },
+                        text = { Text("What you wrote here is not kept anywhere else.") },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = { askDiscard = false; viewModel.discardUntitled(); onBack() }) {
+                                Text("Discard", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            }
+                        },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { askDiscard = false }) { EuLabel("Keep writing") } },
                     )
                 }
                 // DELETE, for every other note (Jim, 2026-10-26: "nowhere

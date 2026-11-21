@@ -22,6 +22,7 @@ import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.background
@@ -95,7 +96,16 @@ class PanelWidget : GlanceAppWidget() {
                     .getOrDefault(emptyList())
             panels.firstOrNull { it.panel.id == pid }
         }
-        provideContent { WidgetContent(pwm) }
+        // NOTHING TO SHOW (its tile was deleted, or none was ever picked): a
+        // tap reopens the chooser for THIS widget, to point it elsewhere.
+        val repick = if (pwm != null && flattenWidgetMetrics(pwm).isNotEmpty()) null else runCatching {
+            val appWidgetId = androidx.glance.appwidget.GlanceAppWidgetManager(context).getAppWidgetId(id)
+            android.content.Intent(context, PanelWidgetConfigActivity::class.java)
+                .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                .setData(android.net.Uri.parse("eumeter-widget://panel/$appWidgetId"))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }.getOrNull()
+        provideContent { WidgetContent(pwm, repick, wasSet = panelId != null) }
     }
 
     companion object {
@@ -149,7 +159,7 @@ internal fun panelDisplayName(pwm: PanelWithMetrics): String =
         .getOrDefault("")
 
 @Composable
-private fun WidgetContent(pwm: PanelWithMetrics?) {
+private fun WidgetContent(pwm: PanelWithMetrics?, repick: android.content.Intent? = null, wasSet: Boolean = true) {
     val size = LocalSize.current
     Box(
         modifier = GlanceModifier
@@ -162,11 +172,14 @@ private fun WidgetContent(pwm: PanelWithMetrics?) {
         val cells = pwm?.let { flattenWidgetMetrics(it) }.orEmpty()
         if (cells.isEmpty()) {
             Box(
-                modifier         = GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>()),
+                modifier         = GlanceModifier.fillMaxSize().clickable(
+                    if (repick != null) actionStartActivity(repick) else actionStartActivity<MainActivity>(),
+                ),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text  = "Tile not found\nTap to open eumeter",
+                    text  = (if (pwm != null) "Nothing on this tile to show.\n" else if (wasSet) "Its tile was deleted.\n" else "No tile chosen.\n") +
+                        "Tap to pick another \u00b7 hold to remove",
                     style = TextStyle(color = ColorProvider(OnSurfaceWarm.copy(alpha = 0.7f)), fontSize = 12.sp),
                 )
             }

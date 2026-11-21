@@ -1,6 +1,8 @@
 package com.eumeter.app.ui.screens.pulse
 
 import androidx.lifecycle.ViewModel
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.data.local.SettingsDataStore
 import com.eumeter.app.data.local.dao.AudioDao
@@ -71,6 +73,22 @@ class PulseViewModel @Inject constructor(
     /** Process-owned recording session — survives sheets, navigation, screen-off. */
     val audioRecorder: com.eumeter.app.data.audio.AudioRecorderController,
 ) : ViewModel() {
+
+    // ── THE ANNOTATION SHEET'S DRAFT (walkthrough 2026-11-21) ─────────────
+    // Held here, not in the overlay's remember{}: a turn of the phone or a
+    // theme switch rebuilds the screen, and what was typed into the sheet
+    // (score, note, colour) and the entry it was for went with it. The
+    // ViewModel outlives the rebuild; the overlay reads and writes these.
+    var annotatingEntry by androidx.compose.runtime.mutableStateOf<PendingEntry?>(null)
+    var annotationScoreText by androidx.compose.runtime.mutableStateOf("")
+    var annotationNoteText by androidx.compose.runtime.mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
+    var annotationColor by androidx.compose.runtime.mutableStateOf(androidx.compose.ui.graphics.Color.Transparent)
+    var showWordSheet by androidx.compose.runtime.mutableStateOf(false)
+    var showNoteSheet by androidx.compose.runtime.mutableStateOf(false)
+    var returnToAnnotationSheet by androidx.compose.runtime.mutableStateOf(false)
+    var showNoteEditSheet by androidx.compose.runtime.mutableStateOf(false)
+    var noteEditText by androidx.compose.runtime.mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
+    var annotationLastFocusedField by androidx.compose.runtime.mutableStateOf("note")
 
     /** Non-null while a room's homescreen is being viewed. */
     val activeRoomId = activeRoomStore.activeRoomId

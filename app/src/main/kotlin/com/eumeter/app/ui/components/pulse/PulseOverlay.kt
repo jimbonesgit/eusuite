@@ -163,9 +163,10 @@ fun PulseOverlay(
         else ((dist - cancelRadiusPx) / (cancelRadiusPx * 0.8f)).coerceIn(0f, 1f)
 
     // ── Annotation sheet state ────────────────────────────────────────────────
-    var showWordSheet           by remember { mutableStateOf(false) }
-    var showNoteSheet           by remember { mutableStateOf(false) }
-    var returnToAnnotationSheet by remember { mutableStateOf(false) }
+    // In the ViewModel (PulseViewModel's draft): they outlive a turn of the phone.
+    var showWordSheet           by viewModel::showWordSheet
+    var showNoteSheet           by viewModel::showNoteSheet
+    var returnToAnnotationSheet by viewModel::returnToAnnotationSheet
 
     // ── Note-button directional-menu state ────────────────────────────────────
     var noteButtonCenterScreen by remember { mutableStateOf(Offset.Zero) }
@@ -175,11 +176,12 @@ fun PulseOverlay(
     var showAudioSheet         by remember { mutableStateOf(false) }
     var audioAutoStart         by remember { mutableStateOf(false) }
     // The entry currently being annotated (set when annotation sheet opens)
-    var annotatingEntry by remember { mutableStateOf<PendingEntry?>(null) }
-    // Local field state — seeded from annotatingEntry when sheet opens
-    var scoreText   by remember { mutableStateOf("") }
-    var noteText    by remember { mutableStateOf(TextFieldValue("")) }
-    var pickedColor by remember { mutableStateOf(Color.Transparent) }
+    var annotatingEntry by viewModel::annotatingEntry
+    // Field state — seeded from annotatingEntry when sheet opens; kept in the
+    // ViewModel so typed text survives a rotation.
+    var scoreText   by viewModel::annotationScoreText
+    var noteText    by viewModel::annotationNoteText
+    var pickedColor by viewModel::annotationColor
 
     // ── Hex-entry dialog state (alternative to picking colour via hue arc) ────────────────────
     var showHexDialog by remember { mutableStateOf(false) }
@@ -187,8 +189,8 @@ fun PulseOverlay(
     var hexError      by remember { mutableStateOf(false) }
 
     // ── Type-specific edit sheet state (AUDIO / FREE_NOTE chip taps) ─────────
-    var showNoteEditSheet     by remember { mutableStateOf(false) }
-    var noteEditText          by remember { mutableStateOf(TextFieldValue("")) }
+    var showNoteEditSheet     by viewModel::showNoteEditSheet
+    var noteEditText          by viewModel::noteEditText
     // Non-null when the next AudioSheet save should append to an existing entry
     var audioReplaceTimestamp    by remember { mutableStateOf<Long?>(null) }
     // Pre-loaded duration/text when re-opening AudioSheet for an existing entry
@@ -224,7 +226,7 @@ fun PulseOverlay(
 
     // Track which annotation field was last focused so we can restore the IME
     // focus to the same field when the sheet re-opens (e.g. after hue picker).
-    var lastFocusedField by remember { mutableStateOf("note") }
+    var lastFocusedField by viewModel::annotationLastFocusedField
     // Whether to refocus a field (and thus pop the keyboard) when the sheet
     // re-enters composition. True for fresh openings (chip tap); set from the
     // current IME state when leaving the sheet for the hue picker so we can

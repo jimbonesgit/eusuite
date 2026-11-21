@@ -201,7 +201,10 @@ fun StringPanelContent(
                 )
             },
             confirmButton = {
+                // Ghosted while empty, as Duration's is: never a Save that
+                // silently does nothing.
                 FilledTonalButton(
+                    enabled = inputText.isNotBlank(),
                     onClick = {
                         if (inputText.isNotBlank()) {
                             onLogString(inputText.trim())

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.ui.time.DatePickDialog
 import com.eumeter.ui.time.assumedDayLabel
 import com.eumeter.ui.time.scheduleHasPassed
+import com.eumeter.ui.time.toSpec
 import com.eumeter.ui.time.IntervalFields
 import com.eumeter.ui.time.MonthDaysRow
 import com.eumeter.ui.time.RandomFields
@@ -250,12 +251,23 @@ fun QuietScheduleFields(
         if (item.date.isNotBlank()) IconButton(onClick = { update { copy(date = "") } }) {
             Icon(Icons.Outlined.Close, contentDescription = "No particular day", modifier = Modifier.size(18.dp))
         }
-        if (scheduleHasPassed(item.type, item.time, item.date)) Text(
-            "That's already passed",
+    }
+    // ALREADY BEHIND THE CLOCK: say so, and offer the fix in one tap. Clearing
+    // the chosen day puts it back on "the next time the clock reads it" —
+    // tomorrow, for a time already past today.
+    if (showDate && scheduleHasPassed(item.type, item.time, item.date)) Row(
+        Modifier.fillMaxWidth().padding(top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            passedNote(item.time, item.date),
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 6.dp),
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.weight(1f, fill = false),
         )
+        TextButton(onClick = { update { copy(date = "") } }) {
+            Text("Set it", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+        }
     }
     // THE POP-OUT: the rarer things, only when asked for.
     if (more) Column(Modifier.fillMaxWidth().padding(start = 4.dp)) {
@@ -276,7 +288,30 @@ fun QuietScheduleFields(
             "interval" -> IntervalFields(item = item, verb = verb, updateItem = update)
             "random"   -> RandomFields(item = item, verb = verb, updateItem = update)
         }
+        // WHEN IT NEXT GOES OFF, for a repeat (a one-off shows its day above;
+        // a random window says its own next moment). The engine's own reading
+        // of the schedule (AlarmSpec.nextAt), so the line and the ring agree.
+        if (item.type != "random") {
+            val next = remember(item) {
+                item.toSpec()?.nextAt(System.currentTimeMillis())?.let {
+                    java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))
+                }
+            }
+            if (next != null) Text(
+                "Next: $next",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
+}
+
+/** The words for a one-off whose chosen moment is already gone. */
+internal fun passedNote(time: String, date: String, now: java.util.Calendar = java.util.Calendar.getInstance()): String {
+    val today = "%04d-%02d-%02d".format(now.get(java.util.Calendar.YEAR), now.get(java.util.Calendar.MONTH) + 1, now.get(java.util.Calendar.DAY_OF_MONTH))
+    return if (date == today) "That time has passed today — set it for tomorrow?"
+    else "That day has passed — set it for the next ${time.ifBlank { "time" }}?"
 }
 
 /** "No repeat ▾" / "Daily ▾" / "Weekly Mo, We ▾" — the repeat, and the way
