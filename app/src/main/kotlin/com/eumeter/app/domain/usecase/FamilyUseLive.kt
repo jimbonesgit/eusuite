@@ -64,8 +64,6 @@ object FamilyUseLive {
                 editLockedAt = r.end,
                 tzOffsetMin = r.tzOffsetMin,
                 tzId = r.tzId,
-                // what the row was (the stopwatch's, timer's or alarm's name): the entry's note, shown wherever eumeter shows notes
-                note = r.label.ifBlank { null },
                 uid = SyncStamp.importUid(stream.source, r.kind, r.subject, r.start.toString()),
             )
         }
