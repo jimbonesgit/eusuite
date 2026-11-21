@@ -56,6 +56,12 @@ object Sms {
     fun formerApp(context: Context): String? = prefs(context).getString("smsFormer", null)
 
     /** The intent that asks Android to make eumessages the SMS app (the person answers in Android's own dialog). */
+    /** This phone can make an app its SMS app at all (a tablet without telephony cannot). Asks nothing, records nothing. */
+    fun roleAvailable(context: Context): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java)?.isRoleAvailable(RoleManager.ROLE_SMS) == true
+        else context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+    }.getOrDefault(false)
+
     fun roleRequest(context: Context): Intent? {
         val now = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
         if (now != null && now != context.packageName) prefs(context).edit().putString("smsFormer", now).apply()

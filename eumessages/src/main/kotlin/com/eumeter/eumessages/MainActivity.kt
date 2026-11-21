@@ -299,6 +299,8 @@ private sealed interface Scr {
 private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Shared?, setShared: (Shared?) -> Unit, goTo: Long, wentThere: () -> Unit) {
     var thread by rememberSaveable { mutableStateOf(-1L) }
     var settings by rememberSaveable { mutableStateOf(false) }
+    /** Settings opened from the welcome page's "Or make eumessages the SMS app": it opens at Text messages. */
+    var settingsAtSms by rememberSaveable { mutableStateOf(false) }
     var composing by rememberSaveable { mutableStateOf(false) }
     var mirror by rememberSaveable { mutableStateOf(false) }
     /** On the Email side (when mail shows as two sides); New there writes a mail. */
@@ -346,11 +348,12 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
                         }
                     }, {}, picking = { setShared(null) })
                     is Scr.Thread -> Thread(store, s.id, { thread = it }) { thread = -1 }
-                    Scr.Settings -> SettingsScreen(store, access, askAccess, { mirror = true }) { settings = false }
+                    Scr.Settings -> SettingsScreen(store, access, askAccess, { mirror = true }, atSms = settingsAtSms) { settings = false; settingsAtSms = false }
                     Scr.Mirror -> Mirror(store) { mirror = false }
                     Scr.Compose -> NewMessage(store, { composing = false; thread = it }, startWithMail = newMail) { composing = false }
                     Scr.Home -> Inbox(
                         store, access, askAccess, { thread = it }, { settings = true },
+                        openSmsSettings = { settingsAtSms = true; settings = true },
                         compose = {
                             // on the Email side New writes a mail: in eumail when it is here, else in eumessages' own mail window
                             val mailSide = emailSide && Eumail.effective(context, store) == MailView.Shows.TWO_SIDES
@@ -395,6 +398,7 @@ private fun Inbox(
     store: Store, access: Boolean, askAccess: () -> Unit, open: (Long) -> Unit, openSettings: () -> Unit,
     picking: (() -> Unit)? = null, compose: () -> Unit = {}, showUnread: Int = 0,
     emailSide: Boolean = false, setSide: (Boolean) -> Unit = {},
+    openSmsSettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val look = LocalLook.current
@@ -552,7 +556,11 @@ private fun Inbox(
                 if (hasEumail) "Mail from the inboxes you chose in eumail shows here." else "Mail that mail apps announce shows here. eumail, the family's mail app, would show your accounts' mail.",
                 waiting = false,
             )
-            hits.isEmpty() && mail.isEmpty() && !access && picking == null -> Welcome(askAccess)
+            hits.isEmpty() && mail.isEmpty() && !access && picking == null -> Welcome(
+                askAccess,
+                // only where a phone can have an SMS app, and eumessages isn't it already
+                onSmsApp = openSmsSettings?.takeIf { remember { Sms.roleAvailable(context) && !Sms.isDefault(context) } },
+            )
             hits.isEmpty() && mail.isEmpty() && (hiding.isEmpty() || picking != null || query.isNotBlank()) -> Quiet(if (query.isNotBlank() || filtered) "Nothing here." else "Messages appear here as they arrive.", waiting = query.isBlank() && !filtered)
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 if (!access) item("access") { AccessLost(askAccess, smsApp = Sms.isDefault(context)) }
@@ -772,7 +780,7 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
     if (askDelete) AlertDialog(
         onDismissRequest = { askDelete = false },
         title = { Text("Delete this conversation?") },
-        text = { Text("Removes what eumessages kept of “${c.title}”. Nothing changes in ${appLabel(context, c.pkg)}.") },
+        text = { Text(deleteWords(listOf(c.title), c.pkg == Sms.PKG, from = appLabel(context, c.pkg))) },
         confirmButton = { TextButton({ askDelete = false; onGone(); scope.launch(Dispatchers.IO) { store.deleteConv(c.id) } }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ askDelete = false }) { EuLabel("Cancel") } },
     )
@@ -807,7 +815,7 @@ private fun GroupDialog(store: Store, c: Conv, close: () -> Unit) {
 }
 
 @Composable
-private fun Welcome(askAccess: () -> Unit) {
+private fun Welcome(askAccess: () -> Unit, onSmsApp: (() -> Unit)? = null) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         EuMark(96.dp)
         Spacer(Modifier.height(20.dp))
@@ -820,6 +828,9 @@ private fun Welcome(askAccess: () -> Unit) {
         )
         Spacer(Modifier.height(20.dp))
         FilledTonalButton(onClick = askAccess) { EuLabel("Allow notification access") }
+        // For someone who wants texts only: the quiet second way in (to Settings › Text messages),
+        // a link, not a second button — notification access stays the one main act.
+        if (onSmsApp != null) TextButton(onClick = onSmsApp) { EuLabel("Or make eumessages the SMS app") }
     }
 }
 
@@ -1254,7 +1265,7 @@ internal fun PictureView(file: File, close: () -> Unit) {
 // ── settings ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit, openMirror: () -> Unit, back: () -> Unit) {
+private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit, openMirror: () -> Unit, atSms: Boolean = false, back: () -> Unit) {
     BackHandler(onBack = back)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1289,7 +1300,10 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
     }
     Column(Modifier.fillMaxSize()) {
         EuTopBar("Settings", back)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
+        // from the welcome page's SMS line: open at Text messages (the item after Notification access)
+        val settingsList = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(atSms) { if (atSms) settingsList.scrollToItem(1) }
+        LazyColumn(Modifier.fillMaxSize(), state = settingsList, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
             item {
                 Text("Notification access", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
@@ -1329,6 +1343,17 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
             // what a person setting eumessages up looks for first (they sat below the mirror and appearance before)
             item { SmsSettings(store) }
             item { com.eumeter.eumessages.signal.SignalSettings(store) }
+            // EACH GROUP UNDER ITS OWN HEADING (walkthrough 2026-11-21): Rounds, Sending and Appearance sat in one
+            // block below "Mirror", reading as parts of it. When messages reach you and how they go out come first
+            // (they follow the delivery switches above), then the mirror, then the look.
+            item {
+                RoundsSettings(store, rounds, deliver)
+                Spacer(Modifier.height(20.dp))
+            }
+            item {
+                SendingSettings()
+                Spacer(Modifier.height(20.dp))
+            }
             item {
                 Text("Mirror", style = MaterialTheme.typography.titleMedium)
                 Text("When messages reach you, and through which apps: counted here, from what arrived here.", style = MaterialTheme.typography.bodySmall, color = muted)
@@ -1337,11 +1362,9 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 var sharing by remember { mutableStateOf(store.shareWithEumeter) }
                 EuSwitchRow("Let eumeter record these", sharing, { store.shareWithEumeter = it; sharing = it },
                     about = "When messages arrived and through which app — never who sent them, never what they said. eumeter keeps them as its own data.")
-                Spacer(Modifier.height(16.dp))
-                RoundsSettings(store, rounds, deliver)
                 Spacer(Modifier.height(20.dp))
-                SendingSettings()
-                Spacer(Modifier.height(20.dp))
+            }
+            item {
                 AppearanceSettings()
                 Spacer(Modifier.height(20.dp))
             }

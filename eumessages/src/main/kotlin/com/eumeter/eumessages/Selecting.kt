@@ -111,14 +111,24 @@ internal fun InboxSelectionBar(
         AlertDialog(
             onDismissRequest = { askDelete = false },
             title = { Text(if (n == 1) "Delete this conversation?" else "Delete $n conversations?") },
-            text = {
-                Text("Removes what eumessages kept of " + (if (n == 1) "“${picked[0].title}”" else "them") + ". Nothing changes in the apps they came from" +
-                    (if (texts) ", and the phone keeps its texts." else "."))
-            },
+            text = { Text(deleteWords(picked.map { it.title }, texts, from = "the apps they came from")) },
             confirmButton = { TextButton({ askDelete = false; each { store.deleteConv(it.id) } }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ askDelete = false }) { EuLabel("Cancel") } },
         )
     }
+}
+
+/**
+ * WHAT DELETING SAYS, one sentence for the row menu and the selection bar
+ * alike: deleting is eumessages forgetting its copy — it never deletes
+ * from the phone's SMS store (Store.deleteConv touches only eumessages'
+ * own tables and files), so a text conversation says exactly that.
+ */
+internal fun deleteWords(titles: List<String>, texts: Boolean, from: String): String {
+    val what = if (titles.size == 1) "“${titles[0]}”" else "them"
+    return if (texts && titles.size == 1) "Removes $what from eumessages only. The texts stay in the phone's message store, where other text apps still show them."
+    else "Removes what eumessages kept of $what. Nothing changes in $from" +
+        (if (texts) "; text messages stay in the phone's message store." else ".")
 }
 
 /**

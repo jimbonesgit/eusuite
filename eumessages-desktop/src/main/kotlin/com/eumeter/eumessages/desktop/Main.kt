@@ -249,7 +249,8 @@ fun App(
                     when (val p = pane) {
                         Pane.None -> Resting(store, bus)
                         Pane.Settings -> SettingsPane(store, bus, link, mail, quit)
-                        is Pane.Thread -> ThreadPane(store, bus, link, p.id, send, gone = { pane = Pane.None })
+                        // keyed: another conversation is a fresh pane, never the last one's rows while its own load
+                        is Pane.Thread -> androidx.compose.runtime.key(p.id) { ThreadPane(store, bus, link, p.id, send, gone = { pane = Pane.None }) }
                     }
                 }
             }
@@ -257,12 +258,25 @@ fun App(
     }
 }
 
-/** Re-reads [read] whenever the store says something changed. */
+/**
+ * Re-reads [read] whenever the store says something changed — OFF THE
+ * WINDOW'S THREAD, as the phone's own `loaded` does (walkthrough 2026-11-21:
+ * every arriving message re-ran each list query on the thread that draws).
+ * [initial] until the first read lands; afterwards the last value stays on
+ * screen while the next is read (no flash back to [initial]). The store's
+ * reads are @Synchronized on its one connection.
+ */
 @Composable
-private fun <T> loaded(store: Store, vararg keys: Any?, read: () -> T): T {
+private fun <T> loaded(store: Store, vararg keys: Any?, initial: T, read: () -> T): T {
     val v by store.version.collectAsState()
-    return remember(v, *keys) { read() }
+    val state by androidx.compose.runtime.produceState(initial, v, *keys) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { read() }
+    }
+    return state
 }
+
+/** A conversation not read yet (as against one that is gone). */
+private val NOT_YET = Any()
 
 // ── the inbox ───────────────────────────────────────────────────────────────
 
@@ -274,17 +288,17 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
     var archived by remember { mutableStateOf(false) }
     var pkg by remember { mutableStateOf<String?>(null) }
     // HOW MAIL SHOWS (Settings › Mail, the phone's MailView.Shows); null = no eumail here: one list, as it always was
-    val shows = loaded(store) { mail?.effective() }
+    val shows = loaded(store, initial = null) { mail?.effective() }
     var emailSide by remember { mutableStateOf(false) }
     val onEmailSide = emailSide && shows == MailView.Shows.TWO_SIDES
-    val sources = loaded(store) { store.sources().filter { it.included && it.lastTime > 0 } }
-    val archivedCount = loaded(store) { store.archivedCount() }
-    val unreadCount = loaded(store) { store.unreadCount() }
+    val sources = loaded(store, initial = emptyList()) { store.sources().filter { it.included && it.lastTime > 0 } }
+    val archivedCount = loaded(store, initial = 0) { store.archivedCount() }
+    val unreadCount = loaded(store, initial = 0) { store.unreadCount() }
     // what the list searches: the typed words once typing pauses (the search reads every message, on the window's
     // thread: one per key pressed made typing stutter on a long history). Clearing is at once.
     var asked by remember { mutableStateOf("") }
     LaunchedEffect(query) { if (query.isBlank()) asked = query else { kotlinx.coroutines.delay(250); asked = query } }
-    val allHits = loaded(store, asked, unreadOnly, archived, pkg) { store.conversations(pkg, asked, archived, unreadOnly) }
+    val allHits = loaded(store, asked, unreadOnly, archived, pkg, initial = emptyList()) { store.conversations(pkg, asked, archived, unreadOnly) }
     // a side lists its own kind of what eumessages holds (mail programs' notifications on the Email side); a search reaches everything
     val hits = remember(allHits, shows, onEmailSide, asked) {
         when {
@@ -346,7 +360,7 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
             Chip("Unread", unreadOnly, small = true) { unreadOnly = !unreadOnly }
         }
         if (bus != null && !bus.listening && bus.trouble.isNotBlank()) Notice("Not listening: ${bus.trouble}")
-        for (s in loaded(store) { store.sources().filter { it.included && it.hiddenAt > it.lastTime } })
+        for (s in loaded(store, initial = emptyList()) { store.sources().filter { it.included && it.hiddenAt > it.lastTime } })
             Notice("${Sources.label(s.pkg)} is telling the desktop that messages arrived, but not what they say. That is a setting inside ${Sources.label(s.pkg)}.")
         if (wantsMail && got.closed && mail != null) MailClosed { mail.openEumail() }
         Spacer(Modifier.height(6.dp))
@@ -693,11 +707,13 @@ private fun lines(all: List<Msg>, group: Boolean): List<Line> = buildList {
 
 @Composable
 private fun ThreadPane(store: Store, bus: Bus?, link: Link?, id: Long, send: (Conv, String) -> String, gone: () -> Unit) {
-    val conv = loaded(store, id) { store.conv(id) }
+    val got = loaded<Any?>(store, id, initial = NOT_YET) { store.conv(id) }
+    if (got === NOT_YET) return
+    val conv = got as Conv?
     if (conv == null) { LaunchedEffect(id) { gone() }; return }
     Tinted(conv.color.ifBlank { null }) {
         val c = MaterialTheme.colorScheme
-        val msgs = loaded(store, id) { store.messages(id) }
+        val msgs = loaded(store, id, initial = emptyList()) { store.messages(id) }
         val rows = remember(msgs, conv.group) { lines(msgs, conv.group) }
         val list = rememberLazyListState()
         var menu by remember { mutableStateOf(false) }
