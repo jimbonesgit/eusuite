@@ -133,34 +133,25 @@ private fun <T> List<T>.inDoorOrder(door: (T) -> ChooserPanel?, name: (T) -> Str
  * ROOMS WHERE THEY LIVE: each room after the room it is inside, siblings in
  * the order their doors stand on that surface (page, row, column), the
  * doorless after by name — never one A–Z run. Each comes with its chain
- * title ("Work › Lab"). Shared by the widget choosers and Manage › Rooms.
+ * title ("Work › Lab"). The order itself is ui-core's
+ * [com.eumeter.ui.room.roomsInDoorOrder], which the desktop uses too; this
+ * only adapts the chooser's models to it. Shared by the widget choosers and
+ * Manage › Rooms.
  */
 fun roomsInDoorOrder(panels: List<ChooserPanel>, rooms: List<ChooserRoom>): List<Pair<ChooserRoom, String>> {
-    val roomUids = rooms.map { it.uid }.toSet()
-    fun roomSurface(roomId: Long?) = panels.filter { it.roomId == roomId && it.drawerUid == null }
-    val orderedRooms = ArrayList<Pair<ChooserRoom, String>>()
-    fun walkRooms(parent: ChooserRoom?, chain: String, depth: Int) {
-        if (depth > 32) return
-        val kids = rooms.filter { r ->
-            if (parent == null) r.parentUid == null || r.parentUid !in roomUids
-            else r.parentUid == parent.uid
-        }
-        val surface = roomSurface(parent?.id)
-        kids.inDoorOrder(
-            door = { r -> surface.filter { it.doorRoomId == r.id }.minWithOrNull(gridOrder) },
-            name = { it.name },
-        ).forEach { r ->
-            if (orderedRooms.any { it.first.id == r.id }) return@forEach
-            val title = if (chain.isEmpty()) r.name else "$chain › ${r.name}"
-            orderedRooms += r to title
-            walkRooms(r, title, depth + 1)
-        }
-    }
-    walkRooms(null, "", 0)
-    // A room whose parent chain loops is never reached from the top: kept, last.
-    rooms.filter { r -> orderedRooms.none { it.first.id == r.id } }
-        .forEach { orderedRooms += it to it.name }
-    return orderedRooms
+    val idByUid = rooms.associate { it.uid to it.id }
+    return com.eumeter.ui.room.roomsInDoorOrder(
+        rooms = rooms,
+        keyOf = { it.id },
+        parentOf = { r -> r.parentUid?.let { idByUid[it] } },
+        nameOf = { it.name },
+        doors = panels.filter { it.drawerUid == null && it.doorRoomId != null }.map {
+            com.eumeter.ui.room.RoomDoorSpot(
+                doorFor = it.doorRoomId!!, onRoom = it.roomId,
+                page = it.page, row = it.row, col = it.col, tie = it.title(), id = it.id,
+            )
+        },
+    )
 }
 
 /**

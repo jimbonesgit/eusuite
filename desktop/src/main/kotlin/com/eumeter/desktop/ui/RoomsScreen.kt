@@ -131,26 +131,63 @@ fun RoomsScreen(
     // shows the nesting: a child sits under its parent, labelled with where
     // it lives. Being in the parent means reaching the child, so hiding the
     // nesting would hide who can see what.
+    //
+    // ORDER: where the rooms' doors stand on home — each room after the room
+    // it is inside, then page, row, column; doorless rooms last, by name —
+    // never the folders' A–Z (Jim: navigation is never alphabetical by
+    // default). The order is ui-core's roomsInDoorOrder, the phone's
+    // Manage › Rooms order; RoomDoors only reads where the doors stand.
+    class Found(val dir: File, val path: String, val uid: String, val parentUid: String?)
+    val roomUidById = com.eumeter.desktop.store.RoomDoors.roomUidById(store)
+    val doors = com.eumeter.desktop.store.RoomDoors.spotsIn(
+        com.eumeter.desktop.store.RoomDoors.mainLayout(store), null, roomUidById,
+    ).toMutableList()
     fun collectRooms(
         dir: File,
         prefix: String,
+        parentUid: String?,
         depth: Int,
-        out: MutableList<Triple<File, String, String>>,
+        out: MutableList<Found>,
     ) {
         if (depth > 8) return
         (dir.listFiles() ?: emptyArray()).filter { it.isDirectory }
-            .sortedBy { it.name.lowercase() }
             .forEach { d ->
                 val path = if (prefix.isEmpty()) d.name else "$prefix/${d.name}"
-                roomRecordUid(d)?.let { uid -> out += Triple(d, path, uid) }
+                // One parse per folder: the room's uid, and the doors on its
+                // own home (where the rooms inside it stand).
+                val record = runCatching { JSONObject(File(d, "data.json").readText()) }.getOrNull()
+                    ?.takeIf { it.optString("kind") == "eumeter-room-data" }
+                val uid = record?.optJSONArray("rooms")?.optJSONObject(0)?.optString("uid")
+                    ?.takeIf { it.isNotBlank() }
+                if (record != null && uid != null) {
+                    out += Found(d, path, uid, parentUid)
+                    doors += com.eumeter.desktop.store.RoomDoors.spotsInRoomRecord(
+                        record, uid, store.writerId, roomUidById,
+                    )
+                }
                 File(d, "rooms").takeIf { it.isDirectory }
-                    ?.let { collectRooms(it, path, depth + 1, out) }
+                    ?.let { collectRooms(it, path, uid ?: parentUid, depth + 1, out) }
             }
     }
+    val roomRows = store.rows(T.ROOMS)
     val ownRooms: List<Triple<File, String, String>> =
-        mutableListOf<Triple<File, String, String>>()
-            .also { collectRooms(File(store.folder, "rooms"), "", 1, it) }
-            .filter { (_, _, uid) -> uid !in deadUids }
+        mutableListOf<Found>()
+            .also { collectRooms(File(store.folder, "rooms"), "", null, 1, it) }
+            .filter { it.uid !in deadUids }
+            .let { found ->
+                com.eumeter.ui.room.roomsInDoorOrder(
+                    rooms = found,
+                    keyOf = { it.uid },
+                    parentOf = { it.parentUid },
+                    nameOf = { f ->
+                        roomRows.firstOrNull { it.strOrNull("uid") == f.uid }
+                            ?.optString("name")?.takeIf { it.isNotBlank() }
+                            ?: f.path.substringAfterLast('/')
+                    },
+                    doors = doors,
+                )
+            }
+            .map { (f, _) -> Triple(f.dir, f.path, f.uid) }
 
     val linked = linkedDirs.map { File(it) }
 

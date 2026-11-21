@@ -1631,12 +1631,27 @@ private fun StandingEditor(
                         ))
                     }
                     if (!store.roomMode) {
-                        // Rooms A–Z (case-insensitive), as the drawers above are.
-                        store.rows(T.ROOMS).filter { it.isLive && !it.optBoolean("isArchived") }
-                            .sortedBy { it.optString("name").lowercase() }.forEach { r ->
+                        // Rooms where their doors stand on home — each under
+                        // the room it is inside (parentKey; the picker folds
+                        // them), then page, row, column — never A–Z. The
+                        // shared order (roomsInDoorOrder) the Rooms tab and
+                        // the phone use.
+                        val roomRows = store.rows(T.ROOMS).filter { it.isLive && !it.optBoolean("isArchived") }
+                        val liveUids = roomRows.map { it.optString("uid") }.toSet()
+                        val uidById = com.eumeter.desktop.store.RoomDoors.roomUidById(store)
+                        com.eumeter.ui.room.roomsInDoorOrder(
+                            rooms = roomRows,
+                            keyOf = { it.optString("uid") },
+                            parentOf = { it.strOrNull("parentRoomUid")?.ifBlank { null } },
+                            nameOf = { it.optString("name") },
+                            doors = com.eumeter.desktop.store.RoomDoors.spotsIn(
+                                com.eumeter.desktop.store.RoomDoors.mainLayout(store), null, uidById,
+                            ),
+                        ).forEach { (r, _) ->
                             add(com.eumeter.ui.cabinet.WindowDestination(
                                 "room:" + r.optString("uid"), r.optString("name"),
                                 "room — a window from the room; the note stays in your personal record",
+                                parentKey = r.strOrNull("parentRoomUid")?.takeIf { it in liveUids }?.let { "room:$it" },
                             ))
                         }
                     }

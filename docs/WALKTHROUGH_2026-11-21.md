@@ -536,6 +536,22 @@ were fixed rather than left for him. What changed:
   then cabinets, then "No tile"; a room's metrics last, oldest first), through
   the shared `placedMetricGroups`. The desktop's "Add past entry" does the same
   with `DesktopRoutines.choices`.
+- **Never A–Z on the desktop's rooms.** The desktop's Rooms tab listed room
+  folders by name; it now lists them in door order too. The ordering moved
+  into `:ui-core` (`ui/room/RoomDoorOrder.kt`, generic over how a platform
+  names a room), and the phone's `roomsInDoorOrder` now only adapts its
+  chooser models to it, so the two cannot drift. The desktop's edge is
+  `store/RoomDoors.kt`: doors on the main home come from this device's layout
+  (or the newest other one), doors inside a room from that room folder's own
+  arrangement; nesting is the folder nesting the tab already shows. The note
+  editor's "Add a window" picker listed rooms A–Z as well: same order now,
+  each room under the room it is inside. Pinned by `RoomDoorOrderTest`.
+  Swept and left as they are: the desktop's "No tile here" list (things with
+  no tile have no place, so name is the only order, as on the phone),
+  Manage › Metrics (A–Z on the phone too: a list, not a picker), the reminder
+  manager, survey pickers, and the cabinet/drawer destination trees
+  (`CabinetOps`, the phone's `FileNoteUseCase` row for row). Cabinets in
+  door order would be the next step, on both platforms at once.
 - **Add chooser** (proposal 2). The decided order is kept. The four rare
   entries (a file, spacer, refile, import a folder) sit behind one "More"
   (phone and desktop).
@@ -576,6 +592,8 @@ Phone checks for this pass:
 
 - Widget set-up: Home is open, the rest folded with counts; search opens matches.
 - Manage › Rooms: rooms in the order their doors stand on home.
+- Desktop Rooms tab and a note's "Add a window": rooms in the order their doors
+  stand on home; a room inside a room comes right after it.
 - Log › Add past entry: groups "Home · page 1", cabinets, "No tile", "In rooms".
 - Add chooser: eleven entries and "More"; More shows the four others.
 - Settings: Diagnostics fold above eusync; eusync is last.
