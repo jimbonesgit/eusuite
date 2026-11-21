@@ -47,28 +47,11 @@
       </node>
     </node>
   </node>
-  <!-- The replacement table (Options › Fonts): Office fonts that are not installed are drawn with
-       their metric-compatible free twins, bundled by euoffice (euoffice/fonts). "Always" off:
-       a real Georgia / Segoe UI, when installed, still wins. -->
-  <node oor:name="Font">
-    <node oor:name="Substitution">
-      <prop oor:name="Replacement" oor:op="fuse"><value>true</value></prop>
-      <node oor:name="FontPairs">
-        <node oor:name="euoffice-georgia" oor:op="replace">
-          <prop oor:name="ReplaceFont"><value>Georgia</value></prop>
-          <prop oor:name="SubstituteFont"><value>Gelasio</value></prop>
-          <prop oor:name="OnScreenOnly"><value>false</value></prop>
-          <prop oor:name="Always"><value>false</value></prop>
-        </node>
-        <node oor:name="euoffice-segoe-ui" oor:op="replace">
-          <prop oor:name="ReplaceFont"><value>Segoe UI</value></prop>
-          <prop oor:name="SubstituteFont"><value>Selawik</value></prop>
-          <prop oor:name="OnScreenOnly"><value>false</value></prop>
-          <prop oor:name="Always"><value>false</value></prop>
-        </node>
-      </node>
-    </node>
-  </node>
+  <!-- No replacement-table rows (Options › Fonts), on purpose (2026-11-21): in this engine only
+       "Always" rows are ever applied (vcl DirectFontSubstitution), and "Always" would draw the twin
+       even over an installed font; the table is also read only by the full office's start-up,
+       never by the apps' engine kit. "The preferred font, else the closest" is done by fontconfig
+       aliases instead (euoffice/engine/fc_euoffice.snippet; docs/EUOFFICE.md §5.3). -->
 </oor:component-data>
 
 <oor:component-data oor:package="org.openoffice.Office" oor:name="Calc">
@@ -88,8 +71,8 @@
   </node>
 </oor:component-data>
 
-<!-- The engine's own fallback table (used where the replacement table is not consulted):
-     the free twins first. -->
+<!-- The engine's own fallback table: a backstop, reached only when fontconfig has no answer at all
+     (the aliases in fc_euoffice.snippet come first). The free twins first. -->
 <oor:component-data oor:package="org.openoffice" oor:name="VCL">
   <node oor:name="FontSubstitutions">
     <node oor:name="en">
@@ -98,6 +81,13 @@
         <prop oor:name="FontWeight"><value>Normal</value></prop>
         <prop oor:name="FontWidth"><value>Normal</value></prop>
         <prop oor:name="FontType"><value>Serif</value></prop>
+      </node>
+      <node oor:name="aptos" oor:op="replace">
+        <prop oor:name="SubstFonts"><value>selawik;carlito;liberationsans;arial;helvetica;sansserif</value></prop>
+        <prop oor:name="SubstFontsMS"><value/></prop>
+        <prop oor:name="FontWeight"><value>Normal</value></prop>
+        <prop oor:name="FontWidth"><value>Normal</value></prop>
+        <prop oor:name="FontType"><value>Normal,SansSerif</value></prop>
       </node>
       <node oor:name="segoeui" oor:op="replace">
         <prop oor:name="SubstFonts"><value>selawik;albanyamt;albany;arial;liberationsans;helvetica;lucidasans;sansserif</value></prop>

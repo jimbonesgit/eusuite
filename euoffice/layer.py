@@ -39,6 +39,20 @@ ENGINE_XCD = os.path.join(HERE, "engine", "euoffice.xcd")
 FONT_FILES = ["Gelasio-Regular.ttf", "Gelasio-Bold.ttf", "Gelasio-Italic.ttf", "Gelasio-BoldItalic.ttf",
               "selawk.ttf", "selawkb.ttf", "selawkl.ttf", "selawksb.ttf", "selawksl.ttf"]
 
+# "The preferred font first; when it isn't installed, the closest" (Jim 2026-11-21): fontconfig
+# aliases appended to the engine's own fc_local.snippet (docs/EUOFFICE.md §5.3). The engine's
+# replacement table cannot do it in the apps: it is read only by the full office's start-up (not
+# by the apps' engine kit), and only its "Always" rows are ever applied.
+FONT_ALIASES = os.path.join(HERE, "engine", "fc_euoffice.snippet")
+ENGINE_FC_SNIPPET = "engine/postprocess/fontconfig/fc_local.snippet"
+
+
+def lay_font_aliases(t):
+    """PATCH (both trees): euoffice's font aliases after upstream's fontconfig snippet."""
+    t.write(ENGINE_FC_SNIPPET, t.upstream(ENGINE_FC_SNIPPET).rstrip("\n") + "\n\n"
+            + open(FONT_ALIASES, encoding="utf-8").read())
+
+
 # The family's apps, for the phone's <queries> (eu-seam's list; euoffice may call them).
 FAMILY = ["com.eumeter.app", "com.eumeter.eufiles", "com.eumeter.euview", "com.eumeter.eumessages",
           "com.eumeter.keys", "com.eumeter.eulock", "com.eumeter.eumail"]

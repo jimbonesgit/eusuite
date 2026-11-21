@@ -1,0 +1,109 @@
+<!--
+  euoffice (euoffice/engine/fc_euoffice.snippet, appended to the engine's
+  postprocess/fontconfig/fc_local.snippet by both apply scripts; the build
+  writes it into share/fonts/truetype/fc_local.conf, which the engine loads
+  beside its own fonts). docs/EUOFFICE.md §5.3.
+
+  Jim 2026-11-21: "look for the preferred font first; when it isn't
+  available, choose the closest". binding="same" + <accept> puts the free
+  twin right AFTER the named font: an installed Aptos / Segoe UI / Georgia
+  is always used first; only when it is missing does the twin draw it. The
+  document keeps the original name, so it looks right again in Word.
+
+  Closest = measured, not guessed (2026-11-21, the person's own installed
+  Aptos against the free fonts on this machine, text widths of a mixed
+  English/French/German sample): Aptos -> Selawik +2.9% (Carlito -5.4%,
+  Liberation Sans +4.9%), Aptos Light -> Selawik Light +0.7%, Aptos
+  SemiBold -> Selawik Semibold +5.8%, Aptos Serif -> Gelasio -0.8%, Aptos
+  Narrow -> Liberation Sans Narrow -6.3%, Aptos Mono -> Liberation Mono
+  (same advance). None is metric-compatible: line and page breaks of an
+  Aptos document may still move a little.
+
+  Calibri, Cambria, Arial, Arial Narrow, Times New Roman and Courier New
+  need nothing here: the engine itself tries Carlito, Caladea and Liberation
+  for them, only when the named font is missing (its metric-compatible map).
+-->
+
+	<alias binding="same">
+	  <family>Aptos</family>
+	  <accept>
+	  <family>Selawik</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Aptos Display</family>
+	  <accept>
+	  <family>Selawik</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Aptos Light</family>
+	  <accept>
+	  <family>Selawik Light</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Aptos SemiBold</family>
+	  <accept>
+	  <family>Selawik Semibold</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Aptos Narrow</family>
+	  <accept>
+	  <family>Liberation Sans Narrow</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Aptos Serif</family>
+	  <accept>
+	  <family>Gelasio</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Aptos Mono</family>
+	  <accept>
+	  <family>Liberation Mono</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Segoe UI</family>
+	  <accept>
+	  <family>Selawik</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Segoe UI Light</family>
+	  <accept>
+	  <family>Selawik Light</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Segoe UI Semilight</family>
+	  <accept>
+	  <family>Selawik Semilight</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Segoe UI Semibold</family>
+	  <accept>
+	  <family>Selawik Semibold</family>
+	  </accept>
+	</alias>
+
+	<alias binding="same">
+	  <family>Georgia</family>
+	  <accept>
+	  <family>Gelasio</family>
+	  </accept>
+	</alias>

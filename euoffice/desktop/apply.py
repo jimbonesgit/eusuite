@@ -120,6 +120,9 @@ def main(src):
          "connect-src 'self' file: cool: https: wss:;",
          "connect-src 'self' file: cool: https: wss: http://localhost:23119;"),
     ])
+    # PATCH "font aliases" (Jim 2026-11-21: the preferred font first, else the closest): Aptos,
+    # Segoe UI, Georgia → their closest free twins, only when the named font is not installed.
+    layer.lay_font_aliases(t)
     print(f"euoffice desktop layer laid ({t.changed} file(s) written).")
 
 
