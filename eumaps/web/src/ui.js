@@ -234,7 +234,8 @@ function chipTitle(c) {
 // ── result rows ───────────────────────────────────────────────────────────
 export function hoursLabel(result, now = new Date()) {
   const h = result.hours;
-  if (!h || h.state === 'unknown') return result.place.hoursRaw ? el('span', { class: 'stale', title: result.place.hoursRaw }, 'hours?') : null;
+  // Said in words, as the dots say it by how lit they are (Jim, 2026-11-21: the meaning was "stated nowhere").
+  if (!h || h.state === 'unknown') return unknownLabel(result.place);
   // Hours OSM last checked years ago: say so in words, not with a stray dot.
   const stale = result.stale?.stale ? el('span', { class: 'stale', title: `Hours in OpenStreetMap last checked ${result.stale.ageMonths != null ? `${Math.round(result.stale.ageMonths / 12)}+ years ago` : 'long ago'}` }, 'hours may be old') : null;
   // Open all week round: "open 24 hours". Closing a day or more away names the day.
@@ -296,20 +297,25 @@ function hoursTable(place, now = new Date()) {
   return el('div', { class: 'hours-table' }, ...rows);
 }
 
-/** The open / closed slot of a card: always there; "hours?" when nobody knows. */
+/** The open / closed slot of a card: always there; "hours unknown" when nobody knows. */
 export function stateLabel(result) {
   const h = result.hours;
   const g = result.place.google || {};
   if (h && h.state !== 'unknown') return hoursLabel(result);
   if (g.currentOpeningHours?.openNow !== undefined) return el('span', { class: g.currentOpeningHours.openNow ? 'open' : 'closed', title: 'From Google' }, g.currentOpeningHours.openNow ? 'open (Google)' : 'closed (Google)');
-  return el('span', { class: 'stale', title: result.place.hoursRaw || 'OpenStreetMap holds no opening hours for it' }, 'hours?');
+  return unknownLabel(result.place);
+}
+
+/** Hours nobody knows (none in OpenStreetMap, or none this app can read): said so, quietly. */
+function unknownLabel(p) {
+  return el('span', { class: 'unknown', title: p.hoursRaw ? `OpenStreetMap says “${p.hoursRaw}”, which this app cannot read` : 'OpenStreetMap holds no opening hours for it' }, 'hours unknown');
 }
 
 /**
  * THE PLACE CARD — one shape for every place, however much is known about it:
  *
  *   line 1   its name
- *   line 2   what it is · how far · open or closed ("hours?" when unknown)
+ *   line 2   what it is · how far · open or closed ("hours unknown" when unknown)
  *   actions  Google Maps · Share · More — always these three, always in this order
  *   details  everything else, only once "More" (or a pull up) asks for it
  *
@@ -729,14 +735,20 @@ function clock(ms, tz) {
   try { return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...(tz ? { timeZone: tz } : {}) }).format(new Date(ms)); } catch { return new Date(ms).toTimeString().slice(0, 5); }
 }
 
-/** The legend: what the dots' size and opacity mean, and how the list is ordered. */
-export function renderLegend(container, lines, { onClose, cats = null }) {
+/**
+ * The legend: first the KEY — each kind of dot drawn as the map draws it, with its meaning in
+ * words (markers.js legendKey) and, before a search, the colour of each kind of place — then a
+ * sentence each on size, opacity, colour, names, order (markers.js legendLines).
+ */
+export function renderLegend(container, lines, { onClose, cats = null, key = [] }) {
+  const dot = (k) => el('span', { class: `dot dot-${k.id}`, 'aria-hidden': 'true', style: `width:${k.radius * 2}px;height:${k.radius * 2}px;background:${k.color};opacity:${k.opacity}${k.glow ? `;box-shadow:0 0 0 5px ${k.color}4D` : ''}` });
   container.replaceChildren(
     el('div', { class: 'legend-head' }, el('h2', {}, 'What the map shows'), el('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close', title: 'Close', onClick: onClose }, icon('close'))),
-    // Before a search the dots are coloured by kind of place: one swatch per kind, named.
-    cats ? el('div', { class: 'legend-dots legend-cats' }, ...cats.flatMap((c) => [el('span', { class: 'dot dot-cat', style: `background:${c.color}`, 'aria-hidden': 'true' }), el('span', { class: 'legend-cat' }, c.label)])) : el('div', { class: 'legend-dots', 'aria-hidden': 'true' },
-      el('span', { class: 'dot dot-top' }), el('span', { class: 'dot dot-plain' }), el('span', { class: 'dot dot-shop' }), el('span', { class: 'dot dot-dim' }), el('span', { class: 'dot dot-likely' }), el('span', { class: 'dot dot-active' }), el('span', { class: 'dot dot-google' })),
-    el('div', { class: 'legend-body' }, ...lines.map(([title, text]) => el('p', { dataset: { line: title.toLowerCase() } }, el('b', {}, `${title}. `), text))),
+    el('div', { class: 'legend-body' },
+      key.length ? el('ul', { class: 'legend-key', 'aria-label': 'Key' }, ...key.map((k) => el('li', { dataset: { key: k.id } }, el('span', { class: 'key-dot' }, dot(k)), el('span', {}, k.label)))) : null,
+      // Before a search the dots are coloured by kind of place: one swatch per kind, named.
+      cats ? el('div', { class: 'legend-dots legend-cats' }, el('span', { class: 'legend-cat' }, 'Colour, by kind:'), ...cats.flatMap((c) => [el('span', { class: 'dot dot-cat', style: `background:${c.color}`, 'aria-hidden': 'true' }), el('span', { class: 'legend-cat' }, c.label)])) : null,
+      ...lines.map(([title, text]) => el('p', { dataset: { line: title.toLowerCase() } }, el('b', {}, `${title}. `), text))),
   );
 }
 

@@ -215,13 +215,10 @@ a { color: var(--gold); }
 .legend-head { display: flex; align-items: center; gap: 10px; padding: 8px 8px 0 16px; }
 .legend-head h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 500; line-height: 24px; }
 .legend-dots { display: flex; align-items: center; gap: 14px; padding: 6px 16px 2px; }
-.legend-dots .dot { display: inline-block; border-radius: 50%; border: 1.5px solid var(--bg); }
-.dot-top { width: 14px; height: 14px; background: var(--logo-orange); box-shadow: 0 0 0 5px rgba(253, 95, 58, 0.3); margin: 0 5px; }
-.dot-plain { width: 10px; height: 10px; background: var(--amber); }
-.dot-shop { width: 8px; height: 8px; background: var(--amber-dim); }
-.dot-dim { width: 10px; height: 10px; background: var(--amber-dim); opacity: 0.6; }
-.dot-active { width: 16px; height: 16px; background: var(--gold); }
-.dot-google { width: 10px; height: 10px; background: var(--src-google); }
+.legend-key { list-style: none; margin: 0; padding: 4px 0 6px; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 12px; font-size: 13px; color: var(--text); }
+.legend-key li { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.legend-key .key-dot { flex: 0 0 22px; display: grid; place-items: center; }
+.legend-key .dot { display: inline-block; border-radius: 50%; border: 1.5px solid var(--bg); box-sizing: content-box; }
 .legend-body { overflow-y: auto; padding: 4px 16px 14px; color: var(--muted); font-size: 14px; }
 .legend-body p { margin: 8px 0 0; }
 .legend-body b { color: var(--text); font-weight: 500; }
@@ -237,6 +234,7 @@ a { color: var(--gold); }
 .row .meta .open { color: var(--green); }
 .row .meta .closed { color: var(--muted); }
 .row .meta .stale { color: var(--amber-dim); }
+.row .meta .unknown, .card-state .unknown { color: var(--muted); font-style: italic; }
 .row .meta .rating { color: var(--src-google); }
 .row .meta .local { color: var(--gold); }
 .row .evidence { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
@@ -428,8 +426,6 @@ details.more[open] > summary::before { content: '▾ '; }
 .settings .leaves li { margin: 4px 0; }
 /* The map's own distance scale, in the family's colours. */
 .maplibregl-ctrl-scale { background: rgba(20, 17, 14, 0.7) !important; color: var(--muted) !important; border-color: var(--muted) !important; font-size: 10px !important; }
-/* In the strip an unknown state is not shown — and then its separating dot is not either. */
-.place-card:not(.is-full) .card-state:has(> .stale:only-child)::before { content: none; }
 
 /* ── beyond food: kinds before a search, likely matches, going to a named place ───────────── */
 .chip.quick { padding: 0 12px; color: var(--text); }
@@ -441,7 +437,6 @@ details.more[open] > summary::before { content: '▾ '; }
 .badge.is-likely[data-likely="sometimes"] { opacity: 0.6; }
 .likely-tag { font-size: 10px; font-weight: 600; letter-spacing: 0.3px; padding: 0 5px; border-radius: 6px; border: 1px dashed var(--outline); color: var(--muted); }
 .line.likely-here, .line.here-line { color: var(--muted); }
-.dot-likely { width: 8px; height: 8px; background: var(--amber-dim); opacity: 0.45; }
 .row.goto-row .goto-go { color: var(--amber); }
 .goto-head { padding: 10px 16px 4px; font-size: 13px; color: var(--muted); user-select: text; }
 .goto-more { padding: 4px 8px 8px; list-style: none; }
@@ -498,8 +493,8 @@ bdi { unicode-bidi: isolate; }
 .cat-count { color: var(--muted); font-size: 13px; margin: 8px 0; min-height: 18px; }
 .cat-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
 .btn.danger { color: var(--error); }
-.dot-cat { width: 10px; height: 10px; }
-.legend-cats { flex-wrap: wrap; gap: 6px 8px; font-size: 13px; color: var(--muted); }
+.dot-cat { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--bg); }
+.legend-cats { flex-wrap: wrap; gap: 6px 8px; padding: 2px 0 4px; font-size: 13px; color: var(--muted); }
 .legend-cats .legend-cat { margin-right: 6px; }
 /* The strip's four: Route and Google Maps keep their words whole; More gives way first. */
 .card-actions .btn[data-act=route] { flex: 0 0 auto; padding: 0 12px 0 10px; }

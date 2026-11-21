@@ -9,7 +9,7 @@ import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, D
 import { encodeState, parseState } from '../web/src/state.js';
 import { hoursLabel, renderGearMenu, renderPlaceCard, renderLegend } from '../web/src/ui.js';
 import { SearchSession, paddedArea, rigidArea, movedAway, inArea, MIN_HALF_SPAN_M, AREA_PAD } from '../web/src/area.js';
-import { DOT, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines } from '../web/src/markers.js';
+import { DOT, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, legendKey, crowding, scaledByZoom, DOT_SCALE, LIT } from '../web/src/markers.js';
 import { nameSimilarity } from '../web/src/google.js';
 import { tilesForBounds, buildFoodQuery, tileBounds, OverpassClient, LiveError, LIVE, tileRects, planRequest, rectBounds, liveMessage, retryAfterSeconds, cleanEndpoints, waitWords, tileKey, lonToX, latToY } from '../web/src/overpass.js';
 import { keepArea, keptAreas, removeKept, clearUnkept } from '../web/src/keep.js';
@@ -124,7 +124,7 @@ async function main() {
   const label = (hours, now) => hoursLabel({ hours: evaluate(hours, now), place: { hoursRaw: chuloRaw } })?.textContent;
   eq(label(chulo, MON_EVENING), 'closed · opens Tue 17:30', 'row label on the closed day');
   eq(label(chulo, new Date(2026, 10, 17, 12, 0)), 'closed · opens 17:30', 'row label when it opens later today is unchanged');
-  eq(label(null, MON_EVENING), 'hours?', 'hours that cannot be read still say "hours?"');
+  eq(label(null, MON_EVENING), 'hours unknown', 'hours that cannot be read say "hours unknown"');
   const st = hoursStaleness({ 'check_date:opening_hours': '2026-09-01' }, '2020-01-01T00:00:00Z', WED_NOON);
   ok(!st.stale && st.ageMonths < 3, 'recent check_date beats old timestamp');
   ok(hoursStaleness({}, '2022-01-01T00:00:00Z', WED_NOON).stale, 'four-year-old element is stale');
@@ -635,8 +635,8 @@ async function main() {
     eq(shape(b), shape(a), 'a place with almost nothing known has exactly the same parts');
     eq(shape(c), shape(a), 'so does one whose hours cannot be read');
     eq([a.querySelector('.card-kind').textContent, a.querySelector('.card-dist').textContent, a.querySelector('.card-state').textContent], ['Restaurant · italian · pizza', '110 m', 'open until 22:00'], 'line 2 of a full record');
-    eq([b.querySelector('.card-name').textContent, b.querySelector('.card-kind').textContent, b.querySelector('.card-state').textContent], ['unnamed', 'Kiosk', 'hours?'], 'no name, no hours: the slots stay, quietly (“hours?”)');
-    eq(c.querySelector('.card-state').textContent, 'hours?', 'unreadable hours say “hours?” too');
+    eq([b.querySelector('.card-name').textContent, b.querySelector('.card-kind').textContent, b.querySelector('.card-state').textContent], ['unnamed', 'Kiosk', 'hours unknown'], 'no name, no hours: the slots stay, quietly (“hours?”)');
+    eq(c.querySelector('.card-state').textContent, 'hours unknown', 'unreadable hours say “hours unknown” too');
     ok(!a.classList.contains('is-full') && a.classList.contains('place-card'), 'it starts as the strip');
     const full = draw(rich, { full: true, query: 'pizza' });
     ok(full.classList.contains('is-full') && full.querySelector('[data-act="more"]').textContent === 'Less' && full.querySelector('[data-act="more"]').getAttribute('aria-expanded') === 'true', 'opened: More reads Less');
@@ -670,6 +670,24 @@ async function main() {
     renderLegend(box, legendLines({ hasQuery: true, sort: 'evidence', mode: 'around' }), { onClose: () => closed++ });
     ok(box.querySelector('[data-line="size"]') && box.querySelector('[data-line="opacity"]') && box.querySelectorAll('.legend-body p').length === 6, 'the legend draws a sentence each');
     box.querySelector('.icon-btn').click(); eq(closed, 1, 'and closes');
+    // The key: every kind of dot, drawn as the map draws it, with its meaning in words.
+    eq(legendKey({ hasQuery: false }).map((k) => k.label), ['Open now', 'Closed now', 'Hours unknown', 'Food shop', 'Its card is open', 'Known only from Google'], 'before a search the key names open, closed, unknown, shops, the open card, Google');
+    eq(legendKey({ hasQuery: false }).slice(0, 3).map((k) => k.opacity), [LIT.open, LIT.closed, LIT.unknown], '… each drawn at the opacity the map uses');
+    eq(legendKey({ hasQuery: true }).map((k) => k.id), ['top', 'dim', 'active', 'google'], 'with a search: the leaders, the rest, the open card, Google');
+    const kb = document.createElement('div'); renderLegend(kb, legendLines({ hasQuery: false, sort: 'nearest' }), { onClose() {}, key: legendKey({ hasQuery: false }) });
+    ok(kb.querySelectorAll('.legend-key li').length === 6 && /Closed now/.test(kb.querySelector('.legend-key').textContent) && kb.querySelector('.legend-key [data-key="closed"] .dot').style.opacity === String(LIT.closed), 'the legend draws the key first, a dot and its words per line');
+  }
+
+  section('dots in a crowd');
+  {
+    const at = (dLat, dLon) => ({ lat: 51.34 + dLat / 111320, lon: 12.375 + dLon / (111320 * Math.cos(51.34 * Math.PI / 180)) });
+    const crowd = [at(0, 0), ...Array.from({ length: 8 }, (_, i) => at(10 * Math.cos(i), 10 * Math.sin(i))), at(500, 0), at(500, 30), at(-900, 0)];
+    const c = crowding(crowd);
+    eq([c[0], c[9], c[10], c[11]], [1, 1 / DOT_SCALE.crowdN, 1 / DOT_SCALE.crowdN, 0], 'eight neighbours within 40 m → crowded (1); one neighbour 30 m off → 1/6; a lone place 0');
+    eq(crowding([at(0, 0)]), [0], 'one place is never crowded');
+    const e = scaledByZoom(7);
+    ok(e[0] === 'interpolate' && e[2][0] === 'zoom' && e[3] === DOT_SCALE.farZoom && e[e.length - 2] === DOT_SCALE.fullZoom && e[e.length - 1] === 7, 'radius: interpolated on zoom, full size from zoom 17');
+    ok(/smaller/.test(Object.fromEntries(legendLines({ hasQuery: false, sort: 'nearest' })).Size), 'and the legend says so');
   }
 
   finish();

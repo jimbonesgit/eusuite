@@ -16,7 +16,7 @@ import { FoodLayer, HOSTED_LAYER } from './foodlayer.js';
 import { Follow, minutesWords } from './nav.js';
 import { RealtimeFeeds, feedsOf } from './transit/realtime.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
-import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT } from './markers.js';
+import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, legendKey, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT, crowding, scaledByZoom } from './markers.js';
 import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderCompare, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
 import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer, TRANSIT_CLIENT } from './route.js';
 import { journeyFeatures, journeyCoords, stopWords, lineColor, lineLabel, lineText, hm } from './transit/view.js';
@@ -509,7 +509,7 @@ function ensureLayers() {
   if (!m.getSource(ME_SRC)) m.addSource(ME_SRC, { type: 'geojson', data: meFeatures() });
   // A wide invisible disc under each dot: a finger lands on it.
   if (!m.getLayer(PLACES_HIT)) m.addLayer({ id: PLACES_HIT, type: 'circle', source: PLACES_SRC, paint: { 'circle-radius': 16, 'circle-color': '#000000', 'circle-opacity': 0 } });
-  if (!m.getLayer('eumaps-places-glow')) m.addLayer({ id: 'eumaps-places-glow', type: 'circle', source: PLACES_SRC, filter: ['==', ['get', 'rank'], 'top'], paint: { 'circle-radius': 13, 'circle-color': DOT.top.color, 'circle-opacity': 0.3, 'circle-blur': 0.7 } });
+  if (!m.getLayer('eumaps-places-glow')) m.addLayer({ id: 'eumaps-places-glow', type: 'circle', source: PLACES_SRC, filter: ['==', ['get', 'rank'], 'top'], paint: { 'circle-radius': scaledByZoom(13), 'circle-color': DOT.top.color, 'circle-opacity': 0.3, 'circle-blur': 0.7 } });
   // Size, colour and opacity all come from markers.js — the legend reads the same numbers.
   const byRank = (prop) => ['match', ['get', 'rank'], ...Object.entries(DOT).filter(([k]) => k !== 'plain').flatMap(([k, v]) => [k, v[prop]]), DOT.plain[prop]];
   // Before a search (ranks plain and shop): colour by kind of place, lit by open now (markers.js CATEGORIES, LIT).
@@ -520,11 +520,12 @@ function ensureLayers() {
       id: 'eumaps-places-dot', type: 'circle', source: PLACES_SRC,
       layout: { 'circle-sort-key': ['get', 'sort'] },
       paint: {
-        'circle-radius': byRank('radius'),
+        // Smaller zoomed out and where places crowd (markers.js DOT_SCALE); full size from zoom 17.
+        'circle-radius': scaledByZoom(byRank('radius')),
         'circle-color': ['case', ['==', ['get', 'rank'], 'active'], DOT.active.color, ['==', ['get', 'src'], 'google'], GOOGLE_ONLY_COLOR, unsearched, byCat, byRank('color')],
         'circle-opacity': ['case', unsearched, ['get', 'lit'], byRank('opacity')],
         'circle-stroke-color': '#14110E',
-        'circle-stroke-width': 1.5,
+        'circle-stroke-width': scaledByZoom(1.5, undefined, 0.75),
         'circle-stroke-opacity': ['case', unsearched, ['get', 'lit'], byRank('opacity')],
       },
     });
@@ -2603,6 +2604,7 @@ function renderMarkers() {
   // Every result gets its dot (they cost the GPU nothing), not just the rows listed so far:
   // a map with dots only around its centre reads as places missing.
   const hasQuery = !!app.state.query;
+  const crowd = crowding(app.results.slice(0, 3000).map((r) => r.place));
   app.placeFeatures = app.results.slice(0, 3000).map((r, i) => {
     const p = r.place;
     const rank = rankOf(i, p, { hasQuery, openKey: app.openKey, likely: r.likely }); // size, colour, opacity: markers.js
@@ -2611,7 +2613,7 @@ function renderMarkers() {
       geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
       // order: the list's order — names are placed in it, so the leaders get the room. lead: named at any zoom.
       // cat, lit: before a search a dot's colour says what kind of place it is, and how lit it is whether it is open now.
-      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, shop: 0, dim: 0, likely: 0 }[rank], order: i, lead: i < LABEL_TOP_N ? 1 : 0, cat: categoryOf(p), lit: LIT[r.hours?.state] ?? LIT.unknown },
+      properties: { key: p.key, name: p.name || '', rank, src: p.source, sort: { active: 3, top: 2, plain: 1, shop: 0, dim: 0, likely: 0 }[rank], order: i, lead: i < LABEL_TOP_N ? 1 : 0, cat: categoryOf(p), lit: LIT[r.hours?.state] ?? LIT.unknown, crowd: Math.round(crowd[i] * 100) / 100 },
     };
   });
   app.map?.getSource(PLACES_SRC)?.setData({ type: 'FeatureCollection', features: app.placeFeatures });
@@ -2920,7 +2922,8 @@ function toggleLegend() {
   closeModals();
   const sort = !app.state.query ? 'nearest' : app.state.sort;
   const minutes = app.originUsed && app.results.length ? minutesLegend({ mode: travelMode(), ...app.travel.stats(app.results), originName: app.originName }) : '';
-  renderLegend(box, legendLines({ hasQuery: !!app.state.query, sort, mode: app.session.mode, fromMe: !!app.meUsed, minutes, fromName: app.from ? app.from.name : '', general: app.parsed.chips.some((c) => c.general), likely: app.results.filter((r) => r.likely).length }), { onClose: closeLegend, cats: app.state.query ? null : CATEGORIES });
+  const general = app.parsed.chips.some((c) => c.general), likely = app.results.filter((r) => r.likely).length;
+  renderLegend(box, legendLines({ hasQuery: !!app.state.query, sort, mode: app.session.mode, fromMe: !!app.meUsed, minutes, fromName: app.from ? app.from.name : '', general, likely }), { onClose: closeLegend, cats: app.state.query ? null : CATEGORIES, key: legendKey({ hasQuery: !!app.state.query, general, likely }) });
   box.hidden = false;
   $('#legend-btn').setAttribute('aria-expanded', 'true');
 }

@@ -44,12 +44,61 @@ export const CATEGORY_COLOR = Object.fromEntries([...CATEGORIES.map((c) => [c.id
 /** How lit a dot is before a search: open now in full, closed faint, unknown between. */
 export const LIT = { open: 1, closed: 0.35, unknown: 0.7 };
 
+/**
+ * Where places crowd, and when the map is zoomed out, the dots draw smaller so they stop
+ * covering each other (Jim, 2026-11-21); from FULL_ZOOM they are their full size. The finger's
+ * target does not shrink with them (main.js PLACES_HIT, 16 px, nearest dot wins).
+ *   scale at FAR_ZOOM = far × (1 − crowdShrink × crowd);  at MID_ZOOM = mid × (1 − crowdShrink/2 × crowd)
+ * `crowd` (0‥1) = how many other places stand within CROWD_M metres, CROWD_N or more counting as 1.
+ */
+export const DOT_SCALE = { farZoom: 12, far: 0.55, midZoom: 15, mid: 0.85, fullZoom: 17, crowdM: 40, crowdN: 6, crowdShrink: 0.4, minRadius: 2 };
+
+/** crowd (0‥1) for each of `places` ({lat, lon}), in their order: a grid of CROWD_M cells, neighbours counted around each. */
+export function crowding(places, s = DOT_SCALE) {
+  const out = new Array(places.length).fill(0);
+  if (places.length < 2) return out;
+  const lat0 = places[0].lat * Math.PI / 180;
+  const mLat = 111320, mLon = 111320 * Math.cos(lat0);
+  const cell = new Map();
+  const key = (x, y) => `${x}|${y}`;
+  const xy = places.map((p) => [p.lon * mLon / s.crowdM, p.lat * mLat / s.crowdM]);
+  xy.forEach(([x, y], i) => { const k = key(Math.floor(x), Math.floor(y)); if (!cell.has(k)) cell.set(k, []); cell.get(k).push(i); });
+  xy.forEach(([x, y], i) => {
+    let n = 0;
+    const cx = Math.floor(x), cy = Math.floor(y);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      for (const j of cell.get(key(cx + dx, cy + dy)) || []) if (j !== i && (xy[j][0] - x) ** 2 + (xy[j][1] - y) ** 2 <= 1) n++;
+    }
+    out[i] = Math.min(1, n / s.crowdN);
+  });
+  return out;
+}
+
+/** A MapLibre expression: `base` (a number or an expression) scaled by zoom and the feature's `crowd`. */
+export function scaledByZoom(base, s = DOT_SCALE, floor = s.minRadius) {
+  const at = (k, shrink) => ['max', floor, ['*', base, k, ['-', 1, ['*', shrink, ['coalesce', ['get', 'crowd'], 0]]]]];
+  return ['interpolate', ['linear'], ['zoom'], s.farZoom, at(s.far, s.crowdShrink), s.midZoom, at(s.mid, s.crowdShrink / 2), s.fullZoom, base];
+}
+
 /** The rank of the i-th result (0 = first in the list). */
 export function rankOf(i, place, { hasQuery, openKey, likely = null }) {
   if (place.key === openKey) return 'active';
   if (!hasQuery) return SHOP_KINDS.has(place.kind) ? 'shop' : 'plain';
   if (likely) return 'likely'; // wherever it stands in the list: a guess is never drawn like a fact
   return i < TOP_N ? 'top' : 'dim';
+}
+
+/**
+ * The legend's key: each kind of dot drawn as the map draws it, with what it means in words
+ * (Jim, 2026-11-21: what the dots mean was "stated nowhere"). [{ id, label, radius, color, opacity, glow }]
+ */
+export function legendKey({ hasQuery, general = false, likely = 0 }) {
+  const d = (id, label, k, extra = {}) => ({ id, label, radius: k.radius, color: k.color, opacity: k.opacity, ...extra });
+  const items = hasQuery
+    ? [d('top', `First ${TOP_N} in the list`, DOT.top, { glow: true }), d('dim', 'Further down the list', DOT.dim),
+      ...(general || likely ? [d('likely', 'Likely has it (no tag says so)', DOT.likely)] : [])]
+    : [d('open', 'Open now', DOT.plain, { opacity: LIT.open }), d('closed', 'Closed now', DOT.plain, { opacity: LIT.closed }), d('unknown', 'Hours unknown', DOT.plain, { opacity: LIT.unknown }), d('shop', 'Food shop', { ...DOT.shop, color: CATEGORY_COLOR.shop })];
+  return [...items, d('active', 'Its card is open', DOT.active), d('google', 'Known only from Google', { ...DOT.plain, color: GOOGLE_ONLY_COLOR })];
 }
 
 const COLOUR_WORD = { restaurant: 'amber', cafe: 'latte', bar: 'red-orange', quick: 'green', shop: 'brown' };
@@ -66,13 +115,15 @@ const SORT_RULE = {
  * `minutes` = what route.js minutesLegend says about the minutes on the rows (measured or
  * estimated, from where, at what speed); with it, "nearest" means the fewest minutes.
  */
+const SHRINK = ` Zoomed out, and where places crowd together, every dot is drawn smaller (down to ${Math.round(DOT_SCALE.far * (1 - DOT_SCALE.crowdShrink) * 100)}%) so they do not cover each other; from zoom ${DOT_SCALE.fullZoom} they are full size. A tap still finds the nearest dot.`;
+
 export function legendLines({ hasQuery, sort, mode, fromMe, minutes = '', fromName = '', general = false, likely = 0 }) {
   const pct = Math.round(DOT.dim.opacity * 100);
   const lpct = Math.round(DOT.likely.opacity * 100);
   const lines = [];
   lines.push(['Size', hasQuery
-    ? `The ${TOP_N} results at the head of the list are the large dots (${DOT.top.radius} px, with a glow). Every other result is ${DOT.dim.radius} px. Size says where a place stands in the list, nothing about the place itself.`
-    : `Places to eat and drink are ${DOT.plain.radius} px; food shops are smaller (${DOT.shop.radius} px). With a search, the ${TOP_N} results at the head of the list become the large dots.`]);
+    ? `The ${TOP_N} results at the head of the list are the large dots (${DOT.top.radius} px, with a glow). Every other result is ${DOT.dim.radius} px. Size says where a place stands in the list, nothing about the place itself.${SHRINK}`
+    : `Places to eat and drink are ${DOT.plain.radius} px; food shops are smaller (${DOT.shop.radius} px). With a search, the ${TOP_N} results at the head of the list become the large dots.${SHRINK}`]);
   lines.push(['Opacity', hasQuery
     ? `Results after the first ${TOP_N} are faded to ${pct}%. Nothing else changes opacity.`
     : `How lit a dot is says whether the place is open now by its OpenStreetMap hours: open in full, closed at ${Math.round(LIT.closed * 100)}%, hours unknown at ${Math.round(LIT.unknown * 100)}%. With a search, results after the first ${TOP_N} fade to ${pct}% instead.`]);
