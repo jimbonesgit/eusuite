@@ -24,11 +24,23 @@ import kotlinx.coroutines.launch
  * access and with nothing kept it is a quiet door into the app — it does
  * not ask for the access; that is the app's own conversation to have.
  */
+/** The words under the widget's number: what it counts ([kind] null = messages and mail, one place). */
+internal fun widgetSide(count: Int, kind: Int?): String = when (kind) {
+    Rules.MESSAGES -> "unread in Messages"
+    Rules.EMAILS -> "unread in Email"
+    else -> if (count == 1) "unread conversation" else "unread conversations"
+}
+
 class MessagesWidget : EuWidgetProvider() {
     override fun draw(ctx: Context, face: EuFace) {
         val store = Store.get(ctx)
         face.tap(EuFace.open(ctx, MainActivity::class.java))
-        val unread = store.conversations(null, "", archived = false, unreadOnly = true)
+        // WHAT IT LABELS (Jim, 2026-11-21: the count must follow messages or mail): with mail on a side of
+        // its own, or kept in eumail, the widget is the Messages side's — it opens there — and counts messages;
+        // with one place it counts both. (eumail's own threads are not asked from here: a widget reads only
+        // what eumessages keeps.)
+        val kind = MailView.kindFor(Eumail.effective(ctx, store), emailSide = false)
+        val unread = store.conversations(null, "", archived = false, unreadOnly = true, kind = kind)
         val count = unread.size
         if (face.tile) {
             face.glyph(EuGlyph.MESSAGE)
@@ -44,7 +56,7 @@ class MessagesWidget : EuWidgetProvider() {
             return
         }
         face.value(count.toString())
-        face.side(if (count == 1) "unread conversation" else "unread conversations")
+        face.side(widgetSide(count, kind))
         // Who is waiting, newest first (pinned lead, as in the inbox) — as many as the height holds.
         val room = ((face.size.h - 16 - 16 - 40) / 24).coerceIn(0, 4)
         face.rows(unread.take(room).map { hit ->

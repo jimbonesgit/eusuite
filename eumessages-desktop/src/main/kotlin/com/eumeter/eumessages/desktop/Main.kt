@@ -240,8 +240,11 @@ fun App(
     val look by Look.state.collectAsState()
     var pane by remember { mutableStateOf<Pane>(if (startSettings) Pane.Settings else startOpen?.let { Pane.Thread(it) } ?: Pane.None) }
     LaunchedEffect(wanted) { if (wanted != null) { pane = Pane.Thread(wanted); taken() } }
+    val chips = remember { com.eumeter.look.EuChips() }
     EuTheme(look) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+          androidx.compose.runtime.CompositionLocalProvider(LocalChips provides chips) {
+          Box(Modifier.fillMaxSize()) {
             Row {
                 Inbox(store, bus, link, mail, (pane as? Pane.Thread)?.id, Modifier.width(380.dp).fillMaxHeight(), open = { pane = Pane.Thread(it) }, settings = { pane = if (pane == Pane.Settings) Pane.None else Pane.Settings })
                 Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
@@ -254,6 +257,10 @@ fun App(
                     }
                 }
             }
+            // THE FAMILY'S CHIP (eu-look EuChip), as the phone shows it: bottom centre, Undo where there is one
+            com.eumeter.look.EuChipHost(chips, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
+          }
+          }
         }
     }
 }
@@ -293,7 +300,7 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
     val onEmailSide = emailSide && shows == MailView.Shows.TWO_SIDES
     val sources = loaded(store, initial = emptyList()) { store.sources().filter { it.included && it.lastTime > 0 } }
     val archivedCount = loaded(store, initial = 0) { store.archivedCount() }
-    val unreadCount = loaded(store, initial = 0) { store.unreadCount() }
+    val unreadSources = loaded(store, initial = emptyList<String>()) { store.unreadSources() }
     // what the list searches: the typed words once typing pauses (the search reads every message, on the window's
     // thread: one per key pressed made typing stutter on a long history). Clearing is at once.
     var asked by remember { mutableStateOf("") }
@@ -313,6 +320,8 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
     val got = rememberMail(store, mail, wantsMail, query, unreadOnly)
     val sort = rememberMailSort(remember(store) { storeMemory(store) })
     val threads = remember(got.threads, sort.value, onEmailSide) { if (onEmailSide) sortThreads(got.threads, sort.value) else got.threads }
+    // THE UNREAD COUNT FOR WHAT IS SELECTED: the Messages side counts messages, the Email side mail, one place both
+    val unreadCount = DeskEumail.sideUnread(shows, onEmailSide, unreadSources, if (wantsMail) got.threads else emptyList())
     if (archived && archivedCount == 0) archived = false
     // SEVERAL AT ONCE (Selecting.kt): a long press or Ctrl+click picks; Escape or Close leaves
     val selection = com.eumeter.look.rememberEuSelection<Long>()
@@ -351,13 +360,13 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
         if (!onEmailSide && (unreadCount > 0 || sources.size > 1 || archivedCount > 0)) Row(
             Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (unreadCount > 0 || unreadOnly) Chip("Unread", unreadOnly) { unreadOnly = !unreadOnly }
+            if (unreadCount > 0 || unreadOnly) Chip("Unread $unreadCount", unreadOnly) { unreadOnly = !unreadOnly }
             if (sources.size > 1) for (s in sources) Chip(Sources.label(s.pkg), pkg == s.pkg) { pkg = if (pkg == s.pkg) null else s.pkg }
             if (archivedCount > 0) Chip("Archived", archived) { archived = !archived }
         }
         // the Email side's order: the phone's own bar (shared MailSortBar on eu-look's EuListBar)
         if (onEmailSide && threads.isNotEmpty()) MailSortBar(sort, Modifier.padding(horizontal = 12.dp).padding(top = 4.dp)) {
-            Chip("Unread", unreadOnly, small = true) { unreadOnly = !unreadOnly }
+            Chip("Unread $unreadCount", unreadOnly, small = true) { unreadOnly = !unreadOnly }
         }
         if (bus != null && !bus.listening && bus.trouble.isNotBlank()) Notice("Not listening: ${bus.trouble}")
         for (s in loaded(store, initial = emptyList()) { store.sources().filter { it.included && it.hiddenAt > it.lastTime } })

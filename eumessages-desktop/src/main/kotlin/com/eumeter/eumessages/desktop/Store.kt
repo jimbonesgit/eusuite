@@ -396,6 +396,14 @@ class Store(val home: File) {
     }
 
     fun unreadCount(): Int = long("SELECT COUNT(*) FROM conv WHERE unread>0 AND archived=0", none = 0).toInt()
+    /** The app of each unread conversation (not archived): a side counts its own ([DeskEumail.sideUnread]). */
+    fun unreadSources(): List<String> = q("SELECT pkg FROM conv WHERE unread>0 AND archived=0") { buildList { while (it.next()) add(it.getString(1)) } }
+    /** Puts each conversation's unread count back as it was ([com.eumeter.eumessages.ReadSnapshot]): one transaction, one redraw. */
+    fun restoreUnread(counts: Map<Long, Int>) {
+        if (counts.isEmpty()) return
+        tx { for ((id, n) in counts) x("UPDATE conv SET unread=? WHERE id=?", n, id) }
+        bump()
+    }
     fun archivedCount(): Int = long("SELECT COUNT(*) FROM conv WHERE archived=1", none = 0).toInt()
     fun conv(id: Long): Conv? = q("SELECT $convCols FROM conv WHERE id=?", id) { if (it.next()) conv(it) else null }
 

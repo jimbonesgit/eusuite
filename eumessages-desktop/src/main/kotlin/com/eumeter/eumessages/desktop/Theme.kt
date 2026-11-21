@@ -71,6 +71,9 @@ private val EuLight = lightColorScheme(
 /** The person's look, for any composable that sizes or shapes itself by it. */
 val LocalLook = staticCompositionLocalOf { Look() }
 
+/** The window's chips (eu-look EuChips): the word after an act, with its Undo. */
+val LocalChips = staticCompositionLocalOf { com.eumeter.look.EuChips() }
+
 fun parseColor(hex: String?): Color? = hex?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color(0xFF000000 or it) }
 
 /** Dark ink on a light colour, light ink on a dark one. */

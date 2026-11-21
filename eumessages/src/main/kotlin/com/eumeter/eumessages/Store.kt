@@ -638,6 +638,17 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
     }
     fun markRead(conv: Long) { set(conv, "unread", 0); onRead?.invoke(conv) }
     fun markUnread(conv: Long) = set(conv, "unread", 1)
+    /** Puts each conversation's unread count back as it was ([ReadSnapshot]); one transaction, one redraw. */
+    fun restoreUnread(counts: Map<Long, Int>) {
+        if (counts.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for ((id, n) in counts) db.update("conv", ContentValues().apply { put("unread", n) }, "id=?", arrayOf(id.toString()))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        bump()
+    }
     fun setSpace(conv: Long, space: String) {
         // filed (or taken out) by hand: eumessages never refiles it
         writableDatabase.update("conv", ContentValues().apply { put("space", space.trim()); put("space_auto", 2) }, "id=?", arrayOf(conv.toString()))
@@ -881,7 +892,10 @@ class Store private constructor(context: Context) : SQLiteOpenHelper(context, "m
             buildList { while (c.moveToNext()) add(conv(c)) }
         }
 
-    fun unreadCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM conv WHERE unread>0 AND archived=0" + kindClause(), null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    /** Unread conversations, not archived; [kind] = only [Rules.MESSAGES] or [Rules.EMAILS] (a side), null = both. */
+    fun unreadCount(kind: Int? = null): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM conv WHERE unread>0 AND archived=0" + kindClause() + (if (kind != null) " AND kind=$kind" else ""), null,
+    ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
     fun conv(id: Long): Conv? =
         readableDatabase.rawQuery("SELECT $convCols FROM conv WHERE id=?", arrayOf(id.toString())).use { if (it.moveToFirst()) conv(it) else null }

@@ -53,6 +53,9 @@ private val EuLight = EuFamilyTheme.light
 /** The person's look, for any composable that sizes or shapes itself by it. */
 val LocalLook = staticCompositionLocalOf { Look() }
 
+/** The app's chips (eu-look EuChips): the word after an act, with its Undo. Held by MainActivity, drawn once at the bottom. */
+val LocalChips = staticCompositionLocalOf { com.eumeter.look.EuChips() }
+
 fun parseColor(hex: String?): Color? = runCatching { hex?.let { Color(android.graphics.Color.parseColor(it)) } }.getOrNull()
 
 /** Dark ink on a light colour, light ink on a dark one. */

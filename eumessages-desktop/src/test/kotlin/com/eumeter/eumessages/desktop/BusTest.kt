@@ -36,6 +36,21 @@ class BusTest {
         assertEquals(signal, store.exeOf(Sources.SIGNAL))
     }
 
+    @Test fun markAllReadUndoesToEachCount() {
+        val store = Store(tmp.newFolder()); val bus = Bus(store)
+        bus.take(note("Signal", "Ada", "one", signal))
+        bus.take(note("Signal", "Ada", "two", signal, 2))
+        bus.take(note("Signal", "Bo", "hi", signal, 3))
+        val before = store.conversations(null, "", false, false).associate { it.conv.title to it.conv.unread }
+        assertEquals(mapOf("Ada" to 2, "Bo" to 1), before)
+        val snap = Reading.markAllRead(store, null, null, store.conversations(null, "", false, false).map { it.conv })
+        assertEquals(2, snap.size)
+        assertEquals(0, store.unreadCount())
+        Reading.restore(store, snap)
+        assertEquals(before, store.conversations(null, "", false, false).associate { it.conv.title to it.conv.unread })
+        assertEquals(listOf(Sources.SIGNAL, Sources.SIGNAL), store.unreadSources())
+    }
+
     @Test fun signalWithholdingContentIsNotedNotKept() {
         val store = Store(tmp.newFolder()); val bus = Bus(store)
         bus.take(note("Signal", "Signal", "New message", signal))

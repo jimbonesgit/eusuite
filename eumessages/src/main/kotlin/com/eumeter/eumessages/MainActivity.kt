@@ -159,6 +159,8 @@ class MainActivity : ComponentActivity() {
     private val shared = mutableStateOf<Shared?>(null)
     /** The conversation a tapped notification asks for, until the screen has gone there. */
     private val goTo = mutableStateOf(-1L)
+    /** The words after an act — the family's chip (eu-look EuChip), with its Undo where there is one. */
+    private val chips = com.eumeter.look.EuChips()
 
     /**
      * ONE BACK = ONE STEP (2026-11-18, the fix eufiles found first). Android
@@ -196,7 +198,9 @@ class MainActivity : ComponentActivity() {
             }
             EuTheme(look) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    App(store, access.value, ::askAccess, shared.value, { shared.value = it }, goTo.value) { goTo.value = -1 }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalChips provides chips) {
+                        App(store, access.value, ::askAccess, shared.value, { shared.value = it }, goTo.value) { goTo.value = -1 }
+                    }
                 }
             }
         }
@@ -220,7 +224,7 @@ class MainActivity : ComponentActivity() {
                         store.convByKey(pkg, key)?.id
                     }
                     if (id != null) goTo.value = id
-                    else android.widget.Toast.makeText(this@MainActivity, "${link.title()} isn't in eumessages on this phone yet", android.widget.Toast.LENGTH_SHORT).show()
+                    else chips.say("${link.title()} isn't in eumessages on this phone yet")
                 }
             }
             return
@@ -374,6 +378,11 @@ private fun App(store: Store, access: Boolean, askAccess: () -> Unit, shared: Sh
                 },
             ) { body(it) } else body(scr)
         }
+        // THE FAMILY'S CHIP, where eumeter shows it: bottom centre, 80 dp up (clear of a composer), above the keyboard
+        com.eumeter.look.EuChipHost(
+            LocalChips.current,
+            Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(start = 16.dp, end = 16.dp, bottom = 80.dp),
+        )
     }
     if (shared is Shared.NotAnExport) AlertDialog(
         onDismissRequest = { setShared(null) },
@@ -427,7 +436,6 @@ private fun Inbox(
     // an app that lately posted a message with its name and content held back, and has shown nothing since
     val hiding = allSources.filter { it.included && it.hiddenAt > it.lastTime && System.currentTimeMillis() - it.hiddenAt < DateUtils.DAY_IN_MILLIS }
     val archivedCount = loaded(store, initial = -1) { store.archivedCount() }
-    val unreadCount = loaded(store, initial = 0) { store.unreadCount() }
     val laterCount = loaded(store, initial = 0) { store.laterCount() }
     val carried = loaded(store, initial = emptyMap()) { store.contentCounts() }
     val held = loaded(store, initial = 0) { if (Later.holding(store)) store.held else 0 }
@@ -439,11 +447,18 @@ private fun Inbox(
     // eumail's threads, asked over the seam when this list shows mail (nothing of them is kept here)
     val wantsMail = picking == null && (shows == MailView.Shows.ONE_PLACE || onEmailSide || query.isNotBlank()) &&
         source == null && !archived && !later && space == null
-    val mail = loaded(store, wantsMail, asked, unreadOnly, initial = emptyList<MailView.Thread>()) {
-        if (!wantsMail) emptyList()
-        else if (asked.isNotBlank()) Eumail.search(context, asked)
-        else Eumail.inbox(context)?.first.orEmpty().filter { !unreadOnly || it.unread > 0 }
+    // eumail's inbox, asked once whenever this side lists mail: the list's rows and the unread count both read it
+    val mailCounted = picking == null && MailView.listsMail(shows, onEmailSide)
+    val inboxMail = loaded(store, mailCounted, initial = emptyList<MailView.Thread>()) { if (mailCounted) Eumail.inbox(context)?.first.orEmpty() else emptyList() }
+    val searchedMail = loaded(store, wantsMail, asked, initial = emptyList<MailView.Thread>()) { if (wantsMail && asked.isNotBlank()) Eumail.search(context, asked) else emptyList() }
+    val inboxShown = remember(inboxMail, unreadOnly) { inboxMail.filter { !unreadOnly || it.unread > 0 } }
+    val mail = when {
+        !wantsMail -> emptyList()
+        asked.isNotBlank() -> searchedMail
+        else -> inboxShown
     }
+    // THE UNREAD COUNT FOR WHAT IS SELECTED: the Messages side counts messages, the Email side mail, one place both
+    val unreadCount = loaded(store, shows, onEmailSide, inboxMail, initial = 0) { MailView.unreadShown(shows, onEmailSide, store::unreadCount, inboxMail) }
     val hasEumail = loaded(store, initial = false) { Eumail.installed(context) }
     // the Email side's order: the same bar and choices as the desktop (shared MailSortBar), kept in this app's prefs
     val mailSort = rememberMailSort(remember { Eumail.listMemory(context) })
@@ -496,11 +511,13 @@ private fun Inbox(
                 IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Search") }
                 if (picking != null) IconButton(onClick = picking) { Icon(Icons.Outlined.Close, "Cancel") }
                 else {
-                    // every conversation this list shows (side, filter, search), each read by its own route
-                    MarkAllReadButton(store, hits?.map { it.conv }, mailUnread = mail.sumOf { it.unread }, enabled = content == null)
                     IconButton(onClick = compose) { Icon(Icons.Outlined.Add, "New") }
                     // the gear: the few things flipped often, then the way to everything else
                     EuGearMenu(onOpenSettings = openSettings) {
+                        // every conversation this list shows (side, filter, search), each read by its own route; the
+                        // chip after it has Undo. In the menu, never a bar button: one stray tap read everything.
+                        MarkAllRead(store, hits?.map { it.conv }, mailUnread = mail.sumOf { it.unread }, enabled = content == null, scope = scope)
+                        Divider()
                         View(look.home == 0, label = "Home") { list -> Look.set(context) { it.copy(home = if (list) 0 else 1) }; clear() }
                         Divider()
                         Switch("eumessages notifies", deliver) { on ->
@@ -986,11 +1003,12 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
         scope.launch(Dispatchers.IO) { store.addPending(id, text, due); Later.arm(context) }
     }
     fun send(text: String) { if (look.holdSeconds > 0) goAt(text, System.currentTimeMillis() + look.holdSeconds * 1000L) else goNow(text) }
+    val chips = LocalChips.current
     val doors = ReactDoors(
         app, canReply, ownReacts,
         pressOwn = { label ->
             if (!InboxService.pressReaction(context, conv.pkg, conv.key, label))
-                android.widget.Toast.makeText(context, "That button went with $app's notification.", android.widget.Toast.LENGTH_SHORT).show()
+                chips.say("That button went with $app's notification.")
         },
     )
 

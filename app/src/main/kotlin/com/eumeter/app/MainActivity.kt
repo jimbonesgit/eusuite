@@ -804,101 +804,32 @@ private fun EumeterRoot(
         ) {
             chips.forEach { chip ->
                 key(chip.id) {
-                    var swipeX by remember { mutableStateOf(0f) }
                     AnimatedVisibility(
                         visible = true,
                         enter   = fadeIn(),
                         exit    = fadeOut(),
                     ) {
-                        Surface(
-                            shape          = MaterialTheme.shapes.extraLarge,
-                            color          = MaterialTheme.colorScheme.surfaceVariant,
-                            tonalElevation = 4.dp,
-                            modifier       = Modifier
-                                .offset { IntOffset(swipeX.roundToInt(), 0) }
-                                .pointerInput(chip.id) {
-                                    detectHorizontalDragGestures(
-                                        onDragEnd    = {
-                                            if (abs(swipeX) > 80.dp.toPx()) undoVm.dismiss(chip.id)
-                                            else swipeX = 0f
-                                        },
-                                        onDragCancel = { swipeX = 0f },
-                                    ) { _, amount -> swipeX += amount }
-                                }
-                                .wrapContentWidth(),
-                        ) {
-                            // Two one-tap segments: "＋ Annotate" (attach an
-                            // annotation to the entry) on the left, Undo on the
-                            // far right end.
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (chip.phase is UndoChip.Phase.Pending) {
-                                    // ONE LINE, always: a long metric name gives way
-                                    // (ellipsis) and never squeezes "Edit" or "Undo"
-                                    // into broken halves (docs/FAMILY_UI.md §3).
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .weight(1f, fill = false)
-                                            .clickable { undoVm.requestAnnotate(chip.id) }
-                                            .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                                    ) {
-                                        Text(
-                                            text     = chip.metricLabel.ifBlank { "Entry" } +
-                                                (if (chip.isSaved) "  ·  saved" else ""),
-                                            style    = MaterialTheme.typography.labelLarge,
-                                            color    = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        androidx.compose.material3.Icon(
-                                            androidx.compose.material.icons.Icons.Outlined.Edit, contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(start = 10.dp, end = 4.dp).size(16.dp),
-                                        )
-                                        Text(
-                                            text     = "Edit",
-                                            style    = MaterialTheme.typography.labelLarge,
-                                            color    = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1, softWrap = false,
-                                        )
-                                    }
-                                    Box(
-                                        Modifier
-                                            .width(1.dp)
-                                            .height(18.dp)
-                                            .background(MaterialTheme.colorScheme.outlineVariant),
-                                    )
-                                    Text(
-                                        text     = if (chip.isRedo) "Redone · Undo" else "Undo",
-                                        style    = MaterialTheme.typography.labelLarge,
-                                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1, softWrap = false,
-                                        modifier = Modifier
-                                            .clickable { undoVm.undo(chip.id) }
-                                            .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                                    )
-                                } else if (chip.phase is UndoChip.Phase.Notice) {
-                                    // A plain notice: a tap just puts it away.
-                                    Text(
-                                        text     = chip.phase.text,
-                                        style    = MaterialTheme.typography.labelLarge,
-                                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier
-                                            .clickable { undoVm.dismiss(chip.id) }
-                                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                                    )
-                                } else {
-                                    Text(
-                                        text     = chipText(chip),
-                                        style    = MaterialTheme.typography.labelLarge,
-                                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .clickable { undoVm.redo(chip.id) }
-                                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                                    )
-                                }
-                            }
+                        // THE FAMILY'S CHIP (eu-look EuChip): the entry's name · ✎ Edit | Undo;
+                        // a notice is a plain word a tap puts away; an undone entry taps to redo.
+                        when (chip.phase) {
+                            is UndoChip.Phase.Pending -> com.eumeter.look.EuChip(
+                                text      = chip.metricLabel.ifBlank { "Entry" } + (if (chip.isSaved) "  ·  saved" else ""),
+                                onDismiss = { undoVm.dismiss(chip.id) },
+                                onText    = { undoVm.requestAnnotate(chip.id) },
+                                edit      = true,
+                                action    = if (chip.isRedo) "Redone · Undo" else "Undo",
+                                onAction  = { undoVm.undo(chip.id) },
+                            )
+                            is UndoChip.Phase.Notice -> com.eumeter.look.EuChip(
+                                text      = chip.phase.text,
+                                onDismiss = { undoVm.dismiss(chip.id) },
+                                onText    = { undoVm.dismiss(chip.id) },
+                            )
+                            else -> com.eumeter.look.EuChip(
+                                text      = chipText(chip),
+                                onDismiss = { undoVm.dismiss(chip.id) },
+                                onText    = { undoVm.redo(chip.id) },
+                            )
                         }
                     }
                 }

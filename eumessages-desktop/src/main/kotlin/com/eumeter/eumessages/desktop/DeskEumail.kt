@@ -119,5 +119,21 @@ class DeskEumail(
 
         /** What eumessages itself holds that a side lists: mail programs' notifications on the Email side, the rest on Messages. */
         fun isMailSource(pkg: String) = pkg == "desktop:thunderbird" || pkg in com.eumeter.common.NotifBell.mailApps
+
+        /**
+         * THE UNREAD COUNT FOR WHAT IS SELECTED (Jim, 2026-11-21: "the unread number in eumessages isnt
+         * aware of if messages or email selected") — the list's own rule: the Messages side counts what is
+         * not mail, the Email side mail programs' conversations plus eumail's threads with something unread,
+         * one place (or no eumail here, [shows] null) everything. [sources] = the app of each unread conversation.
+         */
+        fun sideUnread(shows: MailView.Shows?, emailSide: Boolean, sources: List<String>, threads: List<MailView.Thread>): Int {
+            val mailThreads = threads.count { it.unread > 0 }
+            return when {
+                shows == null -> sources.size
+                shows == MailView.Shows.ONE_PLACE -> sources.size + mailThreads
+                shows == MailView.Shows.TWO_SIDES && emailSide -> sources.count { isMailSource(it) } + mailThreads
+                else -> sources.count { !isMailSource(it) }
+            }
+        }
     }
 }

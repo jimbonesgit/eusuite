@@ -153,4 +153,18 @@ class DeskEumailTest {
         assertEquals(listOf("<a@x>", "<b@x>"), sortThreads(ts, EuSort(MailSort.SUBJECT, true)).map { it.id })
         assertEquals(listOf("<a@x>", "<b@x>"), sortThreads(ts, EuSort(MailSort.FROM, false)).map { it.id })
     }
+
+    @Test fun unreadCountFollowsTheSide() {
+        // the app of each unread conversation: two chats, one mail program's
+        val sources = listOf(Sources.SIGNAL, "org.telegram.messenger", "desktop:thunderbird")
+        val threads = listOf(
+            MailView.Thread("<a@x>", "1", "INBOX", "s", "f", "f@x", "", 0, 2, 1),
+            MailView.Thread("<b@x>", "1", "INBOX", "s", "f", "f@x", "", 0, 0, 1),
+        )
+        assertEquals(2, DeskEumail.sideUnread(MailView.Shows.TWO_SIDES, emailSide = false, sources, threads))
+        assertEquals(1 + 1, DeskEumail.sideUnread(MailView.Shows.TWO_SIDES, emailSide = true, sources, threads))
+        assertEquals(3 + 1, DeskEumail.sideUnread(MailView.Shows.ONE_PLACE, emailSide = false, sources, threads))
+        assertEquals(2, DeskEumail.sideUnread(MailView.Shows.MAIL_ELSEWHERE, emailSide = false, sources, threads))
+        assertEquals(3, DeskEumail.sideUnread(null, emailSide = false, sources, emptyList()))
+    }
 }

@@ -67,10 +67,25 @@ object Reading {
         store.markUnread(conv.id)
     }
 
-    /** Several at once (the selection bar, Mark all read): each by its own route. Returns how many were unread. */
-    fun markAllRead(context: Context, store: Store, convs: Collection<Conv>): Int {
-        val unread = convs.filter { it.unread > 0 }
-        for (c in unread) runCatching { markRead(context, store, c) }
-        return unread.size
+    /** Several at once (the selection bar, Mark all read): each by its own route. Returns what was unread, to undo by. */
+    fun markAllRead(context: Context, store: Store, convs: Collection<Conv>): ReadSnapshot {
+        val before = ReadSnapshot.of(convs.map { it.id to it.unread })
+        for (c in convs) if (c.unread > 0) runCatching { markRead(context, store, c) }
+        return before
+    }
+
+    /**
+     * UNDO (Jim, 2026-11-21: mark all read "has no undo"): each conversation
+     * back to the unread count it had, here; a text message's newest text
+     * back to unread in the phone's message store too (as Mark unread does).
+     * Signal has no "unread" to tell, and an app's notification once its
+     * "mark as read" was pressed is the app's: those are put back here only.
+     * What arrived since is added on top (it was never read).
+     */
+    fun restore(context: Context, store: Store, snapshot: ReadSnapshot) {
+        val now = snapshot.counts.keys.mapNotNull { store.conv(it) }
+        val back = snapshot.toRestore(now.associate { it.id to it.unread })
+        for (c in now) if (c.id in back && c.unread == 0 && c.pkg == Sms.PKG) runCatching { Sms.markUnread(context, c.key) }
+        store.restoreUnread(back)
     }
 }
