@@ -77,12 +77,27 @@ fun PictureBody(source: FileSource, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
         val d = data
         when {
-            failed -> Text("This picture can't be read.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // a damaged or empty picture, a kind this phone can't decode, a grant taken back: said, with the way on
+            failed -> androidx.compose.foundation.layout.Column(
+                Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    if (source.size == 0L) "This file is empty (0 bytes): there is no picture in it."
+                    else "This picture can't be shown: it may be damaged, of a kind this phone can't decode, or no longer readable by euview.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val open = com.eumeter.ui.files.LocalFilePlatform.current.openWith
+                if (open != null && source is UriSource) androidx.compose.material3.FilledTonalButton(onClick = { open(source) }) {
+                    com.eumeter.look.EuLabel("Open with…")
+                }
+            }
             d == null -> CircularProgressIndicator()
             else -> {
                 val state = rememberZoomableImageState(rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 16f)))
                 ZoomableAsyncImage(
-                    model = remember(d) { ImageRequest.Builder(ctx).data(d).build() },
+                    // Coil's failure would otherwise leave the screen blank: it turns into the words above
+                    model = remember(d) { ImageRequest.Builder(ctx).data(d).listener(onError = { _, _ -> failed = true }).build() },
                     contentDescription = source.name,
                     modifier = Modifier.fillMaxSize(),
                     state = state,

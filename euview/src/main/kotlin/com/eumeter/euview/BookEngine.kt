@@ -36,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,7 +98,8 @@ fun BookEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val platform = LocalFilePlatform.current
     val scheme = MaterialTheme.colorScheme
-    val textScale = LocalFileViewerPrefs.current.textScale
+    // euview's text size times the phone's own font size (Accessibility › Font size): a WebView follows neither by itself
+    val textScale = LocalFileViewerPrefs.current.textScale * androidx.compose.ui.platform.LocalDensity.current.fontScale
 
     var loaded by remember(source) { mutableStateOf(false) }
     var failed by remember(source) { mutableStateOf<String?>(null) }
@@ -132,7 +135,7 @@ fun BookEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                 }
                 "results" -> findTotal = d.optInt("total")
                 "link" -> openLinkElsewhere(ctx, d.optString("url"))
-                "error" -> if (!loaded) failed = d.optString("message").ifBlank { "This book can't be read." }
+                "error" -> if (!loaded) failed = bookProblem(d.optString("kind"), d.optString("message"))
             }
         }
     }
@@ -226,7 +229,7 @@ fun BookEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                 value = dragging ?: fraction,
                 onValueChange = { dragging = it },
                 onValueChangeFinished = { dragging?.let { call("euHost.goToFraction($it)") }; dragging = null },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Place in the book" },
                 colors = SliderDefaults.colors(inactiveTrackColor = scheme.surfaceVariant),
             )
             Text("${((dragging ?: fraction) * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
@@ -236,3 +239,11 @@ fun BookEngineBody(source: FileSource, modifier: Modifier = Modifier) {
 }
 
 data class TocItem(val label: String, val href: String, val depth: Int)
+
+/** What the book page said, in words a person can act on; the engine's own words in brackets when they add anything. */
+internal fun bookProblem(kind: String, message: String): String = when (kind) {
+    "Empty" -> "This file is empty (0 bytes): there is no book in it."
+    "Unreadable" -> "euview can no longer read this file: it was moved or deleted, or the app it came from took its permission back."
+    else -> "This book can't be read: it may be damaged, or of a kind euview doesn't know" +
+        (message.takeIf { it.isNotBlank() }?.let { " ($it)." } ?: ".")
+}

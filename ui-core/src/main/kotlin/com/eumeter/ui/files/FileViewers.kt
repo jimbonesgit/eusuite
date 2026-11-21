@@ -104,6 +104,11 @@ fun FileViewer(source: FileSource, modifier: Modifier = Modifier, edit: Boolean 
                     // the host's own viewer for this kind, when it has one (FilePlatform.bodyFor)
                     val hostBody = remember(source, kind) { platform.bodyFor?.invoke(source, kind) }
                     when {
+                        // AN EMPTY FILE (0 bytes) of a kind that is not text: said plainly, instead of each viewer
+                        // failing its own way ("damaged", "can't be opened here yet", a blank page). Text kinds
+                        // open as usual: an empty note or list can be written into.
+                        source.size == 0L && !kind.isTextLike && kind != FileKind.OTHER ->
+                            InfoBody(source, kind, reason = "This file is empty (0 bytes): there is nothing in it to show.")
                         hostBody != null -> hostBody(Modifier.fillMaxSize())
                         // a picture that is text underneath: drawn, or its source
                         ext == "svg" || source.mime?.startsWith("image/svg") == true -> SvgBody(source, edit, saved)
@@ -468,7 +473,7 @@ private fun TableBody(source: FileSource) {
     val loaded = rememberLoaded(source, FileLimits.TABLE_BYTES) ?: return Loading()
     val raw = loaded.text ?: return InfoBody(source, FileKind.TABLE)
     val rows = remember(raw) { Csv.parse(raw, Csv.sniffDelimiter(raw, source.name)) }
-    if (rows.isEmpty()) return InfoBody(source, FileKind.TABLE)
+    if (rows.isEmpty()) return InfoBody(source, FileKind.TABLE, reason = "This table is empty.")
     TableGrid(rows) { if (loaded.truncated) TruncatedNote(FileLimits.TABLE_BYTES) }
 }
 
@@ -542,22 +547,30 @@ internal fun TableGrid(rows: List<List<String>>, tools: @Composable () -> Unit =
                         Row(Modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
                             Spacer(Modifier.width(gutter))
                             header.forEachIndexed { c, h ->
-                                val mark = if (sortCol == c) (if (descending) " ↓" else " ↑") else ""
-                                Text(
-                                    h + mark,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = cellStyle,
-                                    // Tap a heading to sort by it; again to reverse; a third time to unsort.
-                                    modifier = Modifier.width(widths[c]).clickable {
+                                // Tap a heading to sort by it; again to reverse; a third time to unsort. The direction
+                                // is the family's arrow glyph (FAMILY_UI §12), never an arrow typed into the words.
+                                val on = sortCol == c
+                                Row(
+                                    Modifier.width(widths[c]).clickable(onClickLabel = "Sort by $h") {
                                         when {
                                             sortCol != c -> { sortCol = c; descending = false }
                                             !descending -> descending = true
                                             else -> { sortCol = null; descending = false }
                                         }
                                     }.padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        h,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = cellStyle,
+                                        color = if (on) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (on) EuSortArrow(!descending, tint = MaterialTheme.colorScheme.primary, size = 14.dp)
+                                }
                             }
                         }
                     }

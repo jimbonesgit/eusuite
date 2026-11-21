@@ -78,6 +78,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -405,8 +408,11 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
     var skipTick by remember { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf<Float?>(null) }
 
+    // With TalkBack (touch exploration) the controls stay: a control that fades while it is being found can't be used.
+    val ctx = LocalContext.current
+    val explore = remember { (ctx.getSystemService(Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)?.isTouchExplorationEnabled == true }
     LaunchedEffect(controls, st.playing, touched, dragging) {
-        if (controls && st.playing && dragging == null) { delay(3500); controls = false }
+        if (controls && st.playing && dragging == null && !explore) { delay(3500); controls = false }
     }
     LaunchedEffect(skipTick) { if (skipSide != 0) { delay(800); skipSide = 0; skipTotal = 0 } }
     LaunchedEffect(st.resumedFrom) { if (st.resumedFrom != null) { delay(6000); st.resumedFrom = null } }
@@ -446,7 +452,10 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
         // THE GESTURES: a tap shows or hides the controls; a double tap on a side skips 10 s (again
         // to skip more); in the middle it plays or pauses. A single tap while skipping adds another 10 s.
         Box(
-            Modifier.fillMaxSize().pointerInput(Unit) {
+            Modifier.fillMaxSize()
+                // the same as a tap, for TalkBack: the picture is a button that shows or hides the controls
+                .semantics { onClick(label = if (controls) "Hide the controls" else "Show the controls") { controls = !controls; touched++; true } }
+                .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { o ->
                         val side = PlayerLogic.side(o.x, size.width.toFloat())
@@ -600,7 +609,11 @@ private fun Scrubber(st: PlayState, onDark: Boolean, onDrag: (Float?) -> Unit, o
             valueRange = 0f..max,
             enabled = st.duration > 0,
             colors = if (onDark) SliderDefaults.colors(inactiveTrackColor = Color.White.copy(alpha = 0.3f)) else SliderDefaults.colors(),
-            modifier = Modifier.height(32.dp),
+            // TalkBack reads the time, not a percentage
+            modifier = Modifier.height(32.dp).semantics {
+                contentDescription = "Position"
+                stateDescription = PlayerLogic.clock(shown.toLong()) + " of " + PlayerLogic.clock(st.duration)
+            },
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(PlayerLogic.clock(shown.toLong()), style = MaterialTheme.typography.labelMedium, color = text)
@@ -643,7 +656,8 @@ private fun SkipButton(forward: Boolean, onDark: Boolean, onClick: () -> Unit) {
                 PlayerGlyphs.Replay, contentDescription = if (forward) "Forward 10 seconds" else "Back 10 seconds", tint = tint,
                 modifier = Modifier.size(40.dp).graphicsLayer { if (forward) scaleX = -1f },
             )
-            Text("10", color = tint, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 5.dp))
+            // drawn, not read: the button's own words already say "10 seconds"
+            Text("10", color = tint, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 5.dp).clearAndSetSemantics {})
         }
     }
 }

@@ -29,7 +29,10 @@ object Tree {
     fun docUri(tree: Uri, docId: String): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, docId)
 
     /** The folder [docId]'s entries (unsorted), or empty when it can't be read (grant gone, folder moved). */
-    fun children(ctx: Context, tree: Uri, docId: String): List<DocEntry> = runCatching {
+    fun children(ctx: Context, tree: Uri, docId: String): List<DocEntry> = list(ctx, tree, docId).orEmpty()
+
+    /** The folder [docId]'s entries (unsorted); null when it can't be read at all (grant gone, folder moved or deleted). */
+    fun list(ctx: Context, tree: Uri, docId: String): List<DocEntry>? = runCatching {
         val kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
         val cols = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
         ctx.contentResolver.query(kids, cols, null, null, null)?.use { c ->
@@ -46,7 +49,7 @@ object Tree {
             }
             out
         }
-    }.getOrNull().orEmpty()
+    }.getOrNull()
 
     /** The entry called [name] in folder [docId] (exact first, then ignoring case). */
     fun child(ctx: Context, tree: Uri, docId: String, name: String): DocEntry? {

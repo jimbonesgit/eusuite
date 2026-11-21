@@ -3,7 +3,7 @@ package com.eumeter.euview
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -159,8 +159,8 @@ fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modi
                                 .then(if (chosen) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
                                 .padding(4.dp)
                                 .background(if (dark) a.dark else a.light, CircleShape)
-                                .clickable { store.update { it.copy(accent = a) } }
-                                .semantics { contentDescription = a.label + if (chosen) ", chosen" else "" },
+                                .selectable(selected = chosen, role = androidx.compose.ui.semantics.Role.RadioButton) { store.update { it.copy(accent = a) } }
+                                .semantics { contentDescription = a.label + " accent" },
                         )
                     }
                 }

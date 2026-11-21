@@ -105,22 +105,23 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     var failed by remember(source) { mutableStateOf<String?>(null) }
     var askPassword by remember(source) { mutableStateOf<Boolean?>(null) }   // null = not asking; true = asked again (wrong)
     var gone by remember(source) { mutableIntStateOf(0) }                  // renderer killed: bumps to rebuild
+    var retry by remember(source) { mutableIntStateOf(0) }                 // "Enter the password" after a Cancel: bumps to open again
     var night by remember { mutableStateOf(prefs.getBoolean("pdf-night", false)) }
     var panel by remember(source) { mutableStateOf(Panel.NONE) }
     var findTotal by remember(source) { mutableIntStateOf(0) }
     /** The page sits at its fit (as opened, or after "Fit width"); false once pinched or double-tapped closer. */
-    var fitted by remember(source, gone) { mutableStateOf(true) }
+    var fitted by remember(source, gone, retry) { mutableStateOf(true) }
     val find = remember(source) { FindState() }
     val thumbs = remember(source) { mutableStateMapOf<Int, ImageBitmap>() }
     var view by remember { mutableStateOf<WebView?>(null) }
-    var ready by remember(source, gone) { mutableStateOf(false) }
+    var ready by remember(source, gone, retry) { mutableStateOf(false) }
     /** Set while pdf.js's own "current match" is copied into the find bar, so the copy isn't sent back as a step. */
     val syncingFind = remember(source) { java.util.concurrent.atomic.AtomicBoolean(false) }
 
     fun call(js: String) { if (ready) view?.evaluateJavascript(js, null) }
 
     // the engine's messages
-    val bridge = remember(source, gone) {
+    val bridge = remember(source, gone, retry) {
         EngineBridge { type, d ->
             when (type) {
                 "ready" -> ready = true
@@ -144,7 +145,7 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                 "thumb" -> decodeDataUrl(d.optString("data"))?.let { thumbs[d.optInt("page")] = it }
                 "password" -> askPassword = d.optBoolean("again")
                 "link" -> openLinkElsewhere(ctx, d.optString("url"))
-                "error" -> if (pages == 0) failed = d.optString("message").ifBlank { "This PDF can't be read." }
+                "error" -> if (pages == 0) failed = pdfProblem(d.optString("kind"), d.optString("message"), source.size)
             }
         }
     }
@@ -205,8 +206,8 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (failed == null) {
                 val ground = scheme.background
-                val startPage = remember(source, gone) { page }
-                androidx.compose.runtime.key(source, gone) {
+                val startPage = remember(source, gone, retry) { page }
+                androidx.compose.runtime.key(source, gone, retry) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { c ->
@@ -227,7 +228,9 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                 if (pages == 0 && askPassword == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
             } else Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(failed ?: "", color = scheme.onSurfaceVariant)
-                platform.openWith?.let { ow -> FilledTonalButton(onClick = { ow(source) }) { EuLabel("Open with…") } }
+                // a Cancel on the password is not the end: the way back to it is here
+                if (failed == LOCKED) FilledTonalButton(onClick = { failed = null; pages = 0; retry++ }) { EuLabel("Enter the password") }
+                platform.openWith?.let { ow -> if (failed == LOCKED) TextButton(onClick = { ow(source) }) { EuLabel("Open with…") } else FilledTonalButton(onClick = { ow(source) }) { EuLabel("Open with…") } }
             }
 
             // ── the panels lie over the page ──
@@ -274,7 +277,7 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     }
 
     askPassword?.let { again ->
-        PasswordDialog(again, onCancel = { askPassword = null; failed = "This PDF is locked with a password." }) { pw ->
+        PasswordDialog(again, onCancel = { askPassword = null; failed = LOCKED }) { pw ->
             askPassword = null
             call("euHost.password(${Engines.js(pw)})")
         }
@@ -283,6 +286,22 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
 }
 
 private enum class Panel { NONE, OUTLINE, PAGES }
+
+private const val LOCKED = "This PDF is locked with a password."
+
+/**
+ * What pdf.js said, in words a person can act on: an empty file, a damaged one, one euview may no longer
+ * read (its grant taken back, or moved: the page got a 404). pdf.js's own words follow in brackets where
+ * they add anything.
+ */
+internal fun pdfProblem(kind: String, message: String, size: Long?): String = when {
+    size == 0L || message.contains("size is zero") -> "This file is empty (0 bytes): there is no PDF in it."
+    kind == "ResponseException" || kind == "MissingPDFException" ->
+        "euview can no longer read this file: it was moved or deleted, or the app it came from took its permission back."
+    kind == "InvalidPDFException" -> "This PDF is damaged, or isn't a PDF" + (message.takeIf { it.isNotBlank() }?.let { " ($it)." } ?: ".")
+    message.isBlank() -> "This PDF can't be read."
+    else -> "This PDF can't be read ($message)."
+}
 
 /** One line of a document's contents: its words, the page it leads to (null: nowhere), how deep it sits. */
 data class OutlineItem(val title: String, val page: Int?, val depth: Int) {

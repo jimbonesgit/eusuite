@@ -81,6 +81,8 @@ class ViewActivity : ComponentActivity() {
     /** A folder's pictures, when one of them was opened from it: swiped through (AlbumPager). */
     private var album by mutableStateOf<List<UriSource>?>(null)
     private var askLeave by mutableStateOf(false)
+    /** A recent or a folder's file that would not open: why, said in a dialog that can also take it off Recent. */
+    private var cantOpen by mutableStateOf<CantOpen?>(null)
     /** "Save a copy": the bytes waiting for the place the person chooses. */
     private var copyToSave: ByteArray? = null
     /** Who waits to hear whether the copy was written (the office editor: its edits are then kept). */
@@ -238,7 +240,11 @@ class ViewActivity : ComponentActivity() {
                         else CompositionLocalProvider(com.eumeter.look.LocalEuListMemory provides listMemory) {
                             StartScreen(
                                 library, homeNav,
-                                onOpen = { uri, mime, _ -> openRecent(uri, mime) },
+                                onOpen = { uri, mime, name -> openRecent(uri, mime, name, folderLost = when {
+                                    homeNav.place != null -> FOLDER_LOST
+                                    homeNav.zotero -> ZOTERO_LOST
+                                    else -> null
+                                }) },
                                 progress = { r -> resumeStore.progress(r) },
                                 onOpenAlbum = { list, i -> openAlbum(list, i) },
                                 onPickFile = { pick.launch(arrayOf("*/*")) },
@@ -255,6 +261,20 @@ class ViewActivity : ComponentActivity() {
                         if (showSettings) Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                             BackHandler { showSettings = false }
                             SettingsScreen(settings, dark, onBack = { showSettings = false }, Modifier.safeDrawingPadding(), library)
+                        }
+                        cantOpen?.let { c ->
+                            AlertDialog(
+                                onDismissRequest = { cantOpen = null },
+                                title = { Text("Can't open “${c.name}”") },
+                                text = { Text(c.reason) },
+                                confirmButton = {
+                                    // the one useful act on a dead recent, offered where it is noticed
+                                    val r = c.recent
+                                    if (r != null) TextButton(onClick = { cantOpen = null; library.forget(r) }) { EuLabel("Remove from recents") }
+                                    else TextButton(onClick = { cantOpen = null }) { EuLabel("OK") }
+                                },
+                                dismissButton = if (c.recent != null) ({ TextButton(onClick = { cantOpen = null }) { EuLabel("Keep") } }) else null,
+                            )
                         }
                         if (askLeave) AlertDialog(
                             onDismissRequest = { askLeave = false },
@@ -323,12 +343,20 @@ class ViewActivity : ComponentActivity() {
      * A recent or a folder's file: first a quick look that euview may still read it (a file another
      * app handed over is often lent for one look only), then open it.
      */
-    private fun openRecent(uri: Uri, mime: String?) {
+    /** [folderLost]: what to say when the file lies in an added folder (a place, Zotero's) whose grant is gone; null for a recent. */
+    private fun openRecent(uri: Uri, mime: String?, name: String, folderLost: String?) {
         Thread {
-            val ok = runCatching { contentResolver.openInputStream(uri)?.use { it.read(); true } ?: false }.getOrDefault(false)
+            // why it failed decides what is said: a permission taken back is not a file that is gone
+            val problem: String? = try {
+                if (contentResolver.openInputStream(uri)?.use { it.read() } == null) GONE else null
+            } catch (e: SecurityException) {
+                folderLost ?: LENT
+            } catch (e: Exception) {
+                GONE
+            }
             runOnUiThread {
-                if (ok) openHere(UriSource(this, uri, mime ?: contentResolver.getType(uri)))
-                else android.widget.Toast.makeText(this, "euview can't open this again: the app it came from lent it for one look. Open it again from there.", android.widget.Toast.LENGTH_LONG).show()
+                if (problem == null) openHere(UriSource(this, uri, mime ?: contentResolver.getType(uri)))
+                else cantOpen = CantOpen(name, problem, library.recents.firstOrNull { it.uri == uri.toString() }.takeIf { folderLost == null })
             }
         }.start()
     }
@@ -634,6 +662,13 @@ class UriSource(private val ctx: android.content.Context, val uri: Uri, override
             out.toByteArray()
         } ?: ByteArray(0)
 }
+
+private class CantOpen(val name: String, val reason: String, val recent: Recent?)
+
+private const val LENT = "The app it came from lent it to euview for one look only. Open it again from that app."
+private const val GONE = "It is no longer where it was: it may have been moved, renamed or deleted."
+private const val FOLDER_LOST = "euview can no longer read this folder. Remove it from Places and add it again."
+private const val ZOTERO_LOST = "euview can no longer read the Zotero folder. Remove Zotero on the start screen and add it again."
 
 private const val STATE_URI = "euview.open.uri"
 private const val STATE_MIME = "euview.open.mime"

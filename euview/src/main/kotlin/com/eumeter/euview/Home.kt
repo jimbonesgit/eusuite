@@ -27,6 +27,10 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -117,7 +121,7 @@ fun StartScreen(
 ) {
     val place = nav.place
     when {
-        place != null -> FolderScreen(place, nav, onOpen, onOpenAlbum, modifier)
+        place != null -> FolderScreen(place, nav, library, onOpen, onOpenAlbum, modifier)
         nav.zotero && library.zotero != null -> ZoteroScreen(library.zotero!!, nav, onOpen, modifier)
         else -> HomeList(library, nav, onOpen, onPickFile, onAddFolder, onAddZotero, gear, modifier, progress)
     }
@@ -162,6 +166,8 @@ private fun HomeList(
                     FileCell(
                         name = r.name, mime = r.mime, picture = r.thumb?.let { java.io.File(it) },
                         sub = listOfNotNull(relativeTime(r.openedAt), progress(r)).joinToString(" · "), list = listView.value,
+                        // a tile has room for one quiet line: how far it was read, when known (the grid is the default view)
+                        gridSub = progress(r),
                         onClick = { onOpen(Uri.parse(r.uri), r.mime, r.name) },
                         menu = listOf("Remove from recents" to { library.forget(r) }),
                     )
@@ -215,13 +221,19 @@ private val folderKeys = listOf(
 )
 
 @Composable
-private fun FolderScreen(place: Place, nav: HomeNav, onOpen: OpenFile, onOpenAlbum: OpenAlbum, modifier: Modifier) {
+private fun FolderScreen(place: Place, nav: HomeNav, library: Library, onOpen: OpenFile, onOpenAlbum: OpenAlbum, modifier: Modifier) {
     val ctx = LocalContext.current
     val tree = remember(place) { Uri.parse(place.uri) }
     val here = nav.path.lastOrNull()
     val docId = here?.first ?: remember(tree) { runCatching { Tree.rootId(tree) }.getOrDefault("") }
     var entries by remember(place, docId) { mutableStateOf<List<DocEntry>?>(null) }
-    LaunchedEffect(place, docId) { entries = withContext(Dispatchers.IO) { Tree.children(ctx, tree, docId) } }
+    /** The folder could not be read at all (its grant gone, or it was moved or deleted): not the same as empty. */
+    var unreadable by remember(place, docId) { mutableStateOf(false) }
+    LaunchedEffect(place, docId) {
+        val got = withContext(Dispatchers.IO) { Tree.list(ctx, tree, docId) }
+        unreadable = got == null
+        entries = got.orEmpty()
+    }
     val sort = rememberEuSort("folder", folderKeys, EuSort(FolderKey.NAME, true))
     val listView = rememberEuListView("folder", defaultList = true)
     val shown = remember(entries, sort.value) { entries?.let { sortEntries(it, sort.value) } }
@@ -231,10 +243,15 @@ private fun FolderScreen(place: Place, nav: HomeNav, onOpen: OpenFile, onOpenAlb
         EuTopBar(here?.second ?: place.name, onBack = { nav.back() })
         when {
             shown == null -> Box(Modifier.fillMaxSize())
-            shown.isEmpty() -> Text(
-                if (entries?.isEmpty() == true) "Nothing here — or euview can no longer read this folder (remove it and add it again)." else "",
-                Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // said plainly, with the way out on the spot (removing a place is otherwise the row's ⋮ on the start screen)
+            unreadable -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "euview can no longer read this folder: it was moved or deleted, or its permission was taken back. Remove it from Places and add it again.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FilledTonalButton(onClick = { library.removePlace(place); nav.place = null; nav.path = emptyList() }) { EuLabel("Remove from places") }
+            }
+            shown.isEmpty() -> Text("This folder is empty.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 item {
                     EuListBar(sort.value, folderKeys, { sort.set(it) }, Modifier.padding(horizontal = 4.dp),
@@ -312,20 +329,29 @@ internal fun FileCell(
     onClick: () -> Unit,
     folder: Boolean = false,
     menu: List<Pair<String, () -> Unit>> = emptyList(),
+    /** The one quiet line a tile shows under its name (a list row shows [sub]). */
+    gridSub: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var showMenu by remember { mutableStateOf(false) }
-    val click = Modifier.combinedClickable(onClick = onClick, onLongClick = if (menu.isEmpty()) null else ({ showMenu = true }))
+    // a hold opens the menu (a tile's way in, FAMILY_UI §11); TalkBack offers the same acts as actions
+    val click = Modifier.combinedClickable(onClick = onClick, onLongClick = if (menu.isEmpty()) null else ({ showMenu = true }),
+        onLongClickLabel = if (menu.isEmpty()) null else "Options").menuActions(menu)
     Box {
-        if (list) Row(click.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (list) Row(click.fillMaxWidth().padding(start = 16.dp, end = if (menu.isEmpty()) 16.dp else 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Thumb(name, mime, picture, folder, Modifier.size(44.dp))
             Column(Modifier.padding(start = 14.dp).weight(1f)) {
                 Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
             }
+            // rows in a list keep their ⋮ (FAMILY_UI §11): "Remove from recents" is found without knowing to hold
+            if (menu.isNotEmpty()) IconButton(onClick = { showMenu = true }) {
+                Icon(EuIcons.More, contentDescription = "More", tint = scheme.onSurfaceVariant)
+            }
         } else Column(click.fillMaxWidth()) {
             Thumb(name, mime, picture, folder, Modifier.fillMaxWidth().aspectRatio(0.8f))
             Text(name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            if (!gridSub.isNullOrEmpty()) Text(gridSub, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
             menu.forEach { (label, act) -> DropdownMenuItem(text = { EuLabel(label) }, onClick = { showMenu = false; act() }) }
@@ -357,21 +383,31 @@ internal fun NavRow(title: String, sub: String, onClick: () -> Unit, menu: List<
     var showMenu by remember { mutableStateOf(false) }
     Box {
         Row(
-            Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = if (menu.isEmpty()) null else ({ showMenu = true }))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = if (menu.isEmpty()) null else ({ showMenu = true }),
+                onLongClickLabel = if (menu.isEmpty()) null else "Options").menuActions(menu)
+                .padding(start = 16.dp, end = if (menu.isEmpty()) 16.dp else 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
-            Icon(EuIcons.Into, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            // a row's ⋮ (FAMILY_UI §11): "Remove from places" is in sight, not only behind a hold
+            if (menu.isNotEmpty()) IconButton(onClick = { showMenu = true }) {
+                Icon(EuIcons.More, contentDescription = "More", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Icon(EuIcons.Into, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
             menu.forEach { (label, act) -> DropdownMenuItem(text = { EuLabel(label) }, onClick = { showMenu = false; act() }) }
         }
     }
 }
+
+/** A row's or tile's menu, offered to TalkBack as its actions (the hold and the ⋮ are what a finger finds). */
+private fun Modifier.menuActions(menu: List<Pair<String, () -> Unit>>): Modifier =
+    if (menu.isEmpty()) this else semantics {
+        customActions = menu.map { (label, act) -> CustomAccessibilityAction(label) { act(); true } }
+    }
 
 internal fun sizeLabel(b: Long): String = when {
     b < 1024 -> "$b B"

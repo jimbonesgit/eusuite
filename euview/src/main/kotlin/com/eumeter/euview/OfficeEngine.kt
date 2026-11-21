@@ -115,7 +115,8 @@ private sealed interface OfficeState {
     data object Opening : OfficeState
     data class Password(val again: Boolean) : OfficeState
     data class Ready(val d: OfficeDoc) : OfficeState
-    data class Failed(val message: String) : OfficeState
+    /** [locked]: the password was cancelled — the way back to it is offered (its text can't be read either). */
+    data class Failed(val message: String, val locked: Boolean = false) : OfficeState
 }
 
 @Composable
@@ -275,7 +276,8 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                 is OfficeState.Password -> Box(Modifier.fillMaxSize())
                 is OfficeState.Failed -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(st.message, color = scheme.onSurfaceVariant)
-                    FilledTonalButton(onClick = { textView = true }) { EuLabel("Show its text") }
+                    if (st.locked) FilledTonalButton(onClick = { state = OfficeState.Password(again = false) }) { EuLabel("Enter the password") }
+                    else FilledTonalButton(onClick = { textView = true }) { EuLabel("Show its text") }
                     platform.openWith?.let { ow -> TextButton(onClick = { ow(source) }) { EuLabel("Open with…") } }
                 }
                 is OfficeState.Ready -> {
@@ -310,7 +312,7 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     }
 
     (state as? OfficeState.Password)?.let { p ->
-        OfficePasswordDialog(p.again, onCancel = { state = OfficeState.Failed("This file is locked with a password.") }) { pw -> password = pw }
+        OfficePasswordDialog(p.again, onCancel = { state = OfficeState.Failed("This file is locked with a password.", locked = true) }) { pw -> password = pw }
     }
 }
 
@@ -382,11 +384,15 @@ private fun openOffice(ctx: android.content.Context, source: FileSource, passwor
     val ext = FileKinds.extensionOf(source.name).ifEmpty { "bin" }
     val copy = File(dir, java.util.UUID.randomUUID().toString() + "." + ext)
     return try {
-        val ok = when (source) {
-            is UriSource -> ctx.contentResolver.openInputStream(source.uri)?.use { i -> copy.outputStream().use { i.copyTo(it) }; true } ?: false
-            else -> { copy.writeBytes(source.read(Int.MAX_VALUE)); true }
-        }
-        if (!ok) return OfficeState.Failed("This file can't be read.")
+        val ok = try {
+            when (source) {
+                is UriSource -> ctx.contentResolver.openInputStream(source.uri)?.use { i -> copy.outputStream().use { i.copyTo(it) }; true } ?: false
+                else -> { copy.writeBytes(source.read(Int.MAX_VALUE)); true }
+            }
+        } catch (e: SecurityException) { false } catch (e: java.io.FileNotFoundException) { false }
+        // a grant taken back or a file moved: said as such, not as the engine failing to lay it out
+        if (!ok) { copy.delete(); return OfficeState.Failed("euview can no longer read this file: it was moved or deleted, or the app it came from took its permission back.") }
+        if (copy.length() == 0L) { copy.delete(); return OfficeState.Failed("This file is empty (0 bytes): there is nothing in it to show.") }
         var file = Odr.open(copy.path)
         if (file.passwordEncrypted()) {
             if (password == null) { file.close(); copy.delete(); return OfficeState.Password(again = false) }

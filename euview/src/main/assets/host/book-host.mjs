@@ -67,7 +67,10 @@ post('ready')
 
 try {
   const res = await fetch(params.get('doc'))
+  // euview answers 404 when it can no longer read the file (its grant taken back, or moved): say that, not "unsupported"
+  if (!res.ok) throw Object.assign(new Error('unreadable'), { name: 'Unreadable' })
   const blob = await res.blob()
+  if (blob.size === 0) throw Object.assign(new Error('empty'), { name: 'Empty' })
   // the name matters: foliate-js tells a CBZ or FBZ from an EPUB by it
   const file = new File([blob], params.get('name') || 'book', { type: params.get('type') || '' })
   await view.open(file)
