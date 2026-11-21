@@ -390,12 +390,35 @@ years) · Chance of frost by date.
   step's expected days) and boxed lists. Now a calendar of int arrays is
   made once per table (`Cal`) and every question is integer arithmetic.
 
+Measured on this computer (JVM; the desktop's software renderer, so the
+frame times are relative, not a phone's), old → new, three runs while
+other builds ran: dragging a finger over two lines of every day
+1940–2025, **73–75 ms a frame → 27 ms**, first frame 104 → 59–73 ms;
+31,412 points thinned to 2,299 drawn in ~1 ms; answering: each year along
+time 9–31 → 1–2 ms, a scatter by month 18–37 → 2–5 ms, through the year
+by day 12–41 → 7–13 ms, every day along time ~20–37 → 17–28 ms (the same
+work: every day is drawn), boxes per year 13–36 → 10–23 ms. Nothing in
+Explore was re-fetched: a place's past is parsed once a session and kept
+on disk for good (this year's part renewed after three days).
+
 **Nothing overflows.** The plot's scale gutter is as wide as its widest
 figure (dates included) at the person's font size; x labels are spaced by
 their measured width; every chip row scrolls sideways with one-line
 labels; long place names in chips are capped with an ellipsis; legends
 scroll; readouts wrap. Checked by rendering the screens at 360 dp and font
-scale 1.3 (`ExploreScreensPreview`).
+scale 1.3 (`ExploreScreensPreview`, every starting question and the
+chooser open, into `build/preview/explore-*.png`). The bar's status line
+moves under the page marks when they would not fit side by side; a long
+place name in the bar is still cut with an ellipsis (one-line titles, the
+family's rule) — the full name is in Places.
+
+Not seen running on a phone or the desktop: the radar views (they need the
+network, so no preview draws them), the Map page's new chips and finder,
+the explorer with real archive answers. The hourly archive columns
+(`temperature_2m`, `relative_humidity_2m`, `dew_point_2m`, `cloud_cover`,
+`pressure_msl`, `wind_speed_10m`, `precipitation`) are the forecast's own
+names, which the archive is documented to share, NOT checked against the
+live archive; a wrong one fails only the hours request, said on screen.
 
 ## Not built
 
