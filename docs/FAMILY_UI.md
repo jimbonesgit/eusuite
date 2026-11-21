@@ -735,7 +735,10 @@ Edit | Undo"). One component, eu-look `EuChip` (`EuChip.kt`, package
 far-right action after a hairline, swiped sideways to go. `EuChips` (state:
 `say` for a plain word, `offer` with Undo) + `EuChipHost` (bottom centre,
 each goes after its time) are what an app holds. Undo where the act can be
-taken back, a plain word where it cannot. No chip where there was no word
+taken back, a plain word where it cannot. A label is one line; a word that
+is a sentence (a reason something failed) may wrap (`lines`, `EuChipHost`
+gives a plain word 3) rather than be cut off; with nothing to tap, the
+words can be selected and copied. No chip where there was no word
 before; no word dropped.
 
 Not this chip: filters and choices (`FilterChip`, §9), tags, status tags,
@@ -758,7 +761,7 @@ chip stack would sit under that window).
 | eumeter desktop | "Merged with X's edits" patch (another look) | `StandingNotesScreen` | (b) `EuChip`, the phone's |
 | eumeter phone + desktop | "Done · … \| Undo" row after a reminder is checked | ui-core `reminder/ReminderManager.kt` | (b) `EuChip` |
 | eumeter phone | toasts "Now in X", "Could not delete X", "Install eufiles…", "No app can open X", "Window added to X", "Filed in X", "Copied #hex" (Log) | `HomeScreen`, `NoteEditorScreen`, `TodoEditorScreen`, `LogScreen` | (b) the chip stack (`EntryUndoStore.say`) |
-| eumeter phone | toasts after purge / record ask / delete ask links | `MainActivity` | (b), left for now: the file is another agent's work in progress |
+| eumeter phone | toasts after purge / record ask / delete ask links | `MainActivity` | (b) the chip stack; a notice wraps up to 3 lines |
 | eumeter phone | "Copied #hex" in the colour row | `FavouriteColoursRow` (inside sheets) | (c) over a sheet: stays a toast |
 | eumeter phone | "X is on your home", "Couldn't add X" | `PinWidgetActivity`, `PinShortcutActivity` | (c) trampolines with no screen: toast |
 | eumeter phone + desktop | armed "Repaint" button, log flash on a tile | `HomeScreen`, `RoomSettingsDialog`, `CaptureFlash` | (c) not a notice |
@@ -771,7 +774,7 @@ chip stack would sit under that window).
 | euweather | "X isn't among euweather's places" | `MainActivity` link | (c) arrives with a link, left a toast |
 | euclock | "eumeter didn't open. Is it up to date?" | `Give.kt` | (c) left a toast: no chip host in euclock, one rare failure |
 | euhome | "euhome is switched off…", "This widget has no settings…" | `ActionReceiver`, `WidgetPickActivity` | (c) no screen: toast |
-| eulock phone + desktop | notice bar (inverse surface, ✕, 8 s): copied, imported, refusals | `eulock-ui` `Settings.kt` (`LockModel.notice`) | (b) `EuChip`, several lines allowed |
+| eulock phone + desktop | notice bar (inverse surface, ✕, 8 s): copied, imported, refusals | `eulock-ui` `Settings.kt` (`LockModel.notice`) | (b) `EuChip`: up to 4 lines, words selectable, swiped away |
 | eulock phone | autofill notice | `fill/FillActivity.kt` | (b) `EuChip` |
 | eulock phone | code scanner failure | `AndroidPlatform` toast | (c) raised by the camera screen's platform side: toast |
 | eusync phone + desktop | status tags "hosting", "joined", "drive" | `Theme.kt` `Chip` | (c) tags |

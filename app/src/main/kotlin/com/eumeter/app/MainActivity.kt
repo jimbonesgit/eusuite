@@ -83,6 +83,8 @@ open class MainActivity : ComponentActivity() {
     protected open val isWorkTask: Boolean get() = false
 
     @Inject lateinit var settings: SettingsDataStore
+    /** The family chip stack (EntryUndoStore, drawn in EumeterRoot): the word after a link's act (docs/FAMILY_UI.md §14). */
+    @Inject lateinit var chipStack: com.eumeter.app.ui.EntryUndoStore
     @Inject lateinit var backupRunner: com.eumeter.app.domain.usecase.BackupRunner
     @Inject lateinit var syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase
     @Inject lateinit var alarmEngine: AlarmEngine
@@ -230,13 +232,11 @@ open class MainActivity : ComponentActivity() {
                 val affected = runCatching { purgeWriter.purge(wid) }.getOrDefault(emptyMap())
                 val total = affected.values.sum()
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    android.widget.Toast.makeText(
-                        this@MainActivity,
+                    chipStack.say(
                         if (total == 0) "Nothing from that device was in the record."
                         else "Removed $total ${if (total == 1) "entry" else "entries"} " +
                             "written by that device.",
-                        android.widget.Toast.LENGTH_LONG,
-                    ).show()
+                    )
                 }
             }
         }
@@ -259,11 +259,9 @@ open class MainActivity : ComponentActivity() {
                 val plan = runCatching { familyRecordOps.find(recordRequest) }.getOrNull()
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
                     if (plan != null) pendingRecordAsk.value = plan
-                    else android.widget.Toast.makeText(
-                        this@MainActivity,
+                    else chipStack.say(
                         "eumeter can't do that here \u2014 what was named may already be gone, or be in another record.",
-                        android.widget.Toast.LENGTH_LONG,
-                    ).show()
+                    )
                 }
             }
         }
@@ -274,11 +272,9 @@ open class MainActivity : ComponentActivity() {
                 val ask = runCatching { familyDeletes.find(deleteRequest) }.getOrNull()
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
                     if (ask != null) pendingDeleteAsk.value = ask
-                    else android.widget.Toast.makeText(
-                        this@MainActivity,
+                    else chipStack.say(
                         "eumeter has no ${deleteRequest.kind.name.lowercase()} like that here \u2014 it may already be gone.",
-                        android.widget.Toast.LENGTH_LONG,
-                    ).show()
+                    )
                 }
             }
         }
@@ -298,6 +294,8 @@ open class MainActivity : ComponentActivity() {
                         // eumeter's OWN EDITOR for it (euclock's "Edit in eumeter": the quick-alarm
                         // editor, the timer's and the reminder's, with every option eumeter has)
                         link.params["do"] == "edit" && !noteLike -> com.eumeter.app.ui.navigation.Screen.MetricDetail.route(m.id)
+                        // a note's every version (eufiles' "Versions"): the log, narrowed to it
+                        link.params["do"] == "versions" -> com.eumeter.app.ui.navigation.Screen.Log.route(m.id)
                         link.params["do"] == "reminders" && m.inputType.equals("REMINDER", true) ->
                             com.eumeter.app.ui.navigation.Screen.ReminderManager.route(m.id)
                         link.kind == "note" || noteLike -> com.eumeter.app.ui.navigation.Screen.NoteEditor.route(m.id)
@@ -824,6 +822,7 @@ private fun EumeterRoot(
                                 text      = chip.phase.text,
                                 onDismiss = { undoVm.dismiss(chip.id) },
                                 onText    = { undoVm.dismiss(chip.id) },
+                                lines     = 3, // a notice may be a sentence: wrapped, never cut off
                             )
                             else -> com.eumeter.look.EuChip(
                                 text      = chipText(chip),
