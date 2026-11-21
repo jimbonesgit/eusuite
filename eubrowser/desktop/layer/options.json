@@ -270,7 +270,7 @@
       "key": "eumessages-send",
       "area": "Messages",
       "title": "Send from eumessages",
-      "says": "A message you write in eumessages on this computer is put into WhatsApp Web's own box here and sent, without your phone and without switching windows. Needs WhatsApp Web open and signed in in a tab (it can be in the background), and eumessages running.",
+      "says": "A message you write in eumessages on this computer is put into WhatsApp Web's own box in a tab here and sent, without your phone and without switching windows. Needs WhatsApp Web open and signed in in a tab (it can be in the background), and eumessages running. Not needed when WhatsApp is linked in eumessages itself: it then sends through its own unseen copy.",
       "prefs": {
         "eubrowser.eumessages.send": true
       }
