@@ -105,9 +105,12 @@ class FillActivity : ComponentActivity() {
                                 FilledTonalButton(onClick = { startActivity(Intent(this@FillActivity, MainActivity::class.java)); finish() }) { Label("Open eulock") }
                             }
                         }
+                        // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14), as eulock's own window shows it
                         model.notice?.let { n ->
-                            Text(n, color = MaterialTheme.colorScheme.surface, modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
-                                .background(MaterialTheme.colorScheme.inverseSurface, RoundedCornerShape(10.dp)).padding(12.dp))
+                            com.eumeter.look.EuChip(
+                                text = n, onDismiss = { model.notice = null }, lines = 4,
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                            )
                         }
                     }
                 }

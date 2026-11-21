@@ -299,16 +299,14 @@ fun EulockApp(model: LockModel) {
                     dismissButton = { TextButton(onClick = { model.pairAsk = null; ask.answer.complete(false) }) { Label("Don't allow") } },
                 )
             }
+            // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14): bottom centre, a tap or a swipe puts it away.
+            // A refusal can take a few lines; the chip wraps them rather than cut the reason off.
             model.notice?.let { n ->
                 LaunchedEffect(n) { delay(8_000); if (model.notice == n) model.notice = null }
-                Row(
-                    Modifier.align(Alignment.BottomCenter).padding(16.dp).fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.inverseSurface, RoundedCornerShape(10.dp)).padding(start = 14.dp, top = 2.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer { Text(n, color = MaterialTheme.colorScheme.inverseOnSurface) } }
-                    IconAction(Icons.Outlined.Close, "Dismiss", onClick = { model.notice = null }, tint = MaterialTheme.colorScheme.inverseOnSurface)
-                }
+                com.eumeter.look.EuChip(
+                    text = n, onDismiss = { model.notice = null }, lines = 4,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                )
             }
         }
         }
