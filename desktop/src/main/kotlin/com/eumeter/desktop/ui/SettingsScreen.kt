@@ -116,10 +116,13 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                         "carried. Any other channel (Syncthing, rclone) works on " +
                         "this folder too."
                 else ->
+                    // Affirm the choice; never "install eusync" as the cure
+                    // (Jim, 2026-09-01: local-only is first-class).
                     "eumeter writes your record here and never touches the " +
-                        "network. It stays on this computer only — install the " +
-                        "eusync companion to carry it to Drive or your server, or " +
-                        "point any other channel (Syncthing, rclone) at this folder."
+                        "network. It stays on this computer only, which is " +
+                        "fully supported; any channel you like (Syncthing, " +
+                        "rclone, the optional eusync companion) can carry this " +
+                        "folder."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -288,7 +291,9 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         // button, and it works whether eusync is already in the tray (knock
         // on its socket to raise the window) or not running at all (launch
         // it).
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        // Only where eusync is installed: a button that can only answer
+        // "isn't installed" is a push, not a control.
+        if (EusyncCall.installed()) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             FilledTonalButton(
                 onClick = {
                     scope.launch {
@@ -457,7 +462,8 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                     else "Takes effect once eumeter is installed (the deb).",
         )
         var launchEusync by remember { mutableStateOf(Prefs.launchEusync()) }
-        EuSwitchRow(
+        // Names eusync, so only where eusync is installed.
+        if (EusyncCall.installed()) EuSwitchRow(
             "Start eusync alongside eumeter",
             launchEusync,
             onChange = { on -> Prefs.setLaunchEusync(on); launchEusync = on },

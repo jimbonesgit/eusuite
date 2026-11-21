@@ -556,18 +556,22 @@ internal fun RoomSettingsDialog(
                     }
                     var shareSaid by remember(uid) { mutableStateOf<String?>(null) }
                     val shareScope = rememberCoroutineScope()
-                    Text(
-                        text  = shareSaid ?: when {
-                            carried != null -> com.eumeter.desktop.store.EusyncCall.describe(carried)
-                            !com.eumeter.desktop.store.EusyncCall.installed() ->
-                                "Not shared. Sharing a room needs eusync \u2014 see Settings."
-                            else -> "Not shared. Share it through eusync to let others in \u2014 nothing else of yours goes with it."
-                        },
+                    // WITHOUT EUSYNC, NOTHING ABOUT IT HERE (Jim: eusync is
+                    // never pushed outside the bottom of Settings) — no line
+                    // sending people to Settings, no button that cannot work.
+                    val eusyncHere = remember { com.eumeter.desktop.store.EusyncCall.installed() }
+                    val line = shareSaid ?: when {
+                        carried != null -> com.eumeter.desktop.store.EusyncCall.describe(carried)
+                        !eusyncHere -> null
+                        else -> "Not shared. Share it through eusync to let others in \u2014 nothing else of yours goes with it."
+                    }
+                    if (line != null) Text(
+                        text  = line,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = {
+                        if (eusyncHere) TextButton(onClick = {
                             val name = room.optString("name")
                             shareSaid = "Opening eusync\u2026"
                             shareScope.launch {

@@ -1142,13 +1142,13 @@ fun SettingsScreen(
             }
             when {
                 !eusyncInstalled -> {
+                    // NEUTRAL, and no "yet" (Jim, 2026-09-01: local-only is a
+                    // first-class choice, never a fault waiting to be fixed).
                     Text(
-                        text  = "eusync isn't installed, so nothing is carrying " +
-                            "your record — it stays on this phone only. " +
-                            "Everything you record is safe; it just doesn't " +
-                            "travel yet.",
+                        text  = "eusync isn't installed: your record stays on this " +
+                            "phone only, which is fully supported.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 // Installed but it has never reported a carry: almost always
@@ -1210,8 +1210,10 @@ fun SettingsScreen(
                 is BackupState.InProgress -> "Backing up\u2026"
                 is BackupState.Success    -> {
                     val changed = s.filesWritten + s.filesCopied
-                    if (changed == 0) "Record written \u2014 nothing changed \u00b7 eusync called to carry"
-                    else "Record written \u2014 $changed file${if (changed == 1) "" else "s"} updated \u00b7 eusync called to carry"
+                    // Only claim the hand-off when there is someone to hand to.
+                    val carry = if (eusyncInstalled) " \u00b7 eusync called to carry" else ""
+                    if (changed == 0) "Record written \u2014 nothing changed$carry"
+                    else "Record written \u2014 $changed file${if (changed == 1) "" else "s"} updated$carry"
                 }
                 is BackupState.Error      -> "Error: ${s.message}"
             }

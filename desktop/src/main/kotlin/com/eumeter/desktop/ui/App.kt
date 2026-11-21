@@ -348,7 +348,9 @@ fun FolderPicker(onPicked: (String) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.padding(8.dp))
-            } else {
+            } else if (com.eumeter.desktop.store.EusyncCall.installed()) {
+                // Only where eusync IS installed (Jim: never pushed on
+                // someone who doesn't use it — the sentence showed to all).
                 Text(
                     "Have a record on your phone (or elsewhere)? Open the eusync app — " +
                         "it brings your record to this computer and points eumeter at it " +
@@ -357,7 +359,7 @@ fun FolderPicker(onPicked: (String) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.padding(8.dp))
-                if (com.eumeter.desktop.store.EusyncCall.installed()) {
+                run {
                     val openScope = rememberCoroutineScope()
                     FilledTonalButton(onClick = {
                         openScope.launch(Dispatchers.IO) {

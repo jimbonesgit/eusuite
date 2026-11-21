@@ -6380,25 +6380,30 @@ private fun RoomSettingsDialog(
                 // Manage → Rooms with the other folder options. What eusync
                 // carries arrives with every status report (EusyncStatusReceiver),
                 // so this line can say shared / not, through what, and when.
+                // WITHOUT EUSYNC, NOTHING ABOUT IT HERE (Jim, 2026-09-01:
+                // eusync is never pushed outside the bottom of Settings). The
+                // line and the button used to show anyway — "Sharing a room
+                // needs eusync — see Settings", and a button that did nothing.
+                val eusyncHere = remember {
+                    runCatching { shareContext.packageManager.getPackageInfo("com.eumeter.eusync", 0) }.isSuccess
+                }
                 run {
                     val carried = remember(room.name) {
                         com.eumeter.app.ui.EusyncRooms.carryOf(shareContext, room.name)
                     }
-                    val installed = remember {
-                        runCatching { shareContext.packageManager.getPackageInfo("com.eumeter.eusync", 0) }.isSuccess
+                    val line = when {
+                        carried != null -> com.eumeter.app.ui.EusyncRooms.describe(carried)
+                        !eusyncHere -> null
+                        else -> "Not shared. Share it through eusync to let others in — nothing else of yours goes with it."
                     }
-                    Text(
-                        text  = when {
-                            carried != null -> com.eumeter.app.ui.EusyncRooms.describe(carried)
-                            !installed -> "Not shared. Sharing a room needs eusync — see Settings."
-                            else -> "Not shared. Share it through eusync to let others in — nothing else of yours goes with it."
-                        },
+                    if (line != null) Text(
+                        text  = line,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
+                    if (eusyncHere) TextButton(onClick = {
                         runCatching {
                             val i = shareContext.packageManager.getLaunchIntentForPackage("com.eumeter.eusync")
                                 ?: return@runCatching
