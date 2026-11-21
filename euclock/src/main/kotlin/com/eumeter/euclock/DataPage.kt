@@ -16,10 +16,11 @@ import androidx.compose.ui.platform.LocalContext
 @Composable
 fun ColumnScope.DataPage(store: ClockStore, prefs: Prefs, eumeter: Boolean?, onBack: () -> Unit) {
     val ctx = LocalContext.current
-    val book by store.book.collectAsState()
+    val book by store.keeper.history.collectAsState()
+    val watches by store.keeper.book.collectAsState()
     val own by OwnEngine.get(ctx).events.collectAsState()
     ClockDataPage(
-        book = book, own = own, eumeter = eumeter,
+        book = book, own = own, watches = watches, eumeter = eumeter,
         answersFrom = { from, to -> Eumeter.answers(ctx, from, to) },
         shareWithEumeter = prefs.shareWithEumeter, onShareWithEumeter = { prefs.shareWithEumeter = it },
         onExport = { csv ->

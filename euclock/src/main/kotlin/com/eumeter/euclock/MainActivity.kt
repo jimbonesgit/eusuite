@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
     private fun takeLink(intent: Intent?) {
         intent?.getStringExtra(EXTRA_TAB)?.let { wantedTab = it }
         val link = EuSeam.linkOf(intent, EuApps.EUCLOCK) ?: return
-        if (link.kind == LINK_RUN && ClockStore.get(this).book.value.run(link.id) != null) wanted = link.id
+        if (link.kind == LINK_RUN && ClockStore.get(this).keeper.history.value.run(link.id) != null) wanted = link.id
         if (link.kind == LINK_ITEM && link.id.isNotBlank()) wantedItem = link.id
     }
 
@@ -103,7 +103,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         val store = ClockStore.get(this)
-        Notifier.sync(this, store.book.value)
+        Notifier.sync(this, store.keeper.book.value)
+        // runs reset while eumeter couldn't be reached go now (ClockStore.flushSoon: off the main thread)
+        store.flushSoon()
         // the own engine: signals put right, or handed over to eumeter when it has arrived
         OwnEngine.get(this).reschedule()
         OwnEngine.get(this).showTimers()

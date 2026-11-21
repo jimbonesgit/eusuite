@@ -9,17 +9,18 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import com.eumeter.euclock.core.Book
-import com.eumeter.euclock.core.Stopwatch
 import com.eumeter.euclock.core.TimeText
+import com.eumeter.euclock.core.Watch
+import com.eumeter.euclock.core.WatchBook
 import java.text.DateFormat
 import java.util.Date
 
 /**
  * A RUNNING STOPWATCH IN THE NOTIFICATIONS, one each, quietly: a silent
  * channel, the system's own chronometer doing the ticking (euclock posts
- * once per change, never per second), and two buttons — Lap and Stop (a
- * paused one: Resume and Stop). Several running are one group, so they fold
+ * once per change, never per second), and its buttons — Lap, Pause and
+ * Reset (a paused one: Resume and Reset; "Record" for a stopwatch tied to
+ * eumeter, which is what its reset then does). Several running are one group, so they fold
  * together in the shade.
  *
  * Not a foreground service: nothing needs to stay alive for a stopwatch to be
@@ -46,12 +47,12 @@ object Notifier {
         })
     }
 
-    private fun idOf(sw: Stopwatch) = 1000 + (sw.id.hashCode() and 0x3FFFFFFF)
+    private fun idOf(w: Watch) = 1000 + (w.id.hashCode() and 0x3FFFFFFF)
 
     /** Shows what [book] has running and paused, and takes away what it no longer has. */
-    fun sync(ctx: Context, book: Book) {
+    fun sync(ctx: Context, book: WatchBook) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
-        val live = if (allowed(ctx)) book.live.filter { !it.ended } else emptyList()
+        val live = if (allowed(ctx)) book.live else emptyList()
         val keep = live.map { idOf(it) }.toSet()
         runCatching {
             // only this channel's: the ring and the own timers' notifications are not the stopwatches'
@@ -61,8 +62,7 @@ object Notifier {
         channel(nm)
         val store = ClockStore.get(ctx)
         val now = store.now()
-        // number them as the screen does: in the order they were started
-        live.forEachIndexed { i, sw -> runCatching { nm.notify(idOf(sw), build(ctx, sw, i + 1, now)) } }
+        live.forEach { w -> runCatching { nm.notify(idOf(w), build(ctx, w, now)) } }
         if (live.size > 1) runCatching {
             nm.notify(SUMMARY_ID, Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_stopwatch)
@@ -74,16 +74,15 @@ object Notifier {
         } else nm.cancel(SUMMARY_ID)
     }
 
-    /** What a stopwatch is called where a name is needed: its name, or "Stopwatch N". */
-    fun title(sw: Stopwatch, number: Int) = sw.name.ifBlank { "Stopwatch $number" }
-
-    private fun build(ctx: Context, sw: Stopwatch, number: Int, now: com.eumeter.euclock.core.Mark): Notification {
+    private fun build(ctx: Context, w: Watch, now: com.eumeter.euclock.core.Mark): Notification {
+        val sw = w.run!!
         val elapsed = sw.elapsed(now)
+        val resetWord = if (w.tie != null) "Record" else "Reset"
         val started = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(sw.started.wall))
         val laps = sw.laps().size
         val b = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_stopwatch)
-            .setContentTitle(title(sw, number))
+            .setContentTitle(w.title)
             .setGroup(GROUP)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -96,15 +95,16 @@ object Notifier {
                 .setContentText(buildString {
                     append("Started $started")
                     if (laps > 0) append(" · lap ${laps + 1}")
+                    w.tie?.let { append(" · into ${it.metricName}") }
                 })
-                .addAction(action(ctx, sw.id, ActionReceiver.LAP, "Lap"))
-                .addAction(action(ctx, sw.id, ActionReceiver.PAUSE, "Pause"))
-                .addAction(action(ctx, sw.id, ActionReceiver.STOP, "Stop"))
+                .addAction(action(ctx, w.id, ActionReceiver.LAP, "Lap"))
+                .addAction(action(ctx, w.id, ActionReceiver.PAUSE, "Pause"))
+                .addAction(action(ctx, w.id, ActionReceiver.STOP, resetWord))
         } else {
             b.setShowWhen(false)
                 .setContentText("Paused at ${TimeText.watch(elapsed)} · started $started")
-                .addAction(action(ctx, sw.id, ActionReceiver.RESUME, "Resume"))
-                .addAction(action(ctx, sw.id, ActionReceiver.STOP, "Stop"))
+                .addAction(action(ctx, w.id, ActionReceiver.RESUME, "Resume"))
+                .addAction(action(ctx, w.id, ActionReceiver.STOP, resetWord))
         }
         return b.build()
     }

@@ -97,10 +97,14 @@ class OwnEngine private constructor(private val app: Context) {
         _events.value = all
     }
 
-    private fun row(kind: String, start: Long, end: Long, value: Long): UseRows.Row {
+    /** One clock-use row, NAMED by what it was ([label]: the timer's name, the alarm's label — the thing travels with the time). */
+    private fun row(kind: String, start: Long, end: Long, value: Long, label: String = ""): UseRows.Row {
         val z = TimeZone.getDefault()
-        return UseRows.Row(kind, "", start, end, z.getOffset(start) / 60_000, z.id, value)
+        return UseRows.Row(kind, "", start, end, z.getOffset(start) / 60_000, z.id, value, label)
     }
+
+    /** The name for a row — written after the sound has stopped; a failure here only leaves the row unnamed. */
+    private fun labelOf(id: String, timer: Boolean): String = runCatching { titleOf(id, timer) }.getOrDefault("")
 
     // ── the plain alarms and timers (the screens call these; eumeter absent) ──
 
@@ -128,7 +132,7 @@ class OwnEngine private constructor(private val app: Context) {
         val t = _book.value.timer(id) ?: return
         val now = System.currentTimeMillis()
         val ran = t.run.elapsedMs(now)
-        if (ran >= 1000) addEvents(listOf(row(ClockUse.TIMER, t.run.startedAt, t.run.finishedAt ?: now, ran / 1000)))
+        if (ran >= 1000) addEvents(listOf(row(ClockUse.TIMER, t.run.startedAt, t.run.finishedAt ?: now, ran / 1000, t.name.ifBlank { "Timer" })))
         change { it.dropTimer(id) }
         reschedule(); showTimers()
     }
@@ -321,7 +325,7 @@ class OwnEngine private constructor(private val app: Context) {
         val r = _book.value.ring(id) ?: return
         val now = System.currentTimeMillis()
         if (r.timer) { stopTimer(id); return }
-        addEvents(listOf(row(ClockUse.ANSWER, r.firedAt, now, (now - r.firedAt) / 1000)))
+        addEvents(listOf(row(ClockUse.ANSWER, r.firedAt, now, (now - r.firedAt) / 1000, labelOf(id, false))))
         change { it.dropRing(id) }
         log("off: ${titleOf(id, false)} after ${(now - r.firedAt) / 1000}s")
         reschedule()
@@ -333,7 +337,7 @@ class OwnEngine private constructor(private val app: Context) {
         val r = _book.value.ring(id) ?: return
         if (r.timer) return
         val now = System.currentTimeMillis()
-        addEvents(listOf(row(ClockUse.SNOOZE, now, now, 1)))
+        addEvents(listOf(row(ClockUse.SNOOZE, now, now, 1, labelOf(id, false))))
         change { it.put(r.copy(snoozes = r.snoozes + now, snoozedUntil = now + minutes * 60_000L)) }
         log("snooze: ${titleOf(id, false)} for $minutes min")
         reschedule()
@@ -344,7 +348,7 @@ class OwnEngine private constructor(private val app: Context) {
         stopRing(id)
         val r = _book.value.ring(id) ?: return
         if (r.timer) { stopTimer(id); return }
-        addEvents(listOf(row(ClockUse.MISSED, r.firedAt, System.currentTimeMillis(), 0)))
+        addEvents(listOf(row(ClockUse.MISSED, r.firedAt, System.currentTimeMillis(), 0, labelOf(id, false))))
         change { it.dropRing(id) }
         log("missed: ${titleOf(id, false)}")
         reschedule()

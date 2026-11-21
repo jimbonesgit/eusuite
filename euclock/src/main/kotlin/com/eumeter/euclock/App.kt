@@ -53,14 +53,19 @@ private sealed interface Page {
     data class Run(val id: String) : Page
     data object Settings : Page
     data object Data : Page
-    data class Edit(val item: FamilyClock.Item?, val kind: FamilyClock.Kind) : Page
+    data class Watch(val id: String) : Page
+    data class Timer(val uid: String) : Page
+    /** The one editor; [from] is where Back goes (a timer's page, or home). */
+    data class Edit(val item: FamilyClock.Item?, val kind: FamilyClock.Kind, val from: Page = Home) : Page
 }
 
 /**
  * EUCLOCK'S HOME: Clock · Alarms · Timers · Stopwatch on the family's bar,
- * each tab's own actions in the top bar (+ for a new one, the history, the
- * data page, the gear). Every alarm, timer and reminder comes from [Ringing]:
- * eumeter's (rung by eumeter) when it is here, euclock's own otherwise.
+ * each tab's own actions in the top bar ("+ New timer", "+ New stopwatch",
+ * + for an alarm; Done while a grid is arranged; Earlier runs; the data page;
+ * the gear). Every alarm, timer and reminder comes from [Ringing]: eumeter's
+ * (rung by eumeter) when it is here, euclock's own otherwise. Stopwatches are
+ * kept by [ClockStore] (docs/EUCLOCK.md §8).
  */
 @Composable
 fun ClockApp(
@@ -85,55 +90,74 @@ fun ClockApp(
             }
         }
     }
-    val book by store.book.collectAsState()
+    val history by store.keeper.history.collectAsState()
     val listing by ringing.listing.collectAsState()
     val eumeter by ringing.eumeter.collectAsState()
+    val records by ringing.records.collectAsState()
     val ownBook by OwnEngine.get(ctx).book.collectAsState()
     var tab by remember { mutableStateOf(Tab.of(prefs.tab) ?: Tab.CLOCK) }
     var page by remember { mutableStateOf<Page>(Page.Home) }
     var notificationsOn by remember { mutableStateOf(prefs.notifications) }
     var adding by remember { mutableStateOf(false) }
+    var newTimer by remember { mutableStateOf(false) }
+    var newWatch by remember { mutableStateOf(false) }
     var askNotify by remember { mutableStateOf(false) }
-    val askAndroid = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Notifier.sync(ctx, store.book.value) }
+    val watchGrid = remember { ClockGridState() }
+    val timerGrid = remember { ClockGridState() }
+    val askAndroid = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Notifier.sync(ctx, store.keeper.book.value) }
 
     // eumeter's listing, looked at again every half minute while euclock is open (and after every change)
     LaunchedEffect(Unit) { while (true) { ringing.refresh(); delay(30_000L) } }
     // without eumeter, the own book is the listing: follow it as it changes
     LaunchedEffect(ownBook, eumeter) { if (eumeter == false) ringing.refresh() }
 
+    fun pickTab(t: Tab) { tab = t; prefs.tab = t.key; watchGrid.arranging = false; timerGrid.arranging = false }
+    fun needsNotifications() = Build.VERSION.SDK_INT >= 33 &&
+        ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    fun maybeAsk() { if (needsNotifications() && notificationsOn && !prefs.askedNotifications) askNotify = true }
+    // the stopwatches' device: the store, and the notification ask the first time one starts
+    val host = remember(store) {
+        object : WatchHost by store {
+            override fun start(id: String) { store.start(id); maybeAsk() }
+        }
+    }
+
     LaunchedEffect(wantedRun, wantedItem, wantedTab, listing) {
         when {
-            wantedRun != null -> { tab = Tab.STOPWATCH; page = Page.Run(wantedRun); onWantedTaken() }
+            wantedRun != null -> { tab = Tab.STOPWATCH; page = if (history.run(wantedRun) != null) Page.Run(wantedRun) else Page.Home; onWantedTaken() }
             wantedItem != null -> listing?.items?.firstOrNull { it.uid == wantedItem }?.let { item ->
                 tab = if (item.kind == FamilyClock.Kind.TIMER) Tab.TIMERS else Tab.ALARMS
-                page = Page.Edit(item, item.kind); onWantedTaken()
+                page = if (item.kind == FamilyClock.Kind.TIMER) Page.Timer(item.uid) else Page.Edit(item, item.kind); onWantedTaken()
             }
             wantedTab != null -> { Tab.of(wantedTab)?.let { tab = it }; page = Page.Home; onWantedTaken() }
         }
     }
-    fun pickTab(t: Tab) { tab = t; prefs.tab = t.key }
-    fun needsNotifications() = Build.VERSION.SDK_INT >= 33 &&
-        ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-    fun maybeAsk() { if (needsNotifications() && notificationsOn && !prefs.askedNotifications) askNotify = true }
 
-    BackHandler(enabled = page != Page.Home) {
-        page = when (page) { is Page.Run -> Page.History; else -> Page.Home }
+    fun back() {
+        page = when (val p = page) { is Page.Run -> Page.History; is Page.Edit -> p.from; else -> Page.Home }
+    }
+    BackHandler(enabled = page != Page.Home || watchGrid.arranging || timerGrid.arranging) {
+        if (page == Page.Home) { watchGrid.arranging = false; timerGrid.arranging = false } else back()
     }
 
     CompositionLocalProvider(LocalEuListMemory provides prefs.listMemory) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             when (val p = page) {
-                Page.History -> HistoryPage(book, onBack = { page = Page.Home }, open = { page = Page.Run(it) })
+                Page.History -> HistoryPage(history, prefs.keepRuns, onBack = { back() }, open = { page = Page.Run(it) })
                 is Page.Run -> {
-                    val run = book.run(p.id)
-                    if (run == null) LaunchedEffect(Unit) { page = Page.History } else RunPage(store, book, run, onBack = { page = Page.History })
+                    val run = history.run(p.id)
+                    if (run == null) LaunchedEffect(Unit) { page = Page.History } else EarlierRunPage(host, run, records, ringing, onBack = { back() })
                 }
-                Page.Settings -> SettingsPage(theme, setTheme, notificationsOn, { prefs.notifications = it; notificationsOn = it }, store, eumeter, onBack = { page = Page.Home })
-                Page.Data -> DataPage(store, prefs, eumeter, onBack = { page = Page.Home })
-                is Page.Edit -> EditorPage(p.item, p.kind, eumeter == true && !ringing.isOwn(p.item?.uid), ringing, editorPlace, onBack = { page = Page.Home })
+                is Page.Watch -> WatchPage(host, p.id, records, ringing, onBack = { back() })
+                is Page.Timer -> TimerPage(p.uid, listing, eumeter, ringing, onEdit = { page = Page.Edit(it, it.kind, from = p) }, onBack = { back() }, onStarted = { maybeAsk() })
+                Page.Settings -> SettingsPage(theme, setTheme, notificationsOn, { prefs.notifications = it; notificationsOn = it }, store, eumeter, onBack = { back() })
+                Page.Data -> DataPage(store, prefs, eumeter, onBack = { back() })
+                is Page.Edit -> EditorPage(p.item, p.kind, eumeter == true && !ringing.isOwn(p.item?.uid), ringing, editorPlace, onBack = { back() })
                 Page.Home -> {
                     EuTopBar("euclock", onBack = null) {
-                        when (tab) {
+                        val arranging = (tab == Tab.STOPWATCH && watchGrid.arranging) || (tab == Tab.TIMERS && timerGrid.arranging)
+                        if (arranging) com.eumeter.ui.grid.EditDoneButton(onDone = { watchGrid.arranging = false; timerGrid.arranging = false })
+                        else when (tab) {
                             Tab.ALARMS -> {
                                 IconButton(onClick = { if (eumeter == true) adding = true else { page = Page.Edit(null, FamilyClock.Kind.ALARM); maybeAsk() } }) {
                                     Icon(EuIcons.Add, contentDescription = "New alarm")
@@ -145,20 +169,33 @@ fun ClockApp(
                                         onClick = { adding = false; page = Page.Edit(null, FamilyClock.Kind.REMINDER) })
                                 }
                             }
-                            Tab.STOPWATCH -> IconButton(onClick = { page = Page.History }) { Icon(Icons.AutoMirrored.Outlined.List, contentDescription = "History") }
+                            Tab.TIMERS -> if (timersOf(listing).isNotEmpty()) NewThingButton("New timer") { newTimer = true }
+                            Tab.STOPWATCH -> {
+                                NewThingButton("New stopwatch") { newWatch = true }
+                                if (history.runs.isNotEmpty()) IconButton(onClick = { page = Page.History }) {
+                                    Icon(Icons.AutoMirrored.Outlined.List, contentDescription = "Earlier runs")
+                                }
+                            }
                             else -> {}
                         }
-                        IconButton(onClick = { page = Page.Data }) { Icon(Icons.Outlined.BarChart, contentDescription = "Data") }
-                        EuGearMenu(onOpenSettings = { page = Page.Settings }) {
-                            Choice("Theme", listOf("Dark", "Light", "System"), theme.ordinal) { setTheme(ThemeMode.entries[it]) }
-                            Switch("Show in notifications", notificationsOn) { prefs.notifications = it; notificationsOn = it; Notifier.sync(ctx, store.book.value) }
+                        if (!arranging) {
+                            IconButton(onClick = { page = Page.Data }) { Icon(Icons.Outlined.BarChart, contentDescription = "Data") }
+                            EuGearMenu(onOpenSettings = { page = Page.Settings }) {
+                                Choice("Theme", listOf("Dark", "Light", "System"), theme.ordinal) { setTheme(ThemeMode.entries[it]) }
+                                Switch("Show in notifications", notificationsOn) { prefs.notifications = it; notificationsOn = it; Notifier.sync(ctx, store.keeper.book.value) }
+                            }
                         }
                     }
                     when (tab) {
-                        Tab.CLOCK -> ClockTab(prefs.zones, { prefs.zones = it }, listing?.strip?.firstOrNull { it.first >= System.currentTimeMillis() })
+                        Tab.CLOCK -> ClockTab(prefs.zones, { prefs.zones = it }, listing)
                         Tab.ALARMS -> AlarmsTab(listing, eumeter, ringing, open = { page = Page.Edit(it, it.kind) })
-                        Tab.TIMERS -> TimersTab(listing, eumeter, ringing, prefs.presets, { prefs.presets = it }, open = { page = Page.Edit(it.takeIf { i -> i.uid.isNotBlank() }, it.kind); maybeAsk() }, onStarted = { if (eumeter != true) maybeAsk() })
-                        Tab.STOPWATCH -> WatchesPage(store, prefs, book, notificationsOn)
+                        Tab.TIMERS -> TimersTab(listing, eumeter, ringing, prefs.presets, { prefs.presets = it },
+                            grid = timerGrid, onPhone = true,
+                            layout = remember { store.keeper.layout("timers") }, keepLayout = { store.keeper.setLayout("timers", it) },
+                            open = { page = Page.Timer(it.uid) }, adding = newTimer, onAdding = { newTimer = it },
+                            onStarted = { maybeAsk() })
+                        Tab.STOPWATCH -> StopwatchesPage(host, watchGrid, onPhone = true, open = { page = Page.Watch(it) },
+                            adding = newWatch, onAdding = { newWatch = it })
                     }
                     NavigationBar {
                         for (t in Tab.entries) NavigationBarItem(

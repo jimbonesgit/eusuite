@@ -55,15 +55,66 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
         _own.value = next
     }
 
+    private val _records = MutableStateFlow(false)
+    override val records: StateFlow<Boolean> = _records
+
+    // ── euclock's own kept timers (eumeter not running): core/TimerShelf, own-timers.json ──
+
+    @Volatile private var shelf = com.eumeter.euclock.core.TimerShelf.parse(DeskFiles.read(com.eumeter.euclock.core.TimerShelf.FILE))
+
+    @Synchronized
+    private fun keepShelf(next: List<com.eumeter.euclock.core.TimerDef>) {
+        if (next == shelf) return
+        DeskFiles.write(com.eumeter.euclock.core.TimerShelf.FILE, com.eumeter.euclock.core.TimerShelf.write(next))
+        shelf = next
+    }
+
+    /** eumeter is here: each kept timer becomes one of its TIMER metrics, its place on the grid moving to the new uid. */
+    private fun handOverShelf() {
+        if (shelf.isEmpty()) return
+        var layout = com.eumeter.ui.filesmanager.FolderLayout.decode(DeskFiles.read("layout-timers.txt"))
+        for (d in shelf.filter { it.runId == null || _own.value.timer(it.runId!!) == null }) {
+            val uid = FamilyClock.parseOk(call(FamilyClock.OP_EDIT, com.eumeter.euclock.core.TimerShelf.handOver(d).toJson()))?.takeIf { it.ok }?.uid ?: continue
+            layout[d.id]?.let { c -> layout = LinkedHashMap(layout).apply { remove(d.id); put(uid, c) } }
+            keepShelf(shelf.filter { it.id != d.id })
+        }
+        DeskFiles.write("layout-timers.txt", com.eumeter.ui.filesmanager.FolderLayout.encode(layout).orEmpty())
+    }
+
+    override suspend fun metrics(): List<FamilyClock.MetricChoice>? = withContext(Dispatchers.IO) {
+        FamilyClock.MetricChoice.parseList(call(FamilyClock.OP_METRICS, FamilyClock.MetricsAsk().toJson()))
+    }
+
+    override suspend fun newMetric(name: String): FamilyClock.MetricChoice? = withContext(Dispatchers.IO) {
+        FamilyClock.MetricChoice.parseList(call(FamilyClock.OP_METRICS, FamilyClock.MetricsAsk(name).toJson()))?.firstOrNull()
+    }
+
+    /** One finished run into its stopwatch's metric (`clock-entry` on eumeter desktop's socket); blocking. */
+    fun entry(o: com.eumeter.euclock.core.Outgoing): com.eumeter.euclock.core.WatchKeeper.Sent {
+        val e = com.eumeter.common.FamilyCapture.Entry(
+            secs = com.eumeter.euclock.core.EntryNote.secs(o.run), at = o.run.ended, start = o.run.started,
+            metricUid = o.tie.metricUid, name = o.run.name.ifBlank { "Stopwatch" }, note = com.eumeter.euclock.core.EntryNote.of(o.run, o.laps),
+        )
+        val reply = FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", FamilyClock.OP_ENTRY).put("arg", FamilyClock.entryJson(e)), 4_000)
+            ?: return com.eumeter.euclock.core.WatchKeeper.Sent.Later
+        val ok = FamilyClock.parseOk(reply.optString(FamilyClock.KEY_JSON).ifBlank { null })
+        return when {
+            ok?.ok == true -> com.eumeter.euclock.core.WatchKeeper.Sent.Taken(o.tie.metricName)
+            ok?.why == "gone" -> com.eumeter.euclock.core.WatchKeeper.Sent.Gone
+            else -> com.eumeter.euclock.core.WatchKeeper.Sent.Later
+        }
+    }
+
+    private fun offers(): List<String> =
+        FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", "hello"), 800)
+            ?.optJSONArray("offers")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+
     // ── eumeter's door ────────────────────────────────────────────────────
 
     private fun call(op: String, arg: String): String? =
         FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", op).put("arg", arg), 4_000)
             ?.takeIf { it.optBoolean("ok") }?.optString(FamilyClock.KEY_JSON)?.ifBlank { null }
 
-    private fun present(): Boolean =
-        FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", "hello"), 800)
-            ?.optJSONArray("offers")?.let { a -> (0 until a.length()).any { a.optString(it) == FamilyClock.OP_LIST } } == true
 
     /**
      * Asks eumeter to open one of its links (its own editor, its reminder
@@ -80,16 +131,22 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
         if (_eumeter.value == true) FamilyClock.Answer.parseList(call(FamilyClock.OP_ANSWERS, FamilyClock.window(from, to))) else emptyList()
 
     override suspend fun refresh(fresh: Boolean): Unit = withContext(Dispatchers.IO) {
-        val here = runCatching { present() }.getOrDefault(false)
+        val offered = runCatching { offers() }.getOrDefault(emptyList())
+        val here = FamilyClock.OP_LIST in offered
         _eumeter.value = here
+        _records.value = FamilyClock.OP_ENTRY in offered
         val now = System.currentTimeMillis()
         // hand over first, so what eumeter takes is listed once; what it didn't take (a paused countdown) stays in view
-        if (here) handOver()
+        if (here) { handOver(); runCatching { handOverShelf() } }
         _listing.value = if (here) withOwnLeftovers(FamilyClock.Listing.parse(call(FamilyClock.OP_LIST, FamilyClock.window(now, now + Clocks.DAY_MS))) ?: _listing.value, _own.value, now)
-            else ownListing(_own.value, now)
+            else ownListing(_own.value, now, shelf)
+        if (_records.value) onRecords()
     }
 
-    override fun isOwn(uid: String?): Boolean = isEumeter() && _own.value.holds(uid)
+    /** Told when eumeter takes stopwatch runs again: the queued ones go (Main hands in DeskStore's flush). */
+    @Volatile var onRecords: () -> Unit = {}
+
+    override fun isOwn(uid: String?): Boolean = isEumeter() && (_own.value.holds(uid) || shelf.any { it.id == uid })
 
     /** eumeter is here: euclock's own alarms and running countdowns go to it (the phone's hand-over). */
     private fun handOver() {
@@ -111,7 +168,10 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
     private fun isEumeter() = _eumeter.value == true
 
     override suspend fun save(e: FamilyClock.Edit): Boolean = withContext(Dispatchers.IO) {
-        val ok = if (isEumeter() && !isOwn(e.uid)) FamilyClock.parseOk(call(FamilyClock.OP_EDIT, e.toJson()))?.ok == true else {
+        val ok = if (isEumeter() && !isOwn(e.uid)) FamilyClock.parseOk(call(FamilyClock.OP_EDIT, e.toJson()))?.ok == true
+        else if (e.kind == FamilyClock.Kind.TIMER) {
+            keepShelf(com.eumeter.euclock.core.TimerShelf.edited(shelf, e) { UUID.randomUUID().toString() }.first); true
+        } else {
             if (e.kind != FamilyClock.Kind.ALARM) return@withContext false
             // an own alarm IS an eumeter alarm config: the same patch as eumeter's (ui-core ClockConfig)
             val old = e.uid?.let { _own.value.alarm(it) }
@@ -130,20 +190,37 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
 
     override suspend fun delete(item: FamilyClock.Item): Boolean = withContext(Dispatchers.IO) {
         val ok = if (isEumeter() && !isOwn(item.uid)) FamilyClock.parseOk(call(FamilyClock.OP_DELETE, JSONObject().put("uid", item.uid).toString()))?.ok == true
-            else { change { if (item.kind == FamilyClock.Kind.TIMER) it.dropTimer(item.uid) else it.dropAlarm(item.uid) }; true }
+            else {
+                if (item.kind == FamilyClock.Kind.TIMER) {
+                    val run = com.eumeter.euclock.core.TimerShelf.runOf(shelf, item.uid) ?: item.uid
+                    change { it.dropTimer(run) }
+                    keepShelf(shelf.filter { it.id != item.uid })
+                } else change { it.dropAlarm(item.uid) }
+                true
+            }
         refresh(); ok
     }
 
     override suspend fun timer(act: FamilyClock.Act, uid: String?, secs: Long?, name: String?): Boolean = withContext(Dispatchers.IO) {
         val ok = if (isEumeter() && !isOwn(uid)) FamilyClock.parseOk(call(FamilyClock.OP_TIMER, FamilyClock.TimerAct(act, uid, secs, name).toJson()))?.ok == true else {
             val now = System.currentTimeMillis()
+            // a kept timer's acts go to its run; a one-off's id is its run
+            val def = shelf.firstOrNull { it.id == uid }
+            val run = def?.runId ?: uid
+            fun begin(s: Long, n: String): String = UUID.randomUUID().toString().also { id -> change { it.put(OwnTimer(id, n, FamilyClock.Run(now, s * 1000L))) } }
             when (act) {
-                FamilyClock.Act.QUICK, FamilyClock.Act.START -> secs?.let { s ->
-                    change { it.put(OwnTimer(UUID.randomUUID().toString(), name.orEmpty(), FamilyClock.Run(now, s * 1000L))) } }
-                FamilyClock.Act.PAUSE -> uid?.let { id -> change { b -> b.timer(id)?.let { b.put(it.paused(now)) } ?: b } }
-                FamilyClock.Act.RESUME -> uid?.let { id -> change { b -> b.timer(id)?.let { b.put(it.resumed(now)) } ?: b } }
-                FamilyClock.Act.EXTEND -> uid?.let { id -> change { b -> b.timer(id)?.let { b.put(it.extended((secs ?: 60) * 1000L)) } ?: b } }
-                FamilyClock.Act.STOP, FamilyClock.Act.DISCARD -> uid?.let { id -> change { it.dropTimer(id) } }
+                FamilyClock.Act.QUICK -> secs?.let { begin(it, name.orEmpty()) }
+                FamilyClock.Act.START -> if (def != null) {
+                    val id = begin(secs ?: def.secs, def.name)
+                    keepShelf(shelf.map { if (it.id == def.id) it.copy(runId = id) else it })
+                } else secs?.let { begin(it, name.orEmpty()) }
+                FamilyClock.Act.PAUSE -> run?.let { id -> change { b -> b.timer(id)?.let { b.put(it.paused(now)) } ?: b } }
+                FamilyClock.Act.RESUME -> run?.let { id -> change { b -> b.timer(id)?.let { b.put(it.resumed(now)) } ?: b } }
+                FamilyClock.Act.EXTEND -> run?.let { id -> change { b -> b.timer(id)?.let { b.put(it.extended((secs ?: 60) * 1000L)) } ?: b } }
+                FamilyClock.Act.STOP, FamilyClock.Act.DISCARD -> {
+                    run?.let { id -> change { it.dropTimer(id) } }
+                    if (def != null) keepShelf(shelf.map { if (it.id == def.id) it.copy(runId = null) else it })
+                }
             }
             true
         }
@@ -182,7 +259,7 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
                     DeskNotify.post(t.name.ifBlank { "Timer" }, "Timer done")
                 change { it.dropTimer(t.id) }
             }
-            if (b != _own.value) _listing.value = ownListing(_own.value, now)
+            if (b != _own.value) _listing.value = ownListing(_own.value, now, shelf)
             last = now
         }
     }

@@ -70,6 +70,8 @@ import java.util.Date
 fun ColumnScope.ClockDataPage(
     book: Book,
     own: List<UseRows.Row>,
+    /** The stopwatches you keep: each one's last run counts too (the kept history alone may be empty: no history by default). */
+    watches: com.eumeter.euclock.core.WatchBook?,
     eumeter: Boolean?,
     /** eumeter's alarm answers in a window (asked off the main thread; empty when it doesn't answer). */
     answersFrom: (from: Long, to: Long) -> List<FamilyClock.Answer>,
@@ -80,7 +82,7 @@ fun ColumnScope.ClockDataPage(
     onBack: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
-    val rows = remember(book, own) { ClockRows.all(book, own) }
+    val rows = remember(book, own, watches) { ClockRows.all(book, own, watches) }
     val s = remember(rows) { ClockUse.summary(rows) }
     var share by remember(shareWithEumeter) { mutableStateOf(shareWithEumeter) }
     var answers by remember { mutableStateOf<List<FamilyClock.Answer>>(emptyList()) }
@@ -173,7 +175,7 @@ fun ColumnScope.ClockDataPage(
         }
         Spacer(Modifier.height(24.dp))
         EuSwitchRow("Let eumeter record these", share, { share = it; onShareWithEumeter(it) },
-            about = "eumeter keeps these same rows as its own data (stopwatch time, laps). Times and tags only, never names.")
+            about = "eumeter keeps these same rows as its own data: each run, lap, timer and alarm answer, with the name of what it was. A stopwatch tied to a metric records its runs there anyway.")
     }
 }
 
