@@ -212,7 +212,8 @@
       const iso = (ms) => new Date(ms).toISOString();
       const L = (l, dl) => ({ mode: l.route.kind === 'tram' ? 'TRAM' : 'BUS', routeShortName: l.route.short, realTime: true, startTime: iso(l.dep + dl * 1000), scheduledStartTime: iso(l.dep), endTime: iso(l.arr + dl * 1000), scheduledEndTime: iso(l.arr), from: { name: l.from.name, lat: l.from.lat, lon: l.from.lon }, to: { name: l.to.name, lat: l.to.lat, lon: l.to.lon } });
       liveAnswer = () => answer(200, { itineraries: [{ legs: [L(tram, 0), L(bus, 240)] }] });
-      $('#sheet [data-act="transit"]').click();
+      // Asked again from the card's own "Leave now" (the strip's Route, pressed, would clear it; no second Transit button).
+      { const wsel = $('#sheet [data-act="transit-when"]'); wsel.value = 'now'; wsel.dispatchEvent(new w.Event('change', { bubbles: true })); }
       ok(await until(() => A.tplan?.live?.legs), `the journey asked about once more: live news arrives${A.tplan?.liveFailed ? ` (failed: ${A.tplan.liveFailed})` : ''}`);
       const sent = asked[asked.length - 1] || '';
       ok(asked.length === 1 && sent.startsWith('https://api.transitous.org/') && sent.includes(`fromPlace=${S('A1').lat},${S('A1').lon}`) && !sent.includes(`${S('B5').lat + 0.0002}`), `ONE request, stop to stop — not the place's own position: ${sent.slice(0, 120)}…`);
@@ -224,8 +225,9 @@
       await until(() => asked.length === 2);
       ok(await until(() => A.tplan && !A.tplan.live?.busy), 'a server that fails …');
       ok(A.tplan.result.journeys.length && !$('#sheet .go-plan .go-error') && $$('#sheet .transit-legs > li').length > 2, '… changes nothing: the scheduled journey stays, quietly');
-      $('#sheet [data-act="clear-transit"]').click(); await sleep(80);
-      ok(!A.tplan && !(A.map.getSource('eumaps-transit')?._data?.features || []).length, 'Clear route takes it off the map');
+      ok(!$('#sheet [data-act="clear-transit"]') && !$('#sheet .go-modes [data-act="transit"]') && $('#sheet .card-actions [data-act="route"]').getAttribute('aria-pressed') === 'true', 'the journey drawn is the strip\'s pressed Route — no second Transit button, no Clear route in the details');
+      $('#sheet .card-actions [data-act="route"]').click(); await sleep(80);
+      ok(!A.tplan && !(A.map.getSource('eumaps-transit')?._data?.features || []).length, 'the strip\'s Route, tapped again, takes it off the map');
       // Remove: off the device, and "By transit" goes with it
       await openSettings();
       $('#settings [data-city="town"] [data-act="tt-remove"]').click();

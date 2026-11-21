@@ -639,7 +639,8 @@ export function stepLine(step, units = 'metric') {
  *   In Google Maps          the same three ways, handed to the phone's map app
  *
  * go: { mode, times: { walk, bike, transit? }, route, transit, transitPlan, routeHint, canTransit, canPlan, transitHost, liveHost,
- *       isOrigin, canOrigin, onRoute(mode), onClearRoute(), onTransit(), onTransitWhen(when), onSelectJourney(i), onOrigin() }
+ *       isOrigin, canOrigin, onRoute(mode), onTransit(), onTransitWhen(when), onSelectJourney(i), onOrigin() }
+ *   (a drawn way is cleared by the strip's Route button and the map's pill, never from here)
  *   canPlan: a timetable on this device covers the way (journeys worked out here; transitPlan holds them)
  *   route:   null | { busy, mode } | { error, mode } | { mode, seconds, metres, steps, src, credit }
  *   transit: null | { busy } | { error } | { journeys, walk, credit, host }
@@ -691,14 +692,19 @@ function goSection(p, go, units) {
   const modeBtn = (mode) => {
     const t = go.times?.[mode];
     const text = shown && shown.mode === mode ? `${toMinutes(shown.seconds)} min` : fmtTravel(t) || MODES[mode];
-    return el('button', { type: 'button', class: `btn ${mode === go.mode ? 'tonal' : 'text'} with-icon small`, dataset: { act: `route-${mode}` }, 'aria-pressed': String(!!(shown && shown.mode === mode)), 'aria-label': `${MODES[mode]}: ${text}. Show the way.`, title: `${MODES[mode]} — show the way`, onClick: () => go.onRoute(mode) }, ...lbl(mode, text));
+    return el('button', { type: 'button', class: 'btn text with-icon small', dataset: { act: `route-${mode}` }, 'aria-pressed': 'false', 'aria-label': `${MODES[mode]}: ${text}. Show the way.`, title: `${MODES[mode]} — show the way`, onClick: () => go.onRoute(mode) }, ...lbl(mode, text));
   };
+  // The way DRAWN to this place is the strip's Route button (its minutes; a second tap clears it) and the map's
+  // pill (×): here it is not offered a second time (Jim, 2026-11-21: "button looking like twice"). The row
+  // offers the OTHER ways, each with its minutes; all of them text buttons, so none looks like the strip's.
+  const drawn = planned ? 'transit' : shown ? shown.mode : null;
   const out = [
     el('h3', {}, 'Getting there'),
     el('div', { class: 'go-modes' },
-      modeBtn('walk'), modeBtn('bike'),
-      go.canPlan || go.canTransit ? el('button', { type: 'button', class: `btn ${go.mode === 'transit' ? 'tonal' : 'text'} with-icon small`, dataset: { act: 'transit' }, 'aria-pressed': String(!!planned), title: 'Journeys by public transport', onClick: () => go.onTransit() }, ...lbl('transit', planned ? `${toMinutes((planned.arr - planned.dep) / 1000)} min` : go.times?.transit ? fmtTravel(go.times.transit) : go.canPlan ? 'Transit' : 'Transit times')) : null),
-    go.routeHint || go.canTransit || go.canPlan ? el('p', { class: 'note go-hint' }, [go.routeHint, go.canPlan ? `Transit from the timetable on this device${go.liveHost ? `; live delays are asked of ${go.liveHost}, once per tap` : ''}.` : go.canTransit ? `Transit times asks ${go.transitHost}, once per tap.` : null].filter(Boolean).join(' ')) : null,
+      drawn ? el('span', { class: 'go-label' }, 'Or') : null,
+      drawn === 'walk' ? null : modeBtn('walk'), drawn === 'bike' ? null : modeBtn('bike'),
+      (go.canPlan || go.canTransit) && drawn !== 'transit' ? el('button', { type: 'button', class: 'btn text with-icon small', dataset: { act: 'transit' }, 'aria-pressed': 'false', title: 'Journeys by public transport', onClick: () => go.onTransit() }, ...lbl('transit', planned ? `${toMinutes((planned.arr - planned.dep) / 1000)} min` : go.times?.transit ? fmtTravel(go.times.transit) : go.canPlan ? 'Transit' : 'Transit times')) : null),
+    !drawn && (go.routeHint || go.canTransit || go.canPlan) ? el('p', { class: 'note go-hint' }, [go.routeHint, go.canPlan ? `Transit from the timetable on this device${go.liveHost ? `; live delays are asked of ${go.liveHost}, once per tap` : ''}.` : go.canTransit ? `Transit times asks ${go.transitHost}, once per tap.` : null].filter(Boolean).join(' ')) : null,
   ];
   if (go.route?.busy) out.push(el('div', { class: 'line go-busy' }, 'Finding the way…'));
   if (go.route?.error) out.push(el('div', { class: 'line go-error' }, go.route.error));
@@ -706,10 +712,9 @@ function goSection(p, go, units) {
     out.push(el('div', { class: 'go-route', dataset: { src: shown.src } },
       el('div', { class: 'line' }, el('b', {}, `${MODES[shown.mode]}: ${toMinutes(shown.seconds)} min · ${fmtDistance(shown.metres, units)}`)),
       el('ol', { class: 'go-steps' }, ...shown.steps.map((s) => el('li', {}, stepLine(s, units)))),
-      shown.credit ? el('div', { class: 'line go-credit' }, shown.credit) : el('div', { class: 'line go-credit' }, 'From OpenStreetMap’s streets, worked out on this device. No hills, no waiting at crossings.'),
-      el('button', { type: 'button', class: 'btn text small', dataset: { act: 'clear-route' }, onClick: () => go.onClearRoute() }, 'Clear route')));
+      shown.credit ? el('div', { class: 'line go-credit' }, shown.credit) : el('div', { class: 'line go-credit' }, 'From OpenStreetMap’s streets, worked out on this device. No hills, no waiting at crossings.')));
   }
-  if (go.transitPlan) out.push(el('div', { class: 'go-transit go-plan' }, ...renderTransitPlan(go.transitPlan, { tz: go.tz, units, fmtDist: fmtDistance, on: { onWhen: go.onTransitWhen, onSelect: go.onSelectJourney, onClear: go.onClearTransit } })));
+  if (go.transitPlan) out.push(el('div', { class: 'go-transit go-plan' }, ...renderTransitPlan(go.transitPlan, { tz: go.tz, units, fmtDist: fmtDistance, on: { onWhen: go.onTransitWhen, onSelect: go.onSelectJourney } })));
   const tr = go.transit;
   if (tr?.busy) out.push(el('div', { class: 'line go-busy' }, 'Asking for departures…'));
   if (tr?.error) out.push(el('div', { class: 'line go-error' }, tr.error));

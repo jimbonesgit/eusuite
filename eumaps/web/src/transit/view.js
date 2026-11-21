@@ -218,6 +218,7 @@ export function renderTransitPlan(t, { tz, units, fmtDist, on }) {
     out.push(el('div', { class: 'line go-credit' }, lv.credit));
   }
   out.push(el('div', { class: 'line go-credit' }, r.city ? timetableCredit(r.city) : r.server ? `${r.server.live ? 'Live and scheduled' : 'Scheduled'} times from ${r.server.host}, asked on your tap at ${hm(r.server.at, tz)}. ${r.server.credit || ''}`.trim() : ''));
-  out.push(el('button', { type: 'button', class: 'btn text small', dataset: { act: 'clear-transit' }, onClick: () => on.onClear() }, 'Clear route'));
+  // (On the card the strip's Route button and the map's pill clear it: no third Clear there — `onClear` is left out.)
+  if (on.onClear) out.push(el('button', { type: 'button', class: 'btn text small', dataset: { act: 'clear-transit' }, onClick: () => on.onClear() }, 'Clear route'));
   return out;
 }

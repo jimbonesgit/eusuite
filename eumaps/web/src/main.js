@@ -2037,7 +2037,6 @@ async function showRoute(mode = travelMode(), res = app.openResult, { from = nul
   bringIntoView(route.coords, 17);
 }
 
-function clearRoute() { app.route = null; drawRoute(); redrawCard(); }
 
 /**
  * Journeys by public transport to the open place. Where a timetable on this device covers the
@@ -2329,7 +2328,6 @@ function showStopPopup(props, lngLat) {
   } catch { app.stopPopup = null; setStatus(`${w.where} · ${w.line} · ${w.when}`); }
   return w;
 }
-function clearTransit() { if (app.route && app.tplan && app.route.key === app.tplan.key) { app.route = null; drawRoute(); } app.tplan = null; drawTransit(); redrawCard(); } // (the walk drawn when no ride was worth it goes too)
 
 /** Bring a set of coordinates into view when part of it is off the window (only the camera moves). */
 function bringIntoView(coords, maxZoom = 16) {
@@ -2789,13 +2787,12 @@ function showCard(result) {
       transit: app.transit?.key === p.key ? app.transit : null,
       transitPlan: app.tplan?.key === p.key ? app.tplan : null,
       canPlan, liveHost: canPlan && liveServer(app.prefs) ? serverHost(liveServer(app.prefs)) : '',
-      onTransitWhen: (when) => (app.tplan?.result?.server ? askTransitServer(result, when) : planTransit(when, result)), onSelectJourney: selectJourney, onClearTransit: clearTransit,
+      onTransitWhen: (when) => (app.tplan?.result?.server ? askTransitServer(result, when) : planTransit(when, result)), onSelectJourney: selectJourney,
       routeHint: mode === 'transit' ? '' : onDevice ? 'A tap shows the way, from the street map on this device.' : mayAsk ? `No street map on this device here: a tap asks ${serverHost(serviceUrl(app.prefs, mode))} for that one route.` : 'No street map on this device here: the minutes are estimates.',
       canTransit, transitHost: canTransit ? serverHost(serviceUrl(app.prefs, 'transit')) : '',
       canOrigin: true, isOrigin: !!app.from && app.from.key === p.key,
       // A way chosen here is THE way: the header and the rows follow (setMode), the old line goes.
       onRoute: (m) => { if (m !== app.prefs.travelMode) setMode(m).then(() => { if (!(app.route?.key === p.key && app.route.mode === m)) showRoute(m, result); }); else showRoute(m, result); },
-      onClearRoute: clearRoute,
       onTransit: () => { if (app.travel?.cityAt(app.originUsed) && app.prefs.travelMode !== 'transit') setMode('transit').then(() => { if (app.tplan?.key !== p.key) showTransit(result); }); else showTransit(result); },
       // The strip's own "Route": the way there by the minutes' mode, drawn on the map; a second tap clears it.
       // Whatever way is drawn to this place (on foot, by bike, by transit), a second tap clears it.
