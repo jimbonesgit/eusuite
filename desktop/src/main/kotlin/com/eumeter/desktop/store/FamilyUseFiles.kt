@@ -59,6 +59,8 @@ object FamilyUseFiles {
                 .put("isBackfill", true)
                 .put("editLockedAt", r.end)
                 .apply { r.tzOffsetMin?.let { put("tzOffsetMin", it) }; r.tzId?.let { put("tzId", it) } }
+                // what the row was (a stopwatch's, timer's or alarm's name), as the entry's note — as on the phone
+                .apply { if (r.label.isNotBlank()) put("note", r.label) }
         }.distinctBy { it.optString("uid") }
     }
 }

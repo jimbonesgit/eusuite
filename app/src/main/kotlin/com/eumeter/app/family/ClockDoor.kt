@@ -45,6 +45,9 @@ interface ClockDoorEntryPoint {
     fun names(): MetricNameScopeUseCase
     fun looseNotes(): NewLooseNoteUseCase
     fun settings(): SettingsDataStore
+    fun panelDao(): com.eumeter.app.data.local.dao.PanelDao
+    fun routineCatalog(): com.eumeter.app.data.routine.RoutineCatalog
+    fun logMetricEntry(): com.eumeter.app.domain.usecase.LogMetricEntryUseCase
 }
 
 /**
@@ -120,6 +123,8 @@ class ClockDoor(private val ctx: Context) {
             FamilyClock.OP_DELETE -> runCatching { JSONObject(arg ?: "{}").optString("uid") }.getOrNull()?.takeIf { it.isNotBlank() }?.let { delete(it) }
             FamilyClock.OP_TIMER -> FamilyClock.TimerAct.parse(arg)?.let { timer(it) }
             FamilyClock.OP_ANSWERS -> answers(arg)
+            FamilyClock.OP_METRICS -> FamilyClock.MetricsAsk.parse(arg)?.let { metrics(it) }
+            FamilyClock.OP_ENTRY -> FamilyClock.parseEntry(arg)?.let { entry(it) }
             else -> null
         }
         json?.let { Bundle().apply { putString(FamilyClock.KEY_JSON, it) } }
@@ -144,8 +149,51 @@ class ClockDoor(private val ctx: Context) {
         val (from, to) = FamilyClock.parseWindow(arg) ?: (now to now + DAY_MS)
         val rings = d.alarmEngine().pendingFires.value
         val runs = d.timerEngine().runs.value
-        val items = live().map { (m, uid) -> itemOf(m, uid, now, from, to, rings, runs) }
+        val tiled = tiled()
+        val items = live().map { (m, uid) -> itemOf(m, uid, now, from, to, rings, runs).let { if (m.id in tiled) it.copy(tile = true) else it } }
         return FamilyClock.Listing(now, items).toJson()
+    }
+
+    /** The metrics that have a tile somewhere (home, a cabinet, a room): a timer's tile is a widget of the same timer. */
+    private suspend fun tiled(): Set<Long> = runCatching {
+        val panels = d.panelDao().getAllPanelsSuspend().map { it.id }.toHashSet()
+        d.panelDao().getAllPanelMetricsSuspend().filter { it.panelId in panels }.map { it.metricId }.toHashSet()
+    }.getOrDefault(emptySet())
+
+    // ── the stopwatch's tie (docs/EUCLOCK.md §8) ───────────────────────────
+
+    /**
+     * `clock-metrics`: the GENERAL record's duration metrics in the order they
+     * live (RoutineCatalog.choices: home page by page, cabinets, then no tile
+     * — never A–Z), or a new one ("new", no tile: the person puts it on the
+     * home if they want it there, as CaptureActivity's new metric).
+     */
+    private suspend fun metrics(ask: FamilyClock.MetricsAsk): String {
+        val name = ask.newName
+        if (name != null) {
+            val free = d.names().freeName(name, null)
+            val id = d.metricRepository().insertMetric(Metric(name = free, inputType = Metric.InputType.DURATION, createdAt = System.currentTimeMillis()))
+            val uid = d.metricRepository().getMetricUid(id) ?: return FamilyClock.MetricChoice.listJson(emptyList())
+            return FamilyClock.MetricChoice.listJson(listOf(FamilyClock.MetricChoice(uid, free, "No tile")))
+        }
+        val rows = d.routineCatalog().choices().filter { it.type == Metric.InputType.DURATION }
+            .map { FamilyClock.MetricChoice(it.uid, it.name, it.place) }
+        return FamilyClock.MetricChoice.listJson(rows)
+    }
+
+    /**
+     * `clock-entry`: one run of a stopwatch tied to [e]'s metric, through
+     * eumeter's own entry path (LogMetricEntryUseCase decides the room, as for
+     * any live entry), with the stopwatch's name, span and laps as the note.
+     * The person chose the metric in euclock's picker: that is the consent.
+     */
+    private suspend fun entry(e: com.eumeter.common.FamilyCapture.Entry): String {
+        val uid = e.metricUid ?: return FamilyClock.okJson(false, why = "metric")
+        val row = d.metricDao().getByUidLive(uid) ?: return FamilyClock.okJson(false, why = "gone")
+        val m = d.metricRepository().getMetricById(row.id)?.takeIf { it.inputType == Metric.InputType.DURATION && !it.isArchived }
+            ?: return FamilyClock.okJson(false, why = "gone")
+        d.logMetricEntry().invoke(metricId = m.id, valueInt = e.secs, note = e.note ?: e.name, timestamp = e.at)
+        return FamilyClock.okJson(true, uid)
     }
 
     private fun itemOf(
@@ -203,6 +251,7 @@ class ClockDoor(private val ctx: Context) {
             val name = e.name?.trim()?.takeIf { it.isNotBlank() && it != m.name }
                 ?.let { d.names().freeName(it, d.names().scopeRoomIdOf(m.id), exceptId = m.id) } ?: m.name
             repo.updateMetric(m.copy(config = config, name = name))
+            if (e.tile == true && m.id !in tiled()) homeTile(m.id, e.kind)
             rearm()
             return FamilyClock.okJson(true, editUid)
         }
@@ -211,15 +260,18 @@ class ClockDoor(private val ctx: Context) {
         val config = ClockConfig.newConfig(e)
         val name = d.names().freeName(ClockConfig.newName(e), null)
         val id = repo.insertMetric(Metric(name = name, inputType = type, config = config, createdAt = System.currentTimeMillis()))
-        if (e.kind != FamilyClock.Kind.TIMER) runCatching {
-            val (col, row) = d.looseNotes().freeCell(null, null, 0)
-            d.panelRepository().insertPanel(
-                Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = if (e.kind == FamilyClock.Kind.ALARM) 1 else 2, gridPage = 0),
-                listOf(id),
-            )
-        }
+        if (e.kind != FamilyClock.Kind.TIMER || e.tile == true) homeTile(id, e.kind)
         rearm()
         return FamilyClock.okJson(true, repo.getMetricUid(id))
+    }
+
+    /** A tile on the main home's first page with room (an alarm one row tall, a reminder or timer two). */
+    private suspend fun homeTile(id: Long, kind: FamilyClock.Kind) = runCatching {
+        val (col, row) = d.looseNotes().freeCell(null, null, 0)
+        d.panelRepository().insertPanel(
+            Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = if (kind == FamilyClock.Kind.ALARM) 1 else 2, gridPage = 0),
+            listOf(id),
+        )
     }
 
     private suspend fun arm(a: FamilyClock.Arm): String {
