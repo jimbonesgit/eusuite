@@ -114,8 +114,11 @@ sealed interface Route {
     /** Home: what the person keeps, and the doors to add more. */
     data object List : Route
     class View(val uid: String) : Route
-    /** [code]: a scanned one-time-code key to put into the entry being edited. */
-    class Edit(val uid: String?, val kind: String, val code: OtpScan.Result.Key? = null) : Route
+    /**
+     * [code]: a scanned one-time-code key to put into the entry being edited.
+     * [resume]: the text an editor held when the vault locked, put back as it was.
+     */
+    class Edit(val uid: String?, val kind: String, val code: OtpScan.Result.Key? = null, val resume: EntryDraft? = null) : Route
     /** The settings' front page: a row for each place below. */
     data object Settings : Route
     /** This device: quick unlock, locking by itself, the clipboard. [askQuick]: straight to changing quick unlock (from the gear). */
@@ -134,8 +137,14 @@ sealed interface Route {
 
 @Composable
 fun OpenVault(model: LockModel) {
-    // Set-up started from a door ends at that door: adding the thing the person came for.
-    var route by remember { mutableStateOf<Route>(model.takeStartDoor()?.let { Route.Edit(null, it) } ?: Route.List) }
+    // An editor put away when the vault locked comes back first, as it was; otherwise
+    // set-up started from a door ends at that door: adding the thing the person came for.
+    val resumed = remember { model.takeParked() }
+    var route by remember {
+        mutableStateOf<Route>(resumed?.let { Route.Edit(it.uid, it.draft.kind, resume = it.draft) }
+            ?: model.takeStartDoor()?.let { Route.Edit(null, it) } ?: Route.List)
+    }
+    if (resumed != null) LaunchedEffect(Unit) { model.notice = "What you hadn't saved is back. Save to keep it." }
     // A key scanned while not in a login's editor (the editor takes it itself): ask where it goes.
     val scanned = model.scannedCode
     LaunchedEffect(scanned, route) {
@@ -147,7 +156,7 @@ fun OpenVault(model: LockModel) {
             settings = { route = Route.Settings }, quickSwitch = { route = Route.Device(askQuick = true, fromHome = true) },
             bringIn = { route = Route.Import(fromHome = true) })
         is Route.View -> EntryScreen(model, r.uid, back = { route = Route.List }, edit = { route = Route.Edit(r.uid, it) })
-        is Route.Edit -> EditScreen(model, r.uid, r.kind, r.code,
+        is Route.Edit -> EditScreen(model, r.uid, r.kind, r.code, r.resume,
             done = { saved -> route = if (saved != null) Route.View(saved) else if (r.uid != null) Route.View(r.uid) else Route.List })
         Route.Settings -> SettingsScreen(model, back = { route = Route.List }, go = { route = it })
         is Route.Device -> DevicePage(model, r.askQuick, back = { route = if (r.fromHome) Route.List else Route.Settings })
@@ -433,17 +442,19 @@ private fun HistorySection(model: LockModel, h: EntryHistory) {
 // ---- editing ------------------------------------------------------------------
 
 @Composable
-fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Result.Key? = null, done: (String?) -> Unit) {
-    val start = remember(uid) { uid?.let { model.vault.entry(it)?.current }?.let { EntryDraft.of(it) } ?: EntryDraft(kind = kind) }
-    // remember, never rememberSaveable: saved state can be written to disk by the system.
-    var title by remember { mutableStateOf(start.title.ifBlank { code?.title.orEmpty() }) }
-    var user by remember { mutableStateOf(start.user.ifBlank { code?.account.orEmpty() }) }
-    var password by remember { mutableStateOf(start.password) }
-    var showPassword by remember { mutableStateOf(uid == null) }
-    var urls by remember { mutableStateOf(start.urls.joinToString("\n")) }
-    var totp by remember { mutableStateOf(code?.text ?: start.totp) }
-    var notes by remember { mutableStateOf(start.notes) }
-    var fields by remember { mutableStateOf(start.fields) }
+fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Result.Key? = null, resume: EntryDraft? = null, done: (String?) -> Unit) {
+    val start = remember(uid) { uid?.let { model.vault.entry(it)?.current }?.let { EntryDraft.of(it) } ?: EntryDraft(kind = resume?.kind ?: kind) }
+    // remember, never rememberSaveable: saved state can be written to disk by the system (in plain text).
+    // [resume]: what this editor held when the vault locked, opened again with the vault's key.
+    var title by remember { mutableStateOf(resume?.title ?: start.title.ifBlank { code?.title.orEmpty() }) }
+    var user by remember { mutableStateOf(resume?.user ?: start.user.ifBlank { code?.account.orEmpty() }) }
+    var password by remember { mutableStateOf(resume?.password ?: start.password) }
+    // After a lock the password starts hidden again, whatever it was before.
+    var showPassword by remember { mutableStateOf(uid == null && resume == null) }
+    var urls by remember { mutableStateOf((resume?.urls ?: start.urls).joinToString("\n")) }
+    var totp by remember { mutableStateOf(resume?.totp ?: code?.text ?: start.totp) }
+    var notes by remember { mutableStateOf(resume?.notes ?: start.notes) }
+    var fields by remember { mutableStateOf(resume?.fields ?: start.fields) }
     // Which hidden fields are shown while editing (by position; memory only, like the password's eye).
     var shownFields by remember { mutableStateOf(emptySet<Int>()) }
     var generating by remember { mutableStateOf(false) }
@@ -464,9 +475,26 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
     // LEAVING ASKS WHEN SOMETHING WAS TYPED (2026-11-21): Back used to drop the editor at once, so a
     // generated password already given to a site could be lost with one stray Back. Memory only, as before.
     val draftNow = EntryDraft(start.kind, title.trim(), user.trim(), password, urls.lines(), notes, totp, fields).normalized()
-    val initial = remember(uid) { draftNow }
+    // What counts as "nothing changed": the entry as it was (a resumed editor is compared with that, not with itself).
+    val initial = remember(uid) {
+        if (resume == null) draftNow
+        else EntryDraft(start.kind, start.title.trim(), start.user.trim(), start.password, start.urls, start.notes, start.totp, start.fields).normalized()
+    }
     var askLeave by remember { mutableStateOf(false) }
-    val leave: () -> Unit = { if (draftNow != initial) askLeave = true else done(null) }
+    // Closing by the person's choice (saved or left): nothing of this editor is kept.
+    val close: (String?) -> Unit = { model.editorClosed(); done(it) }
+    val leave: () -> Unit = { if (draftNow != initial) askLeave = true else close(null) }
+
+    // KEPT THROUGH A LOCK (2026-11-21): when the vault locks (30 s away, idle, Lock now) or the window
+    // goes, the model seals what is typed here with the vault's key and puts it back after the unlock.
+    // Only changed text is kept; as typed, so it reopens exactly.
+    val changed by androidx.compose.runtime.rememberUpdatedState(draftNow != initial)
+    val raw by androidx.compose.runtime.rememberUpdatedState(EntryDraft(start.kind, title, user, password, urls.lines(), notes, totp, fields))
+    val now = remember(uid) { { if (changed) LockModel.EditorNow(uid, raw) else null } }
+    androidx.compose.runtime.DisposableEffect(now) {
+        model.editorOpened(now)
+        onDispose { model.editorGone(now) }
+    }
 
     Page(if (uid == null) (if (isNote) "New secret" else "New login") else "Edit", onBack = leave) {
         OutlinedTextField(title, { title = it }, label = { Label(if (isNote) "What it is" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -526,7 +554,7 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
         FilledTonalButton(
             onClick = {
                 val draft = EntryDraft(start.kind, title.trim(), user.trim(), password, urls.lines(), notes, totp, fields)
-                model.save(uid, draft) { done(it) }
+                model.save(uid, draft) { close(it) }
             },
             enabled = !model.busy && !model.readOnly && (title.isNotBlank() || password.isNotBlank() || notes.isNotBlank() || totp.isNotBlank()),
             modifier = Modifier.fillMaxWidth(),
@@ -538,7 +566,7 @@ fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Resul
         onDismissRequest = { askLeave = false },
         title = { Text("Leave without saving?") },
         text = { Text("What you typed here isn't kept. Save first to keep it" + (if (uid != null) "; the entry stays as it was." else ".")) },
-        confirmButton = { TextButton(onClick = { askLeave = false; done(null) }) { Text("Leave", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) } },
+        confirmButton = { TextButton(onClick = { askLeave = false; close(null) }) { Text("Leave", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) } },
         dismissButton = { TextButton(onClick = { askLeave = false }) { Label("Keep editing") } },
     )
 }

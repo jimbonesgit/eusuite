@@ -158,7 +158,7 @@ class LockModel(
     /** One line for the person; the screen clears it when shown. */
     var notice by mutableStateOf<String?>(null)
 
-    private var session: VaultSession? = null
+    @Volatile private var session: VaultSession? = null
     private val mutex = Mutex()
     private var lastActive = clock()
     /** When it went out of sight; null while it is in sight. */
@@ -216,6 +216,7 @@ class LockModel(
     /** A new vault, or a recovered one: this device joins with a fresh device id. */
     fun establish(p: Phrase, folderRef: String, folderLabel: String) = work {
         if (platform.localFolder().vaultFiles().isNotEmpty()) platform.setAsideLocal()
+        parked = null
         val deviceId = DeviceRecord.newDeviceId()
         val keys = VaultKeys.of(p)
         protect?.opened(com.eumeter.keys.core.protect.ProtectKeys.of(p))
@@ -551,12 +552,15 @@ class LockModel(
         session?.lock(); session = null
         platform.dropQuick(record?.quick)
         protect?.forget()
+        editor = null; parked = null
         platform.forgetDevice()
         record = null; vault = VaultState.EMPTY
         screen = Screen.Welcome
     }
 
     fun lock() {
+        // An editor with unsaved changes is sealed first, while the keys are still here.
+        park()
         // At once, so nothing of the vault is drawn again; the keys are wiped
         // as soon as running vault work lets go.
         if (isOpen && record != null) { vault = VaultState.EMPTY; screen = Screen.Locked }
@@ -610,6 +614,8 @@ class LockModel(
      * of sight; saying it again never starts the grace over.
      */
     fun hidden() {
+        // Sealed to disk now too: Android may end the process while it is out of sight.
+        park()
         if (hiddenAt == null) hiddenAt = clock()
         armHidden()
     }
@@ -636,6 +642,8 @@ class LockModel(
 
     fun shown() {
         hiddenJob?.cancel(); hiddenJob = null
+        // Back to a live editor: it holds the text, the copy put away is stale.
+        if (editor != null && isOpen) dropParked()
         val at = hiddenAt; hiddenAt = null
         val grace = graceMs; graceMs = hiddenGraceMs
         // Also here: a sleeping phone runs no timers, so the one above may not have had its turn.
@@ -663,7 +671,65 @@ class LockModel(
     }
 
     /** The app is closing: wipe the keys now, without waiting for running work. */
-    fun closeNow() { protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY; importPreview = null; confirmedAt = null; scannedCode = null }
+    fun closeNow() { park(); protect?.locked(); session?.lock(); session = null; vault = VaultState.EMPTY; importPreview = null; confirmedAt = null; scannedCode = null }
+
+    // ---- an unsaved editor, kept through a lock ---------------------------------
+
+    /** What the editor on screen holds: its entry (null = new) and its text as typed. */
+    class EditorNow(val uid: String?, val draft: EntryDraft)
+
+    /** The editor on screen; it answers null when nothing was changed (nothing to keep). */
+    private var editor: (() -> EditorNow?)? = null
+    /** The sealed line of an editor put away (also in the private copy, [Layout.DRAFT]); null when none. */
+    @Volatile private var parked: String? = null
+
+    /** The editor is on screen; [now] reads it. */
+    fun editorOpened(now: () -> EditorNow?) { editor = now }
+
+    /**
+     * The editor left the screen without being closed (the vault locked, the
+     * window went): put it away if it can still be sealed.
+     */
+    fun editorGone(now: () -> EditorNow?) { if (editor === now) { park(); editor = null } }
+
+    /** The person closed the editor (saved, or left it): nothing of it is kept. */
+    fun editorClosed() { editor = null; dropParked() }
+
+    /**
+     * Seal the editor's unsaved text with the vault's key, exactly as an entry
+     * is, and keep the sealed line in memory and in this device's private copy.
+     * Only while the vault is open: after the keys are wiped nothing can be
+     * sealed, and an earlier sealed copy is kept as it is. Plain text is never
+     * written anywhere.
+     */
+    private fun park() {
+        val read = editor ?: return
+        val s = session ?: return
+        val now = runCatching { read() }.getOrNull()
+        if (now == null) { dropParked(); return }
+        val line = runCatching { s.sealDraft(com.eumeter.keys.core.ParkedEditor(now.uid, now.draft, clock())) }.getOrNull() ?: return
+        parked = line
+        runCatching { platform.localFolder().writeText(com.eumeter.keys.core.Layout.DRAFT, line) }
+    }
+
+    private fun dropParked() {
+        val had = parked != null
+        parked = null
+        if (had || record != null) runCatching { platform.localFolder().deleteText(com.eumeter.keys.core.Layout.DRAFT) }
+    }
+
+    /**
+     * The editor put away before the vault locked (in this process, or before
+     * Android ended it), opened with the vault's key; taken once. Null when
+     * there is none, or it isn't this vault's.
+     */
+    fun takeParked(): com.eumeter.keys.core.ParkedEditor? {
+        val s = session ?: return null
+        val line = parked ?: runCatching { platform.localFolder().readText(com.eumeter.keys.core.Layout.DRAFT) }.getOrNull()
+        dropParked()
+        if (line.isNullOrBlank()) return null
+        return runCatching { s.openDraft(line) }.getOrNull()
+    }
 
     // ---- plumbing -------------------------------------------------------------
 

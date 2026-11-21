@@ -50,10 +50,16 @@ object Hkdf {
  */
 class VaultKeys private constructor(val keyId: String, private val key: ByteArray) {
 
-    /** The AES-256 key. Callers never keep it beyond one operation. */
-    internal fun secretKey(): SecretKeySpec = SecretKeySpec(key, "AES")
+    @Volatile private var wiped = false
 
-    fun wipe() = key.fill(0)
+    /**
+     * The AES-256 key. Callers never keep it beyond one operation. Refused
+     * once wiped: sealing with the zeroed bytes would seal under a key anyone
+     * knows.
+     */
+    internal fun secretKey(): SecretKeySpec { check(!wiped) { "the vault is locked" }; return SecretKeySpec(key, "AES") }
+
+    fun wipe() { wiped = true; key.fill(0) }
 
     override fun toString(): String = "VaultKeys($keyId)"
 

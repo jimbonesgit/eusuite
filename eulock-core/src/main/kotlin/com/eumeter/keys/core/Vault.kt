@@ -29,6 +29,11 @@ object Layout {
     const val HEADER = "eulock.json"
     const val README = "README.txt"
     const val VAULT = "vault"
+    /**
+     * An unsaved editor put away when the vault locked ([ParkedEditor]):
+     * sealed, in a device's PRIVATE copy only — never written to the synced folder.
+     */
+    const val DRAFT = "unsaved-editor"
     const val EXT = ".eulock"
     const val FORMAT = 1
 
@@ -91,6 +96,8 @@ interface VaultFolder {
     fun readVault(name: String): String?
     /** Replace the whole file (atomically where the platform allows). */
     fun writeVault(name: String, text: String)
+    /** Remove a [writeText] file (a missing one is fine). */
+    fun deleteText(name: String) = writeText(name, "")
     /** Add one line, durably. */
     fun appendVault(name: String, line: String) = appendVaultLines(name, listOf(line))
 
@@ -109,6 +116,8 @@ class FileFolder(val root: File, override val label: String = root.path) : Vault
     override fun readText(name: String): String? = File(root, name).takeIf { it.isFile }?.readText()
 
     override fun writeText(name: String, text: String) { root.mkdirs(); atomicWrite(File(root, name), text) }
+
+    override fun deleteText(name: String) { File(root, name).delete() }
 
     override fun vaultFiles(): List<String> =
         vaultDir.listFiles()?.filter { it.isFile && Layout.isVaultFile(it.name) }?.map { it.name }?.sorted().orEmpty()
@@ -346,6 +355,18 @@ class VaultSession(
     fun restore(version: EntryVersion) { save(version.uid, EntryDraft.of(version), deleted = false) }
 
     fun lock() { keys.wipe(); state = VaultState.EMPTY }
+
+    /** An unsaved editor sealed with this vault's key, as entries are, under the draft tag ([ParkedEditor]). */
+    fun sealDraft(p: ParkedEditor): String {
+        val bytes = p.toJson().toString().toByteArray(Charsets.UTF_8)
+        return try { Seal.sealAs(Seal.DRAFT, keys, bytes, random) } finally { bytes.fill(0) }
+    }
+
+    /** A draft [sealDraft] made with this vault's key; null for anything else. */
+    fun openDraft(line: String): ParkedEditor? {
+        val bytes = Seal.openAs(Seal.DRAFT, keys, line) ?: return null
+        return try { ParkedEditor.parse(String(bytes, Charsets.UTF_8)) } finally { bytes.fill(0) }
+    }
 
     /** The same vault on this device, kept in another folder (call [refresh] next). */
     fun withFolder(other: VaultFolder?): VaultSession = VaultSession(keys, deviceId, local, other, clock, random)

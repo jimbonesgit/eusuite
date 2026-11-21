@@ -70,6 +70,14 @@ Proposals (eulock):
   **Built (2026-11-21, d7c3795):** a field marked Hidden has the same eye as the password (one `RevealToggle` for both, eulock-ui, so phone and desktop); it starts hidden, shown state is memory only. Auto-lock untouched.
 - Desktop clears every copy after the time, plain ones too (a username); harmless, but differs from the phone.
 
+**Built (2026-11-21, later): an unsaved editor survives the lock** (Jim: "never have something lost after 30s idle"). Phone and desktop (the model and screens are shared, `eulock-ui`).
+- When the vault locks with an editor holding changes (30 s away, idle, Lock now, the desktop window closing while eubrowser filling is on), the model seals what is typed **with the vault's own key, exactly as an entry is** (AES-256-GCM, a fresh nonce), but under its own tag `ELD1` in the associated data, so a draft can never be read as a vault entry nor an entry as a draft (`Seal.sealAs/openAs`, `ParkedEditor`, `VaultSession.sealDraft/openDraft`). The sealed line is kept in memory and in the device's **private** copy (`vault-local/unsaved-editor` on the phone, `~/.local/share/eulock/local/unsaved-editor`, 0700, on the desktop) — never in the synced folder, never in plain text.
+- After the unlock the editor reopens with the text as typed (password hidden again) and says "What you hadn't saved is back. Save to keep it." Back still asks "Leave without saving?"; Save or Leave drops the sealed copy. An editor with nothing changed keeps nothing.
+- Other losses closed: Android ending eulock while it is away (the draft is sealed to disk the moment eulock goes out of sight, and dropped again on return to the live editor), the screen being re-created (the editor seals itself when its screen goes, and the new screen takes it back), the process ending while locked (read from disk after the unlock), and the desktop's Quit / window close (sealed before the keys are wiped).
+- Hardening found on the way: a wiped vault key now refuses to be used (before, a save racing the desktop's Quit could have sealed under the zeroed key).
+- What it does not change: the keys are still wiped at the lock; nothing is sealed after that (a draft can only be made while the vault is open, so a locked eulock never decrypts anything). The plaintext the editor held is dropped with its screen, as before; the JVM may keep old string copies until garbage collection, as it always could for anything shown. No saved-state Bundle holds anything: eulock uses no `rememberSaveable` / `onSaveInstanceState` (a test checks the sources and Compose's saved state through the real screens). Autofill's sheet never shows the editor and never takes a draft.
+- Tests: `ParkedEditorTest` (core: round trip as typed, no plaintext in the line, other key → nothing, never a vault line, nothing sealed after wipe); `EditorKeptTest` (desktop: survives the lock, sealed at rest with no plaintext in any file, never in the synced folder, back after the unlock, after the process ended while locked, after Quit while open; back to a live editor drops the copy; another vault's draft is dropped unopened; through the real screens the editor reopens with the text and Compose's saved state holds none of it).
+
 ### eufiles (`eufiles/`, `eufiles-desktop/`)
 
 | Flow | Verdict |
@@ -103,6 +111,9 @@ Proposals (eufiles):
 12. euweather: on a rainy week each day row shows "n% mm" and still fits on a small screen; tap the header for the explanation.
 13. eulock: Edit a login › More fields › a field marked Hidden shows dots with the eye; the eye shows and hides it; untick Hidden and the eye goes.
 14. eufiles desktop: ⋮ › Open with… on a PDF and a .txt — the default first and marked, matching the system's own list; Other apps unfolds; a snap/flatpak editor opens the file; Escape closes.
+15. eulock: New login, type a name and a password, press Home and wait over 30 s (or lock the phone), come back and unlock — the editor is back with the text, the password hidden, the note says so; Back asks "Leave without saving?".
+16. eulock: the same, but swipe eulock away in Recents while it is out of sight (the process ends) — after the unlock the editor is back.
+17. eulock: type in an editor, Save — lock and unlock — home opens, no old editor comes back.
 
 ## euview, eubrowser, eumail — everyday use (2026-11-21)
 
