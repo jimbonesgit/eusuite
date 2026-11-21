@@ -71,6 +71,10 @@ class RecordPartsTest {
         val w = RecordParts.classify("holiday plans/flights.pdf", false)
         assertEquals(Part.USER, w.part); assertEquals(Delete.RAW, w.delete)
         assertTrue(RecordParts.rawDeleteWords(w, null).contains("eusync"))
+        // without eusync installed, nothing claims eusync carries anything
+        assertFalse(RecordParts.rawDeleteWords(w, null, eusync = false).contains("eusync"))
+        assertFalse(RecordParts.rawDeleteWords(RecordParts.classify("home/Work/scan.pdf", false), "Work", eusync = false).contains("eusync"))
+        assertFalse(RecordParts.whyNot(RecordParts.classify("data.json", false), eusync = false).contains("eusync"))
         assertFalse(RecordParts.classify("data.json", false).canRenameOrMove)
         assertTrue(RecordParts.whyNot(RecordParts.classify("data.json", false)).isNotEmpty())
     }

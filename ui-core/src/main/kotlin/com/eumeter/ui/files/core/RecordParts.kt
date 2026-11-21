@@ -134,9 +134,10 @@ object RecordParts {
     }
 
     /** Why a [Delete.NEVER] part stays, and where it is done instead — the words of the refusal. */
-    fun whyNot(w: Where): String = when (w.part) {
+    fun whyNot(w: Where, eusync: Boolean = true): String = when (w.part) {
         Part.FOLDER_ITSELF -> "This is eumeter's folder — everything eumeter keeps is in it. Choose another folder for eumeter in eumeter's Settings instead."
-        Part.RECORD -> "This is eumeter's record itself (its data and the journals eusync carries). Only eumeter changes it — deleting it here would break your record on every device."
+        Part.RECORD -> if (eusync) "This is eumeter's record itself (its data and the journals eusync carries). Only eumeter changes it — deleting it here would break your record on every device."
+            else "This is eumeter's record itself (its data and its journals). Only eumeter changes it — deleting it here would break your record."
         Part.ROOMS -> "Every room's folder is in here. Delete a room on its own — eufiles asks eumeter to do it."
         Part.ROOM_PART -> "Part of the room “${w.room}” that eumeter keeps. Change it in eumeter, or delete the whole room."
         Part.CABINETS -> "Where eumeter kept its cabinets until it laid its folder out like home (home/). What's still here are files filed before that — eumeter never moves your own files — and copies it hasn't moved yet. Delete a cabinet on its own — eufiles asks eumeter to do it."
@@ -144,7 +145,8 @@ object RecordParts {
         Part.COPIES -> "A readable copy eumeter writes from its record. Deleting it changes nothing lasting — eumeter writes it again. Change it in eumeter."
         Part.RECORDINGS -> "A recording eumeter lists in its record. Delete it in eumeter, so the record and the file go together."
         Part.EUFILES -> "eufiles' own lists and backups. Manage them from the folder's backup in eufiles (Recover), not here."
-        Part.FAMILY -> "Kept here by another eu app, and carried by eusync. Only the app that wrote it changes it."
+        Part.FAMILY -> if (eusync) "Kept here by another eu app, and carried by eusync. Only the app that wrote it changes it."
+            else "Kept here by another eu app. Only the app that wrote it changes it."
         Part.NOTE_COPY -> "A note's readable copy — eumeter writes it again from the record. Delete the note in eumeter."
         Part.CABINET -> "The folder eumeter shows a cabinet in. Remove the cabinet in eumeter."
         Part.ROOM -> "A room's folder — the room's whole record is in it. Delete the room in eumeter."
@@ -156,10 +158,10 @@ object RecordParts {
      * eumeter's folder: what refers to it and where the deletion travels.
      * [cabinet]: the name of the cabinet it is filed in, when known.
      */
-    fun rawDeleteWords(w: Where, cabinet: String?): String = when (w.part) {
+    fun rawDeleteWords(w: Where, cabinet: String?, eusync: Boolean = true): String = when (w.part) {
         Part.CABINET_FILE -> "It's filed in eumeter's cabinet" + (cabinet?.let { " “$it”" } ?: "") +
-            " — eumeter will show it as missing there. eusync carries the deletion to your other devices."
-        Part.USER -> "It's inside eumeter's folder, so eusync carries the deletion to your other devices too."
+            " — eumeter will show it as missing there." + (if (eusync) " eusync carries the deletion to your other devices." else "")
+        Part.USER -> if (eusync) "It's inside eumeter's folder, so eusync carries the deletion to your other devices too." else ""
         else -> ""
     }
 }

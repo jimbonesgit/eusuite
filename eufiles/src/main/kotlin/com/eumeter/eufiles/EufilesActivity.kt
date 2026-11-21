@@ -52,6 +52,8 @@ class EufilesActivity : ComponentActivity() {
     private val recordLauncher = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { t -> lib.setRecord(t) } }
     /** eumeter is installed on this phone: its folder can be connected in one step (looked at again on every return). */
     private var eumeterInstalled by androidx.compose.runtime.mutableStateOf(false)
+    /** eusync on this phone: only then is "Back up with eusync" offered. */
+    private var eusyncInstalled by androidx.compose.runtime.mutableStateOf(false)
     /** With All-files access: the path eumeter named, waiting on the one "Connect". */
     private var askConnectPath by androidx.compose.runtime.mutableStateOf<String?>(null)
 
@@ -62,6 +64,7 @@ class EufilesActivity : ComponentActivity() {
         storage = PhoneStorage(applicationContext, lib)
         full = PhoneStorage.hasFullAccess(this)
         eumeterInstalled = isEumeterInstalled()
+        eusyncInstalled = isEusyncInstalled()
         picking = intent?.action == Intent.ACTION_GET_CONTENT
         val host = AndroidHost()
         val start = startLoc(intent)
@@ -127,11 +130,13 @@ class EufilesActivity : ComponentActivity() {
         super.onResume()
         full = PhoneStorage.hasFullAccess(this)
         eumeterInstalled = isEumeterInstalled()
+        eusyncInstalled = isEusyncInstalled()
         lib.refresh()
         lifecycleScope.launch(Dispatchers.IO) { storage.purgeOldTrash() }
     }
 
     private fun isEumeterInstalled(): Boolean = runCatching { packageManager.getPackageInfo(EUMETER, 0) }.isSuccess
+    private fun isEusyncInstalled(): Boolean = runCatching { packageManager.getPackageInfo("com.eumeter.eusync", 0) }.isSuccess
 
     /**
      * CONNECT EUMETER'S FOLDER (Jim, 2026-11-17: "recognise it and just need
@@ -256,6 +261,7 @@ class EufilesActivity : ComponentActivity() {
         }
         override fun connectRecord() { recordLauncher.launch(null) }
         override val eumeterHere: Boolean get() = eumeterInstalled
+        override val eusyncHere: Boolean get() = eusyncInstalled
         override fun connectEumeter() = this@EufilesActivity.connectEumeter()
         override fun unlink(uid: String) { lib.unlink(uid) }
         override fun editFolder(uid: String, change: (FolderInfo) -> FolderInfo) = lib.editFolder(uid) { lf ->

@@ -435,7 +435,7 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
             onConnectRecord = { lib.connectRecordEasily() }) }
         Screen.Phone -> PhoneScreen(lib, onBack = back)
         is Screen.Recover -> RecoverScreen(lib, s, onBack = back, onRestore = { op -> p.go(Screen.Pick(op)) })
-        Screen.Marks -> MarksScreen(onBack = back)
+        Screen.Marks -> MarksScreen(eusync = lib.eusyncHere, onBack = back)
         is Screen.Report -> ReportScreen(lib, s.deviceId, onBack = back,
             onFile = { inv, e -> p.go(Screen.Folder(inv.source.deviceId, inv.source.uid, e.parent)) })
         Screen.Settings -> SettingsScreen(lib, prefs, onBack = back, onConnectRecord = { lib.connectRecord() },
@@ -728,7 +728,9 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
         // the bar's arrow: up a folder; from the folder's top, back to where it was opened from
         TopBar(inv.source.name, "${inv.source.deviceName} · ${inv.source.provider}" + if (local == null) " · as of ${ago(inv.source.indexedAt)}" else "",
             onBack = { if (s.dir.isEmpty()) onBack() else onUp(s.dir.substringBeforeLast('/', "")) }, up = s.dir.isNotEmpty())
-        KeptStrip(inv.source, isLocal = local != null) { if (local != null) backupSheet = true }
+        // the backup is eusync's to carry: offered only with eusync here, or to a folder whose backup is already on (to turn it off)
+        val offerBackup = local != null && (lib.eusyncHere || inv.source.backup)
+        KeptStrip(inv.source, isLocal = local != null, offerBackup = offerBackup, eusync = lib.eusyncHere) { if (offerBackup) backupSheet = true }
         if (removed.isNotEmpty()) Text(counted(removed.size, "deleted file") + (if (removed.size == 1) " is" else " are") + " still in the backup — recover…",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.fillMaxWidth().clickable(onClick = onRecover).padding(horizontal = 16.dp, vertical = 8.dp))
@@ -772,7 +774,7 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
             if (inBackup && !e.isDir) action("Open the backup copy") { openBackup(e) }
             if (inBackup) action("Restore a copy to this device…") { onCopyMove(Op(false, s.uid, e, fromDevice = s.deviceId)) }
             if (!e.isDir) action("Where is it kept?") { infoFor = e }
-            if (!inBackup) Text("Only its name and size are known here — it isn't backed up with eusync, so there's no copy to open.",
+            if (!inBackup) Text("Only its name and size are known here — it isn't backed up" + (if (lib.eusyncHere) " with eusync" else "") + ", so there's no copy to open.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             Spacer(Modifier.height(24.dp))
         }
@@ -870,19 +872,19 @@ internal fun FileMarks(locs: List<Catalog.Location>, folder: com.eumeter.ui.file
 
 /** Under a folder's title: where its files are kept, in words, with the marks. Tap (this device) to change backup. */
 @Composable
-private fun KeptStrip(s: com.eumeter.ui.files.core.InvSource, isLocal: Boolean, onTap: () -> Unit) {
+private fun KeptStrip(s: com.eumeter.ui.files.core.InvSource, isLocal: Boolean, offerBackup: Boolean, eusync: Boolean, onTap: () -> Unit) {
     val words = buildList {
         if (s.cloudBacked) add("kept in ${s.provider}")
-        if (s.backup) add(if (s.backedUpAt > 0) "backed up with eusync ${ago(s.backedUpAt)}" else "backup starting")
+        if (s.backup) add(if (s.backedUpAt > 0) "backed up${if (eusync) " with eusync" else ""} ${ago(s.backedUpAt)}" else "backup starting")
         if (isEmpty()) add(if (isLocal) "only on this device — not backed up" else "only on ${s.deviceName} — not backed up")
     }
-    Row(Modifier.fillMaxWidth().clickable(enabled = isLocal, onClick = onTap).padding(horizontal = 16.dp, vertical = 6.dp),
+    Row(Modifier.fillMaxWidth().clickable(enabled = offerBackup, onClick = onTap).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         FolderMarks(s)
         Spacer(Modifier.width(8.dp))
         Text(words.joinToString(" · ").replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        if (isLocal) Text("Backup…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        if (offerBackup) Text("Backup…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -1090,7 +1092,8 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 Text(if (!lib.recordConnected) "Not connected — this device's folders are listed only here."
-                    else "Connected — each device lists its folders there, and eusync carries the lists.",
+                    else if (lib.eusyncHere) "Connected — each device lists its folders there, and eusync carries the lists."
+                    else "Connected — this device lists its folders there.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 // eumeter on this device: its own folder in one step; any other folder stays possible
                 // the section's act while nothing is connected (tonal); once connected, changing it is the lesser act (FAMILY_UI §10)
@@ -1116,7 +1119,7 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
                     Text("Kept in the cloud by its app", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     EuSwitch(checked = f.cloud, onCheckedChange = { c -> lib.editFolder(f.uid) { it.copy(cloud = c) } })
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (lib.eusyncHere || f.backup) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Back up with eusync", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Text(if (f.backup) "On" else "Off", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -1130,7 +1133,9 @@ private fun SettingsScreen(lib: FilesHost, prefs: UiPrefs, onBack: () -> Unit, o
         item { TextButton(onClick = onMarks, modifier = Modifier.padding(horizontal = 12.dp)) { EuLabel("What the marks mean") } }
         item {
             Text("eufiles has no internet access. Dropbox, Drive and servers reach it as folders their own apps keep in sync; " +
-                "the lists of what's where travel with your eumeter folder through eusync. Files themselves never leave their folder unless you copy or move them.",
+                (if (lib.eusyncHere) "the lists of what's where travel with your eumeter folder through eusync. "
+                else "the lists of what's where are kept in your eumeter folder. ") +
+                "Files themselves never leave their folder unless you copy or move them.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
         }
     }
@@ -1267,7 +1272,7 @@ private fun RecoverScreen(lib: FilesHost, s: Screen.Recover, onBack: () -> Unit,
 // ── what the marks mean ─────────────────────────────────────────────────────
 
 @Composable
-private fun MarksScreen(onBack: () -> Unit) {
+private fun MarksScreen(eusync: Boolean, onBack: () -> Unit) {
     @Composable fun line(kind: MarkKind, title: String, body: String) = Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
         Box(Modifier.padding(top = 2.dp)) { Mark(kind, null) }
         Spacer(Modifier.width(14.dp))
@@ -1276,11 +1281,11 @@ private fun MarksScreen(onBack: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize()) {
         item { TopBar("What the marks mean", onBack = onBack) }
         item { Quiet("Every file and folder shows where it's kept — one mark per place, so a file can have several.") }
-        item { line(MarkKind.CLOUD, "Kept by a cloud service", "Dropbox, Google Drive and the like keep it — it survives losing this device, and it's on every device where that app is set up. No eusync backup needed, unless you want it on a device without that app.") }
-        item { line(MarkKind.BACKUP, "In your eumeter backup", "eufiles copied it into your eumeter folder and eusync carries it to your other devices. Deleted or changed files keep their earlier copies, so accidents can be undone.") }
+        item { line(MarkKind.CLOUD, "Kept by a cloud service", "Dropbox, Google Drive and the like keep it — it survives losing this device, and it's on every device where that app is set up." + (if (eusync) " No eusync backup needed, unless you want it on a device without that app." else "")) }
+        item { line(MarkKind.BACKUP, "In your eumeter backup", "eufiles copied it into your eumeter folder" + (if (eusync) " and eusync carries it to your other devices" else "") + ". Deleted or changed files keep their earlier copies, so accidents can be undone.") }
         item { line(MarkKind.BACKUP_PENDING, "Backup not finished", "Backup is on, but the first copy hasn't completed yet.") }
         item { line(MarkKind.DEVICE, "Also on another device", "The same file (same name and size) is listed on another of your devices.") }
-        item { line(MarkKind.ONLY_HERE, "Only here", "Not kept anywhere else eufiles can see. If this device is lost, so is this. Turn on “Back up with eusync” for its folder to keep a copy. Shown on a folder kept nowhere else, and on a file left out of a folder that is kept — not on every file of a folder that is only here.") }
+        item { line(MarkKind.ONLY_HERE, "Only here", "Not kept anywhere else eufiles can see. If this device is lost, so is this." + (if (eusync) " Turn on “Back up with eusync” for its folder to keep a copy." else "") + " Shown on a folder kept nowhere else, and on a file left out of a folder that is kept — not on every file of a folder that is only here.") }
         item { Spacer(Modifier.height(32.dp)) }
     }
 }

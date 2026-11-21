@@ -51,6 +51,14 @@ interface FilesHost {
      */
     val eumeterHere: Boolean get() = false
     fun connectEumeter() {}
+    /**
+     * eusync is installed on this device. Without it eufiles never offers
+     * "Back up with eusync" nor says that eusync carries anything (Jim's
+     * rule: eusync is never brought up unprompted; local-only is first-class).
+     * A folder whose backup is already on keeps its switch, so it can be
+     * turned off.
+     */
+    val eusyncHere: Boolean get() = false
     /** Connect the eumeter folder the shortest way this device has. */
     fun connectRecordEasily() { if (eumeterHere) connectEumeter() else connectRecord() }
     fun unlink(uid: String)

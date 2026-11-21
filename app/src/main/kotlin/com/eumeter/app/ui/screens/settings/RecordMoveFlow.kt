@@ -207,21 +207,30 @@ fun RecordMoveFlow(viewModel: SettingsViewModel = hiltViewModel()) {
     }
 
     if (done) {
+        val eusyncHere = remember {
+            runCatching { context.packageManager.getPackageInfo("com.eumeter.eusync", 0) }.isSuccess
+        }
         AlertDialog(
             onDismissRequest = { done = false; active = false },
             title = { Text("Your record lives on this phone now") },
             text = {
                 Text(
-                    "Everything was copied into $landedLabel — files and " +
+                    if (eusyncHere) "Everything was copied into $landedLabel — files and " +
                         "subfolders all neatly inside it. Your old cloud folder " +
                         "was not touched; it stays as a safe snapshot. Last " +
                         "step: open eusync — it's prepared to confirm the new " +
                         "folder and set up the carrying (a folder eusync keeps " +
-                        "in your Drive, or your own server).",
+                        "in your Drive, or your own server)."
+                    // Without eusync: no last step to point at (eusync is never
+                    // pushed outside Settings' eusync area). Local is complete.
+                    else "Everything was copied into $landedLabel — files and " +
+                        "subfolders all neatly inside it. Your old cloud folder " +
+                        "was not touched; it stays as a safe snapshot.",
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                if (!eusyncHere) TextButton(onClick = { done = false; active = false }) { EuLabel("Done") }
+                else TextButton(onClick = {
                     done = false
                     active = false
                     context.packageManager
@@ -233,7 +242,7 @@ fun RecordMoveFlow(viewModel: SettingsViewModel = hiltViewModel()) {
                 }) { EuLabel("Open eusync") }
             },
             dismissButton = {
-                TextButton(onClick = { done = false; active = false }) { EuLabel("Later") }
+                if (eusyncHere) TextButton(onClick = { done = false; active = false }) { EuLabel("Later") }
             },
         )
     }

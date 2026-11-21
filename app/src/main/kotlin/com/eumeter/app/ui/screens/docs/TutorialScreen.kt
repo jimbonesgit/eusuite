@@ -59,7 +59,14 @@ class TutorialViewModel @Inject constructor(
 
 private data class TutorialPage(val title: String, val paragraphs: List<String>)
 
-private val PAGES = listOf(
+/**
+ * The tour's pages. The eusync page — and every mention of eusync on the
+ * folder page — appears only when eusync is installed: local-only use is
+ * first-class, and a tour must not tell someone without the companion that
+ * all sync "goes through" an app they chose not to have (Jim's rule:
+ * eusync is never brought up unprompted).
+ */
+private fun tourPages(eusyncInstalled: Boolean): List<TutorialPage> = listOfNotNull(
     TutorialPage(
         "eumeter",
         listOf(
@@ -103,7 +110,7 @@ private val PAGES = listOf(
             "Point Settings at a backup folder and your record writes there as plain files — merged carefully, never overwritten. \"How data is recorded\" in Settings documents every field.",
         ),
     ),
-    TutorialPage(
+    if (!eusyncInstalled) null else TutorialPage(
         "Other devices & sharing — eusync",
         listOf(
             "eumeter records; eusync carries. Your record lives in a folder on this phone, and ALL backup and sync — your record between devices, shared rooms between people — go through the eusync companion app. eumeter itself never touches the internet.",
@@ -113,10 +120,14 @@ private val PAGES = listOf(
         ),
     ),
     TutorialPage(
-        "Where your record lives",
+        FOLDER_PAGE_TITLE,
         listOf(
-            "Pick a folder now and everything you record is written there as plain files you can open, copy and keep — and it is what eusync carries to your other devices.",
-            "Without one, eumeter still records perfectly well, but only inside the app: nothing to back up by hand, and nothing for eusync to carry until you choose one in Settings.",
+            if (eusyncInstalled)
+                "Pick a folder now and everything you record is written there as plain files you can open, copy and keep — and it is what eusync carries to your other devices."
+            else "Pick a folder now and everything you record is written there as plain files you can open, copy and keep.",
+            if (eusyncInstalled)
+                "Without one, eumeter still records perfectly well, but only inside the app: nothing to back up by hand, and nothing for eusync to carry until you choose one in Settings."
+            else "Without one, eumeter still records perfectly well, but only inside the app: nothing to back up by hand until you choose one in Settings.",
             "Somewhere ordinary is right — Documents is the usual answer. eumeter makes its own folder inside whatever you pick.",
         ),
     ),
@@ -129,14 +140,21 @@ private val PAGES = listOf(
     ),
 )
 
-/** Index of the page that offers the folder picker — see [TutorialScreen]. */
-private val FOLDER_PAGE = PAGES.indexOfFirst { it.title == "Where your record lives" }
+private const val FOLDER_PAGE_TITLE = "Where your record lives"
 
 @Composable
 fun TutorialScreen(
     onDone: () -> Unit,
     viewModel: TutorialViewModel = hiltViewModel(),
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val PAGES = androidx.compose.runtime.remember {
+        tourPages(runCatching {
+            context.packageManager.getPackageInfo("com.eumeter.eusync", 0)
+        }.isSuccess)
+    }
+    /** Index of the page that offers the folder picker. */
+    val FOLDER_PAGE = PAGES.indexOfFirst { it.title == FOLDER_PAGE_TITLE }
     val pagerState = rememberPagerState { PAGES.size }
     val scope      = rememberCoroutineScope()
     val finish = {
@@ -153,7 +171,6 @@ fun TutorialScreen(
     //
     // OFFERED, NOT FORCED: local-only use is first-class, so this page can be
     // walked straight past. What it must not be is invisible.
-    val context = androidx.compose.ui.platform.LocalContext.current
     val folderUri by viewModel.storageFolderUri.collectAsState(initial = null)
     val folderPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),

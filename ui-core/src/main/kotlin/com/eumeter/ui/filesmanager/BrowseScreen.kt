@@ -761,7 +761,7 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     val what = if (targets.size == 1) "“${targets[0].name}”" else counted(targets.size, "item")
                     // in eumeter's folder: what refers to it, and that the deletion travels
                     val extra = targets.mapNotNull { i -> RecordRoles.whereOf(lib, i)?.let { w ->
-                        com.eumeter.ui.files.core.RecordParts.rawDeleteWords(w, roles[keyOf(i)]?.cabinetName) } }.filter { it.isNotEmpty() }.distinct()
+                        com.eumeter.ui.files.core.RecordParts.rawDeleteWords(w, roles[keyOf(i)]?.cabinetName, lib.eusyncHere) } }.filter { it.isNotEmpty() }.distinct()
                     AlertDialog(onDismissRequest = { asking = null }, title = { Text("Delete $what?") },
                         text = { Text((listOf(lib.deleteWords(targets)) + extra).joinToString("\n\n")) },
                         confirmButton = { TextButton(onClick = { asking = null; val c = targets; selected = emptySet(); trashWithUndo(c) }) {
@@ -868,7 +868,7 @@ private fun EumeterDeleteDialog(lib: FilesHost, item: Item, role: RecordRole?, o
             ask != null -> "eumeter keeps $what in its record, so eumeter does the deleting. " +
                 (if (lib.recordConnected) "This eumeter can't be asked from eufiles yet" + (if (lib.deviceNoun == "computer") " (or isn't running)" else "") +
                     " — delete it in eumeter." else "Delete it in eumeter.")
-            where != null -> com.eumeter.ui.files.core.RecordParts.whyNot(where).ifEmpty { "eumeter keeps this." }
+            where != null -> com.eumeter.ui.files.core.RecordParts.whyNot(where, lib.eusyncHere).ifEmpty { "eumeter keeps this." }
             else -> "eumeter keeps this in its record — change it in eumeter."
         }
         AlertDialog(onDismissRequest = onDone, title = { Text("“${item.name}” stays") }, text = { Text(why) },

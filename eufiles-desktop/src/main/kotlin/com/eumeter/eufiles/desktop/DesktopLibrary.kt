@@ -126,6 +126,8 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     override fun isPlaceLinked(place: UsualPlace) = deskFolders.any { it.path == place.id }
     override val deletesToTrash: Boolean = runCatching { ProcessBuilder("gio", "help").start().waitFor() == 0 }.getOrDefault(false)
     override val canShare = false
+    /** eusync installed (its .deb): only then is "Back up with eusync" offered. */
+    override val eusyncHere: Boolean get() = File("/opt/eusync/bin/eusync").exists()
 
     init { refresh() }
 

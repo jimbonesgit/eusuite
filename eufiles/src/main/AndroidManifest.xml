@@ -30,6 +30,8 @@
         <package android:name="com.eumeter.euview" />
         <!-- to see that eumeter is on this phone and ask it where its folder is -->
         <package android:name="com.eumeter.app" />
+        <!-- "Back up with eusync" is offered only when eusync is on this phone -->
+        <package android:name="com.eumeter.eusync" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="*/*" />
