@@ -323,7 +323,7 @@ fun YearChart(
     q: Array<FloatArray>, lines: List<YearLine>, today: Int, units: Units, colors: GraphColors, monthLetter: (Int) -> String, modifier: Modifier = Modifier,
     cursor: Int? = null, onCursor: ((Int) -> Unit)? = null, rain: Boolean = false,
 ) {
-    val tm = rememberTextMeasurer()
+    val tm = rememberTextMeasurer(cacheSize = 64)
     val small = TextStyle(fontSize = 11.sp, color = colors.muted)
     val send by rememberUpdatedState(onCursor)
     val touch = if (onCursor == null) Modifier else Modifier
@@ -399,7 +399,7 @@ fun YearChart(
  */
 @Composable
 fun BoxStrip(d: Dist, ticks: List<Float>, marker: Float?, markerLabel: String, color: Color, units: Units, colors: GraphColors, modifier: Modifier = Modifier) {
-    val tm = rememberTextMeasurer()
+    val tm = rememberTextMeasurer(cacheSize = 64)
     val small = TextStyle(fontSize = 11.sp, color = colors.muted)
     val bright = TextStyle(fontSize = 12.sp, color = colors.text)
     Canvas(modifier) {
@@ -447,7 +447,7 @@ fun BoxStrip(d: Dist, ticks: List<Float>, marker: Float?, markerLabel: String, c
 /** The twelve months side by side: each month's daily highs ([high]) and lows ([low]) as a box and line, like [BoxStrip] stood up; the scale at the left. */
 @Composable
 fun MonthBoxes(high: List<Dist?>, low: List<Dist?>, units: Units, colors: GraphColors, monthLetter: (Int) -> String, modifier: Modifier = Modifier) {
-    val tm = rememberTextMeasurer()
+    val tm = rememberTextMeasurer(cacheSize = 64)
     val small = TextStyle(fontSize = 11.sp, color = colors.muted)
     Canvas(modifier) {
         val axis = 18.dp.toPx()
@@ -479,7 +479,7 @@ fun MonthBoxes(high: List<Dist?>, low: List<Dist?>, units: Units, colors: GraphC
 /** Each year's average as a point, and the fitted line ([perDecade], from [trendPerDecade]) through them; the scale at the left. */
 @Composable
 fun YearsChart(stats: List<YearStat>, perDecade: Float?, units: Units, colors: GraphColors, modifier: Modifier = Modifier) {
-    val tm = rememberTextMeasurer()
+    val tm = rememberTextMeasurer(cacheSize = 64)
     val small = TextStyle(fontSize = 11.sp, color = colors.muted)
     Canvas(modifier) {
         if (stats.size < 2) return@Canvas
@@ -511,7 +511,7 @@ fun YearsChart(stats: List<YearStat>, perDecade: Float?, units: Units, colors: G
 /** Rain by month: what is usual (wide, faint) and what fell this year (narrow, in front); the scale at the left. */
 @Composable
 fun MonthBars(usual: FloatArray, now: FloatArray, colors: GraphColors, monthLetter: (Int) -> String, modifier: Modifier = Modifier, units: Units = Units()) {
-    val tm = rememberTextMeasurer()
+    val tm = rememberTextMeasurer(cacheSize = 64)
     val small = TextStyle(fontSize = 11.sp, color = colors.muted)
     Canvas(modifier) {
         val axis = 18.dp.toPx()

@@ -1,16 +1,17 @@
 package com.eumeter.euweather
 
 import com.eumeter.common.Csv
-import com.eumeter.euweather.core.Chart
 import com.eumeter.euweather.core.DayTable
 import com.eumeter.euweather.core.Exploration
-import com.eumeter.euweather.core.GroupBy
+import com.eumeter.euweather.core.Across
+import com.eumeter.euweather.core.Form
+import com.eumeter.euweather.core.Grain
+import com.eumeter.euweather.core.Query
+import com.eumeter.euweather.core.Stat
 import com.eumeter.euweather.core.Kind
 import com.eumeter.euweather.core.Measure
 import com.eumeter.euweather.core.Period
 import com.eumeter.euweather.core.Place
-import com.eumeter.euweather.core.PlaceDays
-import com.eumeter.euweather.core.PlotSpec
 import com.eumeter.euweather.core.RowTest
 import com.eumeter.euweather.core.Season
 import com.eumeter.euweather.core.Step
@@ -19,23 +20,17 @@ import com.eumeter.euweather.core.TableCol
 import com.eumeter.euweather.core.TableView
 import com.eumeter.euweather.core.TempUnit
 import com.eumeter.euweather.core.Units
-import com.eumeter.euweather.core.XKind
 import com.eumeter.euweather.core.arrangeRows
 import com.eumeter.euweather.core.buckets
 import com.eumeter.euweather.core.csvNumber
 import com.eumeter.euweather.core.daysIn
 import com.eumeter.euweather.core.expectedDays
-import com.eumeter.euweather.core.fit
 import com.eumeter.euweather.core.mergeDays
-import com.eumeter.euweather.core.nearestIndex
 import com.eumeter.euweather.core.parseDayTable
 import com.eumeter.euweather.core.parseFilter
-import com.eumeter.euweather.core.shapePlot
 import com.eumeter.euweather.core.show
 import com.eumeter.euweather.core.slot
 import com.eumeter.euweather.core.tableCsvRows
-import com.eumeter.euweather.core.xRange
-import com.eumeter.euweather.core.yRange
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -188,73 +183,6 @@ class ExplorerTest {
         assertEquals(31 + 29 + 31, expectedDays(2000, Step.YEAR, Period(2000, 2000, Season.WINTER.months)))
     }
 
-    // ── Drawings ──
-
-    @Test fun overTimeIsALinePerPlaceAndQuantity() {
-        val a = PlaceDays("A", synth(2000..2002)); val b = PlaceDays("B", synth(2000..2002, offset = 5f))
-        val d = shapePlot(PlotSpec(Chart.TIME, listOf(Measure.HIGH, Measure.RAIN), step = Step.YEAR), listOf(a, b), Period(2000, 2002))
-        // Degrees and millimetres never share a scale: a panel each.
-        assertEquals(listOf(Kind.TEMP, Kind.RAIN), d.panels.map { it.kind })
-        val temp = d.panels[0]
-        assertEquals(XKind.DATE, temp.xKind)
-        assertEquals(listOf("A", "B"), temp.series.map { it.label })
-        assertEquals(3, temp.series[0].ys.size)
-        assertEquals(5f, temp.series[1].ys[0] - temp.series[0].ys[0], 1e-3f)
-        assertEquals(LocalDate.of(2000, 1, 1).toEpochDay().toFloat(), temp.series[0].xs[0], 0f)
-        assertEquals(2, d.basis.size); assertEquals(366 + 365 + 365, d.basis[0].days)
-        val (lo, hi) = xRange(temp)!!
-        assertTrue(hi > lo)
-    }
-
-    @Test fun throughTheYearIsTheSpreadAcrossYearsWithYearsLaidOver() {
-        val t = synth(1995..2004)
-        val d = shapePlot(PlotSpec(Chart.YEAR, listOf(Measure.HIGH), step = Step.MONTH, highlight = setOf(2004)), listOf(PlaceDays("A", t)), Period(1995, 2003))
-        val p = d.panels.single()
-        assertEquals(XKind.MONTH, p.xKind)
-        val band = p.series[0]
-        assertNotNull(band.band)
-        assertEquals(9, band.n!![0])                       // nine Januaries, one per year
-        val q = band.band!!
-        for (m in 0 until 12) assertTrue(q[0][m] <= q[1][m] && q[1][m] <= q[2][m] && q[2][m] <= q[3][m] && q[3][m] <= q[4][m])
-        // 2004 lies outside the spread's years but is drawn over it — warmer than its median, by the made-up warming.
-        val y2004 = p.series.single { it.year == 2004 }
-        assertTrue(y2004.ys[6] > q[2][6])
-        // By day: totals become running totals since 1 January.
-        val r = shapePlot(PlotSpec(Chart.YEAR, listOf(Measure.RAIN), step = Step.DAY), listOf(PlaceDays("A", t)), Period(1995, 2003)).panels.single()
-        assertEquals(XKind.SLOT, r.xKind)
-        val med = r.series[0].band!![2]
-        assertTrue(med[364] > med[30] && med[30] > med[0])
-        assertEquals(0, nearestIndex(r.series[0], -3f))
-    }
-
-    @Test fun aSpreadIsBoxesByMonthYearOrPlace() {
-        val a = PlaceDays("A", synth(2000..2001)); val b = PlaceDays("B", synth(2000..2001, offset = 3f))
-        val byMonth = shapePlot(PlotSpec(Chart.BOX, listOf(Measure.HIGH), step = Step.DAY, group = GroupBy.MONTH), listOf(a), Period(2000, 2001)).panels.single()
-        assertEquals(12, byMonth.groups.size); assertEquals(12, byMonth.boxes.size)
-        assertEquals(31 + 31, byMonth.boxes[0].dist.n)
-        val byPlace = shapePlot(PlotSpec(Chart.BOX, listOf(Measure.HIGH), step = Step.DAY, group = GroupBy.PLACE), listOf(a, b), Period(2000, 2001)).panels.single()
-        assertEquals(listOf("A", "B"), byPlace.groups)
-        assertEquals(3f, byPlace.boxes[1].dist.p50 - byPlace.boxes[0].dist.p50, 0.01f)
-        val byYear = shapePlot(PlotSpec(Chart.BOX, listOf(Measure.RAIN), step = Step.MONTH, group = GroupBy.YEAR), listOf(a), Period(2000, 2001)).panels.single()
-        assertEquals(listOf("2000", "2001"), byYear.groups)
-        assertEquals(12, byYear.boxes[0].dist.n)            // twelve monthly totals in each year's box
-        assertNotNull(yRange(byYear)); assertEquals(0f, yRange(byYear)!!.first, 0f)
-    }
-
-    @Test fun aScatterPairsTheSameStepAndFitsALine() {
-        val t = synth(2000..2002)
-        val d = shapePlot(PlotSpec(Chart.SCATTER, listOf(Measure.LOW), xMeasure = Measure.HIGH, step = Step.MONTH), listOf(PlaceDays("A", t)), Period(2000, 2002))
-        val s = d.panels.single().series.single()
-        assertEquals(36, s.xs.size)
-        val f = fit(s.xs, s.ys)!!
-        // Lows are highs less 8°, exactly: r = 1, slope 1, intercept −8.
-        assertEquals(1f, f.r, 1e-4f); assertEquals(1f, f.slope, 1e-3f); assertEquals(-8f, f.intercept, 1e-2f)
-        assertNull(fit(floatArrayOf(1f, 2f), floatArrayOf(1f, 2f)))
-        // Asked for what a place doesn't have: said, not drawn.
-        val miss = shapePlot(PlotSpec(Chart.SCATTER, listOf(Measure.SUN), xMeasure = Measure.HIGH), listOf(PlaceDays("A", t)), Period(2000, 2002))
-        assertEquals(listOf("Sunshine at A"), miss.missing)
-    }
-
     @Test fun unitsAreShownTheWayThePersonReadsThem() {
         val f = Units(temp = TempUnit.F)
         assertEquals(50f, f.show(Kind.TEMP, 10f), 1e-4f)
@@ -268,12 +196,15 @@ class ExplorerTest {
         val e = Exploration(
             listOf(Place("Berlin", "DE", 52.52, 13.41), Place("Spot", "", -33.87, 151.21)),
             Period(1991, 2020, setOf(6, 7, 8), LocalDate.of(2003, 8, 1), LocalDate.of(2003, 8, 20)),
-            PlotSpec(Chart.BOX, listOf(Measure.RAIN, Measure.SUN), Measure.LOW, Step.MONTH, GroupBy.SEASON, setOf(2003, 2018)),
+            Query(Measure.LOW, Stat.FIRST_BELOW, -2f, Across.TIME, Grain.YEAR, Measure.RAIN, Form.POINTS, 1951..1980, setOf(2003, 2018), trend = false),
         )
         assertEquals(e, Exploration.parse(e.toJson()))
         // Anything unreadable is the plain default, never a crash.
         assertEquals(Exploration(), Exploration.parse("{not json"))
         assertEquals(Exploration(), Exploration.parse(null))
-        assertEquals(listOf(Measure.HIGH), Exploration.parse("""{"measures":["nope"]}""").spec.measures)
+        assertEquals(Measure.HIGH, Exploration.parse("""{"v":2,"y":"nope"}""").query.y)
+        // One kept before the redesign keeps its places and days; its question starts plain.
+        val old = Exploration.parse("""{"places":[{"name":"Berlin","detail":"","lat":52.5,"lon":13.4}],"period":{"fromYear":1991,"toYear":2020,"months":[]},"chart":"BOX","measures":["rain"],"highlight":[2003]}""")
+        assertEquals(1, old.places.size); assertEquals(1991, old.period!!.fromYear); assertEquals(Query(highlight = setOf(2003)), old.query)
     }
 }

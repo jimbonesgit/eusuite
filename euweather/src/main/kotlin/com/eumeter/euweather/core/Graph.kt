@@ -139,7 +139,7 @@ fun Meteogram(
     @Suppress("NAME_SHADOWING") val spread = spread?.takeIf { it.fits(h.size) }
     @Suppress("NAME_SHADOWING") val air = air?.takeIf { it.size == h.size }
     val strips = Line.entries.filter { it.strip && it in lines }
-    val tm = rememberTextMeasurer()
+    val tm = rememberTextMeasurer(cacheSize = 64)
     val small = TextStyle(fontSize = 11.sp, color = colors.muted)
     val value = TextStyle(fontSize = 12.sp, color = colors.text)
     val send by rememberUpdatedState(onCursor)

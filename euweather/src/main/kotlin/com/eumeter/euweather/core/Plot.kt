@@ -3,63 +3,142 @@ package com.eumeter.euweather.core
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
- * THE EXPLORER'S PLOT: one [PlotPanel] drawn — lines along dates, spreads
- * through the year (five-quantile bands), boxes, a scatter with its fitted
- * line, or bars. The same scale rules as every graph in the app ([yAxis],
- * [niceTicks]); the colours come from the caller, one per series.
+ * THE EXPLORER'S PLOT: one [PlotPanel] drawn — lines (with their spread as
+ * bands), points, bars (a histogram's too), boxes; a fitted trend dashed
+ * over a line along time. The same scale rules as every graph in the app
+ * ([niceTicks]); colours come from the caller, one per series.
  *
- * A tap or a sideways drag puts the cursor on an x ([onCursor] gets it in
- * the panel's own x numbers; for boxes, the group's index) — whoever draws
- * the figures under the plot reads them there ([readAt]).
+ * FAST BY CONSTRUCTION (2026-11-21): the plot itself is drawn ONCE per
+ * size and data into a layer ([drawWithCache]); a tap or a drag only moves
+ * the cursor, drawn on its own canvas above — the thousands of points and
+ * the axis labels are not redrawn or re-measured per frame. Long lines are
+ * thinned to the screen's columns ([decimate]: lowest and highest of each
+ * column kept), points go in one call.
+ *
+ * NOTHING OVERFLOWS: the scale's gutter is as wide as its widest figure
+ * (dates included) at the person's font size; labels along x are spaced by
+ * their measured width, never laid over each other.
  */
+
+/** The x of a plot: what its numbers are. YEAR = year numbers; DATE = epoch days; SLOT = day of the year; MONTH 1–12; HOUR 0–23. */
+enum class XKind { DATE, YEAR, SLOT, MONTH, HOUR, VALUE, GROUP }
+
+/** One line, set of points or band. [band] (when there) is the five [QUANTILES] per x, aligned with [xs]. [place] indexes the answer's sources. */
+class PlotSeries(
+    val label: String,
+    val place: Int,
+    val measure: Measure,
+    val xs: FloatArray,
+    val ys: FloatArray,
+    val band: Array<FloatArray>? = null,
+    /** How many values each x rests on. */
+    val n: IntArray? = null,
+    /** A year laid over a spread: drawn thin. */
+    val year: Int? = null,
+)
+
+/** One box of a spread: its group, whose ([place] = source, [measure]), and the distribution. */
+class PlotBox(val group: String, val groupIndex: Int, val place: Int, val measure: Measure, val dist: Dist)
+
+/** The one panel of an answer. [unit] replaces the quantity's own unit when the figure is a count, a share or a date. */
+class PlotPanel(
+    val kind: Kind,
+    val xKind: XKind,
+    val series: List<PlotSeries> = emptyList(),
+    val boxes: List<PlotBox> = emptyList(),
+    /** The names of the groups along x, for boxes. */
+    val groups: List<String> = emptyList(),
+    /** For VALUE x: what its numbers are measured in. */
+    val xValueKind: Kind? = null,
+    val xTitle: String = "",
+    val form: Form = Form.LINE,
+    /** A histogram's bin width (NaN = not a histogram). */
+    val binWidth: Float = Float.NaN,
+    /** For dates up the scale: the month the day numbers count from. */
+    val origin: Int = 1,
+    val unit: String? = null,
+    /** What each source (a box's [PlotBox.place]) is called, for the legend and the readout. */
+    val boxLabels: List<String> = emptyList(),
+)
+
+/** A scatter's or a trend's fit: how many points, Pearson's r, and the least-squares slope (y per x). */
+class Fit(val n: Int, val r: Float, val slope: Float, val intercept: Float)
+
+fun fit(xs: FloatArray, ys: FloatArray): Fit? {
+    var n = 0; var sx = 0.0; var sy = 0.0
+    for (i in xs.indices) if (!xs[i].isNaN() && !ys[i].isNaN()) { n++; sx += xs[i]; sy += ys[i] }
+    if (n < 3) return null
+    val mx = sx / n; val my = sy / n
+    var sxx = 0.0; var syy = 0.0; var sxy = 0.0
+    for (i in xs.indices) if (!xs[i].isNaN() && !ys[i].isNaN()) { val dx = xs[i] - mx; val dy = ys[i] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy }
+    if (sxx == 0.0) return null
+    val slope = sxy / sxx
+    val r = if (syy == 0.0) 0.0 else sxy / sqrt(sxx * syy)
+    return Fit(n, r.toFloat(), slope.toFloat(), (my - slope * mx).toFloat())
+}
+
+/** What a plot was made from, to be said under it: per series, how many days, which dates, how many steps left out as incomplete. */
+class PlotBasis(val place: String, val days: Int, val first: LocalDate?, val last: LocalDate?, val leftOut: Int)
 
 /** The x range of a panel: (lowest, highest), from what is drawn. */
 fun xRange(p: PlotPanel): Pair<Float, Float>? = when (p.xKind) {
     XKind.SLOT -> 0f to (SLOTS - 1).toFloat()
     XKind.MONTH -> 1f to 12f
+    XKind.HOUR -> 0f to 23f
     XKind.GROUP -> if (p.groups.isEmpty()) null else 0f to (p.groups.size - 1).toFloat()
     else -> {
         var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
-        for (s in p.series) for (i in s.xs.indices) if (!s.xs[i].isNaN() && (p.xKind != XKind.DATE || !s.ys[i].isNaN())) { lo = min(lo, s.xs[i]); hi = max(hi, s.xs[i]) }
-        if (lo > hi) null else lo to hi
+        for (s in p.series) for (i in s.xs.indices) if (!s.xs[i].isNaN() && !s.ys[i].isNaN()) { lo = min(lo, s.xs[i]); hi = max(hi, s.xs[i]) }
+        if (!p.binWidth.isNaN() && lo <= hi) { lo -= p.binWidth / 2; hi += p.binWidth / 2 }
+        if (lo > hi) null else if (hi - lo < 1e-3f) (lo - 1f) to (hi + 1f) else lo to hi
     }
 }
 
-/** The y range of a panel in kept units (degrees C, mm …), bands and boxes included. Totals and hours start at zero. */
+/** The y range in kept units, bands and boxes included. Totals, counts, shares and hours start at zero. */
 fun yRange(p: PlotPanel): Pair<Float, Float>? {
     var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
     fun take(v: Float) { if (!v.isNaN()) { lo = min(lo, v); hi = max(hi, v) } }
-    for (s in p.series) {
-        if (p.xKind == XKind.VALUE) for (v in s.ys) take(v)
-        else { for (v in s.ys) take(v); s.band?.let { b -> for (v in b[0]) take(v); for (v in b[4]) take(v) } }
-    }
+    for (s in p.series) { for (v in s.ys) take(v); s.band?.let { b -> for (v in b[0]) take(v); for (v in b[4]) take(v) } }
     for (b in p.boxes) { take(b.dist.min); take(b.dist.max) }
     if (lo > hi) return null
-    if (p.kind in setOf(Kind.RAIN, Kind.SNOW, Kind.HOURS, Kind.WIND)) lo = min(0f, lo)
-    if (hi - lo < 1e-3f) { hi += 1f; lo -= if (p.kind == Kind.TEMP) 1f else 0f }
+    if (p.kind in setOf(Kind.RAIN, Kind.SNOW, Kind.HOURS, Kind.WIND, Kind.COUNT, Kind.PERCENT) && lo >= 0f) lo = 0f
+    if (hi - lo < 1e-3f) { hi += 1f; lo -= if (p.kind == Kind.TEMP || p.kind == Kind.DOY) 1f else 0f }
     return lo to hi
 }
 
@@ -84,217 +163,345 @@ fun nearestPoint(p: PlotPanel, x: Float, y: Float): Pair<Int, Int>? {
     return best
 }
 
-private val SCATTER_TICKS = doubleArrayOf(1.0, 2.0, 5.0)
+private val TEMP_STEPS = doubleArrayOf(1.0, 2.0, 5.0)
+
+/** Where the plot lies inside the canvas — worked out with the static drawing, read by the cursor and the touch. */
+private class Frame {
+    var padL = 0f; var padR = 0f; var top = 0f; var h = 0f; var w = 0f
+    var xr: Pair<Float, Float>? = null; var yr: Pair<Float, Float>? = null
+    var ok = false
+}
+
+/** The x of a value in pixels, by the panel's kind. */
+private fun Frame.px(p: PlotPanel, v: Float): Float {
+    val (a, b) = xr!!
+    val span = (b - a).let { if (it <= 0f) 1f else it }
+    return when (p.xKind) {
+        XKind.GROUP -> padL + (v + 0.5f) / max(1, p.groups.size) * w
+        XKind.MONTH -> padL + (v - 0.5f) / 12f * w
+        XKind.HOUR -> padL + (v + 0.5f) / 24f * w
+        else -> if (p.form == Form.BARS || !p.binWidth.isNaN() || p.xKind == XKind.YEAR) {
+            // Bars and years sit in slots half a step in from the ends.
+            val step = barStep(p)
+            padL + (v - a + step / 2f) / (span + step) * w
+        } else padL + (v - a) / span * w
+    }
+}
+
+private fun barStep(p: PlotPanel): Float = when {
+    !p.binWidth.isNaN() -> 0f   // the bins' own edges are already in the range
+    p.xKind == XKind.YEAR -> if (p.series.any { s -> s.xs.any { (it - kotlin.math.round(it)) != 0f } }) 10f else 1f
+    else -> {
+        var d = Float.MAX_VALUE
+        for (s in p.series) for (i in 1 until s.xs.size) { val e = s.xs[i] - s.xs[i - 1]; if (e > 0f) d = min(d, e) }
+        if (d == Float.MAX_VALUE) 1f else d
+    }
+}
+
+private fun Frame.py(v: Float): Float {
+    val (lo, hi) = yr!!
+    return h - (v - lo) / (hi - lo).let { if (it == 0f) 1f else it } * (h - top)
+}
+
+/** A touch as data numbers: (x in the panel's x, y in kept units). */
+private fun Frame.toData(o: Offset, p: PlotPanel): Pair<Float, Float>? {
+    if (!ok || w <= 0f) return null
+    val (a, b) = xr!!
+    val f = ((o.x - padL) / w).coerceIn(0f, 1f)
+    val span = (b - a).let { if (it <= 0f) 1f else it }
+    val xv = when (p.xKind) {
+        XKind.GROUP -> kotlin.math.round(f * p.groups.size - 0.5f).coerceIn(0f, (p.groups.size - 1).toFloat())
+        XKind.MONTH -> kotlin.math.round(f * 12f + 0.5f).coerceIn(1f, 12f)
+        XKind.HOUR -> kotlin.math.round(f * 24f - 0.5f).coerceIn(0f, 23f)
+        else -> if (p.form == Form.BARS || !p.binWidth.isNaN() || p.xKind == XKind.YEAR) { val st = barStep(p); a - st / 2f + f * (span + st) } else a + f * span
+    }
+    val (lo, hi) = yr!!
+    val yv = lo + (h - o.y) / (h - top).let { if (it == 0f) 1f else it } * (hi - lo)
+    return xv to yv
+}
+
+/** A y figure as the scale says it: a date for dates, else the number in the person's units. */
+private fun yText(p: PlotPanel, units: Units, v: Float): String = if (p.kind == Kind.DOY) doyText(v, p.origin) else axisNumber(units.show(p.kind, v))
 
 @Composable
 fun PlotCanvas(
     panel: PlotPanel,
-    colorOf: (PlotSeries) -> Color,
-    boxColor: (PlotBox) -> Color,
+    /** One colour per series, in order. */
+    seriesColors: List<Color>,
+    /** One colour per box, in order. */
+    boxColors: List<Color>,
     units: Units,
     colors: GraphColors,
     monthLetter: (Int) -> String,
     modifier: Modifier = Modifier,
-    bars: Boolean = false,
+    trends: List<Trend> = emptyList(),
     cursor: Float? = null,
     /** A scatter's cursor is a point: its y, with [cursor] as x. */
     cursorY: Float? = null,
     onCursor: ((Float, Float) -> Unit)? = null,
 ) {
-    val tm = rememberTextMeasurer()
-    val small = TextStyle(fontSize = 11.sp, color = colors.muted)
+    // Room for every label drawn at once (the default cache keeps eight, and a plot has thirty).
+    val tm = rememberTextMeasurer(cacheSize = 96)
     val send by rememberUpdatedState(onCursor)
-    val xr = xRange(panel); val yr = yRange(panel)
-    val unit = units.unitOf(panel.kind)
-    val xUnit = panel.xMeasure?.let { units.unitOf(it.kind) }.orEmpty()
-
-    Canvas(
+    val frame = remember(panel) { Frame() }
+    val unit = panel.unit ?: units.unitOf(panel.kind)
+    // The drawing proper, made once per size and data: only these keys remake it.
+    val build = remember(panel, seriesColors, boxColors, units, colors, trends) {
+        staticPlot(panel, seriesColors, boxColors, units, colors, monthLetter, trends, unit, tm, frame)
+    }
+    Box(
         modifier
             // A TAP or a sideways drag reads the plot — never a press (a press also starts every scroll of the page).
-            .pointerInput(panel) {
-                detectTapGestures(onTap = { o -> if (xr != null && yr != null) send?.let { s -> toData(o, Size(size.width.toFloat(), size.height.toFloat()), panel, xr, yr, this)?.let { (a, b) -> s(a, b) } } })
-            }
-            .pointerInput(panel) {
-                detectHorizontalDragGestures { change, _ -> if (xr != null && yr != null) send?.let { s -> toData(change.position, Size(size.width.toFloat(), size.height.toFloat()), panel, xr, yr, this)?.let { (a, b) -> s(a, b) } } }
-            },
+            .pointerInput(panel) { detectTapGestures(onTap = { o -> frame.toData(o, panel)?.let { (a, b) -> send?.invoke(a, b) } }) }
+            .pointerInput(panel) { detectHorizontalDragGestures { change, _ -> frame.toData(change.position, panel)?.let { (a, b) -> send?.invoke(a, b) } } },
     ) {
-        if (xr == null || yr == null) return@Canvas
-        val axisH = 20.dp.toPx()
-        val padL = AXIS_GUTTER.toPx()
-        val padR = 6.dp.toPx()
-        val h = size.height - axisH
-        val top = 14.dp.toPx()
-        val (lo, hi) = yr
-        // The scale is ruled in the units SHOWN, and placed back on the kept ones.
-        val sLo = units.show(panel.kind, lo); val sHi = units.show(panel.kind, hi)
-        val ticks = niceTicks(min(sLo, sHi), max(sLo, sHi), 5, if (panel.kind == Kind.TEMP) SCATTER_TICKS else doubleArrayOf(1.0, 2.0, 2.5, 5.0))
-        fun y(v: Float) = h - 4.dp.toPx() - (v - lo) / (hi - lo) * (h - top - 4.dp.toPx())
-        fun yShown(s: Float) = y(lo + (s - sLo) / (sHi - sLo).let { if (it == 0f) 1f else it } * (hi - lo))
-        val groups = panel.xKind == XKind.GROUP
-        val span = (xr.second - xr.first).let { if (it <= 0f) 1f else it }
-        val w = size.width - padL - padR
-        // Boxes, bars and months sit in slots; dates, days of the year and values run edge to edge.
-        val slotted = groups || panel.xKind == XKind.MONTH || bars
-        val slots = if (groups) panel.groups.size.toFloat() else if (panel.xKind == XKind.MONTH) 12f else span
-        fun x(v: Float) = if (groups) padL + (v + 0.5f) / slots * w
-            else if (panel.xKind == XKind.MONTH) padL + (v - 0.5f) / 12f * w
-            else if (bars) padL + ((v - xr.first) / span * (w - 12.dp.toPx())) + 6.dp.toPx()
-            else padL + (v - xr.first) / span * w
-        yAxis(tm, ticks, ::yShown, small, padL, size.width - padR, colors.grid, unit)
-
-        // ── The x axis's labels ──
-        when (panel.xKind) {
-            XKind.SLOT -> for (m in 1..12) {
-                val k = LocalDate.of(2024, m, 1).dayOfYear - 1
-                if (m > 1) drawLine(colors.grid, Offset(x(k.toFloat()), top), Offset(x(k.toFloat()), h), 1.dp.toPx())
-                label(tm, monthLetter(m), x(k + 15f), h + 3.dp.toPx(), small, 0.5f)
+        Spacer(Modifier.fillMaxSize().drawWithCache(build))
+        // The cursor: its own small canvas, the only thing redrawn as a finger moves.
+        if (cursor != null) Canvas(Modifier.fillMaxSize()) {
+            if (!frame.ok) return@Canvas
+            if (panel.xKind == XKind.VALUE && cursorY != null && panel.binWidth.isNaN()) {
+                drawCircle(colors.text, 5.dp.toPx(), Offset(frame.px(panel, cursor), frame.py(cursorY)), style = Stroke(1.5.dp.toPx()))
+                return@Canvas
             }
-            XKind.MONTH -> for (m in 1..12) label(tm, monthLetter(m), x(m.toFloat()), h + 3.dp.toPx(), small, 0.5f)
-            XKind.GROUP -> {
-                val every = max(1, (panel.groups.size + 7) / 8)
-                for ((i, g) in panel.groups.withIndex()) if (i % every == 0) label(tm, g, x(i.toFloat()), h + 3.dp.toPx(), small, 0.5f)
-            }
-            XKind.DATE -> {
-                val d0 = LocalDate.ofEpochDay(xr.first.toLong()); val d1 = LocalDate.ofEpochDay(xr.second.toLong())
-                val years = d1.year - d0.year
-                if (years >= 2) {
-                    val yt = niceTicks(d0.year.toFloat(), d1.year.toFloat(), 6, SCATTER_TICKS)
-                    for (yv in yt) { val px = x(LocalDate.of(yv.toInt(), 1, 1).toEpochDay().toFloat()); if (px >= padL) { drawLine(colors.grid, Offset(px, top), Offset(px, h), 1.dp.toPx()); label(tm, "${yv.toInt()}", px, h + 3.dp.toPx(), small, 0.5f) } }
-                } else {
-                    var d = d0.withDayOfMonth(1)
-                    val months = (d1.year * 12 + d1.monthValue) - (d0.year * 12 + d0.monthValue) + 1
-                    val every = max(1, months / 6)
-                    var i = 0
-                    while (d <= d1) {
-                        val px = x(d.toEpochDay().toFloat())
-                        if (px >= padL && i % every == 0) { drawLine(colors.grid, Offset(px, top), Offset(px, h), 1.dp.toPx()); label(tm, if (d.monthValue == 1 || i == 0) "${monthLetter(d.monthValue)} ${d.year % 100}" else monthLetter(d.monthValue), px, h + 3.dp.toPx(), small, 0.5f) }
-                        d = d.plusMonths(1); i++
-                    }
-                }
-            }
-            XKind.VALUE -> {
-                val k = panel.xMeasure!!.kind
-                val a = units.show(k, xr.first); val b = units.show(k, xr.second)
-                for (t in niceTicks(min(a, b), max(a, b), 5, SCATTER_TICKS)) {
-                    val px = x(xr.first + (t - a) / (b - a).let { if (it == 0f) 1f else it } * span)
-                    drawLine(colors.grid, Offset(px, top), Offset(px, h), 1.dp.toPx())
-                    label(tm, axisNumber(t), px, h + 3.dp.toPx(), small, 0.5f)
-                }
-                label(tm, "${panel.xMeasure.short} ($xUnit)", size.width - padR, h + 3.dp.toPx() - 14.dp.toPx(), small, 1f)
-            }
-        }
-        drawLine(colors.grid, Offset(padL, h), Offset(size.width - padR, h), 1.dp.toPx())
-
-        // ── The data ──
-        fun path(xs: FloatArray, ys: FloatArray): Path {
-            val p = Path(); var pen = false
-            for (i in xs.indices) {
-                if (ys[i].isNaN() || xs[i].isNaN()) { pen = false; continue }
-                if (pen) p.lineTo(x(xs[i]), y(ys[i])) else p.moveTo(x(xs[i]), y(ys[i]))
-                pen = true
-            }
-            return p
-        }
-        fun band(xs: FloatArray, topQ: FloatArray, bottom: FloatArray): Path {
-            val p = Path(); var started = false
-            for (i in xs.indices) if (!topQ[i].isNaN()) { if (started) p.lineTo(x(xs[i]), y(topQ[i])) else p.moveTo(x(xs[i]), y(topQ[i])); started = true }
-            for (i in xs.indices.reversed()) if (!bottom[i].isNaN()) p.lineTo(x(xs[i]), y(bottom[i]))
-            p.close()
-            return p
-        }
-        val stroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        when {
-            groups -> {
-                // Boxes: per group, one box per place × quantity side by side.
-                val perGroup = panel.boxes.groupBy { it.groupIndex }
-                val lanes = perGroup.values.maxOfOrNull { it.size } ?: 1
-                val slotW = w / slots
-                val bw = min(18.dp.toPx(), slotW * 0.8f / lanes)
-                for ((g, bs) in perGroup) for ((li, b) in bs.withIndex()) {
-                    val c = boxColor(b)
-                    val cx = x(g.toFloat()) + (li - (bs.size - 1) / 2f) * bw * 1.15f
-                    val d = b.dist
-                    drawLine(c.copy(alpha = 0.7f), Offset(cx, y(d.p10)), Offset(cx, y(d.p90)), 1.5.dp.toPx())
-                    drawRect(c.copy(alpha = 0.35f), Offset(cx - bw / 2, y(d.p75)), Size(bw, max(1f, y(d.p25) - y(d.p75))))
-                    drawLine(c, Offset(cx - bw / 2, y(d.p50)), Offset(cx + bw / 2, y(d.p50)), 2.dp.toPx())
-                    drawCircle(c.copy(alpha = 0.6f), 1.5.dp.toPx(), Offset(cx, y(d.min)))
-                    drawCircle(c.copy(alpha = 0.6f), 1.5.dp.toPx(), Offset(cx, y(d.max)))
-                }
-            }
-            panel.xKind == XKind.VALUE -> {
-                for (s in panel.series) {
-                    val c = colorOf(s)
-                    for (i in s.xs.indices) if (!s.xs[i].isNaN() && !s.ys[i].isNaN()) drawCircle(c.copy(alpha = 0.55f), 2.2.dp.toPx(), Offset(x(s.xs[i]), y(s.ys[i])))
-                    fit(s.xs, s.ys)?.let { f ->
-                        drawLine(c, Offset(x(xr.first), y(f.intercept + f.slope * xr.first)), Offset(x(xr.second), y(f.intercept + f.slope * xr.second)), 1.5.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
-                    }
-                }
-            }
-            bars -> {
-                val shownSeries = panel.series
-                val n = max(1, shownSeries.size)
-                val pts = shownSeries.maxOfOrNull { it.xs.size } ?: 1
-                val bw = max(1f, min(16.dp.toPx(), (w - 12.dp.toPx()) / max(1, pts) * 0.8f / n))
-                val base = y(max(lo, min(0f, hi)))
-                for ((si, s) in shownSeries.withIndex()) {
-                    val c = colorOf(s)
-                    for (i in s.xs.indices) if (!s.ys[i].isNaN()) {
-                        val cx = x(s.xs[i]) + (si - (n - 1) / 2f) * bw
-                        val yy = y(s.ys[i])
-                        drawRect(c.copy(alpha = 0.8f), Offset(cx - bw / 2, min(yy, base)), Size(bw, max(1f, abs(base - yy))))
-                    }
-                }
-            }
-            else -> {
-                for (s in panel.series) {
-                    val c = colorOf(s)
-                    s.band?.let { b ->
-                        drawPath(band(s.xs, b[4], b[0]), c.copy(alpha = 0.13f))
-                        drawPath(band(s.xs, b[3], b[1]), c.copy(alpha = 0.24f))
-                    }
-                    val dashed = s.year != null
-                    drawPath(
-                        path(s.xs, s.ys), c,
-                        style = Stroke(if (s.year != null) 1.dp.toPx() else stroke.width, cap = StrokeCap.Round, join = StrokeJoin.Round,
-                            pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null),
-                    )
-                    // A lone step (one month, one year) has no line to be on: a dot says it is there.
-                    if (s.ys.count { !it.isNaN() } <= 2) for (i in s.xs.indices) if (!s.ys[i].isNaN()) drawCircle(c, 3.dp.toPx(), Offset(x(s.xs[i]), y(s.ys[i])))
-                }
-            }
-        }
-
-        // ── The cursor ──
-        if (cursor != null) {
-            if (panel.xKind == XKind.VALUE && cursorY != null) {
-                drawCircle(colors.text, 5.dp.toPx(), Offset(x(cursor), y(cursorY)), style = Stroke(1.5.dp.toPx()))
-            } else {
-                val px = x(cursor)
-                if (px in padL..size.width) drawLine(colors.text.copy(alpha = 0.55f), Offset(px, top), Offset(px, h), 1.dp.toPx())
-                if (!groups) for (s in panel.series) {
-                    val i = nearestIndex(s, cursor)
-                    if (i >= 0 && !bars) drawCircle(colorOf(s), 3.5.dp.toPx(), Offset(x(s.xs[i]), y(s.ys[i])))
-                }
+            val x = frame.px(panel, cursor)
+            if (x >= frame.padL - 1f && x <= size.width) drawLine(colors.text.copy(alpha = 0.55f), Offset(x, frame.top), Offset(x, frame.h), 1.dp.toPx())
+            if (panel.xKind != XKind.GROUP && panel.form != Form.BARS && panel.binWidth.isNaN()) for ((si, s) in panel.series.withIndex()) {
+                val i = nearestIndex(s, cursor)
+                if (i >= 0) drawCircle(seriesColors.getOrElse(si) { colors.text }, 3.5.dp.toPx(), Offset(frame.px(panel, s.xs[i]), frame.py(s.ys[i])))
             }
         }
     }
 }
 
-/** A touch on the canvas as data numbers: (x in the panel's x, y in kept units). */
-private fun toData(o: Offset, size: Size, p: PlotPanel, xr: Pair<Float, Float>, yr: Pair<Float, Float>, d: androidx.compose.ui.unit.Density): Pair<Float, Float>? {
-    with(d) {
-        val padL = AXIS_GUTTER.toPx(); val padR = 6.dp.toPx(); val axisH = 20.dp.toPx(); val top = 14.dp.toPx()
-        val w = size.width - padL - padR; val h = size.height - axisH
-        if (w <= 0f) return null
-        val f = ((o.x - padL) / w).coerceIn(0f, 1f)
-        val span = (xr.second - xr.first).let { if (it <= 0f) 1f else it }
-        val xv = when (p.xKind) {
-            XKind.GROUP -> (f * p.groups.size - 0.5f).let { kotlin.math.round(it) }.coerceIn(0f, (p.groups.size - 1).toFloat())
-            XKind.MONTH -> (f * 12f + 0.5f).let { kotlin.math.round(it) }.coerceIn(1f, 12f)
-            else -> xr.first + f * span
+/** The static drawing as a cache builder: geometry worked out from measured labels, every path built once, then recorded. */
+private fun staticPlot(
+    panel: PlotPanel, seriesColors: List<Color>, boxColors: List<Color>, units: Units, colors: GraphColors, monthLetter: (Int) -> String,
+    trends: List<Trend>, unit: String, tm: TextMeasurer, frame: Frame,
+): androidx.compose.ui.draw.CacheDrawScope.() -> androidx.compose.ui.draw.DrawResult = {
+    val small = TextStyle(fontSize = 11.sp, color = colors.muted)
+    val xr = xRange(panel); val yr = yRange(panel)
+    frame.ok = false
+    if (xr == null || yr == null) onDrawBehind { }
+    else {
+        // ── The scale up the left: ticks in the units SHOWN, the gutter as wide as the widest figure. ──
+        val (lo, hi) = yr
+        val sLo = units.show(panel.kind, lo); val sHi = units.show(panel.kind, hi)
+        val yTicks: List<Float> = if (panel.kind == Kind.DOY) doyTicks(lo, hi, panel.origin, size.height / density / 22f)
+            else niceTicks(min(sLo, sHi), max(sLo, sHi), max(2, (size.height / density / 34f).toInt()).coerceAtMost(6), if (panel.kind == Kind.TEMP) TEMP_STEPS else doubleArrayOf(1.0, 2.0, 2.5, 5.0))
+        fun toKept(s: Float) = if (panel.kind == Kind.DOY) s else lo + (s - sLo) / (sHi - sLo).let { if (it == 0f) 1f else it } * (hi - lo)
+        val yLabels = yTicks.map { t -> if (panel.kind == Kind.DOY) doyText(t, panel.origin) else axisNumber(t) }
+        val widest = yLabels.maxOfOrNull { tm.measure(it, small, maxLines = 1).size.width } ?: 0
+        val unitW = tm.measure(unit, small, maxLines = 1).size.width
+        frame.padL = max(widest + 8.dp.toPx(), 26.dp.toPx())
+        frame.padR = 8.dp.toPx()
+        val lineH = tm.measure("0", small, maxLines = 1).size.height
+        frame.top = lineH + 6.dp.toPx()
+        val axisH = lineH + 6.dp.toPx() + (if (panel.xKind == XKind.VALUE && panel.xTitle.isNotEmpty()) lineH + 2.dp.toPx() else 0f)
+        frame.h = size.height - axisH
+        frame.w = size.width - frame.padL - frame.padR
+        frame.xr = xr; frame.yr = yr
+        frame.ok = frame.w > 0f && frame.h > frame.top
+        val f = frame
+        // ── The x labels, spaced by their measured widths. ──
+        val xLabels = xLabelsOf(panel, xr, units, monthLetter, f, tm, small, this)
+        // ── The data, built once. ──
+        val stroke = 1.6.dp.toPx()
+        val bandPaths = ArrayList<Triple<Path, Path, Color>>()
+        val linePaths = ArrayList<Triple<Path, Color, Boolean>>()
+        val points = ArrayList<Pair<List<Offset>, Color>>()
+        val dots = ArrayList<Pair<Offset, Color>>()
+        val columns = (f.w / density).toInt().coerceAtLeast(1) * 2
+        if (f.ok && panel.xKind != XKind.GROUP && (panel.form == Form.LINE || panel.form == Form.POINTS) && panel.binWidth.isNaN()) for ((si, s) in panel.series.withIndex()) {
+            val c = seriesColors.getOrElse(si) { colors.text }
+            s.band?.let { b ->
+                fun band(topQ: FloatArray, bottom: FloatArray): Path {
+                    val (tx, ty) = decimate(s.xs, topQ, xr.first, xr.second, columns)
+                    val (bx, by) = decimate(s.xs, bottom, xr.first, xr.second, columns)
+                    val p = Path(); var started = false
+                    for (i in tx.indices) if (!ty[i].isNaN()) { val o = Offset(f.px(panel, tx[i]), f.py(ty[i])); if (started) p.lineTo(o.x, o.y) else p.moveTo(o.x, o.y); started = true }
+                    for (i in bx.indices.reversed()) if (!by[i].isNaN()) p.lineTo(f.px(panel, bx[i]), f.py(by[i]))
+                    p.close(); return p
+                }
+                bandPaths += Triple(band(b[4], b[0]), band(b[3], b[1]), c)
+            }
+            if (panel.form == Form.POINTS || panel.xKind == XKind.VALUE) {
+                val pts = ArrayList<Offset>(s.xs.size)
+                for (i in s.xs.indices) if (!s.xs[i].isNaN() && !s.ys[i].isNaN()) pts += Offset(f.px(panel, s.xs[i]), f.py(s.ys[i]))
+                points += pts to c
+            } else {
+                val (dx, dy) = decimate(s.xs, s.ys, xr.first, xr.second, columns)
+                val p = Path(); var pen = false; var known = 0
+                for (i in dx.indices) {
+                    if (dy[i].isNaN() || dx[i].isNaN()) { pen = false; continue }
+                    val x = f.px(panel, dx[i]); val y = f.py(dy[i])
+                    if (pen) p.lineTo(x, y) else p.moveTo(x, y)
+                    pen = true; known++
+                }
+                linePaths += Triple(p, c, s.year != null)
+                // A lone step has no line to be on: a dot says it is there.
+                if (known <= 2) for (i in dx.indices) if (!dy[i].isNaN()) dots += Offset(f.px(panel, dx[i]), f.py(dy[i])) to c
+            }
         }
-        val yv = yr.first + ((h - 4.dp.toPx() - o.y) / (h - top - 4.dp.toPx())) * (yr.second - yr.first)
-        return xv to yv
+        val record = obtainGraphicsLayer()
+        record.record {
+            if (!f.ok) return@record
+            // Scale: a faint line per tick, its figure in the gutter; the unit once, above.
+            for ((i, t) in yTicks.withIndex()) {
+                val y = f.py(toKept(t))
+                if (y < f.top - 1f || y > f.h + 1f) continue
+                drawLine(colors.grid, Offset(f.padL, y), Offset(size.width - f.padR, y), 1.dp.toPx())
+                val l = tm.measure(yLabels[i], small, maxLines = 1)
+                drawText(l, topLeft = Offset((f.padL - 4.dp.toPx() - l.size.width).coerceAtLeast(0f), (y - l.size.height / 2f).coerceIn(0f, max(0f, f.h - l.size.height))))
+            }
+            if (unit.isNotEmpty()) drawText(tm.measure(unit, small, maxLines = 1), topLeft = Offset(0f, 0f).let { if (unitW > size.width) it else it })
+            drawLine(colors.grid, Offset(f.padL, f.h), Offset(size.width - f.padR, f.h), 1.dp.toPx())
+            for ((x, text, line) in xLabels) {
+                if (line) drawLine(colors.grid, Offset(x, f.top), Offset(x, f.h), 1.dp.toPx())
+                val l = tm.measure(text, small, maxLines = 1)
+                drawText(l, topLeft = Offset((x - l.size.width / 2f).coerceIn(f.padL - 2.dp.toPx(), max(f.padL, size.width - l.size.width)), f.h + 3.dp.toPx()))
+            }
+            if (panel.xKind == XKind.VALUE && panel.xTitle.isNotEmpty()) {
+                val t = panel.xTitle + (panel.xValueKind?.let { k -> (if (k == Kind.DOY) "" else " (" + (if (k == Kind.COUNT) "days" else units.unitOf(k)) + ")") } ?: "")
+                val l = tm.measure(t, small, maxLines = 1)
+                drawText(l, topLeft = Offset((size.width - f.padR - l.size.width).coerceAtLeast(0f), size.height - l.size.height))
+            }
+            // Data.
+            for ((outer, inner, c) in bandPaths) { drawPath(outer, c.copy(alpha = 0.13f)); drawPath(inner, c.copy(alpha = 0.24f)) }
+            when {
+                panel.xKind == XKind.GROUP -> drawBoxes(panel, boxColors, f)
+                panel.form == Form.BARS || !panel.binWidth.isNaN() -> drawBars(panel, seriesColors, f, colors)
+            }
+            for ((p, c, year) in linePaths) drawPath(
+                p, c, style = Stroke(if (year) 1.dp.toPx() else stroke, cap = StrokeCap.Round, join = StrokeJoin.Round,
+                    pathEffect = if (year) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null),
+            )
+            for ((pts, c) in points) drawPoints(pts, PointMode.Points, c.copy(alpha = if (pts.size > 2000) 0.45f else 0.7f), strokeWidth = if (pts.size > 2000) 2.5.dp.toPx() else 4.4.dp.toPx(), cap = StrokeCap.Round)
+            for ((o, c) in dots) drawCircle(c, 3.dp.toPx(), o)
+            // Fitted lines: over time (trends), or a scatter's own.
+            val fits: List<Pair<Fit, Color>> = if (panel.xKind == XKind.VALUE && panel.binWidth.isNaN()) panel.series.mapIndexedNotNull { i, s -> fit(s.xs, s.ys)?.let { it to seriesColors.getOrElse(i) { colors.text } } }
+                else trends.mapNotNull { t -> panel.series.indexOfFirst { it.label == t.label && it.year == null }.takeIf { it >= 0 }?.let { t.fit to seriesColors.getOrElse(it) { colors.text } } }
+            for ((ft, c) in fits) {
+                val a = xr.first; val b = xr.second
+                drawLine(c, Offset(f.px(panel, a), f.py(ft.intercept + ft.slope * a)), Offset(f.px(panel, b), f.py(ft.intercept + ft.slope * b)), 1.6.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
+            }
+        }
+        frame.ok = f.ok
+        onDrawBehind { drawLayer(record) }
     }
+}
+
+/** The labels along x: (pixel x, text, rule a line?) — as many as fit side by side at their measured widths. */
+private fun xLabelsOf(p: PlotPanel, xr: Pair<Float, Float>, units: Units, monthLetter: (Int) -> String, f: Frame, tm: TextMeasurer, style: TextStyle, d: Density): List<Triple<Float, String, Boolean>> {
+    if (!f.ok) return emptyList()
+    val gap = with(d) { 10.dp.toPx() }
+    fun width(s: String) = tm.measure(s, style, maxLines = 1).size.width + gap
+    fun fits(n: Int, sample: String) = n * width(sample) <= f.w
+    val out = ArrayList<Triple<Float, String, Boolean>>()
+    when (p.xKind) {
+        XKind.SLOT -> {
+            val every = if (fits(12, "M")) 1 else if (fits(6, "M")) 2 else 3
+            for (m in 1..12) { val k = LocalDate.of(2024, m, 1).dayOfYear - 1; if ((m - 1) % every == 0) out += Triple(f.px(p, k + 15f), monthLetter(m), false) }
+            for (m in 2..12) { val k = LocalDate.of(2024, m, 1).dayOfYear - 1; out += Triple(f.px(p, k.toFloat()), "", true) }
+        }
+        XKind.MONTH -> { val every = if (fits(12, "M")) 1 else 2; for (m in 1..12) if ((m - 1) % every == 0) out += Triple(f.px(p, m.toFloat()), monthLetter(m), false) }
+        XKind.HOUR -> { val every = if (fits(12, "00")) 2 else if (fits(8, "00")) 3 else 6; for (h in 0 until 24 step every) out += Triple(f.px(p, h.toFloat()), String.format(java.util.Locale.ROOT, "%02d", h), false) }
+        XKind.GROUP -> {
+            val widest = p.groups.maxOfOrNull { width(it) } ?: 1f
+            val every = max(1, ceil(p.groups.size * widest / f.w).toInt())
+            for ((i, g) in p.groups.withIndex()) if (i % every == 0) out += Triple(f.px(p, i.toFloat()), g, false)
+        }
+        XKind.YEAR -> {
+            val most = max(2, (f.w / width("2000")).toInt())
+            for (t in niceTicks(xr.first, xr.second, most, TEMP_STEPS)) if (t == kotlin.math.round(t)) out += Triple(f.px(p, t), "${t.toInt()}${if (p.series.any { s -> s.xs.any { it - kotlin.math.round(it) != 0f } }) "s" else ""}", true)
+        }
+        XKind.DATE -> {
+            val d0 = LocalDate.ofEpochDay(kotlin.math.floor(xr.first).toLong()); val d1 = LocalDate.ofEpochDay(kotlin.math.ceil(xr.second).toLong())
+            val months = (d1.year * 12 + d1.monthValue) - (d0.year * 12 + d0.monthValue)
+            if (months >= 24) {
+                val most = max(2, (f.w / width("2000")).toInt())
+                for (t in niceTicks(d0.year.toFloat(), d1.year.toFloat(), most, TEMP_STEPS)) {
+                    val x = f.px(p, LocalDate.of(t.toInt(), 1, 1).toEpochDay().toFloat())
+                    if (x >= f.padL) out += Triple(x, "${t.toInt()}", true)
+                }
+            } else if (months >= 2) {
+                val most = max(2, (f.w / width("M 00")).toInt())
+                val every = max(1, ceil((months + 1) / most.toFloat()).toInt())
+                var d = d0.withDayOfMonth(1); var i = 0
+                while (d <= d1) {
+                    val x = f.px(p, d.toEpochDay().toFloat())
+                    if (x >= f.padL && i % every == 0) out += Triple(x, if (d.monthValue == 1 || out.isEmpty()) "${monthLetter(d.monthValue)} ${d.year % 100}" else monthLetter(d.monthValue), true)
+                    d = d.plusMonths(1); i++
+                }
+            } else {
+                val days = (d1.toEpochDay() - d0.toEpochDay()).toInt().coerceAtLeast(1)
+                val most = max(2, (f.w / width("00")).toInt())
+                val every = max(1, ceil(days / most.toFloat()).toInt())
+                var d = d0; var i = 0
+                while (d <= d1) { val x = f.px(p, d.toEpochDay().toFloat()); if (x >= f.padL && i % every == 0) out += Triple(x, "${d.dayOfMonth}", true); d = d.plusDays(1); i++ }
+            }
+        }
+        XKind.VALUE -> {
+            val k = p.xValueKind ?: p.kind
+            val a = units.show(k, xr.first); val b = units.show(k, xr.second)
+            val sample = if (k == Kind.DOY) "00 Mmm" else axisNumber(max(abs(a), abs(b)))
+            val most = max(2, (f.w / width(sample)).toInt()).coerceAtMost(8)
+            if (k == Kind.DOY) for (t in doyTicks(xr.first, xr.second, p.origin, most.toFloat())) out += Triple(f.px(p, t), doyText(t, p.origin), true)
+            else for (t in niceTicks(min(a, b), max(a, b), most, TEMP_STEPS)) {
+                out += Triple(f.px(p, xr.first + (t - a) / (b - a).let { if (it == 0f) 1f else it } * (xr.second - xr.first)), axisNumber(t), true)
+            }
+        }
+    }
+    return out
+}
+
+/** Month starts (days from the season's start) inside [lo]..[hi], at most about [most] of them. */
+private fun doyTicks(lo: Float, hi: Float, origin: Int, most: Float): List<Float> {
+    val ref = LocalDate.of(if (origin == 1) 2023 else 2022, origin, 1)
+    var starts = (0..12).map { ref.plusMonths(it.toLong()).toEpochDay() - ref.toEpochDay() }.map { it.toFloat() }.filter { it in lo..hi }
+    // A narrow span (dates within a few weeks of each other): the 1st and the 15th of each month.
+    if (starts.size < 3) starts = (0..12).flatMap { listOf(ref.plusMonths(it.toLong()), ref.plusMonths(it.toLong()).plusDays(14)) }
+        .map { (it.toEpochDay() - ref.toEpochDay()).toFloat() }.filter { it in lo..hi }
+    val every = max(1, ceil(starts.size / max(1f, most)).toInt())
+    return starts.filterIndexed { i, _ -> i % every == 0 }.ifEmpty { listOf(lo, hi).distinct() }
+}
+
+private fun DrawScope.drawBoxes(p: PlotPanel, boxColors: List<Color>, f: Frame) {
+    val perGroup = p.boxes.withIndex().groupBy { it.value.groupIndex }
+    val lanes = perGroup.values.maxOfOrNull { it.size } ?: 1
+    val slotW = f.w / max(1, p.groups.size)
+    val bw = min(18.dp.toPx(), max(1.5f, slotW * 0.8f / lanes))
+    for ((g, bs) in perGroup) for ((li, ib) in bs.withIndex()) {
+        val b = ib.value
+        val c = boxColors.getOrElse(ib.index) { Color.Gray }
+        val cx = f.px(p, g.toFloat()) + (li - (bs.size - 1) / 2f) * bw * 1.15f
+        val d = b.dist
+        drawLine(c.copy(alpha = 0.7f), Offset(cx, f.py(d.p10)), Offset(cx, f.py(d.p90)), max(1f, min(1.5.dp.toPx(), bw / 3f)))
+        drawRect(c.copy(alpha = 0.35f), Offset(cx - bw / 2, f.py(d.p75)), Size(bw, max(1f, f.py(d.p25) - f.py(d.p75))))
+        drawLine(c, Offset(cx - bw / 2, f.py(d.p50)), Offset(cx + bw / 2, f.py(d.p50)), 2.dp.toPx())
+        if (bw > 4.dp.toPx()) { drawCircle(c.copy(alpha = 0.6f), 1.5.dp.toPx(), Offset(cx, f.py(d.min))); drawCircle(c.copy(alpha = 0.6f), 1.5.dp.toPx(), Offset(cx, f.py(d.max))) }
+    }
+}
+
+private fun DrawScope.drawBars(p: PlotPanel, seriesColors: List<Color>, f: Frame, colors: GraphColors) {
+    val shown = p.series.withIndex().filter { it.value.year == null }
+    val n = max(1, shown.size)
+    val (xa, xb) = f.xr!!
+    val step = if (!p.binWidth.isNaN()) p.binWidth else barStep(p)
+    val slotPx = abs(f.px(p, xa + step) - f.px(p, xa)).coerceAtLeast(1f)
+    val bw = max(1f, min(24.dp.toPx(), slotPx * 0.86f / n))
+    val (lo, hi) = f.yr!!
+    val base = f.py(max(lo, min(0f, hi)))
+    for ((k, iv) in shown.withIndex()) {
+        val s = iv.value
+        val c = seriesColors.getOrElse(iv.index) { colors.text }
+        for (i in s.xs.indices) if (!s.ys[i].isNaN()) {
+            val cx = f.px(p, s.xs[i]) + (k - (n - 1) / 2f) * bw
+            val yy = f.py(s.ys[i])
+            drawRect(c.copy(alpha = 0.8f), Offset(cx - bw / 2, min(yy, base)), Size(bw, max(1f, abs(base - yy))))
+        }
+    }
+    // Years laid over bars (a month's figures this year): a dot each.
+    for ((i, s) in p.series.withIndex()) if (s.year != null) for (j in s.xs.indices) if (!s.ys[j].isNaN()) drawCircle(seriesColors.getOrElse(i) { colors.text }, 3.dp.toPx(), Offset(f.px(p, s.xs[j]), f.py(s.ys[j])))
+    if (xb < xa) return
 }
