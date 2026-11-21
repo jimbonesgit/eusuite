@@ -14,6 +14,8 @@ Last updated 2026-11-20.
 |---|---|---|
 | **eumail's mark** | `eumail/art/` (candidate sheet, M1–M8, beside the family) | the one you like |
 | **euoffice: what to change after a first try** | `docs/EUOFFICE.md` §6 "Likely changes Jim may want" | nothing until you've used it; then the ones you want |
+| **euoffice: the intro documents** | `docs/EUOFFICE.md` §6.3, §10 | keep ODF (as now, translated), Office files in English only, or one per language |
+| **euoffice: Word's "Simple Markup"** | `docs/EUOFFICE.md` §14.1 | the engine has no such view; yes/no to trying a one-line engine patch (change bars kept while the changes are hidden) |
 | **euview** | `docs/EUVIEW.md`, "Decisions still open" | Zotero's own reader for PDFs (annotating; makes euview AGPL) instead of plain pdf.js? Zotero sync through eusync, a separate app, or none? Where new annotations go. |
 | **Home notes on disk** | the next round report | yes or no, if moving them out of `cabinets/` on disk needs your sign-off |
 
@@ -172,7 +174,7 @@ doesn't add them by itself, so once:
     sudo apt install hunspell-en-us hunspell-fr hunspell-de-de hyphen-en-us hyphen-fr hyphen-de mythes-en-us mythes-fr mythes-de fonts-noto-cjk
 
 **What to look at:** the step-by-step list is `docs/EUOFFICE.md` §12
-(about 15 minutes each, desktop and phone). In short: the colours (amber, warm grounds) in light and dark;
+(about 15 minutes each, desktop and phone). In short: the colours (a light touch: amber for what is chosen, the start screen on the warm ground, the rest upstream's greys) in light and dark;
 that a new document is a .docx/.xlsx/.pptx; that a .docx/.xlsx/.pptx of
 yours looks right (a Georgia or Segoe UI text should keep its line breaks);
 the interface in French/Japanese/German if you switch to them; on the
@@ -188,13 +190,22 @@ they say "Guest User"), the start screen wears the family colours in light
 and dark, and editing a .csv/.txt offers an .xlsx/.docx copy instead of an
 ODF one.
 
-**Three small choices waiting for you** (`docs/EUOFFICE.md` §10): the
-"Welcome to …" intro documents stay ODF so they keep your language (Office
-files would be English only); Aptos has no free look-alike with the same
-widths — leave it, or draw it with Carlito (on this computer your own Aptos
-should be used anyway); and whether the phone should open documents ready to
-edit like the desktop.
+**New on 2026-11-21 (your decisions, not yet built):** track changes as in
+Word — Review › View Changes › Hidden reads the clean text and you keep
+editing while every change is still recorded (Inline shows the markup, Side
+by Side the original beside the final); on the phone the show/hide button
+sits in the top bar. The sidebar starts closed, the tools stay in the tabs
+at the top (View › Sidebar opens it and it is remembered). The look is
+lighter: amber accent and the start screen's ground only. Fonts: your own
+Aptos (or Georgia, Segoe UI, Calibri …) when installed, else the closest
+free one (Aptos → Selawik, measured against your Aptos). The phone opens
+documents view-only until you tap the pencil, as you asked.
 
+**Choices still waiting** (§1 above): the intro documents (they stay ODF
+meanwhile), and Word's Simple Markup.
+
+**Zotero:** euoffice talks to your local Zotero and has no sync of its own —
+your library stays in Zotero, synced by Zotero's own sync and apps.
 **Zotero from your own Zotero (desktop, about 2 minutes):** in Zotero 7,
 Settings › Advanced › tick "Allow other applications on this computer to
 communicate with Zotero". Start euoffice, open a text document: a Zotero
