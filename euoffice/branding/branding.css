@@ -4,111 +4,50 @@
  * folder is given to configure (--with-app-branding): the same variables,
  * set again, win. Nothing of upstream's is edited.
  *
- * Values copied from eu-look's EuFamilyTheme (docs/FAMILY_UI.md §1), never
- * re-chosen: amber is the ONE accent (everything interactive), warm grounds,
- * never pure black, never blue-grey. The document itself (page, cells,
- * slides) keeps its own colours: it is the person's, not ours.
- * The per-kind tints (--doc-type: Writer blue, Calc green, Impress orange)
- * are kept on purpose — they tell the kind of document at a glance.
+ * A LIGHT TOUCH (Jim 2026-11-21: "the eu way, but not too heavily"): only
+ * the family's ONE accent, amber (everything interactive: chosen tab, focus,
+ * primary buttons, links, the selection tint), and the family's warm ground
+ * on the start screen (the "backstage": the app's own home, not the office
+ * work). The editor's chrome (toolbars, borders, text, the grey around the
+ * page, scrollbars, warnings) stays upstream's neutral greys, so nothing
+ * fights the office UI. Values copied from eu-look's EuFamilyTheme
+ * (docs/FAMILY_UI.md §1), never re-chosen. The document itself (page, cells,
+ * slides) keeps its own colours: it is the person's. The per-kind tints
+ * (--doc-type: Writer blue, Calc green, Impress orange) are kept on purpose —
+ * they tell the kind of document at a glance.
+ *
+ * 2026-11-21: pulled back from the first round, which also set every ground,
+ * border, text and scrollbar colour of the editor to the family's.
  */
 
 /* ── light ─────────────────────────────────────────────────────────────── */
 :root {
-	--color-main-text: #1A130A;
-	--color-text-dark: #1A130A;
-	--color-text-darker: #000000;
-	--color-text-light: #5E544A;
-	--color-status-badge: #5E544A;
-	--color-date-text: #5E544A;
-
-	--color-main-background: #F5EFE6;    /* background */
-	--color-background-dark: #E6DCCB;    /* selected: surfaceContainer */
-	--color-background-darker: #E0D6C6;  /* pressed */
-	--color-background-lighter: #FBF7F1; /* toolbar, dialog, hover */
-	--color-background-tabs-group: #EDE5D8;
-	--color-background-hover: #F1EADF;
-	--color-backstage-background: #F5EFE6;
-	--color-backstage-background-dark: #EDE5D8;
-	--color-overlay: #8A550014;
-	--color-canvas: #EDE5D8;              /* around the page */
-	--color-scrollbar-thumb: #8A7D6E;
-	--color-scrollbar-railway: #EBE3D5;
-	--scrollbar-color: #8A7D6E transparent;
-
 	--color-primary: #8A5500;             /* the accent */
 	--color-primary-text: #FBF7F1;        /* text on the accent (buttons, chosen tabs): onPrimary */
 	--color-primary-dark: #6E4400;
 	--color-primary-darker: #553400;
 	--color-primary-lighter: #E8B84B;
 	--color-btn-primary-hover-bg: #F1E3C8;
-
-	--color-border: #D3C8B6;
-	--color-border-dark: #8A7D6E;
-	--color-border-darker: #8A7D6E;
-	--color-border-dark-63: #A79B8C;
-	--color-border-lighter: #EBE3D5;
-	--color-border-input: #8A7D6E;
-	--color-border-input-dark: #6E6254;
-	--color-btn-border: #D3C8B6;
-	--color-btn-border-dis: #E0D6C6;
-	--color-toolbar-border: #D3C8B6;
-	--color-quickfind-border: #D3C8B6;
-
-	--color-error: #CF4A35;
-	--color-btn-danger-bg: #CF4A35;
-	--color-btn-danger-outline: #CF4A35;
-	--color-btn-danger-hover-bg: #F9DED8;
-	--color-status-error: #B03A27;
+	--color-overlay: #8A550014;           /* the selection tint follows the accent */
 	--color-status-linked: #8A5500;
+
+	--color-backstage-background: #F5EFE6;      /* start screen: the family ground */
+	--color-backstage-background-dark: #EDE5D8;
 }
 
 /* ── dark ──────────────────────────────────────────────────────────────── */
 [data-theme='dark'] {
-	--color-main-text: #E4DACD;
-	--color-text-dark: #E4DACD;
-	--color-text-darker: #FBF7F1;
-	--color-text-light: #9A8878;
-	--color-text-lighter: #E4DACD;
-	--color-status-badge: #9A8878;
-	--color-date-text: #9A8878;
-
-	--color-main-background: #14110E;
-	--color-background-dark: #262119;
-	--color-background-darker: #0D0A08;
-	--color-background-lighter: #1C1815;
-	--color-background-tabs-group: #262119;
-	--color-background-hover: #2E2820;
-	--color-backstage-background: #14110E;
-	--color-backstage-background-dark: #1C1815;
-	--color-overlay: #D4860A14;
-	--color-canvas: #0D0A08;
-	--color-scrollbar-thumb: #9A8878;
-	--color-scrollbar-railway: #262119;
-	--scrollbar-color: #5A4E44 transparent;
-
 	--color-primary: #D4860A;
 	--color-primary-text: #14110E;
 	--color-primary-dark: #E8B84B;
 	--color-primary-darker: #F0CB73;
 	--color-primary-lighter: #8A5500;
 	--color-btn-primary-hover-bg: #3A2A10;
-
-	--color-border: #332C26;
-	--color-border-dark: #5A4E44;
-	--color-border-darker: #6E6254;
-	--color-border-dark-63: #4A4038;
-	--color-border-lighter: #262119;
-	--color-btn-border: #5A4E44;
-	--color-btn-border-dis: #332C26;
-	--color-toolbar-border: #332C26;
-	--color-quickfind-border: #332C26;
-
-	--color-error: #CF4A35;
-	--color-btn-danger-bg: #CF4A35;
-	--color-btn-danger-outline: #CF4A35;
-	--color-btn-danger-hover-bg: #3A1A14;
-	--color-status-error: #F2B8AA;
+	--color-overlay: #D4860A14;
 	--color-status-linked: #E8B84B;
+
+	--color-backstage-background: #1C1815;      /* upstream's order kept: "-dark" the deeper one */
+	--color-backstage-background-dark: #14110E;
 }
 
 /* The About dialog shows euoffice's mark (laid by euoffice/art/lay_mark.py). */
