@@ -127,7 +127,7 @@
       // ── the place card: Getting there ─────────────────────────────────────
       rows()[0].click(); await sleep(150);
       eq($$('#sheet .card-actions > *').map((n) => n.dataset.act), ['route', 'maps', 'share', 'more'], 'the card\'s strip: Route, Google Maps, Share, More');
-      ok(/^\d+ min · /.test($('#sheet .card-dist').textContent), `its second line carries the minutes: ${$('#sheet .card-dist').textContent}`);
+      ok(await until(() => /^\d+ min · /.test($('#sheet .card-dist').textContent), 3000), `its second line carries the minutes: ${$('#sheet .card-dist').textContent}`);
       $('#sheet [data-act="more"]').click(); await sleep(150);
       ok([...document.querySelector('iframe').contentDocument.querySelectorAll('#sheet .card-details h3')].some((h) => h.textContent === 'Getting there'), 'the details hold "Getting there"');
       eq([!!$('#sheet [data-act="route-walk"]'), !!$('#sheet [data-act="route-bike"]'), !!$('#sheet [data-act="transit"]'), $('#sheet [data-act="route-walk"]').classList.contains('tonal'), $('#sheet [data-act="route-bike"]').classList.contains('text')], [true, true, false, true, true], 'Walk and Bike, each with its minutes (the list\'s way tonal, the other text); no transit button while no transit server is set');
@@ -240,6 +240,39 @@
       ok(/6 min · 400 m/.test($('#sheet .go-route').textContent) && /worked out on this device/.test($('#sheet .go-credit').textContent), 'time and length; and it says where it was worked out');
       $('#sheet [data-act="route-bike"]').click();
       ok(await until(() => A.route?.mode === 'bike' && /By bike: 4 min · 400 m/.test($('#sheet .go-route')?.textContent || '')), 'a tap on Bike redraws it for a bike');
+      // following it (Start, 2026-11-21)
+      {
+        let watcher = null;
+        Object.defineProperty(w.navigator, 'geolocation', { configurable: true, value: { watchPosition: (cb) => { watcher = cb; return 3; }, clearWatch: () => { watcher = null; }, getCurrentPosition: () => {} } });
+        A.watchId = null;
+        const fix = ([lon, lat], acc = 8) => watcher?.({ coords: { latitude: lat, longitude: lon, accuracy: acc } });
+        const pill = () => $('#route-pill').textContent.replace(/\s+/g, ' ');
+        const cs = A.route.coords, first = A.route;
+        $('#route-pill [data-act="nav-start"]').click(); await sleep(40);
+        fix(cs[0]); await sleep(60);
+        ok(/^4 min · arrive \d\d:\d\d · 400 m/.test(pill()) && A.nav?.way.kind === 'bike', `by bike from its start: ${pill()}`);
+        const mid = [(cs[1][0] + cs[2][0]) / 2, (cs[1][1] + cs[2][1]) / 2];
+        fix(mid); await sleep(60);
+        ok(A.nav.state.remainingM < 400 && A.nav.state.remainingM > 0 && (A.map.getSource('eumaps-nav')?._data?.features || []).length === 1, `on the way: ${A.nav.state.remainingM} m left, the part behind drawn as passed`);
+        // the town's corner farthest from the way (still on its streets, so the device can route from it)
+        const dM = (a, b) => Math.hypot((a[0] - b[0]) * 69500, (a[1] - b[1]) * 111195);
+        const off = Object.values(town.corners).map((c) => [c[0], c[1]]).sort((a, b) => Math.min(...cs.map((c) => dM(c, b))) - Math.min(...cs.map((c) => dM(c, a))))[0];
+        const realNow = w.Date.now, t0 = realNow.call(w.Date);
+        for (let k = 1; k <= 4; k++) { w.Date.now = () => t0 + k * 5000; fix(off); await sleep(20); }
+        w.Date.now = realNow;
+        ok($('#route-pill [data-act="nav-reroute"]'), `off the way: ${pill()}`);
+        $('#route-pill [data-act="nav-reroute"]').click();
+        ok(await until(() => A.route?.coords && A.route !== first && A.nav?.sig === A.route), 'Route again: from where you are, on the device, and followed');
+        eq(asked.length - sentBefore, 0, 'nothing asked of any server');
+        const end = A.route.coords[A.route.coords.length - 1];
+        fix(end); await sleep(60);
+        ok(/You are there/.test(pill()) && $('#route-pill [data-act="nav-stop"]').textContent === 'Done', `at the end: ${pill()}`);
+        $('#route-pill [data-act="route-pill-close"]').click(); await sleep(40);
+        ok(!A.nav && !A.route && $('#route-pill').hidden, 'the ×: the route and the following go together');
+        delete w.navigator.geolocation;
+        $('#sheet [data-act="route-bike"]').click();
+        await until(() => A.route?.coords);
+      }
       $('#from-pill').click(); await sleep(200);
       ok(!!A.route, 'a new starting point leaves the drawn way until it is closed (Jim, 2026-11-20: the route stays to look at)');
       finish();

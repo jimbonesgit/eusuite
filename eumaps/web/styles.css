@@ -173,6 +173,19 @@ a { color: var(--gold); }
 .route-pill .rp-close { flex: 0 0 auto; width: 40px; height: 100%; border: 0; border-left: 1px solid var(--outline); background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
 .route-pill .rp-close:hover, .route-pill .rp-open:hover { background: var(--overlay); }
 .map-wrap.is-collapsed .route-pill { display: none; }
+/* Start: follow the drawn route (nav.js) */
+.route-pill .rp-start { flex: 0 0 auto; height: 100%; padding: 0 12px; border: 0; border-left: 1px solid var(--outline); background: transparent; color: var(--amber); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.route-pill .rp-start:hover { background: var(--overlay); }
+/* While following: a small card instead of the pill — minutes left, arrival, the leg, the actions. */
+.route-pill.is-nav { height: auto; border-radius: 14px; max-width: min(440px, calc(100% - 72px)); }
+.route-pill .rp-nav { display: flex; flex-direction: column; gap: 4px; padding: 8px 6px 4px 12px; min-width: 0; user-select: text; }
+.route-pill .rp-head { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--text); min-width: 0; }
+.route-pill .rp-head .ic { flex: 0 0 auto; width: 18px; height: 18px; color: var(--amber); }
+.route-pill .rp-sub { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.route-pill .rp-sub .line-chip { font-size: 11px; }
+.route-pill .rp-off { color: var(--amber); }
+.route-pill .rp-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.route-pill .rp-acts .rp-close { height: 32px; width: 32px; margin-left: auto; border-left: 0; }
 .stop-pop { font-size: 13px; line-height: 1.35; user-select: text; }
 .stop-pop .sub { color: var(--muted); }
 .map-tools { position: absolute; right: 10px; top: 10px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }

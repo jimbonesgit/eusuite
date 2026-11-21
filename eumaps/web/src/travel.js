@@ -55,9 +55,9 @@ export class Travel {
   forget() { this.key = ''; this.graphTimes.clear(); this.serverTimes.clear(); this.tried.clear(); this.other.clear(); this.token++; }
 
   /** The graph bundles a sweep from the current origin needs, or null where there is no street network. */
-  bundles(mode = this.mode) {
-    if (!this.graph?.index || !this.origin) return null;
-    const keys = bundlesFor(this.origin, this.area, (k) => this.graph.covers(k), this.cfg, mode);
+  bundles(mode = this.mode, origin = this.origin) {
+    if (!this.graph?.index || !origin) return null;
+    const keys = bundlesFor(origin, this.area, (k) => this.graph.covers(k), this.cfg, mode);
     return keys && keys.length ? keys : null;
   }
 
@@ -188,11 +188,11 @@ export class Travel {
   }
 
   /** The way to one place from the street network on this device → route | null (no network here, or no way). */
-  async routeLocal(place, mode = this.mode) {
-    const keys = this.bundles(mode);
+  async routeLocal(place, mode = this.mode, origin = this.origin) {
+    const keys = this.bundles(mode, origin);
     if (!keys) return null;
     try {
-      const r = await this.sweeper.route({ base: this.base, keys, origin: this.origin, mode, target: { lon: place.lon, lat: place.lat }, maxS: this.cfg.maxMinutes * 60 });
+      const r = await this.sweeper.route({ base: this.base, keys, origin, mode, target: { lon: place.lon, lat: place.lat }, maxS: this.cfg.maxMinutes * 60 });
       return r.ok ? { seconds: r.seconds, metres: r.metres, coords: r.coords, steps: r.steps, src: 'graph', mode } : null;
     } catch { return null; }
   }

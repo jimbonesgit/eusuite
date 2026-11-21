@@ -13,6 +13,7 @@ import { lonToX, latToY, TILE_ZOOM } from './overpass.js';
 import { Proxy, linkGoogleResults, restoreLinks, RatingsLoader, CapReached } from './google.js';
 import { db, settings } from './db.js';
 import { FoodLayer, HOSTED_LAYER } from './foodlayer.js';
+import { Follow, minutesWords } from './nav.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
 import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT } from './markers.js';
 import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
@@ -40,6 +41,7 @@ const LABEL_LAYERS = ['eumaps-places-label', 'eumaps-places-label-lead', 'eumaps
 const ME_SRC = 'eumaps-me';
 const ROUTE_SRC = 'eumaps-route'; // the way to one place, in the family's accent
 const TRANSIT_SRC = 'eumaps-transit'; // a transit journey: each leg in its line's colour, walks dashed
+const NAV_SRC = 'eumaps-nav';     // following a route: the part already behind you, drawn as passed
 const SPOT_SRC = 'eumaps-spot';   // a spot marked by a long press, and the spot the minutes are measured from
 /** A plain ground for when no tile style can load: the dots still mean something. */
 const EMPTY_STYLE = { version: 8, sources: {}, layers: [{ id: 'eumaps-ground', type: 'background', paint: { 'background-color': '#1C1815' } }] };
@@ -285,6 +287,8 @@ function initMap() {
   initLongPress();
   app.map.on('style.load', () => { ensureLayers(); app.routeFocus = undefined; app.dotPaint = null; syncRouteFocus(); });
   app.map.on('moveend', onMoveEnd);
+  // Following a route, a hand moving the map lets it be: the map stops following until Recentre.
+  app.map.on('dragstart', () => { if (app.nav && !app.nav.free) { app.nav.free = true; drawRoutePill(); } });
   // The map's own tiles hold every food place by name and type; take them as soon as they draw.
   // Only for the area being searched, and only until its own places have loaded: after that
   // nothing the map draws while it is moved around may add to (or reorder) the results.
@@ -484,6 +488,9 @@ function ensureLayers() {
   if (!m.getLayer('eumaps-transit-edge')) m.addLayer({ id: 'eumaps-transit-edge', type: 'line', source: TRANSIT_SRC, filter: ['==', ['get', 'kind'], 'ride'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#14110E', 'line-width': 8, 'line-opacity': 0.85 } });
   if (!m.getLayer('eumaps-transit-ride')) m.addLayer({ id: 'eumaps-transit-ride', type: 'line', source: TRANSIT_SRC, filter: ['==', ['get', 'kind'], 'ride'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 5 } });
   if (!m.getLayer('eumaps-transit-stops')) m.addLayer({ id: 'eumaps-transit-stops', type: 'circle', source: TRANSIT_SRC, filter: ['any', ['==', ['get', 'kind'], 'stop'], ['==', ['get', 'kind'], 'end']], paint: { 'circle-radius': ['case', ['==', ['get', 'kind'], 'end'], 5.5, 3], 'circle-color': '#F3E9DC', 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': ['case', ['==', ['get', 'kind'], 'end'], 3, 2] } });
+  // Following a route (nav.js): what is behind is greyed over the drawn way.
+  if (!m.getSource(NAV_SRC)) m.addSource(NAV_SRC, { type: 'geojson', data: navFeatures() });
+  if (!m.getLayer('eumaps-nav-passed')) m.addLayer({ id: 'eumaps-nav-passed', type: 'line', source: NAV_SRC, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#6E655C', 'line-width': 6, 'line-opacity': 0.95 } });
   // Where one boards and gets off: the stop's name and time beside its ring (needs the style's fonts; without them the rings alone).
   if (!m.getLayer('eumaps-transit-names') && m.getStyle()?.glyphs) {
     const own = m.getStyle().layers.find((l) => l.type === 'symbol' && Array.isArray(l.layout?.['text-font']) && l.layout['text-font'].every((f) => typeof f === 'string'));
@@ -1989,8 +1996,8 @@ function redrawCard() { if (app.openResult && !$('#sheet').hidden) showCard(app.
  * one; otherwise ONE request to the routing server — after the ask, and only if servers are
  * allowed. The line goes on the map, the steps into the card.
  */
-async function showRoute(mode = travelMode(), res = app.openResult) {
-  const origin = app.originUsed;
+async function showRoute(mode = travelMode(), res = app.openResult, { from = null } = {}) {
+  const origin = from || app.originUsed;
   if (!res || !origin) return;
   const p = res.place, key = p.key;
   const fail = (error) => { if (app.route !== ask) return; app.route = { key, mode, error }; drawRoute(); redrawCard(); };
@@ -1999,7 +2006,7 @@ async function showRoute(mode = travelMode(), res = app.openResult) {
   // one route on the map at a time: a transit journey drawn goes (its card part stays when it found none)
   if (app.tplan) { app.tplan = null; drawTransit(); }
   drawRoute(); redrawCard();
-  let route = await app.travel.routeLocal(p, mode);
+  let route = await app.travel.routeLocal(p, mode, origin);
   if (!route) {
     if (!serviceOn(app.prefs, mode)) return fail(app.travel.onDevice ? 'The street map on this device has no way there.' : 'No street map on this device here, and no routing server may be asked — the Google Maps buttons below give directions.');
     if (!(await ensureConsent('route', mode))) { if (app.route === ask) { app.route = null; drawRoute(); redrawCard(); } return; }
@@ -2023,11 +2030,11 @@ function clearRoute() { app.route = null; drawRoute(); redrawCard(); }
  * one request then asks the transit server about the chosen journey's trips. Elsewhere: ONE
  * request to the transit server, on this tap, after the ask.
  */
-async function showTransit(res = app.openResult) {
-  const origin = app.originUsed;
+async function showTransit(res = app.openResult, { from = null } = {}) {
+  const origin = from || app.originUsed;
   if (!res || !origin) return;
-  if (app.travel?.cityAt(origin) && app.travel.cityAt(res.place)) return planTransit(null, res);
-  return askTransitServer(res);
+  if (app.travel?.cityAt(origin) && app.travel.cityAt(res.place)) return planTransit(null, res, { from });
+  return askTransitServer(res, null, { from });
 }
 
 /**
@@ -2063,8 +2070,8 @@ async function setMode(mode) {
  * dashed), its legs with platforms and stops, what the server knows live laid over it, and
  * "Leave at" / "Arrive by" — each change of those one more request, on that tap.
  */
-async function askTransitServer(res = app.openResult, when = null) {
-  const origin = app.originUsed;
+async function askTransitServer(res = app.openResult, when = null, { from = null } = {}) {
+  const origin = from || app.originUsed;
   if (!res || !origin || !serviceOn(app.prefs, 'transit')) return;
   const p = res.place, key = p.key;
   if (!(await ensureConsent('transit', 'transit'))) return;
@@ -2120,7 +2127,9 @@ function drawTransit() { app.map?.getSource(TRANSIT_SRC)?.setData(transitFeature
 function drawRoutePill() {
   const pill = $('#route-pill');
   syncRouteFocus();
+  syncNav();
   if (!pill) return;
+  if (app.nav) { drawNavPill(pill); return; }
   const t = app.tplan, j = t?.result?.journeys?.[t.sel || 0];
   const r = app.route?.coords ? app.route : null;
   if (!j && !r) { pill.hidden = true; pill.replaceChildren(); return; }
@@ -2131,7 +2140,129 @@ function drawRoutePill() {
   const res = j ? t.res : r.res;
   pill.replaceChildren(
     el('button', { type: 'button', class: 'rp-open', dataset: { act: 'route-pill-open' }, title: 'Show this route’s place', onClick: () => { if (!res) return; if (res.place.loose) openLoose(res.place); else openPlace(app.results.find((x) => x.place.key === res.place.key) || res, { reveal: false }); bringIntoView(j ? journeyCoords(j) : r.coords); } }, ...what),
+    el('button', { type: 'button', class: 'rp-start', dataset: { act: 'nav-start' }, title: 'Follow this route while you go: the map follows you, the minutes left and the arrival are worked out again', onClick: startNav }, 'Start'),
     el('button', { type: 'button', class: 'rp-close', dataset: { act: 'route-pill-close' }, 'aria-label': 'Close the route', title: 'Close the route', onClick: closeRoutes }, icon('close')));
+  pill.classList.remove('is-nav');
+  pill.hidden = false;
+}
+
+// ── following a route (Jim, 2026-11-21: "light turn-by-turn navigation … doesn't have to be crazy") ──
+// Start (the pill) follows the drawn way with the fixes the location dot already receives — only while
+// eumaps is in front (the watch stops in the background, and following resumes on return). The map keeps
+// you in its middle until a hand moves it (then "Recentre"); the passed part is greyed; the minutes left
+// and the arrival are worked out again on every fix; off the way, "Route again from here" (one tap: the
+// same asks as any route). A transit journey says the leg you are on, the stop to get off at and the next
+// change. It stops with the route's ×, Clear route, a new route, or after NAV.maxMs.
+
+/** What is drawn now, as a way to follow: { kind, obj, … } | null. */
+function currentWay() {
+  const t = app.tplan, j = t?.result?.journeys?.[t.sel || 0];
+  if (j) return { kind: 'transit', obj: j, journey: j, live: t.live?.legs ? t.live : null, res: t.res, name: t.name || '' };
+  const r = app.route;
+  if (r?.coords?.length > 1) return { kind: r.mode === 'bike' ? 'bike' : 'walk', obj: r, coords: r.coords, seconds: r.seconds, metres: r.metres, res: r.res, name: r.name || '' };
+  return null;
+}
+
+function navFeatures() {
+  const st = app.nav?.state;
+  return { type: 'FeatureCollection', features: st?.passed?.length > 1 ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: st.passed }, properties: {} }] : [] };
+}
+function drawNav() { app.map?.getSource(NAV_SRC)?.setData(navFeatures()); }
+
+/** Start (a tap): follow the drawn way. Location as for ◎ — the same permission, nothing more. */
+function startNav() {
+  const way = currentWay();
+  if (!way) return;
+  app.nav = { way, follow: new Follow(way), sig: way.obj, free: false, state: null, started: Date.now() };
+  app.navRestart = false;
+  if (!navigator.geolocation) { setStatus('Location is not available here — the route stays drawn.', true); app.nav = null; drawRoutePill(); return; }
+  app.watching = true;
+  if (app.watchId == null && !document.hidden) app.watchId = navigator.geolocation.watchPosition(setMe, (err) => { if (err.code === 1 && app.nav) { stopNav(); setStatus('Location is not allowed for eumaps — the route stays drawn.', true); } }, { enableHighAccuracy: true, maximumAge: 10000 });
+  if (app.me && Date.now() - app.me.at < 60000) navStep(true);
+  else setStatus('Following the route — waiting for your position…');
+  drawRoutePill();
+}
+
+function stopNav() {
+  if (!app.nav) return;
+  app.nav = null; app.navRestart = false;
+  drawNav();
+  const pill = $('#route-pill');
+  if (pill) pill.classList.remove('is-nav');
+}
+
+/** The drawn way changed: a new route (asked for by "Route again") is followed in turn; anything else ends following. */
+function syncNav() {
+  const way = currentWay();
+  if (app.nav) {
+    if (way && way.obj === app.nav.sig) { if (way.kind === 'transit') app.nav.follow.way.live = way.live; return; }
+    const busy = app.route?.busy || app.tplan?.busy;
+    if (app.navRestart && busy) return; // being routed again: keep following what there is
+    if (app.navRestart && way) { startNav(); return; }
+    stopNav();
+  }
+}
+
+/** A fix while following: the way cut at you, the minutes again; the map keeps you in view. */
+function navStep(first = false) {
+  const n = app.nav;
+  if (!n || !app.me) return;
+  if (n.follow.expired()) { stopNav(); drawRoutePill(); setStatus('Stopped following the route (a long while since Start).'); return; }
+  n.state = n.follow.update({ lat: app.me.lat, lon: app.me.lon, accuracy: app.me.accuracy }, Date.now());
+  drawNav();
+  if (!n.free && app.map) {
+    app.selfMove = true;
+    try { app.map.easeTo({ center: [app.me.lon, app.me.lat], ...(first ? { zoom: Math.max(app.map.getZoom(), 16.5) } : {}), duration: first ? 500 : 700 }); } catch { /* a map with no size yet */ }
+  }
+  if (first) setStatus('');
+  drawNavPill($('#route-pill'));
+}
+
+/** Off the way (or a ride missed): the same destination, routed again from where you are — one tap, the usual asks. */
+function rerouteNav() {
+  const n = app.nav;
+  if (!n || !app.me) return;
+  const from = { lat: app.me.lat, lon: app.me.lon, name: 'Where you are' };
+  app.navRestart = true;
+  if (n.way.kind === 'transit') showTransit(n.way.res, { from });
+  else showRoute(n.way.kind, n.way.res, { from });
+}
+
+/** The pill while following: minutes left and arrival, the leg (transit), off the way, Recentre, Stop. */
+function drawNavPill(pill) {
+  const n = app.nav;
+  if (!pill || !n) return;
+  const st = n.state, way = n.way, tz = way.kind === 'transit' ? app.tplan?.result?.city?.tz || app.tz : app.tz;
+  const t = (ms) => hm(ms, tz);
+  let head, sub = null;
+  if (!st) head = 'Following — waiting for your position…';
+  else if (st.arrived) head = `You are there${way.name ? ` · ${way.name}` : ''}`;
+  else head = st.arriveAt != null ? `${minutesWords(st.remainingS)} · arrive ${t(st.arriveAt)}${way.kind !== 'transit' ? ` · ${fmtDistance(st.remainingM, units())}` : ''}` : 'Arrival unknown';
+  const L = st?.leg;
+  if (st && !st.arrived && way.kind === 'transit' && L) {
+    const chipOf = (l) => el('span', { class: 'line-chip', style: `background:${lineColor(l.route)};color:${lineText(l.route)}` }, lineLabel(l.route));
+    const inMin = (ms) => { const m = Math.round((ms - Date.now()) / 60000); return m <= 0 ? 'now' : `in ${m} min`; };
+    const plat = (s) => (s?.platform ? `, platform ${s.platform}` : '');
+    const live = (k) => { const x = way.live?.legs?.find((y) => y.leg === k); return x?.cancelled ? ' — cancelled' : x?.live && Math.abs(x.depDelay) >= 60 ? ` (${x.depDelay > 0 ? '+' : ''}${Math.round(x.depDelay / 60)} min)` : ''; };
+    if (L.missed) sub = [chipOf(L.next.leg), ` left at ${t(L.next.leg.dep)} — plan again from here`];
+    else if (L.waiting) sub = ['Wait for ', chipOf(L.ride.leg), `${L.ride.leg.head ? ` → ${L.ride.leg.head}` : ''} · ${t(L.ride.leg.dep)} (${inMin(L.ride.leg.dep)})${plat(L.ride.leg.from)}${live(L.ride.k)}`];
+    else if (L.ride) sub = ['On ', chipOf(L.ride.leg), ` · get off at ${L.ride.leg.to.name} (${L.stopsLeft ? `${L.stopsLeft} stop${L.stopsLeft === 1 ? '' : 's'}, ` : ''}${t(L.ride.leg.arr)})`, ...(L.next ? [' · then ', chipOf(L.next.leg), ` ${t(L.next.leg.dep)}${plat(L.next.leg.from)}`] : [])];
+    else if (L.next) sub = [`Walk to ${L.next.leg.from.name} · `, chipOf(L.next.leg), ` leaves ${t(L.next.leg.dep)} (${inMin(L.next.leg.dep)})${plat(L.next.leg.from)}${live(L.next.k)}`];
+    else sub = [`Walk to ${way.name || 'the place'}`];
+  }
+  const off = st?.offRoute && !st.arrived;
+  const again = off || L?.missed;
+  pill.replaceChildren(
+    el('div', { class: 'rp-nav', dataset: { line: 'nav' } },
+      el('div', { class: 'rp-head' }, icon(way.kind === 'transit' ? 'transit' : way.kind === 'bike' ? 'bike' : 'walk'), el('span', { class: 'rp-text' }, head)),
+      sub ? el('div', { class: 'rp-sub', dataset: { line: 'nav-leg' } }, ...sub) : null,
+      off ? el('div', { class: 'rp-sub rp-off', dataset: { line: 'nav-off' } }, `Off the route (${fmtDistance(st.off, units())} away).`) : null,
+      el('div', { class: 'rp-acts' },
+        again ? el('button', { type: 'button', class: 'btn tonal small', dataset: { act: 'nav-reroute' }, onClick: rerouteNav }, 'Route again from here') : null,
+        n.free ? el('button', { type: 'button', class: 'btn text small', dataset: { act: 'nav-recentre' }, onClick: () => { n.free = false; navStep(); } }, 'Recentre') : null,
+        el('button', { type: 'button', class: 'btn text small', dataset: { act: 'nav-stop' }, title: 'Stop following (the route stays drawn)', onClick: () => { stopNav(); drawRoutePill(); } }, st?.arrived ? 'Done' : 'Stop'),
+        el('button', { type: 'button', class: 'rp-close', dataset: { act: 'route-pill-close' }, 'aria-label': 'Close the route', title: 'Close the route', onClick: closeRoutes }, icon('close')))));
+  pill.classList.add('is-nav');
   pill.hidden = false;
 }
 
@@ -2201,8 +2332,8 @@ function bringIntoView(coords, maxZoom = 16) {
 }
 
 /** Journeys from the timetable on this device to the open place, for `when`; the first drawn; live news asked if switched on. */
-async function planTransit(when = null, res = app.openResult) {
-  const origin = app.originUsed;
+async function planTransit(when = null, res = app.openResult, { from = null } = {}) {
+  const origin = from || app.originUsed;
   if (!res || !origin) return;
   const p = res.place, key = p.key;
   when = when || (app.tplan?.key === key ? app.tplan.when : null) || { mode: 'now', time: '' };
@@ -2211,12 +2342,12 @@ async function planTransit(when = null, res = app.openResult) {
   app.tplan = t; drawTransit(); redrawCard();
   let r = null;
   try {
-    r = await app.travel.transit.plan({ cities: app.travel.cities, from: { lat: origin.lat, lon: origin.lon, name: app.originName || '' }, to: { lat: p.lat, lon: p.lon, name: p.name || '' }, at: whenMoment(when, city?.tz), arriveBy: when.mode === 'arrive' });
+    r = await app.travel.transit.plan({ cities: app.travel.cities, from: { lat: origin.lat, lon: origin.lon, name: from ? 'Where you are' : app.originName || '' }, to: { lat: p.lat, lon: p.lon, name: p.name || '' }, at: whenMoment(when, city?.tz), arriveBy: when.mode === 'arrive' });
   } catch (e) { r = { ok: false, why: String(e?.message || e) }; }
   if (app.tplan !== t) return; // another place, another time, or cleared meanwhile
   if (!r.ok) {
     app.tplan = null;
-    if (serviceOn(app.prefs, 'transit') && r.why === 'none') return askTransitServer(res, when);
+    if (serviceOn(app.prefs, 'transit') && r.why === 'none') return askTransitServer(res, when, { from });
     app.tplan = { key, when, error: r.why === 'none' ? 'No timetable on this device covers this journey.' : `Could not work out journeys here (${r.why}).` };
     redrawCard(); return;
   }
@@ -2224,7 +2355,7 @@ async function planTransit(when = null, res = app.openResult) {
   if (!r.journeys.length && r.walk && !r.outside) {
     // no ride is worth it: walking is the way — drawn like any walking route (the card says why)
     drawTransit(); redrawCard();
-    const way = await app.travel.routeLocal(p, 'walk').catch(() => null); // the street map on this device only: nothing is asked for this
+    const way = await app.travel.routeLocal(p, 'walk', origin).catch(() => null); // the street map on this device only: nothing is asked for this
     if (way?.coords && app.tplan?.result === r) { app.route = { key, ...way, mode: 'walk', res, name: p.name || '' }; drawRoute(); redrawCard(); bringIntoView(way.coords); }
     return;
   }
@@ -2939,6 +3070,7 @@ function setMe(pos) {
   tellFamilyPosition(app.me, app.prefs); // arriving at / leaving saved places, for eumeter's routines (family.js)
   cityHere();
   app.map?.getSource(ME_SRC)?.setData(meFeatures());
+  if (app.nav) navStep();
   if (!app.meAtRun || distanceM(app.meAtRun.lat, app.meAtRun.lon, app.me.lat, app.me.lon) > ME_RESORT_M) scheduleSearch();
 }
 
