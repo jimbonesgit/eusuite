@@ -88,4 +88,49 @@ object SyncNote {
             "file-level history, or the list was trimmed. The counts above are " +
             "still accurate."
     }
+
+    /**
+     * How long ago [at] was, for a glance: "just now", "12 min ago",
+     * "3 h ago", "2 days ago". A weekday and a time ("Wed 14:22") cannot
+     * tell this week from last week, and "is my stuff synced?" is exactly
+     * the question of how long ago.
+     */
+    fun ago(at: Long, now: Long): String {
+        val ms = now - at
+        if (ms < 60_000L) return "just now" // a little clock skew included
+        val min = ms / 60_000L
+        if (min < 60) return "$min min ago"
+        val h = min / 60
+        if (h < 24) return "$h h ago"
+        val days = h / 24
+        return "$days day${if (days == 1L) "" else "s"} ago"
+    }
+
+    /** A surface's standing note that says the last run did NOT carry —
+     *  a failure, a stop, a removal, a wait. Everything else a surface keeps
+     *  as its note is a carry's own summary ([summarise]) or a plain fact. */
+    fun isTrouble(note: String): Boolean {
+        val n = note.trimStart().lowercase()
+        return TROUBLE_STARTS.any { n.startsWith(it) }
+    }
+
+    private val TROUBLE_STARTS = listOf(
+        "failed", "sync failed", "stopped", "interrupted", "waiting", "not signed in",
+    )
+
+    /**
+     * The one standing line under a record or room: WHEN it last carried
+     * (relative) and WHAT happened. The last successful carry's time is
+     * never put beside a later failure as if it were the failure's time:
+     * "failed: … · last carried 3 h ago" says both facts, in order.
+     */
+    fun lastCarriedLine(lastSyncAt: Long, note: String, now: Long): String {
+        val carried = if (lastSyncAt > 0L) "last carried ${ago(lastSyncAt, now)}" else "not carried yet"
+        return when {
+            note.isBlank() -> if (lastSyncAt > 0L) carried.replaceFirstChar { it.uppercase() } else ""
+            isTrouble(note) -> "$note \u00b7 $carried"
+            lastSyncAt <= 0L -> note
+            else -> carried.replaceFirstChar { it.uppercase() } + " \u00b7 " + note
+        }
+    }
 }

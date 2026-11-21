@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -2405,18 +2406,23 @@ private fun HomeScreen(
                 // spins again, always saying the same" — Jim). Say WHEN
                 // and WHAT, and keep saying it until the next run replaces
                 // it.
+                //
+                // HOW LONG AGO, not a weekday: "Wed 14:22" could not tell this
+                // week from last. And a failure is never shown beside the last
+                // SUCCESS's time as if that were when it failed ("Last try ·
+                // <the last good carry's time> · failed: …" — the time is only
+                // ever updated by a carry). One wording, phone and desktop
+                // (SyncNote.lastCarriedLine). Re-read each minute so "5 min
+                // ago" does not freeze on an open screen.
                 if (room.lastSyncAt > 0L || room.lastSyncNote.isNotBlank()) {
-                    val whenText = if (room.lastSyncAt > 0L) {
-                        java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault())
-                            .format(java.util.Date(room.lastSyncAt))
-                    } else ""
+                    val nowTick by produceState(System.currentTimeMillis()) {
+                        while (true) { kotlinx.coroutines.delay(30_000); value = System.currentTimeMillis() }
+                    }
                     androidx.compose.foundation.text.selection.SelectionContainer {
                         Hint(
-                            listOf(
-                                if (room.lastSyncNote.startsWith("failed")) "Last try" else "Last carried",
-                                whenText,
-                                room.lastSyncNote,
-                            ).filter { it.isNotBlank() }.joinToString(" · "),
+                            com.eumeter.eusync.core.SyncNote.lastCarriedLine(
+                                room.lastSyncAt, room.lastSyncNote, nowTick,
+                            ),
                         )
                     }
                 }
@@ -2505,7 +2511,13 @@ private fun HomeScreen(
                     Spacer(Modifier.width(6.dp))
                     Chip(if (room.hosting) "hosting" else "joined", emphasized = true)
                 }
-                if (room.lastSyncNote.isNotBlank()) Hint(room.lastSyncNote)
+                if (room.lastSyncNote.isNotBlank() || room.lastSyncAt > 0L) {
+                    Hint(
+                        com.eumeter.eusync.core.SyncNote.lastCarriedLine(
+                            room.lastSyncAt, room.lastSyncNote, System.currentTimeMillis(),
+                        ),
+                    )
+                }
                 // THIS ROOM ALONE, both speeds — every shared room, however
                 // it is shared. A room shared in place is carried through
                 // the record's mirror, scoped to its own folder; it needs
@@ -3350,7 +3362,13 @@ private fun RoomScreen(
                 FilledTonalButton(onClick = onQuickSync) { EuLabel("Quick sync") }
                 TextButton(onClick = onFullCheck) { EuLabel("Full check") }
             }
-            if (room.lastSyncNote.isNotBlank()) Hint("Last sync: ${room.lastSyncNote}")
+            if (room.lastSyncNote.isNotBlank() || room.lastSyncAt > 0L) {
+                Hint(
+                    com.eumeter.eusync.core.SyncNote.lastCarriedLine(
+                        room.lastSyncAt, room.lastSyncNote, System.currentTimeMillis(),
+                    ),
+                )
+            }
             Hint(
                 when {
                     room.kind == "main" ->

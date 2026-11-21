@@ -562,6 +562,21 @@ class SyncManager {
             // left no trace at all (2026-09-14, 22 silent hours).
             DeskPrefs.saveSyncState(room.key, state)
             DeskPrefs.addSyncEvent(room.name, ok = false, note = e.message ?: e.javaClass.simpleName)
+            // THE CARD SAYS IT TOO (the phone's rule). Only a carry wrote
+            // the room's note, so after a failure the window's card went on
+            // reading the last good run's "2 down" while the tray showed an
+            // X. The note only — lastSyncAt stays the last real carry.
+            runCatching {
+                val offline = e.message?.contains(OFFLINE_MARK) == true
+                DeskPrefs.rooms().firstOrNull { it.key == room.key }?.let {
+                    DeskPrefs.putRoom(
+                        it.copy(
+                            lastSyncNote = if (offline) "waiting for a connection"
+                            else "failed: " + (e.message ?: e.javaClass.simpleName).take(200),
+                        ),
+                    )
+                }
+            }
             Forensics.note("sync of ${room.name} failed: ${e.stackTraceToString()}")
             throw e
         }
@@ -3002,8 +3017,10 @@ private fun MainView(
                                 // detail can never contradict each other.
                                 e.displayNote(),
                                 style = MaterialTheme.typography.bodySmall,
+                                // The note already says "failed" — neutral, as
+                                // on the phone (red read as an alarm, Jim).
                                 color = if (e.ok) Eu.OnSurfaceWarm
-                                else MaterialTheme.colorScheme.error,
+                                else Eu.OnSurfaceMuted,
                             )
                             if (open) {
                                 Column(Modifier.padding(start = 12.dp2p(), top = 4.dp2p())) {
@@ -3062,10 +3079,19 @@ private fun MainView(
                                             color = Eu.OnSurfaceMuted,
                                         )
                                         paths.take(60).forEach { p ->
+                                            // WHAT it was, then the path — a
+                                            // journal is named by an install
+                                            // id, so the path alone says
+                                            // nothing (the phone's view).
                                             Text(
-                                                p,
+                                                com.eumeter.eusync.core.ChangeSummary.describePath(p),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = Eu.OnSurfaceWarm,
+                                            )
+                                            Text(
+                                                p,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Eu.OnSurfaceMuted,
                                             )
                                         }
                                         val extra = when {
@@ -3107,17 +3133,20 @@ private fun MainView(
                                         }
                                         if (e.hasCounts) {
                                             Text(
+                                                // The phone's words: files whose
+                                                // size and time still match are
+                                                // never opened, so "every file was
+                                                // compared" was no longer true.
                                                 if (e.skipped) {
-                                                    "Fast path: the local folder's fingerprint " +
-                                                        "and the remote's top-level listing both " +
-                                                        "matched the last run, so no recursive " +
-                                                        "walk was needed."
+                                                    "Nothing to do: the folder's fingerprint and the " +
+                                                        "server's listing both matched the last run, so " +
+                                                        "no listing was needed at all."
                                                 } else {
-                                                    "Full pass: every file here and in the folder " +
-                                                        "was compared" + (
+                                                    "Checked this computer and the folder. Only files " +
+                                                        "that had changed were opened" + (
                                                         if (e.movedCount > 0) {
-                                                            ", ${e.movedCount} needed carrying."
-                                                        } else "."
+                                                            " \u2014 ${e.movedCount} needed carrying."
+                                                        } else "; none had."
                                                         )
                                                 },
                                                 style = MaterialTheme.typography.labelSmall,
@@ -3170,10 +3199,21 @@ private fun RoomCard(
                     style = MaterialTheme.typography.labelSmall, color = Eu.AmberGlow,
                 )
             }
-            if (room.lastSyncNote.isNotBlank()) {
+            // WHEN, then WHAT — the phone's line, word for word
+            // (SyncNote.lastCarriedLine). A bare note with no time could not
+            // say whether "already in step" was ten minutes or ten days old.
+            if (room.lastSyncNote.isNotBlank() || room.lastSyncAt > 0L) {
+                val nowTick by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
+                    while (true) { delay(30_000); value = System.currentTimeMillis() }
+                }
                 SelectionContainer {
-                    Text(room.lastSyncNote, style = MaterialTheme.typography.labelSmall,
-                        color = Eu.OnSurfaceMuted)
+                    Text(
+                        com.eumeter.eusync.core.SyncNote.lastCarriedLine(
+                            room.lastSyncAt, room.lastSyncNote, nowTick,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Eu.OnSurfaceMuted,
+                    )
                 }
             }
             if (room.localDir.isNotBlank()) {
@@ -3416,7 +3456,10 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                 OutlinedTextField(interval, {
                     interval = it
                     it.toIntOrNull()?.let { v -> DeskPrefs.syncIntervalMin = v }
-                }, label = { EuLabel("Background full check every (minutes)") },
+                // The tick is the QUICK pass (DeskPrefs.syncIntervalMin); the
+                // full walk is about daily, night-gated (WalkSchedule) — the
+                // old label promised a full check this often.
+                }, label = { EuLabel("Look for other devices' changes every (minutes)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 var autostart by remember { mutableStateOf(Autostart.isEnabled()) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
