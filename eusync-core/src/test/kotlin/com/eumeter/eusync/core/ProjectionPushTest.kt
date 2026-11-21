@@ -204,6 +204,7 @@ class ProjectionPushTest {
      *  a deletion travels finds the file still here. */
     @Test fun `a short listing does not delete the far copy`() {
         writeLocal("home/Work/scan.pdf", "mine")
+        writeLocal("data.json", "{}")
         sync()
         assertTrue(remote.files.containsKey("home/Work/scan.pdf"))
         val inner = FileTree(localDir)

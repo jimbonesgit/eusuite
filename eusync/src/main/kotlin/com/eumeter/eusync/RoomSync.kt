@@ -921,6 +921,12 @@ internal class SafTree(
      */
     override fun listedFiles(): Set<String>? = walk(strict = true)
 
+    /** The granted folder is gone, its grant revoked, or it lists nothing the provider will vouch for. */
+    override fun rootGone(): Boolean = runCatching {
+        if (!root.exists() || !root.isDirectory || !root.canRead()) return@runCatching true
+        root.listFiles().isEmpty()
+    }.getOrDefault(true)
+
     private fun walk(strict: Boolean): Set<String>? {
         val out = mutableSetOf<String>()
         var failed = false

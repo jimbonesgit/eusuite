@@ -21,6 +21,15 @@ interface LocalTree {
      */
     fun listedFiles(): Set<String>? = files()
 
+    /**
+     * True when the record folder itself is gone, unreadable, or empty — a
+     * drive not mounted, a folder grant revoked, a mount point with nothing
+     * under it. Only consulted when this device has synced there before
+     * ([MirrorSync] then stops: see [RecordFolderMissingException]); on a
+     * first join an empty or absent folder is just a new one.
+     */
+    fun rootGone(): Boolean = false
+
     fun read(relpath: String): ByteArray?
 
     /** Creates parent directories as needed. */
@@ -81,6 +90,16 @@ interface LocalTree {
  *  - deletions propagate only against an unchanged other side (the healing
  *    deletions the engine itself performs); anything changed is kept.
  */
+/**
+ * The record folder vanished under a mirror that had synced it before. Read
+ * as a listing it would be "every file deleted here", and the walk would
+ * delete them everywhere. The run stops instead, changing nothing; the
+ * message is what the sync status says.
+ */
+class RecordFolderMissingException : java.io.IOException(
+    "the record folder is missing \u2014 is the drive mounted? Nothing was changed.",
+)
+
 class MirrorSync(
     private val local: LocalTree,
     private val endpoint: Endpoint,
@@ -359,6 +378,17 @@ class MirrorSync(
         return Digest.md5(sb.toString().toByteArray())
     }
 
+    /** Stops the run, before anything is read or written, when the record folder vanished under a mirror that
+     *  synced it before. A first join (no agreement yet) is let through: an absent or empty folder is a new one. */
+    private fun requireRecordFolder(state: Map<String, FileState>) {
+        if (syncedHere(state) && runCatching { local.rootGone() }.getOrDefault(true)) throw RecordFolderMissingException()
+    }
+
+    /** This mirror has agreed at least one of ITS files here before (a first join has none; the family's
+     *  eusuite/ carry is not the record's). */
+    private fun syncedHere(state: Map<String, FileState>): Boolean =
+        state.keys.any { it != ROOT_SIG_KEY && inScope(it) && !(scopeDir == null && isSuitePath(it)) }
+
     /**
      * CARRY ONE KNOWN FILE, without walking anything.
      *
@@ -382,6 +412,7 @@ class MirrorSync(
         state: MutableMap<String, FileState>,
         path: String,
     ): Result? {
+        requireRecordFolder(state)
         // Never a family carry file through the record's mirror.
         if (scopeDir == null && isSuitePath(path)) return Result(0, 0, 0, 0, skipped = true)
         // STAT BEFORE READ. The agreement records this stat as "the file
@@ -536,6 +567,7 @@ class MirrorSync(
     fun pushLocalChanges(
         state: MutableMap<String, FileState>,
     ): Result? {
+        requireRecordFolder(state)
         val stats = local.statAll() ?: return null
         // A stat that still matches its agreement is settled. Anything
         // else — no agreement, no stat recorded (a file some run wrote),
@@ -696,6 +728,7 @@ class MirrorSync(
         /** This device's own journal — never pulled over the top of itself. */
         selfWriterId: String? = null,
     ): Result? {
+        requireRecordFolder(state)
         val t0 = System.currentTimeMillis()
         var requests = 1
         val root = runCatching { endpoint.list(endpoint.rootRef) }.getOrNull() ?: return null
@@ -841,6 +874,7 @@ class MirrorSync(
         state: MutableMap<String, FileState>,
         priorSignature: String? = null,
     ): Result {
+        requireRecordFolder(state)
         // Cheap local check first: no network, no listing.
         val localSig = if (scopeDir == null) localSignature() else null
         if (priorSignature != null && localSig != null && localSig == priorSignature) {
@@ -887,6 +921,11 @@ class MirrorSync(
         )).filterTo(mutableSetOf()) {
             inScope(it) && !ConflictSet.isConflictName(it.substringAfterLast('/'))
         }
+        // Nothing at all here, though this device had synced files here: an
+        // empty mount point, not a record everyone emptied (a record always
+        // holds its data.json and journals). Whole-record runs only: a family
+        // app's carried folder may legitimately come back empty (reinstalled).
+        if (scopeDir == null && localFiles.isEmpty() && syncedHere(state)) throw RecordFolderMissingException()
         // Every local file's size+mtime in ONE listing pass (see
         // LocalTree.statAll). This is what lets the loop below decide
         // "unchanged" without opening anything.
@@ -1442,6 +1481,8 @@ class FileTree(private val root: java.io.File) : LocalTree {
     }
 
     override fun files(): Set<String> = walk(strict = false)!!
+
+    override fun rootGone(): Boolean = !root.isDirectory || (root.list()?.isEmpty() ?: true)
 
     /** Null when a folder that exists could not be listed (an I/O error), never a silent hole. A root that does
      *  not exist yet (a first join) is empty, as before. */

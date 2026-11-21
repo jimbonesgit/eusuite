@@ -318,6 +318,12 @@ What that means, path by path:
   and an old-root copy deleted here is NOT deleted on the far side unless
   the far side has its `home/` copy too — renderings are pull-only, so
   otherwise the old place would be the far side's only copy.
+- *A vanished record folder* (drive not mounted, folder grant revoked, an
+  empty mount point) on a device that has synced there before: every eusync
+  run stops before reading or writing anything, and the status says "the
+  record folder is missing — is the drive mounted? Nothing was changed."
+  A first join (no agreements yet) still starts from an absent or empty
+  folder (`RecordFolderMissingException`, eusync-core `RecordFolderMissingTest`).
 - The record itself (data.json, journals, the database) is never touched by
   any of this: projections are renderings of it, never read back.
 

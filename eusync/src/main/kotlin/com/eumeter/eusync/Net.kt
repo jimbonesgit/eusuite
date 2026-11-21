@@ -100,6 +100,8 @@ object Net {
         // removed. Saying it plainly beats an error chain that reads like a
         // bug and sends someone hunting for a network problem.
         (e as? RevokedException)?.let { return it.message ?: "This device was removed." }
+        // Nor is a vanished folder a network problem: say what it is.
+        (e as? com.eumeter.eusync.core.RecordFolderMissingException)?.let { return it.message.orEmpty() }
         val chain = errorChain(e)
         var cur: Throwable? = e
         while (cur != null) {

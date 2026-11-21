@@ -356,6 +356,9 @@ class MirrorSyncTest {
     @Test
     fun `deletions propagate only against an unchanged other side`() {
         remote.files["stale.md"] = "old".toByteArray()
+        // the record itself beside it: a folder emptied of EVERY file reads as an
+        // unmounted drive and stops the run (RecordFolderMissingTest)
+        remote.files["data.json"] = "{}".toByteArray()
         sync()
         // Local healing deleted it; remote unchanged → propagate.
         File(localDir, "stale.md").delete()

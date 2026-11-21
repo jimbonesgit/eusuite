@@ -217,6 +217,7 @@ class FixedRoomEndpoint(
 class FixedRoomLocalTree(private val inner: LocalTree) : LocalTree {
     override fun files(): Set<String> = inner.files().filterTo(LinkedHashSet()) { FixedRoom.isFixedPath(it) }
     override fun listedFiles(): Set<String>? = inner.listedFiles()?.filterTo(LinkedHashSet()) { FixedRoom.isFixedPath(it) }
+    override fun rootGone(): Boolean = inner.rootGone()
     override fun read(relpath: String): ByteArray? = inner.read(relpath)
     override fun write(relpath: String, bytes: ByteArray) = inner.write(relpath, bytes)
     override fun delete(relpath: String) = inner.delete(relpath)
