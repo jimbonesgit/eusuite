@@ -101,7 +101,14 @@ class MainActivity : ComponentActivity() {
         if (bellInUse) Bell.prepareChannel(this)
         canTell = Bell.canTell(this)
         held = runCatching { Hosted.held(this) }.getOrDefault(emptyList())
+        blockOn = BlockService.enabled(this)
+        blocks = runCatching { Blocks.pending(this) }.getOrDefault(emptyList())
+        // blocking in use: its notification's channel exists, so Android can ask here (once) whether euhome may post it
+        if (blockOn || blocks.isNotEmpty()) Blocks.prepareChannel(this)
     }
+    /** App blocking (Blocks): its switch, and what runs now. */
+    private var blockOn by mutableStateOf(false)
+    private var blocks by mutableStateOf<List<com.eumeter.common.AppBlocks.Block>>(emptyList())
     /** The widgets euhome holds for eumeter's home (Hosted.held), read on each return. */
     private var held by mutableStateOf<List<Hosted.Held>>(emptyList())
     private var releasing by mutableStateOf<Hosted.Held?>(null)
@@ -123,6 +130,9 @@ class MainActivity : ComponentActivity() {
             "service" -> runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             // eumeter's bell, when euhome hears nothing
             "notifs" -> runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            // eumeter's first Block apps step (docs/ROUTINES.md §8): the page
+            // shows its section, and Android's switch is one tap on
+            "block" -> Blocks.prepareChannel(this)
         }
     }
     private fun askBluetooth() {
@@ -148,7 +158,7 @@ class MainActivity : ComponentActivity() {
     private var settingsOn by mutableStateOf(false)
 
     companion object {
-        /** Extra naming the one grant to go to: "bluetooth" | "dnd" | "settings" | "service" | "notifs". */
+        /** Extra naming the one grant to go to: "bluetooth" | "dnd" | "settings" | "service" | "notifs" | "block". */
         const val EXTRA_ASK = "com.eumeter.euhome.ASK"
     }
     private var notifCount by mutableStateOf(0)
@@ -233,6 +243,30 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(8.dp))
                 Open(usageOn, "Usage access settings", "Allow…") {
                     runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                }
+                // APP BLOCKING (docs/ROUTINES.md §8): eumeter's routines' Block
+                // apps steps, kept here; a separate switch from the lock's.
+                Spacer(Modifier.height(24.dp))
+                EuSection(
+                    "App blocking",
+                    "Lets a routine in eumeter keep chosen apps closed for a while — everything but the essentials, or a list you choose. " +
+                        "euhome is told only which app comes to the front, and acts only while a block runs. " +
+                        "Calls, emergency calls, texts, alarms, eumeter, euclock and the home screen always open.",
+                )
+                Spacer(Modifier.height(12.dp))
+                State(blockOn, "Switched on.", "Switched off — turn on “euhome · App blocking” under Accessibility.")
+                Spacer(Modifier.height(8.dp))
+                Open(blockOn, "Accessibility settings", "Turn on…") {
+                    runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                }
+                for (b in blocks) {
+                    val until = Blocks.hhmm(b.endAt)
+                    Text(
+                        com.eumeter.common.AppBlocks.line(b, until) + " · " + b.routineName + if (b.firm) " · firm" else " · gentle",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
                 // QUICK-SETTINGS SWITCHES (Jim, 2026-11-07): the few Android
                 // lets any app flip, each behind its own grant.

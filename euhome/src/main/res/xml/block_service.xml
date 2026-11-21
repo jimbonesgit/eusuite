@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- euhome's App blocking (BlockService.kt; docs/ROUTINES.md §8): told only
+     which app's window came to the front (typeWindowStateChanged), never what
+     is in it (canRetrieveWindowContent false). NO FEEDBACK TYPE, as the lock
+     service (lock_service.xml): with one, Android lists the service and
+     Compose switches every app onto its slow accessibility path. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/block_service_description"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFlags="flagDefault"
+    android:canRetrieveWindowContent="false"
+    android:notificationTimeout="100" />

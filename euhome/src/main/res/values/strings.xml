@@ -5,4 +5,6 @@
          eumeter never will. -->
     <string name="app_name">euhome</string>
     <string name="lock_service_description">Lets eumeter lock the screen, open the power menu and pull down notifications from its home screen. euhome reads nothing on screen and does nothing else.</string>
+    <string name="block_service_label">euhome · App blocking</string>
+    <string name="block_service_description">Keeps the apps a block from one of eumeter\'s routines names closed until it ends. euhome is told only which app comes to the front and reads nothing on screen. It acts only while a block runs; calls, texts, alarms and the home screen always open.</string>
 </resources>

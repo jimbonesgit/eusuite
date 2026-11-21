@@ -32,6 +32,11 @@
         android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- APP BLOCKING (docs/ROUTINES.md §8): a running block outlives a
+         reboot; at boot the book is settled and its notification put back.
+         An install-time permission, no prompt. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- The seam eumeter speaks over — signature-level, our own apps only.
          Same definition as eumeter's; co-installation is fine.
          NOTE the two services below keep their com.eumeter.eulock class
@@ -61,6 +66,24 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- App blocking's always-open apps (Blocks.essentials): every home
+             screen, the clock that sets alarms, the dialer, the keyboards. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SHOW_ALARMS" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+        </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
     </queries>
 
     <application
@@ -68,6 +91,10 @@
         android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false">
+        <!-- the family door's offers (eu-seam): app blocks for eumeter's routines -->
+        <meta-data
+            android:name="com.eumeter.seam.offers"
+            android:value=".EuhomeOffers" />
         <!-- eumeter's word on where the person is (a room's "only in the bell", Bell.kt): signed-alike senders only -->
         <receiver
             android:name=".FamilyContextReceiver"
@@ -119,6 +146,45 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/lock_service" />
         </service>
+
+        <!-- APP BLOCKING (docs/ROUTINES.md §8): told which app comes to the
+             front, nothing else, and keeps the apps a routine's block names
+             closed. A SEPARATE service from the lock: off until the person
+             switches it on, which eumeter asks only when a Block apps step
+             is added. -->
+        <service
+            android:name=".BlockService"
+            android:exported="true"
+            android:label="@string/block_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/block_service" />
+        </service>
+
+        <!-- The calm screen a blocked app is met with; its own task, never in Recents. -->
+        <activity
+            android:name=".BlockedActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.eumeter.euhome.blocked"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- A gentle block's End, and settling the book at boot, update and clock change. -->
+        <receiver
+            android:name=".BlockActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- NOTIFICATION PRESENCE (Jim, 2026-10-29): which apps have a
              notification right now. AND EUMETER'S BELL (2026-11-20), only
