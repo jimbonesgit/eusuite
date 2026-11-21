@@ -168,4 +168,26 @@ class DesktopRoutinesTest {
         assertEquals(3, s.rows(T.ENTRIES).count { it.optString("metricUid") == awake.getString("uid") })
         DesktopRoutines.asks.value.forEach { DesktopRoutines.answered(it.id) }
     }
+
+    @Test
+    fun `a Block apps step is kept and skipped here, the rest runs, and the tile's last run is marked`() {
+        val s = store()
+        val awake = Ops.createMetric(s, "Awake", "BOOLEAN")
+        val r = Routine(
+            uid = "r4", name = "Focus", trigger = RoutineTrigger.Time(17, 0),
+            steps = listOf(
+                RoutineStep.BlockApps("b1", com.eumeter.common.AppBlocks.What.BLOCK, listOf("org.game"), mapOf("org.game" to "Game")),
+                RoutineStep.Record("s1", awake.getString("uid"), RecordMode.TRUE),
+            ),
+            createdAt = at(9, 0), updatedAt = at(9, 0),
+        )
+        DesktopRoutines.save(s, r)
+        // the step travels as the phone wrote it
+        val back = DesktopRoutines.get(s, "r4")!!.steps.first() as RoutineStep.BlockApps
+        assertEquals(listOf("org.game"), back.packages)
+        val e = DesktopRoutineEngine(s, notify = { _, _ -> }, stateFile = File(state, "block.json"), now = { at(16, 0) }, zone = { zone })
+        e.runNow(r)
+        assertNotNull(s.row(T.ENTRIES, SyncStamp.routineFireUid("r4", "s1", Routines.handSlotLabel(at(16, 0)))))
+        assertEquals(at(16, 0), com.eumeter.ui.routine.RoutineRuns.lastRun("r4"))
+    }
 }

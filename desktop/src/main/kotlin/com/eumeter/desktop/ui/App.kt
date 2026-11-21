@@ -765,6 +765,25 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         com.eumeter.desktop.FamilyDoor.captureStore = store
         onDispose { if (com.eumeter.desktop.FamilyDoor.captureStore === store) com.eumeter.desktop.FamilyDoor.captureStore = null }
     }
+    // A ROUTINE'S HOME TILE (WidgetKind.ROUTINE): runs through this engine, says when it last ran,
+    // and its gear opens the routine (Settings › Routines).
+    if (!store.roomMode) androidx.compose.runtime.DisposableEffect(routineEngine) {
+        val runs = java.io.File(com.eumeter.desktop.store.Prefs.dir, "routine-runs.json")
+        com.eumeter.ui.routine.RoutineRuns.load(runCatching { runs.readText() }.getOrNull())
+        com.eumeter.ui.routine.RoutineRuns.save = { json -> runCatching { com.eumeter.common.SafeFile.writeText(runs, json) } }
+        com.eumeter.ui.routine.RoutineTiles.exists = { uid -> !store.roomMode && com.eumeter.desktop.store.DesktopRoutines.get(store, uid)?.isGeneral == true }
+        com.eumeter.ui.routine.RoutineTiles.run = { uid ->
+            val r = if (store.roomMode) null else com.eumeter.desktop.store.DesktopRoutines.get(store, uid)?.takeIf { it.isGeneral }
+            if (r != null) kotlin.concurrent.thread(isDaemon = true, name = "routine-tile") { runCatching { routineEngine.runNow(r) } }
+            r != null
+        }
+        com.eumeter.ui.routine.RoutineTiles.edit = { uid -> DesktopRoutineOpen.uid = uid; goTo(Tab.SETTINGS) }
+        onDispose {
+            com.eumeter.ui.routine.RoutineTiles.run = null
+            com.eumeter.ui.routine.RoutineTiles.exists = null
+            com.eumeter.ui.routine.RoutineTiles.edit = null
+        }
+    }
     androidx.compose.runtime.DisposableEffect(routineEngine) {
         com.eumeter.desktop.FamilyDoor.routines = routineEngine
         onDispose { if (com.eumeter.desktop.FamilyDoor.routines === routineEngine) com.eumeter.desktop.FamilyDoor.routines = null }

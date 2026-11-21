@@ -286,6 +286,50 @@ object Euhome {
         }) }
     }
 
+    // ── APP BLOCKING (docs/ROUTINES.md §8) — a routine's Block apps step,
+    // carried out and kept by euhome over the family seam (eu-common
+    // AppBlocks). eumeter holds no access for it; euhome's own switch is
+    // a separate accessibility service, asked for only when the person
+    // adds a Block apps step.
+    private const val BLOCK_SERVICE = "$PACKAGE/com.eumeter.euhome.BlockService"
+
+    /** euhome's App blocking switch is on (world-readable setting). */
+    fun blockingOn(context: Context): Boolean = runCatching {
+        val list = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+        list.split(':').any { it.equals(BLOCK_SERVICE, ignoreCase = true) }
+    }.getOrDefault(false)
+
+    /** What euhome made of a block: null = euhome absent, too old, or unreachable. Off the main thread. */
+    fun startBlock(context: Context, b: com.eumeter.common.AppBlocks.Block): android.os.Bundle? =
+        com.eumeter.seam.EuSeam.call(context, com.eumeter.common.EuApps.EUHOME, com.eumeter.common.AppBlocks.OP_START,
+            com.eumeter.common.AppBlocks.toJson(b).toString(), timeoutMs = 4_000)
+
+    /** Ends a GENTLE block early (a firm one refuses: only euhome's block screen ends it, as an emergency). Off the main thread. */
+    fun stopBlock(context: Context, id: String): Boolean =
+        com.eumeter.seam.EuSeam.call(context, com.eumeter.common.EuApps.EUHOME, com.eumeter.common.AppBlocks.OP_STOP, id)
+            ?.getBoolean("ok", false) == true
+
+    /** The blocks running now, as euhome keeps them; empty when it can't be asked. Off the main thread. */
+    fun blocks(context: Context): List<com.eumeter.common.AppBlocks.Block> =
+        com.eumeter.common.AppBlocks.parseList(
+            com.eumeter.seam.EuSeam.call(context, com.eumeter.common.EuApps.EUHOME, com.eumeter.common.AppBlocks.OP_STATE)?.getString("blocks"),
+        )
+
+    /**
+     * WHERE TO GO FOR BLOCKING: euhome's own page, at its App blocking
+     * section (one tap from Android's switch, explained there); without
+     * euhome, a way to get it — the phone's own choice of store, never
+     * forced (feedback: never force family apps).
+     */
+    fun setUpBlocking(context: Context) {
+        if (installed(context)) { askQuickGrant(context, "block"); return }
+        val store = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$PACKAGE"))
+        val ok = runCatching {
+            context.startActivity(Intent.createChooser(store, "Get euhome").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+        }.getOrDefault(false)
+        if (!ok) Toast.makeText(context, "euhome isn't on this phone. It installs beside eumeter, from the same place eumeter came from.", Toast.LENGTH_LONG).show()
+    }
+
     /** The notification shade — a launcher's swipe-down (James, 2026-10-28). */
     fun notifications(context: Context): Boolean = ask(context, ACTION_NOTIFICATIONS)
 

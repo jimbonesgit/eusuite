@@ -49,6 +49,8 @@ import kotlinx.coroutines.withContext
 fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
     // Settings › Routines (the phone's row): the shared routine screens in place of this page.
     var routinesOpen by remember { mutableStateOf(false) }
+    // a routine tile's "Edit the routine" (DesktopRoutineOpen): straight to Routines
+    if (DesktopRoutineOpen.uid != null) routinesOpen = true
     if (routinesOpen) { RoutinesPane(store, onClose = { routinesOpen = false }); return }
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()

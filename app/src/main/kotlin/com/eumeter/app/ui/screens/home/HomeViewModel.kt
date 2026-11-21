@@ -96,7 +96,11 @@ class HomeViewModel @Inject constructor(
     private val removedPanelsStore: com.eumeter.app.data.local.RemovedPanelsStore,
     private val metricDao: com.eumeter.app.data.local.dao.MetricDao,
     ingestBusyState: com.eumeter.app.domain.usecase.IngestBusy,
+    routineStore: com.eumeter.app.data.routine.RoutineStore,
 ) : ViewModel() {
+
+    /** The record's routines, in the order made — "+ › More › A routine" picks one for a tile. */
+    val routines: StateFlow<List<com.eumeter.ui.routine.Routine>> = routineStore.routines
 
     /** True while a big ingest is rewriting the record. Home says so rather
      *  than drawing panels whose values are about to be replaced — and the

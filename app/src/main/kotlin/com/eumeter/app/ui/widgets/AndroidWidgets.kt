@@ -519,6 +519,8 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         WidgetKind.LINK -> spec.link?.target?.androidPackage?.let { installed(it) } == true
         // A pinned shortcut belongs to the phone that took it.
         WidgetKind.SHORTCUT -> spec.shortcutId.isNotBlank() && installed(spec.packageName)
+        // A routine's tile works while its routine is here (record data: every device has it).
+        WidgetKind.ROUTINE -> com.eumeter.ui.routine.RoutineTiles.runs(spec.routineUid)
         else -> native(spec.kind) || installed(spec.packageName) || spec.url.isNotBlank()
     }
 
@@ -563,7 +565,11 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
     override fun cachedIconFor(spec: WidgetSpec): ImageBitmap? =
         if (installed(spec.packageName)) panelIcons[spec.packageName] else null
 
-    override fun configure(metricId: Long, name: String, spec: WidgetSpec) { settings = Triple(metricId, name, spec) }
+    override fun configure(metricId: Long, name: String, spec: WidgetSpec) {
+        // A routine tile whose routine is gone has nothing to link: say so; its gear removes it.
+        if (spec.kind == WidgetKind.ROUTINE) Toast.makeText(context, "This routine no longer exists. Hold the tile to remove it.", Toast.LENGTH_SHORT).show()
+        else settings = Triple(metricId, name, spec)
+    }
 
     /** The intents a basic tries, in order, on a phone without a chosen app. */
     private fun basicIntents(kind: WidgetKind): List<Intent> {
@@ -776,6 +782,11 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
 
     override fun run(metricId: Long, name: String, spec: WidgetSpec) {
         when {
+            // A ROUTINE'S TILE: runs it now — the engine's own "Run now" path (Jim, 2026-11-21).
+            spec.kind == WidgetKind.ROUTINE ->
+                if (com.eumeter.ui.routine.RoutineTiles.run?.invoke(spec.routineUid) == true)
+                    Toast.makeText(context, "$name: running", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(context, "This routine no longer exists", Toast.LENGTH_SHORT).show()
             // A FILE PANEL: the file goes to eufiles (here, the backup copy, or "it's on <device>").
             spec.kind == WidgetKind.FILE -> com.eumeter.ui.filesmanager.EFileKey.parse(spec.url)?.let { (dev, uid, path) ->
                 val i = Intent("com.eumeter.eufiles.action.OPEN_PLACE").setPackage("com.eumeter.eufiles")

@@ -85,6 +85,12 @@ class RoutineEngine @Inject constructor(
     fun start() {
         if (started) return
         started = true
+        // A ROUTINE'S HOME TILE (WidgetKind.ROUTINE) runs through here, and says when it last ran.
+        val runs = java.io.File(context.filesDir, "routine-runs.json")
+        com.eumeter.ui.routine.RoutineRuns.load(runCatching { runs.readText() }.getOrNull())
+        com.eumeter.ui.routine.RoutineRuns.save = { json -> runCatching { com.eumeter.common.SafeFile.writeText(runs, json) } }
+        com.eumeter.ui.routine.RoutineTiles.exists = { uid -> store.get(uid)?.isGeneral == true }
+        com.eumeter.ui.routine.RoutineTiles.run = { uid -> store.get(uid)?.takeIf { it.isGeneral }?.let { runNow(it); true } ?: false }
         scope.launch {
             store.routines
                 .map { list -> list.filter { it.enabled }.map { Routines.toJson(it) } }
@@ -198,13 +204,37 @@ class RoutineEngine @Inject constructor(
 
     /** Runs [routine]'s steps in order for one firing. [direct] = eumeter is in front (an alarm was just answered on its screen). */
     private suspend fun fire(routine: Routine, at: Long, date: LocalDate, slot: String, direct: Boolean) {
+        com.eumeter.ui.routine.RoutineRuns.mark(routine.uid, System.currentTimeMillis())
         for (step in routine.steps) {
             when (step) {
                 is RoutineStep.Record -> runCatching { record(routine, step, at, date, slot) }
                 is RoutineStep.Ask -> runCatching { ask(routine, step, slot, direct) }
+                is RoutineStep.BlockApps -> runCatching { block(routine, step, at, slot) }
                 is RoutineStep.Unknown -> Unit
             }
         }
+    }
+
+    /**
+     * BLOCK APPS (docs/ROUTINES.md §8): the block goes to euhome, which
+     * holds the access and keeps it — through eumeter closing, a reboot —
+     * until it ends. eumeter asks and holds nothing. Its id is derived from
+     * the firing, so the same firing twice is one block. Without euhome (or
+     * its switch off) the step says so once in a notification, and the
+     * routine's other steps run as ever.
+     */
+    private fun block(routine: Routine, step: RoutineStep.BlockApps, at: Long, slot: String) {
+        val b = Routines.blockOf(routine, step, at, slot, zone()) ?: return
+        if (b.endAt <= System.currentTimeMillis()) return
+        val reply = com.eumeter.app.data.launcher.Euhome.startBlock(context, b)
+        val title = routine.name.ifBlank { "Routine" }
+        val id = (("block" + routine.uid + step.id).hashCode() and 0x0FFFFFFF) or 0x20000000
+        val why = when {
+            reply == null -> "Blocking apps needs euhome, which isn't on this phone (or is too old)."
+            !reply.getBoolean("ready", false) -> "euhome's App blocking is switched off, so nothing was blocked. Turn it on in euhome."
+            else -> null
+        }
+        if (why != null) postRoutineNote(context, id, "$title: apps not blocked", why)
     }
 
     private suspend fun record(routine: Routine, step: RoutineStep.Record, at: Long, date: LocalDate, slot: String) {

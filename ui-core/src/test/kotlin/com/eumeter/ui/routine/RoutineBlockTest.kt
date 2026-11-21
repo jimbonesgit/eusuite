@@ -1,0 +1,99 @@
+package com.eumeter.ui.routine
+
+import com.eumeter.common.AppBlocks
+import com.eumeter.ui.widget.WidgetKind
+import com.eumeter.ui.widget.WidgetSpec
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/** The Block apps step (docs/ROUTINES.md §8) and the routine tile. */
+class RoutineBlockTest {
+    private val berlin = ZoneId.of("Europe/Berlin")
+    private fun at(s: String) = LocalDateTime.parse(s).atZone(berlin).toInstant().toEpochMilli()
+
+    private val step = RoutineStep.BlockApps(
+        id = "b1", what = AppBlocks.What.ALLOW,
+        packages = listOf("org.maps", "org.music"), labels = mapOf("org.maps" to "Maps", "org.music" to "Music"),
+        length = AppBlocks.Length.UNTIL, minutes = 45, until = "18:30", firm = false,
+    )
+    private val routine = Routine(uid = "r1", name = "Evening", trigger = RoutineTrigger.Time(17, 0), steps = listOf(step), createdAt = 1L)
+
+    @Test fun theStepRoundTripsThroughTheRoutinesJson() {
+        val back = Routines.fromJson(Routines.toJson(routine))!!.steps.single() as RoutineStep.BlockApps
+        assertEquals(step, back.copy(raw = null))
+        // a step the editor doesn't know stays as it was, and a known one keeps fields it doesn't know
+        val o = JSONObject(Routines.toJson(routine))
+        o.getJSONArray("steps").getJSONObject(0).put("later", "kept")
+        val again = Routines.fromJson(o.toString())!!
+        assertTrue(Routines.toJson(again).contains("\"later\":\"kept\""))
+    }
+
+    @Test fun olderCopiesReadTheStepAsUnknownAndKeepIt() {
+        // what a build before §8 makes of it: an Unknown step with the same JSON — tested by kind
+        val o = JSONObject(Routines.toJson(routine)).getJSONArray("steps").getJSONObject(0)
+        assertEquals("block", o.getString("kind"))
+        assertEquals("allow", o.getString("what"))
+    }
+
+    @Test fun theBlockItAsksForIsDerivedFromTheFiring() {
+        val t = at("2026-11-21T17:00:00")
+        val b = Routines.blockOf(routine, step, t, "t@2026-11-21@17:00", berlin)!!
+        assertEquals(at("2026-11-21T18:30:00"), b.endAt)
+        assertEquals(t, b.startAt)
+        assertEquals(setOf("org.maps", "org.music"), b.packages)
+        assertEquals(false, b.firm)
+        assertEquals(60, b.tzOffsetMin)
+        // the same firing again is the same block; another slot is another
+        assertEquals(b.id, Routines.blockOf(routine, step, t, "t@2026-11-21@17:00", berlin)!!.id)
+        assertNotEquals(b.id, Routines.blockOf(routine, step, t, "h@$t", berlin)!!.id)
+        // everything-but-essentials names no apps; an empty block list is no block
+        assertTrue(Routines.blockOf(routine, step.copy(what = AppBlocks.What.ESSENTIALS), t, "s", berlin)!!.packages.isEmpty())
+        assertNull(Routines.blockOf(routine, step.copy(what = AppBlocks.What.BLOCK, packages = emptyList()), t, "s", berlin))
+        assertEquals(t + 45 * 60_000L, Routines.blockOf(routine, step.copy(length = AppBlocks.Length.FOR), t, "s", berlin)!!.endAt)
+    }
+
+    @Test fun aStepsLine() {
+        assertEquals("allow only 2 apps until 18:30, gentle", Routines.blockLine(step))
+        assertEquals("block everything but the essentials for 1 h 30 min, firm",
+            Routines.blockLine(step.copy(what = AppBlocks.What.ESSENTIALS, length = AppBlocks.Length.FOR, minutes = 90, firm = true)))
+    }
+
+    // ── The routine tile ───────────────────────────────────────────────────
+
+    @Test fun aRoutineTileKeepsItsRoutine() {
+        val spec = WidgetSpec(WidgetKind.ROUTINE, routineUid = "r1")
+        val back = WidgetSpec.parse(spec.toConfig())!!
+        assertEquals(WidgetKind.ROUTINE, back.kind)
+        assertEquals("r1", back.routineUid)
+    }
+
+    @Test fun lastRunMarksOnlyMoveForward() {
+        RoutineRuns.clear()
+        var saved: String? = null
+        RoutineRuns.save = { saved = it }
+        RoutineRuns.mark("r1", 2_000L)
+        RoutineRuns.mark("r1", 1_000L)        // a late-delivered firing
+        assertEquals(2_000L, RoutineRuns.lastRun("r1"))
+        RoutineRuns.clear()
+        RoutineRuns.load(saved)
+        assertEquals(2_000L, RoutineRuns.lastRun("r1"))
+        RoutineRuns.save = null
+        RoutineRuns.clear()
+    }
+
+    @Test fun theTilesLine() {
+        val now = at("2026-11-21T19:00:00")
+        assertEquals("Not run here yet", RoutineRuns.label(null, now, berlin))
+        assertEquals("Ran 17:02", RoutineRuns.label(at("2026-11-21T17:02:00"), now, berlin))
+        assertEquals("Ran yesterday 07:30", RoutineRuns.label(at("2026-11-20T07:30:00"), now, berlin))
+        assertEquals("Ran Tue 07:30", RoutineRuns.label(at("2026-11-17T07:30:00"), now, berlin))
+        assertEquals("Ran 3 Nov", RoutineRuns.label(at("2026-11-03T07:30:00"), now, berlin))
+        assertEquals("Ran 3 Nov 2025", RoutineRuns.label(at("2025-11-03T07:30:00"), now, berlin))
+    }
+}

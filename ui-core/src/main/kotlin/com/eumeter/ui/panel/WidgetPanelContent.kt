@@ -289,6 +289,21 @@ fun WidgetPanelContent(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                 )
+                // A ROUTINE'S TILE says when it last ran here (RoutineRuns).
+                if (spec?.kind == WidgetKind.ROUTINE && spec.routineUid.isNotBlank()) {
+                    val last = com.eumeter.ui.routine.RoutineRuns.lastRun(spec.routineUid)
+                    val line = remember(last, liveTimeText()) {
+                        com.eumeter.ui.routine.RoutineRuns.label(last, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+                    }
+                    Text(
+                        line,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = content.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
         // THE COUNT of a website tile that was asked to count (Jim,

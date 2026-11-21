@@ -21,6 +21,7 @@ Last updated 2026-11-21.
 | **eulock: unsaved editor on auto-lock** | `docs/WALKTHROUGH_2026-11-21.md`, eulock | typed-but-unsaved entry is lost when eulock locks after 30 s away. Keep (safest) or hold it past the lock? |
 | **eumaps: live feeds per city** | §2 below, "Live times" | which cities get their operator's GTFS-Realtime feeds (you look up the addresses and terms); live times are on by default |
 | **euweather: rain chance cut-off** | — | the day's chance of rain shows from 10% up; another threshold? |
+| **eumeter: routines block apps** | `docs/ROUTINES.md` §8 | built, not tried. (a) "All but essentials" also blocks Android's Settings, so a firm block can't be undone by switching euhome off mid-block. Keep, or always let Settings open? (b) A firm block's emergency end is one confirmation on euhome's block screen, and recorded. Firmer (a wait, a typed phrase)? (c) "The whole span of a routine's window" waits for windows (R3); "until a time" covers it today. |
 
 ---
 

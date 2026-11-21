@@ -124,6 +124,28 @@ sealed class RoutineStep {
         override val raw: String? = null,
     ) : RoutineStep()
 
+    /**
+     * BLOCK APPS (docs/ROUTINES.md §8; Jim, 2026-11-21): keep apps closed
+     * for a while — everything but the essentials, or a chosen list as
+     * "block these" or "allow only these" — for [minutes] from when the
+     * routine runs, or until [until] (HH:mm). [firm]: no way out until the
+     * end (the essentials always open); gentle: a pause screen, then "open
+     * anyway" for a few minutes. Carried out by euhome on the phone; a
+     * computer keeps the step and skips it. [labels] (package → name) keep
+     * the list readable on a device that doesn't have the apps.
+     */
+    data class BlockApps(
+        override val id: String,
+        val what: com.eumeter.common.AppBlocks.What = com.eumeter.common.AppBlocks.What.ESSENTIALS,
+        val packages: List<String> = emptyList(),
+        val labels: Map<String, String> = emptyMap(),
+        val length: com.eumeter.common.AppBlocks.Length = com.eumeter.common.AppBlocks.Length.FOR,
+        val minutes: Int = 60,
+        val until: String = "18:30",
+        val firm: Boolean = true,
+        override val raw: String? = null,
+    ) : RoutineStep()
+
     /** A step kind this build does not know: kept in place, skipped when firing. */
     data class Unknown(override val id: String, override val raw: String) : RoutineStep()
 }
@@ -210,6 +232,17 @@ object Routines {
                 raw = o.toString(),
             )
             "ask" -> RoutineStep.Ask(id, str(o, "metric"), str(o, "survey"), o.toString())
+            "block" -> RoutineStep.BlockApps(
+                id = id,
+                what = com.eumeter.common.AppBlocks.What.of(o.optString("what")),
+                packages = o.optJSONArray("packages")?.let { a -> (0 until a.length()).map { a.optString(it, "") }.filter { it.isNotBlank() } }.orEmpty().distinct(),
+                labels = strMap(o.optJSONObject("labels")),
+                length = com.eumeter.common.AppBlocks.Length.of(o.optString("length")),
+                minutes = o.optInt("minutes", 60),
+                until = o.optString("until", "18:30"),
+                firm = o.optBoolean("firm", true),
+                raw = o.toString(),
+            )
             else -> RoutineStep.Unknown(id, o.toString())
         }
     }
@@ -265,6 +298,17 @@ object Routines {
             put("kind", "ask")
             if (s.metricUid != null) put("metric", s.metricUid) else remove("metric")
             if (s.surveyUid != null) put("survey", s.surveyUid) else remove("survey")
+        }
+        is RoutineStep.BlockApps -> obj(s.raw).apply {
+            put("id", s.id)
+            put("kind", "block")
+            put("what", s.what.key)
+            put("packages", JSONArray().also { a -> s.packages.forEach { a.put(it) } })
+            put("labels", mapJson(s.labels.filterKeys { it in s.packages }))
+            put("length", s.length.key)
+            put("minutes", s.minutes)
+            put("until", s.until)
+            put("firm", s.firm)
         }
         is RoutineStep.Unknown -> obj(s.raw).apply { put("id", s.id) }
     }
@@ -466,6 +510,58 @@ object Routines {
             .filter { it.app == app }
             .map { FamilyTriggers.Want(it.trigger, it.params.filterValues { v -> v.isNotBlank() && v != FamilyTriggers.ANY }) }
             .distinct().toList()
+
+    // ── Block apps (§8) ───────────────────────────────────────────────────
+
+    /** When [step] fired at [at] ends ([AppBlocks.endAt]); null when it makes no block. */
+    fun blockEnd(step: RoutineStep.BlockApps, at: Long, zone: ZoneId): Long? =
+        com.eumeter.common.AppBlocks.endAt(at, step.length, step.minutes, step.until, zone)
+
+    /**
+     * The block [step] asks euhome for, fired at [at] in [slot]. Its id is
+     * derived (routine, step, slot) as Record's entry uids are: the same
+     * firing delivered twice is one block.
+     */
+    fun blockOf(r: Routine, step: RoutineStep.BlockApps, at: Long, slot: String, zone: ZoneId): com.eumeter.common.AppBlocks.Block? {
+        val end = blockEnd(step, at, zone) ?: return null
+        val what = step.what
+        if (what == com.eumeter.common.AppBlocks.What.BLOCK && step.packages.isEmpty()) return null
+        val z = Instant.ofEpochMilli(at).atZone(zone)
+        return com.eumeter.common.AppBlocks.Block(
+            id = com.eumeter.app.domain.sync.SyncStamp.routineFireUid(r.uid, step.id, slot),
+            routineUid = r.uid,
+            routineName = r.name.ifBlank { "Routine" },
+            what = what,
+            packages = if (what == com.eumeter.common.AppBlocks.What.ESSENTIALS) emptySet() else step.packages.toSet(),
+            firm = step.firm,
+            startAt = at,
+            endAt = end,
+            tzOffsetMin = z.offset.totalSeconds / 60,
+            tzId = zone.id,
+        )
+    }
+
+    /** "Block 3 apps for 1 h, firm" — a step's line in a list. */
+    fun blockLine(s: RoutineStep.BlockApps): String {
+        val what = when (s.what) {
+            com.eumeter.common.AppBlocks.What.ESSENTIALS -> "block everything but the essentials"
+            com.eumeter.common.AppBlocks.What.BLOCK -> "block " + appCount(s.packages.size)
+            com.eumeter.common.AppBlocks.What.ALLOW -> "allow only " + appCount(s.packages.size)
+        }
+        val long = when (s.length) {
+            com.eumeter.common.AppBlocks.Length.FOR -> "for " + minutesLabel(s.minutes)
+            com.eumeter.common.AppBlocks.Length.UNTIL -> "until " + s.until
+        }
+        return "$what $long" + if (s.firm) ", firm" else ", gentle"
+    }
+
+    private fun appCount(n: Int) = if (n == 1) "1 app" else "$n apps"
+
+    /** 90 → "1 h 30 min", 45 → "45 min", 120 → "2 h". */
+    fun minutesLabel(m: Int): String {
+        val h = m / 60; val r = m % 60
+        return when { h == 0 -> "$r min"; r == 0 -> "$h h"; else -> "$h h $r min" }
+    }
 
     /** A short id for a new step. */
     fun newStepId(): String = com.eumeter.app.domain.sync.SyncStamp.newUid().take(8)

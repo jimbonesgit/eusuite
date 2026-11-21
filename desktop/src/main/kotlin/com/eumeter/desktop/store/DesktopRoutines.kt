@@ -293,9 +293,12 @@ class DesktopRoutineEngine(
     }
 
     private fun fire(routine: Routine, at: Long, date: LocalDate, slot: String) {
+        com.eumeter.ui.routine.RoutineRuns.mark(routine.uid, now())
         for (step in routine.steps) when (step) {
             is RoutineStep.Record -> runCatching { record(routine, step, at, date, slot) }
             is RoutineStep.Ask -> runCatching { ask(routine, step, slot) }
+            // Blocking apps is the phone's, through euhome (docs/ROUTINES.md §8): kept here, skipped.
+            is RoutineStep.BlockApps -> Unit
             is RoutineStep.Unknown -> Unit
         }
     }

@@ -18,7 +18,7 @@ import java.io.File
  */
 object FamilyUseFiles {
     /** The streams in the common shape that eumeter reads. */
-    val STREAMS: List<UseRows.Stream> = listOf(UseRows.MESSAGES, UseRows.WEATHER, UseRows.CLOCK)
+    val STREAMS: List<UseRows.Stream> = listOf(UseRows.MESSAGES, UseRows.WEATHER, UseRows.CLOCK, com.eumeter.common.AppBlocks.BLOCK_STREAM)
 
     private data class Parsed(val sig: String, val rows: List<UseRows.Row>)
     private val cache = HashMap<String, Parsed>()

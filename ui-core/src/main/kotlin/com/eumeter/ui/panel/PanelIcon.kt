@@ -263,6 +263,7 @@ fun widgetKindIcon(kind: WidgetKind?, on: Boolean = false): ImageVector = when (
     WidgetKind.BATTERY -> Icons.Outlined.BatterySaver
     WidgetKind.NFC -> Icons.Outlined.Nfc
     WidgetKind.FILE -> Icons.Outlined.Description
+    WidgetKind.ROUTINE -> Icons.Outlined.Autorenew
     WidgetKind.APP, null -> Icons.AutoMirrored.Outlined.OpenInNew
 }
 

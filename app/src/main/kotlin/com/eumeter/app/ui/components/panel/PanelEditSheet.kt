@@ -818,6 +818,14 @@ fun PanelEditSheet(
             // Another app's LIVE widget is one binding in euhome, drawn on one surface: a second
             // panel of it left one of the two black. A second one is added from "New widget".
             val liveWidget = widgetMetric?.let { com.eumeter.ui.widget.WidgetSpec.parse(it.config)?.kind } == com.eumeter.ui.widget.WidgetKind.HOSTED
+            // A ROUTINE'S TILE: its gear leads to the routine itself (docs/ROUTINES.md).
+            val routineUid = widgetMetric?.let { com.eumeter.ui.widget.WidgetSpec.parse(it.config) }
+                ?.takeIf { it.kind == com.eumeter.ui.widget.WidgetKind.ROUTINE }?.routineUid
+            if (!routineUid.isNullOrBlank() && com.eumeter.ui.routine.RoutineTiles.runs(routineUid)) {
+                TextButton(onClick = { onDismiss(); com.eumeter.ui.routine.RoutineTiles.edit?.invoke(routineUid) }) {
+                    EuLabel("Edit the routine")
+                }
+            }
             if (onDuplicate != null && !liveWidget) {
                 TextButton(onClick = { onDuplicate(); onDismiss() }) {
                     EuLabel("Duplicate tile")

@@ -112,6 +112,12 @@ interface RoutineHost {
      * by-hand slot (Routines.handSlotLabel). The schedule is not touched.
      */
     fun runNow(r: Routine)
+    /**
+     * BLOCK APPS (docs/ROUTINES.md §8): this device's way to keep apps
+     * closed — the phone's, through euhome. Null where there is none (a
+     * computer): the step is kept, shown, and skipped there.
+     */
+    val blocking: RoutineBlocking? get() = null
 }
 
 /**
@@ -151,7 +157,7 @@ fun RoutinesScreen(
             Spacer(Modifier.height(8.dp))
             Text(
                 "A routine is a moment and what follows it: at a time, or when an alarm is turned off, " +
-                    "record a value or ask for one.",
+                    "record a value, ask for one, or keep apps closed for a while.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -196,6 +202,7 @@ private fun stepLine(s: RoutineStep, names: Map<String, String>, surveys: Map<St
         }
     }
     is RoutineStep.Ask -> "ask " + (s.surveyUid?.let { surveys[it] ?: "a survey" } ?: names[s.metricUid] ?: "a metric")
+    is RoutineStep.BlockApps -> Routines.blockLine(s)
     is RoutineStep.Unknown -> "a step this version can't run"
 }
 
@@ -286,6 +293,8 @@ fun RoutineEditorScreen(
             )
             Spacer(Modifier.height(4.dp))
             EuSwitchRow("On", d.enabled, { draft = d.copy(enabled = it) })
+            // A BLOCK THIS ROUTINE HAS RUNNING (§8), with End for a gentle one.
+            if (original != null) host.blocking?.let { b -> ActiveBlocksLine(d.uid, b) }
 
             Spacer(Modifier.height(16.dp))
             EuSection("When")
@@ -388,9 +397,11 @@ fun RoutineEditorScreen(
                 }
             }
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = { editing = -1 to RoutineStep.Record(Routines.newStepId(), "") }) { EuLabel("+ Record") }
                 FilledTonalButton(onClick = { editing = -1 to RoutineStep.Ask(Routines.newStepId()) }) { EuLabel("+ Ask") }
+                // Only where a device can carry it out (the phone, through euhome).
+                if (host.blocking != null) FilledTonalButton(onClick = { editing = -1 to RoutineStep.BlockApps(Routines.newStepId()) }) { EuLabel("+ Block apps") }
             }
 
             // RECENT: what this routine recorded on this phone, each with Undo.
@@ -408,7 +419,16 @@ fun RoutineEditorScreen(
     }
 
     editing?.let { (index, step) ->
-        StepDialog(
+        if (step is RoutineStep.BlockApps) BlockStepDialog(
+            step = step, blocking = host.blocking, device = host.device,
+            onDone = { s ->
+                val l = d.steps.toMutableList()
+                if (index < 0) l += s else l[index] = s
+                draft = d.copy(steps = l)
+                editing = null
+            },
+            onDismiss = { editing = null },
+        ) else StepDialog(
             step = step, choices = choices, surveys = surveys, askNote = host.askNote,
             onDone = { s ->
                 val l = d.steps.toMutableList()

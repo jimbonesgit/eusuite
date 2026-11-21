@@ -62,6 +62,22 @@ class FamilyUseImportUseCase @Inject constructor(
         runCatching { messages(now) }
         runCatching { weather(now) }
         runCatching { clock(now) }
+        runCatching { blocks(now) }
+    }
+
+    /**
+     * block-use: euhome's finished app blocks (eu-common AppBlocks; docs/
+     * ROUTINES.md §8) — one raw row per block: firm or gentle, start, actual
+     * end, opens stopped, and in its subject the routine, what it kept
+     * closed, how many apps, how it ended. Only blocks eumeter's own
+     * routines asked for exist, so asking is the consent. One metric: opens
+     * stopped by a block, per period.
+     */
+    private suspend fun blocks(now: Long) {
+        val stream = com.eumeter.common.AppBlocks.BLOCK_STREAM
+        val (sealedThrough, rows) = fetch(stream, EuApps.EUHOME, now) ?: return
+        if (rows.isNotEmpty()) ensureMetric(stream, "all", "Opens stopped by app blocks", FROM_BLOCKS)
+        seal(stream, rows, sealedThrough, now)
     }
 
     /** A stream's rows from the day after the last sealed one (a fortnight back at most) to now, or null when its app doesn't answer. */
@@ -188,6 +204,7 @@ class FamilyUseImportUseCase @Inject constructor(
         private const val THROTTLE_MS = 60 * 60_000L
         private const val LOOKBACK_MS = 14 * DAY_MS
         private const val FROM_MESSAGES = "From eumessages (Settings › Mirror › Let eumeter record these)."
+        private const val FROM_BLOCKS = "From euhome: one row per app block a routine set (Block apps); the value is how many opens it stopped."
         private const val FROM_CLOCK = "From euclock (Data › Let eumeter record these): one row per stopwatch run and per lap."
         private const val FROM_WEATHER = "From euweather (More › Weather history › Let eumeter record these): the weather model's reading of each hour gone by, where you were."
     }

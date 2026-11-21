@@ -28,6 +28,7 @@ object FamilyUseLive {
         UseRows.MESSAGES to EuApps.EUMESSAGES,
         UseRows.WEATHER to EuApps.EUWEATHER,
         UseRows.CLOCK to EuApps.EUCLOCK,
+        com.eumeter.common.AppBlocks.BLOCK_STREAM to EuApps.EUHOME,
     )
 
     private val cached = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<UseRows.Row>>>()

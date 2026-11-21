@@ -39,6 +39,11 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
         com.eumeter.app.ui.screens.home.HomeNudge.openSearch.value = System.currentTimeMillis()
         if (!navController.popBackStack(Screen.Home.route, inclusive = false)) navController.navigate(Screen.Home.route)
     }
+    // A routine tile's "Edit the routine" (its tile sheet): the routine's own editor.
+    androidx.compose.runtime.DisposableEffect(navController) {
+        com.eumeter.ui.routine.RoutineTiles.edit = { uid -> navController.navigate(Screen.RoutineEditor.route(uid)) }
+        onDispose { com.eumeter.ui.routine.RoutineTiles.edit = null }
+    }
     NavHost(
         navController      = navController,
         startDestination   = Screen.Home.route,

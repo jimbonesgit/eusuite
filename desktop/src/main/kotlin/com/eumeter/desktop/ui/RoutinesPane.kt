@@ -64,11 +64,18 @@ suspend fun desktopFamilyOffers(): List<FamilyTriggers.Offers> = withContext(Dis
     }
 }
 
+/** A routine tile's "Edit the routine": the routine to open when Settings › Routines next shows (MainScaffold sets it). */
+object DesktopRoutineOpen {
+    var uid by mutableStateOf<String?>(null)
+}
+
 /** Settings › Routines and a routine's editor, in place of the settings page until [onClose]. */
 @Composable
 fun RoutinesPane(store: DesktopStore, onClose: () -> Unit) {
     val rev by store.revision.collectAsState()
-    var editing by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<String?>(DesktopRoutineOpen.uid.also { DesktopRoutineOpen.uid = null }) }
+    // asked again while the pane already shows (another tile's gear)
+    DesktopRoutineOpen.uid?.let { editing = it; DesktopRoutineOpen.uid = null }
     var creating by remember { mutableStateOf(false) }
     val routines = remember(rev) { DesktopRoutines.routines(store) }
     val choices = remember(rev) { DesktopRoutines.choices(store) }

@@ -99,6 +99,8 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
         WidgetKind.LINK -> spec.link?.let { familyAppHere(it.app) } == true
         // A phone's pinned shortcut belongs to that phone.
         WidgetKind.SHORTCUT -> false
+        // A routine's tile works while its routine is here (record data: every device has it).
+        WidgetKind.ROUTINE -> com.eumeter.ui.routine.RoutineTiles.runs(spec.routineUid)
         else -> native(spec.kind) || spec.desktopTarget.isNotBlank() || spec.url.isNotBlank() ||
             DesktopCounterparts.of(spec.kind) != null
     }
@@ -181,12 +183,19 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
 
     /** A faded widget's click: the direct ask (Jim, 2026-10-26), not a settings form. */
     override fun configure(metricId: Long, name: String, spec: WidgetSpec) {
+        // A routine tile whose routine is gone has nothing to link (its gear removes it).
+        if (spec.kind == WidgetKind.ROUTINE) { java.awt.Toolkit.getDefaultToolkit().beep(); return }
         linkAskPicking = false
         // Named for the app it is, even when the panel is only called "App".
         linkAsk = Triple(uidOf(metricId) ?: return, com.eumeter.ui.panel.unlinkedAppName(name, spec), spec)
     }
 
     override fun run(metricId: Long, name: String, spec: WidgetSpec) {
+        // A ROUTINE'S TILE: runs it now, through the engine's own "Run now" (its face's "Ran …" is the answer).
+        if (spec.kind == WidgetKind.ROUTINE) {
+            if (com.eumeter.ui.routine.RoutineTiles.run?.invoke(spec.routineUid) != true) java.awt.Toolkit.getDefaultToolkit().beep()
+            return
+        }
         // A FILE PANEL: the file goes to eufiles (here, the backup copy, or "it's on <device>").
         if (spec.kind == WidgetKind.FILE) {
             com.eumeter.ui.filesmanager.EFileKey.parse(spec.url)?.let { (dev, uid, path) ->

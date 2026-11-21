@@ -172,3 +172,143 @@ screens, shared from ui-core. Alarm triggers fire on the phone only.
 3. Room-scoped routines (R3) will need the same matching with the room's
    scope; family triggers fire general routines only for now.
 
+
+## 8. Block apps (built 2026-11-21)
+
+Jim, 2026-11-21: "enabling through euhome … blocking certain apps for
+certain time periods. People with app addictions … have started using apps
+that do this … either fully make it not do anything besides emergency, or …
+custom selection … generally that's just one element of the flexibility we
+want built into routines." Built, compiled and unit-tested; **not run on a
+phone**.
+
+### 8.1 The step
+
+"Block apps" is a step in the same list as Record and Ask
+(`RoutineStep.BlockApps`, stored `{"kind":"block", …}`), so a routine can
+record, ask and block in any order. Older builds keep it as an unknown step
+and skip it. Three parts, one small dialog (ui-core `RoutineBlockStep.kt`):
+
+| Part | Choices |
+|---|---|
+| **What** | All but essentials · Block these · Allow only these. A list is picked from the launcher's own app list, each with a tick, with Select all / Deselect all in the family's selection bar (`EuSelectionBar`) and a search, in the folded chooser (`FoldedGroups`). |
+| **For how long** | For a while (15 min, 30 min, 1 h, 2 h, 4 h or any number of minutes) from when the routine runs, or until a time (the next HH:mm after it runs). A day at most. |
+| **How firm** | **Firm** (default): no way out until the end. **Gentle**: a pause screen; after 10 s "Open anyway" opens the app for 5 minutes; the block can be ended. |
+
+**Always open, in every mode, whatever was ticked** (eu-common
+`AppBlocks.ALWAYS_OPEN` plus the phone's own, `Blocks.essentials`): calls
+and emergency calls (the dialer, telecom, emergency info), texts (the
+default SMS app), the clock and alarms (the default clock app, eumeter,
+euclock), euhome, the system's shade and permission screens, every home
+screen and every keyboard. The chooser shows these in their own group,
+untickable. Alarms ring regardless: eumeter's and euclock's ring screens
+are in eumeter's and euclock's packages.
+
+### 8.2 Who does what
+
+- **eumeter** decides what and until when, and asks. It holds no access for
+  this (no new permission). When a routine fires, the step becomes a block
+  (`Routines.blockOf`) whose id is derived from the routine, the step and
+  the firing, as Record's entry uids are, so the same firing twice is one
+  block. It goes to euhome over the family seam:
+  `block-start` / `block-stop` / `blocks` / `use` on euhome's door
+  (`com.eumeter.euhome.family`, `EuhomeOffers`), answered to eumeter alone.
+- **euhome** keeps the blocks in a small file (`blocks.json`, eu-common
+  `AppBlocks.Book`) written on every change, so they hold through eumeter
+  closing, euhome's process dying and a reboot, and end on time with
+  nothing running. On boot, an update, a clock or zone change, and whenever
+  its service is bound again, it settles the book (`reconcile`: a block
+  that ended while the phone was off is finished at its own end time) and
+  puts each running block's notification back.
+- **Visible**: euhome's notification, "Blocking 12 apps until 18:30", with a
+  countdown, gone by itself at the end (`setTimeoutAfter`); a gentle block
+  has End on it. The routine's editor shows the same line under its name,
+  with End for a gentle block. A firm block has no End anywhere in eumeter.
+- **A firm block ends early** only from euhome's block screen,
+  "Emergency: end this block", after one confirmation; the row says it
+  ended in an emergency.
+- **No euhome**: the step says so in its dialog, with "Get euhome" (the
+  phone's own store chooser, never forced). When the routine fires, a quiet
+  notification says the apps weren't blocked; every other step runs.
+  **euhome without the switch**: the dialog says "Turn on in euhome", which
+  opens euhome's page at its App blocking section (explained there, one tap
+  from Android's switch). Asked only once a Block apps step is being made.
+
+### 8.3 How euhome keeps them closed — and why this way
+
+An **accessibility service of its own** (`BlockService`, separate from the
+lock service, so it is switched on by itself): Android tells it which
+app's window came to the front — the package name only
+(`typeWindowStateChanged`, no window content). When a running block names
+that app it goes home and the calm block screen (`BlockedActivity`, family
+look) says "Blocked by “Evening” until 18:30", with Home and Phone.
+
+Chosen over **usage-stats polling plus an overlay** because:
+
+1. It is told at once; polling asks every second or so, needs a
+   foreground service running for the whole block, and still lets the app
+   show for up to a poll.
+2. Android keeps an accessibility service bound through process death and
+   reboot for as long as the person leaves it on — the blocks survive
+   without euhome keeping itself alive.
+3. An accessibility service may open a screen from the background, so no
+   second special access ("display over other apps") is needed.
+
+The cost: it is an accessibility grant, which Android words strongly. It
+has **no feedback type**, like the lock service, so Android does not list
+it among "real" accessibility services and Compose apps stay off their
+slow accessibility path (the 2026-10-28 stall) — **to check on the phone**.
+
+### 8.4 What is recorded
+
+One **raw row per block** (feedback: data, not summaries), a family use
+stream like messages-use: `block-use/<writer>/<date>.csv`, sealed once a day
+is over, main record only (eu-common `AppBlocks.rowOf`):
+
+    kind     firm | gentle
+    subject  routine=<uid>;what=essentials|block|allow;apps=12;ended=time|stopped|emergency;opened=<n>
+    start    when it began
+    end      when it actually ended
+    value    opens it stopped
+
+Which apps a block named never leaves euhome. eumeter makes one archived
+metric, "Opens stopped by app blocks", for the person to put on home.
+Room rules as for every family stream: main record only; a room's routine
+never runs (§5.3), so it never blocks.
+
+### 8.5 On the computer
+
+Out of scope: blocking desktop programs isn't trivial (no single "which
+window is in front" hook across X11 and Wayland, and no way to keep a
+program from starting short of killing it). The desktop keeps the step,
+shows it in the routine, and skips it when the routine runs there.
+
+## 9. A routine on home (built 2026-11-21)
+
+"+ › More › A routine" (phone and desktop) picks a routine (in the order
+they were made) and puts a 2×1 tile on the current surface:
+`WidgetKind.ROUTINE`, config `{"widget":"routine","routine":<uid>}`. A tap
+runs it now through the engine's own "Run now" path; its face shows its
+name and when it last ran here ("Ran 17:02", "Ran yesterday 07:30",
+`RoutineRuns`, device-local, marked by every firing). Hold for edit mode as
+on every tile; its gear (tile settings) has "Edit the routine". A tile whose
+routine was deleted is ghosted.
+
+## 10. More steps the same framework fits (proposals, not built)
+
+Every step is one entry in the routine's ordered list, with its own JSON
+kind, its own small dialog and a line in the list; older builds keep what
+they don't know. These would slot in the same way:
+
+| Step | What | Who would do it |
+|---|---|---|
+| Do not disturb | On for N minutes / until a time, priority only or total silence | euhome (it already holds the DND grant) |
+| Start a timer | A countdown of N minutes, ringing like any timer | eumeter's timer engine (euclock's style when installed) |
+| Open an app | Bring an app or a family link to the front at the end of the run | eumeter (only while in front) |
+| Enter a focus room | Enter a room and start its session; leave it at the end | eumeter (rooms) |
+| Quiet the bell | Notifications only in the bell for a while | euhome's bell |
+| Brightness / grey screen | Dim, or night light, for a wind-down | euhome (WRITE_SETTINGS already granted) |
+| Post a reminder | A plain notification with the routine's words (§4 "Tell") | eumeter |
+
+A step with a duration (Block apps, DND, focus room) could later share one
+"for how long" control; built once, it is the Block step's.

@@ -117,7 +117,13 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     // screen", a playlist): what Android hands the home app when an app asks
     // to pin one. Device-local, like an app widget: `packageName` and
     // `shortcutId` name it on the phone that took it; elsewhere it is ghosted.
-    SHORTCUT("shortcut", "Shortcut", "An app's shortcut, added from that app");
+    SHORTCUT("shortcut", "Shortcut", "An app's shortcut, added from that app"),
+    // A ROUTINE ON HOME (Jim, 2026-11-21: "run now from a tile on home"):
+    // a tap runs the routine `routine` names through the engine's own
+    // "Run now" path; its face says when it last ran here. Added from
+    // "+ › More › A routine", never this list. Works on every device that
+    // runs routines; a routine since deleted is ghosted.
+    ROUTINE("routine", "Routine", "Runs one of your routines — a tap runs it now");
 
     companion object {
         fun of(key: String?): WidgetKind? = entries.firstOrNull { it.key == key }
@@ -220,6 +226,8 @@ data class WidgetSpec(
     val visits: String = "",
     /** SHORTCUT: the pinned shortcut's id with its app on the phone that took it. */
     val shortcutId: String = "",
+    /** ROUTINE: the routine's uid (docs/ROUTINES.md) — record data, so the same tile works on every device. */
+    val routineUid: String = "",
 ) {
     /** LINK: the family link this tile stands for (null when malformed). */
     val link: com.eumeter.common.EuLink? get() = if (kind == WidgetKind.LINK) com.eumeter.common.EuLink.parse(url) else null
@@ -246,6 +254,7 @@ data class WidgetSpec(
         if (hostedId != 0) o.put("hostedId", hostedId) else o.remove("hostedId")
         opt("hostedProvider", hostedProvider)
         opt("shortcut", shortcutId)
+        opt("routine", routineUid)
         // The count is the ordinary machinery, not a widget's own: the config
         // key that marks eubrowser's rows as this metric's entries, and the
         // SAME reset keys every metric has (PanelValueEngine.periodStart) —
@@ -281,6 +290,7 @@ data class WidgetSpec(
                 hostedId = o.optInt("hostedId", 0),
                 hostedProvider = o.optString("hostedProvider", ""),
                 shortcutId = o.optString("shortcut", ""),
+                routineUid = o.optString("routine", ""),
                 visits = if (!o.optString(BrowserUseFormat.CONFIG_KEY).startsWith("site:")) "" else when (o.optString("resetMode")) {
                     "never", "none" -> VISITS_ALL
                     "rolling" -> if (o.optDouble("periodHours", 24.0) > 200) VISITS_MONTH else VISITS_WEEK

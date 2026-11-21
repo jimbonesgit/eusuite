@@ -758,6 +758,8 @@ fun LayoutGridScreen(
     /** "New drawer": the name prompt for an empty compound panel (DrawerPanel). */
     var newCompound by remember { mutableStateOf(false) }
     var newWidget by remember { mutableStateOf(false) }
+    // "+ › More › A routine": which routine becomes a tile (ui-core RoutinePickDialog).
+    var routinePickOpen by remember { mutableStateOf(false) }
     var filePickOpen by remember { mutableStateOf(false) }
     // ANOTHER FAMILY APP ASKS TO PUT ONE OF ITS THINGS HERE (its `pin` over
     // eumeter's family socket, FamilyDoor): asked once, then a LINK tile on
@@ -1698,6 +1700,11 @@ fun LayoutGridScreen(
                                 "A file",
                                 "Any file on any of your devices — clicking it opens it through eufiles",
                             ) { filePickOpen = true }
+                            // A ROUTINE ON HOME (Jim, 2026-11-21; the phone's): a tile that runs it now.
+                            addOption(
+                                "A routine",
+                                "A tile that runs one of your routines when clicked, and says when it last ran",
+                            ) { routinePickOpen = true }
                             addOption(
                                 "New spacer",
                                 "A blank tile for visual spacing — holds no data",
@@ -2027,6 +2034,21 @@ fun LayoutGridScreen(
                 dismissButton = { androidx.compose.material3.TextButton(onClick = { pinAsk = null }) { Text("Cancel", maxLines = 1, softWrap = false) } },
             )
         }
+        if (routinePickOpen) com.eumeter.ui.routine.RoutinePickDialog(
+            routines = remember(routinePickOpen) { com.eumeter.desktop.store.DesktopRoutines.routines(store) },
+            onPick = { r ->
+                // A WIDGET metric (no data) and its 2×1 panel on this surface — the phone's routine tile.
+                val spec = com.eumeter.ui.widget.WidgetSpec(com.eumeter.ui.widget.WidgetKind.ROUTINE, routineUid = r.uid)
+                val m = com.eumeter.desktop.store.Ops.createMetric(contentStore, r.name.ifBlank { "Routine" }, "WIDGET")
+                contentStore.editRow(com.eumeter.desktop.model.T.METRICS, m.optString("uid")) { put("config", spec.toConfig()) }
+                val row = contentStore.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == m.optString("uid") }
+                com.eumeter.desktop.store.PanelOps.addPanelForMetric(
+                    contentStore, m.optString("uid"), row?.optLong("id"), colSpan = 2, rowSpan = 1, drawerUid = drawerUid,
+                )
+                routinePickOpen = false
+            },
+            onDismiss = { routinePickOpen = false },
+        )
         if (newWidget) DesktopNewWidgetDialog(
             onCreate = { name, spec ->
                 // A WIDGET metric (no data) and its 1×1 panel on this surface.

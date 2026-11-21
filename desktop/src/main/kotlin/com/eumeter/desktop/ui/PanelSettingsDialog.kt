@@ -526,6 +526,14 @@ internal fun PanelSettingsDialog(
                     HorizontalDivider()
                 }
 
+                // A ROUTINE'S TILE: its gear leads to the routine itself (the phone's PanelEditSheet).
+                val routineUid = widgetMetric?.let { com.eumeter.ui.widget.WidgetSpec.parse(it.config) }
+                    ?.takeIf { it.kind == com.eumeter.ui.widget.WidgetKind.ROUTINE }?.routineUid
+                if (!routineUid.isNullOrBlank() && com.eumeter.ui.routine.RoutineTiles.runs(routineUid)) {
+                    TextButton(onClick = { onDismiss(); com.eumeter.ui.routine.RoutineTiles.edit?.invoke(routineUid) }, modifier = Modifier.handCursor()) {
+                        EuLabel("Edit the routine")
+                    }
+                }
                 if (onDuplicate != null) {
                     TextButton(onClick = { onDuplicate(); onDismiss() }) {
                         EuLabel("Duplicate tile")

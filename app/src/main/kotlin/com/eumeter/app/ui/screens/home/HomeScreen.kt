@@ -344,6 +344,23 @@ fun HomeScreen(
     var newDrawerDialog by remember { mutableStateOf(false) }
     /** "New widget": the kind chooser. */
     var newWidgetDialog by remember { mutableStateOf(false) }
+    // "+ › More › A routine": which routine becomes a tile (ui-core RoutinePickDialog).
+    var routinePickOpen by remember { mutableStateOf(false) }
+    if (routinePickOpen) {
+        val routines by viewModel.routines.collectAsStateWithLifecycle()
+        com.eumeter.ui.routine.RoutinePickDialog(
+            routines = routines,
+            onPick = { r ->
+                viewModel.createWidget(
+                    r.name.ifBlank { "Routine" },
+                    com.eumeter.ui.widget.WidgetSpec(com.eumeter.ui.widget.WidgetKind.ROUTINE, routineUid = r.uid),
+                    span = 2 to 1,
+                )
+                routinePickOpen = false
+            },
+            onDismiss = { routinePickOpen = false },
+        )
+    }
     if (newWidgetDialog) com.eumeter.app.ui.widgets.NewWidgetDialog(
         onCreate = { name, spec -> viewModel.createWidget(name, spec); newWidgetDialog = false },
         onCreateMany = { items -> viewModel.createWidgets(items); newWidgetDialog = false },
@@ -1853,6 +1870,11 @@ fun HomeScreen(
                             "A file",
                             "Any file on any of your devices — tapping it opens it through eufiles",
                         ) { filePickOpen = true }
+                        // A ROUTINE ON HOME (Jim, 2026-11-21): a tile that runs it now.
+                        addOption(
+                            "A routine",
+                            "A tile that runs one of your routines when tapped, and says when it last ran",
+                        ) { routinePickOpen = true }
                         addOption(
                             "New spacer",
                             "A blank tile for visual spacing — holds no data",

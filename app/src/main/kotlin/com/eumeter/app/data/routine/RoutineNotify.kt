@@ -44,6 +44,29 @@ fun routineAskIntent(context: Context, id: Int, route: String): Intent =
             .putExtra(MainActivity.EXTRA_ROUTINE_NOTIFICATION, id),
     )
 
+/**
+ * A routine's plain word ("Evening: apps not blocked — needs euhome"): a
+ * tap opens eumeter at Settings › Routines. Quiet: the Reminders channel,
+ * like an Ask.
+ */
+fun postRoutineNote(context: Context, id: Int, title: String, text: String) {
+    ensureTimeChannel(context)
+    val open = PendingIntent.getActivity(
+        context, id, routineAskIntent(context, id, com.eumeter.app.ui.navigation.Screen.Routines.route),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+    val n = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
+        .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
+        .setContentTitle(title)
+        .setContentText(text)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        .setContentIntent(open)
+        .setAutoCancel(true)
+        .setOnlyAlertOnce(true)
+        .build()
+    runCatching { NotificationManagerCompat.from(context).notify(id, n) }
+}
+
 fun cancelRoutineAsk(context: Context, id: Int) {
     runCatching { NotificationManagerCompat.from(context).cancel(id) }
 }
