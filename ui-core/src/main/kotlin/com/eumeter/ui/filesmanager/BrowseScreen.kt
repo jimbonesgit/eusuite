@@ -910,7 +910,7 @@ private fun ItemMenu(lib: FilesHost, prefs: UiPrefs, loc: Loc, t: List<Item>, re
     // A NOTE'S COPY → THE NOTE (Jim, 2026-11-18: "link directly to eumeter note to edit it if wanted")
     role?.note?.let { n -> if (lib.canOpenInEumeter) entry("Edit in eumeter") { lib.openInEumeter(com.eumeter.ui.files.core.EumeterAsks.noteLink(n.uid, n.name)) } }
     if (one != null && one.isDir && onNewTab != null) entry("Open in new tab") { onNewTab(one.loc) }
-    if (one != null && !one.isDir && !readOnly) entry("Open with…") { lib.openItemWith(one) }
+    if (one != null && !one.isDir && !readOnly && lib.canOpenWith) entry("Open with…") { lib.openItemWith(one) }
     if (one != null && one.isDir && lib.canTerminal && !readOnly) entry("Open in terminal") { lib.openTerminal(one.loc) }
     if (one != null) parentOf(one.loc)?.takeIf { it != loc }?.let { p -> entry("Show in its folder") { onOpen(p) } }
     if (one != null && !readOnly && lib.canOpenArchive(one)) {

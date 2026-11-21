@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
 /**
  * eufiles on Android: the shared screens (ui-core filesmanager) over an
  * Android [FilesHost] — the system folder picker, document URIs, and intents
- * to open, share or hand a file to euview.
+ * to open (the person's default app or Android's chooser) and share.
  */
 class EufilesActivity : ComponentActivity() {
     private lateinit var lib: Library
@@ -201,11 +201,15 @@ class EufilesActivity : ComponentActivity() {
     private fun intentFor(action: String, uri: Uri, mime: String?) = Intent(action).setDataAndType(uri, mime ?: "*/*")
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
 
-    /** Opens in euview when it's installed and takes this kind; otherwise whatever the system offers. */
+    /**
+     * Opens with THE PERSON'S CHOICE: Android's default app for the kind, or
+     * its own chooser where none is set; euview is one of the offers when
+     * installed, never the forced route (Jim, 2026-11-20: "every time we let
+     * the users choose, dont force"). Until 2026-11-21 euview was picked
+     * whenever it was installed, ahead of the person's default.
+     */
     private fun openUri(uri: Uri, mime: String?) {
-        val base = intentFor(Intent.ACTION_VIEW, uri, mime)
-        val viaEuview = Intent(base).setPackage("com.eumeter.euview")
-        try { startActivity(if (viaEuview.resolveActivity(packageManager) != null) viaEuview else base) }
+        try { startActivity(intentFor(Intent.ACTION_VIEW, uri, mime)) }
         catch (_: ActivityNotFoundException) { lib.problem = "No app here opens this kind of file." }
     }
 
@@ -358,6 +362,7 @@ class EufilesActivity : ComponentActivity() {
         override fun changeStamp(loc: com.eumeter.ui.filesmanager.Loc) = if (loc.root == "fs") java.io.File(loc.path).lastModified() else null
 
         override fun openItem(item: com.eumeter.ui.filesmanager.Item) { uriOfItem(item)?.let { openUri(it, item.mime) } ?: run { lib.problem = "Can't open ${item.name}." } }
+        override val canOpenWith: Boolean get() = true
         override fun openItemWith(item: com.eumeter.ui.filesmanager.Item) {
             uriOfItem(item)?.let { runCatching { startActivity(Intent.createChooser(intentFor(Intent.ACTION_VIEW, it, item.mime), null)) } }
         }
@@ -431,8 +436,8 @@ class EufilesActivity : ComponentActivity() {
                     ?: run { lib.problem = "Can't open ${entry.name}."; return@launch }
                 val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(entry.name.substringAfterLast('.', "").lowercase())
                 val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                val viaEuview = Intent(view).setPackage("com.eumeter.euview")
-                try { startActivity(if (viaEuview.resolveActivity(packageManager) != null) viaEuview else view) }
+                // the person's choice (default app or Android's chooser), euview only offered
+                try { startActivity(view) }
                 catch (_: ActivityNotFoundException) { lib.problem = "No app here opens this kind of file." }
             }
         }
@@ -471,8 +476,8 @@ class EufilesActivity : ComponentActivity() {
                     saf.find(tree, saf.rootDocId(tree), rel)?.let { handOver(tree, it) }
                 } ?: run { lib.problem = "That note's copy isn't in the eumeter folder."; return@launch }
                 val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime ?: "text/markdown").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                val viaEuview = Intent(view).setPackage("com.eumeter.euview")
-                runCatching { startActivity(if (viaEuview.resolveActivity(packageManager) != null) viaEuview else view) }
+                // the person's choice (default app or Android's chooser), euview only offered
+                runCatching { startActivity(view) }
                     .onFailure { lib.problem = "No app here opens notes." }
             }
         }

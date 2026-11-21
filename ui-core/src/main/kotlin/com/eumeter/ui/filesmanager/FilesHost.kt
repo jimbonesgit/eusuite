@@ -100,6 +100,12 @@ interface FilesHost {
 
     fun openItem(item: Item) {}
     fun openItemWith(item: Item) = openItem(item)
+    /**
+     * Has this device a chooser of its own for "Open with…" (the phone's)?
+     * Without one (the desktop's xdg-open goes to the default app) the menu
+     * doesn't offer "Open with…": it only opened as Open does (2026-11-21).
+     */
+    val canOpenWith: Boolean get() = false
     fun shareItems(items: List<Item>) {}
     fun newFolder(dir: Loc, name: String) {}
     /** Copy (or move) [items] into [into]; never over an existing name. */

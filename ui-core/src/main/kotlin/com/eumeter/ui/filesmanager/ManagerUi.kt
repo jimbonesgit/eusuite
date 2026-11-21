@@ -785,7 +785,7 @@ private fun FolderScreen(lib: FilesHost, s: Screen.Folder, onBack: () -> Unit, o
                 Text(label, style = MaterialTheme.typography.bodyLarge,
                     color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
                     modifier = Modifier.fillMaxWidth().clickable(enabled = enabled) { sheetFor = null; run() }.padding(horizontal = 24.dp, vertical = 14.dp))
-            if (!e.isDir) action("Open with…", ready) { lib.openWith(s.uid, e) }
+            if (!e.isDir) action(if (lib.canOpenWith) "Open with…" else "Open", ready) { lib.openWith(s.uid, e) }
             if (!e.isDir && lib.canShare) action("Share", ready) { lib.share(s.uid, e) }
             action("Copy to…", ready) { onCopyMove(Op(false, s.uid, e)) }
             action("Move to…", ready) { onCopyMove(Op(true, s.uid, e)) }
