@@ -66,6 +66,8 @@ data class EuviewSettings(
     val textSize: TextSize = TextSize.NORMAL,
     val wrapCode: Boolean = false,
     val readingWidth: ReadingWidth = ReadingWidth.NORMAL,
+    /** Sound (and a video's sound) going on when euview is left, with lock-screen controls (Background.kt): asked once. */
+    val backgroundPlay: BackgroundPlay = BackgroundPlay.UNASKED,
 ) {
     fun viewerPrefs() = FileViewerPrefs(textScale = textSize.scale, wrapCode = wrapCode, readingWidth = readingWidth.width)
 }
@@ -87,6 +89,7 @@ class SettingsStore(ctx: Context) {
             .putString(K_TEXT, next.textSize.name)
             .putBoolean(K_WRAP, next.wrapCode)
             .putString(K_WIDTH, next.readingWidth.name)
+            .putString(K_BACKGROUND, next.backgroundPlay.name)
             .apply()
     }
 
@@ -98,6 +101,7 @@ class SettingsStore(ctx: Context) {
             textSize = enumOr(sp.getString(K_TEXT, null), d.textSize),
             wrapCode = sp.getBoolean(K_WRAP, d.wrapCode),
             readingWidth = enumOr(sp.getString(K_WIDTH, null), d.readingWidth),
+            backgroundPlay = enumOr(sp.getString(K_BACKGROUND, null), d.backgroundPlay),
         )
     }
 
@@ -110,6 +114,7 @@ class SettingsStore(ctx: Context) {
         const val K_TEXT = "text_size"
         const val K_WRAP = "wrap_code"
         const val K_WIDTH = "reading_width"
+        const val K_BACKGROUND = "background_play"
     }
 }
 
@@ -181,6 +186,14 @@ fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modi
             Section("Reading width (markdown)") {
                 Chips(ReadingWidth.entries, s.readingWidth, { it.label }) { v -> store.update { it.copy(readingWidth = v) } }
             }
+            // asked once, the first time something played as euview was left; changed here at any time after
+            EuSwitchRow(
+                "Keep playing in the background", s.backgroundPlay == BackgroundPlay.ON,
+                { v -> store.update { it.copy(backgroundPlay = if (v) BackgroundPlay.ON else BackgroundPlay.OFF) } },
+                Modifier.widthIn(max = 720.dp),
+                about = "Sound, and a video's sound, go on when you leave euview or lock the phone, with play, pause and " +
+                    "10-second skips on the lock screen. Off: a video pauses when you leave, as before.",
+            )
             if (library != null) EuSwitchRow(
                 "Remember recent files", library.keepRecents, { v -> library.changeKeepRecents(v) },
                 Modifier.widthIn(max = 720.dp), about = "On the start screen, with small pictures, on this phone only. Off forgets them.",

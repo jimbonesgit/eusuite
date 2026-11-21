@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- euview: the eu family's viewer. NO permissions — not even INTERNET.
-     It reads only what another app hands it (a content:// grant), and
-     writes an edit back only through that same grant. -->
+<!-- euview: the eu family's viewer. No INTERNET, ever. It reads only what another app hands it (a
+     content:// grant), and writes an edit back only through that same grant.
+     Besides the family seam's own (eu-seam), its only permissions are the two below, both for "Keep
+     playing in the background" (Background.kt), both granted at install, nothing asked at run time; the service runs only after the person
+     said yes to keeping sound going when euview is left. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
@@ -9,7 +11,11 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+    <!-- Keep playing in the background (Background.kt): Android's media-playback service, nothing else. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- The media notification is a media session's, which Android 13+ shows without this: never asked. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" tools:node="remove" />
 
     <application
         android:allowBackup="false"
@@ -17,6 +23,12 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.Euview">
+
+        <!-- Playing on when euview is left (only after the person said yes): the lock screen's controls. -->
+        <service
+            android:name=".PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <activity
             android:name=".ViewActivity"

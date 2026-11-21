@@ -68,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -281,18 +282,66 @@ private fun Player(source: FileSource, uri: Uri?, bytes: ByteArray?, video: Bool
         }
     }
 
-    // Background: a video pauses (its picture is gone) unless it went on in a small window; audio goes on.
+    // PLAYING ON IN THE BACKGROUND (Background.kt): only when the person said yes. The lock screen's and the
+    // notification's controls reach this player through NowPlaying while it exists; the service ends with it.
+    val settings = LocalEuview.current?.settings
+    val background = settings?.current?.backgroundPlay ?: BackgroundPlay.OFF
+    val backgroundNow by androidx.compose.runtime.rememberUpdatedState(background)
+    DisposableEffect(player) {
+        NowPlaying.attach(player, source.name)
+        onDispose { NowPlaying.detach(ctx.applicationContext, player) }
+    }
+    LaunchedEffect(player, st.title, st.artist, st.artwork) {
+        NowPlaying.describe(player, st.title ?: source.name, st.artist, st.artwork?.asAndroidBitmap())
+    }
+    // started while euview is on screen (Android allows it only then), as soon as something plays
+    LaunchedEffect(player, st.playing, background) {
+        if (background == BackgroundPlay.ON && st.playing) NowPlaying.start(ctx.applicationContext)
+        if (background != BackgroundPlay.ON) NowPlaying.stop(ctx.applicationContext)
+    }
+    /** Something was playing as euview was left, and the person was never asked: asked once they are back. */
+    var askBackground by remember { mutableStateOf(false) }
+    var leftPlaying by remember { mutableStateOf(false) }
+
+    // Background: a video pauses (its picture is gone) unless it went on in a small window or the person chose
+    // to keep playing in the background; audio goes on.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, player, video) {
         val obs = LifecycleEventObserver { _, e ->
             when (e) {
                 Lifecycle.Event.ON_PAUSE -> keepPlace()
-                Lifecycle.Event.ON_STOP -> if (video) runCatching { player.pause() }
+                Lifecycle.Event.ON_STOP -> {
+                    if (st.playing && backgroundNow == BackgroundPlay.UNASKED && settings != null) leftPlaying = true
+                    // (a small window closed by the person ends the video, whatever the choice)
+                    if (video && (backgroundNow != BackgroundPlay.ON || host?.inPip == true)) runCatching { player.pause() }
+                }
+                Lifecycle.Event.ON_START -> if (leftPlaying) { leftPlaying = false; if (backgroundNow == BackgroundPlay.UNASKED) askBackground = true }
                 else -> {}
             }
         }
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
+    }
+    if (askBackground && settings != null) {
+        // ASKED ONCE: either answer is kept, and a no (or a tap beside the question) is never asked again
+        val answer = { keep: Boolean ->
+            askBackground = false
+            settings.update { it.copy(backgroundPlay = if (keep) BackgroundPlay.ON else BackgroundPlay.OFF) }
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { answer(false) },
+            title = { Text("Keep playing when you leave?") },
+            text = {
+                Text(
+                    "When you leave euview or lock the phone, sound (and a video's sound) can go on, with play, pause and " +
+                        "10-second skips on the lock screen and in the notifications. Android shows a notification while it plays. " +
+                        "You can change this in Settings at any time; euview won't ask again.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = { FilledTonalButton(onClick = { answer(true) }) { EuLabel("Keep playing") } },
+            dismissButton = { TextButton(onClick = { answer(false) }) { EuLabel("No") } },
+        )
     }
 
     // The screen stays on while a video plays (the window's own flag: no permission).
