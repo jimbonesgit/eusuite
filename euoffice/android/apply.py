@@ -27,6 +27,8 @@ What it lays (docs/EUOFFICE.md has the why):
   - Microsoft formats first: a new document is .docx / .xlsx / .pptx
   - the APK carries euoffice's fonts (Gelasio, Selawik) and the thesaurus
     files of the dictionaries upstream already bundles
+  - "Simple Markup" (layer.lay_simple_markup, the one engine C++ edit): the
+    hidden view of tracked changes keeps its change bars, on screen
   - the editor (LOActivity): the author name asked once before the first
     document (else "Guest User"; helper EuofficeAuthorName.java and its texts
     are layer-only), and the convert offer for .txt/.csv/.xlsb makes a
@@ -216,6 +218,9 @@ def main(src):
     # 6 · the preferred font first, else the closest (Jim 2026-11-21): the engine's fontconfig
     #     aliases (Aptos → Selawik …), carried into the APK by 4's fc_local.conf.
     layer.lay_font_aliases(t)
+    # 7 · "Simple Markup" (Jim 2026-11-21, an engine change): the hidden view of tracked changes
+    #     keeps its change bars in the margin, as Word's Simple Markup (docs/EUOFFICE.md §14.1).
+    layer.lay_simple_markup(t)
     print(f"euoffice Android layer laid ({t.changed} file(s) written).")
 
 

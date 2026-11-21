@@ -53,6 +53,75 @@ def lay_font_aliases(t):
             + open(FONT_ALIASES, encoding="utf-8").read())
 
 
+# "Simple Markup" (Jim 2026-11-21: yes to trying it; docs/EUOFFICE.md §14.1): the engine's hidden
+# view of tracked changes ("View Changes › Hidden": the final text, editable, recording on) keeps
+# its change bars in the margin, the way Word's Simple Markup does. Upstream switches the bars off
+# whenever the changes are hidden — that one condition in SwTextFrame::PaintExtraData. Dropping it
+# alone would draw nothing: in the hidden view the line layout never records a change
+# (SwRedlineItr::CheckLine answers only when changes are shown), so the bar asks the change table
+# itself which lines a change touches. A deletion is not laid out in that view; it is a point
+# between two characters, and its bar lands on the line whose text it followed (a deletion between
+# two lines: the upper one; at a paragraph's start: its first line; at its end: its last).
+# Printing and PDF export of the hidden view stay clean, as upstream's.
+ENGINE_FRMPAINT = "engine/sw/source/core/text/frmpaint.cxx"
+SIMPLE_MARKUP_HELPER = '''// euoffice (Simple Markup, docs/EUOFFICE.md §14.1): in the hidden view the line layout records no
+// change (SwRedlineItr::CheckLine answers only when changes are shown), so the change bar asks the
+// change table: does a change touch this line's text? A deletion is not laid out there; it counts
+// on the line whose text it followed, on the first line at a paragraph's start, the last at its end.
+static bool lcl_EuofficeLineHasChange(const SwTextFrame& rFrame, const IDocumentRedlineAccess& rIDRA,
+                                      TextFrameIndex const nLineStart, TextFrameIndex const nLineEnd)
+{
+    SwPosition const aStart(rFrame.MapViewToModelPos(nLineStart));
+    SwPosition const aEnd(rFrame.MapViewToModelPos(nLineEnd));
+    SwRedlineTable::size_type n = rIDRA.GetRedlinePos(aStart.GetNode(), RedlineType::Any);
+    if (n == SwRedlineTable::npos)
+        n = rIDRA.GetRedlinePos(aEnd.GetNode(), RedlineType::Any);
+    if (n == SwRedlineTable::npos)
+        return false;
+    bool const bFirst = !rFrame.IsFollow() && nLineStart == TextFrameIndex(0);
+    bool const bLast = !rFrame.HasFollow() && sal_Int32(nLineEnd) >= rFrame.GetText().getLength();
+    const SwRedlineTable& rTable = rIDRA.GetRedlineTable();
+    for (; n < rTable.size(); ++n)
+    {
+        auto const [pStart, pEnd] = rTable[n]->StartEnd();
+        if (bLast ? aEnd < *pStart : aEnd <= *pStart)
+            break; // sorted by start: no later change touches this line
+        if (bFirst ? aStart <= *pEnd : aStart < *pEnd)
+            return true;
+    }
+    return false;
+}
+
+'''
+
+
+def lay_simple_markup(t):
+    """PATCH (both trees, an engine change): the hidden view of tracked changes keeps its change bars."""
+    t.patch(ENGINE_FRMPAINT, [
+        ("simple markup: the line test",
+         "void SwTextFrame::PaintExtraData( const SwRect &rRect ) const\n{\n",
+         SIMPLE_MARKUP_HELPER + "void SwTextFrame::PaintExtraData( const SwRect &rRect ) const\n{\n"),
+        ("simple markup: bars stay on in the hidden view (on screen)",
+         "    if (eHor != text::HoriOrientation::NONE\n"
+         "        && !bWordSpacingIndicator\n"
+         "        && (!IDocumentRedlineAccess::IsShowChanges(rIDRA.GetRedlineFlags())\n"
+         "            || getRootFrame()->IsHideRedlines()))\n",
+         "    // euoffice (Simple Markup): the hidden view keeps its change bars on screen; printed or\n"
+         "    // exported as PDF it stays clean, as upstream's\n"
+         "    bool const bEuofficeBars = getRootFrame()->IsHideRedlines()\n"
+         "        && !pSh->GetViewOptions()->IsPDFExport() && !pSh->GetViewOptions()->IsPrinting();\n"
+         "    if (eHor != text::HoriOrientation::NONE\n"
+         "        && !bWordSpacingIndicator\n"
+         "        && (!IDocumentRedlineAccess::IsShowChanges(rIDRA.GetRedlineFlags())\n"
+         "            || (getRootFrame()->IsHideRedlines() && !bEuofficeBars)))\n"),
+        ("simple markup: which lines carry a bar in the hidden view",
+         "                bool bRed = bRedLine && aLine.GetCurr()->HasRedline();\n",
+         "                bool bRed = bRedLine && (aLine.GetCurr()->HasRedline() // euoffice: Simple Markup\n"
+         "                    || (bEuofficeBars && lcl_EuofficeLineHasChange(*this, rIDRA,\n"
+         "                                                                  aLine.GetStart(), aLine.GetEnd())));\n"),
+    ])
+
+
 # The family's apps, for the phone's <queries> (eu-seam's list; euoffice may call them).
 FAMILY = ["com.eumeter.app", "com.eumeter.eufiles", "com.eumeter.euview", "com.eumeter.eumessages",
           "com.eumeter.keys", "com.eumeter.eulock", "com.eumeter.eumail"]

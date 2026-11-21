@@ -16,6 +16,8 @@ What it lays:
     name Collabora Office.
   - Microsoft formats first: a new document is .docx / .xlsx / .pptx
     (upstream's own blank Office files, laid as desktop templates)
+  - "Simple Markup" (layer.lay_simple_markup, the one engine C++ edit):
+    View Changes › Hidden keeps its change bars in the margin, on screen
   - "local Zotero": the Zotero plugin starts without a web key when the
     person's own Zotero 7 answers on localhost:23119 (the routing is ours,
     in branding/branding.js), and the page's security policy admits it.
@@ -123,6 +125,9 @@ def main(src):
     # PATCH "font aliases" (Jim 2026-11-21: the preferred font first, else the closest): Aptos,
     # Segoe UI, Georgia → their closest free twins, only when the named font is not installed.
     layer.lay_font_aliases(t)
+    # PATCH "Simple Markup" (Jim 2026-11-21, an engine change): View Changes › Hidden keeps its
+    # change bars in the margin, as Word's Simple Markup (docs/EUOFFICE.md §14.1).
+    layer.lay_simple_markup(t)
     print(f"euoffice desktop layer laid ({t.changed} file(s) written).")
 
 

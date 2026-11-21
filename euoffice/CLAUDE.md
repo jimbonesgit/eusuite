@@ -63,7 +63,7 @@ taking a new Collabora release one command (`fetch.sh <tag>`, then build).
 | Path | What |
 |---|---|
 | `fetch.sh` | Fetches/moves Collabora's source beside the repo (the pinned tag, `latest`, or the one named), and the translations of `layer.LANGS` (`../euoffice-collabora/translations`, linked into both trees as `engine/translations`). |
-| `layer.py` | What the scripts share: identity (name, app id, vendor, info URL), `LANGS`, the engine files, and the `Tree` helper (patch from upstream's text, overlay, fail loudly). |
+| `layer.py` | What the scripts share: identity (name, app id, vendor, info URL), `LANGS`, the engine files, the two patches both trees take (`lay_font_aliases`; `lay_simple_markup`, the one engine C++ edit: View Changes › Hidden keeps its change bars, Word's "Simple Markup", docs/EUOFFICE.md §14.1), and the `Tree` helper (patch from upstream's text, overlay, fail loudly). |
 | `branding/` | **Upstream's branding hook.** `branding.css` (a light touch: the family's amber accent and the start screen's warm ground over Collabora's CSS variables, light and dark; the rest of the chrome stays upstream's), `branding.js` (the name, the sidebar closed by default, the routing of Zotero to the person's own Zotero on the desktop, and the gallery's Office twins), `images/` (the mark), `android/` (copied into the phone app's res by upstream's `copyBrandFiles`: launcher icon `ic_launcher_brand`, family colours), `desktop/hicolor/` (menu and window icons). |
 | `android/apply.py` | Phone PATCHES: manifest (seam permission, family `<queries>`, provider, link activity, per-app languages from `LANGS`), the native screens' family colours (on `LibreOfficeTheme.Base`: start screen, toolbar, buttons, Settings), new documents as .docx/.xlsx/.pptx, the APK carrying Gelasio/Selawik, the font aliases and the thesaurus files, the show/hide-changes toggle in a phone's top bar; in the editor (`LOActivity`): the author name asked once before the first document, the .txt/.csv convert offer as .docx/.xlsx. |
 | `android/layer/java/` | `EuofficeFamilyProvider.java` (the seam: `hello`, `recent`), `EuofficeLinkActivity.java` (`eu://euoffice/doc/<uri>`, `eu://euoffice/home`). Java, as the upstream app module is. |
@@ -112,4 +112,9 @@ Changes; a phone top-bar toggle added), the sidebar closed by default, the
 look pulled back to a light touch, fonts preferred-then-closest via
 fontconfig aliases, the phone kept view-first, Zotero's own sync named in
 the docs (docs/EUOFFICE.md §14, §5.3, §4). Laid cleanly on both trees,
-second run writes nothing. Still never built.
+second run writes nothing. Still never built. Sixth round (2026-11-21,
+Jim): the "Simple Markup" engine patch (hidden changes keep their margin
+bars; the deletion case worked through, docs/EUOFFICE.md §14.1; menu names
+stay upstream's) and the intro documents settled as ODF (§10). Laid cleanly
+on both trees, second run writes nothing. The C++ never compiled; still
+never built.

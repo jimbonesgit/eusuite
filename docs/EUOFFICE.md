@@ -42,7 +42,9 @@ decisions, the findings and the open questions. Background research:
 
 9. **Track changes like Microsoft Office**: recording stays on while the
    markup is shown or hidden, and the person can edit in the "final" view
-   without markup (§14.1).
+   without markup (§14.1). **And Word's "Simple Markup"** (yes to trying
+   it): the hidden view keeps its change bars in the margin — a small engine
+   patch (§14.1).
 10. **No sidebar**: *"I don't like their sidebar, keep the tools at the top
     as needed."* Closed by default, the person can still open it (§14.2).
 11. **The eu look, "but not too heavily"**: the accent and the start
@@ -461,14 +463,14 @@ sign-off. The rest stay proposals.
    gallery entries at their twins. A template that fails to convert stays
    ODF with a line in the build log; no list (the phone, a failed step)
    = upstream's gallery. Upstream's code is not edited.
-   **Left for Jim — the intro documents** (2026-11-21: not chosen; they stay
-   ODF, the question stays in §10) ("Welcome to Spreadsheet",
+   **Decided — the intro documents stay ODF** (Jim 2026-11-21: "intro docs
+   and Office files not so important, keep it simple") ("Welcome to Spreadsheet",
    "Welcome to Presentation") stay .ods/.odp: their French/Japanese/German
    texts are an `l10n` stream the build adds into the ODF file and the
    editor applies when the copy opens (`create_l10n_intro_docs.py`,
    `kit/Kit.cpp`); a converted .xlsx/.pptx would lose it and open in English
-   for everyone. Choose: keep them ODF (as now), Office files in English
-   only, or (bigger) one converted file per language at build time.
+   for everyone. So they stay as upstream ships them, translated; nothing
+   is built for them.
    **Not on the phone:** its start screen has no gallery (＋ makes blank
    .docx/.xlsx/.pptx already).
 4. **Share as PDF in one step on the phone.** Today: Export as › PDF → a
@@ -550,6 +552,7 @@ sign-off. The rest stay proposals.
 | **E0c** | Everyday flows walked through in the source (§11); layer fixes: .xcd read order, templates keep their format, desktop "Open with" (%F), door `open`, per-app language, About icon, links never dead, engine product name, two Collabora texts | **laid 2026-11-20**, clean on both trees (second run writes nothing); the Java compiles against android.jar. **Never built** |
 | **E0d** | §6 items 1, 2, 3, 6, 7, 10 laid; 9 looked into (no free Aptos twin; options in §6.9) | **laid 2026-11-20**, clean on both trees (second run writes nothing); the layer's Java compiles against android.jar; build.sh's template step tried with a stand-in converter; branding.js's gallery rewrite run under gjs. **Never built** |
 | **E0e** | Jim's 2026-11-21 decisions: track changes shown/hidden while recording (§14.1, phone toggle), no sidebar by default (§14.2), the light-touch look (§3), fonts preferred-then-closest (§5.3), phone view-first kept (§6.1), Zotero's own sync (§4) | **laid 2026-11-21**, clean on both trees (second run writes nothing); the .xcd keys checked against officecfg; the font aliases checked with fc-match; branding.js's new part run under gjs. **Never built** |
+| **E0f** | Jim's 2026-11-21 answers: the "Simple Markup" engine patch (§14.1: hidden view keeps its change bars, deletions placed on the line they were in, not in print/PDF); intro documents stay ODF (§6.3, §10) | **laid 2026-11-21**, clean on both trees (second run writes nothing). The C++ never compiled. **Never built** |
 | E1 | First builds (desktop .deb, phone APK), see it; mend the colours by eye; check §4.2; the remaining "Collabora Online" texts (§8) | waits on Jim running the builds |
 | E2 | The family-door fallback for Zotero (§4.3), only if §4.2 says so | waits on E1 |
 | E3 | Whatever Jim picks from §6 | waits on Jim |
@@ -636,15 +639,15 @@ sign-off. The rest stay proposals.
 1. Which of §6's remaining proposals to take (ranked there), after a first try (§12).
 2. Whether to build the Zotero fallback (§4.3) — decided by the check in
    §4.2 after the first desktop build, not by preference.
-3. The intro documents: keep ODF (translated), or Office files (English
-   only), or one per language? (§6.3) — still open; they stay ODF meanwhile
-   (Jim 2026-11-21: not chosen yet).
+3. ~~The intro documents~~ — decided 2026-11-21: they stay ODF, translated,
+   as upstream ships them ("intro docs and Office files not so important,
+   keep it simple"; §6.3).
 4. ~~Aptos~~ — decided 2026-11-21: the person's own, else Selawik (§5.3).
 5. ~~The phone opening documents ready to edit~~ — decided 2026-11-21: the
    phone stays view-first (§6.1).
-6. **Word's "Simple Markup"** (final text, a bar in the margin where
-   something changed): the engine has no such view; a one-line engine patch
-   could try it, for sign-off (§14.1).
+6. ~~Word's "Simple Markup"~~ — decided 2026-11-21: yes, try it. Laid as
+   a small engine patch: View Changes › Hidden keeps its change bars (§14.1).
+   Needs an engine build to be seen.
 
 ## 11. The everyday flows, walked through in the source (2026-11-20)
 
@@ -659,7 +662,7 @@ is there and our layer does not break it.
 | **New document / sheet / slides** | ＋ button → name field (ends .docx/.xlsx/.pptx) → Android's save dialog: the person picks the folder. From upstream's blank Office files. | Start screen › Blank, or the menu entry's new actions (added: New document / spreadsheet / presentation): `~/Documents/Text Document.docx` (numbered), opened ready to edit. Gallery templates make .docx/.pptx (converted at build, §6.3); intro documents stay .ods/.odp (their translations, §6.3). |
 | **Recent files** | The start screen's list (documents opened through euoffice's own picker or made in it; files opened from other apps are not added — upstream). The seam's `recent` reads the same list. | The start screen's recent list (`~/.config/euoffice/RecentDocuments.conf`, 15); the door's `recent` reads it. |
 | **Share / export as PDF** | File › Export as › PDF → Android's save dialog (starts in Documents); sharing then from the Files app (§6.4). The start screen's long-press › Share sends the document itself. Print → Android's print, "Save as PDF" there too. | File › Export as › PDF → the system's save dialog. |
-| **Track changes and comments in a Word file** | Menu › Track changes: record, show, accept/reject all, next/previous; comments in the side list; **the show/hide toggle also in the top bar** while editing (§14.1) — hidden, edits are still recorded. Author = Settings › User Name, **asked once before the first document** (§6.2, laid); "Guest User" only if skipped. | Review tab, as Word: Record, and **View Changes › Inline / Side by Side / Hidden** (≈ Word's All Markup / Original beside Final / No Markup; §14.1). Author = the account's real name (passwd), no prompt. |
+| **Track changes and comments in a Word file** | Menu › Track changes: record, show, accept/reject all, next/previous; comments in the side list; **the show/hide toggle also in the top bar** while editing (§14.1) — hidden, edits are still recorded. Author = Settings › User Name, **asked once before the first document** (§6.2, laid); "Guest User" only if skipped. | Review tab, as Word: Record, and **View Changes › Inline / Side by Side / Hidden** (≈ Word's All Markup / Original beside Final / Simple Markup — Hidden keeps change bars, euoffice's patch; §14.1). Author = the account's real name (passwd), no prompt. |
 | **Excel formulas** | Formula bar; Excel A1 references (`Sheet1!A1`); an Excel file is recalculated on load (§6.7). XLOOKUP, XMATCH, LET, LAMBDA, FILTER, SORT, UNIQUE, TEXTSPLIT, VSTACK, TAKE … are in the engine. Function names follow the interface language, as Excel does (§6.13). | Same engine, same settings. |
 | **Zotero citation** | **Not on phones** (upstream starts the plugin only on larger screens). Existing Zotero citations in a Word file stay as they are (fields), and stay live for Word/LibreOffice + Zotero later. No dead menu entries: they hide while there is no plugin. | Your own Zotero 7, local API on, no key (§4.1): References tab › Add Citation / Bibliography. Styles list from zotero.org (network); the document's style works offline. Without local Zotero and without a key: no Zotero, nothing asked. |
 | **Interface language** | Android 13+: Settings › Apps › euoffice › Language (en/fr/ja/de) — added; else the phone's language. | The session's locale (§9); no in-app setting (§6.5). |
@@ -708,8 +711,12 @@ is there and our layer does not break it.
    stand-in, move `~/.local/share/fonts/microsoft/Aptos*.ttf` aside for a
    minute and reopen: Selawik draws it, lines break close to Word's (§5.3).
 7. Review tab: Record on, add a comment — signed with your name. Then View
-   Changes › Hidden: the text reads clean; type and delete something —
-   still recorded (View Changes › Inline shows it marked). Side by Side
+   Changes › Hidden: the text reads clean, with a **change bar in the
+   margin** beside each changed line (euoffice's "Simple Markup" patch);
+   delete a few words in mid-paragraph and a whole line's end — the bar
+   lands on the line the text was in; File › Print preview / Export as PDF
+   carries no bars. Type and delete something — still recorded (View
+   Changes › Inline shows it marked). Side by Side
    shows the original beside the final (§14.1).
 8. Template gallery: "Business Letter" → `Business Letter.docx`, a
    presentation template → `….pptx` (§6.3; converted at build — if it makes
@@ -762,6 +769,11 @@ Send me what differs; the colours are mended by eye at this point (E1).
 
 **First build:**
 
+- **The "Simple Markup" engine patch (§14.1)** is the layer's one edit of
+  the engine's C++ (`sw/source/core/text/frmpaint.cxx`): a compile error
+  there stops the engine build on both platforms. If it does, or the bars
+  misbehave, drop `layer.lay_simple_markup(t)` from both apply scripts and
+  re-run them — upstream's file comes back as it was.
 - **Never built.** The layer lays cleanly and the Java compiles; nothing of
   the C++, the TypeScript or the Gradle side has been compiled with our
   edits. The browser build runs eslint and tsc on our two small TS/JS edits
@@ -865,21 +877,75 @@ all views) and **View Changes**, a menu of three, right beside it:
 | View Changes | ≈ Word | What it is |
 |---|---|---|
 | **Inline** | All Markup | insertions and deletions shown in the text, change bars, the changes in the comment margin |
-| **Hidden** | No Markup | the text as it will be once every change is accepted; editable; recording continues |
+| **Hidden** | Simple Markup (euoffice's patch, below; upstream's is No Markup) | the text as it will be once every change is accepted, with a change bar in the margin beside each changed line; editable; recording continues; printed or exported as PDF without bars |
 | **Side by Side** | Original beside Final | the original (insertions left out) on the left, the final text (deletions left out) on the right |
 
 Word's **Simple Markup** (the final text with a bar in the margin where
-something changed) **has no counterpart**: in the hidden mode the engine
-deliberately draws no change bars (`sw/source/core/text/frmpaint.cxx`: the
-bar is switched off when `IsHideRedlines()`). Word's **Original** alone
-exists only as the left half of Side by Side. The smallest honest route to
-Simple Markup, **for Jim's sign-off, not laid**: drop that one condition
-in `SwTextFrame::PaintExtraData`, so the hidden view keeps its change bars.
-One line of C++, but an engine change (an engine rebuild), and it needs
-looking at: whether the bar lands on the right line where only a deletion
-was made (deleted text is not laid out in that mode). The names stay
-upstream's ("Inline", "Hidden", "Side by Side", translated in fr/ja/de;
-renaming them would lose those translations).
+something changed) had **no counterpart upstream**: in the hidden mode the
+engine deliberately draws no change bars (`sw/source/core/text/frmpaint.cxx`,
+`SwTextFrame::PaintExtraData`: the bar is switched off when
+`IsHideRedlines()`). Word's **Original** alone exists only as the left half
+of Side by Side.
+
+**Laid (Jim 2026-11-21: yes to trying it) — the "Simple Markup" patch.**
+One small named patch, `layer.lay_simple_markup`, laid by both apply scripts
+(desktop and phone trees), three edits from upstream's text, failing loudly
+if a release moves them:
+
+1. the condition: in the hidden view the bars stay on — **on screen only**;
+   printing and PDF export of the hidden view stay clean, as upstream's
+   (`IsPrinting()` / `IsPDFExport()`), so "hide the changes, export a clean
+   PDF" keeps working;
+2. which lines get a bar: dropping the condition alone would have drawn
+   **nothing**. Read in the source: a line's "has a change" flag is set while
+   the line is laid out, by `SwRedlineItr::CheckLine`, which answers only in
+   the shown mode (`m_eMode != Mode::Show` → false). So the patch adds a
+   small test (`lcl_EuofficeLineHasChange`, ~25 lines in the same file): map
+   the line's start and end to document positions (`MapViewToModelPos`) and
+   ask the change table (`GetRedlinePos`, a binary search, then the changes
+   from there in start order) whether one touches the line;
+3. the line loop asks that test only in the hidden view on screen.
+
+**The deletion-only case (§14.1's question), worked through in the code.**
+In the hidden view a deletion is not laid out: the paragraph's text is
+pieced together from the visible parts (`sw::MergedPara` extents), and a
+view position at the join maps to the first character *after* the deletion
+(`MapViewToModel`: an index at an extent's end goes to the next extent's
+start); the end of the text maps to the end of the last visible piece. So a
+deletion is a point between two characters, and the test counts it on:
+- a deletion inside a line → that line;
+- a deletion exactly at a line break → the **upper** line (the text it
+  followed), one bar, not two;
+- at the start of a paragraph → its first line; at its end → its last line
+  (deleted whole paragraphs are merged into the neighbouring frame in this
+  mode, so their bar lands on the line where the join is);
+- at a page break between a paragraph's two halves → the last line before
+  the break.
+Insertions and format changes are visible text and count on the lines they
+cover (one starting exactly at a line's start is not counted on the line
+before). An empty line counts when a change spans or meets it. Nothing in
+the test can misplace beyond one line or crash: positions come from the
+frame's own mapping (as upstream's `CalcLine` does), the table walk is
+bounded and stops at the first change starting past the line.
+**Not covered:** a deleted table row (tracked in a separate table, not the
+change table) gets no bar; the margin's change *texts* (the "show changes
+in margin" option) are not shown in the hidden view, as upstream. Cost: one
+binary search per painted line of a paragraph that has changes; nothing for
+paragraphs without.
+
+**The names stay upstream's** ("Inline", "Side by Side", "Hidden",
+translated in fr/ja/de). The menu can't honestly call the mode "Simple
+Markup" without losing those translations, and "Hidden" stays true: the
+changes are hidden; what is new is that **"Hidden" now keeps the margin
+bars** where text changed. Turning the bars off altogether is upstream's own
+Writer option (change bars' position "none"), which also removes them from
+Inline.
+
+**Risks:** an engine change — needs an engine rebuild on both platforms and
+has never been compiled (it uses only names already in that file's headers:
+`SwPosition` comparisons, `GetRedlinePos`, `IsFollow`/`HasFollow`). To see:
+§12's track-changes check, with View Changes › Hidden — bars beside edited
+lines, a deletion's bar on the line it was in, none in a printed or PDF copy.
 
 **On a phone** (upstream's phone layout has no Review tab): the hamburger
 menu's Track Changes keeps Record and Show; **laid:** the show/hide toggle
