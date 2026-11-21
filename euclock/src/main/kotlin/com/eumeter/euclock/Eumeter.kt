@@ -49,6 +49,48 @@ object Eumeter {
     fun answers(ctx: Context, from: Long, to: Long): List<FamilyClock.Answer> =
         FamilyClock.Answer.parseList(call(ctx, FamilyClock.OP_ANSWERS, FamilyClock.window(from, to)))
 
+    // ── a stopwatch's tie (docs/EUCLOCK.md §8) ────────────────────────────
+
+    @Volatile private var recordsKnown: Pair<Long, Boolean>? = null
+
+    /** eumeter takes stopwatch runs (`clock-metrics`, `clock-entry`): "Record into eumeter" is shown only then. Cached a minute. */
+    fun records(ctx: Context, fresh: Boolean = false): Boolean {
+        val now = System.currentTimeMillis()
+        recordsKnown?.let { (at, v) -> if (!fresh && now - at < 60_000L) return v }
+        val v = EuSeam.installed(ctx, EuApps.EUMETER) &&
+            EuSeam.hello(ctx, EuApps.EUMETER, TIMEOUT)?.offers?.contains(FamilyClock.OP_ENTRY) == true
+        recordsKnown = now to v
+        return v
+    }
+
+    /** eumeter's duration metrics in the order they live; null when it doesn't answer. */
+    fun metrics(ctx: Context): List<FamilyClock.MetricChoice>? =
+        FamilyClock.MetricChoice.parseList(call(ctx, FamilyClock.OP_METRICS, FamilyClock.MetricsAsk().toJson()))
+
+    /** A new duration metric called [name] in eumeter; null when it doesn't answer. */
+    fun newMetric(ctx: Context, name: String): FamilyClock.MetricChoice? =
+        FamilyClock.MetricChoice.parseList(call(ctx, FamilyClock.OP_METRICS, FamilyClock.MetricsAsk(name).toJson()))?.firstOrNull()
+
+    /**
+     * ONE FINISHED RUN, into the metric its stopwatch is tied to: a duration
+     * entry (eumeter's own entry path), its note the stopwatch's name, span
+     * and laps ([com.eumeter.euclock.core.EntryNote]). Blocking.
+     */
+    fun entry(ctx: Context, o: com.eumeter.euclock.core.Outgoing): com.eumeter.euclock.core.WatchKeeper.Sent {
+        val e = com.eumeter.common.FamilyCapture.Entry(
+            secs = com.eumeter.euclock.core.EntryNote.secs(o.run), at = o.run.ended, start = o.run.started,
+            metricUid = o.tie.metricUid, name = o.run.name.ifBlank { "Stopwatch" },
+            note = com.eumeter.euclock.core.EntryNote.of(o.run, o.laps),
+        )
+        val ok = FamilyClock.parseOk(call(ctx, FamilyClock.OP_ENTRY, FamilyClock.entryJson(e)))
+            ?: return com.eumeter.euclock.core.WatchKeeper.Sent.Later
+        return when {
+            ok.ok -> com.eumeter.euclock.core.WatchKeeper.Sent.Taken(o.tie.metricName)
+            ok.why == "gone" -> com.eumeter.euclock.core.WatchKeeper.Sent.Gone
+            else -> com.eumeter.euclock.core.WatchKeeper.Sent.Later
+        }
+    }
+
     // ── custom ring sounds: the audio goes to eumeter, which rings ──────────
 
     /** eumeter answers `clock-sound` (an older one doesn't: sounds then stay as they were). */
@@ -106,20 +148,4 @@ object Eumeter {
     fun openData(ctx: Context, uid: String, label: String? = null) =
         EuSeam.open(ctx, EuLink(EuApps.EUMETER.name, "metric", uid, label))
 
-    /**
-     * eumeter's CAPTURE for a length of time (INTEGRATION.md §3.3 `entry`):
-     * the intent for startActivityForResult — Android then names euclock as
-     * the caller. eumeter's chooser picks the metric the first time; its
-     * result carries the uid to name next time.
-     */
-    fun captureIntent(secs: Long, start: Long, end: Long, metricUid: String?, name: String, note: String?): Intent =
-        Intent().setClassName(EuApps.EUMETER.androidPackage!!, "com.eumeter.app.family.CaptureActivity")
-            .putExtra("kind", "entry").putExtra("secs", secs).putExtra("start", start).putExtra("at", end)
-            .putExtra("name", name).apply {
-                metricUid?.let { putExtra("metric", it) }
-                note?.let { putExtra("note", it) }
-            }
-
-    const val RESULT_METRIC = "metric"
-    const val RESULT_METRIC_NAME = "metricName"
 }
