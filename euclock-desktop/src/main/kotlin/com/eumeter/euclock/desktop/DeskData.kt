@@ -14,10 +14,9 @@ import com.eumeter.euclock.ClockDataPage
  */
 @Composable
 fun ColumnScope.DeskDataPage(store: DeskStore, prefs: DeskPrefs, eumeter: Boolean?, clocks: DeskClocks, onBack: () -> Unit) {
-    val book by store.keeper.history.collectAsState()
-    val watches by store.keeper.book.collectAsState()
+    val book by store.book.collectAsState()
     ClockDataPage(
-        book = book, own = emptyList(), watches = watches, eumeter = eumeter,
+        book = book, own = emptyList(), eumeter = eumeter,
         answersFrom = { from, to -> clocks.answers(from, to) },
         shareWithEumeter = prefs.shareWithEumeter, onShareWithEumeter = { prefs.shareWithEumeter = it },
         onExport = { csv -> DeskUse.saveCsv(csv) },

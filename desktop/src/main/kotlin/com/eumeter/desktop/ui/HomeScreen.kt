@@ -777,6 +777,8 @@ fun LayoutGridScreen(
                 // eumeter"), do=reminders a reminder's manager ("Manage in eumeter"); otherwise as before
                 link.params["do"] == "edit" && !noteLike -> { openEditor(link.id); true }
                 link.params["do"] == "reminders" && row.optString("inputType").equals("REMINDER", true) -> { reminderManagerUid = link.id; true }
+                // eufiles' "Versions" (docs/EUFILES_RECORD_OPS.md §7.5): its history, every version — never the editor
+                link.params["do"] == "versions" -> { onViewMetric(link.id); true }
                 link.kind == "note" || noteLike -> { onOpenNote(link.id); true }
                 else -> { onViewMetric(link.id); true }
             }

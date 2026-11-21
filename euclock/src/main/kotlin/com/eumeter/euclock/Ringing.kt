@@ -28,61 +28,21 @@ class Ringing private constructor(private val app: Context) : Clocks {
 
     private val own get() = OwnEngine.get(app)
 
-    private val _records = MutableStateFlow(false)
-    override val records: StateFlow<Boolean> = _records
-
-    // ── euclock's own kept timers (eumeter absent): core/TimerShelf, files/clock/own-timers.json ──
-
-    private val shelfFile = java.io.File(java.io.File(app.filesDir, "clock").apply { mkdirs() }, com.eumeter.euclock.core.TimerShelf.FILE)
-    @Volatile private var shelf: List<com.eumeter.euclock.core.TimerDef> =
-        com.eumeter.euclock.core.TimerShelf.parse(runCatching { shelfFile.takeIf { it.exists() }?.readText() }.getOrNull())
-
-    @Synchronized
-    private fun keepShelf(next: List<com.eumeter.euclock.core.TimerDef>) {
-        if (next == shelf) return
-        com.eumeter.common.SafeFile.writeText(shelfFile, com.eumeter.euclock.core.TimerShelf.write(next))
-        shelf = next
-    }
-
-    /**
-     * EUMETER HAS ARRIVED: each kept timer becomes one of its TIMER metrics
-     * (same name, length, sound), and its place on the grid moves to the new
-     * uid; one eumeter didn't take stays here, listed and ringing as before.
-     */
-    private fun handOverShelf() {
-        if (shelf.isEmpty()) return
-        val keeper = ClockStore.get(app).keeper
-        var layout = com.eumeter.ui.filesmanager.FolderLayout.decode(keeper.layout("timers"))
-        for (d in shelf.filter { it.runId == null || own.book.value.timer(it.runId!!) == null }) {
-            val uid = Eumeter.edit(app, com.eumeter.euclock.core.TimerShelf.handOver(d))?.takeIf { it.ok }?.uid ?: continue
-            layout[d.id]?.let { c -> layout = LinkedHashMap(layout).apply { remove(d.id); put(uid, c) } }
-            keepShelf(shelf.filter { it.id != d.id })
-            own.log("hand-over: timer '${d.name}' to eumeter — taken")
-        }
-        keeper.setLayout("timers", com.eumeter.ui.filesmanager.FolderLayout.encode(layout))
-    }
-
     /** Look again (eumeter's mode, then its listing for the next day). Off the main thread. */
     override suspend fun refresh(fresh: Boolean): Unit = withContext(Dispatchers.IO) {
         val here = runCatching { Eumeter.present(app, fresh) }.getOrDefault(false)
         _eumeter.value = here
         val now = System.currentTimeMillis()
         // hand over first, so what eumeter takes is listed once (as eumeter's); what it didn't take stays in view
-        if (here) { own.handOverIfEumeter(); runCatching { handOverShelf() } }
+        if (here) own.handOverIfEumeter()
         _listing.value = if (here) withOwnLeftovers(Eumeter.list(app, now, now + DAY_MS) ?: _listing.value, own.book.value, now)
-            else ownListing(own.book.value, now, shelf)
-        _records.value = here && runCatching { Eumeter.records(app, fresh) }.getOrDefault(false)
-        // runs reset while eumeter couldn't be reached go now
-        if (_records.value) runCatching { ClockStore.get(app).flushNow() }
+            else ownListing(own.book.value, now)
     }
 
-    override suspend fun metrics(): List<FamilyClock.MetricChoice>? = withContext(Dispatchers.IO) { runCatching { Eumeter.metrics(app) }.getOrNull() }
-    override suspend fun newMetric(name: String): FamilyClock.MetricChoice? = withContext(Dispatchers.IO) { runCatching { Eumeter.newMetric(app, name) }.getOrNull() }
-
-    override fun isOwn(uid: String?): Boolean = isEumeter() && (own.book.value.holds(uid) || shelf.any { it.id == uid })
+    override fun isOwn(uid: String?): Boolean = isEumeter() && own.book.value.holds(uid)
 
     /** The own book read as the seam's listing (eumeter absent) — shared/Clocks.kt, the same on the desktop. */
-    fun ownListing(b: OwnBook, now: Long): FamilyClock.Listing = com.eumeter.euclock.ownListing(b, now, shelf)
+    fun ownListing(b: OwnBook, now: Long): FamilyClock.Listing = com.eumeter.euclock.ownListing(b, now)
 
     private fun isEumeter() = _eumeter.value == true
 
@@ -94,10 +54,6 @@ class Ringing private constructor(private val app: Context) : Clocks {
             // a custom sound goes to eumeter first (it rings, so it keeps the audio: ClockSounds)
             val sound = e.sound?.let { ClockSounds.carry(app, it) }
             if (e.sound != null && sound == null) false else Eumeter.edit(app, e.copy(sound = sound ?: e.sound))?.ok == true
-        } else if (e.kind == FamilyClock.Kind.TIMER) {
-            // a kept timer of euclock's own (eumeter absent): its name, length and sound on the shelf
-            keepShelf(com.eumeter.euclock.core.TimerShelf.edited(shelf, e) { java.util.UUID.randomUUID().toString() }.first)
-            true
         } else {
             if (e.kind != FamilyClock.Kind.ALARM) return@withContext false
             // the same patch eumeter's door applies (ui-core ClockConfig), to the own alarm's eumeter-shaped config
@@ -115,12 +71,7 @@ class Ringing private constructor(private val app: Context) : Clocks {
 
     override suspend fun delete(item: FamilyClock.Item): Boolean = withContext(Dispatchers.IO) {
         val ok = if (isEumeter() && !isOwn(item.uid)) Eumeter.delete(app, item.uid)?.ok == true else {
-            if (item.kind == FamilyClock.Kind.TIMER) {
-                val run = com.eumeter.euclock.core.TimerShelf.runOf(shelf, item.uid)
-                own.stopTimer(run ?: item.uid)
-                keepShelf(shelf.filter { it.id != item.uid })
-            } else own.deleteAlarm(item.uid)
-            true
+            if (item.kind == FamilyClock.Kind.TIMER) own.stopTimer(item.uid) else own.deleteAlarm(item.uid); true
         }
         refresh(); ok
     }
@@ -128,22 +79,12 @@ class Ringing private constructor(private val app: Context) : Clocks {
     /** A timer act: on one of eumeter's TIMER metrics, or on an own timer. */
     override suspend fun timer(act: FamilyClock.Act, uid: String?, secs: Long?, name: String?): Boolean = withContext(Dispatchers.IO) {
         val ok = if (isEumeter() && !isOwn(uid)) Eumeter.timer(app, FamilyClock.TimerAct(act, uid, secs, name))?.ok == true else {
-            // a kept timer's acts go to its run in the own engine; a one-off's id is its run
-            val def = shelf.firstOrNull { it.id == uid }
-            val run = def?.runId ?: uid
             when (act) {
-                FamilyClock.Act.QUICK -> secs?.let { own.startTimer(it, name.orEmpty(), Prefs(app).timerSound) }
-                FamilyClock.Act.START -> if (def != null) {
-                    val id = own.startTimer(secs ?: def.secs, def.name, def.sound.ifBlank { Prefs(app).timerSound })
-                    keepShelf(shelf.map { if (it.id == def.id) it.copy(runId = id) else it })
-                } else secs?.let { own.startTimer(it, name.orEmpty(), Prefs(app).timerSound) }
-                FamilyClock.Act.PAUSE -> run?.let { own.pauseTimer(it) }
-                FamilyClock.Act.RESUME -> run?.let { own.resumeTimer(it) }
-                FamilyClock.Act.EXTEND -> run?.let { own.extendTimer(it, secs ?: 60) }
-                FamilyClock.Act.STOP, FamilyClock.Act.DISCARD -> {
-                    run?.let { own.stopTimer(it) }
-                    if (def != null) keepShelf(shelf.map { if (it.id == def.id) it.copy(runId = null) else it })
-                }
+                FamilyClock.Act.QUICK, FamilyClock.Act.START -> secs?.let { own.startTimer(it, name.orEmpty(), Prefs(app).timerSound) }
+                FamilyClock.Act.PAUSE -> uid?.let { own.pauseTimer(it) }
+                FamilyClock.Act.RESUME -> uid?.let { own.resumeTimer(it) }
+                FamilyClock.Act.EXTEND -> uid?.let { own.extendTimer(it, secs ?: 60) }
+                FamilyClock.Act.STOP, FamilyClock.Act.DISCARD -> uid?.let { own.stopTimer(it) }
             }
             true
         }

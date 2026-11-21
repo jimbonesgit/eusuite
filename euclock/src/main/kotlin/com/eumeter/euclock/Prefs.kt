@@ -28,15 +28,6 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("shareWithEumeter", false)
         set(v) = p.edit().putBoolean("shareWithEumeter", v).apply()
 
-    /**
-     * Keep every run here too (Settings; off): without it each stopwatch keeps
-     * its last run, and a stopwatch tied to eumeter records its runs there
-     * (docs/EUCLOCK.md §8). Runs kept before the redesign stay either way.
-     */
-    var keepRuns: Boolean
-        get() = p.getBoolean("keepRuns", false)
-        set(v) = p.edit().putBoolean("keepRuns", v).apply()
-
     /** The other time zones on the Clock tab (IANA ids), in the order added. */
     var zones: List<String>
         get() = p.getString("zones", "").orEmpty().split(",").filter { it.isNotBlank() }

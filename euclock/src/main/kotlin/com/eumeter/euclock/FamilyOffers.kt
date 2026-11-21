@@ -11,8 +11,8 @@ import com.eumeter.seam.EuTriggers
  * `hello` (the provider does that itself) and:
  *  - `triggers` — for eumeter's routines (docs/ROUTINES.md R2): "A stopwatch
  *    starts" and "A stopwatch stops". Answered to eumeter alone. A firing
- *    carries the moment, the run's own id and, in its words, the stopwatch's
- *    name; it is sent only while a routine uses that trigger ([ClockTriggers]).
+ *    carries only the moment and the run's own id — never its name, tags or
+ *    laps — and is sent only while a routine uses that trigger ([ClockTriggers]).
  *
  *  - `use` — the `clock-use` rows (eu-common ClockUse: one per stopwatch
  *    run and per lap; where euclock rings alone, its own timers and alarm
@@ -45,9 +45,8 @@ class FamilyOffers : EuOffers {
     private fun use(ctx: Context, arg: String?, caller: String?): Bundle? {
         if (caller != com.eumeter.common.EuApps.EUMETER.androidPackage || !Prefs(ctx).shareWithEumeter) return null
         val (from, to) = com.eumeter.common.FamilyClock.parseWindow(arg) ?: return null
-        val store = ClockStore.get(ctx)
         val rows = com.eumeter.euclock.core.ClockRows.inWindow(
-            com.eumeter.euclock.core.ClockRows.all(store.keeper.history.value, OwnEngine.get(ctx).events.value, store.keeper.book.value), from, to)
+            com.eumeter.euclock.core.ClockRows.all(ClockStore.get(ctx).book.value, OwnEngine.get(ctx).events.value), from, to)
         return Bundle().apply {
             putString("rows", com.eumeter.common.UseRows.file(rows))
             putLong("through", minOf(to, System.currentTimeMillis()))
@@ -62,8 +61,8 @@ object ClockTriggers {
 
     val OFFERS = com.eumeter.euclock.core.ClockTriggerOffers.offers("this phone")
 
-    /** Tells eumeter (when a routine wants it); returns at once. [run] = the run's own id, [name] = the stopwatch's. */
-    fun fire(ctx: Context, trigger: String, run: String, at: Long, name: String = "") {
-        runCatching { EuTriggers.fire(ctx, com.eumeter.euclock.core.ClockTriggerOffers.fire(trigger, run, at, name)) }
+    /** Tells eumeter (when a routine wants it); returns at once. [run] = the stopwatch's own id. */
+    fun fire(ctx: Context, trigger: String, run: String, at: Long) {
+        runCatching { EuTriggers.fire(ctx, com.eumeter.euclock.core.ClockTriggerOffers.fire(trigger, run, at)) }
     }
 }

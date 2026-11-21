@@ -75,7 +75,7 @@ fun ColumnScope.AlarmsTab(
     LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(if (eumeter == true) "The same alarms and reminders as in eumeter. eumeter rings them." else if (eumeter == false) "euclock rings these itself: eumeter isn't here." else "",
+                Text(if (eumeter == true) "From eumeter's alarms, timers and reminders. eumeter rings them." else if (eumeter == false) "euclock rings these itself: eumeter isn't here." else "",
                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 DayStrip(listing, now)
@@ -92,17 +92,13 @@ fun ColumnScope.AlarmsTab(
             RingRow(i, now,
                 onToggle = { scope.launch { ringing.arm(i.uid, !i.armed) } },
                 onClick = { open(i) })
-            // A MANAGER IS A GROUP, ITS LINES ARE THE ENTRIES (Jim, 2026-11-21): each line
-            // with its own next time, its own switch; next first, the ones with nothing to come last
-            if (i.kind == FamilyClock.Kind.REMINDER && i.manager) for (l in i.lines.sortedWith(compareBy({ !it.armed || it.next == null }, { it.next ?: Long.MAX_VALUE }))) {
-                Row(Modifier.fillMaxWidth().clickable { open(i) }.padding(start = 56.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (i.kind == FamilyClock.Kind.REMINDER && i.manager) for (l in i.lines) {
+                Row(Modifier.fillMaxWidth().padding(start = 56.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        EuLabel(l.text, style = MaterialTheme.typography.bodyLarge, color = if (l.armed) c.onSurface else c.onSurfaceVariant)
-                        EuLabel(l.time?.let { FamilyClock.describe(it) } ?: "No time",
+                        EuLabel(l.text, style = MaterialTheme.typography.bodyMedium)
+                        EuLabel(l.next?.let { whenText(it, now) } ?: (l.time?.let { FamilyClock.describe(it) } ?: "No time"),
                             style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                     }
-                    Text(if (l.armed && l.next != null) whenText(l.next!!, now).substringAfter(" · ") else "Off",
-                        style = MaterialTheme.typography.labelLarge, color = if (l.armed && l.next != null) c.primary else c.onSurfaceVariant)
                     IconButton(onClick = { scope.launch { ringing.arm(i.uid, !l.armed, l.index) } }) {
                         Icon(if (l.armed) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
                             contentDescription = if (l.armed) "On — turn off" else "Off — turn on",
@@ -129,16 +125,12 @@ private fun RingRow(i: FamilyClock.Item, now: Long, onToggle: () -> Unit, onClic
             Icon(if (i.armed) on else off, contentDescription = if (i.armed) "On — turn off" else "Off — turn on",
                 tint = if (i.ringing) c.error else if (i.armed) c.primary else c.onSurfaceVariant)
         }
-        val group = i.kind == FamilyClock.Kind.REMINDER && i.manager
         Column(Modifier.weight(1f)) {
-            EuLabel(itemTitle(i), style = if (group) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,
-                color = if (i.armed) c.onSurface else c.onSurfaceVariant)
-            Text(if (group) "${i.lines.size} ${if (i.lines.size == 1) "reminder" else "reminders"}" else i.summary,
-                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            EuLabel(itemTitle(i), style = MaterialTheme.typography.bodyLarge, color = if (i.armed) c.onSurface else c.onSurfaceVariant)
+            Text(i.summary, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
-        // a group's times are its lines' (below it), never the group's own
-        if (!group) Text(
+        Text(
             when {
                 i.ringing -> "Ringing"
                 i.next != null -> whenText(i.next!!, now).substringAfter(" · ")
@@ -157,8 +149,7 @@ private fun RingRow(i: FamilyClock.Item, now: Long, onToggle: () -> Unit, onClic
 @Composable
 fun DayStrip(listing: FamilyClock.Listing?, now: Long) {
     val c = MaterialTheme.colorScheme
-    // every ring named by itself: a reminder set's ring is its line's (core/Upcoming)
-    val strip = com.eumeter.euclock.core.Upcoming.strip(listing, now, now + Clocks.DAY_MS).map { it.at to it }
+    val strip = listing?.strip?.filter { it.first in now..(now + Clocks.DAY_MS) }.orEmpty()
     val track = c.surfaceContainerHighest
     val tick = c.onSurfaceVariant
     Column(Modifier.fillMaxWidth()) {
@@ -194,7 +185,7 @@ fun DayStrip(listing: FamilyClock.Listing?, now: Long) {
         }
         if (strip.isEmpty()) Text("Nothing rings in the next day.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         else for ((at, item) in strip.take(4)) Text(
-            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at)) + "  " + item.title,
+            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at)) + "  " + itemTitle(item),
             style = MaterialTheme.typography.bodySmall, color = c.onSurface,
         )
     }

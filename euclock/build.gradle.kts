@@ -78,26 +78,8 @@ android {
 // The edit items those fields bind to (AlarmEditItem & co) are one file of
 // ui-core's util/ — its neighbours there need the whole home surface — so
 // that ONE FILE is added to the compile, not the folder.
-//
-// ONE GRID, EVERYWHERE (FAMILY_UI §13; docs/EUCLOCK.md §8): the stopwatches and
-// the timers stand on eumeter's home grid and are arranged in its edit mode —
-// ui-core's grid files, as eufiles and eumessages take them, with eufiles'
-// placement rules (filesmanager/FolderLayout.kt). And every chooser folds
-// (cabinet/FoldedGroups.kt): the stopwatch's metric picker.
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-    if (!name.contains("UnitTest")) source(
-        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/util/AlarmConfig.kt"),
-        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/grid/GridEdit.kt"),
-        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/grid/PanelGridLayout.kt"),
-        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/grid/EditTileGrid.kt"),
-        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/grid/BumpPreview.kt"),
-        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/grid/PageIndicatorDots.kt"),
-        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/grid/TilePages.kt"),
-        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/gesture/GestureSpec.kt"),
-        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/model/PanelModels.kt"),
-        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/filesmanager/FolderLayout.kt"),
-        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/cabinet/FoldedGroups.kt"),
-    )
+    if (!name.contains("UnitTest")) source(rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/util/AlarmConfig.kt"))
 }
 
 dependencies {

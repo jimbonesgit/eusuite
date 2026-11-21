@@ -46,43 +46,7 @@ class ClockDesk(
         FamilyClock.OP_DELETE -> runCatching { JSONObject(arg ?: "{}").optString("uid") }.getOrNull()?.takeIf { it.isNotBlank() }?.let { delete(it) }
         FamilyClock.OP_TIMER -> FamilyClock.TimerAct.parse(arg)?.let { timer(it) }
         FamilyClock.OP_ANSWERS -> answers(arg)
-        FamilyClock.OP_METRICS -> FamilyClock.MetricsAsk.parse(arg)?.let { metrics(it) }
-        FamilyClock.OP_ENTRY -> FamilyClock.parseEntry(arg, nowMs())?.let { entry(it) }
         else -> null
-    }
-
-    /** Metrics with a tile somewhere in this computer's layout (home or a cabinet): a timer's tile is a widget of it. */
-    private fun tiled(): Set<String> = runCatching {
-        DesktopRoutines.choices(store).filter { it.place != "No tile" }.map { it.uid }.toHashSet()
-    }.getOrDefault(emptySet())
-
-    /**
-     * `clock-metrics` (docs/EUCLOCK.md §8): the general record's duration
-     * metrics in the order they live (DesktopRoutines.choices, the phone's
-     * RoutineCatalog order — never A–Z), or a new one, with no tile.
-     */
-    private fun metrics(ask: FamilyClock.MetricsAsk): String {
-        val name = ask.newName
-        if (name != null) {
-            val row = Ops.createMetric(store, Ops.freeMetricName(store, name), "DURATION")
-            return FamilyClock.MetricChoice.listJson(listOf(FamilyClock.MetricChoice(row.optString("uid"), row.optString("name"), "No tile")))
-        }
-        val rows = DesktopRoutines.choices(store).filter { it.type == com.eumeter.ui.model.PanelInputType.DURATION }
-            .map { FamilyClock.MetricChoice(it.uid, it.name, it.place) }
-        return FamilyClock.MetricChoice.listJson(rows)
-    }
-
-    /**
-     * `clock-entry`: one run of a stopwatch tied to the entry's metric — the
-     * capture door's own write (DesktopCapture.addEntry: a session room's
-     * metric into that room's store, a general one into the main record),
-     * never a new metric. The person chose the metric in euclock: the consent.
-     */
-    private fun entry(e: com.eumeter.common.FamilyCapture.Entry): String {
-        val uid = e.metricUid ?: return FamilyClock.okJson(false, why = "metric")
-        val done = DesktopCapture.addEntry(store, e.copy(note = e.note ?: e.name), uid, com.eumeter.desktop.FamilyDoor.captureRoom)
-            ?: return FamilyClock.okJson(false, why = "gone")
-        return FamilyClock.okJson(true, done.first)
     }
 
     private fun kindOf(m: JSONObject) = KINDS[m.optString("inputType")]
@@ -99,11 +63,9 @@ class ClockDesk(
         val (from, to) = FamilyClock.parseWindow(arg) ?: (now to now + DAY_MS)
         com.eumeter.ui.time.DayStart.set(RecordSettings.dayChangeTime(store))
         val runs = timers.runs.value
-        val tiled = tiled()
         val items = live().map { m ->
             val run = runs[m.renderId]?.let { FamilyClock.Run(it.startedAt, it.targetMs, it.pausedAccum, it.pauseStartedAt, it.finishedAt) }
             ClockConfig.itemOf(m.optString("uid"), kindOf(m)!!, m.optString("name"), config(m), now, from, to, run)
-                .let { if (m.optString("uid") in tiled) it.copy(tile = true) else it }
         }
         return FamilyClock.Listing(now, items).toJson()
     }
@@ -142,9 +104,6 @@ class ClockDesk(
                 put("config", next)
                 name?.let { put("name", it) }
             }
-            if (e.tile == true && uid !in tiled()) runCatching {
-                PanelOps.addPanelForMetric(store, uid, m.optLong("id"), colSpan = 2, rowSpan = if (e.kind == FamilyClock.Kind.ALARM) 1 else 2)
-            }
             return FamilyClock.okJson(true, uid)
         }
         // A NEW ONE: eumeter's defaults, then the edit; an alarm or reminder gets a tile on the main home (as on the phone).
@@ -152,7 +111,7 @@ class ClockDesk(
         val row = Ops.createMetric(store, name, e.kind.name)
         val newUid = row.optString("uid")
         store.editRow(T.METRICS, newUid) { put("config", ClockConfig.newConfig(e)) }
-        if (e.kind != FamilyClock.Kind.TIMER || e.tile == true) runCatching {
+        if (e.kind != FamilyClock.Kind.TIMER) runCatching {
             PanelOps.addPanelForMetric(store, newUid, row.optLong("id"), colSpan = 2,
                 rowSpan = if (e.kind == FamilyClock.Kind.ALARM) 1 else 2)
         }

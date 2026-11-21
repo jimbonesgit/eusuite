@@ -14,7 +14,7 @@ import java.io.File
 /**
  * EUCLOCK'S `use` ON THE DESKTOP — the phone's FamilyOffers `use`, over
  * euclock's family socket: the clock-use rows (eu-common ClockUse, one per
- * stopwatch run and per lap, each named) whose start falls in `arg` = "<fromMs>..<toMs>",
+ * stopwatch run and per lap) whose start falls in `arg` = "<fromMs>..<toMs>",
  * for eumeter desktop to seal as its own data (its DesktopFamilyUse), the
  * very rows the Data page reads. Only while "Let eumeter record these" is on
  * (off by default); otherwise `{ok:false, error:"off"}`, which eumeter reads
@@ -31,14 +31,15 @@ object DeskUse {
     fun answer(req: JSONObject): JSONObject {
         if (!DeskPrefs().shareWithEumeter) return FamilySocket.err("off")
         val (from, to) = FamilyClock.parseWindow(req.optString("arg").ifBlank { null }) ?: return FamilySocket.err("bad-window")
-        val rows = ClockRows.inWindow(ClockRows.all(book(), emptyList(), com.eumeter.euclock.core.WatchBook.parse(DeskFiles.read("watches.json"))), from, to)
+        val rows = ClockRows.inWindow(ClockRows.all(book(), emptyList()), from, to)
         return FamilySocket.ok()
             .put("rows", UseRows.file(rows))
             .put("through", minOf(to, System.currentTimeMillis()))
     }
 
-    /** The kept runs as written (every change is written at once: DeskStore); each stopwatch's last run comes from watches.json. */
+    /** The stopwatch book as written (every change is written at once: DeskStore). */
     private fun book() = Book(
+        live = BookFiles.readLive(DeskFiles.read("live.csv")),
         runs = BookFiles.readRuns(DeskFiles.read("runs.csv")),
         laps = BookFiles.readLaps(DeskFiles.read("laps.csv")),
         assigned = BookFiles.readAssigned(DeskFiles.read("assigned.csv")),

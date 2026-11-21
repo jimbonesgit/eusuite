@@ -77,11 +77,6 @@ class DeskPrefs {
         get() = get("shareWithEumeter") == "true"
         set(v) = set("shareWithEumeter", v.toString())
 
-    /** Settings › Keep every run here (off: each stopwatch keeps its last run; tied runs live in eumeter) — the phone's. */
-    var keepRuns: Boolean
-        get() = get("keepRuns") == "true"
-        set(v) = set("keepRuns", v.toString())
-
     val listMemory: com.eumeter.look.EuListMemory = com.eumeter.look.EuListMemory.of(read = { get("list.$it") }, write = { k, v -> set("list.$k", v) })
 
     companion object {

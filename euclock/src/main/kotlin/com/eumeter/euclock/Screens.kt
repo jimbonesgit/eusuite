@@ -83,6 +83,210 @@ import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
 
+/** The moment now, renewed every frame or so while something runs (and once whenever the book changes). */
+@Composable
+private fun rememberNow(store: ClockStore, book: Book): Mark {
+    var now by remember { mutableStateOf(store.now()) }
+    val ticking = book.live.any { it.running }
+    LaunchedEffect(book, ticking) {
+        now = store.now()
+        while (ticking) {
+            withFrameMillis { }
+            now = store.now()
+            delay(40)
+        }
+    }
+    return now
+}
+
+// ── the stopwatches ────────────────────────────────────────────────────────
+
+@Composable
+fun ColumnScope.WatchesPage(
+    store: ClockStore,
+    prefs: Prefs,
+    book: Book,
+    notificationsOn: Boolean,
+) {
+    val ctx = LocalContext.current
+    val now = rememberNow(store, book)
+    var labelling by remember { mutableStateOf<String?>(null) }
+    var asking by remember { mutableStateOf(false) }
+    val askAndroid = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        Notifier.sync(ctx, store.book.value)
+    }
+
+    fun start() {
+        store.start()
+        // the one ask, the first time: why first, in euclock's words, then Android's own question
+        val needs = Build.VERSION.SDK_INT >= 33 &&
+            ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (needs && notificationsOn && !prefs.askedNotifications) asking = true
+    }
+
+    val give = rememberGiveToEumeter(store)
+    var picking by remember { mutableStateOf<String?>(null) }
+
+    if (book.live.isEmpty()) {
+        Column(
+            Modifier.fillMaxWidth().weight(1f).padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(TimeText.watch(0), style = Tabular, fontSize = 64.sp, fontWeight = FontWeight.Light,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(24.dp))
+            FilledTonalButton(onClick = { start() }, contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp)) {
+                EuLabel("Start", style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("Start more while one runs. Name it and tag it now or later. Stopped ones, with their laps, are kept in History (the list at the top).",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+    } else {
+        val big = book.live.size == 1
+        LazyColumn(
+            Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // newest on top; numbered in the order they were started (as the notifications are)
+            val numbered = book.live.mapIndexed { i, sw -> (i + 1) to sw }.reversed()
+            items(numbered, key = { it.second.id }) { (n, sw) ->
+                StopwatchCard(sw, n, now, big,
+                    onLap = { store.lap(sw.id) }, onPause = { store.pause(sw.id) }, onResume = { store.resume(sw.id) },
+                    onStop = {
+                        val pending = book.assignedTo(sw.id).firstOrNull { it.at == 0L }
+                        store.end(sw.id)
+                        // given to a metric while it ran: eumeter is asked now, with its length
+                        if (pending != null) store.book.value.run(sw.id)?.let { give.run(it, pending) }
+                    },
+                    onLabel = { labelling = sw.id },
+                    givenTo = book.assignedTo(sw.id).firstOrNull { it.at == 0L }?.metricName,
+                    onGive = { picking = sw.id })
+            }
+        }
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.Center) {
+            FilledTonalButton(onClick = { start() }) { EuLabel("Start another") }
+        }
+    }
+
+    picking?.let { id ->
+        AssignDialog(book, title = "When it stops, give it to", onPick = { uid, name ->
+            store.assign(com.eumeter.euclock.core.Assigned(id, uid, name, 0L)); picking = null
+        }, onDismiss = { picking = null })
+    }
+
+    labelling?.let { id ->
+        val sw = book.stopwatch(id)
+        if (sw == null) labelling = null
+        else LabelDialog(sw.name, sw.tags, book.knownTags(),
+            onSave = { name, tags -> store.label(id, name, tags); labelling = null }, onDismiss = { labelling = null })
+    }
+
+    if (asking) EuConfirm(
+        title = "Show running stopwatches in notifications?",
+        text = "Each running stopwatch gets a quiet notification with Lap and Stop, so you can use it without opening euclock. " +
+            "Android asks next. You can change this in Settings at any time.",
+        confirm = "Continue",
+        dismiss = "Not now",
+        onConfirm = {
+            asking = false; prefs.askedNotifications = true
+            askAndroid.launch(Manifest.permission.POST_NOTIFICATIONS)
+        },
+        onDismiss = { asking = false; prefs.askedNotifications = true },
+    )
+}
+
+// ── the history ────────────────────────────────────────────────────────────
+
+@Composable
+fun RunPage(store: ClockStore, book: Book, run: RunRow, onBack: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val give = rememberGiveToEumeter(store)
+    var giving by remember { mutableStateOf<String?>(null) }
+    var labelling by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val laps: List<LapRow> = book.lapsOf(run.id)
+    EuTopBar(run.name.ifBlank { "Stopwatch" }, onBack = onBack) {
+        IconButton(onClick = { labelling = true }) { Icon(EuIcons.Edit, contentDescription = "Name and tags") }
+        IconButton(onClick = { deleting = true }) { EuDeleteIcon("Delete") }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+        item {
+            SelectionContainer {
+                Column {
+                    Text(TimeText.watch(run.elapsedMs), style = Tabular, fontSize = 56.sp, fontWeight = FontWeight.Light)
+                    Text(buildString {
+                        append(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(run.started)))
+                        append(" · ${clockTime(run.started)}–${clockTime(run.ended)}")
+                        if (run.pausedMs >= 1000) append(" · paused ${TimeText.length(run.pausedMs)}")
+                    }, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+                    if (run.tags.isNotEmpty()) Text(run.tags.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = c.primary)
+                }
+            }
+            // C2: the run (or any lap) given to an eumeter metric, as a duration entry through eumeter's capture
+            Spacer(Modifier.height(8.dp))
+            for (a in book.assignedTo(run.id)) Text(
+                if (a.at == 0L) "To give to ${a.metricName.ifBlank { "a metric" }} — waiting" else "Given to ${a.metricName} in eumeter",
+                style = MaterialTheme.typography.bodySmall, color = c.primary)
+            val pending = book.assignedTo(run.id).firstOrNull { it.at == 0L }
+            TextButton(onClick = { if (pending != null) give.run(run, pending) else giving = run.id }, contentPadding = PaddingValues(0.dp)) {
+                EuLabel(if (pending != null) "Give to ${pending.metricName.ifBlank { "a metric" }} now" else "Give to an eumeter metric…")
+            }
+        }
+        if (laps.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(20.dp))
+                val style = MaterialTheme.typography.labelLarge
+                Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                    Text("Lap", style = style, color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    Text("Split", style = style, color = c.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                    Text("Total", style = style, color = c.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                }
+                HorizontalDivider()
+            }
+            items(laps, key = { "l${it.n}" }) { l ->
+                val target = com.eumeter.euclock.core.Assigned.lapTarget(run.id, l.n)
+                Column(Modifier.clickable { giving = target }) {
+                    SelectionContainer { LapLine(l.n, l.splitMs, l.totalMs) }
+                    book.assignedTo(target).firstOrNull()?.let {
+                        Text("Given to ${it.metricName}", style = MaterialTheme.typography.labelSmall, color = c.primary)
+                    }
+                }
+            }
+            // the stretch after the last lap, so the splits add up to the time
+            val rest = run.elapsedMs - laps.last().totalMs
+            if (rest > 0) item {
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                    val style = Tabular.merge(MaterialTheme.typography.bodyMedium)
+                    Text("To stop", style = style, color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    Text(TimeText.watch(rest), style = style, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                    Text(TimeText.watch(run.elapsedMs), style = style, color = c.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+    giving?.let { target ->
+        AssignDialog(book, title = if (target == run.id) "Give this run to" else "Give lap ${target.substringAfter('#')} to", onPick = { uid, name ->
+            giving = null
+            if (target == run.id) give.run(run, com.eumeter.euclock.core.Assigned(target, uid, name, 0L))
+            else laps.firstOrNull { "${run.id}#${it.n}" == target }?.let { give.lap(run, it, uid, name) }
+        }, onDismiss = { giving = null })
+    }
+    if (labelling) LabelDialog(run.name, run.tags, book.knownTags(),
+        onSave = { n, t -> store.label(run.id, n, t); labelling = false }, onDismiss = { labelling = false })
+    if (deleting) EuConfirm(
+        title = "Delete this run?",
+        text = if (laps.isEmpty()) "It is removed from euclock's history. This can't be undone."
+        else "It and its ${laps.size} ${if (laps.size == 1) "lap" else "laps"} are removed from euclock's history. This can't be undone.",
+        confirm = "Delete",
+        destructive = true,
+        onConfirm = { deleting = false; store.delete(run.id); onBack() },
+        onDismiss = { deleting = false },
+    )
+}
+
 // ── settings ───────────────────────────────────────────────────────────────
 
 @Composable
@@ -115,12 +319,9 @@ fun SettingsPage(
         Spacer(Modifier.height(20.dp))
         EuSwitchRow(
             "Show in notifications", notificationsOn,
-            onChange = { setNotifications(it); Notifier.sync(ctx, store.keeper.book.value) },
-            about = "Each running stopwatch, quietly, with Lap, Pause and Reset",
+            onChange = { setNotifications(it); Notifier.sync(ctx, store.book.value) },
+            about = "Each running stopwatch, quietly, with Lap and Stop",
         )
-        Spacer(Modifier.height(12.dp))
-        var keep by remember { mutableStateOf(Prefs(ctx).keepRuns) }
-        KeepRunsRow(keep) { keep = it; Prefs(ctx).keepRuns = it }
         val blocked = Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (notificationsOn && blocked) {

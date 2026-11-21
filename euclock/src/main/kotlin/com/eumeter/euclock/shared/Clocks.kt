@@ -31,17 +31,6 @@ interface Clocks {
      */
     fun isOwn(uid: String?): Boolean = false
 
-    /**
-     * eumeter takes a stopwatch's runs here (`clock-metrics` / `clock-entry`):
-     * "Record into eumeter" is shown only then. Without eumeter none of it is
-     * shown, and euclock is a whole stopwatch app on its own.
-     */
-    val records: StateFlow<Boolean>
-    /** eumeter's duration metrics in the order they live (null = no answer). */
-    suspend fun metrics(): List<FamilyClock.MetricChoice>?
-    /** A new duration metric in eumeter called [name] (eumeter frees the name); null = no answer. */
-    suspend fun newMetric(name: String): FamilyClock.MetricChoice?
-
     companion object {
         const val DAY_MS = 86_400_000L
     }
@@ -52,11 +41,15 @@ interface Clocks {
  * shape, so the lists and the editor are one set of screens in both modes —
  * on the phone ([Ringing]) and the desktop alike.
  */
-fun ownListing(b: OwnBook, now: Long, kept: List<com.eumeter.euclock.core.TimerDef> = emptyList()): FamilyClock.Listing {
+fun ownListing(b: OwnBook, now: Long): FamilyClock.Listing {
     val ringing = b.rings.filter { it.snoozedUntil == null }.map { it.id }.toSet()
     val alarms = b.alarms.map { ownItem(it, now, it.id in ringing) }
-    // the timers kept on the grid (TimerShelf) with their runs, and the one-off countdowns beside them
-    return FamilyClock.Listing(now, alarms + com.eumeter.euclock.core.TimerShelf.listing(kept, b, now))
+    val timers = b.timers.map { t ->
+        FamilyClock.Item(uid = t.id, kind = FamilyClock.Kind.TIMER, name = t.name, armed = true, next = t.run.dueAt,
+            rings = listOfNotNull(t.run.dueAt?.takeIf { it <= now + Clocks.DAY_MS }), timerSecs = (t.run.targetMs ?: 0L) / 1000L,
+            run = t.run, quick = true, ringing = t.id in ringing || t.run.finishedAt != null, sound = t.sound)
+    }
+    return FamilyClock.Listing(now, alarms + timers)
 }
 
 /** An own alarm is an eumeter alarm config: read by the very code eumeter's door uses (ui-core ClockConfig.itemOf). */

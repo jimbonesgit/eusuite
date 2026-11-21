@@ -768,7 +768,10 @@ class NoteEditorViewModel @Inject constructor(
             .getOrDefault(com.eumeter.app.domain.usecase.ResolvedSession(null))
     }
 
-    val isDirty: Boolean get() = buildDoc(_pages.value) != savedContent || tagsDirty
+    // OPENING IS LOOKING (2026-11-21): the same note read through the editor's pages is not a change —
+    // comparing raw text called an untouched paged note dirty, and leaving it saved a new version
+    // (stamped with the room's session). ui-core NotePages.sameDoc; OpenNeverWritesTest.
+    val isDirty: Boolean get() = !com.eumeter.ui.note.sameDoc(buildDoc(_pages.value), savedContent) || tagsDirty
 
     /**
      * Leaving the editor commits what you wrote (Jim: every change
@@ -974,7 +977,7 @@ class NoteEditorViewModel @Inject constructor(
 
     fun save() {
         val doc = buildDoc(_pages.value)
-        if (doc == savedContent && !tagsDirty) return
+        if (com.eumeter.ui.note.sameDoc(doc, savedContent) && !tagsDirty) return
         savedContent = doc
         // Every tag on the note is a tag in the list — a save from the
         // note must not leave one stranded on the entry alone (Jim,

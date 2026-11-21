@@ -217,6 +217,19 @@
             android:theme="@style/Theme.Eumeter"
             android:windowSoftInputMode="adjustNothing" />
 
+        <!-- The link window (FamilyLinkActivity.kt): a family app's "open this
+             note / its versions" lands here, inside THAT app's task, so Back
+             returns to it — never to eumeter's home (2026-11-21). Exported
+             without a filter: eufiles names it; it takes open links only and
+             drops every extra. Its own affinity keeps it out of the HOME task. -->
+        <activity
+            android:name=".FamilyLinkActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:taskAffinity="com.eumeter.app.link"
+            android:theme="@style/Theme.Eumeter"
+            android:windowSoftInputMode="adjustNothing" />
+
         <activity-alias
             android:name=".HomeLauncher"
             android:targetActivity=".MainActivity"

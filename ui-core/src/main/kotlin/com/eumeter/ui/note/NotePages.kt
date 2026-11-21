@@ -40,3 +40,14 @@ fun buildDoc(pages: List<NotePage>): String = buildString {
         if (i < pages.lastIndex) append("\n\n")
     }
 }
+
+/**
+ * OPENING IS LOOKING (docs/EUFILES_RECORD_OPS.md §7.5; Jim, 2026-11-21: a note
+ * "opens a new version of it, there isnt even a session going"). [parsePages] →
+ * [buildDoc] is not the identity — a page's blank lines are trimmed, and other
+ * writers (the desktop, an older build) store `## Page\n\ntext` — so an editor
+ * that compared its rebuilt text with the stored text called an UNTOUCHED note
+ * changed, and leaving it saved a new version. Two documents are the same note
+ * when they read the same through the editor's own pages.
+ */
+fun sameDoc(a: String, b: String): Boolean = a == b || buildDoc(parsePages(a)) == buildDoc(parsePages(b))

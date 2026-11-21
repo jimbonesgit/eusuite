@@ -69,22 +69,20 @@ fun rememberSecond(): Long {
  * the time and date in figures, the next ring, and other time zones if wanted.
  */
 @Composable
-fun ColumnScope.ClockTab(savedZones: List<String>, keepZones: (List<String>) -> Unit, listing: FamilyClock.Listing?) {
+fun ColumnScope.ClockTab(savedZones: List<String>, keepZones: (List<String>) -> Unit, next: Pair<Long, FamilyClock.Item>?) {
     val now = rememberSecond()
-    // the next thing that will happen, named by itself ("Take pills"), never by the set it is in (core/Upcoming)
-    val next = remember(listing, now / 60_000) { com.eumeter.euclock.core.Upcoming.next(listing, now) }
     var zones by remember { mutableStateOf(savedZones) }
     var adding by remember { mutableStateOf(false) }
     val c = MaterialTheme.colorScheme
     LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         item {
-            ClockFace(Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio(1f).padding(8.dp))
+            ClockFace(now, Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio(1f).padding(8.dp))
             Spacer(Modifier.height(12.dp))
             Text(DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(now)), fontSize = 44.sp, fontWeight = FontWeight.Light, style = TabularFigures)
             Text(DateFormat.getDateInstance(DateFormat.FULL).format(Date(now)), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
-            next?.let { n ->
+            next?.let { (at, item) ->
                 Spacer(Modifier.height(8.dp))
-                Text("Next: ${n.title} · ${whenText(n.at, now)}", style = MaterialTheme.typography.bodyMedium, color = c.primary, textAlign = TextAlign.Center)
+                Text("Next: ${itemTitle(item)} · ${whenText(at, now)}", style = MaterialTheme.typography.bodyMedium, color = c.primary, textAlign = TextAlign.Center)
             }
             Spacer(Modifier.height(20.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -146,54 +144,46 @@ private fun ZonePicker(onPick: (String) -> Unit, onDismiss: () -> Unit) {
     )
 }
 
-/**
- * THE FACE, DRAWN CRISP (Jim, 2026-11-21: "the clock also seems low
- * resolution"). Before, the hands were placed once a second from whole
- * seconds and the seconds were a small dot jumping on the rim, with nothing
- * between the twelve dots — a face that read coarse, like a small picture
- * scaled up. Now every frame is vector at the face's real size: sixty fine
- * minute ticks inside the family's twelve dots (the quarters larger, the
- * mark's gradient), hands placed from the millisecond so they glide, and a
- * thin sweeping seconds hand with its counterweight.
- */
+/** The face: twelve dots (quarters larger) in the mark's gradient, two gradient hands, a seconds dot on the rim. */
 @Composable
-fun ClockFace(modifier: Modifier = Modifier) {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    // a frame clock while the face is on screen: the seconds hand sweeps
-    LaunchedEffect(Unit) { while (true) { androidx.compose.runtime.withFrameMillis { }; now = System.currentTimeMillis() } }
+fun ClockFace(now: Long, modifier: Modifier = Modifier) {
     val ring = MaterialTheme.colorScheme.surfaceContainer
-    val rim = MaterialTheme.colorScheme.outlineVariant
-    val tick = MaterialTheme.colorScheme.onSurfaceVariant
-    val second = MaterialTheme.colorScheme.onSurface
+    val second = MaterialTheme.colorScheme.onSurfaceVariant
     Canvas(modifier) {
         val r = size.minDimension / 2f
         val ctr = Offset(size.width / 2f, size.height / 2f)
         drawCircle(ring, r, ctr)
-        drawCircle(rim, r - 0.5.dp.toPx(), ctr, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
         val brush = Brush.linearGradient(listOf(EuPalette.LogoOrange, EuPalette.LogoAmber), start = Offset(0f, size.height), end = Offset(size.width, 0f))
-        fun at(frac: Double, len: Float) = Offset(ctr.x + len * cos(frac * 2 * PI - PI / 2).toFloat(), ctr.y + len * sin(frac * 2 * PI - PI / 2).toFloat())
-        // the sixty minute ticks: hairlines between the hour dots
-        for (m in 0 until 60) if (m % 5 != 0) drawLine(tick.copy(alpha = 0.55f), at(m / 60.0, r * 0.90f), at(m / 60.0, r * 0.95f), 1.dp.toPx(), StrokeCap.Round)
         for (h in 0 until 12) {
+            val a = h / 12.0 * 2 * PI - PI / 2
             val quarter = h % 3 == 0
-            drawCircle(brush, if (quarter) r * 0.05f else r * 0.03f, at(h / 12.0, r * 0.84f))
+            val p = Offset(ctr.x + (r * 0.84f) * cos(a).toFloat(), ctr.y + (r * 0.84f) * sin(a).toFloat())
+            drawCircle(brush, if (quarter) r * 0.055f else r * 0.032f, p)
         }
         val cal = Calendar.getInstance().apply { timeInMillis = now }
-        val sec = cal.get(Calendar.SECOND) + cal.get(Calendar.MILLISECOND) / 1000.0
-        val min = cal.get(Calendar.MINUTE) + sec / 60.0
-        val hr = cal.get(Calendar.HOUR) + min / 60.0
-        fun hand(frac: Double, len: Float, width: Float, paint: Brush) = drawLine(paint, ctr, at(frac, len), width, StrokeCap.Round)
-        hand(hr / 12.0, r * 0.50f, r * 0.065f, brush)
-        hand(min / 60.0, r * 0.74f, r * 0.042f, brush)
-        // the seconds hand: thin, with a short tail through the centre
-        drawLine(second, at(sec / 60.0 + 0.5, r * 0.16f), at(sec / 60.0, r * 0.80f), 1.5.dp.toPx(), StrokeCap.Round)
-        drawCircle(EuPalette.LogoOrange, r * 0.045f, ctr)
-        drawCircle(second, r * 0.016f, ctr)
+        val sec = cal.get(Calendar.SECOND)
+        val min = cal.get(Calendar.MINUTE) + sec / 60f
+        val hr = (cal.get(Calendar.HOUR) + min / 60f)
+        fun hand(frac: Float, len: Float, width: Float) {
+            val a = frac * 2 * PI - PI / 2
+            drawLine(brush, ctr, Offset(ctr.x + len * cos(a).toFloat(), ctr.y + len * sin(a).toFloat()), width, StrokeCap.Round)
+        }
+        hand(hr / 12f, r * 0.48f, r * 0.07f)
+        hand(min / 60f, r * 0.7f, r * 0.045f)
+        val sa = sec / 60.0 * 2 * PI - PI / 2
+        drawCircle(second, r * 0.022f, Offset(ctr.x + r * 0.72f * cos(sa).toFloat(), ctr.y + r * 0.72f * sin(sa).toFloat()))
+        drawCircle(EuPalette.LogoOrange, r * 0.05f, ctr)
     }
 }
 
-/** What an item is called in a line: its name, or what eumeter would call it (core/Upcoming, shared with Next). */
-fun itemTitle(i: FamilyClock.Item): String = com.eumeter.euclock.core.Upcoming.title(i)
+/** What an item is called in a line: its name, or what eumeter would call it. */
+fun itemTitle(i: FamilyClock.Item): String = i.name.ifBlank {
+    when (i.kind) {
+        FamilyClock.Kind.ALARM -> "Alarm " + (i.times.firstOrNull()?.hhmm ?: "")
+        FamilyClock.Kind.TIMER -> "Timer"
+        FamilyClock.Kind.REMINDER -> i.lines.firstOrNull()?.text ?: "Reminder"
+    }
+}.trim()
 
 /** "at 07:30 · in 7 h 32 min", "Thu 07:30 · in 1 d 3 h". */
 fun whenText(at: Long, now: Long): String {
