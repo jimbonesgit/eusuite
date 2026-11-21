@@ -12,7 +12,7 @@ import { nowAt, nowIn, evaluate as evaluateHours } from './hours.js';
 import { lonToX, latToY, TILE_ZOOM } from './overpass.js';
 import { Proxy, linkGoogleResults, restoreLinks, RatingsLoader, CapReached } from './google.js';
 import { db, settings } from './db.js';
-import { FoodLayer } from './foodlayer.js';
+import { FoodLayer, HOSTED_LAYER } from './foodlayer.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
 import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT } from './markers.js';
 import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
@@ -132,12 +132,16 @@ const app = {
  * (the Android build can carry bake/out as ./food/). Nothing set → Overpass as before.
  */
 function setFoodLayer() {
-  const url = app.prefs.foodLayerUrl?.trim() || './food/';
-  app.overpass.layer = new FoodLayer({ baseUrl: url });
-  app.overpass.layer.load();
+  // An address in Settings is THE layer. Empty: the layer bundled with the app (./food/) and the public
+  // host's (HOSTED_LAYER) — whichever bake is newer; the bundled one when the host does not answer.
+  const own = app.prefs.foodLayerUrl?.trim();
+  const layer = app.overpass.layer = new FoodLayer({ baseUrl: own || './food/', hostedUrl: own ? '' : HOSTED_LAYER });
+  // A walk/bike graph may sit beside the layer (<layer>/graph/): the bundled one's at once, the host's if that one is chosen.
+  const first = layer.baseUrl;
+  app.travel?.setLayer(first);
+  layer.load().then(() => { if (app.overpass.layer === layer && layer.baseUrl !== first) app.travel?.setLayer(layer.baseUrl); });
   // The gazetteer baked beside the layer: read once, on the device (towns and major features; streets on an explicit search).
-  if (app.names) { app.names.setLayer(app.overpass.layer); app.names.load().then((d) => { if (d) scheduleSearch(); }); }
-  app.travel?.setLayer(url); // a walk/bike graph may sit beside the food layer (<layer>/graph/)
+  if (app.names) { app.names.setLayer(layer); app.names.load().then((d) => { if (d) scheduleSearch(); }); }
 }
 
 /** The line on the map. `actions` = [{ label, onClick }]: what a person can do about what it says. */
@@ -679,6 +683,9 @@ function initControls() {
   });
 }
 
+/** The header's walk | bike | transit shows the way chosen. */
+function syncModeSeg() { for (const b of document.querySelectorAll('#mode-seg .seg-btn')) { const on = b.dataset.mode === travelMode(); b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); } }
+
 function applyStateToControls() {
   const s = app.state;
   if ($('#q').value !== s.query) $('#q').value = s.query;
@@ -701,7 +708,7 @@ function applyStateToControls() {
   of.classList.toggle('is-on', !!of.value);
   const within = $('#within');
   within.value = String(s.filters.withinMin || 0); within.classList.toggle('is-on', !!s.filters.withinMin);
-  for (const b of document.querySelectorAll('#mode-seg .seg-btn')) { const on = b.dataset.mode === travelMode(); b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); }
+  syncModeSeg();
   // "By transit" is offered only where a timetable on this device covers where the minutes are measured from.
   const tb = $('#mode-seg [data-mode="transit"]');
   if (tb) tb.hidden = !app.travel?.cityAt(app.originUsed || app.from || (app.map ? { lat: app.map.getCenter().lat, lon: app.map.getCenter().lng } : null));
@@ -2754,6 +2761,7 @@ function timetablesView(draw) {
 /** One preference changed — in Settings or in the gear's menu: kept, and what it governs brought into line. */
 async function applyPref(k, v) {
   app.prefs[k] = v;
+  if (k === 'travelMode') syncModeSeg(); // at once: a search running while the setting is written already measures the new way
   await settings.set('prefs', app.prefs);
   if (k === 'mapStyle') { app.blankStyle = false; app.map.setStyle(STYLE_URLS[v] || STYLE_URLS.dark, { diff: false }); }
   if (k === 'foodLayerUrl') { setFoodLayer(); loadView(); }

@@ -9,6 +9,7 @@ import { weightDots, weightToDots, dotsToWeight } from './search.js';
 import { ROUTE, MODES, fmtTravel, toMinutes, journeyLine, directionsUrl, hostOf, serviceUrl, liveServer, TRANSITOUS_CONTACT } from './route.js';
 import { renderTransitPlan, lineColor, lineLabel, lineText } from './transit/view.js';
 import { cityState, newerIn, dayWords as shelfDay, sizeWords, isKept, inBox, TIMETABLES } from './transit/shelf.js';
+import { HOSTED_LAYER } from './foodlayer.js';
 
 export function el(tag, attrs = {}, ...children) {
   const n = document.createElement(tag);
@@ -809,8 +810,8 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
         return s;
       })()),
       el('h3', {}, 'Places'),
-      el('p', { class: 'note' }, 'A baked food layer (bake/bake.py) is a folder of OpenStreetMap food places served as plain files: where it covers, a whole city loads in one quick download and Overpass is left alone. Leave empty for the layer bundled with the app, if any.'),
-      field('Food layer address', el('input', { type: 'url', value: prefs.foodLayerUrl || '', placeholder: 'https://example.org/food/', onChange: (e) => onChange('foodLayerUrl', e.target.value.trim()) })),
+      el('p', { class: 'note' }, `A baked food layer (bake/bake.py) is a folder of OpenStreetMap food places served as plain files: where it covers, a whole city loads in one quick download and Overpass is left alone. Leave empty for the layer bundled with the app and eumaps’ own published one (${HOSTED_LAYER}) — whichever was baked later.`),
+      field('Food layer address', el('input', { type: 'url', value: prefs.foodLayerUrl || '', placeholder: HOSTED_LAYER, dataset: { pref: 'foodLayerUrl' }, onChange: (e) => onChange('foodLayerUrl', e.target.value.trim()) })),
       // Outside a baked layer places are asked of public OpenStreetMap (Overpass) servers, in this order.
       el('details', { class: 'more', open: prefs.liveEndpoints ? true : null },
         el('summary', {}, 'Live OpenStreetMap servers'),

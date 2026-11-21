@@ -204,7 +204,7 @@
       placesFor = () => [[2, 0, 'Across'], [4, 4, 'Far corner'], [0, 1, 'Next door'], [3, 4, 'One-way end']].map(([r, c, name], i) => ({ type: 'node', id: 9000 + i, ...at(r, c), timestamp: '2026-05-01T00:00:00Z', tags: { amenity: 'cafe', name } }))
         .concat([{ type: 'node', id: 9100, lat: town.lat0 + 0.02, lon: town.lonEdge, timestamp: '2026-05-01T00:00:00Z', tags: { amenity: 'cafe', name: 'Off the map' } }]);
       await openSettings();
-      const layer = [...$$('#settings input[type=url]')].find((i) => i.placeholder.includes('example.org/food'));
+      const layer = [...$$('#settings input[type=url]')].find((i) => i.dataset.pref === 'foodLayerUrl');
       layer.value = '/tests/fixtures/route/food/'; layer.dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(400);
       await closeSettings();
       ok(await until(() => A.travel.graph?.index?.tiles.length === 2), 'a graph beside the food layer is found');

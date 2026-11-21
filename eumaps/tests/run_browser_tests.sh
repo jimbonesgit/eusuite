@@ -14,6 +14,7 @@ trap 'kill $SERVER 2>/dev/null || true' EXIT
 for _ in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:$PORT/tests/run.html" && break; sleep 0.2; done
 
 OUT="$("$CHROME" --headless=new --disable-gpu --no-sandbox --no-first-run --disable-extensions \
+  --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1" \
   --virtual-time-budget=20000 --run-all-compositor-stages-before-draw \
   --dump-dom "http://127.0.0.1:$PORT/tests/run.html" 2>/dev/null)"
 

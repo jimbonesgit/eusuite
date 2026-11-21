@@ -20,9 +20,25 @@ function tileAt(lat, lon, z) {
   return { z, x: Math.floor(((lon + 180) / 360) * n), y: Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n) };
 }
 
+/**
+ * The public host's layer (Jim, 2026-11-21: "https://jimbonesgit.github.io/eumaps-layer/" — never
+ * the private account): what an empty "Food layer address" means beside the layer bundled with the
+ * app. Published by hand (docs/HOSTING.md §4); until it is, asking it simply finds nothing.
+ */
+export const HOSTED_LAYER = 'https://jimbonesgit.github.io/eumaps-layer/food/';
+/** The hosted index is waited for this long before the bundled layer is used alone (ms). */
+const HOSTED_WAIT_MS = 6000;
+
 export class FoodLayer {
-  constructor({ baseUrl, fetchImpl = globalThis.fetch }) {
+  /**
+   * baseUrl: the layer. hostedUrl (optional): a second address tried beside it — the one whose
+   * index is NEWER is used (the bundled one on a tie or when the host does not answer), so a phone
+   * with no connection keeps the layer it carries and a published newer bake wins once it is there.
+   */
+  constructor({ baseUrl, hostedUrl = '', fetchImpl = globalThis.fetch, hostedWaitMs = HOSTED_WAIT_MS }) {
     this.baseUrl = baseUrl.replace(/\/?$/, '/');
+    this.hostedUrl = hostedUrl ? hostedUrl.replace(/\/?$/, '/') : '';
+    this.hostedWaitMs = hostedWaitMs;
     this.fetch = (...args) => fetchImpl.call(globalThis, ...args);
     this.indexPromise = null;
     this.index = null;
@@ -36,9 +52,24 @@ export class FoodLayer {
   /** The index, fetched once per session (null when the layer is unreachable). */
   load() {
     if (!this.indexPromise) {
-      this.indexPromise = this.fetch(`${this.baseUrl}index.json`, { cache: 'no-cache' })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((idx) => { this.index = idx && idx.format === 1 && Array.isArray(idx.tiles) ? { ...idx, tileSet: new Set(idx.tiles), generalSet: Array.isArray(idx.general?.tiles) ? new Set(idx.general.tiles) : null } : null; return this.index; })
+      const read = (base, ms = 0) => {
+        const ctrl = ms && typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+        return this.fetch(`${base}index.json`, { cache: 'no-cache', ...(ctrl ? { signal: ctrl.signal } : {}) })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((idx) => (idx && idx.format === 1 && Array.isArray(idx.tiles) ? idx : null))
+          .catch(() => null)
+          .finally(() => { if (timer) clearTimeout(timer); });
+      };
+      const hosted = this.hostedUrl && this.hostedUrl !== this.baseUrl ? read(this.hostedUrl, this.hostedWaitMs) : Promise.resolve(null);
+      this.indexPromise = Promise.all([read(this.baseUrl), hosted])
+        .then(([own, far]) => {
+          // The newer bake wins; the bundled one on a tie (no download for its bundles).
+          let idx = own;
+          if (far && (!own || String(far.baked || '') > String(own.baked || ''))) { idx = far; this.baseUrl = this.hostedUrl; }
+          this.index = idx ? { ...idx, tileSet: new Set(idx.tiles), generalSet: Array.isArray(idx.general?.tiles) ? new Set(idx.general.tiles) : null } : null;
+          return this.index;
+        })
         .catch(() => { this.index = null; return null; });
     }
     return this.indexPromise;

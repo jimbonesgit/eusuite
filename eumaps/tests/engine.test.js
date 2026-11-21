@@ -14,7 +14,7 @@ import { nameSimilarity } from '../web/src/google.js';
 import { tilesForBounds, buildFoodQuery, tileBounds, OverpassClient, LiveError, LIVE, tileRects, planRequest, rectBounds, liveMessage, retryAfterSeconds, cleanEndpoints, waitWords, tileKey, lonToX, latToY } from '../web/src/overpass.js';
 import { keepArea, keptAreas, removeKept, clearUnkept } from '../web/src/keep.js';
 import { CountryGrid, regionLookupUrl, codesFromReverse } from '../web/src/region.js';
-import { FoodLayer } from '../web/src/foodlayer.js';
+import { FoodLayer, HOSTED_LAYER } from '../web/src/foodlayer.js';
 import { RouteServices, serviceOn, hasConsent } from '../web/src/route.js';
 import { routingTests } from './routing.test.js';
 import { generalTests } from './general.test.js';
@@ -991,6 +991,33 @@ async function liveTests() {
     await removeKept(rec.id, db);
     ok((await db.get('tiles', tileKey(g.x0, g.y0))).kept === undefined && !(await keptAreas(db)).some((k) => k.id === rec.id), 'removing it makes the tiles ordinary cache again');
     await clearUnkept(db);
+  }
+
+  section('the food layer: bundled, or the public host\'s when newer');
+  {
+    eq(HOSTED_LAYER, 'https://jimbonesgit.github.io/eumaps-layer/food/', 'the public address (never the private account)');
+    ok(!HOSTED_LAYER.includes('the private account'), 'no private account in the default');
+    const idx = (baked) => ({ format: 1, baked, tiles: ['1/1'] });
+    const mk = (answers) => { const asked = []; return { asked, fetchImpl: async (u) => { asked.push(u); const a = answers[u.replace(/index\.json$/, '')]; if (a === 'down') throw new TypeError('offline'); return a ? { ok: true, json: async () => a } : { ok: false, status: 404, json: async () => null }; } }; };
+    let f = mk({ './food/': idx('2026-11-17'), [HOSTED_LAYER]: idx('2026-12-01') });
+    let l = new FoodLayer({ baseUrl: './food/', hostedUrl: HOSTED_LAYER, fetchImpl: f.fetchImpl });
+    await l.load();
+    eq([l.baseUrl, l.index.baked], [HOSTED_LAYER, '2026-12-01'], 'a newer published bake wins');
+    f = mk({ './food/': idx('2026-11-17'), [HOSTED_LAYER]: idx('2026-11-17') });
+    l = new FoodLayer({ baseUrl: './food/', hostedUrl: HOSTED_LAYER, fetchImpl: f.fetchImpl }); await l.load();
+    eq(l.baseUrl, './food/', 'the same bake: the one the app carries');
+    f = mk({ './food/': idx('2026-11-17'), [HOSTED_LAYER]: 'down' });
+    l = new FoodLayer({ baseUrl: './food/', hostedUrl: HOSTED_LAYER, fetchImpl: f.fetchImpl }); await l.load();
+    eq([l.baseUrl, l.index?.baked], ['./food/', '2026-11-17'], 'no connection: the bundled layer');
+    f = mk({ [HOSTED_LAYER]: idx('2026-11-01') });
+    l = new FoodLayer({ baseUrl: './food/', hostedUrl: HOSTED_LAYER, fetchImpl: f.fetchImpl }); await l.load();
+    eq(l.baseUrl, HOSTED_LAYER, 'nothing bundled (the web build): the published layer');
+    f = mk({});
+    l = new FoodLayer({ baseUrl: './food/', hostedUrl: HOSTED_LAYER, fetchImpl: f.fetchImpl }); await l.load();
+    eq(l.index, null, 'nothing anywhere (not published yet): no layer, live servers as before');
+    f = mk({ 'https://mine.example/food/': idx('2026-01-01'), [HOSTED_LAYER]: idx('2026-12-01') });
+    l = new FoodLayer({ baseUrl: 'https://mine.example/food/', fetchImpl: f.fetchImpl }); await l.load();
+    eq([l.baseUrl, f.asked.length], ['https://mine.example/food/', 1], 'an address set in Settings is the layer — the public host is not asked');
   }
 }
 
