@@ -31,6 +31,13 @@ Proposals (euclock):
 - Two ring screens: euclock alone rings with buttons (Off, Snooze n min); eumeter's ring screen is "drag the bell onto Off or Snooze". Someone who installs eumeter later meets a different ring. One shared ring face (ui-core) would match "one alarm, one editor".
 - Own alarm answers (from before eumeter arrived) stop showing on the data page once eumeter answers; they could be added to eumeter's figures.
 
+Proposals built (euclock, 2026-11-21, later the same day; phone and desktop — `shared/` is compiled by both):
+- **Kept presets can be removed.** "Other…" lists the kept presets, each with the bin (where they are kept is where they go; no new hold-chip was needed).
+- **Quick timers can be named.** "Other…" takes an optional name ("Pasta"); the card, the ring and, with eumeter, the quick timer through the seam carry it.
+- **Time zones reorder** by the grip, with eu-look's `EuDragColumn` (the family's one reorder, as euweather's places and eumeter's reminders).
+- **Own alarm answers stay on the data page** once eumeter answers: under eumeter's figures, "Alarm answers (euclock's own, where it rang alone)", shown when there are any. Different rings, so nothing counts twice.
+- **One ring screen.** eumeter's ring face moved to ui-core as `RingScreen` (ui-core/src/phone, with `RingChoiceField`; the pure geometry `RingChoice` in ui-core/time; the orb into eu-look `EuOrb`, which ui-core's `drawNotificationOrb` now calls). eumeter's `AlarmRingActivity` and euclock's `RingActivity` both draw it. ONLY THE FACE MOVED: every engine call, the service start/stop, the silent-ring guard (`ringIfSilent` / `OwnEngine.guard`), the finish rules stayed where they were, untouched; euclock's choices still stop the sound at once (`RingService.stop`) then call `off`/`snooze` as before. euclock's ring screen now also takes Back and the volume keys while sounding (they only bring the hint) and keeps the screen on, as eumeter's does — and it **no longer offers "Log as no response" while the alarm sounds** (the stray-tap trap eumeter removed on 2026-11-17). The desktop has no ring screen (it notifies), so nothing to change there. `RingChoiceTest` moved with the geometry and passes in ui-core.
+
 ### euweather (`euweather/`, `euweather-desktop/`)
 
 | Flow | Verdict |
@@ -45,6 +52,8 @@ Proposals (euclock):
 Proposals (euweather):
 - The day rows give rain in mm only; the chance of rain (the ensemble's "rain in n of 51") is shown only for the hour looked at. A day's chance beside its mm would answer "will it rain Saturday" more directly.
 
+Built (2026-11-21, 77c3959): each day row shows the day's chance before its mm ("60% 2.4"), from Open-Meteo's `precipitation_probability_max` (already fetched, now shown), only from 10% and never as "0%" when unknown; the header now says "rain %, mm", and its explanation names both figures and their source. Phone and desktop (shared). Two taste choices for Jim: the 10% cut-off, and the source in the header's explanation rather than on each row.
+
 ### eulock (`eulock/`, `eulock-desktop/`, `eulock-ui/`)
 
 | Flow | Verdict |
@@ -58,6 +67,7 @@ Proposals (euweather):
 Proposals (eulock):
 - An unsaved editor is still lost when eulock locks itself (30 s away), e.g. while away pasting the new password into a site. Keeping the draft past a lock would hold a secret in memory while locked (a security-model question); saving the draft as a version when the lock comes, or a "Save first" nudge on Copy in a new login, are options for Jim.
 - A hidden extra field can't be shown while editing (no eye on it).
+  **Built (2026-11-21, d7c3795):** a field marked Hidden has the same eye as the password (one `RevealToggle` for both, eulock-ui, so phone and desktop); it starts hidden, shown state is memory only. Auto-lock untouched.
 - Desktop clears every copy after the time, plain ones too (a username); harmless, but differs from the phone.
 
 ### eufiles (`eufiles/`, `eufiles-desktop/`)
@@ -75,6 +85,7 @@ Proposals (eulock):
 
 Proposals (eufiles):
 - A real "Open with…" on the desktop (the apps `gio mime` lists for the type, in a picker).
+  **Built (2026-11-21, 16c1616):** eu-desk `DesktopApps` reads the apps for the type from the desktop files (`$XDG_DATA_HOME`, `$XDG_DATA_DIRS`, snap/flatpak exports) and mimeapps.list in the spec's order (defaults, added, removed; `Hidden`, `OnlyShowIn`/`NotShowIn`, `TryExec`, localised names); the dialog (ui-core's `FoldedGroups`) shows the person's default first, marked, every other app behind one "Other apps" fold, with search past 8. It opens through the app's own Exec line without a shell (terminal apps via `gio launch`), remembers and changes nothing. Family apps are only listed where the system lists them. Back on the ⋮ menu and the folders manager's sheet.
 
 ### Phone checks needed (Jim) — these four apps
 
@@ -84,6 +95,14 @@ Proposals (eufiles):
 4. euweather: airplane mode, pull down — the bar says "Couldn't update: no connection · from …".
 5. eulock: new login › Generate › Use › the copy icon in the field — the notice says it will be cleared, and it is; Back with typed text asks first; on "Check your paper", Back shows the same 24 words.
 6. eufiles: with euview installed, tap a PDF — Android's default (or its chooser) opens it, not euview by force; ⋮ › Open with… shows the chooser.
+7. euclock alone: set an alarm a minute ahead, lock the phone — the ring is eumeter's screen (drag the orb onto Off or a snooze), it SOUNDS throughout, Off by dragging stops it; a snooze comes back; Back and the volume keys only bring the hint; no "Log as no response" while it sounds. A timer ring shows only Off.
+8. eumeter: an alarm rings exactly as before (same screen, same drag, snoozed notification → Off / Log as no response).
+9. euclock: Timers › Other… — name "Pasta", 1 min, Start: the card and the ring say Pasta (alone and with eumeter); a kept preset's bin removes its chip.
+10. euclock: Clock tab, two zones — drag the grip to swap; the order stays after reopening (phone and desktop).
+11. euclock with eumeter, on a phone where euclock rang alone before: Data page shows eumeter's answers and, below, euclock's own.
+12. euweather: on a rainy week each day row shows "n% mm" and still fits on a small screen; tap the header for the explanation.
+13. eulock: Edit a login › More fields › a field marked Hidden shows dots with the eye; the eye shows and hides it; untick Hidden and the eye goes.
+14. eufiles desktop: ⋮ › Open with… on a PDF and a .txt — the default first and marked, matching the system's own list; Other apps unfolds; a snap/flatpak editor opens the file; Escape closes.
 
 ## euview, eubrowser, eumail — everyday use (2026-11-21)
 
