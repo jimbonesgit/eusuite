@@ -519,3 +519,73 @@ Phone checks (eusync):
 - Record card after a good carry: "Last carried N min ago · …"; in airplane mode a Quick sync keeps the last real carry's time ("failed: … · last carried …" or "waiting…"), never "Last try · <old time>". Room rows and room screen the same.
 - eumeter Settings without eusync: neutral grey "eusync isn't installed: your record stays on this phone only, which is fully supported"; "Back up now" ends without "eusync called to carry"; room settings dialog shows no eusync line or Share button (with eusync: both, and Share opens eusync on the room).
 - Desktop: the room card's time updates; a failed full check reads "failed: …"; history detail names files in words; eumeter shows nothing of eusync when `/opt/eusync` is absent.
+
+### Second pass: standing rules applied (2026-11-21)
+
+Several proposals above were breaches of rules Jim had already set, so they
+were fixed rather than left for him. What changed:
+
+- **Widget chooser on the shared fold** (proposal 3). `FoldedGroups` learned
+  "starts open" (`FoldGroup.startsOpen`); the widget chooser now uses it
+  (Home starts open, the rest as its order says) and the shared search field.
+  Its own fold code is gone. Home can now be folded by a tap, like any group.
+- **Never A–Z** (proposal 4). Manage › Rooms orders rooms by where their doors
+  stand (room inside room, then page, row, column; doorless last), through
+  `roomsInDoorOrder`, now shared with the widget choosers. "Add past entry"
+  groups metrics by place, in the routine picker's order (home page by page,
+  then cabinets, then "No tile"; a room's metrics last, oldest first), through
+  the shared `placedMetricGroups`. The desktop's "Add past entry" does the same
+  with `DesktopRoutines.choices`.
+- **Add chooser** (proposal 2). The decided order is kept. The four rare
+  entries (a file, spacer, refile, import a folder) sit behind one "More"
+  (phone and desktop).
+- **Settings** (proposal 7, in part). eusync is the last section on both
+  platforms. The freeze log, alarm log and animation playground sit in one
+  closed "Diagnostics" fold above it (phone). On the desktop the Sync section
+  moved from the top to the bottom. **Skipped:** a settings search. Settings is
+  a hand-built column with no list of entries to search, so a search is not
+  cheap with what exists. The wider regrouping (launcher items under
+  Appearance, the unheaded rows) is left for Jim.
+- **Absence labels** (proposal 16). The log's per-metric "no entries" is gone
+  (the ghosted 0 says it). Search's "Nothing opened here yet" heading is gone
+  (the space stays empty). Honest empty states that say what to do were kept.
+  The alarm tile's "no alarm set" (armed, but nothing will ring) was kept: it
+  warns of something that will not happen.
+- **Layout undo after Done** (proposals 5, 6). The chip keeps its ten seconds
+  after Done on the phone, the desktop and `PagedTileGrid` (every family grid).
+  A size changed in a tile's settings sheet offers "Undo resize". The desktop
+  has no size in its tile settings, so nothing to add there.
+- **Small fixes.** The theme switch reads "Dark theme" always (proposal 8).
+  A repeating alarm or reminder shows "Next: Tue 25 Nov, 07:00" under its
+  repeat, from the engine's own `AlarmSpec.nextAt` (proposal 10). A one-off on
+  a moment already gone says "That time has passed today — set it for
+  tomorrow?" (or "That day has passed…") with "Set it", which puts it back on
+  the next time the clock reads it (proposal 12). The untitled note's bin asks
+  first when there is text, as every other note's delete does; empty, it goes
+  at once (phone and desktop; proposal 13). A widget whose metric or tile was
+  deleted says so, and a tap opens the chooser for that widget; it says to hold
+  it to remove it (proposal 14). The text and "Other…" value dialogs ghost Save
+  while empty (proposal 15).
+- **Pulse annotation sheet** keeps its typed text, the entry it is for and its
+  open state through a rotation: the state moved into `PulseViewModel`.
+
+Not touched (Jim's): where room captures go by default (proposal 1), routines
+"Run now" (9), "Done" on an early "also" nudge (11).
+
+Phone checks for this pass:
+
+- Widget set-up: Home is open, the rest folded with counts; search opens matches.
+- Manage › Rooms: rooms in the order their doors stand on home.
+- Log › Add past entry: groups "Home · page 1", cabinets, "No tile", "In rooms".
+- Add chooser: eleven entries and "More"; More shows the four others.
+- Settings: Diagnostics fold above eusync; eusync is last.
+- Arrange home, move a tile, tap Done: the undo chip stays and works.
+- Tile settings sheet: change the size: "Undo resize" appears.
+- Alarm editor: a weekly alarm shows "Next: …". A one-off with today's date
+  and a past time shows the warning; "Set it" makes the day field read
+  "Tomorrow".
+- New untitled note with text: the bin asks. Empty: it goes at once.
+- A metric widget, then delete its metric: the widget says so; tap: the
+  chooser opens for it.
+- Text tile: Save is ghosted until something is typed.
+- Pulse: open the annotation sheet, type a note, rotate: the note is still there.
