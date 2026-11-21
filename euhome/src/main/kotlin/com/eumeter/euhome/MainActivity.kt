@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
@@ -68,8 +69,14 @@ class MainActivity : ComponentActivity() {
         // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         setContent {
-            // The family's theme (docs/FAMILY_UI.md), shared from ui-core.
-            EuFamily(dark = true) {
+            // The family's theme (docs/FAMILY_UI.md), from eu-look — following the
+            // phone's light or dark as the rest of the family does (it was always dark).
+            val dark = androidx.compose.foundation.isSystemInDarkTheme()
+            androidx.compose.runtime.LaunchedEffect(dark) {
+                val style = androidx.activity.SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            EuFamily(dark = dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Screen() }
             }
         }
@@ -93,7 +100,11 @@ class MainActivity : ComponentActivity() {
         bellInUse = bell.keep != com.eumeter.common.NotifBell.KEEP_OFF || Bell.onlyInBell(this) || bell.always
         if (bellInUse) Bell.prepareChannel(this)
         canTell = Bell.canTell(this)
+        held = runCatching { Hosted.held(this) }.getOrDefault(emptyList())
     }
+    /** The widgets euhome holds for eumeter's home (Hosted.held), read on each return. */
+    private var held by mutableStateOf<List<Hosted.Held>>(emptyList())
+    private var releasing by mutableStateOf<Hosted.Held?>(null)
     private var bellInUse by mutableStateOf(false)
     private var canTell by mutableStateOf(true)
 
@@ -255,6 +266,29 @@ class MainActivity : ComponentActivity() {
                             "Add one on eumeter's home, among its new widgets; Android asks once per app whether euhome may show its widgets. Nothing to switch on here."
                     else "Widgets from other apps on eumeter's home need Android 11 or newer.",
                 )
+                // WHAT IT HOLDS, each with Release: one a removed tile left behind stays bound
+                // otherwise. Releasing is what eumeter asks when a tile goes; a tile still
+                // there shows that its widget is gone.
+                if (held.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    for (w in held) Row(Modifier.padding(vertical = 2.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (w.widget.isBlank()) w.app else "${w.app} · ${w.widget}", style = MaterialTheme.typography.bodyMedium)
+                            if (w.onShow) Text("On eumeter's home now", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = { releasing = w }) { EuLabel("Release") }
+                    }
+                }
+                releasing?.let { w ->
+                    com.eumeter.look.EuConfirm(
+                        title = "Release ${w.app}'s widget?",
+                        confirm = "Release",
+                        text = "euhome lets go of it. If a tile on eumeter's home still shows it, the tile says the widget is gone; " +
+                            "remove the tile, or add the widget again from eumeter's home.",
+                        onConfirm = { Hosted.release(this@MainActivity, w.id); releasing = null; held = Hosted.held(this@MainActivity) },
+                        onDismiss = { releasing = null },
+                    )
+                }
                 // EUMETER'S ROOMS: a room's "notifications only in the bell" is carried
                 // out here (Bell.kt) — no switch: the room's own is the consent.
                 Spacer(Modifier.height(24.dp))

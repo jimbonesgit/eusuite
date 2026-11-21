@@ -184,6 +184,40 @@ internal object Hosted {
 
     fun isShown(id: Int): Boolean = shown.containsKey(id)
 
+    /** One widget this host holds a binding for: what euhome's page lists. */
+    class Held(val id: Int, val app: String, val widget: String, val onShow: Boolean)
+
+    /**
+     * Every widget bound to euhome's host, newest binding last — each one
+     * eumeter has a tile for, and any a tile left behind (a binding lost
+     * between eumeter deleting a tile and telling euhome). Main thread.
+     */
+    fun held(ctx: Context): List<Held> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
+        val mgr = AppWidgetManager.getInstance(ctx)
+        val pm = ctx.packageManager
+        return runCatching { host(ctx).appWidgetIds.toList() }.getOrDefault(emptyList()).map { id ->
+            val info = mgr.getAppWidgetInfo(id)
+            val app = info?.provider?.packageName?.let { p ->
+                runCatching { pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() }.getOrDefault(p)
+            } ?: "An app no longer here"
+            val widget = info?.let { runCatching { it.loadLabel(pm) }.getOrNull() } ?: ""
+            Held(id, app, widget, isShown(id))
+        }
+    }
+
+    /**
+     * RELEASE one binding from euhome's page: its surface is let go and the
+     * binding deleted — exactly what eumeter's "delete" asks when a tile goes.
+     * A tile still showing it then hears "This widget is no longer here" on
+     * its next look and shows that, its plain widget-gone state. Main thread.
+     */
+    fun release(ctx: Context, id: Int) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        detach(id)
+        runCatching { host(ctx).deleteAppWidgetId(id) }
+    }
+
     /**
      * Let widget [id]'s surface go. With a [ticket], only the surface handed
      * out under that same ticket: eumeter's calls are not ordered across its
