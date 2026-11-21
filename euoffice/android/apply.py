@@ -158,7 +158,8 @@ def main(src):
          '                "opens___.ttf"\n',
          '                "opens___.ttf",\n'
          '                "Gelasio-*.ttf", // euoffice: Georgia\'s widths\n'
-         '                "selawk*.ttf"    // euoffice: Segoe UI\'s widths\n'),
+         '                "selawk*.ttf",   // euoffice: Segoe UI\'s widths\n'
+         '                "fc_local.conf"  // euoffice: the engine\'s font aliases (Aptos, Segoe UI, Georgia → their twins)\n'),
         ("dictionaries: the thesaurus too",
          "                    details.file.name.endsWith('.xml'))\n",
          "                    details.file.name.endsWith('.xml') ||\n"
@@ -191,6 +192,30 @@ def main(src):
          "getString(R.string.convert_odf_message), getString(R.string.use_odf),",
          "getString(R.string.convert_odf_message), getString(R.string.eu_use_format, ext.toUpperCase(java.util.Locale.ROOT)),"),
     ])
+    # 5c · track changes like Word (Jim 2026-11-21): recording stays on while the markup is shown
+    #      or hidden, and hidden ("No Markup") is editable — the engine's own Hide Changes mode. On
+    #      a tablet and the desktop it is the Review tab's "View Changes" (Inline / Side by Side /
+    #      Hidden). A phone's top bar has no Review tab, so the show/hide toggle joins it, for text
+    #      documents, while editing (upstream's own command and icon; the hamburger's Track Changes
+    #      menu keeps Record and Show too).
+    t.patch("browser/src/control/Control.MobileTopBar.ts", [
+        ("phone: the show/hide-changes toggle in the top bar (text documents)",
+         "\t\t\t\t{type: 'customtoolitem',  id: 'comment_wizard', command: 'comment_wizard', w2icon: 'viewcomments'},\n"
+         "\t\t\t\t{type: 'menubutton', id: 'userlist:UsersListMenu', visible: false},\n"
+         "\t\t\t];\n"
+         "\t\t} else if (this.docType == 'spreadsheet') {\n",
+         "\t\t\t\t{type: 'customtoolitem',  id: 'comment_wizard', command: 'comment_wizard', w2icon: 'viewcomments'},\n"
+         "\t\t\t\t{type: 'toolitem', id: 'showtrackedchanges', text: _UNO('.uno:ShowTrackedChanges', 'text'), command: '.uno:ShowTrackedChanges'}, // euoffice\n"
+         "\t\t\t\t{type: 'menubutton', id: 'userlist:UsersListMenu', visible: false},\n"
+         "\t\t\t];\n"
+         "\t\t} else if (this.docType == 'spreadsheet') {\n"),
+        ("phone: the toggle shows while editing, as undo and redo do",
+         "const toolbarButtons: string[] = ['undo', 'redo', 'mobile_wizard', 'insertion_mobile_wizard', 'comment_wizard'];",
+         "const toolbarButtons: string[] = ['undo', 'redo', 'mobile_wizard', 'insertion_mobile_wizard', 'comment_wizard'].concat(this.docType == 'text' ? ['showtrackedchanges'] : []); // euoffice"),
+    ])
+    # 6 · the preferred font first, else the closest (Jim 2026-11-21): the engine's fontconfig
+    #     aliases (Aptos → Selawik …), carried into the APK by 4's fc_local.conf.
+    layer.lay_font_aliases(t)
     print(f"euoffice Android layer laid ({t.changed} file(s) written).")
 
 
