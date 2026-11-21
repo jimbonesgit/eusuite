@@ -336,28 +336,14 @@ class ReminderEngine @Inject constructor(
         // stays: Done answered this occurrence, not the habit.
         mutex.withLock {
             val metric = metricRepository.getMetricById(entry.metricId) ?: return@withLock
-            val items = parseReminders(metric.config)
-            // TWO WITH THE SAME WORDS ("Call mum" today 18:00 and tomorrow
-            // 09:00): the one that fired is the one whose day and time are
-            // nearest this firing — the first by text took tomorrow's out
-            // and left today's (walkthrough 2026-11-21).
-            val firedAt = java.util.Calendar.getInstance().apply { timeInMillis = entry.timestamp }
-            val firedDay = "%04d-%02d-%02d".format(
-                firedAt.get(java.util.Calendar.YEAR), firedAt.get(java.util.Calendar.MONTH) + 1,
-                firedAt.get(java.util.Calendar.DAY_OF_MONTH),
+            // Which one-off reminder this Done takes out — the nearest by
+            // day and time among those with these words — and only once
+            // none of its times is still to come: Done on an early "also"
+            // answers that nudge alone, and the main time still fires
+            // (James, 2026-11-21). Shared: ui-core reminderIndexDoneTakesOut.
+            val index = com.eumeter.ui.time.reminderIndexDoneTakesOut(
+                parseReminders(metric.config), entry.valueText, entry.timestamp, now,
             )
-            val firedMinute = firedAt.get(java.util.Calendar.HOUR_OF_DAY) * 60 + firedAt.get(java.util.Calendar.MINUTE)
-            val index = items.withIndex().filter { (_, item) ->
-                item.text == entry.valueText?.trim() &&
-                    item.schedules.isNotEmpty() &&
-                    item.schedules.all { it.spec is AlarmSpec.Once }
-            }.minByOrNull { (_, item) ->
-                item.schedules.minOf { sch ->
-                    val once = sch.spec as AlarmSpec.Once
-                    (if (once.date != null && once.date != firedDay) 100_000 else 0) +
-                        kotlin.math.abs(once.hour * 60 + once.minute - firedMinute)
-                }
-            }?.index ?: -1
             if (index < 0) return@withLock
             val (next, _) = com.eumeter.ui.time.configWithReminderDone(metric.config, index, fireUid, now)
                 ?: return@withLock

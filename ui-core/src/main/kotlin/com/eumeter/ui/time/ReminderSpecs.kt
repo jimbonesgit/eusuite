@@ -388,3 +388,50 @@ fun configKeepingStoredReminders(newConfig: String, storedConfig: String?): Stri
     // Untouched = the form's own string, byte for byte.
     return if (touched) cfg.toString() else newConfig
 }
+
+/**
+ * DONE FROM A NOTIFICATION: which item of the set it takes out, or -1 for
+ * none (the firing is answered, the set stays as it is).
+ *
+ * Only a reminder made of one-offs leaves the set — a repeating one keeps
+ * going: Done answered this occurrence, not the habit (Jim, 2026-10-22).
+ *
+ * TWO WITH THE SAME WORDS ("Call mum" today 18:00 and tomorrow 09:00): the
+ * one that fired is the one whose day and time are nearest the firing
+ * (walkthrough 2026-11-21).
+ *
+ * AN EARLY "ALSO" ANSWERS ONLY ITSELF (Jim, 2026-11-21): "if another
+ * reminder is coming, don't clear it until the actual reminder and time
+ * pass." Done on the 17:30 nudge of an 18:00 reminder used to take the
+ * whole item out, so 18:00 never came. Now the item leaves only when none
+ * of its live times is still to come after [now] (and after the firing):
+ * the fired one-off has already stood itself down, so what is still armed
+ * and ahead is exactly what has yet to fire. The manager's own check is
+ * unaffected — marking the item done there is the person's say.
+ */
+fun reminderIndexDoneTakesOut(
+    items: List<ReminderItem>,
+    text: String?,
+    firedAt: Long,
+    now: Long,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+): Int {
+    val fired = java.time.Instant.ofEpochMilli(firedAt).atZone(zone)
+    val firedDay = fired.toLocalDate().toString()
+    val firedMinute = fired.hour * 60 + fired.minute
+    val words = text?.trim()
+    val index = items.withIndex().filter { (_, item) ->
+        item.text == words &&
+            item.schedules.isNotEmpty() &&
+            item.schedules.all { it.spec is AlarmSpec.Once }
+    }.minByOrNull { (_, item) ->
+        item.schedules.minOf { sch ->
+            val once = sch.spec as AlarmSpec.Once
+            (if (once.date != null && once.date != firedDay) 100_000 else 0) +
+                kotlin.math.abs(once.hour * 60 + once.minute - firedMinute)
+        }
+    }?.index ?: return -1
+    // Another time of this reminder still to come: it stays, and fires.
+    if (items[index].nextAt(maxOf(now, firedAt)) != null) return -1
+    return index
+}
