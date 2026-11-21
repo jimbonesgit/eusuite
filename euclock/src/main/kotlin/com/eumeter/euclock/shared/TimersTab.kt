@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eumeter.common.FamilyClock
 import com.eumeter.euclock.core.TimeText
+import com.eumeter.look.EuDeleteIcon
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import kotlinx.coroutines.launch
@@ -82,7 +85,7 @@ fun ColumnScope.TimersTab(
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (s in presets) SuggestionChip(onClick = { scope.launch { ringing.timer(FamilyClock.Act.QUICK, secs = s) }; onStarted() },
-                    label = { EuLabel(com.eumeter.euclock.core.TimeText.length(s * 1000).replace(" 00 s", "").replace(" 00 min", "")) })
+                    label = { EuLabel(presetWords(s)) })
                 SuggestionChip(onClick = { custom = true }, label = { EuLabel("Other…") })
             }
         }
@@ -112,12 +115,14 @@ fun ColumnScope.TimersTab(
         }
     }
     if (custom) LengthDialog(
-        onStart = { secs, keep ->
+        presets = presets,
+        onStart = { secs, name, keep ->
             custom = false
-            scope.launch { ringing.timer(FamilyClock.Act.QUICK, secs = secs) }
+            scope.launch { ringing.timer(FamilyClock.Act.QUICK, secs = secs, name = name) }
             onStarted()
             if (keep) { presets = (presets + secs).distinct().sorted(); keepPresets(presets) }
         },
+        onRemovePreset = { secs -> presets = presets - secs; keepPresets(presets) },
         onDismiss = { custom = false },
     )
 }
@@ -156,22 +161,43 @@ private fun TimerCard(t: FamilyClock.Item, now: Long, ringing: Clocks) {
     }
 }
 
+/** A preset's words on its chip and in the kept list: "5 min", "1 h 30 min". */
+private fun presetWords(s: Long) = TimeText.length(s * 1000).replace(" 00 s", "").replace(" 00 min", "")
+
+/**
+ * "Other…": a length, and optionally a NAME ("Pasta": the card, the
+ * notification and the ring say it; with eumeter the quick timer carries it
+ * through the seam). Kept presets are listed here too, each with the bin —
+ * where they were kept is where they go (2026-11-21: one kept was kept for
+ * good).
+ */
 @Composable
-private fun LengthDialog(onStart: (Long, Boolean) -> Unit, onDismiss: () -> Unit) {
+private fun LengthDialog(presets: List<Long>, onStart: (secs: Long, name: String?, keep: Boolean) -> Unit, onRemovePreset: (Long) -> Unit, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
     var keep by remember { mutableStateOf(false) }
     val secs = TimeText.parseLength(text)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("A timer for…") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(text, { text = it }, singleLine = true, label = { Text("Length") },
                     supportingText = { Text(secs?.let { TimeText.length(it * 1000) } ?: "Minutes, or m:ss, or h:mm:ss") }, modifier = Modifier.fillMaxWidth())
-                com.eumeter.look.EuSwitchRow("Keep it as a preset", keep, { keep = it })
+                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name (optional)") },
+                    placeholder = { Text("Pasta") }, modifier = Modifier.fillMaxWidth())
+                com.eumeter.look.EuSwitchRow("Keep it as a preset", keep, { keep = it }, about = "The length only, as a chip to start with one tap")
+                if (presets.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("Kept presets", style = MaterialTheme.typography.titleSmall)
+                    for (p in presets) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        EuLabel(presetWords(p), modifier = Modifier.weight(1f))
+                        IconButton(onClick = { onRemovePreset(p) }) { EuDeleteIcon("Remove the ${presetWords(p)} preset") }
+                    }
+                }
             }
         },
-        confirmButton = { FilledTonalButton(onClick = { secs?.let { onStart(it, keep) } }, enabled = secs != null) { EuLabel("Start") } },
+        confirmButton = { FilledTonalButton(onClick = { secs?.let { onStart(it, name.trim().ifBlank { null }, keep) } }, enabled = secs != null) { EuLabel("Start") } },
         dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
     )
 }

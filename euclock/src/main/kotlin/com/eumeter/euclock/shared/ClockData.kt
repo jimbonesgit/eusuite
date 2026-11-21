@@ -57,7 +57,9 @@ import java.util.Date
  *
  * Alarm answers and snoozes: euclock's own rings where it rings alone;
  * with eumeter, eumeter's alarm entries (asked through its door, never
- * kept here), so nothing is counted twice.
+ * kept here) AND, beneath them, the own engine's answers from before (or
+ * from one eumeter didn't take) — different rings, so nothing is counted
+ * twice, and none drops off the page when eumeter arrives.
  *
  * ONE PAGE on the phone and the desktop (shared/, compiled by both): each
  * hands in its book, its own engine's rows (the desktop's notifies only, so
@@ -149,8 +151,15 @@ fun ColumnScope.ClockDataPage(
                     on.mapNotNull { it.latencySecs }.takeIf { it.isNotEmpty() }?.let {
                         Text("Answered in ${TimeText.length(it.average().toLong() * 1000)} on average", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                     }
-                } else {
-                    EuSection("Alarm answers (euclock's own)")
+                }
+                // EUCLOCK'S OWN ANSWERS STAY (2026-11-21): the rings its own
+                // engine answered — before eumeter came, or one eumeter didn't
+                // take — are other rings than eumeter's, so they are shown
+                // beside them, never dropped once eumeter answers.
+                val ownAny = s.answered + s.missed + s.snoozes > 0
+                if (eumeter != true || ownAny) {
+                    if (eumeter == true) Spacer(Modifier.height(16.dp))
+                    EuSection(if (eumeter == true) "Alarm answers (euclock's own, where it rang alone)" else "Alarm answers (euclock's own)")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Stat("answered", s.answered.toString())
                         Stat("missed", s.missed.toString())

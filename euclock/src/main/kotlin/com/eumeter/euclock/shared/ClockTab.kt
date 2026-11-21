@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.eumeter.common.FamilyClock
 import com.eumeter.euclock.core.Zones
 import com.eumeter.look.EuDeleteIcon
+import com.eumeter.look.EuDragColumn
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
 import com.eumeter.look.EuPalette
@@ -94,15 +95,23 @@ fun ColumnScope.ClockTab(savedZones: List<String>, keepZones: (List<String>) -> 
             Text("None yet. Add a city to see its time beside yours.", style = MaterialTheme.typography.bodySmall,
                 color = c.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
         }
-        items(zones, key = { it }) { id ->
+        // In the person's order, changed the family's way: the grip on a
+        // row, dragged (eu-look EuDragColumn, as eumeter's reminders and
+        // euweather's places). Before 2026-11-21 they kept the order added.
+        if (zones.isNotEmpty()) item {
+            EuDragColumn(zones, onMove = { from, to ->
+                zones = zones.toMutableList().apply { add(to, removeAt(from)) }; keepZones(zones)
+            }) { id ->
             val z = TimeZone.getTimeZone(id)
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Handle("Drag to move ${Zones.city(id)}")
                 Column(Modifier.weight(1f)) {
                     EuLabel(Zones.city(id), style = MaterialTheme.typography.bodyLarge)
                     EuLabel(Zones.relative(z, TimeZone.getDefault(), now), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 }
                 Text(Zones.timeIn(z, now), style = TabularFigures.merge(MaterialTheme.typography.headlineSmall))
                 IconButton(onClick = { zones = zones - id; keepZones(zones) }) { EuDeleteIcon("Remove ${Zones.city(id)}") }
+            }
             }
         }
     }
