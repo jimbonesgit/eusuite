@@ -6,7 +6,9 @@ depth one "More" away. Open model data, no account, no key.
 ## The pages
 
 Pages side by side, swiped between (round of 2026-11-17, after the first
-days on Jim's phone): **Explore** (the map) at the far left, then
+days on Jim's phone): **Map** at the far left (radar for any place —
+the phone's real map; on the desktop, the radar round any place or town;
+2026-11-21), then
 **Here** — the phone's own position, the page the app opens on once
 location has been allowed — then the saved places in the person's order,
 and last **Add a place** (search by name, or the phone's location; round
@@ -16,7 +18,8 @@ reminders); "Here" stays first.
 The bar across the top (eumeter's manner: two quiet lines at the left, a
 close group of icons at the right) names the page, shows where it stands
 among the others (map mark · here arrow · a dot a place), and opens
-Places; its icons are update, Explore and settings.
+Places; its icons are update, **Explore** (the chart: the past of any
+places, asked any way — its own screen since 2026-11-21) and settings.
 
 ## The plain screen
 
@@ -62,6 +65,7 @@ Nothing is on another screen that could be a level down on this one.
 | **Usual for the date** | the middle half of this date's highs and lows, and how the forecast high sits on the median | the spreads drawn, with the forecast set among thirty years; "All of the climate here ›". Until fetched: one button to get the thirty years. |
 | **Sun** | rise, set, length of day | every day's |
 | **Which model does best here** | the closest model a day ahead and by how much | every model's miss and lean; take your forecast from the best; the full screen. Until measured: one button. |
+| **Radar** | what has fallen within 150 km, the last two hours | the radar round the place (any device, any place), what its pixels say (echoes within 25 / 50 km, the nearest, the motion), Play; "Open the map" on the phone |
 | **Around here** | — | the place and the eight compass points 100 km off, hour by hour (nine points, one request, only when opened) |
 | **Source** | model, grid point and height, when fetched | the facts and the request; "every hour as numbers ›" |
 
@@ -74,7 +78,7 @@ request, **a thermometer**: the nearest airport weather station's own
 readings from aviationweather.gov (about eight days, temperature only,
 nobody's model). The second is a second service and is asked only on a
 tap; it is sent a box about 150 km across, to one decimal. **Source and numbers** (a fold per day of hourly figures),
-and **Explore**, the map page (eumaps' base — the same vendored MapLibre and
+**Explore** (below, "Redesign of 2026-11-21"), and the **Map** page (eumaps' base — the same vendored MapLibre and
 OpenFreeMap styles — with measured radar, the hour after it as a stated
 prediction, yesterday's satellite picture, your places with their
 temperatures and a chip to jump to each, and hold-a-spot to ask about it
@@ -173,17 +177,18 @@ is not, what radar cannot see, what thirty days cannot tell).
   `Store` (settings through `StorePrefs`, kept answers, history, carry),
   `Screen` (the pages, the top bar, a place's page), `Days`, `Icons`,
   `Overlays` (Add a place, Places, Settings), `Views` (Around, Climate),
-  `Sources`, `AccuracyScreen`, `Explore`, `DataExplorer`, `DataTable`,
+  `Sources`, `AccuracyScreen`, `Explore` (the Map page), `DataExplorer`
+  (Explore), `RadarView` (radar round any place), `DataTable`,
   `Fold`, `WidgetWords`. `Host.kt` is the one seam: `WeatherHost`, what
   only the platform can do (location, telling, widgets, the map, share and
   save, Back), given at the root as `LocalHost`.
 - `src/main/kotlin/...` — the phone only: `MainActivity`, `PhoneHost`
   (the phone's `WeatherHost`, `Store(ctx)`, location), `MapScreen`
-  (Explore's map; + `assets/map/index.html`), `Background` (hourly job,
+  (the Map page's real map; + `assets/map/index.html`), `Background` (hourly job,
   notifications), `Widget`, `FamilyOffers`, `App`.
 - `../euweather-desktop/` — the desktop program: a window, `DeskHost`
   (Escape = Back, the save dialog, notifications while open; no location,
-  no map, no widgets), `DeskStore` (`~/.local/share/euweather/`: the
+  no map — its Map page is the radar round a place, no widgets), `DeskStore` (`~/.local/share/euweather/`: the
   phone's file names, settings in `euweather.properties` beside them, the
   carry folder eusync desktop picks up), `DeskUse` (`use` on the family
   socket behind the phone's two switches), backup/restore for eulock. Its
@@ -311,6 +316,86 @@ set vouched for), anything hourly from the archive, station records.
 Unit tests: `ExplorerTest` (sorting, filters, CSV, parse/merge, periods,
 totals vs averages and the 90% rule, every drawing's shape, the kept
 exploration). Never seen running.
+
+## Redesign of 2026-11-21: the Map apart, Explore asked any way, never janky
+
+Jim, having used it: "the map and around here are not explore … every
+place you might want radar not only local, and the graphing and
+exploration are 1) janky slow and frequently have text or buttons that
+exceed the space they're given and 2) incredibly incredibly narrow in
+assuming every single interest in anything ever has months on the x axis
+… you literally cannot do anything with even year on x axis".
+
+**The structure.** Three things that had been one page are now apart:
+
+- **Map** — the page at the far left, for RADAR ANYWHERE. Phone: the real
+  map, every saved place a chip, "Find a town" (the geocoder Add a place
+  uses), hold any spot; the next hour is worked out again wherever the map
+  settles (no more "switch it off and on"). Desktop (no map there): the
+  radar round any saved place or any town found by name.
+- **Radar** on every place's page, both devices (`shared/RadarView.kt`):
+  RainViewer's 3 × 3 tiles at zoom 7 round the place, cut to 150 km either
+  side, rings at 25 / 50 / 100 km, the other places marked; under it what
+  the pixels say (share of the ground with an echo within 25 and 50 km, the
+  nearest echo and its bearing — `readRadar`) and the motion between the
+  newest picture and the one half an hour older (`motionBetween`, the map's
+  own ruler). No base map on this view: the rings and places are the
+  bearings, said so.
+- **Around here** stays a fold of each place's page; **Explore** is the
+  bar's chart icon and the "Explore the past of X" row: its own screen.
+  Climate and the models' record open from it (and from their folds).
+
+**Explore's model** (`core/Query.kt`, drawn by `core/Plot.kt`, screen
+`shared/DataExplorer.kt`). A question is five choices:
+
+| Part | Choices |
+|---|---|
+| Up | any quantity — by the day since 1940 (high, low, mean, range, precipitation, snow, wet hours, sunshine, wind, gusts) or by the hour for the last ten years (temperature, humidity, dew point, cloud, pressure, wind, precipitation) |
+| The figure | mean, median, lowest, highest, total; days (hours) above / below a threshold; the DATE of the first / last day past a threshold in a season-year (first frost after midsummer, last frost before it; first / last hot day) |
+| Across | time at any step (hour, day, week, month, season, year, decade) · the day of the year · the month of the year · the hour of the day · another quantity (scatter, fitted line, r) · the values themselves (how often: a histogram) |
+| Which days | years (1940 on), months or a season, or exact dates |
+| Beside it | other places (the chips at the top), another period (1951–1980, 1961–1990, 1991–2020, the last thirty, or any), years laid over a through-the-year drawing |
+
+and drawn as a line (with its spread as a band where one exists), points,
+bars, or boxes; choices that don't suit the question stay visible, faint.
+Over time a fitted line comes with its slope per decade, n and r. Every
+answer states what it rests on (days, dates, steps left out because under
+90% known or cut by the period's ends, seasons with no such day at all),
+and the figures and every day are tables (sort, filter, CSV).
+
+**The starting questions** (one tap each, the full chooser behind "Ask it
+differently"): Getting warmer? (each year's mean since 1940 + trend) ·
+Every summer since 1940 (each summer's days as a box; Dec–Feb in the
+south) · Days over 30° (per year + trend) · First frost · Last frost (the
+date each year + trend) · Hot days then and now (histogram of daily highs,
+1951–1980 beside the last thirty years, as shares) · Rain against warmth
+(monthly total against monthly mean, fitted line, r) · This year against
+the usual · Wet months (boxes) · A day's hours (temperature by hour, ten
+years) · Chance of frost by date.
+
+**What made it slow, and what was done** (numbers: `ExploreBenchTest`,
+`ExploreScrubBench`, old code frozen in `src/test/…/old/` to time against):
+
+- Every tap or drag on a plot REDREW THE WHOLE PLOT: the cursor was drawn
+  in the same canvas as the data, so each frame rebuilt every path from
+  every point and re-measured every label. Now the plot is recorded once
+  per size and data into a layer (`drawWithCache` + a graphics layer); the
+  cursor is its own small canvas.
+- No thinning: 86 years of days are 31,412 points drawn into ~650 pixel
+  columns. Now `decimate` keeps each column's first, lowest, highest and
+  last point (peaks survive), points go in one `drawPoints` call.
+- The text measurer kept 8 layouts and a plot has ~30 labels: every frame
+  laid them all out again (the forecast graph too). Now 64–96.
+- Answers built a `LocalDate` per row per question (period filter, a
+  step's expected days) and boxed lists. Now a calendar of int arrays is
+  made once per table (`Cal`) and every question is integer arithmetic.
+
+**Nothing overflows.** The plot's scale gutter is as wide as its widest
+figure (dates included) at the person's font size; x labels are spaced by
+their measured width; every chip row scrolls sideways with one-line
+labels; long place names in chips are capped with an ellipsis; legends
+scroll; readouts wrap. Checked by rendering the screens at 360 dp and font
+scale 1.3 (`ExploreScreensPreview`).
 
 ## Not built
 
