@@ -789,3 +789,71 @@ unit-tested, **not run on a phone**.
   “…”". A tap opens eumeter's bell with them.
 - A block with "As usual": nothing about calls, messages or do-not-disturb
   changes.
+
+## eumaps — Jim's notes from the phone (2026-11-21, evening)
+
+Five notes from using it, plus a walk through it as a regular user (find food
+nearby, open a place, get there, switch the way of going, go back). Commits
+51ea1d4, 3879ece, 0f99011, 5ce8aa9, 38aa55d. Decisions: `eumaps/docs/DECISIONS.md`
+(the four 2026-11-21 sections at the end).
+
+1. **Google Maps opened the wrong place** ("Killimanjaro" opened the mountain).
+   A name went to Google's undocumented "search here" link, and a famous
+   namesake beat the map's position. Now a name is only sent together with its
+   full address (street, number, postcode or town); otherwise Google Maps gets
+   the exact coordinates as a pin. With Google's own id, that very place.
+   Directions were already coordinates. Share, "Check reviews" and "Exact spot
+   as a pin" use the same forms; "Other map apps" is the phone's chooser with a
+   `geo:` point and the name as its label.
+2. **Dots overlapping where it is dense.** Dots are smaller zoomed out (55% at
+   zoom 12, 85% at 15, full size from 17) and a further 40% smaller where six or
+   more places stand within 40 m. The finger's target is unchanged.
+3. **What open/closed/unknown means was stated nowhere.** The legend (ⓘ on the
+   map, and the order's words under the list's header) now opens with a key:
+   each kind of dot drawn as the map draws it, with its meaning in words (Open
+   now, Closed now, Hours unknown, Food shop, its card is open, known only from
+   Google; with a search the first 10, further down, likely). Rows and the card
+   say "hours unknown" where nobody knows. The colours are unchanged.
+4. **The order of the list wasn't coherent.** One rule, "Recommended": what you
+   searched (places a tag states it of before those only their name suggests),
+   then open now, hours unknown, closed, then nearest. "Nearest" beside it. The
+   order is said under the header ("Open now first, then nearest", "Surest
+   match, then open now, then nearest", "Nearest first").
+5. **The same button twice with a route open.** The way drawn is now offered
+   once: the strip's Route (pressed; a tap clears it) and the map's pill.
+   "Getting there" lists only the other ways ("Or 🚲 4 min"), all as plain text
+   buttons, with no extra "Clear route" (transit too).
+
+Also: confirmations of acts (saved, copied, minutes from here, compare, clear
+recent, timetables, a learned word) are the family's chip at the bottom, with
+Undo where it can be undone. The map's status line keeps only what the app is
+doing. Small things found on the walk: the lit "Nearest" pill without a search
+while the list was actually sorted another way, and the card's strip hiding an
+unknown state (both fixed). Two noticed and left alone: the card's line gives
+the straight-line distance while a drawn route gives the walked one, and
+"Check reviews for …" opens a pin when there is no full address (then the place
+is the one under the pin).
+
+### Phone checks needed (Jim): eumaps
+
+- Open a place with no full address in OSM (e.g. a kiosk, or Killimanjaro if it
+  has none), tap Google Maps: a pin on its exact spot, never a namesake
+  elsewhere. A place with street, number and town: its card in Google Maps.
+  More › Elsewhere says which it will be.
+- Directions in Google Maps (Walk / Bike / Transit under Getting there): the
+  destination is the spot. Share the place: the link in the text opens the same
+  spot. In the app, "Other map apps": the chooser, with your other map apps.
+- Zoom out over a dense centre (zoom 12–14): dots smaller, not piled up; zoom in
+  to 17+: full size. Tapping a small dot still opens the right place.
+- Tap ⓘ on the map: the key first (open now, closed now, hours unknown…), then
+  the sentences. List rows and the card say "hours unknown" where there are no
+  hours.
+- The list header: "Recommended | Nearest", and the line under it says the order
+  ("Open now first, then nearest"; with a search "Surest match, then open now,
+  then nearest"). Search "pizza": open pizzerias nearest first, closed ones after.
+- Open a place, tap Route: the strip shows "🚶 N min" pressed; More: Getting there
+  shows only "Or 🚲 …" (and Transit where there is a timetable), no second walk
+  button, no "Clear route". The strip's button again (or the pill's ×) clears it.
+- Save a place: a chip at the bottom, "Saved on this device… | Undo"; Undo takes
+  it off. Copy coordinates: a chip, no Undo. Minutes from here: a chip with Undo
+  that goes back to where the minutes were measured from.
