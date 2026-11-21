@@ -8,8 +8,12 @@
 
 euview is the family's file viewer: whatever another app hands over with
 "Open with" or Share, and whatever the person opens from euview itself. It
-has no INTERNET permission and no permission of any other kind, and this
-plan keeps it that way.
+has no INTERNET permission, and never will. Since 2026-11-21 it has exactly
+two others, both optional in use and both for one thing: FOREGROUND_SERVICE
+and FOREGROUND_SERVICE_MEDIA_PLAYBACK, so that sound can go on when euview
+is left (see "Sound and video"). Both are granted at install; euview asks
+for nothing at run time, and the service runs only after the person said
+yes. (Plus the family seam's own permission, as every family app has.)
 
 Jim, 2026-11: "euview is absolute shite like even trying to zoom on a
 picture it goes dark … it feels lazy and cheap and has some of the most
@@ -26,7 +30,9 @@ and what is left for Jim to decide.
 
 - **No network, no permissions.** A library is only acceptable if it works
   fully offline and adds nothing to the manifest that stays there. (Media3's
-  own asks are already stripped in euview's manifest.)
+  own asks are already stripped in euview's manifest.) The one exception,
+  Jim's (2026-11-21): the media-playback foreground service for playing
+  on in the background (see "Sound and video").
 - **Embed libraries, don't fork apps.** A forked app brings its own screens,
   which would then have to be reskinned into the family look and kept in step
   with upstream forever. Libraries slot under euview's own screens, in
@@ -222,6 +228,37 @@ maintained) were weighed; either would look unlike eumeter's notes.
 picture-in-picture, remembers where you were. coil-video now gives videos a
 thumbnail in recents and folders.
 
+**Playing on in the background, with lock-screen controls (Jim,
+2026-11-21; `Background.kt`).**
+- *Asked once, only when it matters:* the first time something is playing
+  when the person leaves euview or locks the phone, euview asks when they
+  come back: "Keep playing when you leave?" — Keep playing / No. Either
+  answer is kept; a No (or a tap beside the question) is never asked again.
+  Settings › "Keep playing in the background" changes it at any time.
+- *Yes:* sound, and a video's sound, go on when euview is left or the phone
+  is locked; play/pause and ±10 s sit on the lock screen and in the
+  notification, with the track's title, artist and artwork when it has
+  them, and Stop (which also takes the notification away). A video still
+  goes into its small window when that is on; closing the small window ends
+  the video.
+- *No (or not asked yet):* everything as before — a video pauses when
+  euview is left (unless it went into its small window), a sound goes on for
+  as long as Android lets a background app play, with no controls.
+- *Permissions:* FOREGROUND_SERVICE and FOREGROUND_SERVICE_MEDIA_PLAYBACK,
+  both normal permissions granted at install, needed for Android's
+  media-playback service, the only way to keep playing once the app is off
+  the screen. The notification is a media session's, which Android 13+
+  shows without the notification permission, so POST_NOTIFICATIONS is not
+  asked for (it is explicitly kept out of the manifest). No WAKE_LOCK.
+- *Built on Android's own MediaSession*, not Media3's MediaSessionService.
+  Media3's session module at the player's version (1.5.1) was not on this
+  machine and nothing could be downloaded; the one release there (1.11.1)
+  is built with Kotlin 2.2, which this build (2.0.21) cannot link — the
+  same wall as PdfiumAndroidKt. The player stays ExoPlayer; the service only
+  points at it while the file is open (`NowPlaying`) and ends with it. When
+  the family moves to a newer Kotlin, Media3's session can replace these
+  ~250 lines with the same behaviour.
+
 ## Archives
 
 **Kept: euview's own** (zip, tar, tar.gz, gz through `java.util.zip` and a
@@ -305,8 +342,8 @@ be overwritten (or conflict) at the next sync anyway.
      items there): highlights made in euview would appear in Zotero
      properly. Needs 1(a).
    - (b) Write standard PDF annotations into the PDF itself (Zotero 7 imports
-     annotations it finds in a PDF). PDFium can write them but the wrapper
-     euview uses does not expose it; **MuPDF (AGPL, +12–15 MB) can**, today.
+     annotations it finds in a PDF). **Built 2026-11-21 with pdf.js's own
+     editor** (see "PDF"); MuPDF was not needed.
    - (c) Read-only, as now.
 3. **The desktop**: euview is phone-first. On the desktop, Zotero's local
    API is right there on the same machine; a desktop euview could read it
@@ -314,8 +351,8 @@ be overwritten (or conflict) at the next sync anyway.
 
 ## Other decisions for Jim
 
-1. **Annotating PDFs in euview** at all (highlight, note, ink) — the MuPDF
-   question above. Today euview reads annotations; it does not make them.
+1. **Annotating PDFs in euview: settled 2026-11-21** — yes, with pdf.js's
+   own editor, written into the PDF (no MuPDF needed). See "PDF".
 2. **Office fidelity.** Keep content-first readers (now), or accept a very
    large engine for true layout. Recommended: keep, and hand off with Open
    with.
@@ -364,7 +401,8 @@ engine's licence file ships inside the APK beside it
 (`assets/engines/pdfjs/LICENSE`, `assets/engines/foliate/LICENSE`, and the
 wasm decoders' `LICENSE_*` files).
 
-**Still no permission.** The manifest keeps no permission at all. Each
+**Still no network.** The engines need no permission (the manifest's two,
+since 2026-11-21, are the media player's: see "Sound and video"). Each
 engine runs in a WebView (`Engines.kt`) with:
 - no file or content access, no storage and no zoom of its own;
 - network loads blocked;
@@ -450,10 +488,48 @@ rebuilds the view twice, then says so, instead of crashing euview.
   - a password prompt;
   - links out of the file go to the chooser.
 
-  The page you were on is remembered per file. Not built: annotations
-  (pdf.js's editor is present but switched off), forms are shown but not
-  saved, and there is no Zotero annotation overlay on the page (they are
-  listed on the item instead).
+  The page you were on is remembered per file.
+
+  **Annotating (Jim, 2026-11-21: "if it can be done relatively
+  robustly").** pdf.js's own annotation editor (`AnnotationEditorUIManager`,
+  the one Firefox ships, desktop and Android), driven from euview's bar:
+  - the pen in the bar opens a row of tools: **Highlight** (over words: hold
+    and drag to select; elsewhere: a free stroke), **Text** (tap where it
+    goes, type), **Draw**, **Picture** (the system's own picker; the
+    picture goes in the middle of the page in view, then moves and resizes).
+    The chosen tool tapped again puts it down, to scroll and read. While
+    annotating, Find, Contents, Pages and Night step aside.
+  - each tool's colours (pdf.js's five highlight colours; five inks for
+    text and drawing) and a drawing's thickness, remembered per tool;
+  - **Undo** and **Redo** (pdf.js's own command stack). A placed annotation
+    selected shows pdf.js's own small toolbar (delete, colour);
+  - annotations already in the file (made in Zotero, Acrobat or anywhere)
+    are drawn as before and **kept** when saving; those of a kind pdf.js
+    edits (highlights, ink, text, pictures) can also be moved or deleted
+    while annotating;
+  - **saved into the PDF itself** (`saveDocument`: the file as it was,
+    byte for byte, with the changes appended — an incremental update, so a
+    signed PDF keeps its signed part). The office editor's rules: **Save**
+    only with a real write grant (the toast says the file itself now holds
+    them); otherwise, and always beside it, **Save a copy…** in a place the
+    person picks (the toast names the copy). A file lent to read says so
+    under the row. Filled-in form fields are saved the same way.
+  - **never silently lost:** any stroke counts as unsaved at once (even
+    before its tool is put down). Leaving asks first ("Discard changes?"),
+    now also for a file another app handed over (Back there used to leave
+    without asking — that was true of office edits too, and is fixed for
+    both). A theme change, Night or turning the phone never reloads the
+    page. If the page engine itself is killed by the system, euview says
+    the unsaved annotations went with it. As with office edits, euview
+    being closed by the system in the background still loses them.
+  - Left out: **comments** (pdf.js 6.5's comment tool needs the full
+    viewer's comment sidebar and dialog, which the component does not
+    include) and **signatures** (the same: the signature dialog and store
+    are the full viewer's). Typing a note is the Text tool.
+
+  Print prints the file as last saved: unsaved annotations are not on the
+  paper. There is no Zotero annotation overlay on the page (they are listed
+  on the item instead).
 - **Books** (`BookEngine.kt`, `assets/host/book-host.mjs`): EPUB, MOBI,
   AZW3, FB2/FBZ and CBZ as pages, in the family's ground and ink and
   euview's text size. The bar provides:
@@ -536,7 +612,23 @@ rebuilds the view twice, then says so, instead of crashing euview.
 - The PDF page's refit on resize was run in headless Chrome against the
   fetched pdf.js: page 385 → 784 → 385 px as the frame widened and
   narrowed (the previous page stayed at 385).
-- The APK still asks no permission but the family seam's.
+- The APK asks no permission but the family seam's and, since 2026-11-21,
+  FOREGROUND_SERVICE + FOREGROUND_SERVICE_MEDIA_PLAYBACK (checked in the
+  merged manifest: no INTERNET, no POST_NOTIFICATIONS, no WAKE_LOCK).
+- **PDF annotating, in headless Chrome against the fetched pdf.js 6.5.438**
+  (no network; the host page served from a local folder, euview's bridge
+  stood in by a script, touch and mouse sent through Chrome's DevTools as
+  real input): on a PDF carrying a Square and a sticky note made
+  "elsewhere", a drawing (red, then a second stroke undone), a text box
+  typed into, a free highlight with a finger, a highlight over words
+  selected with the mouse, and a picture through the pick route were made
+  and saved; the saved file, read back, held the Square, the note, Ink,
+  FreeText, Highlight, Ink (the free highlight) and Stamp. Opened again,
+  everything was drawn; one more drawing saved straight from the Draw tool
+  (committed first) kept all eight. A 2.6 MB PDF came back in four pieces
+  over the bridge, its first 2,641,253 bytes identical to the original. A
+  cancelled picture and a non-picture were refused without leaving an
+  empty box. The page reported no errors.
 
 ### Daily-use pass (2026-11-20): what was walked and what is left
 
@@ -567,13 +659,42 @@ read (books) on Recent rows; Zotero's search across the whole library,
 with tags and every creator; Print for office files and text; several
 pictures shared at once. Each is described in its section above.
 
+Built 2026-11-21 (Jim's decisions of the day; compiled, unit-tested and,
+for the PDF page, run in headless Chrome; not yet seen on a phone): PDF
+annotating ("PDF") and playing on in the background ("Sound and video").
+Phone checks:
+1. A PDF from Files (Save offered): pen → Draw a line, Undo it, draw again;
+   Text: tap, type; Highlight: hold on a word, drag the handles — does it
+   turn into a highlight when you let go? Picture: pick a photo (JPEG/PNG).
+   Save: the toast says the file itself holds them; reopen it in euview and
+   in another PDF app: all there, and an annotation made elsewhere before
+   still there.
+2. A PDF attachment from mail (lent to read): the line under the tools says
+   so; only "Save a copy…" is offered; the toast names the copy.
+3. With unsaved annotations: Back (both from the start screen and from a
+   file handed over by mail) asks "Discard changes?"; turning the phone, the
+   theme switching, Night: nothing lost.
+4. Pinch to zoom and scroll with a tool in hand (two fingers), and with the
+   tool put down (tap it again): one finger scrolls.
+5. Play a song, lock the phone: the first time, nothing on the lock screen;
+   unlock and come back to euview: asked once. Keep playing → lock again:
+   the song goes on, with play/pause and ±10 s on the lock screen and in
+   the shade; Stop takes the notification away. On Android 13+: the
+   controls show although euview was never given the notification
+   permission (if they don't, the media session exemption failed and
+   POST_NOTIFICATIONS is needed after all).
+6. Answer No on another install (or switch it off in Settings): a video
+   pauses when you leave, and the question never comes back.
+7. A video with background on: leave euview (small window on) — the small
+   window; close it — the video stops. Lock the phone — its sound goes on.
+
 Proposals (taste, not built; for Jim):
 - a larger text step (1.4×) and a sepia ground for books.
 
 
 ### Not built yet (the next stages, EUVIEW_BASE.md §5.2)
 
-- PDF and EPUB annotation (waits on the AGPL decision below).
+- EPUB annotation. (PDF annotating is built: see "PDF".)
 - Reading aloud, and dictionary.
 - Picture editing (crop and rotate).
 - 7z/RAR archives.
@@ -599,10 +720,11 @@ Proposals (taste, not built; for Jim):
    export) and opens its files; it adds no sync of its own. Carrying Zotero
    through eusync stays a possible future, not a plan.
 4. **Collabora**: settled 2026-11-20 — euoffice is Collabora (docs/EUOFFICE.md).
-5. **Where annotations go:** follows from 3 — annotating is Zotero's job,
-   in Zotero's apps. Still open only if Jim wants annotating inside euview
-   too (then: into the PDF file itself). With that, item 1 (Zotero's AGPL
-   reader) has no reason left; plain pdf.js stays unless Jim says otherwise.
+5. **Where annotations go: settled (Jim, 2026-11-21).** PDFs have purposes
+   beyond journal articles: euview annotates them with pdf.js's own editor,
+   into the PDF file itself (see "PDF"). Zotero stays the citation workflow
+   for now, in Zotero's apps. Item 1 (Zotero's AGPL reader) has no reason
+   left; plain pdf.js stays unless Jim says otherwise.
 6. **Node on the build machine.** This is not needed today: everything is
    prebuilt. Zotero's reader, if chosen, has no prebuilt Android bundle, so
    it would need Node for `npm run build:android` (or an artefact built
