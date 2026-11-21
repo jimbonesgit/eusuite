@@ -471,6 +471,17 @@ Phone checks (eumessages):
 - Search "word1 word2" in either order finds a conversation where they are in different messages; the line under it shows the message.
 - Scroll a long inbox quickly: faces stay put, no initial-then-face flicker on rows coming back.
 
+Proposals taken up (eumessages, same day):
+- **Done:** the welcome page has a quiet second line, "Or make eumessages the SMS app" (a text link under the one tonal button). It opens Settings at Text messages. Shown only where the phone can have an SMS app and eumessages isn't it already.
+- **Done:** Settings › Rounds, Sending, Mirror and Appearance are four groups under their own headings. They used to be one block under "Mirror". When messages reach you and how they go out come first, right after the delivery switches, then the mirror, then the look.
+- **Done:** deleting one text conversation now says what happens: "Removes “X” from eumessages only. The texts stay in the phone's message store, where other text apps still show them." It was true already (`Store.deleteConv` touches only eumessages' own tables and files). The row menu and the selection bar now use one sentence (`deleteWords`, Selecting.kt).
+- **Done:** the desktop's `loaded` reads the store off the window's thread, as the phone does (`produceState` on IO; the last value stays on screen while the next is read). The thread pane is keyed by conversation and waits for its first read, so "gone" is never mistaken for "not read yet".
+
+Phone checks (these changes):
+- With notification access off and an empty inbox: "Or make eumessages the SMS app" under the button. It opens Settings scrolled to Text messages. There is no such line once eumessages is the SMS app.
+- Settings: Rounds, Sending, Mirror, Appearance each under its own heading.
+- A text conversation's menu › Delete… shows the "from eumessages only" sentence. Desktop: opening conversations and typing in search feel the same or smoother; a conversation opens on its last message.
+
 ### euhome (`euhome/`)
 
 | Flow | Verdict |
@@ -488,6 +499,14 @@ Proposals (euhome):
 Phone checks (euhome):
 - Refuse Nearby devices twice, then "Allow…" → euhome's app info page opens.
 - The new "Other apps' widgets" section reads right.
+
+Proposals taken up (euhome, same day):
+- **Done:** euhome follows the phone's light or dark (`isSystemInDarkTheme()` into eu-look's `EuFamily`, system bar icons to match). It was `EuFamily(dark = true)`.
+- **Done:** under "Other apps' widgets", each widget euhome holds is listed (app · widget, "On eumeter's home now" when it is on show), with Release. Release asks first, then does exactly what eumeter's "delete" does when a tile goes: the surface is let go and the binding deleted (`Hosted.release`). A tile that still shows it then hears "This widget is no longer here" on its next look (within 20 s, or on coming back) and shows that.
+
+Phone checks (these changes):
+- Phone in light mode: euhome's page is light, with readable status bar icons. In dark mode it is dark.
+- With a widget on eumeter's home: it is listed as "On eumeter's home now". Release → confirm → the tile says the widget is no longer here. Adding it again from eumeter's home works.
 
 ### eusync (`eusync/`, `eusync-desktop/`, `eusync-core/`)
 
@@ -519,6 +538,22 @@ Phone checks (eusync):
 - Record card after a good carry: "Last carried N min ago · …"; in airplane mode a Quick sync keeps the last real carry's time ("failed: … · last carried …" or "waiting…"), never "Last try · <old time>". Room rows and room screen the same.
 - eumeter Settings without eusync: neutral grey "eusync isn't installed: your record stays on this phone only, which is fully supported"; "Back up now" ends without "eusync called to carry"; room settings dialog shows no eusync line or Share button (with eusync: both, and Share opens eusync on the room).
 - Desktop: the room card's time updates; a failed full check reads "failed: …"; history detail names files in words; eumeter shows nothing of eusync when `/opt/eusync` is absent.
+
+Proposals taken up (eusync, never forced, same day):
+- **Done:** the phone tutorial's "Other devices & sharing — eusync" page appears only when eusync is installed. Without it, the folder page doesn't mention eusync either.
+- **Done:** the legacy cloud-migration prompt on eumeter's home appears only with eusync installed. The move hands the carrying to eusync, so without it the move would quietly end the person's cloud copy. Without eusync the prompt just waits; it is not dismissed. Its button is "Set it up", no longer "Set it up (recommended)". The record-move flow's last dialog says "open eusync" only when eusync is there; otherwise it ends with "Done".
+- **Done:** Manage › Rooms says "Join a room from a folder…" / "Share to a folder…" and doesn't mention eusync's invite codes unless eusync is installed. With eusync installed, the "(no eusync)" labels stay: they tell the two mechanisms apart.
+- **Done:** eufiles (phone and desktop, shared ui-core screens) offers "Back up with eusync" only with eusync installed (`FilesHost.eusyncHere`). A folder whose backup is already on keeps its switch, so it can be turned off. Without eusync, the folder strip, Settings, "What the marks mean" and eumeter-folder delete/refusal texts don't say eusync carries anything (`RecordParts.whyNot` / `rawDeleteWords` take `eusync`; tested).
+- **Done:** developer leftovers are folded away. eusync phone: "build <time>" is no longer under the name, and "Drive sharing test" is no longer in the foot links. Both now sit in Settings › Checks › Diagnostics, a fold that starts closed (eu-look `EuFoldHeader`). eusync desktop: the Drive file-id test field moved to the foot of the Google Drive card, under a closed Diagnostics fold. eumeter's own "build <time>" line in its Settings was left to the agent reordering those screens (their diagnostics fold).
+- **Done:** the desktop welcome's two same-doing cards are now one: "I already use eumeter — here or on another device". The carrier is picked next either way: a record already there flows down, one here goes up.
+- **Done (phone):** Settings › Your record › "Full check on Wi-Fi only" (off by default). With it on and the phone on a metered network, no unattended walk runs: the nightly one, or a periodic escalation into one. The 6-hourly pass stays quick, and an escalation says "the full check waits for Wi-Fi". Quick passes still use any network. A hand-pressed Full check always runs. Gate: `Net.holdFullCheck`, read by `RoomSync.walkRetryOk` (every unattended walk passes through it) and the worker's walk-due test. The merge engine is unchanged. Big single transfers inside a quick pass are not held: that would need the engine. **Not on the desktop:** Linux gives no portable "metered" signal without NetworkManager, and the desktop mostly lives on Wi-Fi or a cable.
+
+Phone checks (these changes):
+- Without eusync installed: the tutorial (Settings › tour) has no eusync page. Manage › Rooms buttons have no "(no eusync)". eufiles shows no "Backup…" on a folder and no "Back up with eusync" in its Settings. A legacy cloud-folder record gets no home prompt.
+- With eusync installed: all of the above as before.
+- eusync: the header has no build line. The foot links have no "Drive sharing test". Settings › Checks › Diagnostics opens to both.
+- eusync › Settings › "Full check on Wi-Fi only" on, on mobile data overnight: history shows quick passes only. On Wi-Fi the nightly check runs. Full check pressed by hand on mobile data runs.
+- Desktop eusync, first run: one "I already use eumeter — here or on another device" card, then the wizard.
 
 ### Second pass: standing rules applied (2026-11-21)
 
