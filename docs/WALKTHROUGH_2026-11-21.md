@@ -84,18 +84,49 @@ Proposals (eulock):
 
 | Flow | Verdict |
 |---|---|
-| Browse | **works.** Home: the phone's usual places, linked folders, eumeter's; crumbs, one Back = one step, tabs on the desktop. |
+| Browse | **was broken, rebuilt (evening, below).** Jim on the phone: Back closed the app instead of going up; the arrow climbed folders never visited. |
 | Open / Open with (system chooser, never forced) | **fixed.** The phone opened every file in euview whenever euview was installed, ahead of the person's default app — against "never force family apps". Open now goes to the person's default (or Android's chooser where none is set), euview being one of the offers; also for a file inside an archive and a note's readable copy. "Open with…" is Android's chooser. On the desktop "Open with…" only ran xdg-open, the same as Open: it is no longer offered there (the folders-manager sheet says "Open") — `FilesHost.canOpenWith`. |
 | Share | **works.** ⋮ › Share (one or several, Android's share sheet); not on the desktop (nothing to share to). |
 | Rename, move | **works.** ⋮ › Rename; Cut/Copy + Paste, or the manager's "Move to…"; a move or copy has Undo. |
 | Delete with undo or confirm | **works.** Always asked first, saying where it goes ("eufiles' trash — 30 days" or "for good" for a picker folder); then an Undo bar where a trash holds it; eumeter's things are never deleted as files (eumeter is asked). |
 | Search | **works.** The magnifier on any folder: this folder, or "Subfolders"; on home "Find a file" across every known folder and device. |
 | Grid / list | **works.** The icon at the end of the sort strip, per folder; the gear on home sets the default. |
-| eumeter's record view | **works (by reading).** Connect once ("Connect eumeter's folder?"), then cabinets and rooms read-only, notes as readable copies with "Edit in eumeter". |
+| eumeter's record view | **was bad, rebuilt (evening, below).** Jim: led by tiny Bluetooth-style tiles; the grid the same list wrapped; a note "opened a new version"; Back from it dropped him on eumeter's home. |
 
 Proposals (eufiles):
 - A real "Open with…" on the desktop (the apps `gio mime` lists for the type, in a picker).
   **Built (2026-11-21, 16c1616):** eu-desk `DesktopApps` reads the apps for the type from the desktop files (`$XDG_DATA_HOME`, `$XDG_DATA_DIRS`, snap/flatpak exports) and mimeapps.list in the spec's order (defaults, added, removed; `Hidden`, `OnlyShowIn`/`NotShowIn`, `TryExec`, localised names); the dialog (ui-core's `FoldedGroups`) shows the person's default first, marked, every other app behind one "Other apps" fold, with search past 8. It opens through the app's own Exec line without a shell (terminal apps via `gio launch`), remembers and changes nothing. Family apps are only listed where the system lists them. Back on the ⋮ menu and the folders manager's sheet.
+
+#### eufiles rebuilt: navigation, the record, notes (2026-11-21, evening)
+
+Design and causes: docs/EUFILES_RECORD_OPS.md §7. Built from code reading and
+unit tests; **nothing here ran on a phone or a desktop** (no install, no launch).
+
+| What Jim hit | Cause | Now |
+|---|---|---|
+| Back closed the app | A place opened from a tile, the widget or another app was the only screen in the history; a second open stacked a second eufiles; Back was six handlers ordered by composition | The history starts at eufiles' top with the place on it; eufiles is singleTop and a second open is a step in the open window; ONE back handler runs the chain (drawer → what the screen holds → history → extra tab → leave) |
+| Up climbed storage › 0 › … | The bar's arrow was Up, not Back; crumbs always began at the root | The arrow is Back everywhere; the crumbs go up: ⌂ (the top) › … › Pictures › 2024 — a jump's crumbs start where it landed, "…" unfolds the rest; a crumb you came down from is a return, not a new step |
+| Bluetooth tiles first | The record listed home's tile order, which starts with controls | Grouped by kind: Cabinets, Rooms, Notes & to-dos, Tracking, Alarms timers & reminders, then "On home only" (apps, quick settings, spacers) folded closed; home's order inside each |
+| Grid = the list wrapped | Same rows, small tiles | Large tiles two to a row, each kind under its header; a cabinet's or room's tile lists the first things inside |
+| A note "opened a new version" | The editor's dirty check compared raw stored text with its rebuilt pages; a paged note stored with blank lines after headings was "dirty" untouched, and leaving saved a version (with the room's session) | Dirty only when the note reads differently through the editor's pages (`sameDoc`); opening never writes |
+| Back from the note → eumeter's home | The link opened in eumeter's main activity: the launcher's task | eumeter's new link window (`FamilyLinkActivity`) opens inside eufiles' task; Back returns to eufiles. Row menu › **Versions** opens eumeter's log narrowed to the note |
+
+Phone checks (Jim):
+- Open eufiles from the launcher. Drawer › Pictures, open a sub-folder: crumbs read ⌂ › … › Pictures › 2024. Back (gesture and button) → Pictures → eufiles' top → leaves. The top-left arrow does the same.
+- Tap "…" in the crumbs: the whole path shows; tap "0": it opens; Back returns to 2024.
+- A bookmark from the eufiles widget, or a folder tile on eumeter's home: the folder opens; Back → eufiles' top, not out of the app. Tap the widget again while eufiles is open: the folder opens in the same window, Back returns to where you were.
+- Phone storage › DCIM › Camera, tap crumb "Internal storage" (or the root's name): you're there; Back → eufiles' top (not back down into Camera).
+- Long-press a file (select), search, open the drawer: each Back puts away one of them first.
+- Open a PDF: it opens in your default app; Back returns to the same folder at the same scroll.
+- eumeter › Your record: Cabinets, Rooms, Notes & to-dos, Tracking … each under a header; "On home only" is closed at the bottom and opens in place. Rows read "12 versions · edited 2 h ago", "Number · 340 entries · last 3 days ago".
+- Switch to grid: two large tiles to a row; a cabinet's tile lists a few things inside.
+- In a room with sessions (none running), tap a note: eumeter's editor shows it; Back → eufiles' record, same place and scroll. eumeter's own log shows no new version from that visit.
+- A note's ⋮ › Versions: eumeter's log of that note; tap a version's Edit, then Back twice → eufiles.
+- eumeter as the home app: press Home after all this — eumeter's home as usual, no note window left over it.
+
+Desktop checks (Jim):
+- A folder: the arrow, Alt+Left and the mouse's back button go back through the history; Alt+Up / Backspace and the crumbs go up; ⌂ goes to the top.
+- Record › a note's ⋮ › Versions: eumeter (running) shows the note's history.
 
 ### Phone checks needed (Jim) — these four apps
 
