@@ -135,11 +135,12 @@ class ProjectionPushTest {
         assertEquals(listOf("home/plan.md"), r.pulledPaths)
     }
 
-    /** Mid-migration: the old copy and the new one side by side — neither pushed, no conflict, and
-     *  the old one's removal (the phone's clean-up) travels as a deletion. */
+    /** Mid-migration, the far side already holding the new copies (another device rendered them there): neither
+     *  pushed, no conflict, and the old one's removal (the phone's clean-up) travels as a deletion. */
     @Test fun `old and new copies coexist then the old one goes`() {
         for (p in listOf("groceries.md", "Work/plan.md")) {
             remote.files["cabinets/$p"] = "old place".toByteArray()
+            remote.files["home/$p"] = "new place".toByteArray()
             writeLocal("cabinets/$p", "old place")
             writeLocal("home/$p", "new place")
         }
@@ -152,6 +153,69 @@ class ProjectionPushTest {
         assertFalse("the clean-up's deletion reached the remote", remote.files.containsKey("cabinets/groceries.md"))
         assertFalse(remote.files.containsKey("cabinets/Work/plan.md"))
         assertTrue(File(localDir, "home/groceries.md").exists() && File(localDir, "home/Work/plan.md").exists())
+    }
+
+    /**
+     * TWO SIDES, ONE COPY EACH (2026-11-21). This device moved its copy to
+     * home/ and removed the old one — but renderings are never pushed, so
+     * the far side has no home/ copy: the old place is its ONLY copy of the
+     * note. The deletion must not travel, and must not come back either.
+     */
+    @Test fun `an old copy is never deleted from a side that has no new copy`() {
+        remote.files["cabinets/Work/plan.md"] = "old place".toByteArray()
+        writeLocal("cabinets/Work/plan.md", "old place")
+        sync()
+        writeLocal("home/Work/plan.md", "new place")
+        File(localDir, "cabinets/Work/plan.md").delete()
+        val r = sync()
+        assertTrue("the far side keeps its only copy", remote.files.containsKey("cabinets/Work/plan.md"))
+        assertEquals(emptyList<String>(), r.deletedPaths)
+        assertFalse("and it is not pulled back here", File(localDir, "cabinets/Work/plan.md").exists())
+        // once a home/ copy is on the far side, the old one may go there too
+        remote.files["home/Work/plan.md"] = "new place".toByteArray()
+        sync()
+        assertFalse(remote.files.containsKey("cabinets/Work/plan.md"))
+        assertTrue(remote.files.containsKey("home/Work/plan.md"))
+    }
+
+    /** A local folder that cannot be listed is not a folder whose files were deleted: the walk stops, nothing goes. */
+    @Test fun `a failed local listing deletes nothing anywhere`() {
+        for (p in listOf("home/Work/plan.md", "home/Work/scan.pdf", "data.json")) {
+            remote.files[p] = "x".toByteArray()
+            writeLocal(p, "x")
+        }
+        sync()
+        val work = File(localDir, "home/Work")
+        assertTrue(work.setReadable(false) && work.setExecutable(false))
+        try {
+            if (work.listFiles() != null) return // running as root: the fault cannot be staged here
+            val failed = runCatching { sync() }
+            assertTrue("the run stops", failed.isFailure)
+            assertTrue(remote.files.containsKey("home/Work/plan.md"))
+            assertTrue("the person's own file stays on the far side", remote.files.containsKey("home/Work/scan.pdf"))
+        } finally {
+            work.setReadable(true); work.setExecutable(true)
+        }
+        sync()
+        assertTrue(remote.files.containsKey("home/Work/scan.pdf"))
+    }
+
+    /** A listing that comes back SHORT without saying so (a SAF provider's partial answer): the second look before
+     *  a deletion travels finds the file still here. */
+    @Test fun `a short listing does not delete the far copy`() {
+        writeLocal("home/Work/scan.pdf", "mine")
+        sync()
+        assertTrue(remote.files.containsKey("home/Work/scan.pdf"))
+        val inner = FileTree(localDir)
+        val short = object : LocalTree by inner {
+            override fun files(): Set<String> = inner.files() - "home/Work/scan.pdf"
+            override fun listedFiles(): Set<String>? = files()
+            override fun statAll(): Map<String, String>? = inner.statAll()?.minus("home/Work/scan.pdf")
+        }
+        val r = MirrorSync(short, remote).sync(state)
+        assertEquals(emptyList<String>(), r.deletedPaths)
+        assertTrue(remote.files.containsKey("home/Work/scan.pdf"))
+        assertTrue(File(localDir, "home/Work/scan.pdf").exists())
     }
 
     @Test fun `the user's own files in a cabinet still sync both ways`() {

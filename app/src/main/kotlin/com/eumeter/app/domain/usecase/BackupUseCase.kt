@@ -29,6 +29,8 @@ import com.eumeter.app.domain.sync.IngestPlanner
 import com.eumeter.app.domain.sync.Journal
 import com.eumeter.app.domain.sync.MergeCore
 import com.eumeter.app.domain.sync.RecordExport
+import com.eumeter.common.EmptyFolderSweep
+import com.eumeter.common.SafeRetire
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -3143,7 +3145,7 @@ class BackupUseCase @Inject constructor(
             if (proj.unchanged(label, files)) return@forEach
             // nothing to write (only kept originals, wherever they stand): no folder made for them
             if (files.values.all { it === PRISTINE_KEEP }) return@forEach
-            val dir = cabinetDir(rid, segments, create = true) ?: return@forEach
+            val dir = cabinetDir(rid, segments, create = true) ?: run { projectionFolderMissed = true; return@forEach }
             val listing = dir.listFiles()
             files.forEach { (name, content) ->
                 // Already right on disk — a pristine import, or one adopted
@@ -3168,27 +3170,19 @@ class BackupUseCase @Inject constructor(
         // path it no longer writes (the note moved, was renamed, archived or
         // deleted) is removed — and nothing else in those folders is touched.
         // The same prune moves the OLD root (cabinets/) over to home/: a copy
-        // there goes only once its new copy is on disk (RecordPaths.prunable).
+        // there goes only once its new copy reads back as written (SafeRetire).
         // Its own method: performBackup is at the JVM method-size limit.
-        pruneStaleProjections(expectedCabinetKeys, roomDirNames) { rid, segs, create -> cabinetDir(rid, segs, create) }
+        val projectionSpots = pruneStaleProjections(expectedCabinetKeys, roomDirNames) { rid, segs, create -> cabinetDir(rid, segs, create) }
         // Retire the pre-cabinet folders: standing-notes/ at the top level
-        // and inside each room held only regenerated projections, all of
-        // which now live under cabinets/. Emptied, then removed.
-        fun retireStandingNotes(parent: DocumentFile, listing: Array<DocumentFile>, label: String) {
-            val legacy = listing.firstOrNull { it.isDirectory && it.name == "standing-notes" } ?: return
-            runCatching {
-                pruneProjections(legacy, emptySet())
-                // only when its provider confirms it is empty: a failed listing reads as empty (EmptyFolderSweep)
-                removeEmptyFolders(legacy)
-                manifest?.entries?.keys?.filter { it.startsWith("$label/") }
-                    ?.forEach { manifest?.entries?.remove(it) }
-                diag("CABINET retired $label/")
-            }
-        }
-        retireStandingNotes(root, rootFilesHealed, "standing-notes")
+        // and inside each room held only regenerated projections, which now
+        // live under home/. Copy, confirm, then remove (SafeRetire): a file
+        // goes only when it is still exactly what this app wrote and its
+        // note's copy under home/ reads back as written; the folder goes
+        // only when its provider confirms it empty.
+        runCatching { retireStandingNotes(root, rootFilesHealed, "", expectedCabinetKeys, projectionSpots) }
         roomDirCache.forEach { (rid, dir) ->
             val label = roomDirNames[rid] ?: return@forEach
-            if (dir != null) retireStandingNotes(dir, dir.listFiles(), "rooms/$label/standing-notes")
+            if (dir != null) runCatching { retireStandingNotes(dir, null, "rooms/$label/", expectedCabinetKeys, projectionSpots) }
         }
 
         if (!proj.unchanged("exports", exportFiles)) {
@@ -4117,76 +4111,191 @@ class BackupUseCase @Inject constructor(
         return mf.entries.containsKey(old)
     }
 
+    /** True when a projection folder could not be had this run (see [pruneStaleProjections]). A field: performBackup is at the JVM method-size limit. */
+    private var projectionFolderMissed = false
+
+    /** Where a projection key's file stands now. */
+    private sealed interface Spot {
+        class At(val doc: DocumentFile) : Spot
+        /** Confirmed absent: no such folder, or its folder listed (confirmed) without the file. */
+        data object Gone : Spot
+        /** Cannot tell — a listing failed, or several files bear the name: leave everything as it is. */
+        data object Unknown : Spot
+    }
+
+    /** Finds projection files by manifest key, never creating anything; one listing per folder per run. */
+    private inner class ProjectionSpots(
+        private val roomDirNames: Map<Long, String>,
+        private val cabinetDir: (Long?, List<String>, Boolean) -> DocumentFile?,
+    ) {
+        private val listings = HashMap<String, List<DocumentFile>?>()
+
+        fun find(key: String): Spot {
+            val name = key.substringAfterLast('/')
+            val pinned = manifest?.entries?.get(key)?.third
+                ?.let { runCatching { DocumentFile.fromSingleUri(context, Uri.parse(it)) }.getOrNull() }
+            if (pinned != null && runCatching { pinned.exists() && pinned.isFile && pinned.name == name }.getOrDefault(false)) {
+                return Spot.At(pinned)
+            }
+            val (prefix, inner) = com.eumeter.common.RecordPaths.split(key)
+            if (inner.isEmpty()) return Spot.Unknown
+            val label = com.eumeter.common.RecordPaths.roomLabel(prefix)
+            val rid: Long? = if (label == null) null else roomDirNames.entries.firstOrNull { it.value == label }?.key ?: return Spot.Unknown
+            val dirKey = key.substringBeforeLast('/')
+            if (!listings.containsKey(dirKey)) {
+                val dir = runCatching { cabinetDir(rid, inner.dropLast(1), false) }.getOrNull() ?: return Spot.Gone
+                listings[dirKey] = listChildren(dir)
+            }
+            val kids = listings[dirKey] ?: return Spot.Unknown
+            val hits = kids.filter { runCatching { !it.isDirectory && it.name == name }.getOrDefault(false) }
+            return when (hits.size) { 0 -> Spot.Gone; 1 -> Spot.At(hits[0]); else -> Spot.Unknown }
+        }
+
+        fun read(doc: DocumentFile): ByteArray? = runCatching {
+            context.contentResolver.openInputStream(doc.uri)?.use { it.readBytes() }
+        }.getOrNull()
+
+        /** The copy at [key] reads back exactly as this app last wrote it there. */
+        fun confirmed(key: String): Boolean {
+            val want = manifest?.entries?.get(key)?.first?.takeIf { it.isNotEmpty() } ?: return false
+            val doc = (find(key) as? Spot.At)?.doc ?: return false
+            val bytes = read(doc) ?: return false
+            return sha(bytes.toString(Charsets.UTF_8)) == want
+        }
+
+        /** Copy, confirm, then remove (SafeRetire): [doc] at [key] goes only if it is still what this app wrote
+         *  there and every key in [replacements] reads back as written. */
+        fun retire(key: String, doc: DocumentFile, replacements: List<String>): SafeRetire.Outcome {
+            if (replacements.drop(1).any { !confirmed(it) }) return SafeRetire.Outcome.KEPT_UNCONFIRMED
+            return SafeRetire.retireCopy(
+                read = { read(doc) },
+                writtenSig = manifest?.entries?.get(key)?.first,
+                sigOf = { sha(it.toString(Charsets.UTF_8)) },
+                replacement = replacements.firstOrNull()?.let { nk ->
+                    SafeRetire.Replacement(
+                        read = { (find(nk) as? Spot.At)?.let { read(it.doc) } },
+                        writtenSig = manifest?.entries?.get(nk)?.first,
+                    )
+                },
+                delete = { doc.delete() },
+            )
+        }
+    }
+
     /**
      * The manifest-driven prune of performBackup's projections, extracted
      * (method-size limit). A file this app wrote under a record's home/ (or
      * the old cabinets/) that it no longer writes is removed; nothing else
      * in those folders is touched.
      *
-     * THE MOVE TO home/ (2026-11-20) rides on it: every copy this app wrote
-     * at the old root is stale now, and goes — but only once its new copy is
-     * on disk ([com.eumeter.common.RecordPaths.prunable]), so a note's
-     * readable copy is never missing from both places. Idempotent: the next
-     * run finds nothing stale there. Once something at the old root went,
-     * its emptied folders are removed too (empty ones only: the person's
-     * own files keep theirs).
+     * COPY, CONFIRM, THEN REMOVE (Jim, 2026-11-20; SafeRetire):
+     *  - THE MOVE TO home/: a copy at the old root goes only once its new
+     *    copy under home/ reads back exactly as written — never missing from
+     *    both places, and never on the strength of a listing alone;
+     *  - every stale copy (old root, renamed, moved, archived or deleted
+     *    note) goes only while it still holds exactly what this app wrote
+     *    there — so every word of it is in the record. One edited by hand
+     *    since is the person's: kept, and forgotten by the manifest;
+     *  - a note renamed or moved at the new root: its old file waits for a
+     *    run in which every projection folder could be written;
+     *  - anything unreadable, unlistable, ambiguous or refused stays, and
+     *    the next run tries again.
+     * Once something at the old root went, its emptied folders are removed
+     * too — only those its provider confirms empty (EmptyFolderSweep).
      */
     private fun pruneStaleProjections(
         expected: Set<String>,
         roomDirNames: Map<Long, String>,
         cabinetDir: (Long?, List<String>, Boolean) -> DocumentFile?,
-    ) {
-        val mf = manifest ?: return
-        fun ridOf(prefix: String): Pair<Boolean, Long?> {
-            val label = com.eumeter.common.RecordPaths.roomLabel(prefix) ?: return true to null
-            val rid = roomDirNames.entries.firstOrNull { it.value == label }?.key
-            return (rid != null) to rid
-        }
-        val listings = HashMap<String, Set<String>>()
-        fun onDisk(path: String): Boolean {
-            val (prefix, inner) = com.eumeter.common.RecordPaths.split(path)
-            val (known, rid) = ridOf(prefix)
-            if (!known || inner.isEmpty()) return false
-            val dirKey = path.substringBeforeLast('/')
-            val names = listings.getOrPut(dirKey) {
-                runCatching { cabinetDir(rid, inner.dropLast(1), false)?.listFiles()?.mapNotNull { it.name }?.toSet() }
-                    .getOrNull().orEmpty()
-            }
-            return inner.last() in names
-        }
+    ): ProjectionSpots {
+        val at = ProjectionSpots(roomDirNames, cabinetDir)
+        val holdRenames = projectionFolderMissed
+        projectionFolderMissed = false
+        val mf = manifest ?: return at
         val stale = mf.entries.keys.filter { key ->
             com.eumeter.common.RecordPaths.isProjectionArea(key) && key !in expected
         }
-        val now = com.eumeter.common.RecordPaths.prunable(stale, expected, ::onDisk)
-        if (now.size < stale.size) diag("CABINET ${stale.size - now.size} old-root cop(ies) wait for their home/ copy")
         val emptied = HashSet<String>()
-        for (key in now) {
-            val pinned = mf.entries[key]?.third
-            val deleted = runCatching {
-                val doc = pinned?.let { DocumentFile.fromSingleUri(context, Uri.parse(it)) }
-                if (doc != null && doc.exists()) doc.delete() else {
-                    // No pin: walk to the folder without creating anything.
-                    val name = key.substringAfterLast('/')
-                    val (prefix, inner) = com.eumeter.common.RecordPaths.split(key)
-                    val (known, rid) = ridOf(prefix)
-                    val dir = if (!known) null else cabinetDir(rid, inner.dropLast(1), false)
-                    dir?.listFiles()?.filter { it.name == name && !it.isDirectory }
-                        ?.all { it.delete() } ?: true
+        var waiting = 0
+        for (key in stale) {
+            val legacy = com.eumeter.common.RecordPaths.isLegacy(key)
+            if (!legacy && holdRenames) { waiting++; continue }
+            val doc = when (val spot = at.find(key)) {
+                is Spot.At -> spot.doc
+                // nothing there to remove: forgotten (nothing deleted)
+                Spot.Gone -> { mf.entries.remove(key); if (legacy) emptied += com.eumeter.common.RecordPaths.split(key).first; continue }
+                Spot.Unknown -> { waiting++; continue }
+            }
+            val moved = com.eumeter.common.RecordPaths.toCurrent(key)?.takeIf { it in expected }
+            when (at.retire(key, doc, listOfNotNull(moved))) {
+                SafeRetire.Outcome.REMOVED -> {
+                    mf.entries.remove(key)
+                    diag("CABINET pruned stale projection $key" + (moved?.let { " — its copy at $it confirmed first" } ?: ""))
+                    if (legacy) emptied += com.eumeter.common.RecordPaths.split(key).first
                 }
-            }.getOrDefault(false)
-            if (deleted) {
-                mf.entries.remove(key)
-                diag("CABINET pruned stale projection $key")
-                if (com.eumeter.common.RecordPaths.isLegacy(key)) emptied += com.eumeter.common.RecordPaths.split(key).first
+                SafeRetire.Outcome.KEPT_CHANGED, SafeRetire.Outcome.KEPT_NOT_OURS -> {
+                    mf.entries.remove(key)
+                    diag("CABINET kept $key: not what this app wrote there (edited since) — the person's file now, never removed")
+                }
+                else -> waiting++
             }
         }
+        if (waiting > 0) diag("CABINET $waiting stale cop(ies) kept for now (new copy not confirmed, unreadable or a folder missed) — retried next run")
         // the old root's folders, once emptied: gone (a folder with anything in it stays)
         for (prefix in emptied) {
-            val (known, rid) = ridOf(prefix)
-            if (!known) continue
+            val label = com.eumeter.common.RecordPaths.roomLabel(prefix)
+            val rid: Long? = if (label == null) null else roomDirNames.entries.firstOrNull { it.value == label }?.key ?: continue
             val legacy = runCatching { cabinetDir(rid, listOf(com.eumeter.common.RecordPaths.LEGACY), false) }.getOrNull() ?: continue
             if (removeEmptyFolders(legacy)) diag("CABINET retired ${prefix}cabinets/ — everything in it moved to home/")
         }
+        return at
+    }
+
+    /**
+     * Retires the pre-cabinet standing-notes/ folder of one record ([prefix]
+     * "" or "rooms/<label>/"). Copy, confirm, then remove: a file goes only
+     * when the manifest says this app wrote it, it still holds exactly that,
+     * and every note copy of the same name under that record's home/ reads
+     * back as written. Anything else — the person's own files, files the
+     * manifest no longer knows — stays where it is. The folder goes only
+     * when its provider confirms it empty.
+     */
+    private fun retireStandingNotes(
+        parent: DocumentFile,
+        listing: Array<DocumentFile>?,
+        prefix: String,
+        expected: Set<String>,
+        at: ProjectionSpots,
+    ) {
+        val mf = manifest ?: return
+        val label = "${prefix}standing-notes"
+        val legacy = (listing ?: parent.listFiles()).firstOrNull { it.isDirectory && it.name == "standing-notes" } ?: return
+        val kids = listChildren(legacy) ?: return
+        var removed = 0
+        var kept = 0
+        for (f in kids) {
+            val name = runCatching { f.name?.takeIf { !f.isDirectory } }.getOrNull()
+            if (name == null) { kept++; continue }
+            val key = "$label/$name"
+            val now = expected.filter { k ->
+                val (p, inner) = com.eumeter.common.RecordPaths.split(k)
+                p == prefix && inner.size >= 2 && inner[0] == com.eumeter.common.RecordPaths.HOME && inner.last() == name
+            }
+            when (at.retire(key, f, now)) {
+                SafeRetire.Outcome.REMOVED -> { mf.entries.remove(key); removed++ }
+                SafeRetire.Outcome.KEPT_CHANGED -> { mf.entries.remove(key); kept++ }
+                else -> kept++
+            }
+        }
+        val folderWent = removeEmptyFolders(legacy)
+        if (removed > 0 || folderWent) diag("CABINET retiring $label/: $removed removed, $kept kept" + if (folderWent) ", folder gone" else "")
+    }
+
+    /** [dir]'s children, or NULL when the listing cannot be trusted: DocumentFile.listFiles() answers a failed
+     *  query with an empty array, so an empty answer counts only when the provider, asked directly, confirms it. */
+    private fun listChildren(dir: DocumentFile): List<DocumentFile>? {
+        val kids = runCatching { dir.listFiles().toList() }.getOrNull() ?: return null
+        return kids.takeIf { it.isNotEmpty() || providerSaysEmpty(dir) }
     }
 
     /**
@@ -4195,7 +4304,7 @@ class BackupUseCase @Inject constructor(
      * fails, and deleting a directory document deletes everything in it (EmptyFolderSweep).
      */
     private fun removeEmptyFolders(dir: DocumentFile): Boolean =
-        EmptyFolderSweep.sweep(dir, { it.listFiles().toList() }, { it.isDirectory }, ::providerSaysEmpty, { it.delete() })
+        EmptyFolderSweep.sweep(dir, ::listChildren, { it.isDirectory }, ::providerSaysEmpty, { it.delete() })
 
     /** The folder's provider, asked directly, says it has no children. A failed or absent answer is NOT empty. */
     private fun providerSaysEmpty(dir: DocumentFile): Boolean = runCatching {
@@ -4444,7 +4553,7 @@ class BackupUseCase @Inject constructor(
                 if (existing != null) {
                     // Only remove the folder we JUST created, and only if it is
                     // verifiably empty.
-                    if (runCatching { created.listFiles().isEmpty() }.getOrDefault(false)) {
+                    if (providerSaysEmpty(created)) {
                         runCatching { created.delete() }
                     }
                     return existing
@@ -4455,69 +4564,58 @@ class BackupUseCase @Inject constructor(
         }
         if (dirs.size == 1) return dirs.first()
 
-        val listed = dirs.map { it to it.listFiles().toList() }
+        // COPY, CONFIRM, THEN REMOVE (SafeRetire.mergeFolder): the copy with
+        // the most entries is kept; every other one is merged into it file by
+        // file, at every depth (home/ holds folders of cabinets) — each file
+        // copied, the copy confirmed byte-identical, only then that one file
+        // removed; a different file under a taken name kept under a conflict
+        // name. The duplicate folder goes only when its provider confirms it
+        // empty — never a recursive delete, never on a listing that failed
+        // (a failed listing reads as empty, and a folder delete takes
+        // everything inside).
+        val listed = dirs.map { it to (listChildren(it)?.size ?: -1) }
             .sortedWith(
-                compareByDescending<Pair<DocumentFile, List<DocumentFile>>> { it.second.size }
+                compareByDescending<Pair<DocumentFile, Int>> { it.second }
                     .thenBy { it.first.uri.toString() },
             )
         val canonical = listed.first().first
-        val canonicalByName = mutableMapOf<String, DocumentFile>()
-        listed.first().second.forEach { c -> c.name?.let { canonicalByName[it] = c } }
-        for ((dup, children) in listed.drop(1)) {
-            var fullyPreserved = true
-            for (child in children) {
-                val childName = child.name
-                if (childName == null || child.isDirectory) {
-                    fullyPreserved = false
-                    continue
-                }
-                val existing = canonicalByName[childName]
-                val preserved: Boolean = when {
-                    existing == null -> {
-                        val copied = runCatching { copyIntoVerified(cr, child, canonical, childName) }
-                            .getOrNull()
-                        if (copied != null) canonicalByName[childName] = copied
-                        copied != null
-                    }
-                    contentsIdentical(existing, child) ||
-                        contentsNormalizedIdentical(existing, child) -> true
-                    else -> {
-                        // Same name, DIFFERENT (or unverifiable) content — treat
-                        // it as a legitimately distinct file and keep BOTH:
-                        // copy it into the canonical folder under a conflict
-                        // name. If a previous run already preserved this exact
-                        // content, don't mint another copy.
-                        val alreadyPreserved = conflictSiblings(childName, canonicalByName)
-                            .any { contentsIdentical(it, child) }
-                        if (alreadyPreserved) {
-                            true
-                        } else {
-                            val conflictName = MergeCore.conflictNameFor(childName, canonicalByName.keys)
-                            val copied = runCatching { copyIntoVerified(cr, child, canonical, conflictName) }
-                                .getOrNull()
-                            if (copied != null) canonicalByName[conflictName] = copied
-                            copied != null
-                        }
-                    }
-                }
-                if (!preserved) fullyPreserved = false
-            }
-            // Delete a duplicate folder ONLY when every single file in it has
-            // been verified byte-identical to a copy that lives in the
-            // canonical folder (under its own name or a conflict name).
-            // Re-list right before deleting: if anything appeared in the folder
-            // since our snapshot (e.g. a cloud-sync client dropped a file in),
-            // the recursive delete would take it too — skip instead.
-            // Anything less than full verification and the folder stays.
-            if (fullyPreserved) {
-                val verified = children.mapNotNull { it.name }.toSet()
-                val current = runCatching { dup.listFiles().mapNotNull { it.name } }.getOrNull()
-                if (current != null && current.all { it in verified }) {
-                    runCatching { dup.delete() }
-                }
-            }
+        for ((dup, _) in listed.drop(1)) {
+            val r = SafeRetire.mergeFolder(
+                docDisk(cr), dup, canonical,
+                conflictName = { n, taken -> MergeCore.conflictNameFor(n, taken) },
+                isConflictOf = { n, of -> n.matches(MergeCore.conflictSiblingRegex(of)) },
+            )
+            diag("HEAL duplicate '$name/': ${r.moved} file(s) moved and confirmed, ${r.kept} kept in place" +
+                if (r.removedDup) ", the emptied duplicate removed" else ", the duplicate stays until empty")
         }
         return canonical
+    }
+
+    /** SAF as [SafeRetire] reaches it: every failure answered as "no" / null, never as "empty". */
+    private fun docDisk(cr: ContentResolver) = object : SafeRetire.Disk<DocumentFile> {
+        override fun list(dir: DocumentFile) = listChildren(dir)
+        override fun isDir(f: DocumentFile) = f.isDirectory
+        override fun name(f: DocumentFile) = f.name
+        override fun same(a: DocumentFile, b: DocumentFile) = contentsIdentical(a, b)
+        override fun copy(src: DocumentFile, dir: DocumentFile, name: String): DocumentFile? {
+            // the source opened first: a file that cannot be read leaves nothing behind
+            val inp = cr.openInputStream(src.uri) ?: return null
+            return inp.use { i ->
+                val dest = dir.createFile(mimeTypeFor(name), name) ?: return null
+                if (dest.name != name) runCatching { dest.renameTo(name) }
+                val wrote = runCatching { cr.openOutputStream(dest.uri, "wt")?.use { o -> i.copyTo(o); true } ?: false }.getOrDefault(false)
+                if (!wrote) { runCatching { dest.delete() }; null } else dest
+            }
+        }
+        override fun mkdir(dir: DocumentFile, name: String): DocumentFile? {
+            val made = dir.createDirectory(name) ?: return null
+            if (made.name == name) return made
+            // the provider deduped the name: a same-named folder exists that the listing missed — take ours back
+            if (providerSaysEmpty(made)) runCatching { made.delete() }
+            return null
+        }
+        override fun delete(f: DocumentFile) = f.delete()
+        override fun confirmsEmpty(dir: DocumentFile) = providerSaysEmpty(dir)
     }
 
     /**
@@ -4647,10 +4745,14 @@ class BackupUseCase @Inject constructor(
                 else exact.minByOrNull { it.uri.toString() }!!
             exact.forEach { extra ->
                 if (extra.uri == adopted.uri) return@forEach
-                if (contentsIdentical(adopted, extra) || contentsNormalizedIdentical(adopted, extra)) {
+                // A note's readable copy (home/, cabinets/) is held to SafeRetire's rule: only a byte-identical
+                // twin is removed; a variant — even one differing only in a date line — is kept under a conflict
+                // name, never deleted (2026-11-21). Exports and sessions keep the old, disposable rule.
+                val noteCopy = com.eumeter.common.RecordPaths.isProjectionArea("${label ?: dir.name}/$filename")
+                if (contentsIdentical(adopted, extra) || (!noteCopy && contentsNormalizedIdentical(adopted, extra))) {
                     diag("HEAL merged duplicate '${dir.name}/$filename' (identical or date-line variant) — extra deleted")
                     runCatching { extra.delete() }
-                } else if (disposable) {
+                } else if (disposable && !noteCopy) {
                     // A divergent same-named sibling of a projection is a stale
                     // generation — its every row is retained in data.json, so
                     // deleting IS the heal; conflict-preserving it is litter.

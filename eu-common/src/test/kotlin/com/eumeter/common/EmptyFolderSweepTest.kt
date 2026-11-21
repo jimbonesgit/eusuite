@@ -1,4 +1,4 @@
-package com.eumeter.app.domain.usecase
+package com.eumeter.common
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,5 +51,12 @@ class EmptyFolderSweepTest {
         t.dir("cabinets"); t.dir("cabinets/A")
         assertTrue(t.sweep("cabinets"))
         assertEquals(listOf("cabinets/A", "cabinets"), t.deleted)
+    }
+
+    @Test fun `a listing that says it failed is never taken for empty`() {
+        val deleted = mutableListOf<String>()
+        val went = EmptyFolderSweep.sweep("cabinets", { null }, { true }, { true }, { deleted += it; true })
+        assertFalse(went)
+        assertTrue(deleted.isEmpty())
     }
 }

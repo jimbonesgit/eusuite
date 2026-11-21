@@ -274,8 +274,52 @@ side are `Plan.md` and `Plan/`: nothing to settle.
    drawer files, the phone's drawer files) and the clean-up know both roots
    in the same change;
 3. a copy this app wrote at the old root (it is in the backup manifest)
-   goes only once its new copy is on disk (`RecordPaths.prunable`); emptied
-   folders of `cabinets/` are then removed — never a folder with a file in it.
+   goes only once its new copy is confirmed (below); emptied folders of
+   `cabinets/` are then removed — never a folder with a file in it.
+
+**Moving safely — the guarantees (2026-11-21).** Jim approved the layout
+on one condition: "be very very careful about not letting loss happen by
+first copying then removing only after confirming." Every path that moves,
+renames, retires or deletes a note file or folder follows one rule, in
+eu-common `SafeRetire` (+ `EmptyFolderSweep`), tested with fake providers
+that fail at every step (`SafeRetireTest`, `EmptyFolderSweepTest`,
+eusync-core `ProjectionPushTest`):
+
+1. **Copy** to the new place first.
+2. **Confirm** it: read back through the same provider — the same bytes, or
+   the hash the manifest recorded when it was written.
+3. Only then **remove** the original, one file at a time.
+4. A **folder** goes only when its provider, asked directly, confirms it is
+   empty — never a recursive delete, never on a listing alone
+   (`DocumentFile.listFiles()` answers a failed query with an empty array).
+
+What that means, path by path:
+- *Old root → `home/`* (`pruneStaleProjections`): the old copy goes only if
+  it still hashes to what this app wrote there (so every word of it is in
+  the record) AND its `home/` copy reads back as written. An old copy edited
+  by hand since is the person's: kept for good, forgotten by the manifest.
+- *Renamed / moved / archived notes*: the old file goes only while it still
+  hashes to what was written, and only in a run where every projection
+  folder could be written.
+- *`standing-notes/`*: a file goes only if the manifest says this app wrote
+  it, it is unchanged, and every `home/` copy of that name is confirmed;
+  anything else stays (the folder too).
+- *Duplicate folders* (`findOrCreateDirectory`, now incl. `home/` with its
+  sub-folders): merged file by file at every depth — copy, confirm
+  byte-identical, remove that file; a different file under a taken name is
+  kept under a conflict name; the duplicate goes once confirmed empty.
+- *Divergent same-named note copies* in `home/`/`cabinets/` are kept under a
+  conflict name, never deleted (exports and sessions stay disposable).
+- *Failures*: an unreadable file, a failed or ambiguous listing, a short
+  write, a refused delete — the original stays and the next run retries.
+- *eusync*: a walk never decides from a local listing with a hole in it
+  (`LocalTree.listedFiles()` is null → the run stops, nothing changed); a
+  deletion travels only after a second look finds the file really gone;
+  and an old-root copy deleted here is NOT deleted on the far side unless
+  the far side has its `home/` copy too — renderings are pull-only, so
+  otherwise the old place would be the far side's only copy.
+- The record itself (data.json, journals, the database) is never touched by
+  any of this: projections are renderings of it, never read back.
 
 **The person's own files stay where they are.** An untouched original an
 import copied in (not in the manifest: this app never wrote it) is kept at

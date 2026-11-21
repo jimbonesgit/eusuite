@@ -910,18 +910,43 @@ internal class SafTree(
         dirFor(relpath, create = false)?.findFile(relpath.substringAfterLast('/'))
             ?.takeIf { !it.isDirectory }
 
-    override fun files(): Set<String> {
+    override fun files(): Set<String> = walk(strict = false)!!
+
+    /**
+     * Null when a folder could not be listed. DocumentFile.listFiles()
+     * answers a failed query with an EMPTY array, so an empty folder counts
+     * only when the provider, asked directly, confirms it has no children;
+     * a child whose name cannot be read is a hole too. The walk decides
+     * deletions from this (see [LocalTree.listedFiles]).
+     */
+    override fun listedFiles(): Set<String>? = walk(strict = true)
+
+    private fun walk(strict: Boolean): Set<String>? {
         val out = mutableSetOf<String>()
+        var failed = false
         fun walk(dir: DocumentFile, prefix: String) {
-            for (f in dir.listFiles()) {
-                val name = f.name ?: continue
+            val kids = runCatching { dir.listFiles() }.getOrElse { failed = true; return }
+            if (strict && kids.isEmpty() && !confirmsEmpty(dir)) { failed = true; return }
+            for (f in kids) {
+                val name = f.name ?: run { failed = true; null } ?: continue
                 val rel = if (prefix.isEmpty()) name else "$prefix/$name"
                 if (f.isDirectory) walk(f, rel) else out += rel
             }
         }
         walk(root, "")
-        return out
+        return if (strict && failed) null else out
     }
+
+    /** The provider, asked directly, says [dir] has no children. A failed or absent answer is NOT empty. */
+    private fun confirmsEmpty(dir: DocumentFile): Boolean = runCatching {
+        val uri = dir.uri
+        val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+            uri, android.provider.DocumentsContract.getDocumentId(uri),
+        )
+        context.contentResolver.query(
+            children, arrayOf(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null,
+        )?.use { it.count == 0 } ?: false
+    }.getOrDefault(false)
 
     /** A file's stream, for readers that must not hold it whole. */
     fun open(relpath: String): java.io.InputStream? = fileFor(relpath)?.let { f ->

@@ -50,6 +50,14 @@ class SuiteTree(
         return out
     }
 
+    /** Null when any part could not be listed (see [LocalTree.listedFiles]). */
+    override fun listedFiles(): Set<String>? {
+        val out = HashSet<String>()
+        for ((app, t) in parts) for (f in t.listedFiles() ?: return null) out += "$app/$f"
+        for (f in elsewhere.listedFiles() ?: return null) if (split(f)?.first !in parts) out += f
+        return out
+    }
+
     private fun route(relpath: String): Pair<LocalTree, String>? {
         val (app, rest) = split(relpath) ?: return null
         return parts[app]?.let { it to rest } ?: (elsewhere to relpath)
@@ -128,6 +136,7 @@ class UnderTree(prefix: String, private val inner: LocalTree) : LocalTree {
         relpath.takeIf { it.startsWith("$dir/") }?.substring(dir.length + 1)?.takeIf { it.isNotEmpty() }
 
     override fun files(): Set<String> = inner.files().mapTo(HashSet()) { "$dir/$it" }
+    override fun listedFiles(): Set<String>? = inner.listedFiles()?.mapTo(HashSet()) { "$dir/$it" }
     override fun read(relpath: String): ByteArray? = strip(relpath)?.let { inner.read(it) }
     override fun write(relpath: String, bytes: ByteArray) { strip(relpath)?.let { inner.write(it, bytes) } }
     override fun delete(relpath: String) { strip(relpath)?.let { inner.delete(it) } }
@@ -245,6 +254,7 @@ class CarryFolderTree(root: java.io.File) : LocalTree {
     }
 
     override fun files(): Set<String> = inner.files().filterTo(HashSet(), ::listed)
+    override fun listedFiles(): Set<String>? = inner.listedFiles()?.filterTo(HashSet(), ::listed)
     override fun read(relpath: String): ByteArray? = inner.read(relpath)
     override fun write(relpath: String, bytes: ByteArray) = inner.write(relpath, bytes)
     override fun delete(relpath: String) = inner.delete(relpath)

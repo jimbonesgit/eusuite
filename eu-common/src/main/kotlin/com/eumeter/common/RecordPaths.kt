@@ -124,6 +124,10 @@ object RecordPaths {
      * note's readable copy is never gone from both places at once. An old
      * copy with no replacement expected (its note was deleted, archived or
      * renamed meanwhile) goes as any stale copy always has.
+     *
+     * The first cut only (on disk = listed). The phone's clean-up now goes
+     * further through [SafeRetire.retireCopy]: the new copy must READ BACK
+     * as written and the old one must still be what eumeter wrote.
      */
     fun prunable(stale: Collection<String>, expected: Set<String>, onDisk: (String) -> Boolean): List<String> =
         stale.filter { p ->

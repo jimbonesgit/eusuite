@@ -11,6 +11,16 @@ interface LocalTree {
     /** All file relpaths (never directories) under the mirror root. */
     fun files(): Set<String>
 
+    /**
+     * [files], or NULL when some folder could not be listed — what the walk
+     * decides deletions from. A folder that failed to list looks exactly
+     * like a folder whose files were all deleted, and the walk would then
+     * delete them on the far side too (2026-11-21, the move to home/:
+     * "nothing deletes on a failed or empty listing"). Trees that can tell
+     * a failure apart MUST override this; wrappers pass it through.
+     */
+    fun listedFiles(): Set<String>? = files()
+
     fun read(relpath: String): ByteArray?
 
     /** Creates parent directories as needed. */
@@ -869,7 +879,12 @@ class MirrorSync(
         listRequests = 0
         walkRemote(endpoint.rootRef, "", remoteFiles, remoteDirs)
         val listMs = System.currentTimeMillis() - listStart
-        val localFiles = local.files().filterTo(mutableSetOf()) {
+        // A local folder that could not be listed would read as every file in
+        // it deleted HERE — and the walk would delete them THERE. No walk on
+        // a listing with a hole in it; the next run looks again.
+        val localFiles = (local.listedFiles() ?: throw java.io.IOException(
+            "a local folder could not be listed \u2014 nothing was changed; the next sync tries again",
+        )).filterTo(mutableSetOf()) {
             inScope(it) && !ConflictSet.isConflictName(it.substringAfterLast('/'))
         }
         // Every local file's size+mtime in ONE listing pass (see
@@ -1093,6 +1108,20 @@ class MirrorSync(
                         pulled++
                         pulledPaths += path
                         checkpoint(state)
+                    } else if (projectionNeverPushed && remoteOnlyOldCopy(path, remoteFiles)) {
+                        // THE MOVE TO home/ (2026-11-20). This device's copy at
+                        // the old root went because its copy under home/ was
+                        // confirmed HERE — but renderings are never pushed, so
+                        // the far side has no home/ copy, and this is its only
+                        // readable copy of the note. It stays there (agreement
+                        // kept) until a home/ copy is on that side too.
+                        Unit
+                    } else if (runCatching { local.read(path) }.getOrNull() != null) {
+                        // SECOND LOOK before a deletion travels: the file is
+                        // here after all (a listing that came back short — SAF
+                        // providers do). Nothing is deleted; next run decides.
+                        onProgress("$path is still here \u2014 left for the next run")
+                        skippedUnreadable++
                     } else {
                         // Locally healed away, remote unchanged — propagate.
                         endpoint.delete(remote.ref)
@@ -1385,6 +1414,17 @@ class MirrorSync(
             }
         }
 
+        /**
+         * A note's readable copy at the OLD root (`cabinets/…`) whose copy
+         * under `home/` is NOT on the remote: deleting it there would leave
+         * the far side with neither (RecordPaths, the move to home/).
+         */
+        fun remoteOnlyOldCopy(path: String, remoteFiles: Map<String, *>): Boolean {
+            if (!com.eumeter.common.RecordPaths.isLegacyCopy(path)) return false
+            val now = com.eumeter.common.RecordPaths.toCurrent(path) ?: return false
+            return now !in remoteFiles
+        }
+
         /** Reserved state key holding the remote root's listing signature.
          *  Prefixed so it can never collide with a real relative path. */
         const val ROOT_SIG_KEY = "\u0000root-sig"
@@ -1401,16 +1441,25 @@ class FileTree(private val root: java.io.File) : LocalTree {
         return f
     }
 
-    override fun files(): Set<String> {
+    override fun files(): Set<String> = walk(strict = false)!!
+
+    /** Null when a folder that exists could not be listed (an I/O error), never a silent hole. A root that does
+     *  not exist yet (a first join) is empty, as before. */
+    override fun listedFiles(): Set<String>? = walk(strict = true)
+
+    private fun walk(strict: Boolean): Set<String>? {
         val out = mutableSetOf<String>()
+        var failed = false
         fun walk(dir: java.io.File, prefix: String) {
-            for (f in dir.listFiles() ?: return) {
+            val kids = dir.listFiles()
+            if (kids == null) { if (prefix.isNotEmpty() || dir.exists()) failed = true; return }
+            for (f in kids) {
                 val rel = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
                 if (f.isDirectory) walk(f, rel) else out += rel
             }
         }
         walk(root, "")
-        return out
+        return if (strict && failed) null else out
     }
 
     override fun read(relpath: String): ByteArray? =
