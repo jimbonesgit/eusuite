@@ -31,12 +31,32 @@ decisions, the findings and the open questions. Background research:
 6. **Local Zotero: yes** — *"local zotero would be awesome"* (§4).
 7. **"All microsoft compatibility to start"** (§5): Office save formats,
    no "keep ODF?" question, Office-compatible options on, Gelasio and
-   Selawik bundled with their replacement-table entries. Later the same day
+   Selawik bundled (drawn only when Georgia / Segoe UI are missing: §5.3). Later the same day
    Jim asked for §6's Microsoft items (3, 6, 7, 9), the family look on the
    phone's start screen (10), and the two usability items (1, 2): §6 says
    what was laid and what waits.
 8. **Languages to start: English, French, Japanese, German**, easy to
    extend (§9).
+
+**2026-11-21 (Jim):**
+
+9. **Track changes like Microsoft Office**: recording stays on while the
+   markup is shown or hidden, and the person can edit in the "final" view
+   without markup (§14.1).
+10. **No sidebar**: *"I don't like their sidebar, keep the tools at the top
+    as needed."* Closed by default, the person can still open it (§14.2).
+11. **The eu look, "but not too heavily"**: the accent and the start
+    screen's ground only (§3 Colours).
+12. **Fonts: "look for the preferred font first; when it isn't available,
+    choose the closest"** — for Aptos and the other common Office fonts
+    (§5.3).
+13. **Phone: documents open view-only until Edit is tapped** (upstream's
+    way, kept); the desktop keeps opening them ready to edit (§6.1).
+14. **Intro documents:** not chosen; they stay ODF and the question stays
+    in §10.
+15. **Zotero: Zotero's own sync and apps** (Jim uses them on phone and
+    desktop and recommends them): euoffice talks to the person's local
+    Zotero and has no sync of its own (§4).
 
 ## 2. What euoffice is
 
@@ -87,11 +107,14 @@ up; this is why the patch set is tiny):
 | `android/app/src/main/AndroidManifest.xml` (+ `res/xml/eu_locales.xml`, written from `layer.LANGS`) | `android:localeConfig`: Android 13+ offers Settings › Apps › euoffice › Language | §9 |
 | `browser/src/control/onboarding/OnboardingSteps.ts`, `Control.Zotero.js` | the tour's "Welcome to Collabora Online" and Zotero's unlink warning name euoffice at run time (translations kept) | §8 |
 | `browser/src/app/ServerConnectionService.ts`, `browser/html/cool.html.m4` | "local Zotero": start the plugin when local Zotero answers; let the page reach localhost:23119 | §4.1 |
+| `engine/postprocess/fontconfig/fc_local.snippet` (both trees; our text in `euoffice/engine/fc_euoffice.snippet`, appended; + `fc_local.conf` in the APK's font list) | fontconfig aliases: the preferred font first, else its closest free twin (Aptos, Segoe UI, Georgia) | §5.3 |
+| `browser/src/control/Control.MobileTopBar.ts` (phone tree, 2 lines) | the show/hide-changes toggle in a phone's top bar, text documents, while editing | §14.1 |
 
 **Not patches, but ours:** the desktop launcher passes upstream's `--edit`
 (existing documents open ready to edit, §6.1); `desktop/build.sh` step 4b
 converts the template gallery to Office twins after the engine is built and
-`branding.js` points the gallery at them (§6.3).
+`branding.js` points the gallery at them (§6.3); `branding.js` gives the
+sidebar a closed default (§14.2).
 
 **Layer files beside the engine:** `engine/euoffice.xcd` (the defaults of §5)
 and the two fonts, laid into the engine's runnable tree by both build.sh.
@@ -108,12 +131,20 @@ menu entry, icons.
 
 ### Colours (FAMILY_UI §1)
 
-`branding.css` sets Collabora's CSS variables to eu-look's values, light
-and dark: amber the one accent (`#8A5500` light / `#D4860A` dark), warm
-grounds (`#F5EFE6` / `#14110E`), warm borders, family error red. Kept from
-upstream on purpose: the per-kind tints (Writer blue, Calc green, Impress
-orange — they tell the document's kind), and the document's own colours
-(the page is the person's). Not seen yet: needs a build.
+**A light touch** (Jim 2026-11-21: "the eu way, but not too heavily").
+`branding.css` sets only the family's one accent, amber (`#8A5500` light /
+`#D4860A` dark: chosen tab, focus, primary buttons, links, and the
+selection tint that follows it), and the family's warm ground on the start
+screen ("backstage", the app's own home: `#F5EFE6` light, `#1C1815` dark).
+Everything else of the editor's chrome — toolbars, borders, text colours,
+the grey around the page, scrollbars, warning and error colours — stays
+upstream's neutral greys, so nothing fights the office UI. (The first round
+also set every ground, border, text and scrollbar colour to the family's;
+pulled back.) Kept from upstream on purpose: the per-kind tints (Writer
+blue, Calc green, Impress orange — they tell the document's kind), and the
+document's own colours (the page is the person's). The phone's native start
+screen keeps the family surface and accent from §6.10. Not seen yet: needs
+a build.
 
 ### The seam
 
@@ -150,6 +181,15 @@ the Android "rate this app" prompt, which is compiled in only with
 Android manifest (Decision 3).
 
 ## 4. Zotero
+
+**Zotero's own sync and apps** (Jim 2026-11-21: he uses them, on the phone
+and the desktop, and recommends them to people). The person's library lives
+in Zotero and is synced by Zotero (zotero.org sync, or WebDAV for the
+attachments), read and annotated in Zotero's own apps. **euoffice has no
+sync of its own and keeps no copy of the library**: on the desktop it talks
+to the person's local Zotero (§4.1) for citations and bibliographies, and
+the citations live in the document as Zotero's own fields. Nothing of
+euoffice's sits between Zotero and its sync.
 
 **How Collabora's Zotero works** (read in `browser/src/control/Control.Zotero.js`,
 `ServerConnectionService.ts`, `qt/WebView.cpp`):
@@ -268,7 +308,7 @@ No request was ever made to Zotero's web API while building this.
 | **Excel files recalculated on load** (Jim, 2026-11-20: §6.7) | `Calc/Formula/Load/OOXMLRecalcMode` = 0 ("Recalc always"; upstream's default is 1, "never": show the results the file was saved with). Files from Google Sheets, generators or older Excel can carry stale or missing results; what the person sees and saves is the engine's own. Slower to open on big sheets. Key and value checked against `officecfg/registry/schema/org/openoffice/Office/Calc.xcs` (enumeration 0/1/2) and its reader `sc/source/filter/oox/workbookfragment.cxx`. .xlsx/.xlsm only; ODF files keep `ODFRecalcMode`'s default | `engine/euoffice.xcd` |
 | **Writer compatibility matching Word** | Writer's compatibility options are per document and set by the .docx import; new documents now start from a .docx, so they carry Word's settings. No global switch needed. | (follows from the templates) |
 | **Gelasio** (Georgia's widths, OFL 1.1) and **Selawik** (Segoe UI's, Microsoft's own fallback, OFL 1.1) bundled | fetched pinned + sha256 (`fonts/fetch_fonts.sh`), laid into the engine's `share/fonts/truetype` by both build.sh; the APK takes them (patch to `android/lib/build.gradle`); licences in the .deb under `/usr/share/doc/euoffice/fonts` | `fonts/`, both build.sh |
-| **Replacement table** Georgia → Gelasio, Segoe UI → Selawik ("Always" off: a real installed Georgia still wins) + the engine's fallback table with the twins first | `Common/Font/Substitution` + `VCL/FontSubstitutions/en/{georgia,segoeui}` | `engine/euoffice.xcd` |
+| **The preferred font first, else its closest free twin** (2026-11-21, replaces the first round's replacement-table rows, which were dead: §5.3) | fontconfig aliases (Aptos, Segoe UI, Georgia …) + the engine's fallback table rows as a backstop | `engine/fc_euoffice.snippet`, `engine/euoffice.xcd` |
 
 `engine/euoffice.xcd` is a configuration layer the engine reads beside its
 own (`share/registry/*.xcd`, after `main`, and after `writer`, `calc` and
@@ -280,12 +320,14 @@ same tree): all exist with the types used. Defaults only, every one still
 changeable in the editor's Options where upstream shows it. **Unverified
 until built:** that the engine picks the file up in the apps (LibreOffice's
 configuration reads every `.xcd` there; the phone's APK carries
-`share/registry/**`), and that the replacement table is applied under the
-apps' engine kit (the fallback-table rows are there for the case it isn't).
+`share/registry/**`). (The first round's open question — whether the
+replacement table is applied under the apps' engine kit — is answered in
+the source: it is not, §5.3.)
 
 Already from upstream: Carlito (Calibri), Caladea (Cambria), Liberation
 Sans/Serif/Mono (Arial, Times New Roman, Courier New), Liberation Sans
-Narrow (Arial Narrow), on both phone and desktop.
+Narrow (Arial Narrow), on both phone and desktop (§5.3: how the engine
+picks them).
 
 ### 5.2 The other knobs (left at upstream's, for reference)
 
@@ -296,6 +338,68 @@ Narrow (Arial Narrow), on both phone and desktop.
   paragraphs and tables, Word-compatible trailing blanks, tab stops
   relative to indent.
 - Embedding fonts in a document (File › Properties › Font).
+
+### 5.3 Fonts: the preferred font first, else the closest (Jim 2026-11-21)
+
+*"Look for the preferred font first; when it isn't available, choose the
+closest."* Read in the engine (`vcl/source/font/PhysicalFontCollection.cxx`
+`FindFontFamily`), a font named in a document is found in this order:
+
+1. **The font itself, when installed.** Desktop: every font fontconfig
+   knows, the person's own included (`~/.local/share/fonts`: Jim's Aptos
+   is there). Phone: Android's own fonts and the ones the APK carries
+   (nobody installs Aptos on a phone).
+2. The replacement table's **"Always"** rows (Options › Fonts) — the only
+   rows of that table the engine ever applies (`DirectFontSubstitution`:
+   rows without "Always" are stored and never consulted), and in the apps
+   the table is not even read at start (it is applied by the full office's
+   `Desktop::Main`; the apps' engine kit runs "unipoll" and never runs it).
+   "Always" would also draw the twin over an installed font. **So euoffice
+   sets no rows there**; the first round's Georgia/Segoe UI rows were dead
+   and are gone.
+3. **The engine's own metric-compatible map**, only when the font is
+   missing: Times New Roman → Liberation Serif, Arial → Liberation Sans,
+   Arial Narrow → Liberation Sans Narrow, Courier New → Liberation Mono,
+   Cambria → Caladea, Calibri → Carlito. Built in, both platforms, nothing
+   to add.
+4. **fontconfig**, asked for the font plus its kind (serif/sans): its
+   aliases decide. **This is where euoffice adds the rest** — aliases
+   `binding="same"` with `<accept>` (the twin is placed right after the
+   named font, so an installed one still wins), in
+   `euoffice/engine/fc_euoffice.snippet`, appended to the engine's
+   `postprocess/fontconfig/fc_local.snippet` (a named patch, both trees;
+   the build writes it into `share/fonts/truetype/fc_local.conf`, which the
+   engine loads beside its fonts; the APK now carries that file too).
+   Upstream's own aliases there already give Calibri Light → Carlito.
+5. The engine's fallback table (`VCL/FontSubstitutions`, our rows for
+   georgia, segoeui, aptos in `euoffice.xcd`): a backstop, reached only
+   when fontconfig has no answer at all.
+
+**The aliases** (nothing proprietary bundled; nothing downloaded — the
+twins are the Gelasio and Selawik already fetched and the engine's own
+Liberation):
+
+| Office font | Drawn with, when not installed | How close (text widths, measured 2026-11-21 against Jim's own Aptos) |
+|---|---|---|
+| Aptos, Aptos Display | Selawik | +2.9 % (bold +4.6 %); Carlito −5.4 %, Liberation Sans +4.9 %, Noto Sans +9.4 % |
+| Aptos Light / SemiBold | Selawik Light / Semibold | +0.7 % / +5.8 % |
+| Aptos Serif | Gelasio | −0.8 % |
+| Aptos Narrow | Liberation Sans Narrow | −6.3 % |
+| Aptos Mono | Liberation Mono | same advance |
+| Segoe UI (+ Light, Semilight, Semibold) | Selawik (+ its weights) | Segoe UI's own widths (Microsoft's fallback font) |
+| Georgia | Gelasio | Georgia's widths |
+| Calibri, Calibri Light, Cambria, Arial, Arial Narrow, Times New Roman, Courier New | Carlito, Carlito, Caladea, Liberation Sans / Sans Narrow / Serif / Mono | the engine's own, unchanged |
+
+Aptos has **no** metric-compatible free twin: Selawik is the closest found
+(Steve Matteson drew both Aptos and Segoe UI), so line and page breaks of an
+Aptos document drawn with Selawik may still move a little; the document
+keeps "Aptos" as its font name, so it is right again in Word or wherever
+Aptos is installed. Selawik has no italics (slanted by the engine). Aptos
+Black / ExtraBold fall to fontconfig's nearest sans. Checked with `fc-match`
+against a configuration built from the patched snippet: with Jim's Aptos
+installed, Aptos, Aptos Serif, Narrow and Mono stay themselves; without
+it, each goes to its twin above; Segoe UI → Selawik, Georgia → Gelasio,
+Calibri → Carlito. Not checked in the engine itself (never built).
 
 ## 6. Likely changes Jim may want
 
@@ -315,7 +419,14 @@ sign-off. The rest stay proposals.
    **Laid (desktop):** the launcher passes `--edit` (unless `--readonly` is
    given). It holds for the whole run: files a later launch, the menu entry
    or the family door hand to the running window over the session bus open
-   ready to edit too. The phone is unchanged (its own sign-off, §10).
+   ready to edit too.
+   **The phone stays view-only until Edit is tapped** (Jim 2026-11-21):
+   upstream opens every document on a phone or tablet read-only with the
+   floating pencil (`Permission.js`: `mobileLayout` on first open), new ones
+   included. Nothing of ours changes that: the author-name question (§6.2)
+   runs before the document loads and does not touch the permission, the
+   convert offer (§6.6) is the pencil's own path, and the layer passes no
+   edit option on the phone.
 2. **The phone's author name.** Comments and tracked changes made on the
    phone are signed "Guest User" until Settings › User Name is filled in
    (the desktop takes the account's real name). Either ask once, the first
@@ -350,7 +461,8 @@ sign-off. The rest stay proposals.
    gallery entries at their twins. A template that fails to convert stays
    ODF with a line in the build log; no list (the phone, a failed step)
    = upstream's gallery. Upstream's code is not edited.
-   **Left for Jim — the intro documents** ("Welcome to Spreadsheet",
+   **Left for Jim — the intro documents** (2026-11-21: not chosen; they stay
+   ODF, the question stays in §10) ("Welcome to Spreadsheet",
    "Welcome to Presentation") stay .ods/.odp: their French/Japanese/German
    texts are an `l10n` stream the build adds into the ODF file and the
    editor applies when the copy opens (`create_l10n_intro_docs.py`,
@@ -383,8 +495,11 @@ sign-off. The rest stay proposals.
    `OOXMLRecalcMode` 0; §5.1).
 8. **Bundle the common citation styles** (APA, Chicago, MLA, IEEE, Harvard,
    Vancouver) so Zotero works fully offline (§4.4).
-9. **Aptos** (Office's default font since 2024). **Looked for 2026-11-20,
-   nothing laid: no metric-compatible free substitute exists.** Microsoft's
+9. **Aptos** (Office's default font since 2024). **Laid 2026-11-21: the
+   person's own Aptos first, else Selawik, the closest measured (§5.3).**
+   What follows is the first look (2026-11-20).
+   **Looked for 2026-11-20, nothing laid: no metric-compatible free
+   substitute exists.** Microsoft's
    Aptos is not OFL (it comes with Office / Microsoft's own download and may
    not be bundled); no OFL font is published with Aptos's widths (as Carlito
    is for Calibri, Gelasio for Georgia); nothing on this machine or in the
@@ -434,6 +549,7 @@ sign-off. The rest stay proposals.
 | **E0b** | Jim's decisions: mark E3; local Zotero (§4.1); Microsoft compatibility first (§5.1); en/fr/ja/de (§9) | **laid 2026-11-20**, clean on both trees; translations (≈200 MB) and fonts fetched and checked. **Never built** |
 | **E0c** | Everyday flows walked through in the source (§11); layer fixes: .xcd read order, templates keep their format, desktop "Open with" (%F), door `open`, per-app language, About icon, links never dead, engine product name, two Collabora texts | **laid 2026-11-20**, clean on both trees (second run writes nothing); the Java compiles against android.jar. **Never built** |
 | **E0d** | §6 items 1, 2, 3, 6, 7, 10 laid; 9 looked into (no free Aptos twin; options in §6.9) | **laid 2026-11-20**, clean on both trees (second run writes nothing); the layer's Java compiles against android.jar; build.sh's template step tried with a stand-in converter; branding.js's gallery rewrite run under gjs. **Never built** |
+| **E0e** | Jim's 2026-11-21 decisions: track changes shown/hidden while recording (§14.1, phone toggle), no sidebar by default (§14.2), the light-touch look (§3), fonts preferred-then-closest (§5.3), phone view-first kept (§6.1), Zotero's own sync (§4) | **laid 2026-11-21**, clean on both trees (second run writes nothing); the .xcd keys checked against officecfg; the font aliases checked with fc-match; branding.js's new part run under gjs. **Never built** |
 | E1 | First builds (desktop .deb, phone APK), see it; mend the colours by eye; check §4.2; the remaining "Collabora Online" texts (§8) | waits on Jim running the builds |
 | E2 | The family-door fallback for Zotero (§4.3), only if §4.2 says so | waits on E1 |
 | E3 | Whatever Jim picks from §6 | waits on Jim |
@@ -521,10 +637,14 @@ sign-off. The rest stay proposals.
 2. Whether to build the Zotero fallback (§4.3) — decided by the check in
    §4.2 after the first desktop build, not by preference.
 3. The intro documents: keep ODF (translated), or Office files (English
-   only), or one per language? (§6.3)
-4. Aptos: leave as now, or map to Carlito? (§6.9)
-5. The phone opening documents ready to edit like the desktop now does
-   (a patch to LOActivity; §6.1).
+   only), or one per language? (§6.3) — still open; they stay ODF meanwhile
+   (Jim 2026-11-21: not chosen yet).
+4. ~~Aptos~~ — decided 2026-11-21: the person's own, else Selawik (§5.3).
+5. ~~The phone opening documents ready to edit~~ — decided 2026-11-21: the
+   phone stays view-first (§6.1).
+6. **Word's "Simple Markup"** (final text, a bar in the margin where
+   something changed): the engine has no such view; a one-line engine patch
+   could try it, for sign-off (§14.1).
 
 ## 11. The everyday flows, walked through in the source (2026-11-20)
 
@@ -539,11 +659,11 @@ is there and our layer does not break it.
 | **New document / sheet / slides** | ＋ button → name field (ends .docx/.xlsx/.pptx) → Android's save dialog: the person picks the folder. From upstream's blank Office files. | Start screen › Blank, or the menu entry's new actions (added: New document / spreadsheet / presentation): `~/Documents/Text Document.docx` (numbered), opened ready to edit. Gallery templates make .docx/.pptx (converted at build, §6.3); intro documents stay .ods/.odp (their translations, §6.3). |
 | **Recent files** | The start screen's list (documents opened through euoffice's own picker or made in it; files opened from other apps are not added — upstream). The seam's `recent` reads the same list. | The start screen's recent list (`~/.config/euoffice/RecentDocuments.conf`, 15); the door's `recent` reads it. |
 | **Share / export as PDF** | File › Export as › PDF → Android's save dialog (starts in Documents); sharing then from the Files app (§6.4). The start screen's long-press › Share sends the document itself. Print → Android's print, "Save as PDF" there too. | File › Export as › PDF → the system's save dialog. |
-| **Track changes and comments in a Word file** | Menu › Track changes: record, show, accept/reject all, next/previous; comments in the side list. Author = Settings › User Name, **asked once before the first document** (§6.2, laid); "Guest User" only if skipped. | Review tab, as Word. Author = the account's real name (passwd), no prompt. |
+| **Track changes and comments in a Word file** | Menu › Track changes: record, show, accept/reject all, next/previous; comments in the side list; **the show/hide toggle also in the top bar** while editing (§14.1) — hidden, edits are still recorded. Author = Settings › User Name, **asked once before the first document** (§6.2, laid); "Guest User" only if skipped. | Review tab, as Word: Record, and **View Changes › Inline / Side by Side / Hidden** (≈ Word's All Markup / Original beside Final / No Markup; §14.1). Author = the account's real name (passwd), no prompt. |
 | **Excel formulas** | Formula bar; Excel A1 references (`Sheet1!A1`); an Excel file is recalculated on load (§6.7). XLOOKUP, XMATCH, LET, LAMBDA, FILTER, SORT, UNIQUE, TEXTSPLIT, VSTACK, TAKE … are in the engine. Function names follow the interface language, as Excel does (§6.13). | Same engine, same settings. |
 | **Zotero citation** | **Not on phones** (upstream starts the plugin only on larger screens). Existing Zotero citations in a Word file stay as they are (fields), and stay live for Word/LibreOffice + Zotero later. No dead menu entries: they hide while there is no plugin. | Your own Zotero 7, local API on, no key (§4.1): References tab › Add Citation / Bibliography. Styles list from zotero.org (network); the document's style works offline. Without local Zotero and without a key: no Zotero, nothing asked. |
 | **Interface language** | Android 13+: Settings › Apps › euoffice › Language (en/fr/ja/de) — added; else the phone's language. | The session's locale (§9); no in-app setting (§6.5). |
-| **Dark mode, family colours** | Follows the system (Settings › Theme: system/light/dark). The editor gets the family's dark set (`branding.css`); the native start screen gets the family surface, accent and ground, toolbar and buttons included (§6.10, laid). | Follows the desktop's preference (portal), or View › Dark mode (remembered). Family dark set. The page itself stays the document's colours. |
+| **Dark mode, family colours** | Follows the system (Settings › Theme: system/light/dark). The editor gets upstream's dark greys with the family's amber accent (`branding.css`, a light touch: §3); the native start screen gets the family surface, accent and ground, toolbar and buttons included (§6.10, laid). | Follows the desktop's preference (portal), or View › Dark mode (remembered). Upstream's greys, amber accent, the start screen in the family's warm ground. The page itself stays the document's colours. |
 | **Offered, never default** | Listed in "Open with" for Office/ODF/CSV/PDF; Android asks "Just once / Always" — never chosen for the person. | The menu entry lists the office types (now with macro-enabled .docm/.xlsm/.pptm and .ppsx), so it is in "Open with"; it never writes mimeapps.list (but see §13: a type with no default at all may fall to it). |
 | **Family seam and eu:// links** | `recent` (names and addresses); `eu://euoffice/doc/<uri>` opens it when euoffice still holds access, otherwise the start screen (fixed: was a silent dead tap); `eu://euoffice/home`. | Door: hello, status, show, recent, open (fixed: `open` handed the editor a `file://` URI where it takes a path). |
 | **First run, nags, branding** | "Preparing for the first start…" once (unpacking); on Android ≤ 12 the storage permission; the All-files-access offer when a file can only be saved that way; no rating prompt (not built), no welcome slideshow, no telemetry. About: euoffice, the E3 mark (fixed: had no icon), "supplied by the eu family (built on Collabora Office…)". | No welcome slideshow (release builds without a branded one). **The tour opens by itself** the first time each kind of document is edited (now titled "Welcome to euoffice"; Help › Show tour again). "Every change is saved as you work" is what the tour says — see §13. |
@@ -566,8 +686,11 @@ is there and our layer does not break it.
 
 **Desktop, first run (about 15 minutes):**
 
-1. Start euoffice from the menu: a start screen in amber and warm greys,
-   titled euoffice, no welcome slideshow.
+1. Start euoffice from the menu: a start screen on the family's warm ground
+   with amber accents, titled euoffice, no welcome slideshow. In a document
+   the toolbars are upstream's plain greys with amber for what is chosen
+   (§3: a light touch), the tabbed toolbar at the top and **no sidebar on
+   the right**; View › Sidebar opens it, and it is then remembered (§14.2).
 2. Menu entry › right-click › New document: `~/Documents/Text Document.docx`
    opens ready to edit; type, Save — no "keep format?" question; the file
    opens in Word/LibreOffice as a .docx.
@@ -580,16 +703,21 @@ is there and our layer does not break it.
    read; if it offers ODF first, the .xcd was not read — tell me).
 6. A spreadsheet: `=XLOOKUP(…)`, `=Sheet1!A1` style references; a file
    from Excel opens recalculated (§6.7; a big one opens a little slower).
-6b. A document with Aptos (from a recent Word): note whether it uses your
-   installed Aptos (§6.9).
-7. Review tab: track changes on, add a comment — signed with your name.
+6b. A document with Aptos (from a recent Word): it should use your installed
+   Aptos (the font box says Aptos, the text looks like Word's). To see the
+   stand-in, move `~/.local/share/fonts/microsoft/Aptos*.ttf` aside for a
+   minute and reopen: Selawik draws it, lines break close to Word's (§5.3).
+7. Review tab: Record on, add a comment — signed with your name. Then View
+   Changes › Hidden: the text reads clean; type and delete something —
+   still recorded (View Changes › Inline shows it marked). Side by Side
+   shows the original beside the final (§14.1).
 8. Template gallery: "Business Letter" → `Business Letter.docx`, a
    presentation template → `….pptx` (§6.3; converted at build — if it makes
    an .odt, look in the build log for "no Office twin"). Check that the
    letter and one presentation look like their previews. "Welcome to
    Spreadsheet" still makes an .ods, in your language (§6.3, by design).
-9. Dark: View › Dark mode — warm dark greys, amber accent; then the system
-   setting.
+9. Dark: View › Dark mode — upstream's dark greys, amber accent; then the
+   system setting.
 10. Zotero: §4.2 first (the curl line), then References › Add Citation.
 11. Language: `LC_ALL=fr_FR.UTF-8 euoffice` from a terminal (if the fr
     locale is generated) — menus and dialogs in French.
@@ -612,10 +740,14 @@ is there and our layer does not break it.
    only" keeps it read-only, the pencil offers "Edit a copy".
 5. From a mail attachment: read-only, pencil → "Edit a copy" → save dialog.
 6. File › Export as › PDF: a save dialog; then share it from Files.
-7. Track changes and a comment in a Word file; reopen on the desktop.
+7. Track changes and a comment in a Word file; tap the show/hide-changes
+   button in the top bar (beside the comments button), keep typing — the
+   changes are still recorded (show them again to see); reopen on the
+   desktop. A document opens view-only first; the pencil makes it editable
+   (upstream's, kept, §6.1).
 8. Android Settings › Apps › euoffice › Language → Français: the start
    screen and the editor in French.
-9. Dark mode (system): editor in the family's dark set; the start screen's
+9. Dark mode (system): editor in upstream's dark greys with amber; the start screen's
    toolbar, ＋ button, new-document buttons and recent names in warm darks,
    all readable (§6.10). Light mode the same in warm lights.
 9b. Open a .csv and tap the pencil: "Use XLSX Format" makes an .xlsx copy
@@ -694,3 +826,82 @@ Send me what differs; the colours are mended by eye at this point (E1).
   Save As still offers ODF first, that is where to look (§12 desktop 5).
 - Zotero's local API and the page's origin (§4.2) — still the one open
   technical question on the desktop.
+- **Sidebar closed by default (§14.2)** rides on upstream's own preference;
+  if the engine pushes the sidebar's contents on load anyway, the editor
+  opens it and records "open" (upstream's path for a person who closed it is
+  the same, so not expected). If the sidebar shows on first open, that is
+  where to look.
+- **The phone's show/hide-changes button (§14.1)** adds one icon to a tight
+  top bar; on a narrow phone the bar may crowd. It is upstream's own
+  command and icon; the hamburger menu has the same toggle.
+- **Font aliases (§5.3)** are fontconfig rules loaded by the engine from its
+  font folder; checked with `fc-match`, never inside the engine. On the
+  phone they depend on `fc_local.conf` landing in the app's `user/fonts`
+  (the APK's copy list now names it). If an Aptos/Segoe UI document is drawn
+  in a plain sans there, that is where to look.
+- Hiding tracked changes on the desktop is saved into a .docx as Word's own
+  "show insertions and deletions" off (`w:revisionView`): the file then
+  opens in Word with the markup hidden too — as Word itself does.
+
+## 14. Jim's 2026-11-21 decisions, as laid
+
+### 14.1 Track changes like Microsoft Office
+
+**What the engine does (read at `coda-26.04.5.3-1`):** recording is a flag
+of the document (`RedlineFlags::On`); showing is a mode of the layout
+(`.uno:ShowTrackedChanges` → `SwRootFrame::SetHideRedlines`,
+`sw/source/uibase/uiview/view2.cxx`). Hiding the changes leaves recording
+on — the code even keeps insert mode while recording — and the hidden view
+is editable: it is LibreOffice's "Hide Changes" mode. What is typed or
+deleted there is recorded as usual and shows as soon as the markup is shown
+again. The engine shows the changes again by itself only where it must
+(the Manage Changes dialog; accepting all when a table has deleted rows,
+then hides them again).
+
+**What upstream's editor already offers (nothing of ours needed on the
+desktop and tablets):** Review tab › **Record** (a menu: off / this view /
+all views) and **View Changes**, a menu of three, right beside it:
+
+| View Changes | ≈ Word | What it is |
+|---|---|---|
+| **Inline** | All Markup | insertions and deletions shown in the text, change bars, the changes in the comment margin |
+| **Hidden** | No Markup | the text as it will be once every change is accepted; editable; recording continues |
+| **Side by Side** | Original beside Final | the original (insertions left out) on the left, the final text (deletions left out) on the right |
+
+Word's **Simple Markup** (the final text with a bar in the margin where
+something changed) **has no counterpart**: in the hidden mode the engine
+deliberately draws no change bars (`sw/source/core/text/frmpaint.cxx`: the
+bar is switched off when `IsHideRedlines()`). Word's **Original** alone
+exists only as the left half of Side by Side. The smallest honest route to
+Simple Markup, **for Jim's sign-off, not laid**: drop that one condition
+in `SwTextFrame::PaintExtraData`, so the hidden view keeps its change bars.
+One line of C++, but an engine change (an engine rebuild), and it needs
+looking at: whether the bar lands on the right line where only a deletion
+was made (deleted text is not laid out in that mode). The names stay
+upstream's ("Inline", "Hidden", "Side by Side", translated in fr/ja/de;
+renaming them would lose those translations).
+
+**On a phone** (upstream's phone layout has no Review tab): the hamburger
+menu's Track Changes keeps Record and Show; **laid:** the show/hide toggle
+(upstream's `.uno:ShowTrackedChanges`, its own icon and pressed state) also
+sits in the top bar beside the comments button, for text documents while
+editing (`android/apply.py` 5c, two lines in `Control.MobileTopBar.ts`).
+Tablets get the Review tab as the desktop does.
+
+Hiding is saved into a .docx the way Word saves it (`w:revisionView`), so a
+file left with the markup hidden opens hidden in Word too, and back.
+
+### 14.2 No sidebar, the tools at the top
+
+- **Tools at the top:** upstream already asks for the tabbed toolbar
+  (notebookbar) on the desktop (`qt/WebView.cpp`) and on tablets
+  (`LOActivity`: large screens); phones have upstream's phone layout (a top
+  bar, and a sheet from the bottom for formatting — not a sidebar). Kept.
+- **The sidebar starts closed** for documents, spreadsheets, presentations
+  and drawings: `branding.js` gives upstream's own preference
+  `<kind>.ShowSidebar` a default of false, the way an integrator gives one
+  (`window.uiDefaults`; merged into what `global.js` sets as it starts, so
+  nothing of upstream's is lost). In the apps the person's own choice wins
+  over a default (`savedUIState`), so View › Sidebar — or a button that
+  needs a deck (styles, slide transitions, animation) — opens it, and it
+  stays open next time; closing it keeps it closed. No upstream code edited.
