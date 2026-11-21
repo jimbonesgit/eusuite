@@ -26,7 +26,7 @@ separated."
 | Area | What |
 |---|---|
 | **Stopwatches** | Start one with a tap; start more while others run. Each counts up, takes laps without stopping, and can be paused or ended. A running one has its own notification with Lap and Stop. |
-| **Assign, during or after** | A stopwatch run, or any lap, can be given to an eumeter metric (a duration entry), given tags, or left unassigned. Unassigned runs stay in euclock's history. "Start now, decide later" is the point. |
+| **Assign, during or after** | *Replaced by §8 (2026-11-21):* a stopwatch is tied to an eumeter metric at any time, for good; each run goes in at Reset ("Record"). The general stopwatch records one run, also after the fact. |
 | **Timers** | Several at once, with quick presets. With eumeter installed, a timer can also be one of eumeter's TIMER metrics. |
 | **Alarms and reminders** | One list of everything that will ring, from eumeter's engine: next ring first, and the day ahead drawn as a strip. Editing opens the same quick-alarm editor, through the seam. |
 | **Clock** | A large face in the family look; other time zones if wanted. |
@@ -344,3 +344,22 @@ run as its last run, tied to the metric its last run was given to; a run
 "waiting" for a metric goes to that stopwatch's queue for eumeter. The old
 runs and laps stay in their files as Earlier runs; timer presets and every
 setting stay as they were.
+
+**Built (2026-11-21), compiled and unit-tested, never run on a device:**
+core `Watches.kt` (the model, the queue, `EntryNote`, `WatchMigration`),
+`WatchKeeper.kt` (one keeper for the phone's ClockStore and the desktop's
+DeskStore), `TimerShelf.kt` (own kept timers), `Upcoming.kt` (Next and the
+strip); shared `ClockGrid.kt` (the adapter onto ui-core's PagedTileGrid and
+FolderLayout), `Watches.kt` (grid, stopwatch page, picker, earlier runs),
+`TimersTab.kt` (grid, new-timer sheet, timer page), `ClockTab.kt` (the face,
+Next), `AlarmsTab.kt` (sets as groups); eu-common `FamilyClock` (`clock-metrics`,
+`clock-entry`, `Item.tile`, `Edit.tile`) and `UseRows` (`label`); eumeter
+`ClockDoor` and desktop `ClockDesk` answer the new ops; `FamilyUseLive` /
+`FamilyUseFiles` show a row's name as the entry's note. Tests:
+`WatchBookTest`, `WatchKeeperTest`, `WatchMigrationTest`, `UpcomingTest`
+(euclock, also run by euclock-desktop), `FamilyClockTest` (eu-common),
+`ClockDeskTieTest` (desktop). Gone: `Give.kt`, `DeskGive.kt` (the
+capture-activity round trip), the desktop's own stopwatch screens (one set
+in shared/ now). No ring path changed; the own engine's clock-use rows gained
+the name (`OwnEngine.row`, written after the sound has stopped, as before).
+

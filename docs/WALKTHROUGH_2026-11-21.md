@@ -38,6 +38,43 @@ Proposals built (euclock, 2026-11-21, later the same day; phone and desktop — 
 - **Own alarm answers stay on the data page** once eumeter answers: under eumeter's figures, "Alarm answers (euclock's own, where it rang alone)", shown when there are any. Different rings, so nothing counts twice.
 - **One ring screen.** eumeter's ring face moved to ui-core as `RingScreen` (ui-core/src/phone, with `RingChoiceField`; the pure geometry `RingChoice` in ui-core/time; the orb into eu-look `EuOrb`, which ui-core's `drawNotificationOrb` now calls). eumeter's `AlarmRingActivity` and euclock's `RingActivity` both draw it. ONLY THE FACE MOVED: every engine call, the service start/stop, the silent-ring guard (`ringIfSilent` / `OwnEngine.guard`), the finish rules stayed where they were, untouched; euclock's choices still stop the sound at once (`RingService.stop`) then call `off`/`snooze` as before. euclock's ring screen now also takes Back and the volume keys while sounding (they only bring the hint) and keeps the screen on, as eumeter's does — and it **no longer offers "Log as no response" while the alarm sounds** (the stray-tap trap eumeter removed on 2026-11-17). The desktop has no ring screen (it notifies), so nothing to change there. `RingChoiceTest` moved with the geometry and passes in ui-core.
 
+#### euclock redesigned (2026-11-21, evening): things you keep, not runs you file
+
+Jim used it on his phone: names were kept from eumeter, "assign to eumeter"
+showed nothing until the run ended and then it couldn't be resumed, Stop threw
+the stopwatch away, the clock looked low-res, "Next:" named a reminder
+manager, and the timers page was a strip of presets over "eumeter's timers".
+Redesigned, not trimmed: docs/EUCLOCK.md §8. **Nothing here ran on a phone or
+a desktop**; the touched modules compile and their tests pass.
+
+| Point | Now |
+|---|---|
+| Names travel with the data | Every clock-use row has a `label` (the stopwatch's, timer's or alarm's name; eu-common `UseRows`, written only where a row has one); eumeter shows it as the entry's note, phone and desktop. A tied run's entry carries the name, the span, laps and tags in its note. The "never names" words are gone from the switch, ClockUse and the trigger. |
+| Stopwatches you keep | A grid of named stopwatches plus the general one. Start · Pause · Resume · Lap; **Reset** (the old Stop) ends the run and reads 0 — the stopwatch stays, the run is its last run. No history of every run unless Settings › Keep every run here; earlier runs stay under the list icon. |
+| Tie to a metric, any time | On a stopwatch's page: **Record into eumeter…** opens eumeter's duration metrics right then (FoldedGroups by where they live, search, a new one on top). The tie stays; the button then says **Record**, and each run goes in at once (`clock-entry`), from the screen or the notification. A run eumeter couldn't take waits ("waiting for eumeter") and goes the next time. The general stopwatch records one run at a time, also after the fact ("Record this run into…"). |
+| Timers | euclock's own grid of timers, one design with the stopwatches. **+ New timer** has the presets inside (Add keeps it; Start once runs a one-off). Presets stand on the page only while there are no timers. With eumeter each is an eumeter TIMER metric; **Put on eumeter's home** gives it a tile there — the same timer. |
+| Next | "Next: Take pills · 18:00": a reminder set is a group; its lines are what happens. The Alarms list draws a set as a header over its lines (each with its time and switch); the day strip names lines. |
+| The clock | Drawn at its real size every frame: sixty minute ticks, hands from the millisecond, a sweeping seconds hand. |
+| Migration | First start: live stopwatches keep their runs (first unnamed → the general one); each name in the history becomes a stopwatch with its last run and the metric it was last given to; a run "waiting" for its metric is sent. Old files untouched (`WatchMigrationTest`). |
+
+Phone checks (Jim):
+1. Update euclock, open the Stopwatch tab: your stopwatches are tiles (one per name you used, the general "Stopwatch" first); one that was running still runs, at the right time.
+2. Tap the general Stopwatch's ▶ on its tile, then open it: Pause, Resume, Lap work; **Reset** brings it to 0 and the run shows as "Last run" with its laps.
+3. **+ New stopwatch** "Reading", start it, then (while it runs) **Record into eumeter…**: the picker lists eumeter's duration metrics grouped Home · page 1 / cabinets / No tile, with search; pick one (or the new "Reading" on top). The page says "Into Reading"; the button says **Record**.
+4. Press **Record**: it reads 0 and "Recorded into Reading in eumeter" shows under Last run; in eumeter, Reading has the entry, its note "Reading · 18:02–18:14 · …".
+5. Start Reading again and press **Record** from the notification instead: the entry arrives just the same.
+6. On a phone without eumeter: no "Record into eumeter", no picker, Reset says Reset; euclock is a whole stopwatch app on its own.
+7. Hold empty space on the grid: eumeter's edit mode (drag, resize, Done in the bar).
+8. Timers tab with no timers: the presets row starts a one-off; **+ New timer** (bar) → pick 10 min, name "Tea", **Add**: a Tea tile; ▶ on the tile starts it; tap it: +1 min, Stop; **Put on eumeter's home** → eumeter's home has a Tea tile; starting it there shows here.
+9. Clock tab: the seconds hand sweeps; "Next:" names the reminder or alarm itself, never "Appointments".
+10. Alarms tab: a reminder set shows as a header with "n reminders", each line with its own time and bell.
+
+Desktop checks (Jim):
+1. Stopwatch tab: the same tiles as described above (the desktop's own book, migrated the same way); a right-click on empty space arranges.
+2. With eumeter desktop running: Record into eumeter… lists its metrics; **Record** puts an entry in (eumeter's window shows it); with eumeter closed, the run waits and goes when it starts again.
+3. Timers: **+ New timer** → Add; the tile starts and pauses; Escape leaves a timer's page.
+4. Clock tab: the face sweeps smoothly at any window size.
+
 ### euweather (`euweather/`, `euweather-desktop/`)
 
 | Flow | Verdict |
