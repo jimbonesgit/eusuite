@@ -58,6 +58,9 @@ import com.eumeter.ui.files.LocalFilePlatform
  */
 class ViewActivity : ComponentActivity() {
 
+    /** The window's words after an act (eu-look EuChips, docs/FAMILY_UI.md §14): what were system toasts. */
+    val chips = com.eumeter.look.EuChips()
+
     private var current by mutableStateOf<FileSource?>(null)
     /** Opened with ACTION_EDIT: start in the editor (when the file can be edited). */
     private var startEdit by mutableStateOf(false)
@@ -96,8 +99,7 @@ class ViewActivity : ComponentActivity() {
             // say what it is called where the person put it (the picker may have changed the name)
             val name = if (ok) runCatching { UriSource(this, uri, null).name }.getOrNull() else null
             runOnUiThread {
-                android.widget.Toast.makeText(this, if (ok) "Saved a copy: ${name ?: "done"}, in the folder you chose" else "Couldn't save the copy",
-                    android.widget.Toast.LENGTH_LONG).show()
+                chips.say(if (ok) "Saved a copy: ${name ?: "done"}, in the folder you chose" else "Couldn't save the copy")
                 done?.invoke(ok)
             }
         }.start()
@@ -213,7 +215,7 @@ class ViewActivity : ComponentActivity() {
                                     val kind = Zotero.kindOf(this, uri)
                                     val name = Tree.name(this, uri)
                                     runOnUiThread {
-                                        if (kind == null) android.widget.Toast.makeText(this, "No zotero.sqlite or .bib file at the top of that folder.", android.widget.Toast.LENGTH_LONG).show()
+                                        if (kind == null) chips.say("No zotero.sqlite or .bib file at the top of that folder.")
                                         else { library.changeZotero(ZoteroSetup(uri.toString(), name, export = !kind, addedAt = System.currentTimeMillis())); homeNav.zotero = true; homeNav.zot.library = null; homeNav.zot.list = null; homeNav.zot.item = null }
                                     }
                                 }.start()
@@ -307,6 +309,11 @@ class ViewActivity : ComponentActivity() {
                             )
                         }
                     }
+                    // THE FAMILY'S CHIP, bottom centre over whatever is open (eumeter's place for it)
+                    androidx.compose.foundation.layout.Box(
+                        Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 24.dp, start = 16.dp, end = 16.dp),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) { com.eumeter.look.EuChipHost(chips) }
                 }
             }
         }
@@ -587,6 +594,17 @@ class AndroidPdf private constructor(
             AndroidPdf(f, fd, android.graphics.pdf.PdfRenderer(fd))
         }.getOrNull()
     }
+}
+
+/**
+ * A word after an act: in euview's window, THE FAMILY'S CHIP (eu-look
+ * EuChips, docs/FAMILY_UI.md §14); from anywhere else (no window of ours
+ * to hold it), the system's toast. Call on the main thread.
+ */
+fun euviewSay(ctx: android.content.Context, text: String) {
+    var c: android.content.Context? = ctx
+    while (c is android.content.ContextWrapper && c !is ViewActivity) c = c.baseContext
+    (c as? ViewActivity)?.chips?.say(text) ?: android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_LONG).show()
 }
 
 /** A file behind a content:// (or file://) URI. */

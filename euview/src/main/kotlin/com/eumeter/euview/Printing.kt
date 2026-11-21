@@ -131,7 +131,7 @@ object Printing {
         made?.let { held.add(it) }
     }
 
-    fun toast(activity: Activity, text: String) = android.widget.Toast.makeText(activity, text, android.widget.Toast.LENGTH_LONG).show()
+    fun toast(activity: Activity, text: String) = euviewSay(activity, text) // the family chip (docs/FAMILY_UI.md §14)
 
     /** The PDF's own bytes, streamed to the print service. */
     private class PdfAdapter(private val ctx: Activity, private val source: FileSource) : PrintDocumentAdapter() {

@@ -219,9 +219,9 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                         ?: platform.saveCopy?.invoke(source.name, mime, bytes)
                     else withContext(Dispatchers.IO) { runCatching { platform.save?.invoke(source, bytes) } }.onSuccess {
                         changed = false
-                        android.widget.Toast.makeText(ctx, "Saved: ${source.name} itself was changed, where it came from.", android.widget.Toast.LENGTH_LONG).show()
-                    }.onFailure { e -> android.widget.Toast.makeText(ctx, e.message ?: "Couldn't save.", android.widget.Toast.LENGTH_LONG).show() }
-                }.onFailure { e -> android.widget.Toast.makeText(ctx, "Couldn't save: ${e.message ?: "the engine refused the edit"}", android.widget.Toast.LENGTH_LONG).show() }
+                        euviewSay(ctx, "Saved: ${source.name} itself was changed, where it came from.")
+                    }.onFailure { e -> euviewSay(ctx, e.message ?: "Couldn't save.") }
+                }.onFailure { e -> euviewSay(ctx, "Couldn't save: ${e.message ?: "the engine refused the edit"}") }
             }
         }
     }

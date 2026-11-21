@@ -155,7 +155,7 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     DisposableEffect(source) { onDispose { platform.onUnsavedChange?.invoke(false) } }
 
     fun call(js: String) { if (ready) view?.evaluateJavascript(js, null) }
-    fun toast(text: String) = android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_LONG).show()
+    fun toast(text: String) = euviewSay(ctx, text) // the family chip (docs/FAMILY_UI.md §14)
 
     // a picture for the picture tool: the system's own picker (no permission), handed to the page at /pick/…
     val pickPicture = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->

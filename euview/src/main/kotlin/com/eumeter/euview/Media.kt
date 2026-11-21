@@ -732,15 +732,13 @@ private fun SpeedChip(speed: Float, onDark: Boolean, pick: (Float) -> Unit) {
 
 @Composable
 private fun ResumedNote(at: Long, onDark: Boolean, act: Actions, modifier: Modifier) {
-    Row(
-        modifier.background(if (onDark) Color.Black.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(20.dp))
-            .padding(start = 14.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Picked up at ${PlayerLogic.clock(at)}", style = MaterialTheme.typography.bodySmall, color = if (onDark) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(4.dp))
-        TextButton(onClick = { act.startOver() }) { EuLabel("Start over") }
-    }
+    // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14): what happened, and the way back.
+    // It reads on a dark video too: the chip is its own surface. ([onDark] kept for the callers.)
+    var gone by remember(at) { mutableStateOf(false) }
+    if (!gone) com.eumeter.look.EuChip(
+        text = "Picked up at ${PlayerLogic.clock(at)}", onDismiss = { gone = true },
+        action = "Start over", onAction = { act.startOver() }, modifier = modifier,
+    )
 }
 
 @Composable
