@@ -92,10 +92,6 @@ import org.json.JSONObject
  * thumbnails, night. Text is real text on the page: hold a word and drag to
  * select, and the system's own Copy / Share / Select all appear.
  *
- * The engine sits behind this one screen: when Jim decides on Zotero's
- * reader (EUVIEW_BASE.md §5.3, AGPL), it replaces assets/host/pdf-host.mjs
- * and the pdf.js files, and these controls drive it the same way.
- *
  * The page the person was on is remembered per file ("pdf-page", the same
  * slot the old viewer used), and night is remembered for every PDF.
  *

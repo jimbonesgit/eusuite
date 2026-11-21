@@ -12,7 +12,7 @@ import org.json.JSONObject
 /**
  * WHAT EUVIEW REMEMBERS FOR ITS START SCREEN (Jim: "it's so bare when you
  * open it fresh"): the files opened lately, the folders the person added
- * through the system picker, and a Zotero library if one is set up. All of it
+ * through the system picker. All of it
  * in euview's own private preferences on this phone — names, links and small
  * thumbnails, never the files themselves.
  */
@@ -28,9 +28,6 @@ data class Recent(
 
 /** A folder added from the system picker: a tree link euview holds a lasting grant for. */
 data class Place(val uri: String, val name: String, val addedAt: Long)
-
-/** A Zotero library euview reads (docs/EUVIEW.md, "Zotero"): Zotero's data folder, or a library export. */
-data class ZoteroSetup(val uri: String, val name: String, val export: Boolean, val addedAt: Long)
 
 /** The pure rules, held by the JVM tests. */
 object LibraryRules {
@@ -66,8 +63,6 @@ class Library(private val ctx: Context) {
     var recents by mutableStateOf(readRecents())
         private set
     var places by mutableStateOf(readPlaces())
-        private set
-    var zotero by mutableStateOf(readZotero())
         private set
     /** Whether files opened are remembered at all (Settings › Recent files). */
     var keepRecents by mutableStateOf(sp.getBoolean(K_KEEP, true))
@@ -114,12 +109,6 @@ class Library(private val ctx: Context) {
         save()
     }
 
-    fun changeZotero(z: ZoteroSetup?) {
-        zotero?.let { old -> if (old.uri != z?.uri && places.none { it.uri == old.uri }) release(old.uri, tree = true) }
-        zotero = z
-        save()
-    }
-
     /** Keeps the grant for a file picked here, so it still opens from recents after a restart. */
     fun hold(uri: Uri, write: Boolean) {
         runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -136,8 +125,8 @@ class Library(private val ctx: Context) {
         val u = Uri.parse(uri)
         val held = ctx.contentResolver.persistedUriPermissions.filter { it.uri == u }
         if (held.isEmpty()) return
-        // a folder still used as a place or as the Zotero folder keeps its grant
-        if (tree && (places.any { it.uri == uri } || zotero?.uri == uri)) return
+        // a folder still used as a place keeps its grant
+        if (tree && places.any { it.uri == uri }) return
         runCatching { ctx.contentResolver.releasePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         runCatching { ctx.contentResolver.releasePersistableUriPermission(u, Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
     }
@@ -150,9 +139,7 @@ class Library(private val ctx: Context) {
         }
         val p = JSONArray()
         places.forEach { x -> p.put(JSONObject().put("uri", x.uri).put("name", x.name).put("at", x.addedAt)) }
-        val z = zotero?.let { JSONObject().put("uri", it.uri).put("name", it.name).put("export", it.export).put("at", it.addedAt) }
-        sp.edit().putString(K_RECENTS, r.toString()).putString(K_PLACES, p.toString())
-            .putString(K_ZOTERO, z?.toString()).apply()
+        sp.edit().putString(K_RECENTS, r.toString()).putString(K_PLACES, p.toString()).apply()
     }
 
     private fun readRecents(): List<Recent> = runCatching {
@@ -172,17 +159,12 @@ class Library(private val ctx: Context) {
         (0 until a.length()).map { i -> a.getJSONObject(i).let { Place(it.getString("uri"), it.getString("name"), it.optLong("at")) } }
     }.getOrDefault(emptyList())
 
-    private fun readZotero(): ZoteroSetup? = runCatching {
-        val o = JSONObject(sp.getString(K_ZOTERO, null) ?: return null)
-        ZoteroSetup(o.getString("uri"), o.getString("name"), o.optBoolean("export"), o.optLong("at"))
-    }.getOrNull()
 
     private fun JSONObject.optStringOrNull(k: String): String? = if (isNull(k)) null else optString(k).takeIf { it.isNotEmpty() }
 
     private companion object {
         const val K_RECENTS = "recents"
         const val K_PLACES = "places"
-        const val K_ZOTERO = "zotero"
         const val K_KEEP = "keep_recents"
     }
 }

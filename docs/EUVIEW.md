@@ -23,7 +23,7 @@ consider are if possible zotero integration."
 
 So this round started with a survey: for each kind of file, what mature,
 light, maintained open-source code already exists for Android, and which one
-euview should borrow. The picks are below, then Zotero, then what is built
+euview should borrow. The picks are below, then what is built
 and what is left for Jim to decide.
 
 ## Ground rules that shaped the picks
@@ -278,76 +278,13 @@ fork: each brings its own UI and architecture, where euview needs the
 family's. Their engines are what is worth borrowing, and the engines are
 what was borrowed.
 
-## Zotero
+## Zotero: removed (2026-11-21)
 
-What Zotero offers, and what euview can do with it without a network:
-
-| Route | Needs | What it can do |
-|---|---|---|
-| **Zotero's data folder** (`zotero.sqlite` + `storage/`), copied to the phone by the person's own means (their sync, a cable, later eusync) | nothing: a folder picked in the system picker | everything readable: libraries, collections, items, authors, attachments, notes, **annotations** |
-| **A library export** (Zotero's "Export library…" as BibTeX with "Export files", or a Better BibTeX `.bib`) | nothing: a folder picked | items and their files; no collections, no annotations |
-| Zotero's **Web API** (api.zotero.org) | INTERNET + an API key | read and write everything, annotations included, from anywhere |
-| Zotero 7's **local API** (`localhost:23119/api/`, desktop only, read-only, switched on in Zotero's Advanced settings) | the desktop; a phone would reach it over the network | read the desktop's library live |
-| The official **Zotero Android app** | — | keeps its library in its own private storage; as far as can be found it exposes no content or documents provider to other apps, only Share / Open with for one attachment at a time — which euview already receives |
-| Zotero's **WebDAV file sync** folder | the person's own WebDAV storage reaching the phone | attachments only, each as `KEY.zip` (+ `KEY.prop`); no titles or collections |
-
-**Built (as of 2026-11-20 commit 1620238; checked against the code): the
-data folder, and library exports**, both through the system
-folder picker:
-
-- *Set up*: "Add Zotero" asks for the folder that holds `zotero.sqlite`
-  (Zotero's data directory, as copied). euview copies the database into its
-  own cache — **never writes to the person's copy** — and reads it there.
-  When the folder's database changes (a newer copy synced in), euview reads
-  it again.
-- *Browse*: My Library and group libraries, the collection tree, All
-  items, Unfiled, and the items of a collection with title, authors and
-  year. Items are sorted with the family's sort control (title, creator,
-  year, date added) and searched across title, creators (every one, not
-  only the "Smith et al." shown), year and tags; every word typed must
-  match somewhere. Zotero's first screen has the same search across the
-  whole library (every library, when there are groups).
-- *An item*: its fields (all selectable and copyable), its notes as text,
-  its attachments. Stored files (`storage/KEY/file.pdf`) open in euview;
-  linked files open when they lie under the picked folder.
-- *Annotations*: listed on the item page under each file, with type
-  (highlight, note, image, ink, underline, text), page, text, comment and
-  colour. **Not yet drawn on the PDF's pages**, and not tappable to a
-  page (an earlier version of this page said they were).
-- *A library export*: a picked folder with a `.bib` file. Items come from
-  BibTeX (Zotero's own export or Better BibTeX); attachment paths are
-  resolved relative to the folder (Zotero's "files/…" layout, as the
-  `file` field gives them). There is no search by bare file name yet.
-
-What euview does **not** do: write anything into Zotero. Zotero itself warns
-that its database must only be changed by Zotero, and a written copy would
-be overwritten (or conflict) at the next sync anyway.
-
-### Decisions for Jim (Zotero)
-
-1. **Live sync with zotero.org?** That needs INTERNET, which euview must
-   never have. Options:
-   - (a) *eusync carries it.* eusync is the family's one networked app
-     ("eusync = family carrier", stage 8 not built). It could fetch the
-     library through the Web API (or copy the desktop's Zotero folder, as it
-     copies eumeter's record) into a folder euview reads. Nothing new in
-     euview; one carrier more in eusync. **Recommended.**
-   - (b) *A separate small "euzotero" helper* with INTERNET that only talks
-     to api.zotero.org and writes a folder for euview. Same shape as (a),
-     more apps.
-   - (c) *Leave it to the person's own sync* (Syncthing, a cable, a cloud
-     folder) of the Zotero data folder — works today with what is built.
-2. **Writing annotations back.** Options:
-   - (a) Through eusync and the Web API (annotations are ordinary Zotero
-     items there): highlights made in euview would appear in Zotero
-     properly. Needs 1(a).
-   - (b) Write standard PDF annotations into the PDF itself (Zotero 7 imports
-     annotations it finds in a PDF). **Built 2026-11-21 with pdf.js's own
-     editor** (see "PDF"); MuPDF was not needed.
-   - (c) Read-only, as now.
-3. **The desktop**: euview is phone-first. On the desktop, Zotero's local
-   API is right there on the same machine; a desktop euview could read it
-   with no internet at all. Not built (euview has no desktop app yet).
+Jim, 2026-11-21: Zotero was never meant to be in euview; it is the
+reference manager for euoffice. euview's Zotero reader (a start-screen
+section, a library browser over a copied `zotero.sqlite` or a BibTeX
+export) is removed. euview opens PDFs from wherever they are, Zotero's folders included, like
+any other file.
 
 ## Other decisions for Jim
 
@@ -419,7 +356,7 @@ rebuilds the view twice, then says so, instead of crashing euview.
 
 ### By kind
 
-- **Start screen** (`Home.kt`, `ZoteroScreens.kt`, `Library.kt`):
+- **Start screen** (`Home.kt`, `Library.kt`):
   - Recents with small pictures, made when a file is opened: a picture
     itself, a PDF's first page, a video's frame. They are kept in euview's
     own files. A recent whose grant has gone says so instead of failing.
@@ -432,26 +369,6 @@ rebuilds the view twice, then says so, instead of crashing euview.
     read grant and no storage permission. They are browsed with folders
     first, sort Name/Modified/Size/Kind, and list or grid. Images and
     videos in a folder show their picture.
-  - Zotero, offline and read-only (`ZoteroData.kt`), from either a data
-    folder or a library export:
-    - **Data folder:** euview copies `zotero.sqlite` (and its `-wal`) into
-      its cache and reads that copy, copying again when the folder's file
-      changes. The person's copy is never opened for writing.
-      - Browse: My Library, group libraries, the collection tree, All and
-        Unfiled.
-      - Items: sorted by title, creator, year or date added, with search
-        (titles, every creator, year, tags).
-      - Zotero's first screen: a search over every item of every library,
-        above the libraries (or the one library's collections). An item
-        opens over the results; Back returns to them.
-      - An item: its fields and creators (selectable), its files (stored
-        `storage/KEY/…` and base-relative linked files open in euview),
-        its notes as text, and each file's Zotero annotations (type, page,
-        text, comment, colour).
-    - **Library export:** a `.bib` with Zotero's or Better BibTeX's `file`
-      field, giving items and their files.
-    - The items list keeps its search and scroll while an item (or its
-      PDF) is open, so Back lands where the person was.
   - Open a file.
   - Sort and view use the family's `EuListBar`, `EuSortButton` and
     `EuViewToggle`, remembered per screen in `eu_lists`.
@@ -528,8 +445,7 @@ rebuilds the view twice, then says so, instead of crashing euview.
     are the full viewer's). Typing a note is the Text tool.
 
   Print prints the file as last saved: unsaved annotations are not on the
-  paper. There is no Zotero annotation overlay on the page (they are listed
-  on the item instead).
+  paper.
 - **Books** (`BookEngine.kt`, `assets/host/book-host.mjs`): EPUB, MOBI,
   AZW3, FB2/FBZ and CBZ as pages, in the family's ground and ink and
   euview's text size. The bar provides:
@@ -601,10 +517,8 @@ rebuilds the view twice, then says so, instead of crashing euview.
 ### Verified
 
 - `:euview:assembleDebug` and `:euview:testDebugUnitTest` pass. The new
-  tests (`LibraryZoteroRulesTest`) cover:
+  tests (`LibraryRulesTest`) cover:
   - recents and places rules;
-  - Zotero storage paths, years, creators and note text;
-  - BibTeX parsing and its `file` field;
   - the engines' MIME types.
 - The ui-core hooks (`FilePlatform.bodyFor`, `.highlight`, `.print`) are
   additive with defaults; `:eufiles:compileDebugKotlin` (which compiles the
@@ -636,7 +550,7 @@ Walked through the code, flow by flow, as a person using euview daily:
 open a PDF from Downloads or Open with; read, zoom, find, go to a page;
 reopen from Recent at the same page; an EPUB's text size and theme; a
 .docx/.xlsx/.pptx from mail, fix a typo, save; photos; code and text; an
-unknown file; Zotero → paper → PDF; share, print, open with; rotation,
+unknown file; share, print, open with; rotation,
 dark mode, coming back; big files. The fixes are listed in the sections
 above. Still true after the pass:
 
@@ -655,8 +569,7 @@ above. Still true after the pass:
 
 Built after the pass (2026-11-20, second round; not yet seen on a phone):
 PDF double-tap zoom and "Fit width"; the page reached (PDF) and the share
-read (books) on Recent rows; Zotero's search across the whole library,
-with tags and every creator; Print for office files and text; several
+read (books) on Recent rows; Print for office files and text; several
 pictures shared at once. Each is described in its section above.
 
 Built 2026-11-21 (Jim's decisions of the day; compiled, unit-tested and,
@@ -699,34 +612,19 @@ Proposals (taste, not built; for Jim):
 - Picture editing (crop and rotate).
 - 7z/RAR archives.
 - PDF forms and page reorder.
-- Zotero annotations drawn on the page.
 - Desktop euview.
 
 ## Decisions still open for Jim
 
-1. **AGPL and Zotero's reader.** PDF runs on plain pdf.js (Apache-2.0),
-   behind `assets/host/pdf-host.mjs` and `PdfEngine.kt`. Zotero's reader
-   (AGPL-3.0, annotation-grade, the same view Zotero ships everywhere) can
-   replace that one page without touching the rest. Taking it makes euview
-   AGPL as a whole.
 2. **Office and the internet.** It is not needed: the interception route
    avoids it. Kept here only in case a later engine version drops
    `HtmlService.write`. Full office editing becomes a separate euoffice
    (decided 2026-11-20; EUOFFICE_RESEARCH.md).
-3. **Zotero sync: settled (Jim, 2026-11-21).** Zotero's own ecosystem:
-   people who want Zotero install Zotero's apps (phone and desktop) and use
-   Zotero's sync; marking up PDFs and saving them happens there, and that is
-   what euview recommends. euview reads the library (data-folder copy or
-   export) and opens its files; it adds no sync of its own. Carrying Zotero
-   through eusync stays a possible future, not a plan.
 4. **Collabora**: settled 2026-11-20 — euoffice is Collabora (docs/EUOFFICE.md).
 5. **Where annotations go: settled (Jim, 2026-11-21).** PDFs have purposes
    beyond journal articles: euview annotates them with pdf.js's own editor,
    into the PDF file itself (see "PDF"). Zotero stays the citation workflow
-   for now, in Zotero's apps. Item 1 (Zotero's AGPL reader) has no reason
-   left; plain pdf.js stays unless Jim says otherwise.
+   for now, in Zotero's apps (not in euview). PDF stays on plain pdf.js.
 6. **Node on the build machine.** This is not needed today: everything is
-   prebuilt. Zotero's reader, if chosen, has no prebuilt Android bundle, so
-   it would need Node for `npm run build:android` (or an artefact built
-   elsewhere and copied in).
+   prebuilt.
 7. **APK size.** See the line above. The office engine is most of it.

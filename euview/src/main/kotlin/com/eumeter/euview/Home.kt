@@ -66,30 +66,25 @@ import kotlinx.coroutines.withContext
 /**
  * EUVIEW'S START SCREEN (Jim: "it's so bare when you open it fresh"):
  * the files opened lately, with small pictures of them; the folders the
- * person added through the system's folder picker; a Zotero library; and
- * "Open a file". Orders and views are the family's (EuListControls,
+ * person added through the system's folder picker; and "Open a file". Orders and views are the family's (EuListControls,
  * FAMILY_UI §12), remembered on this phone.
  *
- * Where the person is (a folder's path, a Zotero level) lives in [HomeNav],
+ * Where the person is (a folder's path) lives in [HomeNav],
  * held by the activity, so coming back from a file returns to the same place.
  */
 class HomeNav {
     /** The added folder open, and the path walked into it (doc id, name). */
     var place by mutableStateOf<Place?>(null)
     var path by mutableStateOf<List<Pair<String, String>>>(emptyList())
-    var zotero by mutableStateOf(false)
-    val zot = ZoteroNav()
 
     /** One step back inside the start screen; false when already at its top. */
     fun back(): Boolean = when {
         place != null && path.isNotEmpty() -> { path = path.dropLast(1); true }
         place != null -> { place = null; true }
-        zotero && zot.back() -> true
-        zotero -> { zotero = false; true }
         else -> false
     }
 
-    val atTop: Boolean get() = place == null && !zotero
+    val atTop: Boolean get() = place == null
 }
 
 /** How a file is opened from here: its link, its kind as known, its name. */
@@ -112,7 +107,6 @@ fun StartScreen(
     onOpen: OpenFile,
     onPickFile: () -> Unit,
     onAddFolder: () -> Unit,
-    onAddZotero: () -> Unit,
     gear: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     onOpenAlbum: OpenAlbum = { list, i -> list.getOrNull(i)?.let { onOpen(it.uri, it.mime, it.name) } },
@@ -122,8 +116,7 @@ fun StartScreen(
     val place = nav.place
     when {
         place != null -> FolderScreen(place, nav, library, onOpen, onOpenAlbum, modifier)
-        nav.zotero && library.zotero != null -> ZoteroScreen(library.zotero!!, nav, onOpen, modifier)
-        else -> HomeList(library, nav, onOpen, onPickFile, onAddFolder, onAddZotero, gear, modifier, progress)
+        else -> HomeList(library, nav, onOpen, onPickFile, onAddFolder, gear, modifier, progress)
     }
 }
 
@@ -134,7 +127,6 @@ private fun HomeList(
     onOpen: OpenFile,
     onPickFile: () -> Unit,
     onAddFolder: () -> Unit,
-    onAddZotero: () -> Unit,
     gear: @Composable () -> Unit,
     modifier: Modifier,
     progress: (Recent) -> String?,
@@ -181,21 +173,6 @@ private fun HomeList(
             }
             item {
                 OutlinedButton(onClick = onAddFolder, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { EuLabel("Add a folder") }
-            }
-            // ── zotero ──
-            item { SectionHead("Zotero", top = 20.dp) }
-            val z = library.zotero
-            if (z != null) item {
-                NavRow(z.name, if (z.export) "Library export · read-only" else "Zotero data folder · read-only",
-                    onClick = { nav.zotero = true }, menu = listOf("Remove Zotero" to { library.changeZotero(null) }))
-            } else item {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Read a Zotero library on this phone, offline: pick Zotero's data folder (with zotero.sqlite) or a library export (a .bib with its files), copied here your own way.",
-                        style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
-                    )
-                    OutlinedButton(onClick = onAddZotero) { EuLabel("Add Zotero") }
-                }
             }
         }
     }

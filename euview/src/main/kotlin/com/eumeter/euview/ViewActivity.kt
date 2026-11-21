@@ -75,7 +75,7 @@ class ViewActivity : ComponentActivity() {
     /** What the player asks of the window: full screen, picture-in-picture. */
     private val playerHost = PlayerHost()
     private lateinit var resumeStore: PrefsResumeStore
-    /** The start screen's recents, places and Zotero (Library.kt), and where the person is in it. */
+    /** The start screen's recents and places (Library.kt), and where the person is in it. */
     private lateinit var library: Library
     private val homeNav = HomeNav()
     private lateinit var listMemory: com.eumeter.look.EuListMemory
@@ -207,20 +207,6 @@ class ViewActivity : ComponentActivity() {
                                 Thread { val name = Tree.name(this, uri); runOnUiThread { library.addPlace(Place(uri.toString(), name, System.currentTimeMillis())) } }.start()
                             }
                         }
-                        // Zotero's data folder, or a library export: which one is read from what is in it
-                        val addZotero = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-                            if (uri != null) {
-                                runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                                Thread {
-                                    val kind = Zotero.kindOf(this, uri)
-                                    val name = Tree.name(this, uri)
-                                    runOnUiThread {
-                                        if (kind == null) chips.say("No zotero.sqlite or .bib file at the top of that folder.")
-                                        else { library.changeZotero(ZoteroSetup(uri.toString(), name, export = !kind, addedAt = System.currentTimeMillis())); homeNav.zotero = true; homeNav.zot.library = null; homeNav.zot.list = null; homeNav.zot.item = null }
-                                    }
-                                }.start()
-                            }
-                        }
                         val src = current
                         // BACK: a file opened from euview's own first screen goes back to it — unsaved typing asks first
                         // (the editor's own Back is composed inside the viewer, after this one, so it is asked before this).
@@ -229,7 +215,7 @@ class ViewActivity : ComponentActivity() {
                         BackHandler(enabled = src != null && pickedHere) { toStart() }
                         // a file another app handed over leaves to that app with Back: unsaved changes ask first there too
                         BackHandler(enabled = src != null && !pickedHere && unsaved) { askLeave = true }
-                        // inside the start screen (a folder, Zotero) Back steps up one level
+                        // inside the start screen (a folder) Back steps up one level
                         BackHandler(enabled = src == null && !homeNav.atTop) { homeNav.back() }
                         val viewerMod = if (immersive) Modifier else Modifier.safeDrawingPadding()
                         val al = album
@@ -246,14 +232,12 @@ class ViewActivity : ComponentActivity() {
                                 library, homeNav,
                                 onOpen = { uri, mime, name -> openRecent(uri, mime, name, folderLost = when {
                                     homeNav.place != null -> FOLDER_LOST
-                                    homeNav.zotero -> ZOTERO_LOST
                                     else -> null
                                 }) },
                                 progress = { r -> resumeStore.progress(r) },
                                 onOpenAlbum = { list, i -> openAlbum(list, i) },
                                 onPickFile = { pick.launch(arrayOf("*/*")) },
                                 onAddFolder = { runCatching { addFolder.launch(null) } },
-                                onAddZotero = { runCatching { addZotero.launch(null) } },
                                 // The family's gear: the few settings worth a quick change, then the full page.
                                 gear = { EuviewGear(controls, withWrap = true) },
                                 modifier = Modifier.safeDrawingPadding(),
@@ -356,7 +340,7 @@ class ViewActivity : ComponentActivity() {
      * A recent or a folder's file: first a quick look that euview may still read it (a file another
      * app handed over is often lent for one look only), then open it.
      */
-    /** [folderLost]: what to say when the file lies in an added folder (a place, Zotero's) whose grant is gone; null for a recent. */
+    /** [folderLost]: what to say when the file lies in an added folder (a place) whose grant is gone; null for a recent. */
     private fun openRecent(uri: Uri, mime: String?, name: String, folderLost: String?) {
         Thread {
             // why it failed decides what is said: a permission taken back is not a file that is gone
@@ -692,7 +676,6 @@ private class CantOpen(val name: String, val reason: String, val recent: Recent?
 private const val LENT = "The app it came from lent it to euview for one look only. Open it again from that app."
 private const val GONE = "It is no longer where it was: it may have been moved, renamed or deleted."
 private const val FOLDER_LOST = "euview can no longer read this folder. Remove it from Places and add it again."
-private const val ZOTERO_LOST = "euview can no longer read the Zotero folder. Remove Zotero on the start screen and add it again."
 
 private const val STATE_URI = "euview.open.uri"
 private const val STATE_MIME = "euview.open.mime"
