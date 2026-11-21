@@ -33,10 +33,13 @@ class Ringing private constructor(private val app: Context) : Clocks {
         val here = runCatching { Eumeter.present(app, fresh) }.getOrDefault(false)
         _eumeter.value = here
         val now = System.currentTimeMillis()
-        _listing.value = if (here) Eumeter.list(app, now, now + DAY_MS) ?: _listing.value
-            else ownListing(own.book.value, now)
+        // hand over first, so what eumeter takes is listed once (as eumeter's); what it didn't take stays in view
         if (here) own.handOverIfEumeter()
+        _listing.value = if (here) withOwnLeftovers(Eumeter.list(app, now, now + DAY_MS) ?: _listing.value, own.book.value, now)
+            else ownListing(own.book.value, now)
     }
+
+    override fun isOwn(uid: String?): Boolean = isEumeter() && own.book.value.holds(uid)
 
     /** The own book read as the seam's listing (eumeter absent) — shared/Clocks.kt, the same on the desktop. */
     fun ownListing(b: OwnBook, now: Long): FamilyClock.Listing = com.eumeter.euclock.ownListing(b, now)
@@ -47,7 +50,7 @@ class Ringing private constructor(private val app: Context) : Clocks {
 
     /** Create or change an alarm / timer / reminder. False when it didn't take. */
     override suspend fun save(e: FamilyClock.Edit): Boolean = withContext(Dispatchers.IO) {
-        val ok = if (isEumeter()) {
+        val ok = if (isEumeter() && !isOwn(e.uid)) {
             // a custom sound goes to eumeter first (it rings, so it keeps the audio: ClockSounds)
             val sound = e.sound?.let { ClockSounds.carry(app, it) }
             if (e.sound != null && sound == null) false else Eumeter.edit(app, e.copy(sound = sound ?: e.sound))?.ok == true
@@ -62,12 +65,12 @@ class Ringing private constructor(private val app: Context) : Clocks {
     }
 
     override suspend fun arm(uid: String, on: Boolean, index: Int?): Boolean = withContext(Dispatchers.IO) {
-        val ok = if (isEumeter()) Eumeter.arm(app, FamilyClock.Arm(uid, on, index))?.ok == true else { own.setArmed(uid, on); true }
+        val ok = if (isEumeter() && !isOwn(uid)) Eumeter.arm(app, FamilyClock.Arm(uid, on, index))?.ok == true else { own.setArmed(uid, on); true }
         refresh(); ok
     }
 
     override suspend fun delete(item: FamilyClock.Item): Boolean = withContext(Dispatchers.IO) {
-        val ok = if (isEumeter()) Eumeter.delete(app, item.uid)?.ok == true else {
+        val ok = if (isEumeter() && !isOwn(item.uid)) Eumeter.delete(app, item.uid)?.ok == true else {
             if (item.kind == FamilyClock.Kind.TIMER) own.stopTimer(item.uid) else own.deleteAlarm(item.uid); true
         }
         refresh(); ok
@@ -75,7 +78,7 @@ class Ringing private constructor(private val app: Context) : Clocks {
 
     /** A timer act: on one of eumeter's TIMER metrics, or on an own timer. */
     override suspend fun timer(act: FamilyClock.Act, uid: String?, secs: Long?, name: String?): Boolean = withContext(Dispatchers.IO) {
-        val ok = if (isEumeter()) Eumeter.timer(app, FamilyClock.TimerAct(act, uid, secs, name))?.ok == true else {
+        val ok = if (isEumeter() && !isOwn(uid)) Eumeter.timer(app, FamilyClock.TimerAct(act, uid, secs, name))?.ok == true else {
             when (act) {
                 FamilyClock.Act.QUICK, FamilyClock.Act.START -> secs?.let { own.startTimer(it, name.orEmpty(), Prefs(app).timerSound) }
                 FamilyClock.Act.PAUSE -> uid?.let { own.pauseTimer(it) }

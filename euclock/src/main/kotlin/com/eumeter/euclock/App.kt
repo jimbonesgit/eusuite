@@ -130,7 +130,7 @@ fun ClockApp(
                 }
                 Page.Settings -> SettingsPage(theme, setTheme, notificationsOn, { prefs.notifications = it; notificationsOn = it }, store, eumeter, onBack = { page = Page.Home })
                 Page.Data -> DataPage(store, prefs, eumeter, onBack = { page = Page.Home })
-                is Page.Edit -> EditorPage(p.item, p.kind, eumeter == true, ringing, editorPlace, onBack = { page = Page.Home })
+                is Page.Edit -> EditorPage(p.item, p.kind, eumeter == true && !ringing.isOwn(p.item?.uid), ringing, editorPlace, onBack = { page = Page.Home })
                 Page.Home -> {
                     EuTopBar("euclock", onBack = null) {
                         when (tab) {
@@ -157,7 +157,7 @@ fun ClockApp(
                     when (tab) {
                         Tab.CLOCK -> ClockTab(prefs.zones, { prefs.zones = it }, listing?.strip?.firstOrNull { it.first >= System.currentTimeMillis() })
                         Tab.ALARMS -> AlarmsTab(listing, eumeter, ringing, open = { page = Page.Edit(it, it.kind) })
-                        Tab.TIMERS -> TimersTab(listing, eumeter, ringing, prefs.presets, { prefs.presets = it }, open = { page = Page.Edit(it.takeIf { i -> i.uid.isNotBlank() }, it.kind); maybeAsk() })
+                        Tab.TIMERS -> TimersTab(listing, eumeter, ringing, prefs.presets, { prefs.presets = it }, open = { page = Page.Edit(it.takeIf { i -> i.uid.isNotBlank() }, it.kind); maybeAsk() }, onStarted = { if (eumeter != true) maybeAsk() })
                         Tab.STOPWATCH -> WatchesPage(store, prefs, book, notificationsOn)
                     }
                     NavigationBar {

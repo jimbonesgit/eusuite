@@ -140,7 +140,7 @@ fun ColumnScope.WatchesPage(
                 EuLabel("Start", style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.height(12.dp))
-            Text("Start more while one runs. Name it and tag it now or later.",
+            Text("Start more while one runs. Name it and tag it now or later. Stopped ones, with their laps, are kept in History (the list at the top).",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
     } else {

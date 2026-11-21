@@ -10,6 +10,8 @@ import com.eumeter.euclock.core.OwnAlarm
 import com.eumeter.euclock.core.OwnBook
 import com.eumeter.euclock.core.OwnTimer
 import com.eumeter.euclock.ownListing
+import com.eumeter.euclock.withOwnLeftovers
+import com.eumeter.euclock.holds
 import com.eumeter.ui.time.ClockConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,10 +83,13 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
         val here = runCatching { present() }.getOrDefault(false)
         _eumeter.value = here
         val now = System.currentTimeMillis()
-        _listing.value = if (here) FamilyClock.Listing.parse(call(FamilyClock.OP_LIST, FamilyClock.window(now, now + Clocks.DAY_MS))) ?: _listing.value
-            else ownListing(_own.value, now)
+        // hand over first, so what eumeter takes is listed once; what it didn't take (a paused countdown) stays in view
         if (here) handOver()
+        _listing.value = if (here) withOwnLeftovers(FamilyClock.Listing.parse(call(FamilyClock.OP_LIST, FamilyClock.window(now, now + Clocks.DAY_MS))) ?: _listing.value, _own.value, now)
+            else ownListing(_own.value, now)
     }
+
+    override fun isOwn(uid: String?): Boolean = isEumeter() && _own.value.holds(uid)
 
     /** eumeter is here: euclock's own alarms and running countdowns go to it (the phone's hand-over). */
     private fun handOver() {
@@ -106,7 +111,7 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
     private fun isEumeter() = _eumeter.value == true
 
     override suspend fun save(e: FamilyClock.Edit): Boolean = withContext(Dispatchers.IO) {
-        val ok = if (isEumeter()) FamilyClock.parseOk(call(FamilyClock.OP_EDIT, e.toJson()))?.ok == true else {
+        val ok = if (isEumeter() && !isOwn(e.uid)) FamilyClock.parseOk(call(FamilyClock.OP_EDIT, e.toJson()))?.ok == true else {
             if (e.kind != FamilyClock.Kind.ALARM) return@withContext false
             // an own alarm IS an eumeter alarm config: the same patch as eumeter's (ui-core ClockConfig)
             val old = e.uid?.let { _own.value.alarm(it) }
@@ -118,19 +123,19 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
     }
 
     override suspend fun arm(uid: String, on: Boolean, index: Int?): Boolean = withContext(Dispatchers.IO) {
-        val ok = if (isEumeter()) FamilyClock.parseOk(call(FamilyClock.OP_ARM, FamilyClock.Arm(uid, on, index).toJson()))?.ok == true
+        val ok = if (isEumeter() && !isOwn(uid)) FamilyClock.parseOk(call(FamilyClock.OP_ARM, FamilyClock.Arm(uid, on, index).toJson()))?.ok == true
             else { change { b -> b.alarm(uid)?.let { b.put(it.withArmed(on)) } ?: b }; true }
         refresh(); ok
     }
 
     override suspend fun delete(item: FamilyClock.Item): Boolean = withContext(Dispatchers.IO) {
-        val ok = if (isEumeter()) FamilyClock.parseOk(call(FamilyClock.OP_DELETE, JSONObject().put("uid", item.uid).toString()))?.ok == true
+        val ok = if (isEumeter() && !isOwn(item.uid)) FamilyClock.parseOk(call(FamilyClock.OP_DELETE, JSONObject().put("uid", item.uid).toString()))?.ok == true
             else { change { if (item.kind == FamilyClock.Kind.TIMER) it.dropTimer(item.uid) else it.dropAlarm(item.uid) }; true }
         refresh(); ok
     }
 
     override suspend fun timer(act: FamilyClock.Act, uid: String?, secs: Long?, name: String?): Boolean = withContext(Dispatchers.IO) {
-        val ok = if (isEumeter()) FamilyClock.parseOk(call(FamilyClock.OP_TIMER, FamilyClock.TimerAct(act, uid, secs, name).toJson()))?.ok == true else {
+        val ok = if (isEumeter() && !isOwn(uid)) FamilyClock.parseOk(call(FamilyClock.OP_TIMER, FamilyClock.TimerAct(act, uid, secs, name).toJson()))?.ok == true else {
             val now = System.currentTimeMillis()
             when (act) {
                 FamilyClock.Act.QUICK, FamilyClock.Act.START -> secs?.let { s ->

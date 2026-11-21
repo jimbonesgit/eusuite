@@ -62,6 +62,8 @@ fun ColumnScope.TimersTab(
     open: (FamilyClock.Item) -> Unit,
     /** Where a countdown rings, in the words of this device. */
     ringsWhere: String = "Each rings through eumeter's alarm path when it's done.",
+    /** A countdown was just started here (the phone asks for notifications the first time: a ring shows over the lock screen through one). */
+    onStarted: () -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -79,7 +81,7 @@ fun ColumnScope.TimersTab(
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (s in presets) SuggestionChip(onClick = { scope.launch { ringing.timer(FamilyClock.Act.QUICK, secs = s) } },
+                for (s in presets) SuggestionChip(onClick = { scope.launch { ringing.timer(FamilyClock.Act.QUICK, secs = s) }; onStarted() },
                     label = { EuLabel(com.eumeter.euclock.core.TimeText.length(s * 1000).replace(" 00 s", "").replace(" 00 min", "")) })
                 SuggestionChip(onClick = { custom = true }, label = { EuLabel("Other…") })
             }
@@ -104,7 +106,7 @@ fun ColumnScope.TimersTab(
                             EuLabel(t.summary, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                         }
                     }
-                    FilledTonalButton(onClick = { scope.launch { ringing.timer(FamilyClock.Act.START, t.uid) } }) { EuLabel("Start") }
+                    FilledTonalButton(onClick = { scope.launch { ringing.timer(FamilyClock.Act.START, t.uid) }; onStarted() }) { EuLabel("Start") }
                 }
             }
         }
@@ -113,6 +115,7 @@ fun ColumnScope.TimersTab(
         onStart = { secs, keep ->
             custom = false
             scope.launch { ringing.timer(FamilyClock.Act.QUICK, secs = secs) }
+            onStarted()
             if (keep) { presets = (presets + secs).distinct().sorted(); keepPresets(presets) }
         },
         onDismiss = { custom = false },

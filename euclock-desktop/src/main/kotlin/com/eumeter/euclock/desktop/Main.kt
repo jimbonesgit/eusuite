@@ -214,7 +214,7 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                 }
                 Page.Settings -> DeskSettingsPage(theme, setTheme, notificationsOn, { prefs.notifications = it; notificationsOn = it }, eumeter, onBack = { page = Page.Home })
                 Page.Data -> DeskDataPage(store, prefs, eumeter, clocks, onBack = { page = Page.Home })
-                is Page.Edit -> EditorPage(p.item, p.kind, eumeter == true, clocks, editorPlace, onBack = { page = Page.Home })
+                is Page.Edit -> EditorPage(p.item, p.kind, eumeter == true && !clocks.isOwn(p.item?.uid), clocks, editorPlace, onBack = { page = Page.Home })
                 Page.Home -> {
                     EuTopBar("euclock", onBack = null) {
                         when (tab) {
@@ -292,7 +292,7 @@ private fun ColumnScope.DeskWatches(store: DeskStore, book: Book) {
                 EuLabel("Start", style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.height(12.dp))
-            Text("Start more while one runs. Name it and tag it now or later.", style = MaterialTheme.typography.bodyMedium,
+            Text("Start more while one runs. Name it and tag it now or later. Stopped ones, with their laps, are kept in History (the list at the top).", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
     } else {

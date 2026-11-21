@@ -23,6 +23,13 @@ interface Clocks {
     suspend fun arm(uid: String, on: Boolean, index: Int? = null): Boolean
     suspend fun delete(item: FamilyClock.Item): Boolean
     suspend fun timer(act: FamilyClock.Act, uid: String? = null, secs: Long? = null, name: String? = null): Boolean
+    /**
+     * Is [uid] still euclock's own while eumeter answers — one eumeter didn't
+     * take at the hand-over (a refused edit, a sound it couldn't carry, a
+     * paused countdown)? Such a one is listed beside eumeter's and changed in
+     * euclock's own book, never hidden ([withOwnLeftovers]).
+     */
+    fun isOwn(uid: String?): Boolean = false
 
     companion object {
         const val DAY_MS = 86_400_000L
@@ -49,3 +56,27 @@ fun ownListing(b: OwnBook, now: Long): FamilyClock.Listing {
 /** An own alarm is an eumeter alarm config (core/Own.kt), so it reads exactly as eumeter's does (ui-core ClockConfig.itemOf). */
 private fun ownItem(a: OwnAlarm, now: Long, ringing: Boolean) =
     com.eumeter.ui.time.ClockConfig.itemOf(a.id, FamilyClock.Kind.ALARM, a.name, a.config, now, now, now + Clocks.DAY_MS, ringing = ringing)
+
+/** What an own alarm or timer left over beside eumeter's says first in its line. */
+const val OWN_LEFTOVER = "Still euclock's own: eumeter didn't take it"
+
+/**
+ * EUMETER'S LISTING WITH WHAT IS STILL EUCLOCK'S OWN BESIDE IT. The
+ * hand-over keeps an own alarm armed here when eumeter doesn't take it, and
+ * a paused countdown is never handed over; before 2026-11-21 those went on
+ * ringing (or sat in a notification) while the lists showed eumeter's items
+ * only, so they could be neither seen nor switched off. Now they are listed,
+ * said to be euclock's own, and changed in the own book ([Clocks.isOwn]).
+ */
+fun withOwnLeftovers(eumeters: FamilyClock.Listing?, own: OwnBook, now: Long): FamilyClock.Listing? {
+    val left = ownListing(own, now).items
+    if (left.isEmpty()) return eumeters
+    val base = eumeters ?: FamilyClock.Listing(now, emptyList())
+    val taken = base.items.map { it.uid }.toSet()
+    return base.copy(items = base.items + left.filter { it.uid !in taken }.map { i ->
+        i.copy(summary = if (i.summary.isBlank()) OWN_LEFTOVER else "$OWN_LEFTOVER · ${i.summary}")
+    })
+}
+
+/** Is [uid] one of the own book's alarms or timers? */
+fun OwnBook.holds(uid: String?): Boolean = uid != null && (alarm(uid) != null || timer(uid) != null)
