@@ -129,7 +129,7 @@ export function renderQuickKinds(container, { food = [], onPick, onMore }) {
  * answer to "what is this word?".
  * groups: [{ label, kinds: [{ id, label }] }]
  */
-export function renderKindsSheet(container, { groups, onPick, onClose, title = 'More kinds', note = '', saved = null }) {
+export function renderKindsSheet(container, { groups, onPick, onClose, title = 'More kinds', note = '', saved = null, actions = [] }) {
   container.replaceChildren(
     el('div', { class: 'grab', 'aria-hidden': 'true' }),
     el('div', { class: 'sheet-head' }, el('h2', {}, title), el('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close', title: 'Close', onClick: onClose }, icon('close'))),
@@ -139,6 +139,7 @@ export function renderKindsSheet(container, { groups, onPick, onClose, title = '
         el('button', { type: 'button', class: 'btn text saved-go', title: 'Go there', onClick: () => p.onGo() }, p.name),
         el('span', { class: 'kept-name' }, p.what),
         el('button', { type: 'button', class: 'btn text small', onClick: () => p.onRemove() }, 'Remove'))) : []),
+      ...(actions.length ? [el('div', { class: 'card-more-actions' }, ...actions.map((a) => el('button', { type: 'button', class: 'btn text small', dataset: { act: a.act }, onClick: () => a.onClick() }, a.label)))] : []),
       ...(groups || []).flatMap((g) => [
         el('h3', {}, g.label),
         el('div', { class: 'kind-grid' }, ...g.kinds.map((k) => el('button', { type: 'button', class: 'chip quick', dataset: { kind: k.id }, onClick: () => onPick(k) }, el('span', { class: 'label' }, k.label)))),
@@ -706,7 +707,7 @@ export function renderLegend(container, lines, { onClose, cats = null }) {
 export const MAP_STYLES = [['dark', 'Dark'], ['liberty', 'Liberty'], ['positron', 'Light'], ['bright', 'Bright']];
 export const DISTANCE_UNITS = [['auto', 'My locale'], ['metric', 'Kilometres'], ['imperial', 'Miles']];
 export const TRAVEL_MODES = [['walk', 'On foot'], ['bike', 'By bike'], ['transit', 'By transit']];
-export function renderGearMenu(container, { prefs, onChange, onOpenSettings, keep = null, saved = null }) {
+export function renderGearMenu(container, { prefs, onChange, onOpenSettings, keep = null, saved = null, recent = null }) {
   let unfolded = null;
   const draw = () => {
     const choice = (key, label, options) => {
@@ -726,6 +727,8 @@ export function renderGearMenu(container, { prefs, onChange, onOpenSettings, kee
       ...(keep ? [el('button', { type: 'button', class: 'menu-item', role: 'menuitem', disabled: keep.enabled ? null : true, 'aria-disabled': String(!keep.enabled), title: 'Hold the places of the searched area on this device, for use without a connection', dataset: { act: 'keep' }, onClick: () => { if (keep.enabled) keep.onKeep(); } }, 'Keep this area')] : []),
       // Places a person saved from a card: ghosted while there are none.
       ...(saved ? [el('button', { type: 'button', class: 'menu-item', role: 'menuitem', disabled: saved.count ? null : true, 'aria-disabled': String(!saved.count), dataset: { act: 'saved' }, onClick: () => { if (saved.count) saved.onOpen(); } }, 'Saved places')] : []),
+      // Places opened lately (on this device only): ghosted while there are none.
+      ...(recent ? [el('button', { type: 'button', class: 'menu-item', role: 'menuitem', disabled: recent.count ? null : true, 'aria-disabled': String(!recent.count), dataset: { act: 'recent' }, onClick: () => { if (recent.count) recent.onOpen(); } }, 'Recent places')] : []),
       el('hr', { class: 'menu-rule' }),
       el('button', { type: 'button', class: 'menu-item', role: 'menuitem', dataset: { open: 'settings' }, onClick: onOpenSettings }, 'Open settings'),
     );

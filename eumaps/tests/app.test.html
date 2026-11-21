@@ -441,6 +441,23 @@
         await sleep(300);
         ok(!d.querySelector('#app').classList.contains('list-closed') && d.querySelector('#list-wrap').getBoundingClientRect().height > 100, 'a tap on the bar brings it back');
       }
+      // ── recent places: what was opened, on this device, clearable (2026-11-21) ──
+      {
+        const rows = [...d.querySelectorAll('#list .row')];
+        rows[1].click(); await sleep(40); rows[0].click(); await sleep(40);
+        const k0 = rows[0].dataset.key, k1 = rows[1].dataset.key;
+        ok(A.recent[0]?.key === k0 && A.recent[1]?.key === k1 && new Set(A.recent.map((r) => r.key)).size === A.recent.length, `opened places are remembered, newest first, once each (${A.recent.slice(0, 2).map((r) => r.name).join(', ')})`);
+        d.querySelector('#gear').click(); await sleep(20);
+        const item = d.querySelector('#gear-menu [data-act="recent"]');
+        ok(item && !item.disabled, 'the gear offers Recent places');
+        item.click(); await sleep(30);
+        ok(!d.querySelector('#kinds').hidden && d.querySelector('#kinds h2').textContent === 'Recent places' && d.querySelectorAll('#kinds [data-saved]')[0]?.dataset.saved === k0, 'the list shows them, newest first');
+        d.querySelector('#kinds [data-act="clear-recent"]').click(); await sleep(40);
+        ok(d.querySelector('#kinds').hidden && A.recent.length === 0, 'Clear recent places empties it');
+        d.querySelector('#gear').click(); await sleep(20);
+        ok(d.querySelector('#gear-menu [data-act="recent"]').disabled, 'with none, the item is ghosted');
+        d.querySelector('#gear').click(); await sleep(20);
+      }
     } catch (e) {
       fail++; out.push(`CRASH ${e.stack || e}`);
     }

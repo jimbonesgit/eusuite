@@ -197,6 +197,7 @@ async function boot() {
   app.names = new Gazetteer({ layer: app.overpass.layer, kindLabel: (k) => KINDS[k] || 'Place', abbr: app.knowledge });
   app.names.load().then((d) => { if (d) scheduleSearch(); });
   app.saved = await settings.get('saved', []);
+  app.recent = await settings.get('recent', []);
   tellFamilyPlaces(app.saved, app.prefs); // eumeter's routines (family.js): the phone side learns the saved places
   app.taught = await settings.get('taught', []);
   app.cats = await settings.get('categories', []);
@@ -1362,6 +1363,26 @@ async function toggleSaved(p) {
   redrawCard();
 }
 
+// ── recent places: what a person opened, newest first — on this device only, never sent (2026-11-21) ──
+const RECENT_MAX = 30;
+function rememberRecent(p) {
+  if (!p || p.kind === 'spot' || !(p.name || p.label)) return;
+  const row = { key: p.key, name: p.name || p.label, what: p.kind === 'named_place' ? p.label || 'Place' : KINDS[p.kind] || p.label || 'Place', kind: p.kind, lat: p.lat, lon: p.lon, at: Date.now() };
+  app.recent = [row, ...(app.recent || []).filter((x) => x.key !== p.key)].slice(0, RECENT_MAX);
+  settings.set('recent', app.recent).catch(() => {});
+}
+async function clearRecent() { app.recent = []; await settings.set('recent', []); }
+/** "14:02" today, "yesterday", "Mon", "3 Nov". */
+function recentWhen(at, now = Date.now()) {
+  const d = new Date(at), n = new Date(now);
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(n) - day(d)) / 86400000);
+  if (days <= 0) return d.toTimeString().slice(0, 5);
+  if (days === 1) return 'yesterday';
+  if (days < 7) return d.toLocaleDateString('en-GB', { weekday: 'short' });
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
 function taughtEntry(t) { return { token: t.token, lang: 'mul', match: 'word', implies: { [`kind:${t.kind}`]: 1 } }; }
 
 /** "Teach eumaps this word": the word means this kind of place from now on, on this device. */
@@ -1381,12 +1402,18 @@ async function teachWord(word, kind) {
  * it — a tap searches for it. `teach` = a word nobody knows: the same list (food kinds first)
  * as the answer to what it means. `saved` = the list of saved places instead.
  */
-function openKinds({ teach = '', saved = false } = {}) {
+function openKinds({ teach = '', saved = false, recent = false } = {}) {
   closeModals();
   const kn = app.knowledge;
   const general = kn.groups.map((g) => ({ label: g.label, kinds: g.kinds.map((id) => ({ id, label: KINDS[id] })) }));
   const food = KIND_GROUPS.map((g) => ({ label: g.label, kinds: g.kinds.map((id) => ({ id, label: KINDS[id] })) }));
-  renderKindsSheet($('#kinds'), saved ? {
+  const go = (p) => { closeModals(); goTo({ name: p.name, what: p.what, kind: p.kind === 'spot' ? null : p.kind, key: p.key, lat: p.lat, lon: p.lon, zoom: 16.5 }); };
+  renderKindsSheet($('#kinds'), recent ? {
+    title: 'Recent places', groups: [], onClose: closeModals,
+    note: 'The places you opened, newest first. Kept on this device only — never sent anywhere.',
+    saved: (app.recent || []).map((p) => ({ ...p, what: `${p.what} · ${recentWhen(p.at)}`, onGo: () => go(p), onRemove: async () => { app.recent = app.recent.filter((x) => x.key !== p.key); await settings.set('recent', app.recent); if (app.recent.length) openKinds({ recent: true }); else closeModals(); } })),
+    actions: [{ label: 'Clear recent places', act: 'clear-recent', onClick: async () => { await clearRecent(); closeModals(); setStatus('Recent places cleared.'); } }],
+  } : saved ? {
     title: 'Saved places', groups: [], onClose: closeModals,
     note: 'Kept on this device only. A tap goes there; its card offers “Minutes from here”.',
     saved: app.saved.map((p) => ({ ...p, onGo: () => { closeModals(); goTo({ name: p.name, what: p.what, kind: p.kind === 'spot' ? null : p.kind, key: p.key, lat: p.lat, lon: p.lon, zoom: 16.5 }); }, onRemove: async () => { app.saved = app.saved.filter((x) => x.key !== p.key); await settings.set('saved', app.saved); tellFamilyPlaces(app.saved, app.prefs); if (app.saved.length) openKinds({ saved: true }); else closeModals(); } })),
@@ -2488,6 +2515,7 @@ function openPlace(result, { reveal = true } = {}) {
   if (!result.place.loose && app.spot) { app.spot = null; drawSpots(); } // a marked spot (or a place off the list) lasts as long as its card
   app.state.place = result.place.loose ? null : result.place.key; // …and is not something a link can reopen
   persist();
+  rememberRecent(result.place);
   showCard(result);
   makeRoomForCard();
   if (reveal) revealOnMap(result.place);
@@ -2816,6 +2844,7 @@ function initGearMenu() {
       onChange: async (k, v) => { await applyPref(k, v); runSearch(); },
       keep: { enabled: !!(app.liveHere && app.session.area && app.areaSettled), onKeep: () => { closeGearMenu(); keepHere(); } },
       saved: { count: app.saved.length, onOpen: () => { closeGearMenu(); openKinds({ saved: true }); } },
+      recent: { count: (app.recent || []).length, onOpen: () => { closeGearMenu(); openKinds({ recent: true }); } },
       onOpenSettings: () => { closeGearMenu(); openSettings(); },
     });
     menu.hidden = false;
