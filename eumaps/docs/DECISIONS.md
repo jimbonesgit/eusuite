@@ -4,6 +4,52 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2026-11-21 — following a route, live feeds, leftovers, compare, the public host
+
+Jim's list: light turn-by-turn; delays and cancellations; three leftovers; compare two places
+(low priority); the public host `https://jimbonesgit.github.io/eumaps-layer/` (never `the private account`).
+
+- **Following a route** (docs/TRANSIT_PLAN.md › Following): **Start** on the route's pill. The map
+  follows you, the passed part is grey, minutes left and arrival worked out again on every fix, off
+  the way (45 m on foot, 60 m by bike, 250 m on a straight-drawn ride; 3 fixes, 12 s) offers "Route
+  again from here" (a tap; the same asks as any route); transit says the leg, the stop to get off at,
+  stops left and the next change, and a missed ride. Choices: no voice, no screen-on lock, no
+  background following (the location watch already stops in the background — following resumes
+  in front); a hand moving the map stops the camera following ("Recentre"); following ends by itself
+  after 4 h. Nothing new is asked for: the fixes are the location dot's.
+- **Live feeds**: a city's own GTFS-Realtime (trip updates, alerts), named per city at bake time
+  (`--rt-trip-updates`, `--rt-alerts`, `--rt-source`; HOSTING.md §6a; docs/FOR_JIM.md §2), read on
+  the phone while a journey / a board / a followed route is open, at most once a minute. **On by
+  default** (Settings › Transit › "Live times from a city's own feed") — overturnable in one line
+  (`transitFeeds` in main.js prefs): nothing about the person is sent, and Jim chooses which
+  cities carry feeds. The feed comes before the journey server (Transitous) where both exist; the
+  server's switch stays off by default and unchanged. Every live mark says it is live and how old;
+  everything else says scheduled. The file of a city with feeds carries a 4-byte trip-id hash per
+  trip (Paris ≈ +2 MB); a city without pays nothing. Boards from Transitous were NOT built: its stop
+  times are asked by its own stop ids, which the device does not have (a geocode request per stop
+  would be one more ask per tap); the feed route needs none. Android: the app fetches exactly the
+  kept cities' feed addresses for the page (CORS), like Transitous.
+- **Open now and the summary**: with Open now (or Open for…) on, "Around here" counts only the
+  open places, as the list shows them, and says "Counting only the places open now: N of the M here".
+  A kind tapped in the summary does not narrow its own counts.
+- **Recent places** (gear › Recent places): the last 30 places opened, newest first, with when;
+  on this device only, never sent, each removable, "Clear recent places". Marked spots are not kept.
+- **"By that name, nearby"**: a tap takes the map there, opens the place and searches there with
+  the same words (it is a tap, so it is that search's one request where the device lacks the ground).
+- **Compare two places** — concept, and the minimal version built:
+  - *Built*: "Compare…" in a card's details picks it; on another place's card "Compare with
+    <name>" opens a sheet with both side by side — what, distance, minutes (the list's way and
+    starting point), open now, today's hours, cuisines; a name opens its card. Nothing is asked.
+  - *Not built (the concept, if it earns it)*: more than two; journeys side by side (each place's
+    transit journey leaving now / arriving by, with changes and walking — needs two plans, cheap on
+    the device); "open on arrival" per place; diet and accessibility rows; a compare tray that keeps
+    the picked places across searches; a map mode drawing both routes. Open: whether comparing
+    belongs in the card or in the list (long-press rows to pick).
+- **The food layer's default**: empty address = the bundled layer and `HOSTED_LAYER`
+  (`https://jimbonesgit.github.io/eumaps-layer/food/`), whichever was baked later (HOSTING.md §5);
+  overridable in Settings as before. The engine tests now also run with every outside host
+  unresolvable.
+
 ## 2026-11-20 — starting again after a restart is the person's choice
 
 Jim: "eumaps can be start at boot but of course always let user decide, can prompt the decision,
@@ -1028,6 +1074,8 @@ Decided and built (`docs/KNOWLEDGE.md` › Across languages):
 
 ## Open for the owner
 
+- Live feeds (2026-11-21): which cities get GTFS-Realtime feeds at bake time (their operators'
+  terms; none was looked up here), and whether "Live times from a city's own feed" stays on by default.
 - Transit (2026-11-19; settled by Jim that day: Transitous fits, open source + non-commercial,
   timetables per city on demand; contact given 2026-11-20): still open — publishing the timetable
   shelf and confirming its address (`TIMETABLES.catalogue`) — until then the city-you-are-in look

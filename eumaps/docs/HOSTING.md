@@ -365,12 +365,14 @@ move to another host.
 setting is per device and per browser. Settings then reads "Places here
 come from the food layer baked …".
 
-**As the default, so nobody types it (a small code change, not made here).**
-`web/src/main.js`, `setFoodLayer()`:
-
-    const url = app.prefs.foodLayerUrl?.trim() || './food/';
-
-Two ways, pick one:
+**As the default (built 2026-11-21: "bundled first, hosted when newer").** With the
+address empty, `setFoodLayer()` gives `FoodLayer` two bases: the bundled `./food/`
+and `HOSTED_LAYER` (`web/src/foodlayer.js`, =
+`https://jimbonesgit.github.io/eumaps-layer/food/` — never the private `the private account`). Both
+`index.json` are read at start (the hosted one waited for at most 6 s); the one with
+the later `baked` date is used, the bundled one on a tie or when the host does not
+answer. An address typed in Settings is the layer alone, as before. The two ways
+that were weighed:
 
 - *Hosted first:* replace `'./food/'` with the hosted address. The APK then
   no longer needs to carry the bake (drop `"../bake/out"` from
@@ -454,6 +456,21 @@ it per device). Change the constant if the host differs. Pages answers with open
 - **The page itself** (if `web/` is published there too) names eumaps' contact: Settings ›
   Transit shows `TRANSITOUS_CONTACT` from `web/src/route.js` (set 2026-11-20) — Transitous
   identifies browser clients by the page they come from.
+- **Live feeds (optional, 2026-11-21).** A city baked with `--rt-trip-updates URL` and/or
+  `--rt-alerts URL` (and `--rt-source "name|url|licence"`) carries, in its catalogue entry and
+  in its file, `realtime: { tripUpdates, alerts, source }` — GTFS-Realtime feeds published by
+  the city's own operator, **not** hosted here. The phone downloads them itself
+  (`web/src/transit/realtime.js`): only while a journey, a stop's departures or a followed
+  route is open, at most once a minute per feed, nothing about the person sent, a failing feed
+  left alone 2 → 30 min. The file then also carries `trKey` (FNV-1a 32 of each GTFS `trip_id`)
+  and `meta.strings.stopIds / stationIds / routeIds`, so the feed's ids find our trips, stops
+  and routes; a city without feeds is baked exactly as before. Rules: `https://` only (the
+  baker refuses anything else), no key in the address, the feeds from the same operator (same
+  ids) as the GTFS baked — re-bake when the operator renumbers trips. A relative address is
+  read beside `catalogue.json` (the tests use that). The Android app fetches exactly the kept
+  cities' feed addresses for the page (an operator seldom sends CORS headers); the web build can
+  read only feeds that send `Access-Control-Allow-Origin`. Settings › Transit › "Live times
+  from a city's own feed" (on) switches all of it off.
 - **The catalogue is read by itself** (since 2026-11-20): at most once a day per device while
   eumaps knows where the person is, to find the city they are in, and that city's file is then
   downloaded. Size the host for every user's local city, not only for taps (the files are small;

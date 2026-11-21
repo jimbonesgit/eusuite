@@ -71,6 +71,26 @@ Leipzig's covers a year. When a city runs out, its row in eumaps says
 
 I'm not allowed to download feeds from this computer myself, so I can't do this step for you.
 
+**Live delays for a city (optional).** If a city's operator publishes GTFS-Realtime
+feeds (trip updates; service alerts), add their addresses when you bake it, and the
+phone shows delays, cancellations and alerts while a journey or a stop's departures
+are open (it downloads the feeds itself, at most once a minute; nothing about the
+person is sent). Only `https://` addresses, and only feeds that need no key:
+
+       bake/.venv/bin/python bake/bake_transit.py data/gtfs-src/<city>/<file>.zip --id <city> --name "<Name · Operator>" --days 60 \
+         --rt-trip-updates https://<operator>/…/tripupdates.pb --rt-alerts https://<operator>/…/alerts.pb \
+         --rt-source "<Operator>|<their open-data page>|<licence>"
+
+The feeds must come from the same operator as the timetable (the phone finds the
+trips by their ids). The file grows (about 4 bytes per trip plus the stop ids: Paris
+about +2 MB, Leipzig about +0.4 MB). Check the operator's terms allow apps to read the feed;
+which cities get feeds is your call (I can't look them up from here).
+
+**The food layer is the default now.** With "Food layer address" empty in Settings,
+the app uses the layer it carries or the one at
+`https://jimbonesgit.github.io/eumaps-layer/food/`, whichever was baked later — so
+once you publish, a newer bake reaches phones without a new app.
+
 ---
 
 ## 3. Build eumail and try it (about 30–60 minutes, mostly waiting)

@@ -397,3 +397,67 @@ bubble, the route surviving card close + map move + new starting point, walking 
 08:30, the city-you-are-in download and Keep); `tests/app.test.html` (closing the card leaves the
 route; the pill's × removes it).
 
+
+---
+
+## Following a route; a city's own live feeds (2026-11-21)
+
+Jim: "light turn-by-turn navigation, doesn't have to be crazy … the map follows your position,
+the part already travelled drawn as passed … remaining time and arrival time update" and "delays
+and cancellations — up-to-date info for timetables … live vs scheduled, and the age of the data".
+
+### Following (`web/src/nav.js`, `startNav` / `navStep` / `drawNavPill` in main.js)
+
+- **Start** sits on the route's pill (bottom left of the map) for any drawn way: on foot, by bike,
+  a transit journey from the device or from a server. It uses the fixes the location dot already
+  gets (the same permission as ◎; nothing new). The watch stops when eumaps goes to the background
+  (as before) and following resumes in front; it ends with Stop, the route's ×, Clear route, a new
+  route, or after `NAV.maxMs` (4 h).
+- Each fix is snapped to the drawn way (searching forward from the last position, so a way that
+  doubles back is not skipped; progress never goes back). The part behind is drawn grey over the
+  way (`eumaps-nav-passed`). Walk/bike: minutes left = metres left at the route's own pace,
+  arrival = now + that. Transit: the arrival is the journey's (live where live times are known).
+- **Off the route**: farther than 45 m on foot / 60 m by bike / 250 m on a ride drawn stop to stop
+  (or 1.2 × the fix's accuracy, when more), for 3 fixes and 12 s → "Off the route (N m away)" and
+  **Route again from here** — one tap, the same asks as any route; the new way is followed in turn.
+- **Transit**: the pill says the leg — "Walk to West · Tram 1 leaves 08:02 (in 6 min), platform 2",
+  "Wait for Tram 1 → East · 08:02 (in 2 min)", "On Tram 1 · get off at Centre (1 stop, 08:04) ·
+  then Bus 22 08:11, platform 2", "Walk to the place" — and a ride missed (still before its stop a
+  minute after it left, by its live time where known) offers "plan again from here".
+- The map keeps you in its middle until a hand moves it; then **Recentre**.
+- Tests: `tests/nav.test.js` (in the engine suite), `tests/route.test.html` (bike route on the
+  device, off the way, routed again, arrived), `tests/transit.app.test.html` (the legs, Recentre,
+  off the way and planned again from where you are).
+
+### A city's own live feeds (`transit/gtfsrt.js`, `rtlive.js`, `realtime.js`)
+
+- **Source**: GTFS-Realtime trip updates and service alerts published by the city's operator,
+  named per city at bake time (`bake_transit.py --rt-trip-updates/--rt-alerts/--rt-source`;
+  HOSTING.md §6a). Chosen over asking Transitous for boards because the feed carries the SAME ids
+  as the timetable baked (trips, stops, routes) and the phone sends nothing about the person or the
+  journey — it downloads the whole feed like any visitor. Transitous stays for journeys where no
+  feed exists (its off-by-default switch, one request per tap, stops only).
+- **When**: while a journey from the device, a stop's board or a followed transit route is open —
+  at most once a minute per feed, one request at a time, a failing feed left alone 2 → 30 min,
+  nothing offline, never in the background. Settings › Transit › "Live times from a city's own
+  feed" (ON: nothing is sent, and which cities have feeds is Jim's choice when he bakes).
+- **Reading**: a small protobuf reader of our own (`gtfsrt.js`; only the fields used, unknown ones
+  skipped, negative delays). Trips are found by the FNV-1a hash of `trip_id` (`trKey`) and the
+  update's `start_date` (another day's update is not today's); stops by `stop_id` (a feed giving
+  only `stop_sequence` is read as positions). A delay holds from the stop it is given for until the
+  next update (the GTFS-RT rule); `CANCELED`/`DELETED` trips are cancelled; `SKIPPED` stops say "not
+  stopping"; `NO_DATA` is scheduled. Alerts count when in force now and naming a line, a stop (or its
+  station) or a trip of the journey / the board, or the whole network.
+- **Shown**: per row of a board "+3" / "on time" / "cancelled" (struck through) / "not stopping",
+  and nothing on rows the feed says nothing of; per leg of a journey "+4 min", "cancelled",
+  "connection at risk", "Arrive (live 08:20)"; the alerts above (text in the phone's language where
+  the feed has it, details behind "More"); and one line: "Live times from Town Transit's own feed,
+  40 s old" — "— the feed has not been updated lately" past 5 min — or "Scheduled times — the city's
+  live feed needs a connection / answered 503 / could not be read". The follow mode reads the same
+  live arrival and live departure times.
+- **Unverified**: no real feed has been read (none may be fetched from the dev machine): feed
+  sizes on a phone (big cities' trip updates run to several MB — the minute's limit and the
+  on-screen-only rule keep that bounded, but it is mobile data), operators whose trip ids differ
+  between their GTFS and RT feeds, CORS on the web build. Tests: `tests/realtime.test.js` (reader,
+  overlay on the made-up town, fetcher, words, card), `tests/transit.app.test.html` (the journey
+  and a board, live, in the real app; the switch).

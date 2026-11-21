@@ -83,7 +83,12 @@ where the spec left them open.
   itself in its last week while they are in it. Other cities: the row says "Ends 12 Dec — Refresh";
   "Keep up to date" per kept city is OFF by default. A journey must beat walking straight there
   (`neededGain`, `pointlessRideAt` in raptor.js); a drawn route stays on the map until its pill's ×. Never put a
-  timetable under `bake/out` (it rides in the APK; the baker refuses). Live delays ONLY behind the
+  timetable under `bake/out` (it rides in the APK; the baker refuses). A city's OWN live feeds
+  (GTFS-Realtime, `--rt-*` at bake time; `transit/realtime.js`, `gtfsrt.js`, `rtlive.js`) are read on
+  the phone only while a journey / board / followed route is open, ≤ once a minute, nothing sent;
+  every live mark says live + its age, the rest says scheduled. Following a route (`web/src/nav.js`,
+  Start on the route pill) uses only the location dot's fixes, never in the background. Live delays
+  from a journey server ONLY behind the
   off-by-default switch (`liveServer`), sending stops, never the person; Transitous (open source,
   non-commercial — eumaps is both) identified by ONE constant, `TRANSITOUS_CONTACT` in `route.js`
   (the address Jim gave, 2026-11-20; Settings names it), sent as User-Agent by the Android app to that host only;
