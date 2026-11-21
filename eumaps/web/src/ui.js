@@ -337,13 +337,19 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
   const kind = spot ? `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}` : kindWords(p, 2);
   // What its tags state it has, and what a place of its kind likely has (knowledge.likelyHere): two lines, the guess visibly the weaker.
   const stated = likelyHere.filter((x) => x.how === 'tagged'), guessed = likelyHere.filter((x) => x.how !== 'tagged');
-  const dist = [fmtTravel(result.travel), result.distance != null ? fmtDistance(result.distance, units) : ''].filter(Boolean).join(' · ');
   const lbl = (name, text) => [icon(name), el('span', { class: 'btn-label' }, text)];
   const planned = go?.transitPlan?.result?.journeys?.[go.transitPlan.sel || 0] || null; // the transit journey drawn on the map
   // What the strip's Route shows is what is DRAWN for this place, whatever the header's mode says: a transit
   // journey, else a way on foot or by bike (its own mode) — never one mode's icon over another's minutes.
   const routeShown = planned ? { seconds: (planned.arr - planned.dep) / 1000, mode: 'transit' } : go?.route && !go.route.busy && !go.route.error ? go.route : null;
   const stripMode = routeShown?.mode || go?.mode;
+  // One distance per place on the screen (2026-11-21): with a way drawn, ITS minutes and length — the figures the
+  // strip, the pill and Getting there show (a transit journey: its minutes; a ride has no one length); otherwise
+  // the straight line, marked ≈ (the walked way is longer).
+  const crow = result.distance != null ? el('span', { title: 'Straight-line distance; the way there is longer' }, `≈ ${fmtDistance(result.distance, units)}`) : null;
+  const dist = routeShown
+    ? [`${toMinutes(routeShown.seconds)} min`, routeShown.metres != null ? fmtDistance(routeShown.metres, units) : null].filter(Boolean).join(' · ')
+    : [fmtTravel(result.travel), crow].filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x]));
   const facts = factRows(p, g);
   const contact = contactRows(p, g, addr);
   const cuisines = [...new Set(p.cuisines || [])];
@@ -357,7 +363,7 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
         el('h2', { class: 'card-name' }, ...nameNodes(p, p.label || 'unnamed')),
         el('div', { class: 'card-line' },
           el('span', { class: 'card-kind' }, kind),
-          el('span', { class: 'card-dist' }, dist),
+          el('span', { class: 'card-dist' }, ...(Array.isArray(dist) ? dist : [dist])),
           el('span', { class: 'card-state' }, spot ? null : stateLabel(result)),
         ),
       ),

@@ -642,7 +642,7 @@ async function main() {
     eq(shape(a), [['grab', 'card-head', 'card-actions', 'sheet-body card-details'], ['card-name', 'card-line'], ['card-kind', 'card-dist', 'card-state'], ['maps:Google Maps', 'share:', 'more:More']], 'the card: name; kind · distance · state; Google Maps, Share (its icon), More');
     eq(shape(b), shape(a), 'a place with almost nothing known has exactly the same parts');
     eq(shape(c), shape(a), 'so does one whose hours cannot be read');
-    eq([a.querySelector('.card-kind').textContent, a.querySelector('.card-dist').textContent, a.querySelector('.card-state').textContent], ['Restaurant · italian · pizza', '110 m', 'open until 22:00'], 'line 2 of a full record');
+    eq([a.querySelector('.card-kind').textContent, a.querySelector('.card-dist').textContent, a.querySelector('.card-state').textContent], ['Restaurant · italian · pizza', '≈ 110 m', 'open until 22:00'], 'line 2 of a full record');
     eq([b.querySelector('.card-name').textContent, b.querySelector('.card-kind').textContent, b.querySelector('.card-state').textContent], ['unnamed', 'Kiosk', 'hours unknown'], 'no name, no hours: the slots stay, quietly (“hours?”)');
     eq(c.querySelector('.card-state').textContent, 'hours unknown', 'unreadable hours say “hours unknown” too');
     ok(!a.classList.contains('is-full') && a.classList.contains('place-card'), 'it starts as the strip');

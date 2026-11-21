@@ -1299,3 +1299,10 @@ said evidence. Now ONE rule (`searchPlaces`, THE ORDER in search.js), in three s
 - The status line stays for what the app is DOING or cannot do (loading, a server resting, location
   refused, the Search / Allow it offers): that is status, not a word after an act. Filter and kind chips
   are a different thing and are unchanged.
+
+## 2026-11-21 — one distance per place on the screen
+
+- With a way drawn to the open place, the card's line gives that way's minutes and length (the figures of
+  the strip's Route, the map's pill and Getting there; a transit journey: its minutes only). Otherwise it
+  gives the straight line, marked "≈ 340 m" (titled "Straight-line distance; the way there is longer").
+  It used to give the straight line beside a drawn route's walked length — two distances for one place.
