@@ -246,7 +246,7 @@ notification, the computer link) goes by one route per source
   SMS app (the phone's store), a linked Signal (a read receipt if the account
   sends them, plus a read sync to the person's other devices). eumessages *is*
   the app for these, so their unread lives here.
-- **eumail is told** (seam `read`, docs/EUMAIL.md §7) by Mark all read.
+- **eumail is told** (seam `read` / `unread`, docs/EUMAIL.md §7) by Mark all read and a mail thread's own Mark read / Mark unread; an older eumail without the op is left as it is, said "this eumail can't mark mail yet".
   Opening a mail thread opens eumail itself, which reads it there.
 - **Another app (WhatsApp, Telegram, …) is told only by its own "mark as
   read" button**, when its notification offers one and the person has turned
@@ -286,9 +286,9 @@ Mark all read / Mark read of several are held the same 5 s.
 | Open a conversation (phone) | ✔ store marked read | ✔ receipt + read sync | ✔ only with the setting on and a "mark as read" button; else — (thread line says so) | opening a thread opens eumail, which reads it | no (as messengers do) |
 | Reply from eumessages | read here (a reply means it was read); store: — | read here; Signal: — (no receipt on reply) | the app itself usually marks read on a reply through its notification | writing is eumail's | no |
 | Mark all read (phone) | ✔ after 5 s | ✔ after 5 s | as opening, after 5 s; chip names what stays unread | ✔ after 5 s (seam v2); older eumail: — and said | **yes**, chip with Undo |
-| Selection bar Mark read | ✔ after 5 s | ✔ after 5 s | as opening, after 5 s | (threads aren't selectable) | **yes** (2026-11-21; before: at once, no Undo) |
-| A row's Mark read | ✔ at once | ✔ at once | as opening; muted line says which | — | no; line under it says where |
-| A row's Mark unread | ✔ newest text unread in the store | — (Signal has no unread to tell) | — | — | no; "Here only" / "Also in Text messages" |
+| Selection bar Mark read | ✔ after 5 s | ✔ after 5 s | as opening, after 5 s | n/a: mail threads can't be picked (each has its own Mark read, below) | **yes** (2026-11-21; before: at once, no Undo) |
+| A row's Mark read | ✔ at once | ✔ at once | as opening; muted line says which | ✔ a mail thread's menu (long press / right click): `read`, "Also in eumail" | no; line under it says where |
+| A row's Mark unread | ✔ newest text unread in the store | — (Signal has no unread to tell) | — | ✔ the thread's newest mail unread (`unread`) | no; "Here only" / "Also in Text messages" / "Also in eumail" |
 | "Mark read in WhatsApp" (row › More, thread line) | | | ✔ presses the app's button, whatever the setting | | no |
 | eumessages' own notification › Mark read | ✔ | ✔ | ✔ where offered (the press means the app too) | | no |
 | Read on the computer (desktop open / Mark read) | phone told → phone's rule | phone told → phone's rule | phone told → phone's rule; desktop notification closed | — | Mark all read / several: yes |

@@ -63,6 +63,12 @@ class UnreadBySideTest {
         assertEquals("4 marked read · also on the phone, in eumail", ReadReach.chip(4, listOf("the phone", "eumail"), emptyList()))
     }
 
+    @Test fun anOlderEumailIsSaidPlainly() {
+        assertEquals("3 marked read · also in Signal · this eumail can't mark mail yet", ReadReach.chip(3, listOf("Signal"), emptyList(), mailCant = true))
+        assertEquals("Also in eumail", ReadReach.mailLine(true))
+        assertEquals("This eumail can't mark mail yet", ReadReach.mailLine(false))
+    }
+
     @Test fun aConversationsMenuSaysWhereItGoes() {
         assertEquals("Also in Signal", ReadReach.readLine("Signal", null))
         assertEquals("Here only · WhatsApp stays unread there", ReadReach.readLine(null, "WhatsApp"))

@@ -578,6 +578,7 @@ Phone checks (these):
 - A linked Signal chat: "Also in Signal". A text, as the SMS app: "Also in Text messages"; on a read text, "Mark unread · Also in Text messages".
 - Mark all read with Signal, WhatsApp and texts unread: the chip names where it went and that WhatsApp stays unread there.
 - Select two chats › Mark read: the same chip with Undo; Undo within 5 s and the sender sees no receipt.
+- An eumail thread (long press; desktop: right click): "Mark read" / "Mark unread" with "Also in eumail" under it; eumail follows. With today's eumail the item is greyed out and says "This eumail can't mark mail yet"; Mark all read's chip says "this eumail can't mark mail yet".
 
 
 ### euhome (`euhome/`)

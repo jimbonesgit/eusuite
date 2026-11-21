@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -20,6 +20,7 @@ import com.eumeter.common.EuApps
 import com.eumeter.look.EuSection
 import com.eumeter.seam.EuSeam
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -84,6 +85,10 @@ object Eumail {
     fun canMarkRead(context: Context): Boolean =
         EuSeam.call(context, EuApps.EUMAIL, "hello")?.getStringArrayList("offers")?.contains("read") == true
 
+    /** The newest mail of each thread (a thread's id names it) unread again in eumail; false = not done. */
+    fun markUnread(context: Context, threads: List<String>): Boolean =
+        threads.isEmpty() || EuSeam.call(context, EuApps.EUMAIL, "unread", null, Bundle().apply { putStringArrayList("ids", ArrayList(threads)) }) != null
+
     /** Every unread mail of these threads (ids as the inbox gave them) read in eumail; false = not done. */
     fun markRead(context: Context, threads: List<String>): Boolean =
         threads.isEmpty() || EuSeam.call(context, EuApps.EUMAIL, "read", null, Bundle().apply { putStringArrayList("ids", ArrayList(threads)) }) != null
@@ -100,13 +105,39 @@ object Eumail {
 }
 
 /** One of eumail's threads as a row (the row itself is shared with the desktop: shared/MailParts.kt). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun MailThreadRow(t: MailView.Thread, showSource: Boolean) {
     val context = LocalContext.current
-    MailThreadLine(
-        t, showSource, LocalLook.current.compact, shortWhen(context, t.time), accentBrush(), onAccent(),
-        Modifier.clickable { Eumail.open(context, t) },
-    )
+    val store = remember { Store.get(context) }
+    var menu by remember { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Box {
+        MailThreadLine(
+            t, showSource, LocalLook.current.compact, shortWhen(context, t.time), accentBrush(), onAccent(),
+            Modifier.combinedClickable(onLongClick = { menu = true }) { Eumail.open(context, t) },
+        )
+        // READ IS ONE RULE (docs/EUMESSAGES_CLIENTS.md §Read): eumail is told, as every source eumessages can tell
+        val canMark by produceState<Boolean?>(null, menu) { if (menu) value = withContext(Dispatchers.IO) { Eumail.canMarkRead(context) } }
+        androidx.compose.material3.DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            androidx.compose.material3.DropdownMenuItem(
+                {
+                    androidx.compose.foundation.layout.Column {
+                        androidx.compose.material3.Text(if (t.unread > 0) "Mark read" else "Mark unread")
+                        canMark?.let { androidx.compose.material3.Text(ReadReach.mailLine(it), style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                },
+                {
+                    menu = false
+                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                        if (t.unread > 0) Eumail.markRead(context, listOf(t.id)) else Eumail.markUnread(context, listOf(t.id))
+                        store.bump()
+                    }
+                },
+                enabled = canMark == true,
+            )
+            androidx.compose.material3.DropdownMenuItem({ androidx.compose.material3.Text("Open in eumail") }, { menu = false; Eumail.open(context, t) })
+        }
+    }
 }
 
 /** Settings › Mail: how mail shows here, and which of eumail's inboxes (the choices are shared with the desktop). */

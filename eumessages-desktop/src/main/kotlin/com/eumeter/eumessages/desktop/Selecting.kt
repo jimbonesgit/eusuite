@@ -117,7 +117,7 @@ internal fun InboxSelectionBar(store: Store, bus: Bus?, link: Link?, selection: 
 /** The chip after a read of several: where it went and what stays unread there, with Undo ([DeskHeldRead]). */
 internal fun offerUndo(chips: com.eumeter.look.EuChips, store: Store, done: DeskHeldRead.Marked) {
     if (done.size > 0) chips.offer(done.words()) { DeskHeldRead.undo(store, done.batch) }
-    else if (done.stays.isNotEmpty()) chips.say(com.eumeter.eumessages.ReadReach.chip(0, emptyList(), done.stays).substringAfter(" · "))
+    else if (done.stays.isNotEmpty() || done.mailCant) chips.say(com.eumeter.eumessages.ReadReach.chip(0, emptyList(), done.stays, done.mailCant).substringAfter(" · ").replaceFirstChar { it.uppercase() })
 }
 
 /**

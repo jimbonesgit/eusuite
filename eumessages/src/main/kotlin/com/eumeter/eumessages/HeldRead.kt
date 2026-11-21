@@ -25,10 +25,10 @@ object HeldRead {
     }
 
     /** What a read of several did: the batch to undo by, and where it goes / what stays unread there (by name). */
-    class Marked(val batch: HeldReads.Batch, val told: List<String>, val stays: List<String>) {
+    class Marked(val batch: HeldReads.Batch, val told: List<String>, val stays: List<String>, val mailCant: Boolean) {
         val size get() = batch.counts.size + batch.mail.size
         /** The chip's words ([ReadReach.chip]). */
-        fun words() = ReadReach.chip(size, told, stays)
+        fun words() = ReadReach.chip(size, told, stays, mailCant)
     }
 
     /**
@@ -48,8 +48,8 @@ object HeldRead {
         store.bump()
         schedule(app, batch)
         val told = reach.mapNotNull { it.first } + (if (canMail) listOf("eumail") else emptyList())
-        val stays = reach.mapNotNull { it.second } + (if (unreadMail.isNotEmpty() && !canMail) listOf("eumail") else emptyList())
-        return Marked(batch, told, stays)
+        val stays = reach.mapNotNull { it.second }
+        return Marked(batch, told, stays, mailCant = unreadMail.isNotEmpty() && !canMail)
     }
 
     /**

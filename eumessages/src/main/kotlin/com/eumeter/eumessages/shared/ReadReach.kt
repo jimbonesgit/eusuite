@@ -16,11 +16,18 @@ package com.eumeter.eumessages
 object ReadReach {
 
     /** "12 marked read · also in Signal, eumail · WhatsApp stays unread there" — the chip after a read of several. */
-    fun chip(n: Int, told: List<String>, stays: List<String>): String = listOfNotNull(
+    fun chip(n: Int, told: List<String>, stays: List<String>, mailCant: Boolean = false): String = listOfNotNull(
         "$n marked read",
         also(told),
         staysThere(stays),
+        if (mailCant) MAIL_CANT else null,
     ).joinToString(" · ")
+
+    /** An eumail whose seam doesn't offer `read` / `unread` yet (layer before v2): its mail is left as it is. */
+    const val MAIL_CANT = "this eumail can't mark mail yet"
+
+    /** The muted line under an eumail thread's Mark read / Mark unread. */
+    fun mailLine(canMark: Boolean): String = if (canMark) "Also in eumail" else MAIL_CANT.replaceFirstChar { it.uppercase() }
 
     /** The muted line under one conversation's "Mark read": where it goes besides here. */
     fun readLine(told: String?, stays: String?): String = when {

@@ -1,5 +1,6 @@
 package com.eumeter.eumessages.desktop
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -393,13 +394,13 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
                 items(rows, key = { r -> if (r is MailView.Row.Conv) r.item.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }) { r ->
                     when (r) {
                         is MailView.Row.Conv -> ConvRow(store, bus, link, r.item, sources.size > 1, r.item.conv.id == selected, selection) { open(r.item.conv.id) }
-                        is MailView.Row.Mail -> MailRow(mail, r.thread, showSource = true)
+                        is MailView.Row.Mail -> MailRow(store, mail, r.thread, showSource = true)
                     }
                 }
             } else {
                 // a side (or a search): eumail's threads first, then what eumessages itself holds
                 if (threads.isNotEmpty() && query.isNotBlank()) item("mailHead") { ListHead(MailView.SEARCH_HEAD) }
-                items(threads, key = { "mail" + it.id }) { t -> MailRow(mail, t, showSource = query.isNotBlank()) }
+                items(threads, key = { "mail" + it.id }) { t -> MailRow(store, mail, t, showSource = query.isNotBlank()) }
                 if (threads.isNotEmpty() && hits.isNotEmpty() && onEmailSide && query.isBlank()) item("capturedHead") { ListHead(MailView.CAPTURED_HEAD) }
                 items(hits, key = { it.conv.id }) { h -> ConvRow(store, bus, link, h, sources.size > 1, h.conv.id == selected, selection) { open(h.conv.id) } }
             }
@@ -458,7 +459,7 @@ private fun MailClosed(openEumail: () -> Unit) {
 /** One of eumail's threads (the phone's row, shared): a click opens it in eumail; a right click offers the rest. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun MailRow(mail: DeskEumail?, t: MailView.Thread, showSource: Boolean) {
+private fun MailRow(store: Store, mail: DeskEumail?, t: MailView.Thread, showSource: Boolean) {
     var menu by remember { mutableStateOf(false) }
     Box {
         MailThreadLine(
@@ -467,6 +468,22 @@ private fun MailRow(mail: DeskEumail?, t: MailView.Thread, showSource: Boolean) 
                 .clickable { mail?.open(t) },
         )
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            // READ IS ONE RULE (docs/EUMESSAGES_CLIENTS.md §Read): eumail is told, as on the phone
+            val canMark by androidx.compose.runtime.produceState<Boolean?>(null, menu) {
+                if (menu) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { mail?.canMarkRead() == true }
+            }
+            DropdownMenuItem({
+                Column {
+                    Text(if (t.unread > 0) "Mark read" else "Mark unread")
+                    canMark?.let { Text(com.eumeter.eumessages.ReadReach.mailLine(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }, {
+                menu = false
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    if (t.unread > 0) mail?.markRead(listOf(t.id)) else mail?.markUnread(listOf(t.id))
+                    store.bump()
+                }
+            }, enabled = canMark == true)
             DropdownMenuItem({ Text("Open in eumail") }, { menu = false; mail?.open(t) })
             DropdownMenuItem({ Text("Reply") }, { menu = false; mail?.reply(t) })
             if (t.address.isNotBlank()) DropdownMenuItem({ Text("Write to ${t.address}") }, { menu = false; mail?.compose(t.address) })

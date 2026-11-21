@@ -96,6 +96,9 @@ class DeskEumail(
     fun canMarkRead(): Boolean =
         FamilySocket.ask(door, JSONObject().put("op", "hello"), 800)?.optJSONArray("offers")?.let { a -> (0 until a.length()).any { a.optString(it) == "read" } } == true
 
+    /** The newest mail of each thread (its id is that mail's Message-ID) unread again in eumail; false = not done. */
+    fun markUnread(threads: List<String>): Boolean = threads.isEmpty() || ask(JSONObject().put("op", "unread").put("ids", JSONArray(threads))) != null
+
     /** Every unread mail of these threads (ids as the inbox gave them) read in eumail; false = not done. */
     fun markRead(threads: List<String>): Boolean = threads.isEmpty() || ask(JSONObject().put("op", "read").put("ids", JSONArray(threads))) != null
 

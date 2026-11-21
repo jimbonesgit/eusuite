@@ -24,9 +24,9 @@ object DeskHeldRead {
     fun of(store: Store) = HeldReads({ store.pref("heldReads").ifBlank { null } }, { store.setPref("heldReads", it) })
 
     /** What a read of several did: the batch to undo by, and where it goes / what stays unread there (by name). */
-    class Marked(val batch: HeldReads.Batch, val told: List<String>, val stays: List<String>) {
+    class Marked(val batch: HeldReads.Batch, val told: List<String>, val stays: List<String>, val mailCant: Boolean) {
         val size get() = batch.counts.size + batch.mail.size
-        fun words() = com.eumeter.eumessages.ReadReach.chip(size, told, stays)
+        fun words() = com.eumeter.eumessages.ReadReach.chip(size, told, stays, mailCant)
     }
 
     /**
@@ -46,8 +46,8 @@ object DeskHeldRead {
         store.bump()
         schedule(store, bus, link, mail, batch)
         val told = reach.mapNotNull { it.first } + (if (canMail) listOf("eumail") else emptyList())
-        val stays = reach.mapNotNull { it.second } + (if (unreadMail.isNotEmpty() && !canMail) listOf("eumail") else emptyList())
-        return Marked(batch, told, stays)
+        val stays = reach.mapNotNull { it.second }
+        return Marked(batch, told, stays, mailCant = unreadMail.isNotEmpty() && !canMail)
     }
 
     /** Undo: each conversation back to the count it had (and what came since on top). Nothing held went out. */

@@ -143,7 +143,7 @@ internal fun offerUndo(chips: com.eumeter.look.EuChips, context: android.content
     if (done.size > 0) chips.offer(done.words()) {
         // the undo outlives whatever screen is showing by then
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { HeldRead.undo(context, store, done.batch) }
-    } else if (done.stays.isNotEmpty()) chips.say(ReadReach.chip(0, emptyList(), done.stays).substringAfter(" · "))
+    } else if (done.stays.isNotEmpty() || done.mailCant) chips.say(ReadReach.chip(0, emptyList(), done.stays, done.mailCant).substringAfter(" · ").replaceFirstChar { it.uppercase() })
 }
 
 /**
