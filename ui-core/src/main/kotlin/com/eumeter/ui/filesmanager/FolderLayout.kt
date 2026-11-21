@@ -31,7 +31,7 @@ import com.eumeter.ui.grid.GridEdit
  *
  * Pure: names in, cells out.
  */
-internal object FolderLayout {
+object FolderLayout {
     /** A tile's width, in columns, until resized. */
     const val SPAN = 2
     /** A tile's height, in eumeter's 36 dp rows, until resized. */
