@@ -140,7 +140,7 @@ internal fun AddPlacePage(store: Store, onAdded: (Place) -> Unit, modifier: Modi
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                results = null; note = "The search couldn't be reached."
+                results = null; note = "The search couldn't be reached: " + OpenMeteo.whyFailed(e) + "."
             } finally {
                 searching = false
             }

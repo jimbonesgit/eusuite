@@ -85,6 +85,19 @@ object OpenMeteo {
         }
     }
 
+    /**
+     * WHY A REQUEST FAILED, in a person's words (2026-11-21: offline, the
+     * page said only "Couldn't update", the same as a refusing service):
+     * no connection, no answer in time, or what the service itself said.
+     */
+    fun whyFailed(e: Throwable): String = when (e) {
+        is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> "no connection"
+        is java.net.SocketTimeoutException -> "no answer in time"
+        is IllegalStateException -> e.message?.ifBlank { null }?.replaceFirstChar { it.lowercase() } ?: "the service refused"
+        is java.io.IOException -> "the connection broke off"
+        else -> "an answer that couldn't be read"
+    }
+
     /** Blocking GET of a picture (a map tile); call off the main thread. Throws on any failure. */
     fun getBytes(url: String): ByteArray {
         val c = URL(url).openConnection() as HttpURLConnection

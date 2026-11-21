@@ -243,7 +243,7 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (st.fetchToken == token) st.problem = "Couldn't update"
+                if (st.fetchToken == token) st.problem = "Couldn't update: " + OpenMeteo.whyFailed(e)
             } finally {
                 if (st.fetchToken == token) st.busy = false
             }
@@ -488,7 +488,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                         ) {
                             if (ps.problem != null && !ps.busy) {
-                                Text("No forecast yet — the weather service couldn't be reached.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                                Text("No forecast yet — the weather service couldn't be reached (" + ps.problem.orEmpty().substringAfter(": ") + ").", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                                 FilledTonalButton(onClick = { ps.force = true; ps.asked++ }) { EuLabel("Try again") }
                             } else Text("Getting the forecast…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
