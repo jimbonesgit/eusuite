@@ -348,16 +348,17 @@ private fun StatusBars(lib: FilesHost, prefs: UiPrefs, modifier: Modifier = Modi
         val newest = prefs.undos.lastOrNull()
         LaunchedEffect(newest) { shownUndo = newest; if (newest != null) { kotlinx.coroutines.delay(10_000); if (shownUndo === newest) shownUndo = null } }
         val u = shownUndo
-        if (u != null && u === newest) bar(MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(u.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = { shownUndo = null; prefs.undoLast() }) { EuLabel("Undo") }
-            }
+        // THE FAMILY'S CHIP (eu-look EuChip, docs/FAMILY_UI.md §14): the last change with its Undo,
+        // or the one-line result, as a recorded metric's word is drawn in eumeter.
+        if (u != null && u === newest) androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            com.eumeter.look.EuChip(
+                text = u.label, onDismiss = { shownUndo = null },
+                action = "Undo", onAction = { shownUndo = null; prefs.undoLast() },
+            )
         } else lib.lastNote?.let { note ->
             LaunchedEffect(note) { kotlinx.coroutines.delay(3000); if (lib.lastNote == note) lib.lastNote = null }
-            bar(MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Text(note, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                com.eumeter.look.EuChip(text = note, onDismiss = { lib.lastNote = null }, onText = { lib.lastNote = null })
             }
         }
     }
