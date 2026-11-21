@@ -286,8 +286,9 @@ Mark all read / Mark read of several are held the same 5 s.
 | Open a conversation (phone) | ✔ store marked read | ✔ receipt + read sync | ✔ only with the setting on and a "mark as read" button; else — (thread line says so) | opening a thread opens eumail, which reads it | no (as messengers do) |
 | Reply from eumessages | read here (a reply means it was read); store: — | read here; Signal: — (no receipt on reply) | the app itself usually marks read on a reply through its notification | writing is eumail's | no |
 | Mark all read (phone) | ✔ after 5 s | ✔ after 5 s | as opening, after 5 s; chip names what stays unread | ✔ after 5 s (seam v2); older eumail: — and said | **yes**, chip with Undo |
-| Selection bar Mark read | ✔ after 5 s | ✔ after 5 s | as opening, after 5 s | n/a: mail threads can't be picked (each has its own Mark read, below) | **yes** (2026-11-21; before: at once, no Undo) |
-| A row's Mark read | ✔ at once | ✔ at once | as opening; muted line says which | ✔ a mail thread's menu (long press / right click): `read`, "Also in eumail" | no; line under it says where |
+| Selection bar Mark read | ✔ after 5 s | ✔ after 5 s | as opening, after 5 s | ✔ after 5 s: threads are picked like any conversation (long press; desktop also Ctrl+click) | **yes** (2026-11-21; before: at once, no Undo) |
+| Selection bar Mark unread | ✔ newest text unread | — | — | ✔ each thread's newest mail (`unread`); older eumail: said | no |
+| A row's Mark read | ✔ at once | ✔ at once | as opening; muted line says which | ✔ desktop right-click menu ("Also in eumail"); phone: pick it, then Mark read (held, Undo) | no; line under it says where |
 | A row's Mark unread | ✔ newest text unread in the store | — (Signal has no unread to tell) | — | ✔ the thread's newest mail unread (`unread`) | no; "Here only" / "Also in Text messages" / "Also in eumail" |
 | "Mark read in WhatsApp" (row › More, thread line) | | | ✔ presses the app's button, whatever the setting | | no |
 | eumessages' own notification › Mark read | ✔ | ✔ | ✔ where offered (the press means the app too) | | no |

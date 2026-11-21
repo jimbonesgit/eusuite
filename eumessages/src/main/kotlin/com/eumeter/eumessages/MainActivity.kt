@@ -472,11 +472,12 @@ private fun Inbox(
         when { picking != null && !searching -> picking(); searching -> { searching = false; query = "" }; else -> clear() }
     }
     // SEVERAL AT ONCE: a long press on a row picks it (Selecting.kt); Back leaves the selection first
-    val selection = com.eumeter.look.rememberEuSelection<Long>()
+    // conversations and eumail's threads alike (Picks): every row of the list can be picked
+    val selection = com.eumeter.look.rememberEuSelection<String>()
     BackHandler(selection.active) { selection.clear() }
-    LaunchedEffect(hits) { hits?.let { h -> selection.keepOnly(h.map { it.conv.id }) } }
+    LaunchedEffect(hits, mail) { hits?.let { h -> selection.keepOnly(Picks.all(h, { it.conv.id }, mail)) } }
     LaunchedEffect(picking != null) { if (picking != null) selection.clear() }
-    val pick: (Long) -> Unit = { id -> selection.toggle(id) }
+    val pick: (String) -> Unit = { key -> selection.toggle(key) }
     if (archived && archivedCount == 0) archived = false
     if (unreadOnly && unreadCount == 0 && hits?.isEmpty() == true) unreadOnly = false
     if (later && laterCount == 0 && hits?.isEmpty() == true) later = false
@@ -488,7 +489,7 @@ private fun Inbox(
 
     Column(Modifier.fillMaxSize()) {
         if (selection.active) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-            InboxSelectionBar(store, selection, hits.orEmpty().map { it.conv }, roomy = maxWidth >= 520.dp) { c, expanded, dismiss -> ConvMenu(store, c, expanded, dismiss) }
+            InboxSelectionBar(store, selection, hits.orEmpty().map { it.conv }, roomy = maxWidth >= 520.dp, shownMail = mail) { c, expanded, dismiss -> ConvMenu(store, c, expanded, dismiss) }
         } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (searching) {
                 OutlinedTextField(
@@ -598,14 +599,14 @@ private fun Inbox(
                     items(MailView.mix(hits, mail), key = { r -> if (r is MailView.Row.Conv) r.item.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }) { r ->
                         when (r) {
                             is MailView.Row.Conv -> ConvRow(store, r.item, showSource = source == null, selection, picking == null, pick) { open(r.item.conv.id) }
-                            is MailView.Row.Mail -> MailThreadRow(r.thread, showSource = true)
+                            is MailView.Row.Mail -> MailThreadRow(r.thread, showSource = true, selection, picking == null, pick)
                         }
                     }
                 } else {
                     // a side (or a search): eumail's threads first, then what eumessages itself holds
                     if (mail.isNotEmpty() && query.isNotBlank()) item("mailHead") { Text("In eumail", Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     if (onEmailSide && query.isBlank() && mail.isNotEmpty()) item("mailSort") { MailSortBar(mailSort, Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
-                    items(shownMail, key = { "mail" + it.id }) { t -> MailThreadRow(t, showSource = query.isNotBlank()) }
+                    items(shownMail, key = { "mail" + it.id }) { t -> MailThreadRow(t, showSource = query.isNotBlank(), selection, picking == null, pick) }
                     if (mail.isNotEmpty() && hits.isNotEmpty() && onEmailSide && query.isBlank()) item("capturedHead") {
                         Text("From mail apps' notifications", Modifier.padding(start = 16.dp, top = 12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -631,7 +632,7 @@ internal fun Chip(label: String, pkg: String?, on: Boolean, small: Boolean = fal
 @Composable
 private fun ConvRow(
     store: Store, h: Hit, showSource: Boolean,
-    selection: com.eumeter.look.EuSelection<Long>? = null, canPick: Boolean = false, pick: (Long) -> Unit = {},
+    selection: com.eumeter.look.EuSelection<String>? = null, canPick: Boolean = false, pick: (String) -> Unit = {},
     onOpen: () -> Unit,
 ) {
     val c = h.conv
@@ -642,15 +643,15 @@ private fun ConvRow(
     val colors = MaterialTheme.colorScheme
     val own = parseColor(c.color)
     val selecting = canPick && selection?.active == true
-    val picked = selecting && c.id in selection!!
+    val picked = selecting && Picks.conv(c.id) in selection!!
     Box {
         Row(
             Modifier.fillMaxWidth()
                 // picked: the family's selected ground; while anything is picked a tap picks, else it opens
                 .background(if (picked) colors.secondaryContainer else Color.Transparent)
                 .combinedClickable(
-                    onClick = { if (selecting) pick(c.id) else onOpen() },
-                    onLongClick = { if (canPick && selection != null) pick(c.id) else menu = true },
+                    onClick = { if (selecting) pick(Picks.conv(c.id)) else onOpen() },
+                    onLongClick = { if (canPick && selection != null) pick(Picks.conv(c.id)) else menu = true },
                 ).padding(horizontal = 16.dp, vertical = if (look.compact) 5.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

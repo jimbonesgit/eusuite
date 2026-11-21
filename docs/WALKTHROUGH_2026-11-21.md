@@ -646,7 +646,8 @@ Phone checks (these):
 - A linked Signal chat: "Also in Signal". A text, as the SMS app: "Also in Text messages"; on a read text, "Mark unread · Also in Text messages".
 - Mark all read with Signal, WhatsApp and texts unread: the chip names where it went and that WhatsApp stays unread there.
 - Select two chats › Mark read: the same chip with Undo; Undo within 5 s and the sender sees no receipt.
-- An eumail thread (long press; desktop: right click): "Mark read" / "Mark unread" with "Also in eumail" under it; eumail follows. With today's eumail the item is greyed out and says "This eumail can't mark mail yet"; Mark all read's chip says "this eumail can't mark mail yet".
+- Mail threads are picked like any conversation: long press a thread (desktop: long press or Ctrl+click) and the selection bar comes; chats and threads mix in one selection, Select all takes both. Mark read → "N marked read · also in eumail | Undo" (held 5 s). Mark unread → the thread's newest mail unread in eumail. With only threads picked: no Notifications / Archive / Delete (those are eumessages' own), More › "Open in eumail" for one. With today's eumail: "This eumail can't mark mail yet".
+- Desktop: right click on a thread: "Mark read" / "Mark unread" with "Also in eumail" under it (greyed with "This eumail can't mark mail yet" on today's eumail).
 
 
 ### euhome (`euhome/`)

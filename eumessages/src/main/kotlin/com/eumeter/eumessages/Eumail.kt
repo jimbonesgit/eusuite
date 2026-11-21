@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -107,37 +108,21 @@ object Eumail {
 /** One of eumail's threads as a row (the row itself is shared with the desktop: shared/MailParts.kt). */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-internal fun MailThreadRow(t: MailView.Thread, showSource: Boolean) {
+internal fun MailThreadRow(
+    t: MailView.Thread, showSource: Boolean,
+    /** Picked like any conversation (Picks): a long press starts or adds; while picking a tap picks. */
+    selection: com.eumeter.look.EuSelection<String>? = null, canPick: Boolean = false, pick: (String) -> Unit = {},
+) {
     val context = LocalContext.current
-    val store = remember { Store.get(context) }
-    var menu by remember { mutableStateOf(false) }
-    androidx.compose.foundation.layout.Box {
-        MailThreadLine(
-            t, showSource, LocalLook.current.compact, shortWhen(context, t.time), accentBrush(), onAccent(),
-            Modifier.combinedClickable(onLongClick = { menu = true }) { Eumail.open(context, t) },
-        )
-        // READ IS ONE RULE (docs/EUMESSAGES_CLIENTS.md §Read): eumail is told, as every source eumessages can tell
-        val canMark by produceState<Boolean?>(null, menu) { if (menu) value = withContext(Dispatchers.IO) { Eumail.canMarkRead(context) } }
-        androidx.compose.material3.DropdownMenu(menu, onDismissRequest = { menu = false }) {
-            androidx.compose.material3.DropdownMenuItem(
-                {
-                    androidx.compose.foundation.layout.Column {
-                        androidx.compose.material3.Text(if (t.unread > 0) "Mark read" else "Mark unread")
-                        canMark?.let { androidx.compose.material3.Text(ReadReach.mailLine(it), style = androidx.compose.material3.MaterialTheme.typography.labelSmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                },
-                {
-                    menu = false
-                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-                        if (t.unread > 0) Eumail.markRead(context, listOf(t.id)) else Eumail.markUnread(context, listOf(t.id))
-                        store.bump()
-                    }
-                },
-                enabled = canMark == true,
-            )
-            androidx.compose.material3.DropdownMenuItem({ androidx.compose.material3.Text("Open in eumail") }, { menu = false; Eumail.open(context, t) })
-        }
-    }
+    val key = Picks.mail(t.id)
+    val selecting = canPick && selection?.active == true
+    val picked = selecting && key in selection!!
+    MailThreadLine(
+        t, showSource, LocalLook.current.compact, shortWhen(context, t.time), accentBrush(), onAccent(),
+        Modifier
+            .background(if (picked) androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+            .combinedClickable(onLongClick = { if (canPick) pick(key) }) { if (selecting) pick(key) else Eumail.open(context, t) },
+    )
 }
 
 /** Settings › Mail: how mail shows here, and which of eumail's inboxes (the choices are shared with the desktop). */

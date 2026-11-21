@@ -327,12 +327,13 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
     val unreadCount = DeskEumail.sideUnread(shows, onEmailSide, unreadSources, if (wantsMail) got.threads else emptyList())
     if (archived && archivedCount == 0) archived = false
     // SEVERAL AT ONCE (Selecting.kt): a long press or Ctrl+click picks; Escape or Close leaves
-    val selection = com.eumeter.look.rememberEuSelection<Long>()
-    LaunchedEffect(hits) { selection.keepOnly(hits.map { it.conv.id }) }
+    // conversations and eumail's threads alike (Picks): every row of the list can be picked
+    val selection = com.eumeter.look.rememberEuSelection<String>()
+    LaunchedEffect(hits, threads) { selection.keepOnly(com.eumeter.eumessages.Picks.all(hits, { it.conv.id }, if (wantsMail) threads else emptyList())) }
     Column(modifier.onPreviewKeyEvent { e ->
         if (selection.active && e.type == KeyEventType.KeyDown && e.key == Key.Escape) { selection.clear(); true } else false
     }) {
-        if (selection.active) Box(Modifier.padding(top = 6.dp, bottom = 0.dp)) { InboxSelectionBar(store, bus, link, selection, hits.map { it.conv }) }
+        if (selection.active) Box(Modifier.padding(top = 6.dp, bottom = 0.dp)) { InboxSelectionBar(store, bus, link, selection, hits.map { it.conv }, if (wantsMail) threads else emptyList(), mail) }
         else Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             EuMark(30.dp)
             Spacer(Modifier.width(10.dp))
@@ -394,13 +395,13 @@ private fun Inbox(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, selec
                 items(rows, key = { r -> if (r is MailView.Row.Conv) r.item.conv.id.toString() else "mail" + (r as MailView.Row.Mail).thread.id }) { r ->
                     when (r) {
                         is MailView.Row.Conv -> ConvRow(store, bus, link, r.item, sources.size > 1, r.item.conv.id == selected, selection) { open(r.item.conv.id) }
-                        is MailView.Row.Mail -> MailRow(store, mail, r.thread, showSource = true)
+                        is MailView.Row.Mail -> MailRow(store, mail, r.thread, showSource = true, selection)
                     }
                 }
             } else {
                 // a side (or a search): eumail's threads first, then what eumessages itself holds
                 if (threads.isNotEmpty() && query.isNotBlank()) item("mailHead") { ListHead(MailView.SEARCH_HEAD) }
-                items(threads, key = { "mail" + it.id }) { t -> MailRow(store, mail, t, showSource = query.isNotBlank()) }
+                items(threads, key = { "mail" + it.id }) { t -> MailRow(store, mail, t, showSource = query.isNotBlank(), selection) }
                 if (threads.isNotEmpty() && hits.isNotEmpty() && onEmailSide && query.isBlank()) item("capturedHead") { ListHead(MailView.CAPTURED_HEAD) }
                 items(hits, key = { it.conv.id }) { h -> ConvRow(store, bus, link, h, sources.size > 1, h.conv.id == selected, selection) { open(h.conv.id) } }
             }
@@ -456,16 +457,24 @@ private fun MailClosed(openEumail: () -> Unit) {
     }
 }
 
-/** One of eumail's threads (the phone's row, shared): a click opens it in eumail; a right click offers the rest. */
-@OptIn(ExperimentalComposeUiApi::class)
+/** One of eumail's threads (the phone's row, shared): a click opens it in eumail; a right click offers the rest; picked like any conversation. */
+@OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun MailRow(store: Store, mail: DeskEumail?, t: MailView.Thread, showSource: Boolean) {
+private fun MailRow(store: Store, mail: DeskEumail?, t: MailView.Thread, showSource: Boolean, selection: com.eumeter.look.EuSelection<String>) {
     var menu by remember { mutableStateOf(false) }
+    var ctrl by remember { mutableStateOf(false) }
+    val key = com.eumeter.eumessages.Picks.mail(t.id)
+    val picked = key in selection
     Box {
         MailThreadLine(
             t, showSource, LocalLook.current.compact, shortWhen(t.time), accentBrush(), onAccent(),
-            Modifier.onPointerEvent(PointerEventType.Press) { if (it.buttons.isSecondaryPressed) menu = true }
-                .clickable { mail?.open(t) },
+            Modifier.background(if (picked) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                .onPointerEvent(PointerEventType.Press) { ctrl = it.keyboardModifiers.isCtrlPressed; if (it.buttons.isSecondaryPressed) menu = true }
+                // picked like any conversation: a long press or Ctrl+click starts it, then a click picks
+                .combinedClickable(
+                    onClick = { if (selection.active || ctrl) selection.toggle(key) else mail?.open(t) },
+                    onLongClick = { selection.toggle(key) },
+                ),
         )
         DropdownMenu(menu, onDismissRequest = { menu = false }) {
             // READ IS ONE RULE (docs/EUMESSAGES_CLIENTS.md §Read): eumail is told, as on the phone
@@ -531,14 +540,15 @@ internal fun Chip(label: String, on: Boolean, small: Boolean = false, onClick: (
 
 @OptIn(ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ConvRow(store: Store, bus: Bus?, link: Link?, h: Hit, showSource: Boolean, selected: Boolean, selection: com.eumeter.look.EuSelection<Long>, onOpen: () -> Unit) {
+private fun ConvRow(store: Store, bus: Bus?, link: Link?, h: Hit, showSource: Boolean, selected: Boolean, selection: com.eumeter.look.EuSelection<String>, onOpen: () -> Unit) {
     val c = h.conv
     val look = LocalLook.current
     var menu by remember { mutableStateOf(false) }
     val unread = c.unread > 0
     val colors = MaterialTheme.colorScheme
     val own = parseColor(c.color)
-    val picked = c.id in selection
+    val key = com.eumeter.eumessages.Picks.conv(c.id)
+    val picked = key in selection
     var ctrl by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -546,8 +556,8 @@ private fun ConvRow(store: Store, bus: Bus?, link: Link?, h: Hit, showSource: Bo
                 .onPointerEvent(PointerEventType.Press) { ctrl = it.keyboardModifiers.isCtrlPressed; if (it.buttons.isSecondaryPressed) menu = true }
                 // while anything is picked a click picks; a long press or Ctrl+click starts it
                 .combinedClickable(
-                    onClick = { if (selection.active || ctrl) selection.toggle(c.id) else onOpen() },
-                    onLongClick = { selection.toggle(c.id) },
+                    onClick = { if (selection.active || ctrl) selection.toggle(key) else onOpen() },
+                    onLongClick = { selection.toggle(key) },
                 ).padding(horizontal = 16.dp, vertical = if (look.compact) 5.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

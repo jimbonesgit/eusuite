@@ -49,20 +49,25 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun InboxSelectionBar(
     store: Store,
-    selection: EuSelection<Long>,
+    selection: EuSelection<String>,
     shown: List<Conv>,
     roomy: Boolean,
+    /** eumail's threads the list shows: picked like any conversation ([Picks]). */
+    shownMail: List<MailView.Thread> = emptyList(),
     oneMenu: @Composable (c: Conv, expanded: Boolean, dismiss: () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val chips = LocalChips.current
-    val picked = shown.filter { it.id in selection }
+    val picked = Picks.convs(selection.keys, shown) { it.id }
+    val pickedMail = Picks.threads(selection.keys, shownMail)
+    val everything = Picks.all(shown, { it.id }, shownMail)
     var more by remember { mutableStateOf(false) }
     var notifying by remember { mutableStateOf(false) }
     var one by remember { mutableStateOf(false) }
     var askDelete by remember { mutableStateOf(false) }
-    val anyUnread = picked.any { it.unread > 0 }
+    val anyUnread = picked.any { it.unread > 0 } || pickedMail.any { it.unread > 0 }
+    val anyRead = picked.any { it.unread == 0 } || pickedMail.any { it.unread == 0 }
     val allArchived = picked.isNotEmpty() && picked.all { it.archived }
     val allPinned = picked.isNotEmpty() && picked.all { it.pinned }
     /** Does [block] to every picked conversation off the main thread; [end] leaves the selection (the rows may go). */
@@ -71,43 +76,60 @@ internal fun InboxSelectionBar(
         if (end) selection.clear()
         scope.launch(Dispatchers.IO) { for (c in list) runCatching { block(c) } }
     }
+    /** Unread again: conversations here (and the phone's texts), eumail's threads in eumail — or said that it can't. */
+    fun markUnread() {
+        val list = picked.filter { it.unread == 0 }; val threads = pickedMail.filter { it.unread == 0 }.map { it.id }
+        scope.launch {
+            val mailCant = withContext(Dispatchers.IO) {
+                for (c in list) runCatching { Reading.markUnread(context, store, c) }
+                if (threads.isEmpty()) false
+                else if (!Eumail.canMarkRead(context)) true
+                else { Eumail.markUnread(context, threads); store.bump(); false }
+            }
+            if (mailCant) chips.say(ReadReach.mailLine(false))
+        }
+    }
     val tip = EuTouchTooltip
     EuSelectionBar(selection.size, onClose = { selection.clear() }, tooltip = tip) {
-        if (roomy) EuIconAction(Icons.Outlined.SelectAll, "Select all", { selection.selectAll(shown.map { it.id }) },
-            enabled = !EuSelections.allPicked(selection.keys, shown.map { it.id }), tooltip = tip)
+        if (roomy) EuIconAction(Icons.Outlined.SelectAll, "Select all", { selection.selectAll(everything) },
+            enabled = !EuSelections.allPicked(selection.keys, everything), tooltip = tip)
         // read while any picked is unread; once all are read, the same place turns them unread
-        // a read of several: as Mark all read — here at once, the rest held for the chip's Undo (HeldRead)
+        // a read of several: as Mark all read — here at once, the rest (eumail too) held for the chip's Undo (HeldRead)
         if (anyUnread) EuIconAction(Icons.Outlined.MarkChatRead, "Mark read", {
-            val list = picked
+            val list = picked; val threads = pickedMail
             scope.launch {
-                val done = withContext(Dispatchers.IO) { HeldRead.markAllRead(context, store, list, emptyList()) }
+                val done = withContext(Dispatchers.IO) { HeldRead.markAllRead(context, store, list, threads) }
                 offerUndo(chips, context, store, done)
             }
         }, tooltip = tip)
-        else EuIconAction(Icons.Outlined.MarkChatUnread, "Mark unread", { each(end = false) { Reading.markUnread(context, store, it) } }, tooltip = tip)
-        Box {
-            EuIconAction(Icons.Outlined.Notifications, "Notifications", { notifying = true }, tooltip = tip)
-            DropdownMenu(expanded = notifying, onDismissRequest = { notifying = false }) {
-                for ((state, label) in listOf(0 to "As usual", 2 to "Always through", 1 to "Quiet")) {
-                    val all = picked.isNotEmpty() && picked.all { it.notify == state }
-                    DropdownMenuItem({ Text(label, color = if (all) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
-                        { notifying = false; each(end = false) { store.setNotify(it.id, state) } })
+        else EuIconAction(Icons.Outlined.MarkChatUnread, "Mark unread", { markUnread() }, tooltip = tip)
+        // what only a conversation eumessages keeps has (eumail's threads are eumail's: read / unread and open)
+        if (picked.isNotEmpty()) {
+            Box {
+                EuIconAction(Icons.Outlined.Notifications, "Notifications", { notifying = true }, tooltip = tip)
+                DropdownMenu(expanded = notifying, onDismissRequest = { notifying = false }) {
+                    for ((state, label) in listOf(0 to "As usual", 2 to "Always through", 1 to "Quiet")) {
+                        val all = picked.isNotEmpty() && picked.all { it.notify == state }
+                        DropdownMenuItem({ Text(label, color = if (all) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
+                            { notifying = false; each(end = false) { store.setNotify(it.id, state) } })
+                    }
                 }
             }
-        }
-        if (allArchived) EuIconAction(Icons.Outlined.Unarchive, "Unarchive", { each { store.setArchived(it.id, false) } }, tooltip = tip)
-        else EuIconAction(Icons.Outlined.Archive, "Archive", { each { store.setArchived(it.id, true) } }, tooltip = tip)
-        EuTooltipBox("Delete", mouse = false) {
-            androidx.compose.material3.IconButton(onClick = { askDelete = true }) { EuDeleteIcon("Delete") }
+            if (allArchived) EuIconAction(Icons.Outlined.Unarchive, "Unarchive", { each { store.setArchived(it.id, false) } }, tooltip = tip)
+            else EuIconAction(Icons.Outlined.Archive, "Archive", { each { store.setArchived(it.id, true) } }, tooltip = tip)
+            EuTooltipBox("Delete", mouse = false) {
+                androidx.compose.material3.IconButton(onClick = { askDelete = true }) { EuDeleteIcon("Delete") }
+            }
         }
         Box {
             EuIconAction(Icons.Outlined.MoreVert, "More", { more = true }, tooltip = tip)
             DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                if (!roomy) DropdownMenuItem({ Text("Select all") }, { more = false; selection.selectAll(shown.map { it.id }) },
-                    enabled = !EuSelections.allPicked(selection.keys, shown.map { it.id }))
-                if (anyUnread && picked.any { it.unread == 0 }) DropdownMenuItem({ Text("Mark unread") }, { more = false; each(end = false) { Reading.markUnread(context, store, it) } })
-                DropdownMenuItem({ Text(if (allPinned) "Unpin" else "Pin to top") }, { more = false; val on = !allPinned; each(end = false) { store.setPinned(it.id, on) } })
-                if (picked.size == 1) DropdownMenuItem({ Text("More for ${picked[0].title}…") }, { more = false; one = true })
+                if (!roomy) DropdownMenuItem({ Text("Select all") }, { more = false; selection.selectAll(everything) },
+                    enabled = !EuSelections.allPicked(selection.keys, everything))
+                if (anyUnread && anyRead) DropdownMenuItem({ Text("Mark unread") }, { more = false; markUnread() })
+                if (picked.isNotEmpty()) DropdownMenuItem({ Text(if (allPinned) "Unpin" else "Pin to top") }, { more = false; val on = !allPinned; each(end = false) { store.setPinned(it.id, on) } })
+                if (picked.size == 1 && pickedMail.isEmpty()) DropdownMenuItem({ Text("More for ${picked[0].title}…") }, { more = false; one = true })
+                if (pickedMail.size == 1 && picked.isEmpty()) DropdownMenuItem({ Text("Open in eumail") }, { more = false; selection.clear(); Eumail.open(context, pickedMail[0]) })
             }
             picked.singleOrNull()?.let { c -> oneMenu(c, one) { one = false } }
         }
@@ -118,7 +140,7 @@ internal fun InboxSelectionBar(
         AlertDialog(
             onDismissRequest = { askDelete = false },
             title = { Text(if (n == 1) "Delete this conversation?" else "Delete $n conversations?") },
-            text = { Text(deleteWords(picked.map { it.title }, texts, from = "the apps they came from")) },
+            text = { Text(deleteWords(picked.map { it.title }, texts, from = "the apps they came from") + (if (pickedMail.isNotEmpty()) " eumail's mail is not touched." else "")) },
             confirmButton = { TextButton({ askDelete = false; each { store.deleteConv(it.id) } }) { EuLabel("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ askDelete = false }) { EuLabel("Cancel") } },
         )

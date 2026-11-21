@@ -52,3 +52,21 @@ class HeldReadsTest {
         assertTrue(held(d).all().isEmpty())
     }
 }
+
+/** Conversations and eumail's threads in one selection (Picks). */
+class PicksTest {
+    private fun thread(id: String) = MailView.Thread(id, "a", "INBOX", "s", "f", "f@x", "", 0, 1, 1)
+
+    @Test fun bothKindsPickedApart() {
+        val convs = listOf(1L, 2L, 3L)
+        val threads = listOf(thread("x"), thread("y"))
+        val keys = setOf(Picks.conv(2), Picks.mail("y"))
+        assertEquals(listOf(2L), Picks.convs(keys, convs) { it })
+        assertEquals(listOf("y"), Picks.threads(keys, threads).map { it.id })
+        assertEquals(listOf("c:1", "c:2", "c:3", "m:x", "m:y"), Picks.all(convs, { it }, threads))
+    }
+
+    @Test fun aThreadIdThatLooksLikeANumberIsStillMail() {
+        assertTrue(Picks.mail("2") != Picks.conv(2))
+    }
+}
