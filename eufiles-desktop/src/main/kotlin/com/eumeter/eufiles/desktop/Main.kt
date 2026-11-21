@@ -106,6 +106,7 @@ private fun run(args: Array<String>) = application {
                     Box(Modifier.fillMaxSize()) { FilesManager(host, start = placeArg(args)?.let { com.eumeter.ui.filesmanager.Loc(it.root, it.path.substringBeforeLast('/', "")) } ?: linkArg(args) ?: startLoc(args),
                         open = handedFolder.value, onOpened = { handedFolder.value = null }) }
                 }
+                OpenWithDialog(host)
             }
         }
     }

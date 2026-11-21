@@ -331,7 +331,40 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
     }
 
     override fun open(uid: String, entry: InvEntry) { fileOf(uid, entry)?.let(::xdgOpen) }
-    override fun openWith(uid: String, entry: InvEntry) = open(uid, entry)
+    override fun openWith(uid: String, entry: InvEntry) { fileOf(uid, entry)?.let { askOpenWith(it, entry.mime) } }
+
+    // ── "Open with…" (2026-11-21): a real chooser, the apps this computer has
+    // for the file's kind read from its desktop files and mimeapps.list
+    // (eu-desk DesktopApps), the person's default first. Family apps are
+    // listed like any other, never put first or forced. Until today the
+    // desktop's "Open with…" only ran xdg-open, the same as Open.
+
+    /** The file being opened with…, and what this computer has for it (null while it is read). */
+    class OpenWithAsk(val file: File, val choice: com.eumeter.desk.DesktopApps.Choice?)
+    var openWithAsk by mutableStateOf<OpenWithAsk?>(null)
+    private val desktopApps by lazy { com.eumeter.desk.DesktopApps.system() }
+    override val canOpenWith: Boolean get() = true
+    override fun openItemWith(item: Item) = askOpenWith(File(item.loc.path), item.mime)
+
+    private fun askOpenWith(f: File, mime: String?) {
+        val ask = OpenWithAsk(f, null)
+        openWithAsk = ask
+        scope.launch {
+            val choice = withContext(Dispatchers.IO) {
+                runCatching { desktopApps.choiceFor(mime ?: mimeOf(f) ?: "application/octet-stream") }.getOrNull()
+            }
+            if (openWithAsk === ask) openWithAsk = if (choice != null) OpenWithAsk(f, choice) else {
+                problem = "Couldn't read which apps this computer has."; null
+            }
+        }
+    }
+
+    /** Open the asked-about file with [app] (the chooser's tap). */
+    fun openWithApp(app: com.eumeter.desk.DesktopApps.App) {
+        val f = openWithAsk?.file ?: return
+        openWithAsk = null
+        desktopApps.launch(app, f).onFailure { problem = "Couldn't open ${f.name} with ${app.name}" + (it.message?.let { m -> ": $m" } ?: ".") }
+    }
     override fun share(uid: String, entry: InvEntry) {}
     override fun openBackup(deviceId: String, uid: String, entry: InvEntry) {
         val f = eumeter?.let { File(backupDir(File(it), deviceId, uid), entry.path) }
