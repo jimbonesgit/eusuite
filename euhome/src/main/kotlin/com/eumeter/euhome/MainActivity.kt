@@ -115,7 +115,18 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun askBluetooth() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 7)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        // Android stops showing its question after it was refused twice; a press then did nothing at all.
+        // Asked before and refused for good: euhome's own page in Android's settings, where Nearby devices is.
+        val p = getSharedPreferences("asks", Context.MODE_PRIVATE)
+        val refusedForGood = p.getBoolean("bluetoothAsked", false) &&
+            !shouldShowRequestPermissionRationale(android.Manifest.permission.BLUETOOTH_CONNECT)
+        if (refusedForGood) runCatching {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        } else {
+            p.edit().putBoolean("bluetoothAsked", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 7)
+        }
     }
     private fun askWriteSettings() {
         runCatching { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName"))) }
@@ -234,6 +245,16 @@ class MainActivity : ComponentActivity() {
                         bluetoothOn,
                     ) { askBluetooth() }
                 }
+                // OTHER APPS' WIDGETS (WidgetProvider): nothing to switch on, but a person
+                // looking for "where do widgets come from" finds the answer here
+                Spacer(Modifier.height(24.dp))
+                EuSection(
+                    "Other apps' widgets",
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                        "Widgets from other apps (music playing, a calendar) on eumeter's home are held here, so eumeter itself holds no widget access. " +
+                            "Add one on eumeter's home, among its new widgets; Android asks once per app whether euhome may show its widgets. Nothing to switch on here."
+                    else "Widgets from other apps on eumeter's home need Android 11 or newer.",
+                )
                 // EUMETER'S ROOMS: a room's "notifications only in the bell" is carried
                 // out here (Bell.kt) — no switch: the room's own is the consent.
                 Spacer(Modifier.height(24.dp))
