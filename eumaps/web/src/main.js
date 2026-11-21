@@ -17,7 +17,7 @@ import { Follow, minutesWords } from './nav.js';
 import { RealtimeFeeds, feedsOf } from './transit/realtime.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
 import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, legendKey, orderWords, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT, crowding, scaledByZoom } from './markers.js';
-import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderCompare, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
+import { Chips, renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderCompare, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
 import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer, TRANSIT_CLIENT } from './route.js';
 import { journeyFeatures, journeyCoords, stopWords, lineColor, lineLabel, lineText, hm } from './transit/view.js';
 import { localOf, momentOf } from './transit/timetable.js';
@@ -61,6 +61,12 @@ if (IN_ANDROID_APP) document.documentElement.classList.add('in-android-app');
 async function copyText(text) {
   if (window.EumapsAndroid?.copy) { window.EumapsAndroid.copy(text); return; }
   await navigator.clipboard.writeText(text);
+}
+
+/** A word after an act, as the family's chip (eumeter's "recorded" chip); with `undo`, it offers Undo. */
+function notify(text, undo = null) {
+  if (!app.chips) return;
+  if (undo) app.chips.offer(text, undo); else app.chips.say(text);
 }
 
 /** Open a link outside: the phone hands it to its apps (Google Maps, the dialler); the web opens a tab. */
@@ -166,6 +172,7 @@ function units() {
 
 // ── boot ──────────────────────────────────────────────────────────────────
 async function boot() {
+  app.chips = new Chips($('#act-chips')); // the family's chip: a word after an act, Undo where it can be undone (ui.js)
   Object.assign(app.prefs, await settings.get('prefs', {}));
   app.proxy = new Proxy({ baseUrl: app.prefs.proxyUrl, key: app.prefs.proxyKey });
   app.overpass.setEndpoints(app.prefs.liveEndpoints); // Settings › Live OpenStreetMap servers; empty = the built-in list
@@ -186,7 +193,7 @@ async function boot() {
   // (In the app, the app adds the headers an operator asks for and its User-Agent itself: the page's GET stays plain.)
   app.rtFeeds = new RealtimeFeeds({ pageHeaders: !IN_ANDROID_APP, send: (key, kind, bytes, fetchedAt, url) => app.travel.transit.realtime({ key, kind, url, bytes, fetchedAt }) });
   refreshShelf().then(() => app.shelf.sweep()).then(() => app.shelf.keepUpToDate()).then((done) => {
-    if (done?.length) { refreshShelf(); setStatus(`Timetable kept up to date: ${done.length} cit${done.length === 1 ? 'y' : 'ies'} refreshed.`); }
+    if (done?.length) { refreshShelf(); notify(`Timetable kept up to date: ${done.length} cit${done.length === 1 ? 'y' : 'ies'} refreshed.`); }
   }).catch(() => {});
   if (IN_ANDROID_APP) { try { window.EumapsAndroid?.transitClient?.(TRANSIT_CLIENT); } catch { /* an older app */ } }
   app.from = readFrom();
@@ -229,7 +236,7 @@ async function boot() {
   if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !IN_ANDROID_APP) navigator.serviceWorker.register('./sw.js').catch(() => {});
   // "Record where I go" (record.js; Android app only): the one ask, the Settings lines, the page of days.
   app.record = recordController({
-    getMap: () => app.map, prefs: app.prefs, savePref: (k, v) => applyPref(k, v), setStatus, closeModals,
+    getMap: () => app.map, prefs: app.prefs, savePref: (k, v) => applyPref(k, v), setStatus, notify, closeModals,
     onChange: () => { if (!$('#settings').hidden) openSettings(); },
   });
   // The Android app's Back: close what is open first; false = let Android step back.
@@ -1363,8 +1370,8 @@ function goTo(hit) {
   openLoose(place);
   // "By that name, nearby" (a place of the typed name just beyond the searched area): the list moves
   // there with the same words (Jim, 2026-11-21) — that tap is the search there.
-  if (hit.near && app.state.query.trim() && searchHere('around')) { setStatus(`${hit.name} — the list is now around it.`); return; }
-  setStatus(`${hit.name} — ${app.state.query.trim() ? '“Search this area” looks for places here' : 'its places come with “Load places here” or a search'}.`);
+  if (hit.near && app.state.query.trim() && searchHere('around')) { notify(`${hit.name} — the list is now around it.`); return; }
+  notify(`${hit.name} — ${app.state.query.trim() ? '“Search this area” looks for places here' : 'its places come with “Load places here” or a search'}.`);
 }
 
 // ── saved places, taught words (both on this device only) ─────────────────
@@ -1373,14 +1380,14 @@ async function toggleSaved(p) {
   app.saved = isSaved(p) ? app.saved.filter((x) => x.key !== p.key) : [...app.saved, { key: p.key, name: p.name || p.label || `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`, what: p.kind === 'spot' ? 'Marked spot' : p.kind === 'named_place' ? p.label || 'Place' : KINDS[p.kind] || p.label || 'Place', kind: p.kind, lat: p.lat, lon: p.lon }];
   await settings.set('saved', app.saved);
   tellFamilyPlaces(app.saved, app.prefs);
-  setStatus(isSaved(p) ? 'Saved on this device — the gear lists your saved places.' : 'Taken off your saved places.');
+  notify(isSaved(p) ? 'Saved on this device — the gear lists your saved places.' : 'Taken off your saved places.', () => toggleSaved(p));
   redrawCard();
 }
 
 // ── two places side by side (2026-11-21, minimal: docs/DECISIONS.md › Compare) ──
 function compareTap(result) {
   const a = app.compareA;
-  if (!a || a.place.key === result.place.key) { app.compareA = a?.place.key === result.place.key ? null : result; setStatus(app.compareA ? `${result.place.name || 'This place'} is picked to compare — open another place and tap “Compare with”.` : ''); redrawCard(); return; }
+  if (!a || a.place.key === result.place.key) { app.compareA = a?.place.key === result.place.key ? null : result; if (app.compareA) notify(`${result.place.name || 'This place'} is picked to compare — open another place and tap “Compare with”.`, () => { app.compareA = null; redrawCard(); }); redrawCard(); return; }
   const fresh = (r) => app.results.find((x) => x.place.key === r.place.key) || r; // the list's minutes and hours, as they are now
   closeModals();
   renderCompare($('#kinds'), fresh(a), fresh(result), { units: units(), nowA: placesNow(a.place), nowB: placesNow(result.place), onClose: closeModals,
@@ -1417,7 +1424,7 @@ async function teachWord(word, kind) {
   await settings.set('taught', app.taught);
   app.knowledge.forgetLearned(word);
   app.knowledge.addLearned([taughtEntry(t)]);
-  setStatus(`Learned: “${word}” means ${KINDS[kind]}.`);
+  notify(`Learned: “${word}” means ${KINDS[kind]}.`);
   runSearch();
   explicitSearch();
 }
@@ -1437,7 +1444,7 @@ function openKinds({ teach = '', saved = false, recent = false } = {}) {
     title: 'Recent places', groups: [], onClose: closeModals,
     note: 'The places you opened, newest first. Kept on this device only — never sent anywhere.',
     saved: (app.recent || []).map((p) => ({ ...p, what: `${p.what} · ${recentWhen(p.at)}`, onGo: () => go(p), onRemove: async () => { app.recent = app.recent.filter((x) => x.key !== p.key); await settings.set('recent', app.recent); if (app.recent.length) openKinds({ recent: true }); else closeModals(); } })),
-    actions: [{ label: 'Clear recent places', act: 'clear-recent', onClick: async () => { await clearRecent(); closeModals(); setStatus('Recent places cleared.'); } }],
+    actions: [{ label: 'Clear recent places', act: 'clear-recent', onClick: async () => { const was = app.recent || []; closeModals(); await clearRecent(); notify('Recent places cleared.', async () => { app.recent = was; await settings.set('recent', was); }); } }],
   } : saved ? {
     title: 'Saved places', groups: [], onClose: closeModals,
     note: 'Kept on this device only. A tap goes there; its card offers “Minutes from here”.',
@@ -1874,13 +1881,14 @@ function readFrom() {
 
 /** "Minutes from here": measure every listed place from this spot (a hotel, a meeting point) until it is let go. null = let it go. */
 function setFrom(place) {
+  const was = app.from;
   app.from = place ? { lat: place.lat, lon: place.lon, name: place.name || place.label?.toLowerCase() || 'a marked spot', key: place.key } : null;
   try { if (app.from) localStorage.setItem(FROM_KEY, JSON.stringify(app.from)); else localStorage.removeItem(FROM_KEY); } catch { /* storage may be blocked */ }
   app.cardDirty = true;
   drawSpots();
   applyStateToControls();
   runSearch();
-  setStatus(app.from ? `Minutes and distances are now from ${app.from.name}.` : '');
+  if (app.from) notify(`Minutes and distances are now from ${app.from.name}.`, () => setFrom(was));
 }
 
 function routeFeatures() {
@@ -2221,7 +2229,7 @@ function syncNav() {
 function navStep(first = false) {
   const n = app.nav;
   if (!n || !app.me) return;
-  if (n.follow.expired()) { stopNav(); drawRoutePill(); setStatus('Stopped following the route (a long while since Start).'); return; }
+  if (n.follow.expired()) { stopNav(); drawRoutePill(); notify('Stopped following the route (a long while since Start).'); return; }
   n.state = n.follow.update({ lat: app.me.lat, lon: app.me.lon, accuracy: app.me.accuracy }, Date.now());
   // On a journey from the timetable on this device, the city's own live feed is read again once a minute while following (nothing is sent with it).
   if (n.way.kind === 'transit' && app.tplan?.result?.city && Date.now() - (app.tplan.liveCheckedAt || 0) > 60000 && feedCity(app.tplan.result.city)) checkLive({ quiet: true });
@@ -2701,7 +2709,7 @@ function sharePlace(place) {
   if (window.EumapsAndroid?.share) { window.EumapsAndroid.share(text); return; }
   if (navigator.share) { navigator.share({ title: place.name || 'eumaps', text }).catch(() => {}); return; }
   // Nothing here shares: the same lines go to the clipboard, and the app says so.
-  copyText(text).then(() => setStatus('Copied — paste it where you want to share it.'), () => setStatus('This browser cannot share or copy here.', true));
+  copyText(text).then(() => notify('Copied — paste it where you want to share it.'), () => setStatus('This browser cannot share or copy here.', true));
 }
 
 /**
@@ -2814,7 +2822,7 @@ function showCard(result) {
     here: p.here || [],
     saved: isSaved(p), onSave: toggleSaved,
     compare: p.kind === 'spot' ? null : { picked: app.compareA?.place.key === p.key, with: app.compareA && app.compareA.place.key !== p.key ? (app.compareA.place.name || app.compareA.place.label || 'the other place') : '', onClick: () => compareTap(result) },
-    onCopyCoords: async (pl) => { const t = `${pl.lat.toFixed(6)}, ${pl.lon.toFixed(6)}`; try { await copyText(t); setStatus(`Copied ${t}`); } catch { setStatus('This browser cannot copy here.', true); } },
+    onCopyCoords: async (pl) => { const t = `${pl.lat.toFixed(6)}, ${pl.lon.toFixed(6)}`; try { await copyText(t); notify(`Copied ${t}`); } catch { setStatus('This browser cannot copy here.', true); } },
     full: app.cardFull,
     geoLinks: IN_ANDROID_APP,
     onClose: closePlace,
@@ -2822,7 +2830,7 @@ function showCard(result) {
     onShare: sharePlace,
     onOpenUrl: openExternal,
     onCopyAndOpen: async (place, q) => {
-      try { await copyText(q); setStatus(`Copied “${q}” — paste it into the review search in Google Maps.`); } catch { /* clipboard may be blocked */ }
+      try { await copyText(q); notify(`Copied “${q}” — paste it into the review search in Google Maps.`); } catch { /* clipboard may be blocked */ }
       openExternal(googleMapsUrl(place));
     },
   });
@@ -2962,9 +2970,10 @@ function cityHere() {
     onDone: async (r, c, why) => {
       if (!r.ok) { setStatus(''); return; } // quietly: the next look tries again tomorrow
       await refreshShelf();
-      setStatus(why === 'refresh' ? `${c.name} timetable refreshed.` : `${c.name} timetable on this device (${sizeWords(c.bytes)}): journeys here are worked out offline. Removed after ${TIMETABLES.awayDays} days away unless you keep it (Settings › Transit).`);
+      setStatus(''); // the "Getting …" line is done
+      notify(why === 'refresh' ? `${c.name} timetable refreshed.` : `${c.name} timetable on this device (${sizeWords(c.bytes)}): journeys here are worked out offline. Removed after ${TIMETABLES.awayDays} days away unless you keep it (Settings › Transit).`);
     },
-    onGone: async (gone) => { await refreshShelf(); setStatus(`${gone.map((c) => c.name).join(', ')} timetable removed: ${TIMETABLES.awayDays} days away.`); },
+    onGone: async (gone) => { await refreshShelf(); notify(`${gone.map((c) => c.name).join(', ')} timetable removed: ${TIMETABLES.awayDays} days away.`); },
   }).catch(() => {});
 }
 
@@ -3099,7 +3108,7 @@ async function openSettings() {
       onTeach: async (terms) => {
         try {
           const r = await app.proxy.expandTerm(terms.join(' '), { query: app.state.query, area: app.area });
-          if (r?.entries?.length) { app.knowledge.addLearned(r.entries); setStatus(`Learned ${r.entries.length} new meaning${r.entries.length > 1 ? 's' : ''} for “${terms.join(' ')}”.`); runSearch(); }
+          if (r?.entries?.length) { app.knowledge.addLearned(r.entries); notify(`Learned ${r.entries.length} new meaning${r.entries.length > 1 ? 's' : ''} for “${terms.join(' ')}”.`); runSearch(); }
           else setStatus(`Nothing learned for “${terms.join(' ')}”.`);
         } catch (e) { setStatus(`Could not learn: ${e.message}`, true); }
         closeModals();

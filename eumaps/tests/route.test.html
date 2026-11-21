@@ -192,7 +192,7 @@
       if (!$('#sheet').classList.contains('is-full')) { $('#sheet [data-act="more"]').click(); await sleep(120); }
       const firstBefore = dists()[0];
       $('#sheet [data-act="origin"]').click(); await sleep(250);
-      ok(!$('#from-pill').hidden && $('#from-name').textContent === 'From marked spot' && /from marked spot/.test(status()) && A.originName === 'marked spot', `"Minutes from here": the list is measured from the spot, and says so (${status()})`);
+      ok(!$('#from-pill').hidden && $('#from-name').textContent === 'From marked spot' && /from marked spot/.test($('#act-chips .eu-chip:last-child')?.textContent || '') && $('#act-chips .eu-chip:last-child .eu-chip-act')?.textContent === 'Undo' && A.originName === 'marked spot', `"Minutes from here": the list is measured from the spot, and the family chip says so, with Undo (${$('#act-chips').textContent})`);
       ok(w.localStorage.getItem('eumaps.from') && $('#sheet [data-act="origin"]').textContent === 'Stop measuring from here', 'it is kept, and the same button lets it go');
       $('#from-pill').click(); await sleep(250);
       ok($('#from-pill').hidden && !A.from && !w.localStorage.getItem('eumaps.from') && dists()[0] === firstBefore, 'a tap on the pill returns to the middle of the search');

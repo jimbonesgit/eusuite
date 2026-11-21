@@ -157,8 +157,16 @@
       $('#sheet [data-act="coords"]').click(); await sleep(60);
       eq(copied, '-12.050800, -77.042100', 'Copy coordinates: plain lat, lng');
       ok($$('#sheet .here-line').some((n) => /m from /.test(n.textContent)), `what is here, from this device: ${$$('#sheet .here-line').map((n) => n.textContent).join(' ')}`);
+      // The word after an act is the family's chip (eumeter's), with Undo where it can be undone.
+      ok(/Copied -12\.050800/.test($('#act-chips .eu-chip:last-child .eu-chip-text')?.textContent || '') && !$('#act-chips .eu-chip:last-child .eu-chip-act'), 'Copy: the family chip says so — no Undo for a copy');
       $('#sheet [data-act="save"]').click(); await sleep(120);
       eq(A.saved.length, 1, 'Save place keeps it on this device');
+      const chip = $('#act-chips .eu-chip:last-child');
+      eq([/Saved on this device/.test(chip?.textContent || ''), chip?.querySelector('.eu-chip-act')?.textContent], [true, 'Undo'], 'Save: the chip says it, with Undo');
+      chip.querySelector('.eu-chip-act').click(); await sleep(120);
+      eq([A.saved.length, chip.isConnected], [0, false], 'Undo takes it back, and the chip goes');
+      $('#act-chips .eu-chip:last-child .eu-chip-act')?.click(); await sleep(120); // (the "taken off" chip's own Undo saves it again)
+      eq(A.saved.length, 1, 'and the Undo of that puts it back — each chip undoes its own act');
       $('#gear').click(); await sleep(40);
       ok($('#gear-menu [data-act="saved"]') && !$('#gear-menu [data-act="saved"]').disabled, 'the gear lists Saved places');
       $('#gear-menu [data-act="saved"]').click(); await sleep(60);

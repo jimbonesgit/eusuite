@@ -757,6 +757,42 @@ export function renderLegend(container, lines, { onClose, cats = null, key = [] 
   );
 }
 
+// ── THE FAMILY'S CHIP ─────────────────────────────────────────────────────
+/**
+ * eumeter's chip after a metric is recorded, for eumaps' words after an act (eu-look EuChip.kt;
+ * Jim, 2026-11-21: "chips and notices should look like eumeter's"): a rounded bubble on the
+ * raised surface, the words in the quiet colour, and — where the act can be taken back — "Undo"
+ * after a hairline. Several stack (newest last, at most 3); each goes after `lifeMs`, on a tap of
+ * its words, or when swiped sideways. The words stay selectable. ONE component: every notice of
+ * an act in eumaps is one of these (the status line on the map is for what the app is doing).
+ */
+export class Chips {
+  constructor(host, { lifeMs = 6000, max = 3 } = {}) { this.host = host; this.lifeMs = lifeMs; this.max = max; }
+  /** A plain word: a tap or a swipe puts it away. */
+  say(text) { return this.add(text, null, null); }
+  /** A word with a way back: pressing `action` runs `undo` once and the chip goes. */
+  offer(text, undo, action = 'Undo') { return this.add(text, action, undo); }
+  add(text, action, run) {
+    if (!this.host) return null;
+    const chip = el('div', { class: 'eu-chip', role: 'status' });
+    const go = () => { clearTimeout(chip.timer); chip.remove(); };
+    const words = el('span', { class: 'eu-chip-text' }, text);
+    if (!action) words.addEventListener('click', () => { if (!window.getSelection()?.toString()) go(); });
+    chip.append(words);
+    if (action) chip.append(el('span', { class: 'eu-chip-rule', 'aria-hidden': 'true' }), el('button', { type: 'button', class: 'eu-chip-act', dataset: { act: 'chip-action' }, onClick: () => { go(); run?.(); } }, action));
+    // Swiped sideways, it goes (80 px, as eumeter's).
+    let x0 = null, dx = 0;
+    chip.addEventListener('pointerdown', (e) => { if (e.target.closest('.eu-chip-act')) return; x0 = e.clientX; dx = 0; });
+    chip.addEventListener('pointermove', (e) => { if (x0 == null) return; dx = e.clientX - x0; if (Math.abs(dx) > 6) chip.style.transform = `translateX(${dx}px)`; });
+    const end = () => { if (x0 == null) return; x0 = null; if (Math.abs(dx) > 80) go(); else chip.style.transform = ''; };
+    chip.addEventListener('pointerup', end); chip.addEventListener('pointercancel', end); chip.addEventListener('pointerleave', end);
+    chip.timer = setTimeout(go, this.lifeMs);
+    this.host.append(chip);
+    while (this.host.children.length > this.max) { clearTimeout(this.host.firstChild.timer); this.host.firstChild.remove(); }
+    return chip;
+  }
+}
+
 // ── the gear's menu ───────────────────────────────────────────────────────
 // docs/FAMILY_UI.md §6: the few settings worth changing without leaving the map — each of them also in
 // Settings. Text only, one line each. A choice shows what is chosen in the accent and unfolds on a tap;

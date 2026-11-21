@@ -1284,3 +1284,18 @@ said evidence. Now ONE rule (`searchPlaces`, THE ORDER in search.js), in three s
   40% (20% at 15); never under 2 px. The finger's target (16 px, nearest dot wins) is unchanged. The
   legend's Size line says so.
 
+
+## 2026-11-21 — words after an act are the family's chip (Jim: "chips and notices should look like eumeter's")
+
+- ONE component, `Chips` in ui.js (`.eu-chip` in styles.css), drawn as eu-look's `EuChip`: the raised
+  surface (#262119), the quiet words colour, 14/20 medium, the 28 dp corner, and "Undo" after a hairline
+  where the act can be taken back. Bottom centre above the list and the card; newest last, at most three;
+  each goes after 6 s, on a tap of its words, or swiped sideways; the words stay selectable.
+- Every confirmation of an act went to the map's status line (top left, staying until replaced) and is now
+  a chip: Save place / taken off (Undo), Compare… picked (Undo), Minutes from here (Undo: back to where the
+  minutes were measured from before), Clear recent places (Undo), copied (share, coordinates, the review
+  word), a word taught or learned, going to a place by its name, a city timetable got / refreshed /
+  removed, Stopped following, Recording where you go.
+- The status line stays for what the app is DOING or cannot do (loading, a server resting, location
+  refused, the Search / Allow it offers): that is status, not a word after an act. Filter and kind chips
+  are a different thing and are unchanged.

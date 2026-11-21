@@ -121,7 +121,7 @@ export function recordController(host) {
     state = recordState();
     if (!state?.wanted) { stopWalking(); return; }
     if (state.recording) {
-      if (walking) { stopWalking(); host.setStatus('Recording where you go. Settings › Where I go shows the days.'); askBoot(); }
+      if (walking) { stopWalking(); (host.notify || host.setStatus)('Recording where you go. Settings › Where I go shows the days.'); askBoot(); }
       return;
     }
     walking = true;
