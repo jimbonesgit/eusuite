@@ -182,6 +182,12 @@ custom selection … generally that's just one element of the flexibility we
 want built into routines." Built, compiled and unit-tested; **not run on a
 phone**.
 
+Jim's decisions, 2026-11-21 (built the same evening, §8.6): "keep settings
+open, emergency end with a wait, can have phone calls or messages from
+certain contacts or things be exceptions to blocks … including as groups,
+like if i have a friend group or family group i can say these sets get
+through or only family group".
+
 ### 8.1 The step
 
 "Block apps" is a step in the same list as Record and Ask
@@ -193,14 +199,18 @@ and skip it. Three parts, one small dialog (ui-core `RoutineBlockStep.kt`):
 |---|---|
 | **What** | All but essentials · Block these · Allow only these. A list is picked from the launcher's own app list, each with a tick, with Select all / Deselect all in the family's selection bar (`EuSelectionBar`) and a search, in the folded chooser (`FoldedGroups`). |
 | **For how long** | For a while (15 min, 30 min, 1 h, 2 h, 4 h or any number of minutes) from when the routine runs, or until a time (the next HH:mm after it runs). A day at most. |
-| **How firm** | **Firm** (default): no way out until the end. **Gentle**: a pause screen; after 10 s "Open anyway" opens the app for 5 minutes; the block can be ended. |
+| **How firm** | **Firm** (default): no way out until the end, except the emergency end on euhome's block screen, which counts down a minute first. **Gentle**: a pause screen; after 10 s "Open anyway" opens the app for 5 minutes; the block can be ended. |
+| **Calls and messages** | **As usual** (default): the block only keeps apps closed. **Only from chosen people**: people and groups picked in the same kind of chooser (§8.6); everyone else's calls and messages wait quietly until the block ends. |
 
 **Always open, in every mode, whatever was ticked** (eu-common
 `AppBlocks.ALWAYS_OPEN` plus the phone's own, `Blocks.essentials`): calls
 and emergency calls (the dialer, telecom, emergency info), texts (the
 default SMS app), the clock and alarms (the default clock app, eumeter,
-euclock), euhome, the system's shade and permission screens, every home
-screen and every keyboard. The chooser shows these in their own group,
+euclock), euhome, **Android's Settings** (Jim: "keep settings open"), the
+system's shade and permission screens, every home screen and every
+keyboard. Because Settings is open, a person can always switch euhome's
+App blocking off under Accessibility, even during a firm block: a firm
+block is a firm intention, not a lock the phone's owner cannot open. The chooser shows these in their own group,
 untickable. Alarms ring regardless: eumeter's and euclock's ring screens
 are in eumeter's and euclock's packages.
 
@@ -224,9 +234,15 @@ are in eumeter's and euclock's packages.
   countdown, gone by itself at the end (`setTimeoutAfter`); a gentle block
   has End on it. The routine's editor shows the same line under its name,
   with End for a gentle block. A firm block has no End anywhere in eumeter.
-- **A firm block ends early** only from euhome's block screen,
-  "Emergency: end this block", after one confirmation; the row says it
-  ended in an emergency.
+- **A firm block ends early** only from euhome's block screen:
+  "Emergency: end this block" starts a visible countdown, "Ending
+  “Evening” in 42 s", with "Keep the block" under it. Leaving the screen
+  also cancels it. At zero the block ends, and the row says it ended in an
+  emergency. The wait is a minute (`AppBlocks.EMERGENCY_WAIT_S`), carried on
+  each block (`emergencyWaitS`) so a later choice on the step needs no new
+  format. euhome's book refuses an emergency end asked before the wait has
+  run (`Book.stop(…, emergencyAskedAt)`), so the rule holds whatever
+  screen asks.
 - **No euhome**: the step says so in its dialog, with "Get euhome" (the
   phone's own store chooser, never forced). When the routine fires, a quiet
   notification says the apps weren't blocked; every other step runs.
@@ -266,12 +282,14 @@ stream like messages-use: `block-use/<writer>/<date>.csv`, sealed once a day
 is over, main record only (eu-common `AppBlocks.rowOf`):
 
     kind     firm | gentle
-    subject  routine=<uid>;what=essentials|block|allow;apps=12;ended=time|stopped|emergency;opened=<n>
+    subject  routine=<uid>;what=essentials|block|allow;apps=12;ended=time|stopped|emergency;opened=<n>[;held=<n>]
     start    when it began
     end      when it actually ended
     value    opens it stopped
 
-Which apps a block named never leaves euhome. eumeter makes one archived
+`held` is there only for a let-through block (§8.6): how many calls and
+messages it held. Which apps a block named, and who called or wrote, never
+leave euhome. eumeter makes one archived
 metric, "Opens stopped by app blocks", for the person to put on home.
 Room rules as for every family stream: main record only; a room's routine
 never runs (§5.3), so it never blocks.
@@ -282,6 +300,110 @@ Out of scope: blocking desktop programs isn't trivial (no single "which
 window is in front" hook across X11 and Wayland, and no way to keep a
 program from starting short of killing it). The desktop keeps the step,
 shows it in the routine, and skips it when the routine runs there.
+
+### 8.6 Let through: calls and messages from chosen people (built 2026-11-21)
+
+**What the person sees.** The Block apps step has a fourth part, "Calls and
+messages": **As usual** (default) or **Only from chosen people**. "Choose
+people and groups…" opens the same chooser as the apps (`FoldedGroups`,
+`EuSelectionBar` with Select all / Deselect all, a search): first
+**Groups**, which are the person's own contact labels ("Family", "Friends",
+each with how many people), then Starred contacts and, with eumessages
+installed, "Always through in eumessages". Below them come **People**. Ticking
+only Family is "only Family". The step reads "…, firm, lets Family and Mum
+through". On with nobody ticked means everyone waits.
+
+While such a block runs:
+
+- **A call** from someone let through rings. Anyone else's call is
+  **silenced, never rejected**: it still shows on screen to answer, and is
+  in missed calls like any unanswered call. A second call from the same
+  number within 15 minutes rings, whoever it is (Android's own "repeat
+  callers" rule: someone calling twice may need you).
+- **A message** (SMS, Signal, WhatsApp, anything drawn as a conversation)
+  from someone let through sounds as usual. Anyone else's makes no sound,
+  is kept in the bell and taken off the shade after a few seconds.
+- **When the block ends** (on time, a gentle End, or an emergency end), one
+  notification says what was held: "5 messages came during “Evening”",
+  with the first few listed. A tap opens eumeter's bell, where each one
+  opens where it came from.
+- **Alarms always ring.** The quiet allows alarms, media and reminders, and
+  nothing here touches a ring path.
+
+**Who does what.** eumeter holds no new access: no contacts, nothing. The
+chooser asks euhome over the family seam (`block-people`, eumeter only),
+and euhome answers with **names and keys only, never a number**
+(`LetThrough.Offer`). The step keeps the keys (`p:<contact lookup key>`,
+`g:<label>`, `s:starred`, `x:eumessages`) and the names to show, and the
+block carries the keys to euhome (`Block.through`; null = off). euhome
+reads the contacts, matches each call and message, and keeps what it held
+on the phone only, in its bell (message words never reach eumeter's
+record). With two let-through blocks at once, a person gets through only if
+both let them (the stricter wins, as with apps).
+
+**What euhome asks for, and when.** Nothing until a step turns "only from
+chosen people" on. The step then says what is missing and offers "Set up in
+euhome", which opens euhome's page at "Let people through a block". Each
+grant has its own explained button there, and none is asked again after a
+no (the button then opens Android's own page for it):
+
+| Grant | For | Without it |
+|---|---|---|
+| **Contacts** (new, runtime permission) | knowing whose call or message it is; the groups to choose from | nobody can be matched, so everyone's calls and messages wait |
+| **Caller ID & spam / call screening** (new, the `ROLE_CALL_SCREENING` role) | silencing calls from everyone else | calls ring as usual |
+| Do not disturb access (already asked for quick settings) | keeping the phone quiet | messages come as usual |
+| Notification access (already asked for dots and the bell) | ringing let-through messages; holding the rest | messages come as usual |
+
+euhome also declares `SCHEDULE_EXACT_ALARM` (no prompt: an app targeting
+Android 12L gets it at install) to wake at each block's end and lift the
+quiet on time with nothing running. The apps are blocked either way:
+let-through is additional to blocking, never in its way.
+
+**Why this way for calls: call screening, not do-not-disturb's callers.**
+Android's do-not-disturb can let through only "starred", "contacts" or
+"anyone". It cannot do "Family" or a hand-picked list. A call-screening app
+(`CallGate`, a `CallScreeningService`) is handed every incoming call, with
+its number, before the phone rings, and may answer "silence" (Android 10+),
+so any choice works. It fails open: if anything is slow or unreadable, the
+call rings (Android waits at most 5 s; euhome answers within 3.5). Android
+binds a screening app for a contact's call only when the app may read
+contacts (Telecom's `CallScreeningServiceFilter`), which is one more reason
+contacts are asked for. The cost: only one app holds the role at a time, so
+if another app screens calls now, euhome takes its place. Its page says so.
+
+**Why this way for messages: euhome's own do-not-disturb rule, plus ringing
+the chosen ones again.** No Android path lets an app stop another app's
+notification from sounding except do-not-disturb (a listener sees it only
+after it sounded). So while a let-through block runs, euhome switches on
+its **own** automatic do-not-disturb rule, "Blocking apps (eumeter's
+routines)" (`Quiet`, `AutomaticZenRule` + `ZenPolicy`). The person's own
+do-not-disturb settings are never changed. The rule lets alarms, media,
+reminders and repeat callers through, lets **calls from anyone** ring (the
+screening decides per call), and silences messages and other notifications.
+For a message from someone let through, euhome posts one notification of
+its own with the same words, on a channel Android lets through
+do-not-disturb (euhome holds that access; Android keeps "bypass" only for a
+channel made while it does). A tap opens the message where it came from,
+and the copy goes when the original goes. The rule is switched off as soon
+as no let-through block runs. If the person's own do-not-disturb (or the
+bell's "only in the bell") is on as well, Android applies the stricter of
+the two, so a let-through call could then be silenced by their own rule.
+
+**Settings stays open.** The quiet can always be switched off from the
+shade, and euhome's accesses from Settings.
+
+Code: eu-common `LetThrough` (keys, matching by contact link, number (last
+nine digits) or a name only one contact has, repeat callers, fates, the
+held book, the offer; `LetThroughTest`) and `AppBlocks` (`through`, `held`,
+`EmergencyWait`, `quieting`, `nextEnd`; `AppBlocksTest`); euhome `People`
+(contacts), `CallGate`, `Quiet`, `Bell.keepHeld/holdDown`, the page's
+section; ui-core `RoutineBlockStep` (the section and `PeoplePickDialog`),
+`Routine.kt` (`through`, `let`, `letNames`); eumeter `Euhome.people`.
+
+**Not here:** the desktop keeps and skips the step as before. Missed-call
+notifications are never taken down (a call is too important to hide).
+Group chats are matched by the person who wrote last, not by the group's
+name.
 
 ## 9. A routine on home (built 2026-11-21)
 

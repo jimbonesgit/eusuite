@@ -51,6 +51,11 @@ private class PhoneBlocking(private val context: android.content.Context) : com.
             ).forEach { add(it.activityInfo.packageName) }
         }
         add("com.eumeter.eulock")
+        // Android's Settings, always open (Jim, 2026-11-21)
+        runCatching {
+            context.packageManager.queryIntentActivities(android.content.Intent(android.provider.Settings.ACTION_SETTINGS), 0)
+                .forEach { add(it.activityInfo.packageName) }
+        }
     }
     override fun readiness() = when {
         !com.eumeter.app.data.launcher.Euhome.installed(context) -> com.eumeter.ui.routine.BlockReadiness.NO_EUHOME
@@ -62,6 +67,10 @@ private class PhoneBlocking(private val context: android.content.Context) : com.
         val now = System.currentTimeMillis()
         com.eumeter.app.data.launcher.Euhome.blocks(context).filter { it.routineUid == routineUid && it.live(now) }
     }
+    override suspend fun people() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        com.eumeter.app.data.launcher.Euhome.people(context)
+    }
+    override fun setUpThrough() { com.eumeter.app.data.launcher.Euhome.askQuickGrant(context, "through") }
     override fun end(blockId: String) {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             com.eumeter.app.data.launcher.Euhome.stopBlock(context, blockId)

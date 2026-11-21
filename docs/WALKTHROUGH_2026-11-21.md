@@ -702,3 +702,58 @@ Phone checks for this pass:
   chooser opens for it.
 - Text tile: Save is ghosted until something is typed.
 - Pulse: open the annotation sheet, type a note, rotate: the note is still there.
+
+## Routines' Block apps: Jim's decisions built (2026-11-21, evening)
+
+Jim: "keep settings open, emergency end with a wait, can have phone calls
+or messages from certain contacts or things be exceptions to blocks …
+including as groups". Built as `docs/ROUTINES.md` §8.2 and §8.6, compiled and
+unit-tested, **not run on a phone**.
+
+- **Settings is always open** in every mode (eu-common `ALWAYS_OPEN`, plus
+  whatever answers Android's Settings on this phone). The step and euhome's
+  page say so. A person can always switch euhome's App blocking off.
+- **A firm block's emergency end waits a minute**: a visible countdown on
+  euhome's block screen, "Keep the block" to cancel. Leaving the screen
+  cancels it too. Still recorded as `ended=emergency`. Gentle blocks are
+  unchanged.
+- **Let through**: the step's "Calls and messages" part, "As usual" by
+  default or "Only from chosen people", with groups (the person's contact
+  labels, starred, eumessages' always-through) and people in the family
+  chooser. Calls from others are silenced (call screening), messages from
+  others are held in the bell and said once when the block ends; chosen
+  people ring as usual; a repeat caller within 15 minutes rings. euhome now
+  asks for **Contacts** and the **call-screening role**, each on its page,
+  only once the step turns this on.
+
+### Phone checks needed (Jim): Block apps decisions
+
+- A firm "All but essentials" block: open Android's Settings — it opens.
+  Accessibility › euhome · App blocking can be switched off there.
+- Firm block screen: "Emergency: end this block" counts down from 60 s.
+  "Keep the block" stops it; going Home stops it. Let it reach 0: the app
+  opens again, and the block-use row says `ended=emergency`.
+- A Block apps step: "Calls and messages" reads "As usual". Switch to "Only
+  from chosen people": the note names what euhome still needs. "Set up in
+  euhome" opens euhome's "Let people through a block" section.
+- On euhome's page: Contacts asks Android's question once. Say no, press
+  again: euhome's app page opens instead (no second question). Call
+  screening asks once, then opens Default apps. Do not disturb access and
+  notification access show their state.
+- "Choose people and groups…": your contact labels are listed with counts,
+  then Starred, then (with eumessages) "Always through in eumessages", then
+  people. Select all / Deselect all and search work. Tick only Family: the
+  step reads "…, lets Family through".
+- Run the routine. A "Blocking apps" do-not-disturb rule comes on (shade).
+  Someone in Family calls: it rings. Someone else calls: it shows, does not
+  ring, and is in missed calls. They call again within 15 min: it rings.
+- During the block: a WhatsApp/Signal/SMS from Family sounds (euhome's copy
+  is beside the original, tapping opens the chat, and it goes when the
+  original is read). One from anyone else is silent and leaves the shade
+  after a few seconds.
+- An alarm set inside the block rings.
+- At the block's end (on time, and also with an emergency end): do-not-disturb
+  goes off by itself, and one notification says "N messages came during
+  “…”". A tap opens eumeter's bell with them.
+- A block with "As usual": nothing about calls, messages or do-not-disturb
+  changes.

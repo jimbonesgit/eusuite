@@ -41,6 +41,21 @@ class RoutineBlockTest {
         assertEquals("allow", o.getString("what"))
     }
 
+    @Test fun letThroughIsOffByDefaultAndCarriedWhenOn() {
+        val t = at("2026-11-21T17:00:00")
+        // off: the block names nobody and quiets nothing (null, not empty)
+        assertNull(Routines.blockOf(routine, step, t, "s", berlin)!!.through)
+        assertTrue(!Routines.blockLine(step).contains("through"))
+        val on = step.copy(through = true, let = listOf("g:Family", "p:mum"), letNames = mapOf("g:Family" to "Family", "p:mum" to "Mum", "p:gone" to "x"))
+        val back = Routines.fromJson(Routines.toJson(routine.copy(steps = listOf(on))))!!.steps.single() as RoutineStep.BlockApps
+        assertEquals(on.copy(letNames = mapOf("g:Family" to "Family", "p:mum" to "Mum")), back.copy(raw = null))
+        assertEquals(setOf("g:Family", "p:mum"), Routines.blockOf(routine, on, t, "s", berlin)!!.through)
+        assertTrue(Routines.blockLine(on).endsWith(", lets Family and Mum through"))
+        // on with nobody chosen: everyone waits
+        assertEquals(emptySet<String>(), Routines.blockOf(routine, on.copy(let = emptyList()), t, "s", berlin)!!.through)
+        assertTrue(Routines.blockLine(on.copy(let = emptyList())).endsWith(", lets nobody through"))
+    }
+
     @Test fun theBlockItAsksForIsDerivedFromTheFiring() {
         val t = at("2026-11-21T17:00:00")
         val b = Routines.blockOf(routine, step, t, "t@2026-11-21@17:00", berlin)!!

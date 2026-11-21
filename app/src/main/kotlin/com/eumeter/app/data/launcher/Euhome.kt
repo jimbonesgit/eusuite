@@ -316,6 +316,16 @@ object Euhome {
         )
 
     /**
+     * LET THROUGH (docs/ROUTINES.md §8.6): the groups and people a block may
+     * let through, as euhome offers them — names and keys only; eumeter holds
+     * no contacts access. Null when euhome can't be asked. Off the main thread.
+     */
+    fun people(context: Context): com.eumeter.common.LetThrough.Offer? =
+        com.eumeter.common.LetThrough.Offer.parse(
+            com.eumeter.seam.EuSeam.call(context, com.eumeter.common.EuApps.EUHOME, com.eumeter.common.LetThrough.OP_PEOPLE, timeoutMs = 4_000)?.getString("offer"),
+        )
+
+    /**
      * WHERE TO GO FOR BLOCKING: euhome's own page, at its App blocking
      * section (one tap from Android's switch, explained there); without
      * euhome, a way to get it — the phone's own choice of store, never

@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.eumeter.common.AppBlocks
+import com.eumeter.common.LetThrough
 import com.eumeter.look.EuIconAction
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
@@ -74,6 +75,14 @@ interface RoutineBlocking {
     suspend fun active(routineUid: String): List<AppBlocks.Block>
     /** End a gentle block early (a firm one refuses: only euhome's screen ends it, as an emergency). */
     fun end(blockId: String)
+    /**
+     * LET THROUGH (§8.6): the sets and people that can be chosen, and what
+     * euhome has to apply a choice — names and keys only (euhome alone reads
+     * contacts). Null when euhome can't be asked.
+     */
+    suspend fun people(): LetThrough.Offer? = null
+    /** Where to go for what let through lacks: euhome's page at its section, each grant explained there. */
+    fun setUpThrough() {}
 }
 
 private val PRESET_MINUTES = listOf(15, 30, 60, 120, 240)
@@ -94,6 +103,11 @@ internal fun BlockStepDialog(
 ) {
     var s by remember(step) { mutableStateOf(step) }
     var picking by remember { mutableStateOf(false) }
+    var pickingPeople by remember { mutableStateOf(false) }
+    // let through: what euhome offers, looked at again while the section is on (a grant given meanwhile shows)
+    val offer by produceState<LetThrough.Offer?>(null, blocking, s.through) {
+        while (blocking != null && s.through) { value = runCatching { blocking.people() }.getOrNull(); delay(3_000L) }
+    }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     // euhome's state, looked at again every few seconds while this is open:
     // the person goes to Android's switch and comes back to a changed line.
@@ -144,7 +158,7 @@ internal fun BlockStepDialog(
                         )
                     }
                 }
-                Note("Always open: calls and emergency calls, texts, the clock and alarms, eumeter, euclock, euhome, the home screen and the keyboard.")
+                Note("Always open: calls and emergency calls, texts, the clock and alarms, eumeter, euclock, euhome, Android's Settings, the home screen and the keyboard.")
 
                 Spacer(Modifier.height(12.dp))
                 EuSection("For how long")
@@ -184,13 +198,49 @@ internal fun BlockStepDialog(
                     FilterChip(!s.firm, { s = s.copy(firm = false) }, label = { EuLabel("Gentle") })
                 }
                 Note(
-                    if (s.firm) "No way out until it ends. The essentials stay open; an emergency end is on euhome's block screen, and is recorded."
+                    if (s.firm) "No way out until it ends. The essentials stay open. An emergency end is on euhome's block screen: it counts down a minute first, and is recorded."
                     else "A pause screen first; after ${AppBlocks.GENTLE_WAIT_S} seconds “Open anyway” opens the app for ${AppBlocks.GENTLE_PASS_MIN} minutes. Can be ended at any time.",
                 )
+
+                // LET THROUGH (§8.6): off by default — then a block only keeps apps closed.
+                Spacer(Modifier.height(12.dp))
+                EuSection("Calls and messages")
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!s.through, { s = s.copy(through = false) }, label = { EuLabel("As usual") })
+                    FilterChip(s.through, { s = s.copy(through = true) }, label = { EuLabel("Only from chosen people") })
+                }
+                if (!s.through) Note("Calls and messages come as usual while apps are blocked.")
+                else {
+                    OutlinedButton(onClick = { pickingPeople = true }, modifier = Modifier.fillMaxWidth()) {
+                        EuLabel(if (s.let.isEmpty()) "Choose people and groups…" else LetThrough.describe(s.let, s.letNames))
+                    }
+                    Note(
+                        (if (s.let.isEmpty()) "Nobody is chosen yet, so every call and message waits. " else "Calls and messages from these come as usual. ") +
+                            "Everyone else's wait quietly: a call still shows but doesn't ring, a message waits in the bell, " +
+                            "and when the block ends one notification says what came. Alarms always ring, and a second call from the same number within 15 minutes rings.",
+                    )
+                    val o = offer
+                    when {
+                        blocking == null -> Unit
+                        o == null && readiness == BlockReadiness.READY -> Note("Asking euhome…")
+                        o != null && !o.ready -> {
+                            Note("euhome needs " + o.missing().let { m -> if (m.size == 1) m[0] else m.dropLast(1).joinToString(", ") + " and " + m.last() } +
+                                " for this, each asked on its own page with what it is for. Without them the apps are still blocked, and calls and messages come as usual.")
+                            TextButton(onClick = blocking::setUpThrough) { EuLabel("Set up in euhome") }
+                        }
+                    }
+                }
             }
         },
         confirmButton = { FilledTonalButton(onClick = { onDone(s) }, enabled = ready) { EuLabel("Done") } },
         dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
+    )
+    if (pickingPeople) PeoplePickDialog(
+        offer = offer,
+        picked = s.let,
+        names = s.letNames,
+        onDone = { keys, names -> s = s.copy(let = keys, letNames = names); pickingPeople = false },
+        onDismiss = { pickingPeople = false },
     )
     if (picking) AppPickDialog(
         title = if (s.what == AppBlocks.What.ALLOW) "Allow only these" else "Block these",
@@ -285,6 +335,84 @@ private fun AppPickDialog(
                 val order = all.map { it.pkg }
                 val chosen = order.filter { it in keys && !AppBlocks.isEssential(it, deviceEssentials) }
                 onDone(chosen, all.filter { it.pkg in chosen }.associate { it.pkg to it.label })
+            }) { EuLabel("Done") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },
+    )
+}
+
+/**
+ * WHO GETS THROUGH (§8.6): the person's own groups ("Family", "Friends"),
+ * starred contacts and eumessages' always-through conversations as sets,
+ * then people — each with a tick, Select all / Deselect all in the family's
+ * selection bar, a search; the same chooser as the apps'. Names and keys
+ * only, as euhome hands them; a choice it no longer knows stays listed by
+ * its kept name, to untick.
+ */
+@Composable
+private fun PeoplePickDialog(
+    offer: LetThrough.Offer?,
+    picked: List<String>,
+    names: Map<String, String>,
+    onDone: (List<String>, Map<String, String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var keys by remember { mutableStateOf(picked.toSet()) }
+    var query by remember { mutableStateOf("") }
+    val q = query.trim()
+    val offered = remember(offer) { offer?.sets.orEmpty() + offer?.people.orEmpty() }
+    val kept = remember(offered, picked) {
+        picked.filter { p -> offered.none { it.key == p } }.map { LetThrough.Choosable(it, names[it] ?: LetThrough.label(it)) }
+    }
+    val sets = remember(offer, kept) { offer?.sets.orEmpty() + kept.filter { !it.key.startsWith("p:") } }
+    val people = remember(offer, kept) { offer?.people.orEmpty() + kept.filter { it.key.startsWith("p:") } }
+    val all = sets + people
+    val shownKeys = remember(all, q) { all.filter { foldMatches(q, it.name) }.map { it.key } }
+    val groups = remember(sets, people, q) {
+        listOf(
+            FoldGroup("sets", "Groups", sets.filter { foldMatches(q, it.name) }, startsOpen = true),
+            FoldGroup("people", "People", people.filter { foldMatches(q, it.name) }),
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Who gets through") },
+        text = {
+            Column {
+                EuSelectionBar(
+                    count = keys.size,
+                    onClose = { keys = keys - shownKeys.toSet() },
+                    subtitle = if (q.isBlank()) null else "Select all and deselect all act on what the search shows",
+                ) {
+                    EuIconAction(EuIcons.Done, "Select all", onClick = { keys = keys + shownKeys }, enabled = !EuSelections.allPicked(keys, shownKeys))
+                }
+                Spacer(Modifier.height(6.dp))
+                FoldSearchField(query, { query = it }, placeholder = "Find a group or a person")
+                Spacer(Modifier.height(6.dp))
+                if (offer != null && !offer.contacts) Text(
+                    "euhome may not read contacts yet, so only what was chosen before is listed. Allow it on euhome's page to choose your groups and people.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FoldedGroups(
+                    groups = groups, query = q,
+                    itemKey = { it.key },
+                    maxHeight = 360.dp,
+                    emptyText = "No groups or people to choose from here.", noMatchText = "Nothing matches “$q”.",
+                ) { c ->
+                    FoldRow(
+                        c.name,
+                        detail = if (!c.key.startsWith("p:") && c.count > 0) (if (c.count == 1) "1 person" else "${c.count} people") else "",
+                        onClick = { keys = EuSelections.toggle(keys, c.key) },
+                        trailing = { Checkbox(checked = c.key in keys, onCheckedChange = { keys = EuSelections.toggle(keys, c.key) }) },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(onClick = {
+                // sets first, then people, in euhome's order; names kept for the step's line
+                val chosen = all.map { it.key }.filter { it in keys }
+                onDone(chosen, all.filter { it.key in keys }.associate { it.key to it.name })
             }) { EuLabel("Done") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { EuLabel("Cancel") } },

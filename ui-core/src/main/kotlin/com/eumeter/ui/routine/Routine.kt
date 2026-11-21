@@ -133,6 +133,13 @@ sealed class RoutineStep {
      * anyway" for a few minutes. Carried out by euhome on the phone; a
      * computer keeps the step and skips it. [labels] (package → name) keep
      * the list readable on a device that doesn't have the apps.
+     *
+     * LET THROUGH (§8.6; Jim, 2026-11-21): off by default — a block then
+     * only keeps apps closed. On ([through]): calls and messages from the
+     * people and sets in [let] (eu-common LetThrough keys: "g:Family",
+     * "p:<contact>", starred, eumessages' always-through) come as usual,
+     * everyone else's wait quietly until the block ends. [letNames] keep
+     * the choice readable (names only; euhome alone reads contacts).
      */
     data class BlockApps(
         override val id: String,
@@ -143,6 +150,9 @@ sealed class RoutineStep {
         val minutes: Int = 60,
         val until: String = "18:30",
         val firm: Boolean = true,
+        val through: Boolean = false,
+        val let: List<String> = emptyList(),
+        val letNames: Map<String, String> = emptyMap(),
         override val raw: String? = null,
     ) : RoutineStep()
 
@@ -241,6 +251,9 @@ object Routines {
                 minutes = o.optInt("minutes", 60),
                 until = o.optString("until", "18:30"),
                 firm = o.optBoolean("firm", true),
+                through = o.optBoolean("through", false),
+                let = o.optJSONArray("let")?.let { a -> (0 until a.length()).map { a.optString(it, "") }.filter { it.isNotBlank() } }.orEmpty().distinct(),
+                letNames = strMap(o.optJSONObject("letNames")),
                 raw = o.toString(),
             )
             else -> RoutineStep.Unknown(id, o.toString())
@@ -309,6 +322,9 @@ object Routines {
             put("minutes", s.minutes)
             put("until", s.until)
             put("firm", s.firm)
+            put("through", s.through)
+            put("let", JSONArray().also { a -> s.let.forEach { a.put(it) } })
+            put("letNames", mapJson(s.letNames.filterKeys { it in s.let }))
         }
         is RoutineStep.Unknown -> obj(s.raw).apply { put("id", s.id) }
     }
@@ -538,6 +554,7 @@ object Routines {
             endAt = end,
             tzOffsetMin = z.offset.totalSeconds / 60,
             tzId = zone.id,
+            through = if (step.through) step.let.toSet() else null,
         )
     }
 
@@ -552,7 +569,8 @@ object Routines {
             com.eumeter.common.AppBlocks.Length.FOR -> "for " + minutesLabel(s.minutes)
             com.eumeter.common.AppBlocks.Length.UNTIL -> "until " + s.until
         }
-        return "$what $long" + if (s.firm) ", firm" else ", gentle"
+        return "$what $long" + (if (s.firm) ", firm" else ", gentle") +
+            if (s.through) ", lets " + com.eumeter.common.LetThrough.describe(s.let, s.letNames) + " through" else ""
     }
 
     private fun appCount(n: Int) = if (n == 1) "1 app" else "$n apps"
