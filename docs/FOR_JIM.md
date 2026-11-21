@@ -18,7 +18,7 @@ eulock keeps an unsaved entry through the 30 s lock; live feeds start with
 the biggest cities, then Germany and Europe (§2); euweather's rain cut-off
 is a setting. Routines' app blocks (built, `docs/ROUTINES.md` §8): Android's
 Settings always opens, so euhome can always be switched off; a firm block's
-emergency end counts down a minute first; and a block can let calls and
+emergency end counts down first, 1, 5 or 15 minutes as the step says (1 by default); and a block can let calls and
 messages from chosen people and groups through ("only Family"), with
 everyone else's held quietly until it ends.
 
@@ -26,7 +26,6 @@ Still open:
 
 | What | Where to look | What I need |
 |---|---|---|
-| **eumeter: routines block apps** | `docs/ROUTINES.md` §8.2, §8.6 | built, not tried. Only one small pick left: the emergency wait is one minute for every firm block. Keep it, or make it a choice on the step (1, 5 or 15 minutes)? (For later: "the whole span of a routine's window" waits for windows (R3); "until a time" covers it today.) |
 | **euoffice: what to change after a first try** | `docs/EUOFFICE.md` §6 | nothing until you've used it |
 
 ---

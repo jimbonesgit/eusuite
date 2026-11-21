@@ -713,8 +713,9 @@ unit-tested, **not run on a phone**.
 - **Settings is always open** in every mode (eu-common `ALWAYS_OPEN`, plus
   whatever answers Android's Settings on this phone). The step and euhome's
   page say so. A person can always switch euhome's App blocking off.
-- **A firm block's emergency end waits a minute**: a visible countdown on
-  euhome's block screen, "Keep the block" to cancel. Leaving the screen
+- **A firm block's emergency end waits**: 1, 5 or 15 minutes, chosen on the
+  step under Firm ("Emergency end waits", default 1 min, named in the step's
+  line only when not 1 min). A visible countdown on euhome's block screen, "Keep the block" to cancel. Leaving the screen
   cancels it too. Still recorded as `ended=emergency`. Gentle blocks are
   unchanged.
 - **Let through**: the step's "Calls and messages" part, "As usual" by
@@ -730,7 +731,11 @@ unit-tested, **not run on a phone**.
 
 - A firm "All but essentials" block: open Android's Settings — it opens.
   Accessibility › euhome · App blocking can be switched off there.
-- Firm block screen: "Emergency: end this block" counts down from 60 s.
+- Firm step: "Emergency end waits" shows 1 min / 5 min / 15 min chips (only
+  for Firm). Pick 5 min: the step's line ends "…, emergency end after 5 min";
+  at 1 min the line doesn't mention it.
+- Firm block screen: "Emergency: end this block" counts down from 60 s (or
+  5:00 / 15:00 as chosen).
   "Keep the block" stops it; going Home stops it. Let it reach 0: the app
   opens again, and the block-use row says `ended=emergency`.
 - A Block apps step: "Calls and messages" reads "As usual". Switch to "Only

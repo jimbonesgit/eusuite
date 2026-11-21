@@ -41,6 +41,25 @@ class RoutineBlockTest {
         assertEquals("allow", o.getString("what"))
     }
 
+    @Test fun theEmergencyWaitIsTheStepsChoiceDefaultingToAMinute() {
+        val t = at("2026-11-21T17:00:00")
+        val firm = step.copy(firm = true)
+        assertEquals(1, firm.emergencyMinutes)
+        assertEquals(60, Routines.blockOf(routine, firm, t, "s", berlin)!!.emergencyWaitS)
+        // the default says nothing in the line; another choice does
+        assertTrue(!Routines.blockLine(firm).contains("emergency"))
+        val five = firm.copy(emergencyMinutes = 5)
+        assertTrue(Routines.blockLine(five).endsWith(", firm, emergency end after 5 min"))
+        assertEquals(300, Routines.blockOf(routine, five, t, "s", berlin)!!.emergencyWaitS)
+        // round-trips; an older step without the field reads as a minute
+        val back = Routines.fromJson(Routines.toJson(routine.copy(steps = listOf(firm.copy(emergencyMinutes = 15)))))!!.steps.single() as RoutineStep.BlockApps
+        assertEquals(15, back.emergencyMinutes)
+        val old = JSONObject(Routines.toJson(routine)); old.getJSONArray("steps").getJSONObject(0).remove("emergencyMin")
+        assertEquals(1, (Routines.fromJson(old.toString())!!.steps.single() as RoutineStep.BlockApps).emergencyMinutes)
+        // a gentle block never mentions it
+        assertTrue(!Routines.blockLine(five.copy(firm = false)).contains("emergency"))
+    }
+
     @Test fun letThroughIsOffByDefaultAndCarriedWhenOn() {
         val t = at("2026-11-21T17:00:00")
         // off: the block names nobody and quiets nothing (null, not empty)

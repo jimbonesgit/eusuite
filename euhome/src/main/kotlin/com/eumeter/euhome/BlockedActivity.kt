@@ -41,8 +41,9 @@ import kotlinx.coroutines.delay
  * when. Home is the main way on; the phone is always one tap away.
  *
  * Firm: nothing opens the app before the end. "Emergency: end this block"
- * starts a visible countdown (AppBlocks.EMERGENCY_WAIT_S, a minute; Jim,
- * 2026-11-21: "emergency end with a wait"); "Keep the block" or leaving
+ * starts a visible countdown (the step's choice of 1, 5 or 15 minutes,
+ * carried as the block's emergencyWaitS; Jim, 2026-11-21: "emergency end
+ * with a wait"); "Keep the block" or leaving
  * this screen cancels it; at zero the block ends and the row in eumeter's
  * record says it ended in an emergency. Gentle: after a short pause "Open anyway" opens the app for a
  * few minutes, and the block can be ended.
@@ -166,7 +167,7 @@ class BlockedActivity : ComponentActivity() {
                         if (a.ok) finish()
                     }
                     Text(
-                        "Ending “${block.routineName}” in $left s",
+                        "Ending “${block.routineName}” in " + if (left >= 60) "%d:%02d".format(left / 60, left % 60) else "$left s",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.error,
                         textAlign = TextAlign.Center,

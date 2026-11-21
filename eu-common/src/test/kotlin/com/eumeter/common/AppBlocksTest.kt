@@ -136,6 +136,17 @@ class AppBlocksTest {
         assertTrue(AppBlocks.EmergencyWait(t0, 0).done(t0))
     }
 
+    @Test fun aLongerChosenWaitIsCarriedAndHeld() {
+        val b = block(firm = true).copy(emergencyWaitS = 15 * 60)
+        assertEquals(15 * 60, AppBlocks.parse(AppBlocks.toJson(b).toString())!!.emergencyWaitS)
+        val book = AppBlocks.Book()
+        book.start(b, t0)
+        // a minute is not enough for a 15-minute wait
+        assertEquals("wait", book.stop("b1", t0 + 61_000, emergencyAskedAt = t0).why)
+        assertTrue(book.stop("b1", t0 + 15 * 60_000L, emergencyAskedAt = t0).ok)
+        assertEquals(AppBlocks.END_EMERGENCY, book.get("b1")!!.endedHow)
+    }
+
     @Test fun aGentleBlockNeedsNoWait() {
         val book = AppBlocks.Book()
         book.start(block(firm = false), t0)

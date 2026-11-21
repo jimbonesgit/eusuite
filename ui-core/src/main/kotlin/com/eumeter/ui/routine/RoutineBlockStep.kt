@@ -86,6 +86,8 @@ interface RoutineBlocking {
 }
 
 private val PRESET_MINUTES = listOf(15, 30, 60, 120, 240)
+/** Firm: how long the emergency end counts down first (Jim, 2026-11-21). */
+private val EMERGENCY_MINUTES = listOf(1, 5, 15)
 
 /**
  * A Block apps step's editor: WHAT (everything but the essentials, or a
@@ -198,9 +200,18 @@ internal fun BlockStepDialog(
                     FilterChip(!s.firm, { s = s.copy(firm = false) }, label = { EuLabel("Gentle") })
                 }
                 Note(
-                    if (s.firm) "No way out until it ends. The essentials stay open. An emergency end is on euhome's block screen: it counts down a minute first, and is recorded."
+                    if (s.firm) "No way out until it ends. The essentials stay open. An emergency end is on euhome's block screen: it counts down ${Routines.minutesLabel(s.emergencyMinutes)} first, and is recorded."
                     else "A pause screen first; after ${AppBlocks.GENTLE_WAIT_S} seconds “Open anyway” opens the app for ${AppBlocks.GENTLE_PASS_MIN} minutes. Can be ended at any time.",
                 )
+
+                if (s.firm) {
+                    Text("Emergency end waits", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EMERGENCY_MINUTES.forEach { m ->
+                            FilterChip(s.emergencyMinutes == m, { s = s.copy(emergencyMinutes = m) }, label = { EuLabel(Routines.minutesLabel(m)) })
+                        }
+                    }
+                }
 
                 // LET THROUGH (§8.6): off by default — then a block only keeps apps closed.
                 Spacer(Modifier.height(12.dp))

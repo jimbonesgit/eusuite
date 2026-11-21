@@ -199,7 +199,7 @@ and skip it. Three parts, one small dialog (ui-core `RoutineBlockStep.kt`):
 |---|---|
 | **What** | All but essentials · Block these · Allow only these. A list is picked from the launcher's own app list, each with a tick, with Select all / Deselect all in the family's selection bar (`EuSelectionBar`) and a search, in the folded chooser (`FoldedGroups`). |
 | **For how long** | For a while (15 min, 30 min, 1 h, 2 h, 4 h or any number of minutes) from when the routine runs, or until a time (the next HH:mm after it runs). A day at most. |
-| **How firm** | **Firm** (default): no way out until the end, except the emergency end on euhome's block screen, which counts down a minute first. **Gentle**: a pause screen; after 10 s "Open anyway" opens the app for 5 minutes; the block can be ended. |
+| **How firm** | **Firm** (default): no way out until the end, except the emergency end on euhome's block screen, which counts down first: **Emergency end waits** 1 min (default), 5 min or 15 min, chips under Firm. The step's line names it only when it isn't 1 min ("…, firm, emergency end after 5 min"). **Gentle**: a pause screen; after 10 s "Open anyway" opens the app for 5 minutes; the block can be ended. |
 | **Calls and messages** | **As usual** (default): the block only keeps apps closed. **Only from chosen people**: people and groups picked in the same kind of chooser (§8.6); everyone else's calls and messages wait quietly until the block ends. |
 
 **Always open, in every mode, whatever was ticked** (eu-common
@@ -238,9 +238,10 @@ are in eumeter's and euclock's packages.
   "Emergency: end this block" starts a visible countdown, "Ending
   “Evening” in 42 s", with "Keep the block" under it. Leaving the screen
   also cancels it. At zero the block ends, and the row says it ended in an
-  emergency. The wait is a minute (`AppBlocks.EMERGENCY_WAIT_S`), carried on
-  each block (`emergencyWaitS`) so a later choice on the step needs no new
-  format. euhome's book refuses an emergency end asked before the wait has
+  emergency. The wait is the step's choice (Jim, 2026-11-21): 1, 5 or 15
+  minutes, default 1 (`emergencyMin` in the step, `emergencyWaitS` on the
+  block; a step from before reads as 1 minute). The countdown shows m:ss
+  above a minute. euhome's book refuses an emergency end asked before the wait has
   run (`Book.stop(…, emergencyAskedAt)`), so the rule holds whatever
   screen asks.
 - **No euhome**: the step says so in its dialog, with "Get euhome" (the

@@ -150,6 +150,8 @@ sealed class RoutineStep {
         val minutes: Int = 60,
         val until: String = "18:30",
         val firm: Boolean = true,
+        /** Firm: minutes the emergency end counts down first (Jim, 2026-11-21: a choice, 1, 5 or 15; default 1). */
+        val emergencyMinutes: Int = 1,
         val through: Boolean = false,
         val let: List<String> = emptyList(),
         val letNames: Map<String, String> = emptyMap(),
@@ -251,6 +253,7 @@ object Routines {
                 minutes = o.optInt("minutes", 60),
                 until = o.optString("until", "18:30"),
                 firm = o.optBoolean("firm", true),
+                emergencyMinutes = o.optInt("emergencyMin", 1).coerceIn(1, 60),
                 through = o.optBoolean("through", false),
                 let = o.optJSONArray("let")?.let { a -> (0 until a.length()).map { a.optString(it, "") }.filter { it.isNotBlank() } }.orEmpty().distinct(),
                 letNames = strMap(o.optJSONObject("letNames")),
@@ -322,6 +325,7 @@ object Routines {
             put("minutes", s.minutes)
             put("until", s.until)
             put("firm", s.firm)
+            put("emergencyMin", s.emergencyMinutes)
             put("through", s.through)
             put("let", JSONArray().also { a -> s.let.forEach { a.put(it) } })
             put("letNames", mapJson(s.letNames.filterKeys { it in s.let }))
@@ -555,6 +559,7 @@ object Routines {
             tzOffsetMin = z.offset.totalSeconds / 60,
             tzId = zone.id,
             through = if (step.through) step.let.toSet() else null,
+            emergencyWaitS = step.emergencyMinutes.coerceIn(1, 60) * 60,
         )
     }
 
@@ -570,6 +575,7 @@ object Routines {
             com.eumeter.common.AppBlocks.Length.UNTIL -> "until " + s.until
         }
         return "$what $long" + (if (s.firm) ", firm" else ", gentle") +
+            (if (s.firm && s.emergencyMinutes != 1) ", emergency end after " + minutesLabel(s.emergencyMinutes) else "") +
             if (s.through) ", lets " + com.eumeter.common.LetThrough.describe(s.let, s.letNames) + " through" else ""
     }
 
