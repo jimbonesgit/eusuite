@@ -43,8 +43,8 @@ import kotlinx.coroutines.withContext
  * [EuSelectionBar]) replaces the inbox's bar with what can be done to all
  * of them: read / unread, notifications, archive, delete, and behind More
  * select all, pin, and — for one — everything its own menu has. Close or
- * Back leaves. Every read goes by [Reading], the same path as opening the
- * thread.
+ * Back leaves. Mark read is a read of several: held for its chip's Undo
+ * as Mark all read is ([HeldRead]), by the same rule as opening the thread.
  */
 @Composable
 internal fun InboxSelectionBar(
@@ -56,6 +56,7 @@ internal fun InboxSelectionBar(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val chips = LocalChips.current
     val picked = shown.filter { it.id in selection }
     var more by remember { mutableStateOf(false) }
     var notifying by remember { mutableStateOf(false) }
@@ -75,7 +76,14 @@ internal fun InboxSelectionBar(
         if (roomy) EuIconAction(Icons.Outlined.SelectAll, "Select all", { selection.selectAll(shown.map { it.id }) },
             enabled = !EuSelections.allPicked(selection.keys, shown.map { it.id }), tooltip = tip)
         // read while any picked is unread; once all are read, the same place turns them unread
-        if (anyUnread) EuIconAction(Icons.Outlined.MarkChatRead, "Mark read", { each(end = false) { Reading.markRead(context, store, it) } }, tooltip = tip)
+        // a read of several: as Mark all read — here at once, the rest held for the chip's Undo (HeldRead)
+        if (anyUnread) EuIconAction(Icons.Outlined.MarkChatRead, "Mark read", {
+            val list = picked
+            scope.launch {
+                val done = withContext(Dispatchers.IO) { HeldRead.markAllRead(context, store, list, emptyList()) }
+                offerUndo(chips, context, store, done)
+            }
+        }, tooltip = tip)
         else EuIconAction(Icons.Outlined.MarkChatUnread, "Mark unread", { each(end = false) { Reading.markUnread(context, store, it) } }, tooltip = tip)
         Box {
             EuIconAction(Icons.Outlined.Notifications, "Notifications", { notifying = true }, tooltip = tip)
@@ -130,6 +138,14 @@ internal fun deleteWords(titles: List<String>, texts: Boolean, from: String): St
         (if (texts) "; text messages stay in the phone's message store." else ".")
 }
 
+/** The chip after a read of several: where it went and what stays unread there, with Undo ([HeldRead]). */
+internal fun offerUndo(chips: com.eumeter.look.EuChips, context: android.content.Context, store: Store, done: HeldRead.Marked) {
+    if (done.size > 0) chips.offer(done.words()) {
+        // the undo outlives whatever screen is showing by then
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { HeldRead.undo(context, store, done.batch) }
+    } else if (done.stays.isNotEmpty()) chips.say(ReadReach.chip(0, emptyList(), done.stays).substringAfter(" · "))
+}
+
 /**
  * MARK ALL READ (Jim, 2026-11-20: "eumessages mark all as read button
  * available"): every conversation in the list as it stands — the side, the
@@ -155,15 +171,7 @@ internal fun com.eumeter.look.EuGearMenuScope.MarkAllRead(
         val list = shown.orEmpty()
         scope.launch {
             val done = withContext(Dispatchers.IO) { HeldRead.markAllRead(context, store, list, mail) }
-            val n = done.batch.counts.size + done.batch.mail.size
-            val words = listOfNotNull(
-                if (n > 0) markedWords(n) else null,
-                if (done.mailLeft) "this eumail can't mark mail yet" else null,
-            ).joinToString(" · ")
-            if (n > 0) chips.offer(words) {
-                // the undo outlives whatever screen is showing by then
-                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { HeldRead.undo(context, store, done.batch) }
-            } else if (words.isNotEmpty()) chips.say("Mail stays unread: $words")
+            offerUndo(chips, context, store, done)
         }
     }
 }

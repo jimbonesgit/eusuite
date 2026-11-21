@@ -22,6 +22,3 @@ class ReadSnapshot(val counts: Map<Long, Int>) {
         fun of(convs: List<Pair<Long, Int>>) = ReadSnapshot(convs.filter { it.second > 0 }.toMap())
     }
 }
-
-/** What the chip says after Mark all read (phone and desktop alike). */
-fun markedWords(n: Int) = if (n == 1) "1 conversation marked read" else "$n conversations marked read"

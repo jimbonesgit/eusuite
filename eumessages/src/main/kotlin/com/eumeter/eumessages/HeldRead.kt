@@ -24,20 +24,32 @@ object HeldRead {
         return HeldReads({ prefs.getString("heldReads", null) }, { prefs.edit().putString("heldReads", it).commit() })
     }
 
-    /** What a Mark all read did: the batch to undo by, and whether eumail's mail was in it or had to stay unread. */
-    class Marked(val batch: HeldReads.Batch, val mailLeft: Boolean)
+    /** What a read of several did: the batch to undo by, and where it goes / what stays unread there (by name). */
+    class Marked(val batch: HeldReads.Batch, val told: List<String>, val stays: List<String>) {
+        val size get() = batch.counts.size + batch.mail.size
+        /** The chip's words ([ReadReach.chip]). */
+        fun words() = ReadReach.chip(size, told, stays)
+    }
 
-    /** Reads [convs] and eumail's [threads] here now and holds telling anyone else. Off the main thread. */
+    /**
+     * Reads [convs] and eumail's [threads] here now and holds telling anyone else: Mark all read and the
+     * selection bar's Mark read (a read of several). Opening one conversation is not held: a messenger
+     * that marks read on opening is what people expect (Reading.markRead). Off the main thread.
+     */
     fun markAllRead(context: Context, store: Store, convs: Collection<Conv>, threads: List<MailView.Thread>): Marked {
         val app = context.applicationContext
         val unreadMail = threads.filter { it.unread > 0 }.map { it.id }
         val canMail = unreadMail.isNotEmpty() && Eumail.canMarkRead(app)
         val snap = ReadSnapshot.of(convs.map { it.id to it.unread })
+        // where each goes, decided now and said in the chip (the send follows the same rule)
+        val reach = convs.filter { it.unread > 0 }.map { Reading.reach(app, store, it) }
         val batch = of(app).hold(snap.counts, if (canMail) unreadMail else emptyList(), System.currentTimeMillis())
         for (id in snap.counts.keys) runCatching { store.markRead(id) }   // here only: the routes wait
         store.bump()
         schedule(app, batch)
-        return Marked(batch, mailLeft = unreadMail.isNotEmpty() && !canMail)
+        val told = reach.mapNotNull { it.first } + (if (canMail) listOf("eumail") else emptyList())
+        val stays = reach.mapNotNull { it.second } + (if (unreadMail.isNotEmpty() && !canMail) listOf("eumail") else emptyList())
+        return Marked(batch, told, stays)
     }
 
     /**
@@ -76,8 +88,7 @@ object HeldRead {
             // the count it had: Signal's receipt names the messages that were unread then
             val was = c.copy(unread = before)
             runCatching {
-                when (Reading.route(c.pkg, c.key, Sms.isDefault(app), com.eumeter.eumessages.signal.SignalLink.owns(c.pkg, c.key),
-                    store.markReadThere, InboxService.canMarkReadThere(c.pkg, c.key))) {
+                when (Reading.routeOf(app, store, c)) {
                     Reading.Route.SMS, Reading.Route.SIGNAL -> OwnRoutes.markRead(app, was)
                     Reading.Route.APP_BUTTON -> InboxService.markReadThere(app, c.pkg, c.key)
                     Reading.Route.HERE_ONLY -> {}

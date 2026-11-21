@@ -23,18 +23,31 @@ object DeskHeldRead {
 
     fun of(store: Store) = HeldReads({ store.pref("heldReads").ifBlank { null } }, { store.setPref("heldReads", it) })
 
-    /** What a Mark all read did: the batch to undo by, and whether eumail's mail had to stay unread. */
-    class Marked(val batch: HeldReads.Batch, val mailLeft: Boolean)
+    /** What a read of several did: the batch to undo by, and where it goes / what stays unread there (by name). */
+    class Marked(val batch: HeldReads.Batch, val told: List<String>, val stays: List<String>) {
+        val size get() = batch.counts.size + batch.mail.size
+        fun words() = com.eumeter.eumessages.ReadReach.chip(size, told, stays)
+    }
+
+    /**
+     * Where a read of [c] goes from this computer: the phone, for what it carries (it marks read there by its
+     * own rule); a program on this computer is not told (its notification only closes).
+     */
+    fun reach(link: Link?, c: Conv): Pair<String?, String?> =
+        if (link?.carries(c.pkg) == true) "the phone" to null else null to Sources.label(c.pkg)
 
     fun markAllRead(store: Store, bus: Bus?, link: Link?, mail: DeskEumail?, convs: Collection<Conv>, threads: List<MailView.Thread>): Marked {
         val unreadMail = threads.filter { it.unread > 0 }.map { it.id }
         val canMail = unreadMail.isNotEmpty() && mail?.canMarkRead() == true
         val snap = ReadSnapshot.of(convs.map { it.id to it.unread })
+        val reach = convs.filter { it.unread > 0 }.map { reach(link, it) }
         val batch = of(store).hold(snap.counts, if (canMail) unreadMail else emptyList(), System.currentTimeMillis())
         for (id in snap.counts.keys) runCatching { store.markRead(id) }   // here only: the rest waits
         store.bump()
         schedule(store, bus, link, mail, batch)
-        return Marked(batch, mailLeft = unreadMail.isNotEmpty() && !canMail)
+        val told = reach.mapNotNull { it.first } + (if (canMail) listOf("eumail") else emptyList())
+        val stays = reach.mapNotNull { it.second } + (if (unreadMail.isNotEmpty() && !canMail) listOf("eumail") else emptyList())
+        return Marked(batch, told, stays)
     }
 
     /** Undo: each conversation back to the count it had (and what came since on top). Nothing held went out. */

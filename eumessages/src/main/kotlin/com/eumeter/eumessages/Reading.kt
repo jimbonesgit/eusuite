@@ -45,12 +45,29 @@ object Reading {
         else -> Route.HERE_ONLY
     }
 
+    /** [conv]'s route now, by the person's rule. */
+    fun routeOf(context: Context, store: Store, conv: Conv, tellApp: Boolean = store.markReadThere): Route =
+        route(conv.pkg, conv.key, Sms.isDefault(context), com.eumeter.eumessages.signal.SignalLink.owns(conv.pkg, conv.key), tellApp,
+            InboxService.canMarkReadThere(conv.pkg, conv.key))
+
+    /** Where a read of [conv] goes, in words ([ReadReach]): (told, stays unread there); null where nothing. */
+    fun reach(context: Context, store: Store, conv: Conv, tellApp: Boolean = store.markReadThere): Pair<String?, String?> {
+        val name = if (conv.pkg == SIGNAL) "Signal" else appLabel(context, conv.pkg)
+        return when (routeOf(context, store, conv, tellApp)) {
+            Route.SMS, Route.SIGNAL, Route.APP_BUTTON -> name to null
+            // eumessages' own texts while it isn't the SMS app, a Signal group: kept here only
+            Route.HERE_ONLY -> null to name
+        }
+    }
+
+    /** Mark unread reaches the phone's texts (as the SMS app); nothing else keeps an unread to tell. */
+    fun unreachTold(context: Context, conv: Conv): String? = if (conv.pkg == Sms.PKG && Sms.isDefault(context)) Sms.LABEL else null
+
     /** Marks [conv] read here and where it came from. [tellApp] = also press a notification's own "mark as read". */
     fun markRead(context: Context, store: Store, conv: Conv, tellApp: Boolean = store.markReadThere) {
         if (conv.unread <= 0) return
         // the source first: Signal reads which messages were unread before the count here goes to 0
-        when (route(conv.pkg, conv.key, Sms.isDefault(context), com.eumeter.eumessages.signal.SignalLink.owns(conv.pkg, conv.key), tellApp,
-            InboxService.canMarkReadThere(conv.pkg, conv.key))) {
+        when (routeOf(context, store, conv, tellApp)) {
             Route.SMS, Route.SIGNAL -> OwnRoutes.markRead(context, conv)
             Route.APP_BUTTON -> InboxService.markReadThere(context, conv.pkg, conv.key)
             Route.HERE_ONLY -> {}

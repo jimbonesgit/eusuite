@@ -51,8 +51,33 @@ class UnreadBySideTest {
         assertEquals(mapOf(1L to 4), s.toRestore(mapOf(1L to 1)))
     }
 
-    @Test fun chipWords() {
-        assertEquals("1 conversation marked read", markedWords(1))
-        assertEquals("12 conversations marked read", markedWords(12))
+    @Test fun chipSaysWhereTheReadsWent() {
+        assertEquals("12 marked read", ReadReach.chip(12, emptyList(), emptyList()))
+        assertEquals("12 marked read · also in Text messages, Signal, eumail",
+            ReadReach.chip(12, listOf("Text messages", "Signal", "Signal", "eumail"), emptyList()))
+        assertEquals("3 marked read · also in Signal · WhatsApp stays unread there",
+            ReadReach.chip(3, listOf("Signal"), listOf("WhatsApp", "WhatsApp")))
+        assertEquals("5 marked read · WhatsApp, Telegram stay unread there", ReadReach.chip(5, emptyList(), listOf("WhatsApp", "Telegram")))
+        assertEquals("5 marked read · WhatsApp +2 stay unread there", ReadReach.chip(5, emptyList(), listOf("WhatsApp", "Telegram", "Slack")))
+        // the desktop: a place is "on", an app "in"
+        assertEquals("4 marked read · also on the phone, in eumail", ReadReach.chip(4, listOf("the phone", "eumail"), emptyList()))
+    }
+
+    @Test fun aConversationsMenuSaysWhereItGoes() {
+        assertEquals("Also in Signal", ReadReach.readLine("Signal", null))
+        assertEquals("Here only · WhatsApp stays unread there", ReadReach.readLine(null, "WhatsApp"))
+        assertEquals("Also on the phone", ReadReach.readLine("the phone", null))
+        assertEquals("Also in Text messages", ReadReach.unreadLine("Text messages"))
+        assertEquals("Here only", ReadReach.unreadLine(null))
+    }
+
+    @Test fun eachSourceHasOneRoute() {
+        // own clients are always told; another app only by its button and the person's rule; else here only
+        assertEquals(Reading.Route.SMS, Reading.route(Sms.PKG, "k", smsApp = true, signalOwns = false, tellApp = false, appHasButton = false))
+        assertEquals(Reading.Route.HERE_ONLY, Reading.route(Sms.PKG, "k", smsApp = false, signalOwns = false, tellApp = true, appHasButton = true))
+        assertEquals(Reading.Route.SIGNAL, Reading.route(SIGNAL, "aci:x", smsApp = false, signalOwns = true, tellApp = false, appHasButton = false))
+        assertEquals(Reading.Route.HERE_ONLY, Reading.route("com.whatsapp", "k", smsApp = false, signalOwns = false, tellApp = false, appHasButton = true))
+        assertEquals(Reading.Route.APP_BUTTON, Reading.route("com.whatsapp", "k", smsApp = false, signalOwns = false, tellApp = true, appHasButton = true))
+        assertEquals(Reading.Route.HERE_ONLY, Reading.route("com.whatsapp", "k", smsApp = false, signalOwns = false, tellApp = true, appHasButton = false))
     }
 }

@@ -568,6 +568,17 @@ Phone checks (these):
 - With an eumail that has the new layer: on the Email tab, Mark all read → the threads show read at once and in eumail after about 5 s. Undo in time: eumail never changes. With today's eumail: the chip says "this eumail can't mark mail yet" and mail stays unread.
 - Desktop: the gear next to the search has "Mark all read" then "Open settings"; the same chip and Undo.
 
+Jim again: "it seems like its entirely opaque to users whether mark as read applies within eumessages or to the other apps … make sure this is intelligently designed." Built: one rule, said where it happens (docs/EUMESSAGES_CLIENTS.md §Read has the rule and the audit table of every path).
+- **The rule:** reading here is reading. Text messages (as the SMS app), a linked Signal and eumail are always told. Another app (WhatsApp …) is told by its own "mark as read" only when the person turns on the one setting, renamed "When you read here, also mark read in other apps" (off by default: it can show the other side blue ticks). Whatever isn't told is said.
+- **Said where it happens:** the chip after a read of several reads "12 marked read · also in Signal, eumail · WhatsApp stays unread there". A conversation's Mark read / Mark unread has a muted line under it: "Also in Signal", "Here only · WhatsApp stays unread there", "Also in Text messages". Desktop: "Also on the phone" / "Here only · Signal stays unread there".
+- **The selection bar's Mark read is now a read of several, like Mark all read**: held 5 s, with the chip and Undo (phone and desktop). Opening one conversation still reads at once (receipts on opening are what messengers do).
+
+Phone checks (these):
+- Long-press a WhatsApp chat › menu: under "Mark read" it says "Here only · WhatsApp stays unread there". Turn on Settings › "When you read here, also mark read in other apps": it says "Also in WhatsApp" (while its notification is up).
+- A linked Signal chat: "Also in Signal". A text, as the SMS app: "Also in Text messages"; on a read text, "Mark unread · Also in Text messages".
+- Mark all read with Signal, WhatsApp and texts unread: the chip names where it went and that WhatsApp stays unread there.
+- Select two chats › Mark read: the same chip with Undo; Undo within 5 s and the sender sees no receipt.
+
 
 ### euhome (`euhome/`)
 

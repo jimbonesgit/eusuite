@@ -579,8 +579,15 @@ private fun ConvMenu(store: Store, bus: Bus?, c: Conv, shown: Boolean, close: ()
     var more by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
     DropdownMenu(shown && !more, onDismissRequest = close) {
-        if (c.unread > 0) DropdownMenuItem({ Text("Mark read") }, { close(); Reading.markRead(store, bus, link, c) })
-        else DropdownMenuItem({ Text("Mark unread") }, { close(); store.markUnread(c.id) })
+        // WHERE IT GOES, said under it (ReadReach): "Also in the phone" / "Here only · Signal stays unread there"
+        val line = if (c.unread > 0) DeskHeldRead.reach(link, c).let { (told, stays) -> com.eumeter.eumessages.ReadReach.readLine(told, stays) }
+            else com.eumeter.eumessages.ReadReach.unreadLine(null)
+        DropdownMenuItem({
+            Column {
+                Text(if (c.unread > 0) "Mark read" else "Mark unread")
+                Text(line, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+        }, { close(); if (c.unread > 0) Reading.markRead(store, bus, link, c) else store.markUnread(c.id) })
         DropdownMenuItem({ Text(if (c.pinned) "Unpin" else "Pin") }, { close(); store.setPinned(c.id, !c.pinned) })
         DropdownMenuItem({ Text(when (c.notify) { 1 -> "Notifications: quiet"; 2 -> "Notifications: always through"; else -> "Notifications…" }) }, { close(); dialog = "notify" })
         DropdownMenuItem({ Text(if (c.archived) "Unarchive" else "Archive") }, { close(); store.setArchived(c.id, !c.archived) })

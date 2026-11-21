@@ -720,7 +720,22 @@ private fun ConvMenu(store: Store, c: Conv, expanded: Boolean, dismiss: () -> Un
     }
     DropdownMenu(expanded = expanded, onDismissRequest = dismiss) {
         DropdownMenuItem({ Text(if (c.pinned) "Unpin" else "Pin to top") }, { io { store.setPinned(c.id, !c.pinned) } })
-        DropdownMenuItem({ Text(if (c.unread > 0) "Mark read" else "Mark unread") }, { io { if (c.unread > 0) Reading.markRead(context, store, c) else Reading.markUnread(context, store, c) }; if (c.unread == 0) onGone() })
+        // WHERE IT GOES, said under it (ReadReach): "Also in Signal" / "Here only · WhatsApp stays unread there"
+        val reachLine by produceState("", expanded, c.id, c.unread) {
+            if (expanded) value = withContext(Dispatchers.IO) {
+                if (c.unread > 0) Reading.reach(context, store, c).let { (told, stays) -> ReadReach.readLine(told, stays) }
+                else ReadReach.unreadLine(Reading.unreachTold(context, c))
+            }
+        }
+        DropdownMenuItem(
+            {
+                Column {
+                    Text(if (c.unread > 0) "Mark read" else "Mark unread")
+                    if (reachLine.isNotEmpty()) Text(reachLine, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            { io { if (c.unread > 0) Reading.markRead(context, store, c) else Reading.markUnread(context, store, c) }; if (c.unread == 0) onGone() },
+        )
         DropdownMenuItem({ Text(if (c.remindAt > 0) "To answer ${momentLabel(context, c.remindAt)}" else "Answer later…") }, { dismiss(); laterOpen = true })
         if (!more) {
             DropdownMenuItem({ Text(if (c.archived) "Unarchive" else "Archive") }, { io { store.setArchived(c.id, !c.archived) }; if (!c.archived) onGone() })
@@ -1336,8 +1351,8 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 EuNavRow("Notifications passed over", { scope.launch { passedOver = withContext(Dispatchers.IO) { store.skipped() } } }, about = "Ones that looked like a message and were not taken as one, with how the app described them.")
                 Spacer(Modifier.height(20.dp))
                 EuSwitchRow(
-                    "Reading here marks it read there", readThere, { store.markReadThere = it },
-                    about = "Opening a conversation presses its app's own “mark as read”. The other side may see it as read, and the app's notification goes.",
+                    "When you read here, also mark read in other apps", readThere, { store.markReadThere = it },
+                    about = "WhatsApp and the other apps whose messages come from notifications: their own “mark as read” is pressed, so the other side may see it read. Text messages (as the SMS app), a linked Signal and eumail are always told.",
                 )
                 Spacer(Modifier.height(12.dp))
                 EuSwitchRow(

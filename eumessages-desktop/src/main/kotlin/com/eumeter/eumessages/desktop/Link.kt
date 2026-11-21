@@ -209,6 +209,9 @@ class Link(private val store: Store, private val bus: Bus?, private val wire: (S
     }
 
     /** Read here: read on the phone too. */
+    /** Whether a read of [pkg]'s conversation reaches the phone now (ReadReach: "also on the phone"). */
+    fun carries(pkg: String): Boolean = up && pkg in carried
+
     fun read(c: Conv) { if (up && c.pkg in carried) write(JSONObject().put("t", "read").put("pkg", c.pkg).put("key", c.key)) }
 
     /** Asks the phone for a conversation's face, once, when this computer has none. */
