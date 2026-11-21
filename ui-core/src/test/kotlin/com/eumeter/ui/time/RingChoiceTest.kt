@@ -1,7 +1,7 @@
-package com.eumeter.app.ui.alarm
+package com.eumeter.ui.time
 
-import com.eumeter.app.ui.alarm.RingChoice.Gesture
-import com.eumeter.app.ui.alarm.RingChoice.Shape
+import com.eumeter.ui.time.RingChoice.Gesture
+import com.eumeter.ui.time.RingChoice.Shape
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

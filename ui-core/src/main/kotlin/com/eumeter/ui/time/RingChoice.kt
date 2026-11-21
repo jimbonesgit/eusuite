@@ -1,4 +1,4 @@
-package com.eumeter.app.ui.alarm
+package com.eumeter.ui.time
 
 import kotlin.math.hypot
 import kotlin.math.max

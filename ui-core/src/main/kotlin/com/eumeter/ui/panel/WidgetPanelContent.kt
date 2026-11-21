@@ -1,6 +1,7 @@
 package com.eumeter.ui.panel
 
 import androidx.compose.ui.graphics.compositeOver
+import com.eumeter.look.drawEuOrb
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -357,45 +358,15 @@ fun NotificationDot(modifier: Modifier = Modifier, size: Dp = 50.dp) {
     }
 }
 
-/** The orb itself, centred on [center]; free to spill past the bounds it is drawn in. */
+/** The orb itself, centred on [center]; free to spill past the bounds it is drawn in. The family's one orb (eu-look EuOrb). */
 fun androidx.compose.ui.graphics.drawscope.DrawScope.drawNotificationOrb(
     center: androidx.compose.ui.geometry.Offset,
     radius: Float,
     alpha: Float = 1f,
-) = drawCircle(
-    brush = androidx.compose.ui.graphics.Brush.radialGradient(*ORB_STOPS, center = center, radius = radius),
-    radius = radius, center = center, alpha = alpha,
-)
+) = drawEuOrb(center, radius, alpha)
 
-/**
- * The orb's colour along its radius: cream heart → yellow → gold → amber.
- * NO ORANGE (Jim, 2026-11-17: the "orange clouds … a bit too orange").
- * It used to run yellow → amber → the logo's orange-red at the rim, and
- * since the rim is where the light is thinnest and widest, the haze each
- * orb threw over its corner was the reddest thing on the home. Now the
- * haze is the amber every other accent is; the logo's orange stays in
- * the marks.
- */
-internal val ORB_HUES = listOf(
-    0f to Color(0xFFFFF6C8),
-    0.18f to com.eumeter.ui.theme.ArcHigh,
-    0.45f to com.eumeter.ui.theme.GoldBright,
-    0.8f to com.eumeter.ui.theme.AmberGlow,
-)
-
-/** Light falls off smoothly from a strong, solid centre to nothing at the
- *  rim (a Gaussian, pinned to zero at the edge) — sampled finely so no
- *  step reads as a ring. */
-private val ORB_STOPS: Array<Pair<Float, Color>> = Array(33) { i ->
-    val t = i / 32f
-    val k = ORB_HUES.indexOfLast { it.first <= t }
-    val hue = if (k == ORB_HUES.lastIndex) ORB_HUES[k].second else {
-        val (t0, c0) = ORB_HUES[k]; val (t1, c1) = ORB_HUES[k + 1]
-        androidx.compose.ui.graphics.lerp(c0, c1, (t - t0) / (t1 - t0))
-    }
-    val a = (1.25f * kotlin.math.exp(-3.2f * t * t) * (1f - t * t)).coerceIn(0f, 1f)
-    t to hue.copy(alpha = a)
-}
+/** The orb's colour along its radius (eu-look EuOrb: cream → yellow → gold → amber, no orange). */
+internal val ORB_HUES get() = com.eumeter.look.EU_ORB_HUES
 
 /** The time now (here, or in [zone]), in the locale's short form, re-read at each new minute. */
 @Composable

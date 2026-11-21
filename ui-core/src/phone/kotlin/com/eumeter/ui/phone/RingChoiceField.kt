@@ -1,4 +1,4 @@
-package com.eumeter.app.ui.alarm
+package com.eumeter.ui.phone
 
 import android.os.Build
 import android.view.HapticFeedbackConstants
@@ -8,7 +8,8 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloat
-import com.eumeter.ui.panel.drawNotificationOrb
+import com.eumeter.look.drawEuOrb
+import com.eumeter.ui.time.RingChoice
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -180,7 +181,7 @@ fun RingChoiceField(
                         val at = Offset(seat.x + (t.x * d - seat.x) * f, seat.y + (t.y * d - seat.y) * f)
                         // In from nothing, out to nothing: it is a suggestion, not a second bell.
                         val a = 0.38f * min(1f, min(f, 1f - f) * 6f)
-                        drawNotificationOrb(at, layout.pieceRadius * d * ORB_SPREAD, alpha = a)
+                        drawEuOrb(at, layout.pieceRadius * d * ORB_SPREAD, alpha = a)
                     }
                 }
                 .pointerInput(layout) {
@@ -329,7 +330,7 @@ fun RingChoiceField(
                 .drawBehind {
                     val c = Offset(size.width / 2f, size.height / 2f)
                     val spread = ORB_SPREAD * (1f + 0.10f * breath)
-                    drawNotificationOrb(c, size.minDimension / 2f * spread)
+                    drawEuOrb(c, size.minDimension / 2f * spread)
                 }
                 .semantics {
                     contentDescription = "Alarm bell. " + RingChoice.hintLine(layout.targets.size - 1) +

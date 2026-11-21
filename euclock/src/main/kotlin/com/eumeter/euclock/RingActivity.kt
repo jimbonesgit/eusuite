@@ -3,50 +3,70 @@ package com.eumeter.euclock
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.eumeter.look.EuFamily
-import com.eumeter.look.EuLabel
+import com.eumeter.ui.phone.RingFace
+import com.eumeter.ui.phone.RingScreen
+import com.eumeter.ui.phone.ringClock
+import com.eumeter.ui.time.RingChoice
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.text.DateFormat
-import java.util.Date
 
 /**
  * THE RING SCREEN of euclock's own engine (only where euclock rings alone):
- * over the lock screen, the screen turned on. The clock, what is ringing, a
- * big Off (filled, in the error colour: it ends the ring) and the snoozes
- * (tonal). Shown, it checks the ring is actually sounding and starts it
+ * over the lock screen, the screen turned on and kept on. Since 2026-11-21
+ * the face is THE FAMILY'S ONE RING SCREEN (ui-core/src/phone RingScreen,
+ * the very one eumeter shows): the clock, what is ringing, and the bell
+ * dragged onto Off or a snooze — nothing ends a sounding ring by a tap, and
+ * Back and the volume keys only bring the hint. Before, euclock alone had
+ * buttons (Off, Snooze n min, and a "Log as no response" right under them
+ * while it sounded — the stray tap eumeter's screen was rebuilt against on
+ * 2026-11-17), so someone who installed eumeter later met a different ring.
+ *
+ * ONLY THE FACE CHANGED: what a choice does is as it was (the sound stopped
+ * at once by RingService.stop, then the engine's off / snooze off the main
+ * thread). Shown, it checks the ring is actually sounding and starts it
  * again if not (OwnEngine.guard). It closes when nothing is left ringing.
  */
 class RingActivity : ComponentActivity() {
+    /** A ring is sounding on this screen right now (set as it is drawn). */
+    private var soundingNow = false
+    /** Going up shows the hint: Back or a volume key pressed while it sounds. */
+    private val hintNudge = mutableIntStateOf(0)
+
+    /** A hardware key must not hush a ring by accident (eumeter's rule): the volume keys are taken while it sounds, and only bring the hint. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (soundingNow) when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) hintNudge.intValue++
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val engine = OwnEngine.get(this)
         setContent {
             EuFamily(dark = true) {
@@ -55,35 +75,36 @@ class RingActivity : ComponentActivity() {
                     val ringing = book.rings.filter { it.snoozedUntil == null }
                     LaunchedEffect(ringing.isEmpty()) { if (ringing.isEmpty()) finish() }
                     LaunchedEffect(ringing.map { it.id }) { withContext(Dispatchers.IO) { ringing.forEach { engine.guard(it.id) } } }
-                    val r = ringing.firstOrNull() ?: return@Surface
+                    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1_000L) } }
+                    val r = ringing.firstOrNull()
+                    val sounding = r != null
+                    SideEffect { soundingNow = sounding }
+                    BackHandler(enabled = sounding) { hintNudge.intValue++ }
+                    if (r == null) return@Surface
                     val alarm = book.alarm(r.id)
                     val title = if (r.timer) book.timer(r.id)?.name?.ifBlank { null } ?: "Timer"
                         else alarm?.name?.ifBlank { null } ?: ("Alarm " + (alarm?.times?.firstOrNull()?.hhmm ?: ""))
-                    Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date()), fontSize = 72.sp, fontWeight = FontWeight.Light)
-                        Spacer(Modifier.height(8.dp))
-                        Text(title.trim(), style = MaterialTheme.typography.headlineSmall)
-                        if (!r.timer && !alarm?.message.isNullOrBlank()) Text(alarm!!.message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (r.timer) Text("Time is up", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(40.dp))
-                        Button(
-                            onClick = { RingService.stop(this@RingActivity); Thread { engine.off(r.id) }.start() },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-                            modifier = Modifier.fillMaxWidth().height(72.dp),
-                        ) { EuLabel("Off", style = MaterialTheme.typography.headlineSmall) }
-                        if (!r.timer) {
-                            Spacer(Modifier.height(16.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                for (m in alarm?.snooze.orEmpty().take(3)) FilledTonalButton(onClick = {
-                                    RingService.stop(this@RingActivity); Thread { engine.snooze(r.id, m) }.start()
-                                }) { EuLabel("Snooze $m min") }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            TextButton(onClick = { RingService.stop(this@RingActivity); Thread { engine.missed(r.id) }.start() }) {
-                                EuLabel("Log as no response", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
+                    val face = RingFace(
+                        id = r.id, round = r.snoozes.size, name = title.trim(),
+                        message = if (r.timer) null else alarm?.message,
+                        status = if (r.timer) "Time is up" else "rang " + ringClock(r.firedAt),
+                        snoozes = if (r.timer) emptyList() else alarm?.snooze.orEmpty(),
+                        sounding = true, timer = r.timer,
+                    )
+                    val off = { RingService.stop(this@RingActivity); Thread { engine.off(r.id) }.start() }
+                    RingScreen(
+                        face = face, now = now, nudge = hintNudge.intValue,
+                        onChoice = { choice ->
+                            RingService.stop(this@RingActivity)
+                            if (choice == RingChoice.OFF) Thread { engine.off(r.id) }.start()
+                            else Thread { engine.snooze(r.id, choice) }.start()
+                        },
+                        onOff = { off() },
+                        // Never shown: this screen holds only sounding rings
+                        // (a snoozed one waits in its notification).
+                        onNoResponse = null,
+                    )
                 }
             }
         }

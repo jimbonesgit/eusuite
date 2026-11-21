@@ -17,8 +17,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
-import com.eumeter.app.ui.alarm.RingChoice
-import com.eumeter.app.ui.alarm.RingChoiceField
+import com.eumeter.ui.time.RingChoice
+import com.eumeter.ui.phone.RingFace
+import com.eumeter.ui.phone.RingScreen
+import com.eumeter.ui.phone.ringClock
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -79,7 +81,7 @@ import javax.inject.Inject
  * its message, and the bell to drag onto Off (the response — its latency is
  * the data) or onto a snooze. WHILE IT SOUNDS NOTHING IS A TAP (Jim,
  * 2026-11-17: a stray half-asleep tap ended his alarm): the choice is the
- * bell let go inside a hole (ui/alarm/RingChoice), Back and the volume keys
+ * bell let go inside a hole (ui-core RingScreen / RingChoice), Back and the volume keys
  * do nothing, and the screen stays until the choice is made — it closes
  * itself the moment nothing is ringing. Snoozed and silent, it keeps plain
  * buttons: Off, and a quiet "no response" that writes the ring off.
@@ -204,22 +206,29 @@ class AlarmRingActivity : ComponentActivity() {
 
                 // SOUNDING = a ring that is neither answered nor snoozed. While
                 // it sounds the screen stays and nothing ends it but the bell
-                // let go in a hole (RingChoiceField): Back and the volume keys
-                // do nothing and bring the hint.
+                // let go in a hole (the family's RingScreen): Back and the
+                // volume keys do nothing and bring the hint.
                 val sounding = fire != null && snoozedTill == null
                 SideEffect { soundingNow = sounding }
                 BackHandler(enabled = sounding) { hintNudge.intValue++ }
-                // The choice just made here, until the screen closes or the
-                // next ring takes it: the field stays as it is, inert, so the
-                // snoozed state's tap controls never flash up under a finger
-                // that has only just let go.
-                var choiceMade by remember(fire?.metricId, fire?.snoozeTimes?.size) { mutableStateOf<Int?>(null) }
-                var hintShown by remember(fire?.metricId) { mutableStateOf(false) }
-                val choose: (Int) -> Unit = { choice ->
-                    val id = fire?.metricId
-                    if (id != null && choiceMade == null) {
-                        choiceMade = choice
-                        lifecycleScope.launch {
+                val face = fire?.let {
+                    RingFace(
+                        id = it.metricId, round = it.snoozeTimes.size,
+                        name = name, message = message,
+                        status = if (snoozedTill != null) "snoozed until " + ringClock(snoozedTill)
+                            else if (it.timer) "${it.timeLabel} timer finished" + (it.soundTitle?.let { t -> " · $t" } ?: "")
+                            else "rang ${it.timeLabel}" + (it.soundTitle?.let { t -> " · $t" } ?: ""),
+                        snoozes = snoozes, sounding = sounding, timer = it.timer,
+                    )
+                }
+                // THE FACE IS THE FAMILY'S (ui-core/src/phone RingScreen, the
+                // one euclock shows when it rings alone); what a choice does
+                // stays here, on eumeter's engine.
+                RingScreen(
+                    face = face, now = now, nudge = hintNudge.intValue,
+                    onChoice = { choice ->
+                        val id = fire?.metricId
+                        if (id != null) lifecycleScope.launch {
                             withContext(Dispatchers.IO) {
                                 if (choice == RingChoice.OFF) alarmEngine.respond(id) else alarmEngine.snooze(id, choice)
                             }
@@ -230,169 +239,10 @@ class AlarmRingActivity : ComponentActivity() {
                             val t = System.currentTimeMillis()
                             if (alarmEngine.pendingFires.value.values.none { (it.snoozedUntil ?: 0L) <= t }) finish()
                         }
-                    }
-                }
-
-                BoxWithConstraints(
-                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(),
-                ) {
-                    val fontScale = LocalDensity.current.fontScale
-                    val wide = maxWidth > maxHeight && maxWidth >= 560.dp
-                    val ringing = sounding || choiceMade != null
-                    // What rang: the time now, the name, its message, when it rang.
-                    val head: @Composable (roomy: Boolean, modifier: Modifier) -> Unit = { roomy, modifier ->
-                        if (fire != null) Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = modifier.verticalScroll(rememberScrollState()),
-                        ) {
-                            if (roomy) {
-                                Icon(
-                                    Icons.Outlined.Alarm, contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(48.dp),
-                                )
-                                Spacer(Modifier.height(16.dp))
-                            }
-                            Text(
-                                java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-                                    .format(java.util.Date(now)),
-                                fontSize = if (roomy) 72.sp else 56.sp, fontWeight = FontWeight.Light,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1, softWrap = false,
-                            )
-                            Text(
-                                name,
-                                style = if (roomy) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
-                                textAlign = TextAlign.Center,
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )
-                            message?.takeIf { it.isNotBlank() }?.let {
-                                Spacer(Modifier.height(if (roomy) 12.dp else 4.dp))
-                                Text(
-                                    it,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    textAlign = TextAlign.Center,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                )
-                            }
-                            Spacer(Modifier.height(if (roomy) 8.dp else 4.dp))
-                            Text(
-                                if (snoozedTill != null) "snoozed until " +
-                                    java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-                                        .format(java.util.Date(snoozedTill))
-                                else if (fire.timer) "${fire.timeLabel} timer finished" + (fire.soundTitle?.let { " · $it" } ?: "")
-                                else "rang ${fire.timeLabel}" + (fire.soundTitle?.let { " · $it" } ?: ""),
-                                style = MaterialTheme.typography.labelMedium,
-                                textAlign = TextAlign.Center,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    // The hint's words: quiet until needed, their room always
-                    // kept so nothing jumps when they come.
-                    val hintLine: @Composable (Modifier) -> Unit = { modifier ->
-                        val a by animateFloatAsState(if (hintShown && choiceMade == null) 1f else 0f, label = "hint")
-                        Text(
-                            RingChoice.hintLine(snoozes.take(3).size),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = modifier.alpha(a),
-                        )
-                    }
-                    val field: @Composable (Modifier) -> Unit = { modifier ->
-                        if (fire != null) key(fire.metricId, fire.snoozeTimes.size) {
-                            RingChoiceField(
-                                snoozes = snoozes,
-                                nudge = hintNudge.intValue,
-                                onHint = { hintShown = it },
-                                onChoice = choose,
-                                modifier = modifier,
-                            )
-                        }
-                    }
-                    if (fire != null && ringing && wide) Row(
-                        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
-                    ) {
-                        // On its side: what rang on the left, the bell and
-                        // its holes on the right.
-                        Column(
-                            Modifier.weight(1f).fillMaxHeight().padding(end = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            head(false, Modifier.weight(1f).fillMaxWidth())
-                            hintLine(Modifier.fillMaxWidth().padding(top = 4.dp))
-                        }
-                        field(Modifier.width((this@BoxWithConstraints.maxWidth * 0.58f).coerceIn(420.dp, 560.dp)).fillMaxHeight())
-                    } else if (fire != null && ringing) Column(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        // The field takes what it needs to keep every hole a
-                        // real drag away; what rang has the rest, and scrolls
-                        // if a long message does not fit.
-                        val scale = fontScale.coerceIn(1f, 1.5f)
-                        val n = snoozes.take(3).size
-                        val least = (if (n > 0) 380f else 220f) + 44f * (scale - 1f)
-                        val best = if (n > 0) 470f else 330f
-                        val all = this@BoxWithConstraints.maxHeight.value - 16f
-                        val hintRoom = 30f * fontScale
-                        val fieldH = (all - hintRoom - 230f * fontScale).coerceIn(least, best)
-                            .coerceAtMost((all - hintRoom - 72f).coerceAtLeast(160f))
-                        head(all - hintRoom - fieldH >= 270f * fontScale, Modifier.weight(1f).fillMaxWidth())
-                        hintLine(Modifier.fillMaxWidth().padding(vertical = 2.dp))
-                        field(Modifier.fillMaxWidth().height(fieldH.dp))
-                    } else if (fire != null) Column(
-                        modifier = Modifier.fillMaxSize().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        // SNOOZED AND SILENT (opened from the snoozed
-                        // notification): nothing is sounding, so these stay
-                        // plain buttons, as they were.
-                        head(true, Modifier.weight(1f).fillMaxWidth().padding(top = 24.dp))
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Button(
-                                onClick = {
-                                    lifecycleScope.launch(Dispatchers.IO) { alarmEngine.respond(fire.metricId) }
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError,
-                                ),
-                                shape = MaterialTheme.shapes.large,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
-                            ) { Text("OFF", style = MaterialTheme.typography.headlineSmall, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                            Spacer(Modifier.height(8.dp))
-                            // A timer has no "no response" to log: Off ends it.
-                            // NEVER WHILE IT SOUNDS (2026-11-17): this small
-                            // button sat right under OFF, and one stray
-                            // half-asleep tap 4 s into a snooze's ring ended
-                            // the alarm for good ("written off by hand" in
-                            // the alarm log) — Jim woke an hour late sure
-                            // the snooze had never rung. A sounding alarm
-                            // ends by the bell dragged onto Off or a snooze,
-                            // nothing else; writing a ring off is offered
-                            // only once it is snoozed and silent.
-                            if (!fire.timer) TextButton(
-                                onClick = {
-                                    lifecycleScope.launch(Dispatchers.IO) { alarmEngine.dismissAsMissed(fire.metricId) }
-                                },
-                            ) {
-                                Text(
-                                    "Log as no response",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
+                    },
+                    onOff = { fire?.metricId?.let { id -> lifecycleScope.launch(Dispatchers.IO) { alarmEngine.respond(id) } } },
+                    onNoResponse = { fire?.metricId?.let { id -> lifecycleScope.launch(Dispatchers.IO) { alarmEngine.dismissAsMissed(id) } } },
+                )
             }
         }
     }
