@@ -517,9 +517,11 @@ export function renderOverview(ov, { units, isOn, onCat, onCuisine }) {
   const local = ov.cuisines.filter((c) => c.local).slice(0, 3);
   const catName = (id) => ({ restaurant: 'restaurants', cafe: 'cafés', bar: 'bars and pubs', quick: 'quick bites', shop: 'food shops' }[id] || 'places');
   return el('li', { class: 'overview', dataset: { overview: '' } },
-    el('h3', {}, `Around here · ${ov.total} place${ov.total === 1 ? '' : 's'}`),
+    // With Open now on, everything below counts only the open places (ov.only), and says so.
+    el('h3', {}, `Around here · ${ov.total} ${ov.only ? ov.only.what : `place${ov.total === 1 ? '' : 's'}`}`),
+    ov.only ? el('div', { class: 'ov-line', dataset: { line: 'ov-only' } }, `Counting only the places ${ov.only.what}: `, el('b', {}, String(ov.total)), ` of the ${ov.only.of} here.`) : null,
     el('div', { class: 'ov-cats', role: 'group', 'aria-label': 'Kinds of place here' }, ...ov.cats.map((c) => el('button', { type: 'button', class: `ov-cat${isOn(c) ? ' is-on' : ''}`, 'aria-pressed': String(isOn(c)), dataset: { cat: c.id }, title: isOn(c) ? 'Show every kind again' : `Only ${c.label.toLowerCase()}`, onClick: () => onCat(c) }, el('span', { class: 'swatch', style: `background:${c.color}` }), c.label, el('span', { class: 'n' }, String(c.n))))),
-    ov.known ? el('div', { class: 'ov-line' }, el('b', {}, String(ov.open)), ` of the ${ov.known} with known hours are open now.`) : null,
+    ov.known && !ov.only ? el('div', { class: 'ov-line' }, el('b', {}, String(ov.open)), ` of the ${ov.known} with known hours are open now.`) : null,
     ov.thick ? el('div', { class: 'ov-line' }, 'Most places lie ', el('b', {}, around(ov.thick)), ` from ${ov.from}${ov.thick.cat ? ` — mostly ${catName(ov.thick.cat)}` : ''}.`) : null,
     top.length ? el('h3', { style: 'margin-top:10px' }, 'Cuisines here') : null,
     top.length ? el('div', { class: 'ov-cuisines' }, ...top.map(chip)) : null,

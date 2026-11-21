@@ -413,6 +413,15 @@
         ok(A.results.length < nAll && A.state.filters.kinds.length > 0, `a kind tapped shows only those (${nAll} → ${A.results.length})`);
         d.querySelector('#list .overview .ov-cat.is-on').click(); await sleep(30);
         ok(A.results.length === nAll && !A.state.filters.kinds.length, 'tapped again, every kind');
+        // Open now on: the summary counts the open places only, as the list shows them (2026-11-21).
+        d.querySelector('#open-now').click(); await sleep(60);
+        {
+          const ov2 = d.querySelector('#list .overview'), head = ov2?.querySelector('h3')?.textContent || '';
+          const nCat = [...(ov2?.querySelectorAll('.ov-cat .n') || [])].reduce((a, n) => a + +n.textContent, 0);
+          ok(ov2 && head === `Around here · ${A.results.length} open now` && nCat === A.results.length && !!ov2.querySelector('[data-line="ov-only"]'), `with Open now the summary counts only the open places: "${head}", kinds add up to ${nCat}, the list has ${A.results.length} (of ${nAll})`);
+        }
+        d.querySelector('#open-now').click(); await sleep(60);
+        ok(d.querySelector('#list .overview h3')?.textContent === `Around here · ${nAll} places` && !d.querySelector('#list .overview [data-line="ov-only"]'), 'off again: every place');
         ok(A.placeFeatures.every((f) => f.properties.cat && f.properties.lit > 0), 'every dot carries its kind and how lit it is');
         const s0 = A.session.searches, l0 = loads, c0 = A.map.getCenter();
         A.map.jumpTo({ center: [c0.lng + 0.012, c0.lat + 0.006] }); await sleep(400);

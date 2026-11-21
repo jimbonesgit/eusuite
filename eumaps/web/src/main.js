@@ -1580,8 +1580,16 @@ function runSearch() {
   applyCats(inView, ctx);
   liftNamed(app.results);
   if (hasWords) findNamedBeyond(b, origin);
-  // Nothing searched: what is around here, over every food place in the area (renderOverview).
-  app.overview = hasWords ? null : overviewOf(inView, origin);
+  // Nothing searched: what is around here, over every food place in the area (renderOverview) — with
+  // Open now (or Open for…) on, over the places that are open, as the list is (Jim, 2026-11-21).
+  // A kind chosen in the summary does not narrow it: its kinds stay there to be tapped again.
+  if (!hasWords) {
+    const openOn = !!(filters.openNow || filters.openFor > 0 || filters.openArrive);
+    const pick = !openOn ? inView : filters.kinds?.length
+      ? (() => { const keys = new Set(searchPlaces(inView, [], { ...filters, kinds: [] }, 'nearest', ctx).map((r) => r.place.key)); return inView.filter((p) => keys.has(p.key)); })()
+      : app.results.map((r) => r.place);
+    app.overview = overviewOf(pick, origin, openOn ? { what: filters.openNow && !filters.openFor ? 'open now' : 'open for the time chosen', of: inView.filter((p) => !p.general).length } : null);
+  } else app.overview = null;
   renderChips($('#chips'), app.parsed.chips, app.state.chipOverrides, (key, weight) => {
     if (key === null) app.state.chipOverrides = {};
     else for (const k of [].concat(key)) app.state.chipOverrides[k] = weight;
@@ -1718,9 +1726,9 @@ function cuisineLabel(value) {
  * how many of each kind, how many are open now, which cuisines are common and where they gather,
  * and where the places are thickest. All counted on this device from what is loaded.
  */
-function overviewOf(places, origin) {
+function overviewOf(places, origin, only = null) {
   const food = places.filter((p) => !p.general);
-  if (food.length < 3) return null;
+  if (food.length < (only ? 1 : 3)) return only && only.of >= 3 ? { total: 0, cats: [], open: 0, known: 0, cuisines: [], thick: null, from: '', only } : null;
   const now = placesNow(origin);
   const cats = new Map(CATEGORIES.map((c) => [c.id, 0]));
   let open = 0, known = 0;
@@ -1758,7 +1766,7 @@ function overviewOf(places, origin) {
   const totalSec = sectors.reduce((a, x) => a + x.n, 0);
   const top = sectors.map((x, i) => ({ ...x, dir: COMPASS[i] })).sort((a, b) => b.n - a.n)[0];
   const thick = top && totalSec >= 12 && top.n > totalSec * 0.22 ? { dir: top.dir, m: top.m / top.n, share: top.n / totalSec, cat: [...top.cats].sort((a, b) => b[1] - a[1])[0]?.[0] } : null;
-  return { total: food.length, cats: CATEGORIES.map((c) => ({ ...c, n: cats.get(c.id) })).filter((c) => c.n), open, known, cuisines: list, thick, from: app.from ? app.from.name : app.meUsed ? 'you' : 'the middle' };
+  return { total: food.length, cats: CATEGORIES.map((c) => ({ ...c, n: cats.get(c.id) })).filter((c) => c.n), open, known, cuisines: list, thick, from: app.from ? app.from.name : app.meUsed ? 'you' : 'the middle', only };
 }
 
 /** A category of the overview tapped: the list shows only those kinds (the Filters' Type), tapped again: all. */
