@@ -966,6 +966,14 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
+            // The build on this phone, so "is the fix on the device?" has an
+            // answer — kept here with the other diagnostics, not on the page.
+            Text(
+                text     = "build ${com.eumeter.app.BuildConfig.BUILD_TIME}",
+                style    = MaterialTheme.typography.labelSmall,
+                color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
 
         Spacer(Modifier.height(24.dp))
@@ -1420,13 +1428,6 @@ fun SettingsScreen(
         Spacer(Modifier.height(24.dp))
         Text(
             text     = "eumeter · know thyself",
-            style    = MaterialTheme.typography.labelSmall,
-            color    = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        )
-        // The build on this phone, so "is the fix on the device?" has an answer.
-        Text(
-            text     = "build ${com.eumeter.app.BuildConfig.BUILD_TIME}",
             style    = MaterialTheme.typography.labelSmall,
             color    = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
             modifier = Modifier.align(Alignment.CenterHorizontally),
