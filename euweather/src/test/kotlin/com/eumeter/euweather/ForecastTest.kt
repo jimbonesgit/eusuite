@@ -115,6 +115,22 @@ class ForecastTest {
         assertEquals("100%", com.eumeter.euweather.core.dayChance(100f))
     }
 
+    /** Settings › Chance of rain: from what chance the rows show it (Always / 10 / 20 / 30 / 50 %; 10 by default). */
+    @Test fun dayRowChanceFollowsTheSetting() {
+        fun dayChance(v: Float, from: Int) = com.eumeter.euweather.core.dayChance(v, from)
+        assertEquals(listOf(0, 10, 20, 30, 50), com.eumeter.euweather.core.DAY_CHANCE_CHOICES)
+        assertEquals(10, com.eumeter.euweather.core.DAY_CHANCE_DEFAULT)
+        assertEquals("0%", dayChance(0f, 0))           // Always: every chance the service gave, 0% included
+        assertEquals("4%", dayChance(4f, 0))
+        assertEquals("", dayChance(Float.NaN, 0))     // …but never one it didn't give
+        assertEquals("", dayChance(29.4f, 30))
+        assertEquals("30%", dayChance(29.6f, 30))
+        assertEquals("", dayChance(49f, 50))
+        assertEquals("50%", dayChance(50f, 50))
+        assertEquals("Always", com.eumeter.euweather.core.dayChanceChoice(0))
+        assertEquals("20%", com.eumeter.euweather.core.dayChanceChoice(20))
+    }
+
     @Test fun indexAtFollowsThePlacesClock() {
         val f = forecast()
         val halfPastThree = LocalDateTime.of(2026, 11, 13, 3, 30).atZone(ZoneId.of("Europe/Berlin")).toInstant().toEpochMilli()

@@ -431,6 +431,19 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
             }
         }
 
+        // The day rows' chance of rain: from what chance it is shown (2026-11-21, Jim: "in settings or somewhere not too obtrusive").
+        val from = store.dayChanceFrom
+        Fold("Chance of rain", if (from <= 0) "Always shown" else "Shown from $from%", key = "more-chance") {
+            Note("Show chance of rain from")
+            ChipRow {
+                for (c in com.eumeter.euweather.core.DAY_CHANCE_CHOICES) FilterChip(selected = from == c, onClick = { store.useDayChanceFrom(c) },
+                    label = { EuLabel(com.eumeter.euweather.core.dayChanceChoice(c)) })
+            }
+            Note("On each day's row, before its rain amount: the day's highest hourly chance of at least 0.1 mm, " +
+                "Open-Meteo's precipitation_probability_max, worked out from ensemble models. Below the chosen figure the row shows " +
+                "the amount only. A day the service gives no chance for shows none, whatever is chosen.")
+        }
+
         // The home-screen widgets, offered from here (the phone's launcher's own "add" sheet does the placing).
         host.WidgetsFold()
 

@@ -54,7 +54,6 @@ import com.eumeter.euweather.core.WindArrow
 import com.eumeter.euweather.core.codeWord
 import com.eumeter.euweather.core.compass
 import com.eumeter.euweather.core.dayChance
-import com.eumeter.euweather.core.DAY_CHANCE_SHOWN
 import com.eumeter.euweather.core.dayDetail
 import com.eumeter.euweather.core.daySky
 import com.eumeter.euweather.core.percent
@@ -117,7 +116,8 @@ internal fun DayList(
                         "its colour runs from gold at the cold end of the scale to orange at the warm end." +
                         (if (usual != null) " The thin grey line under a bar is the usual low to the usual high for that date (the medians of ${usual.firstYear}–${usual.lastYear})." else "") +
                         " The blue figures are the day's rain: first its chance, the highest hourly chance of at least 0.1 mm that day " +
-                        "(shown from ${DAY_CHANCE_SHOWN.toInt()}%), then the amount in ${units.rain.label}. Both are the weather service's daily figures " +
+                        (if (store.dayChanceFrom <= 0) "(shown whenever the service gives one" else "(shown from ${store.dayChanceFrom}%") +
+                        "; Settings › Chance of rain changes this), then the amount in ${units.rain.label}. Both are the weather service's daily figures " +
                         "(Open-Meteo, precipitation_probability_max and precipitation_sum); the chance is the service's, worked out from ensemble models, " +
                         "so it can be given while the forecast's own amount is dry, or be missing for a model that gives none. The mark is what most of the daylight hours are like. Tap a day for its hours.",
                     Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
@@ -141,7 +141,7 @@ internal fun DayList(
                     SkyGlyph(sky.sky, colors.warmA, colors.warmB, colors.rain, Modifier.size(28.dp).semantics { contentDescription = sky.word }, trace = sky.trace)
                     // The day's chance of rain, then its amount: "will it rain Saturday" at a glance.
                     Row(Modifier.width(72.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                        val chance = dayChance(d.rainChance)
+                        val chance = dayChance(d.rainChance, store.dayChanceFrom)
                         if (chance.isNotEmpty()) Text(chance, style = MaterialTheme.typography.bodySmall, color = colors.rain.copy(alpha = 0.75f), maxLines = 1, softWrap = false)
                         val mm = if (!d.rain.isNaN() && d.rain >= WET_MM) units.rain(d.rain).substringBefore(' ') else ""
                         if (mm.isNotEmpty()) Text(mm, Modifier.padding(start = if (chance.isNotEmpty()) 5.dp else 0.dp), style = MaterialTheme.typography.bodySmall, color = colors.rain, maxLines = 1, softWrap = false)

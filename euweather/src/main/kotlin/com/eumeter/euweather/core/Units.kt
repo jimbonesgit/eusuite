@@ -45,16 +45,26 @@ data class Units(val temp: TempUnit = TempUnit.C, val wind: WindUnit = WindUnit.
 
 fun percent(v: Float): String = if (v.isNaN()) "–" else "${v.roundToInt()}%"
 
-/** Below this a day's chance of rain is not shown on its row (an unlikely shower is noise beside the mm). */
-const val DAY_CHANCE_SHOWN = 10f
+/**
+ * From what chance a day's row shows it (an unlikely shower is noise beside
+ * the mm): the person's choice in Settings › Chance of rain, one of
+ * [DAY_CHANCE_CHOICES]; 0 = always, whenever the service gives one.
+ */
+const val DAY_CHANCE_DEFAULT = 10
+val DAY_CHANCE_CHOICES = listOf(0, 10, 20, 30, 50)
+
+/** "Always", "10%": a [DAY_CHANCE_CHOICES] as the setting says it. */
+fun dayChanceChoice(from: Int): String = if (from <= 0) "Always" else "$from%"
 
 /**
  * A day row's chance of rain, beside its mm: the service's daily
  * `precipitation_probability_max` (the day's highest hourly chance of at
  * least 0.1 mm, worked out by Open-Meteo from ensemble models), rounded.
- * "" when not given or under [DAY_CHANCE_SHOWN].
+ * "" when not given, or under [from] (the setting; 0 shows every chance
+ * given, "0%" included — a figure the service gave, never one made up).
  */
-fun dayChance(v: Float): String = if (v.isNaN() || v.roundToInt() < DAY_CHANCE_SHOWN) "" else percent(v)
+fun dayChance(v: Float, from: Int = DAY_CHANCE_DEFAULT): String =
+    if (v.isNaN() || (from > 0 && v.roundToInt() < from)) "" else percent(v)
 fun pressure(v: Float): String = if (v.isNaN()) "–" else "${v.roundToInt()} hPa"
 fun uv(v: Float): String = if (v.isNaN()) "–" else String.format(Locale.ROOT, "%.1f", v)
 

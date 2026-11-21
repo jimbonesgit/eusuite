@@ -34,6 +34,20 @@ class DeskStoreTest {
         assertNull(DeskPrefs(File(dir, "euweather.properties")).getString("theme", null))
     }
 
+    /** Settings › Chance of rain is the shared store's: kept, read again, and only one of the offered figures. */
+    @Test fun chanceOfRainSettingIsKept() {
+        val dir = home()
+        val s = Store(DeskEnv(dir))
+        assertEquals(10, s.dayChanceFrom)
+        s.useDayChanceFrom(0)
+        assertEquals(0, Store(DeskEnv(dir)).dayChanceFrom)
+        s.useDayChanceFrom(30)
+        s.useDayChanceFrom(37)                          // not offered: ignored
+        assertEquals(30, Store(DeskEnv(dir)).dayChanceFrom)
+        DeskPrefs(File(dir, "euweather.properties")).edit().putInt("day_chance_from", 15).apply()
+        assertEquals(10, Store(DeskEnv(dir)).dayChanceFrom)   // a stray value: back to the default
+    }
+
     @Test fun placesAndTheirOrderAreKeptInTheFolder() {
         val dir = home()
         val s = Store(DeskEnv(dir))

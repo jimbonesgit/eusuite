@@ -207,6 +207,17 @@ class Store(private val env: StoreEnv) {
         prefs.edit().putStringSet("lines", lines.map { it.key }.toSet()).apply()
     }
 
+    /** From what chance of rain the day rows show it ([com.eumeter.euweather.core.DAY_CHANCE_CHOICES]; 0 = always). */
+    var dayChanceFrom by mutableStateOf(
+        prefs.getInt("day_chance_from", com.eumeter.euweather.core.DAY_CHANCE_DEFAULT)
+            .takeIf { it in com.eumeter.euweather.core.DAY_CHANCE_CHOICES } ?: com.eumeter.euweather.core.DAY_CHANCE_DEFAULT,
+    ); private set
+
+    fun useDayChanceFrom(from: Int) {
+        if (from !in com.eumeter.euweather.core.DAY_CHANCE_CHOICES) return
+        dayChanceFrom = from; prefs.edit().putInt("day_chance_from", from).apply()
+    }
+
     fun useUnits(u: Units) {
         units = u
         prefs.edit().putString("temp", u.temp.key).putString("wind", u.wind.key).putString("rain", u.rain.key).apply()

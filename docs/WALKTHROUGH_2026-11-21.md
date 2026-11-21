@@ -54,6 +54,8 @@ Proposals (euweather):
 
 Built (2026-11-21, 77c3959): each day row shows the day's chance before its mm ("60% 2.4"), from Open-Meteo's `precipitation_probability_max` (already fetched, now shown), only from 10% and never as "0%" when unknown; the header now says "rain %, mm", and its explanation names both figures and their source. Phone and desktop (shared). Two taste choices for Jim: the 10% cut-off, and the source in the header's explanation rather than on each row.
 
+**Built (2026-11-21, later): the cut-off is a setting.** Settings › **Chance of rain** (a closed fold after Units; its line says "Shown from 10%" / "Always shown"): "Show chance of rain from" Always / 10% / 20% / 30% / 50%, default 10%. It lives in the shared store (`Store.dayChanceFrom`, key `day_chance_from`), so phone and desktop read it the same way. The fold's note says which figure it is and where it comes from (Open-Meteo's `precipitation_probability_max`, from ensemble models), and that a day without one shows none; the day rows' own explanation now gives the chosen figure and where to change it. "Always" shows every chance the service gave, "0%" included, but never one it didn't give. Tests: `ForecastTest.dayRowChanceFollowsTheSetting`, `DeskStoreTest.chanceOfRainSettingIsKept`.
+
 ### eulock (`eulock/`, `eulock-desktop/`, `eulock-ui/`)
 
 | Flow | Verdict |
@@ -114,6 +116,7 @@ Proposals (eufiles):
 15. eulock: New login, type a name and a password, press Home and wait over 30 s (or lock the phone), come back and unlock — the editor is back with the text, the password hidden, the note says so; Back asks "Leave without saving?".
 16. eulock: the same, but swipe eulock away in Recents while it is out of sight (the process ends) — after the unlock the editor is back.
 17. eulock: type in an editor, Save — lock and unlock — home opens, no old editor comes back.
+18. euweather: Settings › Chance of rain › 30% — day rows under 30% show the mm only; Always shows e.g. "0%" on dry days; the choice stays after reopening (phone and desktop).
 
 ## euview, eubrowser, eumail — everyday use (2026-11-21)
 
