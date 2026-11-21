@@ -725,3 +725,56 @@ waits for the press with `awaitPanelDown` (primary, secondary or middle;
 Compose's `awaitFirstDown` reports only primary mouse presses, so the
 right-click and middle-click branches had never fired). Touch is unchanged
 (`desktop/…/PanelGesturesButtonsHarnessTest`).
+
+## 14. Notices and chips
+
+**The word after an act is eumeter's chip** (Jim, 2026-11-21: "we want
+interapp consistency"): the bubble a recorded metric raises ("Coffee  ✎
+Edit | Undo"). One component, eu-look `EuChip` (`EuChip.kt`, package
+`com.eumeter.look`): a rounded `surfaceVariant` pill, `labelLarge`, the
+far-right action after a hairline, swiped sideways to go. `EuChips` (state:
+`say` for a plain word, `offer` with Undo) + `EuChipHost` (bottom centre,
+each goes after its time) are what an app holds. Undo where the act can be
+taken back, a plain word where it cannot. No chip where there was no word
+before; no word dropped.
+
+Not this chip: filters and choices (`FilterChip`, §9), tags, status tags,
+progress bars and error banners that stay until dealt with, a status line
+in a bar, a toast raised where none of our screens is showing (a receiver,
+a trampoline activity that closes at once) or over a dialog or sheet (the
+chip stack would sit under that window).
+
+### Inventory (2026-11-21)
+
+(a) already the shared chip · (b) same job, own look → moved onto `EuChip` ·
+(c) something else that only looks chip-like, or no screen to hold a chip — left.
+
+| App | What | Where | Verdict |
+|---|---|---|---|
+| eumeter phone | entry chip (name ✎ Edit \| Undo), notices, "Undone — tap to redo" | `MainActivity` `EumeterRoot` (`EntryUndoStore`) | (a) the model; drawn by `EuChip` |
+| eumeter phone + desktop, every `PagedTileGrid` | grid undo pill: layout undo, "Undo merge / remove / drawer" anchored on the grid | ui-core `grid/EditTileGrid.kt` `UndoChip` | (b) `UndoChip` draws `EuChip` |
+| eumeter phone | after-a-pulse chip | `PostPulseChip`, two copies (app `pulse/internal`, ui-core `capture`) | (b) one copy (ui-core), drawn by `EuChip` |
+| eumeter phone | "Merged with another device's edits" patch | `NoteEditorScreen` | (b) `EuChip` |
+| eumeter desktop | "Merged with X's edits" patch (another look) | `StandingNotesScreen` | (b) `EuChip`, the phone's |
+| eumeter phone + desktop | "Done · … \| Undo" row after a reminder is checked | ui-core `reminder/ReminderManager.kt` | (b) `EuChip` |
+| eumeter phone | toasts "Now in X", "Could not delete X", "Install eufiles…", "No app can open X", "Window added to X", "Filed in X", "Copied #hex" (Log) | `HomeScreen`, `NoteEditorScreen`, `TodoEditorScreen`, `LogScreen` | (b) the chip stack (`EntryUndoStore.say`) |
+| eumeter phone | toasts after purge / record ask / delete ask links | `MainActivity` | (b), left for now: the file is another agent's work in progress |
+| eumeter phone | "Copied #hex" in the colour row | `FavouriteColoursRow` (inside sheets) | (c) over a sheet: stays a toast |
+| eumeter phone | "X is on your home", "Couldn't add X" | `PinWidgetActivity`, `PinShortcutActivity` | (c) trampolines with no screen: toast |
+| eumeter phone + desktop | armed "Repaint" button, log flash on a tile | `HomeScreen`, `RoomSettingsDialog`, `CaptureFlash` | (c) not a notice |
+| eufiles phone + desktop | last change "… \| Undo" bar, one-line result bar ("Copied 12 files") | ui-core `filesmanager/ManagerUi.kt` `StatusBars` | (b) `EuChip` |
+| eufiles phone + desktop | progress bar, problem banner (✕, selectable) | same | (c) stay until done / dismissed |
+| euview | "Picked up at 12:30 \| Start over" | `Media.kt` `ResumedNote` | (b) `EuChip` |
+| euview | toasts: saved a copy, saved annotations, print, engine errors, Zotero folder | `ViewActivity`, `PdfEngine`, `OfficeEngine`, `Printing` | (b) the window's `EuChips` |
+| euweather (+ desktop) | "Up to date — updated 5 s ago" | the bar's status line | (c) a status line |
+| euweather (+ desktop) | "Copied 40 rows." under a table's buttons | `DataTable.kt` | (c) a plain line in place |
+| euweather | "X isn't among euweather's places" | `MainActivity` link | (c) arrives with a link, left a toast |
+| euclock | "eumeter didn't open. Is it up to date?" | `Give.kt` | (c) left a toast: no chip host in euclock, one rare failure |
+| euhome | "euhome is switched off…", "This widget has no settings…" | `ActionReceiver`, `WidgetPickActivity` | (c) no screen: toast |
+| eulock phone + desktop | notice bar (inverse surface, ✕, 8 s): copied, imported, refusals | `eulock-ui` `Settings.kt` (`LockModel.notice`) | (b) `EuChip`, several lines allowed |
+| eulock phone | autofill notice | `fill/FillActivity.kt` | (b) `EuChip` |
+| eulock phone | code scanner failure | `AndroidPlatform` toast | (c) raised by the camera screen's platform side: toast |
+| eusync phone + desktop | status tags "hosting", "joined", "drive" | `Theme.kt` `Chip` | (c) tags |
+| eumessages desktop | "Marked N read \| Undo" | `Selecting.kt` | (a) |
+| eumessages desktop | inbox filter `Chip`, link status line | `Main.kt`, `Link.kt` | (c) filters (§12: Jim's call), status line |
+| everywhere | `FilterChip` rows, euweather `Pill` / `ModelChip`, `StatChip`, euview `SpeedChip`, `EditPickBar` size chips | | (c) choices and figures |
