@@ -106,6 +106,26 @@ interface RoutineHost {
     suspend fun entryLive(uid: String): Boolean
     /** Undo one entry a routine wrote: the ordinary delete (a tombstone that travels). */
     fun undo(entryUid: String, done: () -> Unit)
+    /**
+     * RUN NOW (Jim, 2026-11-21): the routine's steps at once, through the
+     * engine's own firing path — exactly what a scheduled run does — with a
+     * by-hand slot (Routines.handSlotLabel). The schedule is not touched.
+     */
+    fun runNow(r: Routine)
+}
+
+/**
+ * The one "Run now" control (the routines list's rows and a routine's
+ * editor). Ghosted while there is nothing to run; says "Ran" for a moment
+ * after a press, so the press is seen.
+ */
+@Composable
+fun RoutineRunNowButton(enabled: Boolean, onRun: () -> Unit, modifier: Modifier = Modifier) {
+    var ran by remember { mutableStateOf(0) }
+    LaunchedEffect(ran) { if (ran > 0) { kotlinx.coroutines.delay(2_000L); ran = 0 } }
+    TextButton(onClick = { onRun(); ran++ }, enabled = enabled && ran == 0, modifier = modifier) {
+        EuLabel(if (ran > 0) "Ran" else "Run now")
+    }
 }
 
 // ── Settings › Routines ──────────────────────────────────────────────────────
@@ -122,6 +142,7 @@ fun RoutinesScreen(
     onOpen: (String) -> Unit,
     onNew: () -> Unit,
     modifier: Modifier = Modifier,
+    onRunNow: ((Routine) -> Unit)? = null,
 ) {
     val names = remember(choices) { choices.associate { it.uid to it.name } }
     Column(modifier.fillMaxSize()) {
@@ -136,11 +157,15 @@ fun RoutinesScreen(
             )
             Spacer(Modifier.height(8.dp))
             routines.forEach { r ->
-                EuNavRow(
-                    label = r.name.ifBlank { "Untitled routine" } + if (r.enabled) "" else " (off)",
-                    about = Routines.describe(r.trigger) { names[it] } + stepsSummary(r, names),
-                    onClick = { onOpen(r.uid) },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    EuNavRow(
+                        label = r.name.ifBlank { "Untitled routine" } + if (r.enabled) "" else " (off)",
+                        about = Routines.describe(r.trigger) { names[it] } + stepsSummary(r, names),
+                        onClick = { onOpen(r.uid) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (onRunNow != null) RoutineRunNowButton(enabled = r.steps.isNotEmpty(), onRun = { onRunNow(r) })
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             }
             Spacer(Modifier.height(16.dp))
@@ -241,6 +266,12 @@ fun RoutineEditorScreen(
 
     Column(modifier.fillMaxSize()) {
         EuTopBar(if (original == null) "New routine" else "Routine", onBack = { leave() }) {
+            // RUN NOW runs the routine as it stands on this screen: what was
+            // changed is saved first (as leaving would), then it runs.
+            RoutineRunNowButton(enabled = d.steps.isNotEmpty(), onRun = {
+                if (d != original) { host.save(d); original = d; initial = d }
+                host.runNow(d)
+            })
             if (original != null) IconButton(onClick = { askDelete = true }) { EuDeleteIcon("Delete routine") }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {

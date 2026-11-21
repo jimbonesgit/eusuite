@@ -130,6 +130,25 @@ class RoutineEngine @Inject constructor(
         rescheduleLocked()
     }
 
+    /**
+     * RUN NOW (James, 2026-11-21): [routine]'s steps at once, through [fire] —
+     * the very path a scheduled slot takes — under a by-hand slot
+     * (Routines.handSlotLabel), so each press records its own rows and no
+     * scheduled slot is spent. The schedule and its "handled through" mark
+     * are not touched. eumeter is in front, so an Ask opens straight away.
+     * A routine kept in a room never runs here (§5.3), as a scheduled one.
+     */
+    fun runNow(routine: Routine) {
+        if (!routine.isGeneral) return
+        scope.launch {
+            mutex.withLock {
+                val now = System.currentTimeMillis()
+                val date = Instant.ofEpochMilli(now).atZone(zone()).toLocalDate()
+                runCatching { fire(routine, now, date, Routines.handSlotLabel(now), direct = true) }
+            }
+        }
+    }
+
     // ── Family triggers (R2) ─────────────────────────────────────────────
 
     private val ledger = com.eumeter.common.FamilyTriggers.Ledger().apply { load(prefs.getString(KEY_LEDGER, null)) }

@@ -187,4 +187,13 @@ class RoutineTest {
         assertFalse(Routines.isRoutineKey("routine:"))
         assertTrue(Routines.isRoutineKey("routine:abc"))
     }
+
+    @Test
+    fun `a run by hand is its own slot, never a scheduled one`() {
+        val t = 1_800_000_000_000L
+        assertEquals("h@$t", Routines.handSlotLabel(t))
+        assertTrue(Routines.handSlotLabel(t) != Routines.handSlotLabel(t + 1))
+        val day = LocalDate.of(2027, 1, 15)
+        assertFalse(Routines.handSlotLabel(t) == Routines.timeSlotLabel(day, RoutineTrigger.Time(17, 0)))
+    }
 }

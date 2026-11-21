@@ -432,6 +432,43 @@ the code and the tests. No device was used, and the record was not read.
 15. **String and multiple-choice value dialogs:** Save with nothing typed does nothing, without a word. Duration disables its button instead. One behaviour for all three?
 16. **"no entries" label** in the log's per-metric rows, and the "Nothing opened here yet" heading in search, label an absence.
 
+### Jim's decisions on the proposals (2026-11-21)
+
+- **1. Room captures: Jim's decision, no change.** Captures made in a
+  room keep going to the main record unless the room's settings (room
+  settings › Go to) say otherwise. This is Jim's call on where data
+  lives (`RoomCaptureScope.kt`), not an oversight.
+- **9. Routines get "Run now": done.** On the phone and the desktop, each
+  routine's row in Settings › Routines and the top bar of its editor carry
+  one shared control, "Run now" (`RoutineRunNowButton`, ui-core
+  `routine/RoutineScreens.kt`; ghosted while the routine has no steps,
+  reads "Ran" for a moment after a press). It runs the steps at once
+  through the engine's own firing path (`RoutineEngine.runNow` on the
+  phone, `DesktopRoutineEngine.runNow` on the desktop, both calling the
+  same `fire` a scheduled slot calls), under a by-hand slot
+  (`Routines.handSlotLabel`), so each press records its own rows and no
+  scheduled slot is spent. The schedule and its "handled through" mark are
+  untouched. From the editor, unsaved changes are saved first and the
+  routine runs as shown. Record rows appear under Recent with Undo; an Ask
+  opens at once on the phone, and waits in the window on the desktop.
+  Tests: desktop `DesktopRoutinesTest` (Run now records, asks, leaves the
+  schedule mark alone, a second press is its own run, 17:00 still fires),
+  ui-core `RoutineTest` (hand slot label).
+- **11. Done on an early "also" nudge: fixed as Jim asked** ("if another
+  reminder is coming, don't clear it until the actual reminder and time
+  pass"). Done on a notification now answers only that nudge. The item
+  leaves the set only when none of its live times is still to come
+  (shared rule `reminderIndexDoneTakesOut`, ui-core
+  `time/ReminderSpecs.kt`, used by the phone's `ReminderEngine.respond`).
+  So the main time still fires, and Done on *that* one clears the item.
+  The manager's own check still marks the item done at once, since that is
+  the person's say. Nothing in scheduling or ringing changed: the fired
+  one-off still stands itself down, and the main time stays armed and
+  scheduled. euclock reads the same row through the seam, so it shows the
+  main time still coming. The desktop has no Done on its notifications
+  (only the manager's check), so it needs no change. Tests: ui-core
+  `ReminderEarlyDoneTest`.
+
 ### Phone checks needed (nothing here ran on a device)
 
 - Fresh install: "Add a tile" opens the chooser; the two "what you have" rows are ghosted.
@@ -445,6 +482,15 @@ the code and the tests. No device was used, and the record was not read.
 - Settings day change: type "4am": saved as 04:00; type "x": red; leave: shows the saved time.
 - Search everything with eufiles folder lists present: typing stays smooth.
 - Log on a long record: scrolling and deleting feel steady.
+- Routines: Settings › Routines, press "Run now" on a routine's row: its
+  values appear in the record and under Recent (Undo works); an Ask opens
+  its input. In the editor, change something, press "Run now": the change
+  is kept and the routine runs. Its next scheduled time still fires.
+- Reminder with an early "also": "Call mum" at 18:00 plus a separate
+  reminder at 17:30. At 17:30 press Done on the notification: the
+  reminder stays in the manager (and in euclock) with 18:00 next, and
+  18:00 notifies. Press Done then: it leaves the set (Restore in History
+  brings it back).
 
 ## eumessages, euhome, eusync — everyday use (2026-11-21)
 

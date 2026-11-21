@@ -261,6 +261,21 @@ class DesktopRoutineEngine(
         persist()
     }
 
+    /**
+     * RUN NOW (Jim, 2026-11-21): [routine]'s steps at once, through [fire] —
+     * the path a scheduled slot takes — under a by-hand slot
+     * (Routines.handSlotLabel), so each press records its own rows. The
+     * schedule and the "handled through" mark are not touched. A routine
+     * kept in a room, or a room store, never runs here (§5.3).
+     */
+    @Synchronized
+    fun runNow(routine: Routine) {
+        if (store.roomMode || !routine.isGeneral) return
+        val t = now()
+        val date = Instant.ofEpochMilli(t).atZone(zone()).toLocalDate()
+        runCatching { fire(routine, t, date, Routines.handSlotLabel(t)) }
+    }
+
     /** What [app]'s triggers routines use here (answered to that app alone). */
     fun wantedBy(app: String): List<FamilyTriggers.Want> = Routines.wantsOf(live(), app)
 

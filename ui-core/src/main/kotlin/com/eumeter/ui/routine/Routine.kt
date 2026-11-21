@@ -303,6 +303,13 @@ object Routines {
     /** Label of a time trigger's slot — what its entries' uids are derived from. */
     fun timeSlotLabel(date: LocalDate, t: RoutineTrigger.Time): String = "t@${date.format(DATE)}@${t.hhmm}"
 
+    /**
+     * Label of a run BY HAND ("Run now", docs/ROUTINES.md §2): the moment of
+     * the press. Each press is its own slot — a second press records again,
+     * and a hand run never stands in for (or blocks) a scheduled slot.
+     */
+    fun handSlotLabel(at: Long): String = "h@$at"
+
     /** Label of an alarm firing: the alarm, the local date and the ring's time. */
     fun alarmSlotLabel(alarmMetricUid: String, ringAt: Long, zone: ZoneId): String {
         val z = Instant.ofEpochMilli(ringAt).atZone(zone)

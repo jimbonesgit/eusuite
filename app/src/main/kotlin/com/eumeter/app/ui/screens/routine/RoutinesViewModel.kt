@@ -30,6 +30,7 @@ class RoutinesViewModel @Inject constructor(
     private val catalog: RoutineCatalog,
     private val metricRepository: MetricRepository,
     private val logMetricEntry: LogMetricEntryUseCase,
+    private val engine: com.eumeter.app.data.routine.RoutineEngine,
 ) : ViewModel() {
     val routines: StateFlow<List<Routine>> = store.routines
     val recent: StateFlow<List<RoutineStore.Recent>> = store.recent
@@ -81,6 +82,9 @@ class RoutinesViewModel @Inject constructor(
     }
 
     fun save(r: Routine) { viewModelScope.launch(Dispatchers.IO) { store.save(r) } }
+
+    /** Run now: the engine's own firing path, at once; the schedule is untouched. */
+    fun runNow(r: Routine) = engine.runNow(r)
 
     fun delete(uid: String) { viewModelScope.launch(Dispatchers.IO) { store.delete(uid) } }
 

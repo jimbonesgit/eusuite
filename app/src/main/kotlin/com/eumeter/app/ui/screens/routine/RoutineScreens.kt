@@ -40,6 +40,7 @@ private class PhoneRoutineHost(private val vm: RoutinesViewModel) : RoutineHost 
     override fun delete(uid: String) = vm.delete(uid)
     override suspend fun entryLive(uid: String) = vm.entryLive(uid)
     override fun undo(entryUid: String, done: () -> Unit) = vm.undo(entryUid, done)
+    override fun runNow(r: Routine) = vm.runNow(r)
 }
 
 /** Settings › Routines. */
@@ -53,7 +54,7 @@ fun RoutinesScreen(
     val routines by viewModel.routines.collectAsStateWithLifecycle()
     val choices by viewModel.choices.collectAsStateWithLifecycle()
     val shared = remember(choices) { choices.map { it.shared() } }
-    com.eumeter.ui.routine.RoutinesScreen(routines, shared, onBack, onOpen, onNew, Screen)
+    com.eumeter.ui.routine.RoutinesScreen(routines, shared, onBack, onOpen, onNew, Screen, onRunNow = viewModel::runNow)
 }
 
 /** A routine's editor; from an alarm's settings, a new one on that alarm. */

@@ -120,4 +120,52 @@ class DesktopRoutinesTest {
         assertTrue(e.wantedBy("euclock").isEmpty())
         assertNull(DesktopRoutines.get(s, "r2"))
     }
+
+    @Test
+    fun `Run now records at once through the firing path and leaves the schedule alone`() {
+        val s = store()
+        val awake = Ops.createMetric(s, "Awake", "BOOLEAN")
+        val mood = Ops.createMetric(s, "Mood", "INTEGER")
+        val r = Routine(
+            uid = "r3", name = "Evening", trigger = RoutineTrigger.Time(17, 0),
+            steps = listOf(
+                RoutineStep.Record("s1", awake.getString("uid"), RecordMode.TRUE),
+                RoutineStep.Ask("s2", mood.getString("uid")),
+            ),
+            createdAt = at(9, 0), updatedAt = at(9, 0),
+        )
+        DesktopRoutines.save(s, r)
+        s.editRow("settings", "routine:r3") { put("value", Routines.toJson(r)) }
+        var clock = at(16, 0)
+        val notes = mutableListOf<String>()
+        val stateFile = File(state, "run.json")
+        val e = DesktopRoutineEngine(s, notify = { t, _ -> notes += t }, stateFile = stateFile, now = { clock }, zone = { zone })
+        e.tick()                                   // first look at 16:00
+        val handledBefore = stateFile.readText()
+
+        e.runNow(r)                                // by hand at 16:00
+        val hand = SyncStamp.routineFireUid("r3", "s1", Routines.handSlotLabel(at(16, 0)))
+        val row = s.row(T.ENTRIES, hand)
+        assertNotNull(row)
+        assertEquals(true, row!!.optBoolean("valueBool"))
+        assertEquals(at(16, 0), row.optLong("timestamp"))
+        assertTrue(row.optString("note").startsWith(Routines.NOTE_MARK))
+        assertEquals(listOf("Evening: Mood"), notes)   // the Ask step ran too
+        assertTrue(DesktopRoutines.recent.value.any { it.entryUid == hand })
+        assertEquals(handledBefore, stateFile.readText())   // the schedule's mark untouched
+        assertEquals("17:00", (DesktopRoutines.get(s, "r3")!!.trigger as RoutineTrigger.Time).hhmm)
+
+        // a second press is its own run
+        clock = at(16, 1)
+        e.runNow(r)
+        assertEquals(2, s.rows(T.ENTRIES).count { it.optString("metricUid") == awake.getString("uid") })
+
+        // the scheduled 17:00 slot still fires as before
+        clock = at(17, 0) + 20_000
+        e.tick()
+        val slot = SyncStamp.routineFireUid("r3", "s1", Routines.timeSlotLabel(LocalDate.of(2026, 11, 20), RoutineTrigger.Time(17, 0)))
+        assertNotNull(s.row(T.ENTRIES, slot))
+        assertEquals(3, s.rows(T.ENTRIES).count { it.optString("metricUid") == awake.getString("uid") })
+        DesktopRoutines.asks.value.forEach { DesktopRoutines.answered(it.id) }
+    }
 }

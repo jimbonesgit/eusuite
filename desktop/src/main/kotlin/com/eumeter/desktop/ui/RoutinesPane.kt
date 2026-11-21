@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /*
@@ -47,6 +48,11 @@ private class DeskRoutineHost(private val store: DesktopStore) : RoutineHost {
     override fun delete(uid: String) = DesktopRoutines.delete(store, uid)
     override suspend fun entryLive(uid: String) = DesktopRoutines.entryLive(store, uid)
     override fun undo(entryUid: String, done: () -> Unit) { DesktopRoutines.undo(store, entryUid); done() }
+    /** Run now: the running engine's own firing path (one made for the press when none runs), off the window's thread. */
+    override fun runNow(r: Routine) {
+        val engine = com.eumeter.desktop.FamilyDoor.routines ?: com.eumeter.desktop.store.DesktopRoutineEngine(store)
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { runCatching { engine.runNow(r) } }
+    }
 }
 
 /** The triggers the running desktop family apps offer, in the family's order (EuApps.ALL). */
@@ -94,6 +100,7 @@ fun RoutinesPane(store: DesktopStore, onClose: () -> Unit) {
                 onBack = onClose,
                 onOpen = { editing = it },
                 onNew = { creating = true },
+                onRunNow = host::runNow,
             )
         }
     }
