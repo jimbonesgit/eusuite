@@ -21,6 +21,15 @@ package com.eumeter.common
 object UseRows {
     const val HEADER = "kind,subject,start,end,tzOffsetMin,tzId,value"
 
+    /**
+     * The header of a file whose rows say WHAT THEY REFER TO (Jim,
+     * 2026-11-21: "why would anyone ever want time data without the thing it
+     * refers to"): [HEADER] + `label` — a stopwatch's or timer's name, an
+     * alarm's label. Written only when a row has one, so the streams that
+     * have none (messages-use, weather-use) keep their files as they were.
+     */
+    const val HEADER_LABELLED = "$HEADER,label"
+
     /** One occurrence. start/end epoch ms (a moment has start == end); value is the stream's own unit (1 for a count). */
     data class Row(
         val kind: String,
@@ -30,19 +39,22 @@ object UseRows {
         val tzOffsetMin: Int?,
         val tzId: String?,
         val value: Long = 1L,
+        /** What the row refers to, in the person's own words ("Reading", "Pasta", "Take pills"); "" = nothing named. */
+        val label: String = "",
     ) {
         val localDate: String get() = localDate(start, tzOffsetMin)
     }
 
-    fun line(r: Row): String = Csv.line(listOf(
+    fun line(r: Row, labelled: Boolean = r.label.isNotEmpty()): String = Csv.line(listOf(
         r.kind, r.subject, r.start.toString(), r.end.toString(),
         r.tzOffsetMin?.toString().orEmpty(), r.tzId.orEmpty(), r.value.toString(),
-    ))
+    ) + if (labelled) listOf(r.label) else emptyList())
 
-    /** A whole day's file: the header, then one row a line. */
+    /** A whole day's file: the header, then one row a line ([HEADER_LABELLED] when any row names its thing). */
     fun file(rows: List<Row>): String = buildString {
-        append(HEADER).append('\n')
-        rows.sortedBy { it.start }.forEach { append(line(it)).append('\n') }
+        val labelled = rows.any { it.label.isNotEmpty() }
+        append(if (labelled) HEADER_LABELLED else HEADER).append('\n')
+        rows.sortedBy { it.start }.forEach { append(line(it, labelled)).append('\n') }
     }
 
     fun parse(text: String): List<Row> = Csv.parse(text, ',').mapNotNull { p ->
@@ -53,6 +65,7 @@ object UseRows {
             p[3].toLongOrNull() ?: return@mapNotNull null,
             p.getOrNull(4)?.toIntOrNull(), p.getOrNull(5)?.takeIf { it.isNotBlank() },
             p.getOrNull(6)?.toLongOrNull() ?: 1L,
+            p.getOrNull(7).orEmpty(),
         )
     }
 
@@ -84,7 +97,7 @@ object UseRows {
     val MESSAGES = Stream("messages-use", "messagesUse")
     /** euweather: what the weather was where the person was, hour by hour. */
     val WEATHER = Stream("weather-use", "weatherUse")
-    /** euclock: one row per stopwatch run and per lap (and, only where euclock rings alone, per own timer and alarm ring) — [ClockUse]. */
+    /** euclock: one row per stopwatch run and per lap (and, only where euclock rings alone, per own timer and alarm ring), each with the name of what it was — [ClockUse]. */
     val CLOCK = Stream("clock-use", "clockUse")
 
     /**

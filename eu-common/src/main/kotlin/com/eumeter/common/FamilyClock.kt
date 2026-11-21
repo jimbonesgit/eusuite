@@ -34,6 +34,15 @@ import org.json.JSONObject
  *  - [OP_ANSWERS] arg "<fromMs>..<toMs>" → [Answer] rows: each alarm ring in
  *                 the window — answered or not, how fast, how many snoozes
  *                 (euclock's data page).
+ *  - [OP_METRICS] arg [MetricsAsk] → [MetricChoice] list: eumeter's DURATION
+ *                 metrics in the order they live (home page by page, then
+ *                 cabinets, then no tile — never A–Z), for euclock's picker;
+ *                 or a NEW duration metric by name (no tile).
+ *  - [OP_ENTRY]   arg [FamilyCapture.Entry] JSON with its metric → `{ok, uid}`:
+ *                 one run of a stopwatch TIED to that metric, logged by
+ *                 eumeter's own entry path (which decides the room). The
+ *                 person chose the metric in euclock's picker; that is the
+ *                 consent, so nothing asks again (docs/EUCLOCK.md §8).
  *
  * Replies carry their JSON under [KEY_JSON]. A null reply means "absent"
  * (eumeter not installed, older, or the caller not euclock) — euclock then
@@ -46,7 +55,9 @@ object FamilyClock {
     const val OP_DELETE = "clock-delete"
     const val OP_TIMER = "clock-timer"
     const val OP_ANSWERS = "clock-answers"
-    val OPS = listOf(OP_LIST, OP_EDIT, OP_ARM, OP_DELETE, OP_TIMER, OP_ANSWERS)
+    const val OP_METRICS = "clock-metrics"
+    const val OP_ENTRY = "clock-entry"
+    val OPS = listOf(OP_LIST, OP_EDIT, OP_ARM, OP_DELETE, OP_TIMER, OP_ANSWERS, OP_METRICS, OP_ENTRY)
 
     const val KEY_JSON = "json"
 
@@ -202,9 +213,12 @@ object FamilyClock {
         val alarms: String = "",
         /** The ring sound, eumeter's `alarmSound`: "" = random each ring, "system" = the phone's default alarm, else a sound URI. */
         val sound: String = "",
+        /** It has a tile in eumeter (home or a cabinet): a timer's tile is then a widget of the same timer. */
+        val tile: Boolean = false,
     ) {
         fun toJson(): JSONObject = JSONObject().apply {
             put("uid", uid); put("kind", kind.name); put("name", name); put("armed", armed)
+            if (tile) put("tile", true)
             next?.let { put("next", it) }
             if (rings.isNotEmpty()) put("rings", JSONArray(rings))
             if (times.isNotEmpty()) put("times", JSONArray().apply { times.forEach { put(it.toJson()) } })
@@ -247,6 +261,7 @@ object FamilyClock {
                     ringing = o.optBoolean("ringing", false),
                     alarms = o.optString("alarms", ""),
                     sound = o.optString("sound", ""),
+                    tile = o.optBoolean("tile", false),
                 )
             }
         }
@@ -296,9 +311,12 @@ object FamilyClock {
         val alarms: String? = null,
         /** The ring sound (alarm or timer), eumeter's `alarmSound` vocabulary ([Item.sound]); "" = back to random. */
         val sound: String? = null,
+        /** true: give it a tile on eumeter's main home when it has none (a timer "On eumeter's home"). */
+        val tile: Boolean? = null,
     ) {
         fun toJson(): String = JSONObject().apply {
             uid?.let { put("uid", it) }
+            tile?.let { put("tile", it) }
             put("kind", kind.name)
             name?.let { put("name", it) }
             times?.let { t -> put("times", JSONArray().apply { t.forEach { put(it.toJson()) } }) }
@@ -330,10 +348,54 @@ object FamilyClock {
                     text = if (o.has("text")) o.optString("text") else null,
                     alarms = if (o.has("alarms")) o.optString("alarms") else null,
                     sound = if (o.has("sound")) o.optString("sound") else null,
+                    tile = if (o.has("tile")) o.optBoolean("tile") else null,
                 )
             }.getOrNull()
         }
     }
+
+    /**
+     * ONE OF EUMETER'S DURATION METRICS, as euclock's picker lists it
+     * ([OP_METRICS]): its record uid, its name, and WHERE IT LIVES ("Home ·
+     * page 1", a cabinet's path, "No tile") — the picker's groups, in the
+     * order eumeter gives them.
+     */
+    data class MetricChoice(val uid: String, val name: String, val place: String = "") {
+        fun toJson(): JSONObject = JSONObject().put("uid", uid).put("name", name).apply { if (place.isNotBlank()) put("place", place) }
+        companion object {
+            fun listJson(rows: List<MetricChoice>): String = JSONObject().put("metrics", JSONArray().apply { rows.forEach { put(it.toJson()) } }).toString()
+            fun parseList(text: String?): List<MetricChoice>? = runCatching {
+                val a = JSONObject(text ?: return null).optJSONArray("metrics") ?: return null
+                (0 until a.length()).mapNotNull { i ->
+                    val o = a.optJSONObject(i) ?: return@mapNotNull null
+                    MetricChoice(o.optString("uid").ifBlank { return@mapNotNull null }, o.optString("name"), o.optString("place", ""))
+                }
+            }.getOrNull()
+        }
+    }
+
+    /** [OP_METRICS]'s arg: list them, or make a new duration metric called [name] (eumeter frees the name). */
+    data class MetricsAsk(val newName: String? = null) {
+        fun toJson(): String = JSONObject().apply { put("do", if (newName != null) "new" else "list"); newName?.let { put("name", it) } }.toString()
+        companion object {
+            fun parse(text: String?): MetricsAsk? = runCatching {
+                val o = JSONObject(text ?: "{}")
+                when (o.optString("do", "list")) {
+                    "new" -> MetricsAsk(o.optString("name").trim().take(80).ifBlank { "Stopwatch" })
+                    "list" -> MetricsAsk()
+                    else -> null
+                }
+            }.getOrNull()
+        }
+    }
+
+    /** [OP_ENTRY]'s arg: the capture `entry` shape, its metric named (an entry for a tie always names one). */
+    fun entryJson(e: FamilyCapture.Entry): String = e.toJson(EuApps.EUCLOCK.name).toString()
+
+    /** An [OP_ENTRY] arg read back; null unless it is an entry that names its metric. */
+    fun parseEntry(text: String?, now: Long = System.currentTimeMillis()): FamilyCapture.Entry? = runCatching {
+        FamilyCapture.Entry.parse(JSONObject(text ?: return null), now)?.takeIf { it.metricUid != null }
+    }.getOrNull()
 
     enum class Act { START, PAUSE, RESUME, STOP, DISCARD, EXTEND, QUICK;
         companion object { fun of(s: String?): Act? = entries.firstOrNull { it.name.equals(s, ignoreCase = true) } }

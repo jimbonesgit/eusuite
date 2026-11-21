@@ -20,8 +20,11 @@ package com.eumeter.common
  *             their own entries, so nothing is counted twice.
  *  - [SNOOZE] one snooze of an own alarm (value 1, a count).
  *
- * Never a run's name, never an alarm's words: times, lengths and the tags
- * the person gave.
+ * EVERY ROW SAYS WHAT IT WAS ([UseRows.Row.label]): the stopwatch's name,
+ * the timer's name, the alarm's label (Jim, 2026-11-21: "why would anyone
+ * ever want time data without the thing it refers to … eumeter is the
+ * private store of personal data"). Until then these rows held times and
+ * tags only; nothing of the person's is too private for their own record.
  */
 object ClockUse {
     const val RUN = "run"

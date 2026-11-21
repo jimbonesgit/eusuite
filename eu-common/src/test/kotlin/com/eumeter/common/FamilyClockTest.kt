@@ -158,4 +158,43 @@ class FamilyClockTest {
         assertNull(FamilyClock.soundOfPath(listOf("restore", "$h.wav")))
         assertNull(FamilyClock.soundOfPath(null))
     }
+
+    // ── 2026-11-21 redesign: the picker's metrics, the tied entry, names on the rows ──
+
+    @Test fun metricChoicesRoundTripInTheirOrder() {
+        val rows = listOf(FamilyClock.MetricChoice("b", "Reading", "Home · page 1"), FamilyClock.MetricChoice("a", "Piano", "No tile"))
+        assertEquals(rows, FamilyClock.MetricChoice.parseList(FamilyClock.MetricChoice.listJson(rows)))
+        assertNull(FamilyClock.MetricChoice.parseList("not json"))
+    }
+
+    @Test fun metricsAsksRoundTrip() {
+        assertEquals(FamilyClock.MetricsAsk(), FamilyClock.MetricsAsk.parse(FamilyClock.MetricsAsk().toJson()))
+        assertEquals(FamilyClock.MetricsAsk("Reading"), FamilyClock.MetricsAsk.parse(FamilyClock.MetricsAsk("Reading").toJson()))
+        assertNull(FamilyClock.MetricsAsk.parse("{\"do\":\"drop\"}"))
+    }
+
+    @Test fun aTiedEntryCarriesItsNameAndNeedsItsMetric() {
+        val e = FamilyCapture.Entry(secs = 754, at = 2_000_000L, start = 1_000_000L, metricUid = "m1", name = "Reading", note = "Reading · 18:02–18:15")
+        val back = FamilyClock.parseEntry(FamilyClock.entryJson(e))!!
+        assertEquals(e, back)
+        assertNull(FamilyClock.parseEntry(FamilyClock.entryJson(e.copy(metricUid = null))))
+    }
+
+    @Test fun editTileAndItemTileRoundTrip() {
+        val e = FamilyClock.Edit(uid = "t", kind = FamilyClock.Kind.TIMER, tile = true)
+        assertEquals(e, FamilyClock.Edit.parse(e.toJson()))
+        val i = FamilyClock.Item("t", FamilyClock.Kind.TIMER, "Tea", true, null, tile = true)
+        assertEquals(i, FamilyClock.Item.from(i.toJson()))
+    }
+
+    @Test fun useRowsCarryTheNameOnlyWhereThereIsOne() {
+        val named = UseRows.Row(ClockUse.RUN, "", 1000L, 61_000L, 60, "Europe/Paris", 60, label = "Reading, aloud")
+        val text = UseRows.file(listOf(named))
+        assertTrue(text.startsWith(UseRows.HEADER_LABELLED + "\n"))
+        assertEquals(listOf(named), UseRows.parse(text))
+        // a stream with no names keeps its old shape, and old files read as before
+        val plain = named.copy(label = "")
+        assertTrue(UseRows.file(listOf(plain)).startsWith(UseRows.HEADER + "\n"))
+        assertEquals(listOf(plain), UseRows.parse(UseRows.file(listOf(plain))))
+    }
 }
