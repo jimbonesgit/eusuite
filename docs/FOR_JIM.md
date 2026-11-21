@@ -13,11 +13,8 @@ Last updated 2026-11-21.
 | What | Where to look | What I need |
 |---|---|---|
 | **euoffice: what to change after a first try** | `docs/EUOFFICE.md` §6 "Likely changes Jim may want" | nothing until you've used it; then the ones you want |
-| **euoffice: the intro documents** | `docs/EUOFFICE.md` §6.3, §10 | keep ODF (as now, translated), Office files in English only, or one per language |
-| **euoffice: Word's "Simple Markup"** | `docs/EUOFFICE.md` §14.1 | the engine has no such view; yes/no to trying a one-line engine patch (change bars kept while the changes are hidden) |
 | **euview: annotating** | `docs/EUVIEW.md`, "Decisions still open" | Zotero sync is settled (Zotero's own apps). Only open: do you also want marking up PDFs inside euview (written into the PDF)? Default: no, Zotero does it. |
 | **euview: background audio** | `docs/WALKTHROUGH_2026-11-21.md`, euview | lock-screen audio controls need a permission euview doesn't have by rule. Allow it, or keep the rule? |
-| **eubrowser: options findable** | `docs/WALKTHROUGH_2026-11-21.md`, eubrowser | put "eubrowser options…", "Bring over from Firefox…", "Add an ad blocker…" in the browser's own menu (today: launcher right-click only)? |
 | **eumeter: room captures** | `docs/WALKTHROUGH_2026-11-21.md`, eumeter | pulses, quick notes, audio made inside a room go to the main record unless the room says otherwise. Should the default be the room? |
 | **eumeter: routines "Run now"** | same | want one? |
 | **eumeter: early "also" reminder** | same | Done on an early "also" nudge also cancels the main time. Keep, or Done only that nudge? |

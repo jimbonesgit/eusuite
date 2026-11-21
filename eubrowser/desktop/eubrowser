@@ -33,6 +33,9 @@ lay "$LAYER/eubrowser.cfg"  "$FX/eubrowser.cfg"
 for f in "$LAYER"/eulock/*.sys.mjs; do lay "$f" "$FX/eubrowser-eulock/$(basename "$f")"; done
 # eumessages sending: the same way (inert until its switch is on).
 for f in "$LAYER"/eumessages/*.sys.mjs; do lay "$f" "$FX/eubrowser-eumessages/$(basename "$f")"; done
+# eubrowser's own actions in the app menu and Tools (eubrowser options…,
+# Bring over from Firefox…, Add an ad blocker…): the same way.
+for f in "$LAYER"/menu/*.sys.mjs; do lay "$f" "$FX/eubrowser-menu/$(basename "$f")"; done
 # eumessages' own unseen instance (eumessages-desktop, Own.kt): the engine
 # with the layer laid as above, on a profile that is eumessages' own, with
 # none of eubrowser's first-open questions, options or hand-offs. The
@@ -83,6 +86,9 @@ pull_in "$PROFILE/chrome/userContent.css" eubrowser-content.css
 # --name: the window class (X11) and app id (Wayland) — what ties the
 # windows to eubrowser.desktop and so to eubrowser's icon, and what keeps
 # it a separate program from any Firefox that is also running.
+# The menu actions (layer/menu) call this launcher back; eumessages' unseen
+# instance (above) never gets this, so it shows no eubrowser menu items.
+export EUBROWSER_LAUNCHER="$(readlink -f "$0")"
 run=("$FX/firefox" --name eubrowser --class eubrowser --profile "$PROFILE")
 
 # Switches changed in "eubrowser options…" wait in options-pending.json:

@@ -97,6 +97,38 @@ still sees it on and keeps the old colours until it is turned off and on
 again — nothing is rewritten for them. Checked by hand against `is_on`
 (new values, old values, a mix, none); not through a real start.
 
+## eubrowser's own actions in the browser's menus (Jim, 2026-11-21)
+
+"eubrowser options…", "Bring over from Firefox…" and "Add an ad blocker…"
+were only on the launcher icon's right-click (`eubrowser.desktop`, where they
+stay). Now also inside the browser: the app menu (≡), right under Settings,
+and the menu bar's Tools menu (Alt), at its end. `desktop/layer/menu/
+EubrowserMenu.sys.mjs`, loaded by `eubrowser.cfg` like the eulock module —
+Firefox's files untouched; the items are added to the app menu's view
+(found through Firefox's own `PanelMultiView.getViewNode`, in its template
+or in the window) and one window-wide `command` listener acts on our ids.
+
+- **eubrowser options…** runs the launcher's `--options` (the same window).
+- **Bring over from Firefox…** can only copy while eubrowser is closed (the
+  carry-over refuses a profile in use). From inside it asks "eubrowser will
+  close, ask you what to bring over, then open again", starts a small waiter
+  (`/bin/sh`, outlives the browser), and quits eubrowser; once the process
+  has ended the waiter runs the launcher's `--carry-over`, which asks its own
+  question, copies, and starts eubrowser again. If quitting is called off
+  (a "close tabs?" question cancelled), the waiter gives up after a minute.
+- **Add an ad blocker…** opens the same add-on page as the launcher action,
+  in a new tab.
+
+Only in eubrowser's own windows: the launcher exports `EUBROWSER_LAUNCHER`
+(itself) and the module adds nothing without it, so eumessages' unseen
+instance (`--for-eumessages`) has no such items. Plain English labels, like
+the launcher's. Android: nothing to add — there is no options window or
+carry-over on Android, and Firefox's own menu already has Extensions.
+Checked: the launcher lays the module beside a stand-in engine and passes
+`EUBROWSER_LAUNCHER` (not in eumessages mode); the module and `.cfg` parse.
+**Not yet seen in a real eubrowser** (no install or launch was made):
+Jim, open ≡ and Tools after the next `install.sh`.
+
 ## Filling logins from eulock (Jim, 2026-11-15)
 
 Two switches in the options window, area "Passwords", both off until chosen:
