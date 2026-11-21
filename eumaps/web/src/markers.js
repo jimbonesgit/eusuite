@@ -103,9 +103,21 @@ export function legendKey({ hasQuery, general = false, likely = 0 }) {
 
 const COLOUR_WORD = { restaurant: 'amber', cafe: 'latte', bar: 'red-orange', quick: 'green', shop: 'brown' };
 
+/**
+ * THE ORDER in a few words, shown quietly under the list's header (the legend has the whole rule) —
+ * exactly what search.js sorts by (THE ORDER there). sort: 'evidence' (Recommended) | 'nearest' | 'google'.
+ */
+export function orderWords({ hasQuery, sort, general = false, any = false, cats = false }) {
+  if (sort === 'nearest') return 'Nearest first';
+  if (sort === 'google' && hasQuery) return 'In Google’s order';
+  const first = hasQuery ? (any ? 'Most of your words' : 'Surest match') : cats ? 'Best fit' : '';
+  return first ? `${first}, then open now, then nearest` : 'Open now first, then nearest';
+}
+
+const OPEN_RULE = 'open now first, then hours unknown, then closed now';
 const SORT_RULE = {
-  evidence: 'Best match: the strongest evidence first, eased by distance — a place 2.5 km away gives up a quarter of its score.',
-  nearest: 'Nearest: by distance, closest first.',
+  evidence: `Recommended: places a tag or Google states it of first (not only their name, nor a narrower kind: cake for “bakery”); then ${OPEN_RULE}; then nearest.`,
+  nearest: 'Nearest: by distance, closest first, open or not.',
   google: 'Google rank: in the order Google returned them; the rest by evidence.',
 };
 
@@ -133,11 +145,14 @@ export function legendLines({ hasQuery, sort, mode, fromMe, minutes = '', fromNa
     ? 'Gold is the place whose card is open. Violet is a place known only from Google. The rest are amber or orange.'
     : `By kind of place: ${CATEGORIES.map((c) => `${c.label.toLowerCase()} ${COLOUR_WORD[c.id]}`).join(', ')}. Gold is the place whose card is open; violet, a place known only from Google.`]);
   lines.push(['Names', `The first ${LABEL_TOP_N} in the list are named at any zoom; from zoom ${LABEL_ALL_ZOOM} every result is, where its name has room.`]);
+  const near = minutes ? 'the minutes it takes' : 'distance';
   lines.push(['Order', hasQuery && general
-    ? `Match strength first: places that are what you searched or whose tags state it, then likely ones — “what it is for” before “usually” before “sometimes”. Then, for places people visit (sights, museums, stations), how prominent the place is: a Wikidata entry, a Wikipedia article, heritage listing, being a transport hub. Then ${minutes ? 'the minutes it takes' : 'distance'}. For everyday needs (a pharmacy, a cash machine, toilets) nearness decides straight after match strength.${sort === 'nearest' ? ' Sorted Nearest: within each strength, simply the closest first.' : ''}`
+    ? `Match strength first: places that are what you searched or whose tags state it, then likely ones — “what it is for” before “usually” before “sometimes”. Then, for places people visit (sights, museums, stations), how prominent the place is: a Wikidata entry, a Wikipedia article, heritage listing, being a transport hub. ${sort === 'nearest' ? `Sorted Nearest: within each strength, by ${near}.` : `Then ${OPEN_RULE}. Then ${near}; for everyday needs (a pharmacy, a cash machine, toilets) nearness decides straight after match strength and open now.`}`
     : hasQuery
-    ? `Places that say what you searched come first, then “could be”, then related. Within each: ${sort === 'nearest' && minutes ? 'Nearest: by the minutes it takes, fewest first; equal minutes by distance.' : SORT_RULE[sort] || SORT_RULE.evidence}`
-    : `Without a search the list is by ${minutes ? 'the minutes it takes' : 'distance'} from ${fromName || (fromMe ? 'you' : 'the middle of the searched area')}, closest first.`]);
+    ? `Places that say what you searched come first, then “could be”, then related (each under its heading). Within each: ${sort === 'nearest' ? `Nearest: by ${near}, open or not.` : sort === 'google' ? SORT_RULE.google : `${SORT_RULE.evidence.replace(/nearest\.$/, `${near}.`)}`}`
+    : sort === 'nearest'
+    ? `Without a search: by ${near} from ${fromName || (fromMe ? 'you' : 'the middle of the searched area')}, closest first, open or not.`
+    : `Without a search (Recommended): ${OPEN_RULE}; within each, by ${near} from ${fromName || (fromMe ? 'you' : 'the middle of the searched area')}, closest first.`]);
   if (minutes) lines.push(['Minutes', minutes]);
   if (mode) lines.push(['Area', mode === 'rigid'
     ? 'Searched: exactly what the map showed when you tapped “Search this area”.'

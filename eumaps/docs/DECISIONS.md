@@ -616,7 +616,8 @@ broader" is now for what was asked or a dish's own cuisine; a suggestion
 counts where the place says it. A Späti is a shop kind, not a Berlin dish
 (it suggested German, Kebab, Street food).
 
-**Best match eases by distance.** The search reaches 2.5 km; equal evidence at
+**Best match eases by distance.** (Superseded 2026-11-21: one rule, "Recommended" —
+see the end of this file.) The search reaches 2.5 km; equal evidence at
 the corner lists above equal evidence across town (up to a quarter off at the
 far edge). Nearest is unchanged.
 
@@ -739,7 +740,8 @@ a mirror).
 Google's delivery flag is in its paid tier and is not read.
 
 **Smaller things.** Sort pills: "Best match" hides without a query (there is
-no evidence to sort by; the list is by distance and Nearest is lit). The count
+no evidence to sort by; the list is by distance and Nearest is lit — superseded
+2026-11-21: "Recommended" always, open now first). The count
 reads "6 answers" / "216 places". An empty list without a query says "No food
 places around here". Stale hours say "hours may be old" instead of a dot.
 Attribution starts folded to ⓘ. Buttons in sheets no longer render as
@@ -1237,4 +1239,48 @@ back to anyone you dont share it with." And: "a lot of hours are also wrong."
   goes to the phone's default or its chooser.
 - Cost: without a Google id or a full address, Google Maps shows a dropped pin, not the place's card —
   the place is the one under the pin (the card's details say so). Never the wrong place is worth that.
+
+## 2026-11-21 — the list's order: one rule, said under the header (Jim: "isn't coherent")
+
+The order was a blend: "Best match" summed every piece of evidence and eased it by distance, so a
+place 600 m away with "pizza" in its name AND its tag led three pizzerias round the corner, whether
+open or not; without a search the list was by distance and the lit pill said Nearest while the sort
+said evidence. Now ONE rule (`searchPlaces`, THE ORDER in search.js), in three steps:
+
+1. **What you searched** — answers, then "could be", then related (the list's headings). Within
+   them: places a source STATES it of (an OpenStreetMap tag for exactly that — `cuisine=pizza`,
+   `shop=bakery`, hours past 23:00 — or Google's answer) before places only their name suggests or
+   whose tag is a narrower thing (`cuisine=cake` for "bakery"); a place found by its name that is not
+   food (a church) by how well known it is. Any of several words: more of your words first. Beyond
+   food: it IS the kind, then match strength, then (sights, stations) prominence — as before.
+2. **Open now, then hours unknown, then closed now** (the place's hours; Google's open-now when it
+   was asked and OSM has none).
+3. **Nearest**: the minutes it takes when known, else metres.
+
+- The pills are **Recommended** (the rule; the default, with or without a search) and **Nearest**
+  (step 1's headings, then step 3: open or not); **Google rank** as before.
+- Under the header the order is said in a few words (`orderWords` in markers.js), on the link that
+  opens the legend: "Open now first, then nearest" · "Surest match, then open now, then nearest" ·
+  "Most of your words, then …" · "Best fit, then …" (a category on) · "Nearest first". The legend's
+  Order line says the whole rule from the same constants.
+- What was given up: the evidence SCORE no longer orders the answers (two tags beat one tag only
+  through step 1's stated/not-stated); the old "eased by distance" is gone. A rating is not part of
+  the rule: most places have none (Google ratings come only through the proxy, on request).
+- Pinned orders in tests/general.test.js moved accordingly (Leipzig fixture, Wednesday noon).
+
+## 2026-11-21 — what the dots mean, and dots in a crowd
+
+- Jim: the meaning of the dots' brightness was "stated nowhere … impenetrable" — information, not
+  contrast. The legend (ⓘ on the map, and the order's words under the list's header) now OPENS with a
+  key: each kind of dot drawn as the map draws it, with its meaning in words — before a search Open
+  now · Closed now · Hours unknown · Food shop · Its card is open · Known only from Google, and the
+  kind-of-place colours; with a search First 10 in the list · Further down · Likely · the card ·
+  Google (`legendKey`, from the numbers the map uses). The list rows and the card say
+  "hours unknown" (italic, muted) where nobody knows — it was "hours?" or nothing; the card's strip no
+  longer hides it. The colours themselves are unchanged.
+- Jim: "when its so dense [the map] should have smaller circles". Dots are drawn smaller zoomed out
+  and where places crowd (`DOT_SCALE`, `crowding`, `scaledByZoom` in markers.js): at zoom 12 55% of
+  their size, 85% at 15, full from 17; a place with 6 or more others within 40 m shrinks a further
+  40% (20% at 15); never under 2 px. The finger's target (16 px, nearest dot wins) is unchanged. The
+  legend's Size line says so.
 

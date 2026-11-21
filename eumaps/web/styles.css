@@ -373,6 +373,8 @@ details.more[open] > summary::before { content: '▾ '; }
 #from-pill .ic { flex: 0 0 auto; }
 .list-sub .link-btn + .link-btn { margin-left: 14px; }
 .list-sub .count { margin-right: auto; }
+/* The order's words: quiet, and they give way (ellipsis) before the count or the close button do. */
+#ranked-btn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .row .meta .late { color: var(--muted); }
 /* The card's "Getting there". */
 .go-modes, .go-handoff { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }

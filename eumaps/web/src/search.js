@@ -20,6 +20,8 @@ const DIRECT_ORIGINS = new Set(['typed', 'text', 'lexicon']);
 /** How strong one piece of evidence for a typed chip must be to make a place an answer
  *  (a sushi bag's faint Korean link must not make a sushi bar an answer to "korean"). */
 const DIRECT_MIN = 0.3;
+// A source STATES what was searched (the list's order puts these first): its own tag for it, not a narrower one (cake for bakery) nor a neighbour.
+const STATED_MIN = 0.5;
 
 /** Credit for a place tagged with a broader cuisine, by how many steps up it sits (1, 2, 3+). */
 const BROADER = [0, 0.4, 0.3, 0.2];
@@ -563,7 +565,7 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
       for (const id of a.cuisineIds) { if (id === chip.ref) { direct = { id, f: 1, c: 0.9 }; break; } if (desc.has(id) && !direct) direct = { id, f: 0.9, c: 0.85 }; }
       if (direct) {
         const v = a.cuisineById.get(direct.id);
-        push(SOURCES.OSM, direct.id === chip.ref ? `cuisine=${v}` : `cuisine=${v} (${knowledge.breadcrumb(chip.ref, direct.id)})`, chip.weight * direct.f, direct.c, { group: `OSM|cuisine:${v}` });
+        push(SOURCES.OSM, direct.id === chip.ref ? `cuisine=${v}` : `cuisine=${v} (${knowledge.breadcrumb(chip.ref, direct.id)})`, chip.weight * direct.f, direct.c, { group: `OSM|cuisine:${v}`, ...(direct.id === chip.ref ? {} : { narrower: true }) });
       } else {
         // A broader tag (cuisine=asian when searching Korean) is possible, not certain;
         // the nearer it sits (East Asian before Asian), the likelier.
@@ -863,33 +865,40 @@ export function searchPlaces(places, chips, filters, sort, ctx) {
       nameVia: vias.length ? (vias.every((e) => e.via === 'local') ? 'local' : 'other') : null,
       // It IS what was asked (its kind, or a tag that states it) — as against a name that merely holds the word.
       isIt: all.some((e) => e.tagged || (e.group === 'OSM|kind' && chipByKey.get(e.chip)?.general)),
+      // A source states it — OpenStreetMap's tags (cuisine, kind, hours…) or Google's answer — as against our reading of its name.
+      stated: all.some((e) => directKeys.has(e.chip) && e.source !== SOURCES.OURS && !e.tier && !e.narrower && e.weight * e.confidence >= STATED_MIN),
       prominence: prom ? prom.score : 0, strength: round(strength), likely: tier !== TIER.ANSWER && all.some((e) => e.likely) ? all.filter((e) => e.likely).sort((x, y) => x.hops - y.hops)[0].likely : null,
       place, score: round(score), evidence, distance, travel, arrive, direct, tier, steps: tier === TIER.ANSWER ? 0 : steps, hours: a.hoursEval, stale: a.stale, googleRank: rank || null, local: [...a.cuisineIds].some((id) => ctx.localCuisines.has(id)), localArea: localArea(a, ctx),
       termsMatched: termHits ? terms.filter((_, i) => termHits[i]).map((t) => t.raw) : null,
     });
   }
-  // Nearest is by the minutes it takes when they are known (a river in the way counts), else by metres.
+  // THE ORDER (Jim, 2026-11-21: "the way recommended places are decided … isn't coherent"). One rule,
+  // said under the list (markers.js orderWords) and in the legend; docs/DECISIONS.md 2026-11-21:
+  //   1. what you searched: answers, then "could be", then related (the list's headings) — and, within
+  //      them, the search's own match keys: more of your words (Any), how surely it IS the kind
+  //      asked for (beyond food), how well known a sight is;
+  //   2. Recommended only: open now, then hours unknown, then closed now;
+  //   3. nearest: the minutes it takes when known (a river in the way counts), else metres.
+  // Nearest is 1's groups (the headings) and 3; Google rank puts Google's order in place of the rest.
   const byDist = (x, y) => (x.travel && y.travel ? x.travel.min - y.travel.min : 0) || (x.distance ?? 1e12) - (y.distance ?? 1e12);
   const tier = (x, y) => x.tier - y.tier || (x.tier < TIER.RELATED ? x.steps - y.steps : 0); // answers first, whatever the sort
-  if (sort === 'nearest') results.sort((x, y) => tier(x, y) || byDist(x, y));
-  else if (sort === 'google') results.sort((x, y) => tier(x, y) || (x.googleRank || 999) - (y.googleRank || 999) || y.score - x.score || byDist(x, y));
-  else if (terms.length > 1 && match === 'any') results.sort((x, y) => tier(x, y) || y.termsMatched.length - x.termsMatched.length || y.score - x.score || byDist(x, y));
+  const byOpen = (x, y) => openRank(x) - openRank(y);
+  // Food: what a source states (a tag, Google) before what only its name suggests; a place that is not
+  // food, found here by its name (a church, a station), by how well known it is.
+  const stated = (x, y) => y.stated - x.stated || y.prominence - x.prominence;
+  let byMatch = hasQuery ? stated : () => 0;
+  if (terms.length > 1 && match === 'any') byMatch = (x, y) => y.termsMatched.length - x.termsMatched.length || stated(x, y);
   else if (generalSearch) {
     // Beyond food: how strong the match is (it IS one, a tag says so, usually, sometimes), then —
-    // for kinds people visit (museums, stations: kinds.json `rank`) — how prominent the place is,
-    // then how near. For everyday needs (a pharmacy, a cash machine) nearness decides at once.
+    // for kinds people visit (museums, stations: kinds.json `rank`) — how prominent the place is.
+    // (A pharmacy stands before a bar that is only CALLED "Apotheke".)
     const byProm = (r) => (knowledge.gkinds.get(r.place.kind)?.rank === 'prominence' ? Math.round(r.prominence * 5) : 0);
     const str = (r) => Math.round(r.strength * 10);
-    // (A pharmacy stands before a bar that is only CALLED "Apotheke".)
-    results.sort((x, y) => tier(x, y) || y.isIt - x.isIt || str(y) - str(x) || byProm(y) - byProm(x) || byDist(x, y));
-  } else {
-    // Best match: the evidence, eased by distance — the search reaches a few kilometres, and
-    // an equal pizzeria at the corner should not list under one across town. Close costs
-    // nothing; the far edge of the area gives up a quarter.
-    // (A place that is not food, found here by its name, also counts for how prominent it is: 0 for every food place.)
-    const eased = (r) => (r.score + 0.5 * r.prominence) * (1 - 0.25 * Math.min(1, (r.distance ?? 0) / 2500));
-    results.sort((x, y) => tier(x, y) || eased(y) - eased(x) || byDist(x, y));
+    byMatch = (x, y) => y.isIt - x.isIt || str(y) - str(x) || byProm(y) - byProm(x);
   }
+  if (sort === 'nearest') results.sort((x, y) => tier(x, y) || byDist(x, y));
+  else if (sort === 'google') results.sort((x, y) => tier(x, y) || (x.googleRank || 999) - (y.googleRank || 999) || y.score - x.score || byDist(x, y));
+  else results.sort((x, y) => tier(x, y) || byMatch(x, y) || byOpen(x, y) || byDist(x, y));
   return sort === 'nearest' || sort === 'google' ? results : localNamesFirst(results);
 }
 
@@ -900,11 +909,20 @@ export function searchPlaces(places, chips, filters, sort, ctx) {
  * language the later ones; each kind keeps its own order. Nothing else moves: a place that was
  * not found by its name, or that has no equal of the other kind, stays exactly where it was.
  */
+/** Open now 0, hours unknown 1, closed now 2 — by the place's own hours, else Google's open-now when it was asked. */
+export function openRank(r) {
+  const st = r.hours?.state;
+  if (st === 'open') return 0;
+  if (st === 'closed') return 2;
+  const g = r.place?.google?.currentOpeningHours?.openNow;
+  return g === true ? 0 : g === false ? 2 : 1;
+}
+
 function localNamesFirst(results) {
   const groups = new Map();
   results.forEach((r, i) => {
     if (!r.nameVia) return;
-    const k = `${r.tier}|${r.steps}|${r.score}|${r.prominence}|${r.isIt}|${r.termsMatched ? r.termsMatched.length : ''}`;
+    const k = `${r.tier}|${r.steps}|${r.score}|${r.prominence}|${r.isIt}|${r.stated}|${openRank(r)}|${r.termsMatched ? r.termsMatched.length : ''}`;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(i);
   });

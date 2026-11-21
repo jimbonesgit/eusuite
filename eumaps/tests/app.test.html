@@ -152,7 +152,8 @@
           [...d.querySelectorAll('#list .row')].find((n) => n.dataset.key === rich.place.key)?.click(); await sleep(30);
           eq([...sheet.querySelectorAll('.cuisine-chip')].map((n) => n.textContent), [...new Set(rich.place.cuisines)].map((c) => c.replace(/_/g, ' ')), 'every cuisine of the place, as chips');
           ok(sheet.querySelectorAll('.facts dt').length >= 1 && [...sheet.querySelectorAll('.card-details h3')].map((h) => h.textContent).includes('Hours'), `its details as label · value lines (${[...sheet.querySelectorAll('.facts dt')].map((n) => n.textContent).join(', ')}) and its hours`);
-          ok(![...sheet.querySelectorAll('.facts dd')].some((n) => /_|\bnull\b|undefined/.test(n.textContent)), 'no raw tag values or empty words in them');
+          // (a handle or an address may hold an underscore: “@dein_alex” is the place's own word, not a raw tag value)
+          ok(![...sheet.querySelectorAll('.facts dd')].some((n) => /_|\bnull\b|undefined/.test(n.textContent.replace(/(@|https?:\/\/)\S+/g, ''))), `no raw tag values or empty words in them (${[...sheet.querySelectorAll('.facts dd')].filter((n) => /_|\bnull\b|undefined/.test(n.textContent)).map((n) => n.previousSibling.textContent + ': ' + n.textContent).join('; ')})`);
         } else ok(false, 'the fixture has a place with cuisine, hours and service tags');
       }
       // Gestures (synthetic pointers).
@@ -286,8 +287,10 @@
       d.querySelector('[data-sort="nearest"]').click(); await sleep(30);
       const tiers = A.results.map((r) => r.tier), dists = A.results.map((r) => r.distance);
       ok(A.results.every((r, i) => !i || tiers[i - 1] < tiers[i] || (tiers[i - 1] === tiers[i] && (r.steps !== A.results[i - 1].steps || dists[i - 1] <= dists[i]))) && d.querySelector('[data-sort="nearest"]').classList.contains('is-on'), 'Nearest: closest first within each group');
+      eq(d.querySelector('#ranked-btn').textContent, 'Nearest first', 'the order’s words follow: Nearest first');
       d.querySelector('[data-sort="evidence"]').click(); await sleep(30);
-      ok(d.querySelector('[data-sort="evidence"]').classList.contains('is-on') && !w.location.hash.includes('s=nearest'), 'Best match again');
+      ok(d.querySelector('[data-sort="evidence"]').classList.contains('is-on') && !w.location.hash.includes('s=nearest'), 'Recommended again');
+      eq(d.querySelector('#ranked-btn').textContent, 'Surest match, then open now, then nearest', 'and back: surest match, then open now, then nearest');
       ok(A.session.searches === searchesF, 'filtering and sorting ask the same area');
       // ── on the map: north, my location, the legend ───────────────────────
       ok(mw.contains(d.querySelector('#locate')) && mw.contains(d.querySelector('#north')) && d.querySelector('#north').hidden, 'my location is on the map; north hides while the map is north up');
@@ -318,7 +321,7 @@
       ok(!legend.hidden && /10 results/.test(legend.querySelector('[data-line="size"]').textContent) && /60%/.test(legend.querySelector('[data-line="opacity"]').textContent), `the legend says what size and opacity mean: ${legend.querySelector('[data-line="size"]').textContent} / ${legend.querySelector('[data-line="opacity"]').textContent}`);
       ok(w.__eumapsBack() === true && legend.hidden, 'Back closes it');
       d.querySelector('#ranked-btn').click(); await sleep(20);
-      ok(!legend.hidden && /Best match/.test(legend.querySelector('[data-line="order"]').textContent), '“How these are ranked” by the list opens the same explanation');
+      ok(!legend.hidden && /Recommended/.test(legend.querySelector('[data-line="order"]').textContent), 'the order’s words by the list open the same explanation');
       legend.querySelector('.icon-btn').click();
       // Settings opens from the brand mark.
       d.querySelector('#brand').click();
@@ -341,7 +344,7 @@
       await sleep(450);
       const allRows = d.querySelectorAll('#list .row').length;
       ok(allRows > before && allRows >= 50, `empty query lists everything in the searched area (${allRows}, was ${before} with the query)`);
-      ok(d.querySelector('[data-sort="evidence"]').hidden, 'without a query there is no Best match to offer');
+      ok(!d.querySelector('[data-sort="evidence"]').hidden && d.querySelector('#ranked-btn').textContent === (A.state.sort === 'nearest' ? 'Nearest first' : 'Open now first, then nearest'), `without a query the order is said in words: “${d.querySelector('#ranked-btn').textContent}”`);
       ok(d.querySelectorAll('#list .badge').length === 0, 'no evidence badges without a query');
       // Several terms: the All / Any switch appears; Any widens the list and says what each row matched.
       q.value = 'pizza, late night'; q.dispatchEvent(new w.Event('input', { bubbles: true }));

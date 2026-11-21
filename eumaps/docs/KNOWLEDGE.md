@@ -46,8 +46,9 @@ these files.
      ("what it is for"), *usually*, *sometimes*.
 4. **Order**: match strength; then, for kinds whose `rank` is `prominence`
    (sights, stations, places to stay), how prominent the place is; then
+   open now / hours unknown / closed (Recommended; docs/DECISIONS.md 2026-11-21); then
    minutes / distance. For `near` kinds (a pharmacy, a cash machine)
-   distance comes straight after strength. "How these are ranked" says this
+   distance comes straight after strength and open now. The legend's Order line says this
    from the same code (`markers.js legendLines`).
 5. **On the card**: "OpenStreetMap says it has: …" (tags), "likely …" (what
    a place of this kind usually has, `knowledge.likelyHere`), and the kind's

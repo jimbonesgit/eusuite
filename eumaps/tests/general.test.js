@@ -413,8 +413,9 @@ export async function generalTests({ ok, eq, section, K, foodPlaces, WED_NOON })
 
 /** The head of four food searches over tests/fixtures/leipzig-overpass.json (centre 51.34, 12.375; Wednesday noon). */
 const PIN = {
-  pizza: ['Pizza Hut', '60 seconds to napoli', 'La Grotta'],
+  // 2026-11-21, one rule (search.js THE ORDER): stated by a tag, then open now, then nearest — every one of these is open at Wednesday noon.
+  pizza: ['Pascucci', 'Brauhaus an der Thomaskirche', 'Prestigio'],
   vietnamese: ['Pho Viet', 'Pho Hanoi', 'Maison Viet'],
-  'late night': ["Brick's der Cocktail", 'Jolys', 'Huwa'],
-  bakery: ['Bäckerei Kleinert', 'Bäckerei Möbius', 'Lukas Bäcker'],
+  'late night': ['Auerbachs Keller', 'ALEX', 'Mephisto'],
+  bakery: ['Ditsch', 'Backwerk', 'Backwerk'],
 };

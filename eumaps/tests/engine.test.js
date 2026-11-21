@@ -5,7 +5,7 @@
 import { Knowledge, normalize } from '../web/src/knowledge.js';
 import { parseOpeningHours, evaluate, opensAfter, opensBefore, hoursStaleness, nowAt, nowIn, weekHours, sunTimes, easter, openThrough } from '../web/src/hours.js';
 import { placeFromOsm, distanceM, kindsCompatible, mapsHandoff, googleMapsUrl, geoUri } from '../web/src/places.js';
-import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES, TIER, nameTyped } from '../web/src/search.js';
+import { parseQuery, parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, SOURCES, TIER, nameTyped, openRank } from '../web/src/search.js';
 import { encodeState, parseState } from '../web/src/state.js';
 import { hoursLabel, renderGearMenu, renderPlaceCard, renderLegend } from '../web/src/ui.js';
 import { SearchSession, paddedArea, rigidArea, movedAway, inArea, MIN_HALF_SPAN_M, AREA_PAD } from '../web/src/area.js';
@@ -575,9 +575,17 @@ async function main() {
     const near = run(s, 'nearest');
     ok(near.every((r, i) => !i || near[i - 1].tier < r.tier || (near[i - 1].tier === r.tier && (near[i - 1].steps !== r.steps || near[i - 1].distance <= r.distance))), 'Nearest: closest first within each group');
     eq(keys(near).split(' ').sort(), keys(base).split(' ').sort(), 'sorting changes the order, never the set');
-    ok(keys(near) !== keys(base), 'and Nearest is a different order from Best match');
+    ok(keys(near) !== keys(base), 'and Nearest is a different order from Recommended');
     const noQ = searchPlaces(all.filter((p) => inArea(s.area, p.lat, p.lon)), [], DEFAULT_FILTERS, 'evidence', { knowledge: K, now: WED_NOON, center: { lat: 51.34, lon: 12.375 }, localCuisines: new Map(), googleRanks: new Map(), googleQuery: '' });
-    ok(noQ.every((r, i) => !i || noQ[i - 1].distance <= r.distance), 'without a query the list is by distance');
+    // THE ORDER (Jim, 2026-11-21): one rule — what you searched, then open now / hours unknown / closed, then nearest.
+    ok(noQ.every((r, i) => !i || openRank(noQ[i - 1]) < openRank(r) || (openRank(noQ[i - 1]) === openRank(r) && noQ[i - 1].distance <= r.distance)), 'without a query (Recommended): open now first, then hours unknown, then closed — nearest first within each');
+    eq([...new Set(noQ.map(openRank))], [0, 1, 2], '… and all three are there, in that order');
+    const noQn = searchPlaces(all.filter((p) => inArea(s.area, p.lat, p.lon)), [], DEFAULT_FILTERS, 'nearest', { knowledge: K, now: WED_NOON, center: { lat: 51.34, lon: 12.375 }, localCuisines: new Map(), googleRanks: new Map(), googleQuery: '' });
+    ok(noQn.every((r, i) => !i || noQn[i - 1].distance <= r.distance), 'Nearest: by distance alone, open or not');
+    const same = (r, x) => r.tier === x.tier && r.steps === x.steps && r.stated === x.stated && r.prominence === x.prominence;
+    ok(base.every((r, i) => !i || base[i - 1].tier < r.tier || !same(base[i - 1], r) || openRank(base[i - 1]) < openRank(r) || (openRank(base[i - 1]) === openRank(r) && (base[i - 1].travel?.min ?? 0) <= (r.travel?.min ?? 0) && (!!base[i - 1].travel || base[i - 1].distance <= r.distance))), 'with a search: within each group, open now first, then nearest');
+    const tierAns = base.filter((r) => r.tier === TIER.ANSWER);
+    ok(tierAns.every((r, i) => !i || tierAns[i - 1].stated >= r.stated), 'and what a tag states before what only a name suggests');
   }
 
   section('a fresh start opens with no search');
@@ -662,7 +670,7 @@ async function main() {
     ok(withQ.Size.includes(`${TOP_N} results`) && withQ.Size.includes(`${DOT.top.radius} px`) && withQ.Size.includes(`${DOT.dim.radius} px`), `the legend states the size rule with the code's numbers: ${withQ.Size}`);
     ok(withQ.Opacity.includes(`first ${TOP_N}`) && withQ.Opacity.includes(`${DOT.dim.opacity * 100}%`), `and the opacity rule: ${withQ.Opacity}`);
     ok(withQ.Names.includes(String(LABEL_TOP_N)) && withQ.Names.includes(`zoom ${LABEL_ALL_ZOOM}`), 'and when names show');
-    ok(/Best match/.test(withQ.Order) && /35%/.test(withQ.Area) && /2\.5 km/.test(withQ.Area), 'and the order and the area searched');
+    ok(/Recommended/.test(withQ.Order) && /open now first/.test(withQ.Order) && /35%/.test(withQ.Area) && /2\.5 km/.test(withQ.Area), 'and the order and the area searched');
     const noQ = Object.fromEntries(legendLines({ hasQuery: false, sort: 'nearest', mode: 'rigid', fromMe: true }));
     ok(noQ.Size.includes(`${DOT.plain.radius} px`) && noQ.Size.includes(`${DOT.shop.radius} px`) && /open now/.test(noQ.Opacity) && /kind of place/.test(noQ.Colour) && /from you/.test(noQ.Order) && /exactly what the map showed/.test(noQ.Area), 'without a search it says what applies then');
     ok(/Nearest/.test(Object.fromEntries(legendLines({ hasQuery: true, sort: 'nearest' })).Order) && !('Area' in Object.fromEntries(legendLines({ hasQuery: true, sort: 'nearest' }))), 'Nearest is named when chosen; no area line before any search');

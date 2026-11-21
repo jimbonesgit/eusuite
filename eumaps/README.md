@@ -158,8 +158,11 @@ close. A tapped place comes up as a low card at the bottom (name; kind ·
 distance · open or closed; Google Maps · Share · More) that the next tap
 simply takes over; More or a pull up opens its details. Filter and sort sit in
 the list's own header. On the map: north (while it is turned), my location,
-and what the dots' size and opacity mean (`web/src/markers.js` — the legend
-and the drawing read the same numbers). The list covers the view plus 35%
+and what the dots mean — a key of every kind of dot, then size, opacity,
+colour and order (`web/src/markers.js` — the legend and the drawing read the
+same numbers). The list is **Recommended** (what you searched, then open now,
+then nearest — said in a few words under its header) or **Nearest**
+(docs/DECISIONS.md 2026-11-21). The list covers the view plus 35%
 beyond each edge, and at least 2.5 km each way.
 
 ### Tests

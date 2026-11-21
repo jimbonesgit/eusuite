@@ -5,7 +5,7 @@ import { OverpassClient, tilesForBounds, MAX_TILES_PER_VIEW, LiveError, liveMess
 import { keptAreas, keepArea, removeKept, clearUnkept } from './keep.js';
 import { placeFromOsm, placeFromTile, placeFromLabel, setGeneralKinds, KINDS, KIND_GROUPS, distanceM, fmtDistance, googleMapsUrl, streetAddress, nameLine } from './places.js';
 import { Gazetteer } from './names.js';
-import { parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, TIER, nameTyped, foldedNames } from './search.js';
+import { parseTerms, splitTerms, applyChipOverrides, searchPlaces, DEFAULT_FILTERS, TIER, nameTyped, foldedNames, openRank } from './search.js';
 import { FOOD_SHOPS } from './kinds.js';
 import { readState, writeState, forgetWritten } from './state.js';
 import { nowAt, nowIn, evaluate as evaluateHours } from './hours.js';
@@ -16,7 +16,7 @@ import { FoodLayer, HOSTED_LAYER } from './foodlayer.js';
 import { Follow, minutesWords } from './nav.js';
 import { RealtimeFeeds, feedsOf } from './transit/realtime.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
-import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, legendKey, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT, crowding, scaledByZoom } from './markers.js';
+import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, legendKey, orderWords, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT, crowding, scaledByZoom } from './markers.js';
 import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderCompare, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
 import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer, TRANSIT_CLIENT } from './route.js';
 import { journeyFeatures, journeyCoords, stopWords, lineColor, lineLabel, lineText, hm } from './transit/view.js';
@@ -704,11 +704,9 @@ function applyStateToControls() {
   const s = app.state;
   if ($('#q').value !== s.query) $('#q').value = s.query;
   $('#clear-q').hidden = !s.query;
-  // Without a query there is no evidence to sort by: the list is by distance, and says so.
-  // …unless one of your own categories is on: then Best match is how well a place fits it.
-  const ranked = !!s.query || activeCats().length > 0;
-  $('[data-sort="evidence"]').hidden = !ranked;
-  for (const b of document.querySelectorAll('.sort-btn')) b.classList.toggle('is-on', b.dataset.sort === s.sort || (!ranked && s.sort === 'evidence' && b.dataset.sort === 'nearest'));
+  // Recommended or Nearest, with a search or without — one rule (search.js THE ORDER), said in a few words under the header.
+  for (const b of document.querySelectorAll('.sort-btn')) { b.classList.toggle('is-on', b.dataset.sort === s.sort); b.setAttribute('aria-pressed', String(b.dataset.sort === s.sort)); }
+  syncOrderWords();
   renderCatFilters($('#cat-filters'), { cats: app.cats, on: s.filters.cats || [], onEdit: (c) => openCatEditor(c), onNew: () => openCatEditor(null) });
   for (const i of document.querySelectorAll('#filters input[data-filter]')) i.checked = !!s.filters[i.dataset.filter];
   for (const i of document.querySelectorAll('#filters input[data-diet]')) i.checked = s.filters.diets.includes(i.dataset.diet);
@@ -1198,7 +1196,7 @@ function setQuery(text, { push }) {
   app.state.readings = {};
   app.state.scroll = 0;
   persist({ push });
-  applyStateToControls(); // Best match is offered only with a query
+  applyStateToControls(); // the order's words follow the query
   // A new search looks where the map is NOW (generously) when it has been moved since the
   // last one — or when the list only followed the map there, from what the device held —
   // otherwise it asks the same area a new question. Words taken away: the list follows the map again.
@@ -1701,7 +1699,7 @@ function catHits(cat, places, ctx) {
   return out;
 }
 
-/** The categories switched on narrow the list to what they take in; each says why in a badge; with nothing typed, Best match is how well a place fits. */
+/** The categories switched on narrow the list to what they take in; each says why in a badge; with nothing typed, Recommended is how well a place fits, then open now, then nearest. */
 function applyCats(places, ctx) {
   const cats = activeCats();
   if (!cats.length) return;
@@ -1717,7 +1715,7 @@ function applyCats(places, ctx) {
     }
     return { ...r, catScore, evidence: [...badges, ...r.evidence] };
   });
-  if (!app.state.query.trim() && app.state.sort === 'evidence') app.results.sort((x, y) => y.catScore - x.catScore || (x.distance ?? 1e12) - (y.distance ?? 1e12));
+  if (!app.state.query.trim() && app.state.sort === 'evidence') app.results.sort((x, y) => y.catScore - x.catScore || openRank(x) - openRank(y) || (x.distance ?? 1e12) - (y.distance ?? 1e12));
 }
 
 /** How many places here a draft category would take in (the editor says it as you type). */
@@ -2569,6 +2567,7 @@ function renderList() {
   else if (namesHere && app.results.length) frag.append(el('li', { class: 'goto-more' }, namesOnDevice()));
   list.append(frag);
   document.querySelector('[data-sort="google"]').hidden = !(app.googleRanks.size && app.googleKey === googleKey());
+  syncOrderWords();
   const total = app.results.length;
   $('#count').textContent = total ? `${app.state.query ? `${answers} answer${answers === 1 ? '' : 's'}` : `${total} place${total === 1 ? '' : 's'}`}${app.session.mode === 'rigid' ? ' in this view' : ''}` : '';
   if (!total) {
@@ -2911,6 +2910,14 @@ function closePlace() {
   }
 }
 
+/** The order of the list in a few words, on the link that opens the whole rule (markers.js orderWords). */
+function syncOrderWords() {
+  const s = app.state;
+  const t = orderWords({ hasQuery: !!s.query.trim(), sort: s.sort === 'google' && !document.querySelector('[data-sort="google"]')?.hidden ? 'google' : s.sort === 'google' ? 'evidence' : s.sort, general: !!app.parsed?.chips?.some((c) => c.general && !c.mixed), any: (app.parsed?.terms?.length || 0) > 1 && s.match === 'any', cats: activeCats().length > 0 });
+  const b = $('#ranked-btn');
+  if (b.textContent !== t) b.textContent = t;
+}
+
 // ── the legend: what size and opacity mean, said from the rule itself (markers.js) ──
 function closeLegend() {
   $('#legend').hidden = true;
@@ -2920,7 +2927,7 @@ function toggleLegend() {
   const box = $('#legend');
   if (!box.hidden) { closeLegend(); return; }
   closeModals();
-  const sort = !app.state.query ? 'nearest' : app.state.sort;
+  const sort = app.state.sort === 'google' && !app.state.query ? 'evidence' : app.state.sort;
   const minutes = app.originUsed && app.results.length ? minutesLegend({ mode: travelMode(), ...app.travel.stats(app.results), originName: app.originName }) : '';
   const general = app.parsed.chips.some((c) => c.general), likely = app.results.filter((r) => r.likely).length;
   renderLegend(box, legendLines({ hasQuery: !!app.state.query, sort, mode: app.session.mode, fromMe: !!app.meUsed, minutes, fromName: app.from ? app.from.name : '', general, likely }), { onClose: closeLegend, cats: app.state.query ? null : CATEGORIES, key: legendKey({ hasQuery: !!app.state.query, general, likely }) });

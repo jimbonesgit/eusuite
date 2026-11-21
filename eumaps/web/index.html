@@ -96,8 +96,8 @@
               <option value="">Open for…</option><option value="now:30">Open 30 min more</option><option value="now:60">Open 1 h more</option><option value="now:120">Open 2 h more</option><option value="arr:0">Open on arrival</option><option value="arr:60">Open 1 h after arrival</option><option value="arr:120">Open 2 h after arrival</option>
             </select>
             <span class="tool-rule" aria-hidden="true"></span>
-            <button class="pill sort-btn is-on" data-sort="evidence" type="button" hidden title="Strongest evidence first">Best match</button>
-            <button class="pill sort-btn" data-sort="nearest" type="button" title="Closest first">Nearest</button>
+            <button class="pill sort-btn is-on" data-sort="evidence" type="button" title="What you searched first, then open now, then nearest">Recommended</button>
+            <button class="pill sort-btn" data-sort="nearest" type="button" title="Closest first, open or not">Nearest</button>
             <button class="pill sort-btn" data-sort="google" type="button" hidden title="In the order Google returned them">Google rank</button>
             <span class="tool-rule" aria-hidden="true"></span>
             <!-- Getting there: whose minutes the rows show, and how many of them are too many. -->
@@ -116,7 +116,8 @@
             <span id="count" class="count"></span>
             <!-- Only where the minutes are estimates and a routing server may be asked: ONE request, on this tap. -->
             <button id="real-times" class="link-btn" type="button" hidden title="Ask a routing server once for the real minutes of the places at the head of the list">Get real times</button>
-            <button id="ranked-btn" class="link-btn" type="button" aria-haspopup="dialog" aria-controls="legend">How these are ranked</button>
+            <!-- The order in a few words (markers.js orderWords); a tap opens the whole rule and the key. -->
+            <button id="ranked-btn" class="link-btn" type="button" aria-haspopup="dialog" aria-controls="legend" title="How these are ordered, and what the dots mean">Open now first, then nearest</button>
             <!-- Put the list away: the map takes the screen, the list waits as a bar at the bottom. -->
             <button id="close-list" class="icon-btn ghost small-icon" type="button" aria-label="Put the list away" title="Put the list away"><svg class="ic" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M7.41,8.59L12,13.17l4.59,-4.58L18,10l-6,6 -6,-6z"/></svg></button>
           </div>
