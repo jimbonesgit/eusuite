@@ -10,18 +10,20 @@ Last updated 2026-11-21.
 
 ## 1. Picks and decisions (a minute each)
 
+Settled 2026-11-21 (built): euview marks up PDFs; euview may keep playing
+audio behind the lock screen (asked once, never again if you say no); room
+captures go to the main record by default; routines have "Run now" and a
+home tile; Done on an early "also" nudge leaves the real reminder coming;
+eulock keeps an unsaved entry through the 30 s lock; live feeds start with
+the biggest cities, then Germany and Europe (§2); euweather's rain cut-off
+is a setting.
+
+Still open:
+
 | What | Where to look | What I need |
 |---|---|---|
-| **euoffice: what to change after a first try** | `docs/EUOFFICE.md` §6 "Likely changes Jim may want" | nothing until you've used it; then the ones you want |
-| **euview: annotating** | `docs/EUVIEW.md`, "Decisions still open" | Zotero sync is settled (Zotero's own apps). Only open: do you also want marking up PDFs inside euview (written into the PDF)? Default: no, Zotero does it. |
-| **euview: background audio** | `docs/WALKTHROUGH_2026-11-21.md`, euview | lock-screen audio controls need a permission euview doesn't have by rule. Allow it, or keep the rule? |
-| **eumeter: room captures** | `docs/WALKTHROUGH_2026-11-21.md`, eumeter | pulses, quick notes, audio made inside a room go to the main record unless the room says otherwise. Should the default be the room? |
-| **eumeter: routines "Run now"** | same | want one? |
-| **eumeter: early "also" reminder** | same | Done on an early "also" nudge also cancels the main time. Keep, or Done only that nudge? |
-| **eulock: unsaved editor on auto-lock** | `docs/WALKTHROUGH_2026-11-21.md`, eulock | typed-but-unsaved entry is lost when eulock locks after 30 s away. Keep (safest) or hold it past the lock? |
-| **eumaps: live feeds per city** | §2 below, "Live times" | which cities get their operator's GTFS-Realtime feeds (you look up the addresses and terms); live times are on by default |
-| **euweather: rain chance cut-off** | — | the day's chance of rain shows from 10% up; another threshold? |
 | **eumeter: routines block apps** | `docs/ROUTINES.md` §8 | built, not tried. (a) "All but essentials" also blocks Android's Settings, so a firm block can't be undone by switching euhome off mid-block. Keep, or always let Settings open? (b) A firm block's emergency end is one confirmation on euhome's block screen, and recorded. Firmer (a wait, a typed phrase)? (c) "The whole span of a routine's window" waits for windows (R3); "until a time" covers it today. |
+| **euoffice: what to change after a first try** | `docs/EUOFFICE.md` §6 | nothing until you've used it |
 
 ---
 
