@@ -74,20 +74,72 @@ Leipzig's covers a year. When a city runs out, its row in eumaps says
 
 I'm not allowed to download feeds from this computer myself, so I can't do this step for you.
 
-**Live delays for a city (optional).** If a city's operator publishes GTFS-Realtime
-feeds (trip updates; service alerts), add their addresses when you bake it, and the
-phone shows delays, cancellations and alerts while a journey or a stop's departures
-are open (it downloads the feeds itself, at most once a minute; nothing about the
-person is sent). Only `https://` addresses, and only feeds that need no key:
+### Live times (delays, cancellations, alerts), city by city
 
-       bake/.venv/bin/python bake/bake_transit.py data/gtfs-src/<city>/<file>.zip --id <city> --name "<Name · Operator>" --days 60 \
-         --rt-trip-updates https://<operator>/…/tripupdates.pb --rt-alerts https://<operator>/…/alerts.pb \
-         --rt-source "<Operator>|<their open-data page>|<licence>"
+You asked for the biggest cities in the world first, then Germany, then Europe. I read
+each operator's public pages and put every city, with its addresses, licence and the page
+each fact comes from, in `eumaps/bake/feeds/catalogue_sources.json` (90 rows). I did not
+download any feed.
 
-The feeds must come from the same operator as the timetable (the phone finds the
-trips by their ids). The file grows (about 4 bytes per trip plus the stop ids: Paris
-about +2 MB, Leipzig about +0.4 MB). Check the operator's terms allow apps to read the feed;
-which cities get feeds is your call (I can't look them up from here).
+**No keys are needed for the first batch.** A feed that needs a key can't be used yet: the
+key would be published in `catalogue.json` for anyone to read, and most key terms forbid
+sharing it or cap use per key. Those cities (Sydney, Melbourne, Stockholm, Zürich, Dublin,
+Chicago and others) would need a small relay of ours that holds the key, like the Google
+proxy. That relay isn't built. Don't register for anything until you decide you want it.
+
+**The first batch, best value for the least effort:**
+
+| # | City | Feeds | What to know |
+|---|---|---|---|
+| 1 | Berlin (VBB) | delays | CC BY 4.0; no alerts feed |
+| 2 | Boston (MBTA) | delays, alerts | Credit "MassDOT" |
+| 3 | Toronto (TTC) | delays, alerts | First open https://gtfsrt.ttc.ca/ in a browser to confirm the address |
+| 4 | Seattle (King County Metro) | delays, alerts | Must show "…data provided by permission of King County" (it's the credit line) |
+| 5 | Madrid and Barcelona (Renfe Cercanías/Rodalies) | delays, alerts | Commuter rail only; Spain has no metro or bus feeds |
+| 6 | Oslo (Entur) | delays, alerts | Open (NLOD) |
+| 7 | Toulouse (Tisséo) | delays, alerts | ODbL |
+| 8 | Lille (ilévia) | delays | Served through France's national cache, which is the best case |
+| 9 | Munich, through gtfs.de (all of Germany) | delays | Trial: see below |
+| 10 | Amsterdam (OVapi, all of the Netherlands) | delays, alerts | Heavy: about 3.7 MB a minute while a journey is open |
+
+Ready after these: Rennes, Nantes, Bordeaux, SNCF trains, Kraków, Szczecin and Turin (Turin is
+non-commercial only).
+
+**Big cities with no live feed anyone can use:**
+- None at all: London, Paris (its live data isn't GTFS-Realtime), Tokyo (bus positions only),
+  Seoul, São Paulo, Singapore, Madrid's metro and buses, Istanbul, Hong Kong, Mumbai, Beijing
+  and Shanghai.
+- Mexico City and Bogotá: not clear yet.
+- New York: the MTA forbids apps fetching its feeds directly, so it needs the relay.
+
+**Germany beyond Berlin.** Munich, Hamburg, Leipzig, Frankfurt, Köln and the rest publish no
+live feed of their own. gtfs.de publishes one free feed for the whole country (CC BY-SA, beta).
+It only matches timetables baked from gtfs.de's own Germany zip, not from the city's own zip, so
+Leipzig would have to be re-baked from gtfs.de. Its size is not published. Before more cities:
+1. Open https://realtime.gtfs.de/realtime-free.pb once in your browser and note its size.
+2. If it's more than a few MB, write to info@gtfs.de and ask whether phones may fetch it
+   directly.
+
+**Steps:**
+1. See the list: `cd ~/Documents/GitHub/measure/eumaps && python3 bake/fetch_and_bake.py --list`
+2. See what it would do, without downloading anything:
+   `python3 bake/fetch_and_bake.py first --dry-run`
+3. Do it: `python3 bake/fetch_and_bake.py first`, or name cities, as in
+   `python3 bake/fetch_and_bake.py berlin boston`.
+   - It downloads each timetable once into `data/gtfs-src/` and bakes it with its live feeds.
+     It prints what it did and a summary at the end.
+   - The Germany and Netherlands zips are 270 MB each. Leave them for last, or skip them.
+   - Bordeaux and SNCF have no direct download link. The script says where to get the zip and
+     where to put it.
+4. Publish with the block above.
+5. On the phone, open a city, then a stop's departures. The line under them should say "Live
+   times from …'s own feed".
+6. A city whose timetable runs out needs re-baking. Run the same command with `--refresh`, then
+   publish again.
+
+Keys, if you ever need one for a download (Stockholm, Sydney): put them in
+`eumaps/bake/feeds/keys.env` (one `NAME=value` per line; git ignores the file) or in the
+environment. The catalogue row names the variable.
 
 **The food layer is the default now.** With "Food layer address" empty in Settings,
 the app uses the layer it carries or the one at
