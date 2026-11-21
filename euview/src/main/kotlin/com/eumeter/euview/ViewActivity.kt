@@ -62,8 +62,8 @@ class ViewActivity : ComponentActivity() {
     /** Opened with ACTION_EDIT: start in the editor (when the file can be edited). */
     private var startEdit by mutableStateOf(false)
     private var showSettings by mutableStateOf(false)
-    /** The open file has unsaved edits (the viewer says so). */
-    private var unsaved = false
+    /** The open file has unsaved edits or annotations (the viewer says so). */
+    private var unsaved by mutableStateOf(false)
     /** A file that arrived while edits were unsaved, waiting on "Discard changes?". */
     private var pending by mutableStateOf<Pair<FileSource, Boolean>?>(null)
     /** The pictures that came with [pending] (several shared at once), swiped through once it opens. */
@@ -225,6 +225,8 @@ class ViewActivity : ComponentActivity() {
                         // (the bar's arrow can be tapped mid-edit: typing is never dropped without an ask)
                         val toStart = { if (unsaved) askLeave = true else { current = null; pickedHere = false } }
                         BackHandler(enabled = src != null && pickedHere) { toStart() }
+                        // a file another app handed over leaves to that app with Back: unsaved changes ask first there too
+                        BackHandler(enabled = src != null && !pickedHere && unsaved) { askLeave = true }
                         // inside the start screen (a folder, Zotero) Back steps up one level
                         BackHandler(enabled = src == null && !homeNav.atTop) { homeNav.back() }
                         val viewerMod = if (immersive) Modifier else Modifier.safeDrawingPadding()
@@ -281,7 +283,11 @@ class ViewActivity : ComponentActivity() {
                             title = { Text("Discard changes?") },
                             text = { Text("${current?.name ?: "This file"} has unsaved changes.") },
                             confirmButton = {
-                                TextButton(onClick = { askLeave = false; unsaved = false; current = null; pickedHere = false }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) }
+                                TextButton(onClick = {
+                                    askLeave = false; unsaved = false
+                                    // back where Back leads: the start screen for a file opened here, else the app that sent it
+                                    if (pickedHere) { current = null; pickedHere = false } else finish()
+                                }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) }
                             },
                             dismissButton = { TextButton(onClick = { askLeave = false }) { EuLabel("Keep editing") } },
                         )

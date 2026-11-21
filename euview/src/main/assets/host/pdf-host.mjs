@@ -1,6 +1,8 @@
 // euview's PDF host: pdf.js's PDFViewer component, driven by euview (PdfEngine.kt).
 //  in:  window.euHost.{find, findClose, goTo, night, zoom, password, thumb}  (zoom('page-width'): back to the fit)
+//         annotating: euHost.{tool, undo, redo, colour, thickness, picked, save, saved}
 //  out: post('loaded'|'page'|'find'|'outline'|'thumb'|'password'|'error'|'link', …)
+//         annotating: post('tools'|'modified'|'pickImage'|'pickFailed'|'saveStart'|'saveChunk'|'saveEnd'|'saveFailed', …)
 import { post, params, setColours } from './bridge.mjs'
 import * as pdfjsLib from '../engines/pdfjs/build/pdf.min.mjs'
 
@@ -26,8 +28,12 @@ const viewer = new PDFViewer({
   container, eventBus, linkService, findController,
   textLayerMode: 1,                                  // the words are there: select and copy
   annotationMode: pdfjsLib.AnnotationMode.ENABLE_FORMS,
-  annotationEditorMode: pdfjsLib.AnnotationEditorType.DISABLE,
+  // ANNOTATING (docs/EUVIEW.md "PDF"): pdf.js's own editor (AnnotationEditorUIManager), present from the start in
+  // its resting mode (NONE: reading as before); euview's bar picks a tool. Highlight colours are pdf.js's own five.
+  annotationEditorMode: pdfjsLib.AnnotationEditorType.NONE,
+  annotationEditorHighlightColors: 'yellow=#FFFF98,green=#53FFBC,blue=#80EBFF,pink=#FFCBE6,red=#FF4F5F',
   removePageBorders: true,
+  imageResourcesPath: ENGINE + 'web/images/',        // the icons of notes already in the file (a sticky note's speech bubble)
   // no maxCanvasPixels of ours: pdf.js sets its own for Android (5 MP a page canvas, sharp detail drawn on top
   // when zoomed); the 16 MP that stood here cost 64 MB a page and let a big scan run the phone out of memory
 })
@@ -92,6 +98,8 @@ window.addEventListener('touchend', e => {
   const g = gesture; gesture = null
   if (!g || !g.still || e.touches.length > 0 || e.timeStamp - g.at > 300 || !doc) { tapAt = null; return }
   if (e.target?.closest?.('a, input, textarea, select, button, .annotationLayer section')) { tapAt = null; return }
+  // while a tool is on, taps belong to the tool (two quick taps in Text mode are not a zoom)
+  if (annotating()) { tapAt = null; return }
   const prev = tapAt
   if (prev && e.timeStamp - prev.at < 320 && Math.hypot(g.x - prev.x, g.y - prev.y) < 40) {
     tapAt = null
@@ -136,6 +144,116 @@ async function thumb(n, width) {
   } catch (e) { thumbs.delete(n) }
 }
 
+// ── ANNOTATING: pdf.js's own editor, driven from euview's bar ─────────────────────────────────────────────
+const T = pdfjsLib.AnnotationEditorType, P = pdfjsLib.AnnotationEditorParamsType
+const TOOLS = { none: T.NONE, highlight: T.HIGHLIGHT, text: T.FREETEXT, draw: T.INK, picture: T.STAMP }
+const toolName = mode => Object.keys(TOOLS).find(k => TOOLS[k] === mode) ?? 'none'
+let ui = null                       // pdf.js's AnnotationEditorUIManager, once the document has one
+let mode = T.NONE
+const annotating = () => mode !== T.NONE
+eventBus.on('annotationeditoruimanager', ({ uiManager }) => {
+  ui = uiManager
+  // every step the editor takes (a stroke, a box, a move, an undo) counts as a change at once: a drawing is only
+  // put into the document's storage when its tool is put down, and a stroke must never be lost to a Back before that
+  for (const name of ['addCommands', 'undo', 'redo']) {
+    const own = ui[name]
+    ui[name] = function (...a) { const r = own.apply(this, a); markDirty(); return r }
+  }
+})
+const states = { undo: false, redo: false, selected: false }
+const sendTools = () => post('tools', { tool: toolName(mode), ...states })
+eventBus.on('editingstateschanged', ({ details }) => {
+  states.undo = !!details.hasSomethingToUndo; states.redo = !!details.hasSomethingToRedo; states.selected = !!details.hasSelectedEditor
+  sendTools()
+})
+eventBus.on('annotationeditormodechanged', ({ mode: m }) => { mode = m; sendTools() })
+// pdf.js itself asks for another tool now and then (a pasted picture switches to the picture tool): followed
+// (only while a tool is on: an annotation being committed as the person puts the tools down must not pick one up again)
+eventBus.on('switchannotationeditormode', evt => {
+  if (mode === T.NONE || evt.mode === mode) return
+  mode = evt.mode
+  try { viewer.annotationEditorMode = evt } catch (e) { /* no editor */ }
+})
+function setTool(name) {
+  const m = TOOLS[name]
+  if (m === undefined || !ui || !doc) return
+  // what is being typed or drawn is finished first, as a click on pdf.js's own toolbar would do
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.()
+  mode = m
+  viewer.annotationEditorMode = { mode: m }
+  sendTools()
+}
+// A picture: pdf.js asks for one through a file <input> (its own flow, unchanged). In euview's shut WebView
+// there is no file chooser, so the ask comes to euview, which opens the system's picker and hands the
+// picture back at an address of its own (/pick/…), read here and given to that same <input>.
+let pendingInput = null
+const inputClick = HTMLInputElement.prototype.click
+HTMLInputElement.prototype.click = function () {
+  if (this.type !== 'file') return inputClick.call(this)
+  if (pendingInput && pendingInput !== this) pendingInput.dispatchEvent(new Event('cancel'))
+  pendingInput = this
+  post('pickImage', {})
+}
+async function picked(url) {
+  const input = pendingInput; pendingInput = null
+  if (!input) return
+  if (!url) { input.dispatchEvent(new Event('cancel')); return }
+  try {
+    const r = await fetch(url)
+    if (!r.ok) throw new Error('not readable')
+    const blob = await r.blob()
+    const type = (r.headers.get('Content-Type') || blob.type || '').split(';')[0]
+    if (!pdfjsLib.SupportedImageMimeTypes?.has?.(type) && !/^image\/(png|jpeg|gif|webp|bmp|avif|svg\+xml|apng|x-icon)$/.test(type)) throw new Error('kind ' + type)
+    const dt = new DataTransfer()
+    dt.items.add(new File([blob], 'picture', { type, lastModified: Date.now() }))
+    input.files = dt.files
+    input.dispatchEvent(new Event('change'))
+  } catch (e) {
+    input.dispatchEvent(new Event('cancel'))
+    post('pickFailed', { message: String(e?.message || e) })
+  }
+}
+// unsaved annotations (and form fields filled in): pdf.js's own "modified" flag, followed
+let watched = null, dirty = false
+function markDirty() { if (!dirty) { dirty = true; post('modified', { on: true }) } }
+function watchModified() {
+  const st = doc?.annotationStorage
+  if (!st || watched === st) return
+  watched = st
+  st.onSetModified = markDirty
+  st.onResetModified = () => { if (dirty) { dirty = false; post('modified', { on: false }) } }
+}
+const modeIs = m => new Promise(ok => {
+  if (viewer.annotationEditorMode === m || viewer.annotationEditorMode === T.DISABLE) return ok()
+  const t = setTimeout(ok, 1500)
+  const on = e => { if (e.mode === m) { clearTimeout(t); eventBus.off('annotationeditormodechanged', on); ok() } }
+  eventBus.on('annotationeditormodechanged', on)
+})
+// SAVE: the annotations written INTO the PDF by pdf.js (saveDocument: the file as it was, with the changes
+// appended), handed to euview in pieces (a long PDF is many megabytes; one bridge message each piece).
+const CHUNK = 768 * 1024
+const b64 = bytes => new Promise((ok, no) => {
+  const r = new FileReader()
+  r.onload = () => ok(String(r.result).slice(String(r.result).indexOf(',') + 1))
+  r.onerror = () => no(r.error)
+  r.readAsDataURL(new Blob([bytes]))
+})
+let savingNow = false
+async function save(tag) {
+  if (!doc || savingNow) return
+  savingNow = true
+  try {
+    // the tools are put down first: a drawing still open and a text box still being typed in are committed
+    if (mode !== T.NONE) { setTool('none'); await modeIs(T.NONE) }
+    const data = await doc.saveDocument()
+    post('saveStart', { tag, size: data.length })
+    for (let at = 0; at < data.length; at += CHUNK) post('saveChunk', { tag, data: await b64(data.subarray(at, Math.min(at + CHUNK, data.length))) })
+    post('saveEnd', { tag, size: data.length })
+  } catch (e) {
+    post('saveFailed', { tag, message: String(e?.message || e) })
+  } finally { savingNow = false }
+}
+
 window.euHost = {
   find(query, again, previous) {
     eventBus.dispatch('find', { source: null, type: again ? 'again' : '', query, caseSensitive: false,
@@ -152,6 +270,21 @@ window.euHost = {
   },
   password(pw) { const p = pending; pending = null; p?.(pw) },
   thumb(n, width) { thumb(n, width || 160) },
+  tool(name) { setTool(name) },
+  undo() { ui?.undo() },
+  redo() { ui?.redo() },
+  // the colour (and the drawing's thickness) for what is selected, or for what comes next with this tool
+  colour(c) {
+    const type = { [T.HIGHLIGHT]: P.HIGHLIGHT_COLOR, [T.FREETEXT]: P.FREETEXT_COLOR, [T.INK]: P.INK_COLOR }[mode]
+    if (type) ui?.updateParams(type, c)
+  },
+  thickness(w) { if (mode === T.INK) ui?.updateParams(P.INK_THICKNESS, w); else if (mode === T.HIGHLIGHT) ui?.updateParams(P.HIGHLIGHT_THICKNESS, w) },
+  // a picture in the middle of the page in view (pdf.js then asks for it: see pickImage); once the tool is really in hand
+  async addPicture() { if (mode !== T.STAMP) return; await modeIs(T.STAMP); if (mode === T.STAMP) ui?.updateParams(P.CREATE, null) },
+  picked(url) { picked(url) },
+  save(tag) { save(tag) },
+  /** euview couldn't keep what was saved (a refused write, a cancelled copy): the changes count as unsaved again. */
+  modifiedAgain() { dirty = false; markDirty() },
 }
 post('ready')
 
@@ -171,6 +304,7 @@ try {
   viewer.setDocument(doc)
   linkService.setDocument(doc, null)
   findController.setDocument?.(doc)
+  watchModified()
   const meta = await doc.getMetadata().catch(() => null)
   post('loaded', { pages: doc.numPages, title: meta?.info?.Title || '' })
   outline()

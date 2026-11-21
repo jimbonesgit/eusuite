@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -55,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -68,7 +70,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.eumeter.look.EuIconAction
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
@@ -91,6 +98,16 @@ import org.json.JSONObject
  *
  * The page the person was on is remembered per file ("pdf-page", the same
  * slot the old viewer used), and night is remembered for every PDF.
+ *
+ * ANNOTATING (Jim, 2026-11-21): pdf.js's own annotation editor — highlight,
+ * text, drawing, picture — chosen in a row under the bar, with Undo and Redo;
+ * the annotations are written INTO the PDF (pdf.js's saveDocument: the file
+ * as it was, the changes appended), by the office editor's rules: Save over
+ * the file only with a real write grant, otherwise "Save a copy…" in a place
+ * the person picks, and the toast says where it went. Annotations already in
+ * the file (Zotero's, Acrobat's) are drawn and kept. Unsaved ones count as
+ * unsaved changes: leaving asks first; a theme change or turning the phone
+ * never reloads the page.
  */
 @Composable
 fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
@@ -118,7 +135,86 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     /** Set while pdf.js's own "current match" is copied into the find bar, so the copy isn't sent back as a step. */
     val syncingFind = remember(source) { java.util.concurrent.atomic.AtomicBoolean(false) }
 
+    // ── annotating ──
+    // Save writes over the file only with a write grant; a file lent to read (a mail's attachment) is annotated all
+    // the same and kept with "Save a copy", the system's own save-as, in a place the person picks (as office edits are).
+    val controls = LocalEuview.current
+    val scope = rememberCoroutineScope()
+    val canSave = platform.save != null && platform.canSave(source)
+    val writable = canSave && (source as? UriSource)?.writable == true
+    var annotating by remember(source, gone, retry) { mutableStateOf(false) }
+    var tool by remember(source, gone, retry) { mutableStateOf("none") }
+    var canUndo by remember(source, gone, retry) { mutableStateOf(false) }
+    var canRedo by remember(source, gone, retry) { mutableStateOf(false) }
+    /** Annotations (or filled-in form fields) not yet saved anywhere. */
+    var changed by remember(source, gone, retry) { mutableStateOf(false) }
+    var saving by remember(source, gone, retry) { mutableStateOf(false) }
+    val saved = remember(source) { java.io.ByteArrayOutputStream() }
+    val picks = remember(source) { PickedPictures(ctx.applicationContext) }
+    LaunchedEffect(changed) { platform.onUnsavedChange?.invoke(changed) }
+    DisposableEffect(source) { onDispose { platform.onUnsavedChange?.invoke(false) } }
+
     fun call(js: String) { if (ready) view?.evaluateJavascript(js, null) }
+    fun toast(text: String) = android.widget.Toast.makeText(ctx, text, android.widget.Toast.LENGTH_LONG).show()
+
+    // a picture for the picture tool: the system's own picker (no permission), handed to the page at /pick/…
+    val pickPicture = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        call("euHost.picked(${if (uri == null) "null" else Engines.js("/pick/" + picks.offer(uri))})")
+    }
+
+    /** Not kept after all (a refused write, a cancelled copy): the annotations count as unsaved again. */
+    fun notKept() { changed = true; call("euHost.modifiedAgain()") }
+
+    /** The PDF with its annotations, from the page: over the file itself, or as a copy where the person picks. */
+    fun keep(bytes: ByteArray, asCopy: Boolean) {
+        if (asCopy) {
+            val copy = controls?.saveCopy
+            if (copy != null) copy(source.name, "application/pdf", bytes) { ok -> saving = false; if (ok) changed = false else notKept() }
+            else { saving = false; platform.saveCopy?.invoke(source.name, "application/pdf", bytes) ?: notKept() }
+            return
+        }
+        scope.launch {
+            val at = page; val of = pages
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    platform.save?.invoke(source, bytes) ?: throw java.io.IOException("Couldn't save.")
+                    // the file is a new size now: its page is remembered under the new one too
+                    (source as? UriSource)?.let { u ->
+                        val again = UriSource(ctx, u.uri, u.mime)
+                        runCatching {
+                            platform.resume?.save(again, "pdf-page", at.takeIf { it > 1 }?.toLong())
+                            platform.resume?.save(again, "pdf-pages", of.toLong().takeIf { it > 0 })
+                        }
+                    }
+                }
+            }
+            saving = false
+            r.onSuccess {
+                changed = false
+                toast("Saved: the annotations are in ${source.name} itself, where it came from.")
+            }.onFailure { e -> notKept(); toast(e.message ?: "Couldn't save.") }
+        }
+    }
+
+    fun save(asCopy: Boolean) {
+        if (saving || !ready) return
+        saving = true
+        saved.reset()
+        call("euHost.save(${Engines.js(if (asCopy) "copy" else "file")})")
+    }
+
+    fun pickTool(name: String) {
+        val next = if (tool == name) "none" else name     // the chosen tool again puts it down: scroll and read
+        call("euHost.tool(${Engines.js(next)})")
+        tool = next
+        when (next) {
+            "highlight", "text", "draw" -> {
+                call("euHost.colour(${Engines.js(AnnotateColours.chosen(prefs, next))})")
+                if (next == "draw") call("euHost.thickness(${AnnotateColours.thickness(prefs)})")
+            }
+            "picture" -> call("euHost.addPicture()")
+        }
+    }
 
     // the engine's messages
     val bridge = remember(source, gone, retry) {
@@ -145,6 +241,19 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                 "thumb" -> decodeDataUrl(d.optString("data"))?.let { thumbs[d.optInt("page")] = it }
                 "password" -> askPassword = d.optBoolean("again")
                 "link" -> openLinkElsewhere(ctx, d.optString("url"))
+                "tools" -> { tool = d.optString("tool", "none"); canUndo = d.optBoolean("undo"); canRedo = d.optBoolean("redo") }
+                // (while saving, pdf.js marks itself clean before euview has written anything: euview decides then)
+                "modified" -> if (!saving) changed = d.optBoolean("on")
+                "pickImage" -> if (runCatching { pickPicture.launch("image/*") }.isFailure) call("euHost.picked(null)")
+                "pickFailed" -> toast("That picture can't go into a PDF here: PNG, JPEG, WebP and GIF can.")
+                "saveStart" -> saved.reset()
+                "saveChunk" -> runCatching { saved.write(Base64.decode(d.optString("data"), Base64.DEFAULT)) }
+                "saveEnd" -> {
+                    val bytes = saved.toByteArray(); saved.reset()
+                    if (bytes.size.toLong() != d.optLong("size", -1)) { saving = false; notKept(); toast("Couldn't save: the PDF came back incomplete. Nothing was written.") }
+                    else keep(bytes, asCopy = d.optString("tag") == "copy")
+                }
+                "saveFailed" -> { saving = false; saved.reset(); notKept(); toast("Couldn't save the annotations (${d.optString("message")}). Nothing was written.") }
                 "error" -> if (pages == 0) failed = pdfProblem(d.optString("kind"), d.optString("message"), source.size)
             }
         }
@@ -179,6 +288,8 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     }
     platform.backHandler?.invoke(panel != Panel.NONE) { panel = Panel.NONE }
     platform.backHandler?.invoke(find.open && panel == Panel.NONE) { find.close() }
+    // Back puts the tools down first (the annotations stay, unsaved, and leaving then asks)
+    platform.backHandler?.invoke(annotating && panel == Panel.NONE && !find.open) { call("euHost.tool('none')"); tool = "none"; annotating = false }
 
     Column(modifier.fillMaxSize()) {
         // ── the bar: where you are, and the page's tools ──
@@ -190,16 +301,42 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
             if (goTo) GoToPageDialog(pages, page, onDismiss = { goTo = false }) { n -> goTo = false; call("euHost.goTo($n)") }
             Spacer(Modifier.weight(1f))
             // after a pinch (or a double-tap closer): one tap back to the page's width (a double-tap does the same)
-            if (!fitted && pages > 0) TextButton(onClick = { call("euHost.zoom('page-width')") }) { EuLabel("Fit width") }
-            EuIconAction(EuIcons.Search, "Find in this PDF", onClick = { find.open = !find.open; panel = Panel.NONE }, enabled = pages > 0)
-            EuIconAction(Icons.AutoMirrored.Outlined.List, "Contents", onClick = { panel = if (panel == Panel.OUTLINE) Panel.NONE else Panel.OUTLINE },
-                enabled = !outline.isNullOrEmpty(), tint = if (panel == Panel.OUTLINE) scheme.primary else Color.Unspecified)
-            EuIconAction(EuIcons.GridView, "Pages", onClick = { panel = if (panel == Panel.PAGES) Panel.NONE else Panel.PAGES },
-                enabled = pages > 0, tint = if (panel == Panel.PAGES) scheme.primary else Color.Unspecified)
-            EuIconAction(EngineGlyphs.Night, if (night) "Night: on" else "Night: off",
-                onClick = { night = !night; prefs.edit().putBoolean("pdf-night", night).apply() },
-                tint = if (night) scheme.primary else Color.Unspecified)
+            if (!fitted && pages > 0 && !changed) TextButton(onClick = { call("euHost.zoom('page-width')") }) { EuLabel("Fit width") }
+            if (changed) {
+                TextButton(onClick = { save(asCopy = true) }, enabled = !saving) { EuLabel("Save a copy…") }
+                if (writable) FilledTonalButton(onClick = { save(asCopy = false) }, enabled = !saving) { EuLabel(if (saving) "Saving…" else "Save") }
+            }
+            // while annotating, the reading tools step aside for the annotating ones (they come back with the pen)
+            if (!annotating) {
+                EuIconAction(EuIcons.Search, "Find in this PDF", onClick = { find.open = !find.open; panel = Panel.NONE }, enabled = pages > 0)
+                EuIconAction(Icons.AutoMirrored.Outlined.List, "Contents", onClick = { panel = if (panel == Panel.OUTLINE) Panel.NONE else Panel.OUTLINE },
+                    enabled = !outline.isNullOrEmpty(), tint = if (panel == Panel.OUTLINE) scheme.primary else Color.Unspecified)
+                EuIconAction(EuIcons.GridView, "Pages", onClick = { panel = if (panel == Panel.PAGES) Panel.NONE else Panel.PAGES },
+                    enabled = pages > 0, tint = if (panel == Panel.PAGES) scheme.primary else Color.Unspecified)
+                EuIconAction(EngineGlyphs.Night, if (night) "Night: on" else "Night: off",
+                    onClick = { night = !night; prefs.edit().putBoolean("pdf-night", night).apply() },
+                    tint = if (night) scheme.primary else Color.Unspecified)
+            }
+            EuIconAction(EuIcons.Edit, if (annotating) "Stop annotating" else "Annotate",
+                onClick = {
+                    if (annotating) { call("euHost.tool('none')"); tool = "none"; annotating = false }
+                    else { annotating = true; find.close(); panel = Panel.NONE }
+                },
+                enabled = pages > 0 && !saving, tint = if (annotating) scheme.primary else Color.Unspecified)
         }
+        if (annotating) AnnotateBar(
+            tool = tool, canUndo = canUndo, canRedo = canRedo, enabled = !saving, prefs = prefs,
+            onTool = { pickTool(it) },
+            onUndo = { call("euHost.undo()") }, onRedo = { call("euHost.redo()") },
+            onColour = { c -> call("euHost.colour(${Engines.js(c)})") },
+            onThickness = { w -> call("euHost.thickness($w)") },
+        )
+        // said while annotating, before anything is kept: where the annotations will go
+        if (annotating && !writable) Text(
+            "This file was lent to euview to read: your annotations are kept with Save a copy, in a place you choose.",
+            style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+        )
         if (find.open) FindBar(find, findTotal)
         HorizontalDivider()
 
@@ -213,8 +350,10 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                         factory = { c ->
                             Engines.webView(c, source, "application/pdf", ground, bridge, onGone = {
                                 view = null; ready = false
+                                // never silent: annotations the engine held are gone with it
+                                if (changed) toast("The page engine stopped, and the annotations not yet saved were lost with it.")
                                 if (gone >= 2) failed = "The page engine stopped — this PDF may be too big for the phone's memory." else gone++
-                            }).also { wv ->
+                            }, extra = mapOf("/pick/" to picks)).also { wv ->
                                 view = wv
                                 val q = "doc=" + android.net.Uri.encode(Engines.docUrl(wv)) + "&page=$startPage&night=${if (night) 1 else 0}" +
                                     "&ground=" + android.net.Uri.encode(Engines.css(ground)) + "&ink=" + android.net.Uri.encode(Engines.css(scheme.onSurface)) +
@@ -286,6 +425,95 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
 }
 
 private enum class Panel { NONE, OUTLINE, PAGES }
+
+/**
+ * The pictures the person picked for the picture tool, each at its own address (`/pick/<token>`) that only the
+ * page can ask for, answered from the picker's grant: no file access for the page, no permission for euview.
+ */
+private class PickedPictures(private val ctx: android.content.Context) : androidx.webkit.WebViewAssetLoader.PathHandler {
+    private val offered = java.util.concurrent.ConcurrentHashMap<String, android.net.Uri>()
+    fun offer(uri: android.net.Uri): String = java.util.UUID.randomUUID().toString().also { offered[it] = uri }
+    override fun handle(path: String): android.webkit.WebResourceResponse? {
+        val uri = offered.remove(path) ?: return null
+        val mime = runCatching { ctx.contentResolver.getType(uri) }.getOrNull() ?: "application/octet-stream"
+        val stream = runCatching { ctx.contentResolver.openInputStream(uri) }.getOrNull() ?: return null
+        return android.webkit.WebResourceResponse(mime, null, 200, "OK", mapOf("Cache-Control" to "no-store"), stream)
+    }
+}
+
+/** The colours offered for each tool (content colours, not the family's chrome), and the drawing's thickness. */
+internal object AnnotateColours {
+    /** pdf.js's own five highlight colours. */
+    val highlight = listOf("#FFFF98" to "Yellow", "#53FFBC" to "Green", "#80EBFF" to "Blue", "#FFCBE6" to "Pink", "#FF4F5F" to "Red")
+    /** Ink for words and drawings. */
+    val ink = listOf("#000000" to "Black", "#D7301F" to "Red", "#1E5FD0" to "Blue", "#1A8A47" to "Green", "#D4860A" to "Amber")
+    val thicknesses = listOf(2 to "Thin", 5 to "Medium", 10 to "Thick")
+    fun options(tool: String) = if (tool == "highlight") highlight else ink
+    fun chosen(prefs: android.content.SharedPreferences, tool: String): String =
+        prefs.getString("pdf-colour-$tool", null)?.takeIf { c -> options(tool).any { it.first == c } } ?: options(tool).first().first
+    fun choose(prefs: android.content.SharedPreferences, tool: String, colour: String) = prefs.edit().putString("pdf-colour-$tool", colour).apply()
+    fun thickness(prefs: android.content.SharedPreferences): Int =
+        prefs.getInt("pdf-thickness", 2).takeIf { w -> thicknesses.any { it.first == w } } ?: 2
+}
+
+/**
+ * The annotating row: the tools (the chosen one again puts it down), Undo, Redo, and for the tool in hand its
+ * colours (and a drawing's thickness), remembered per tool.
+ */
+@Composable
+private fun AnnotateBar(
+    tool: String, canUndo: Boolean, canRedo: Boolean, enabled: Boolean, prefs: android.content.SharedPreferences,
+    onTool: (String) -> Unit, onUndo: () -> Unit, onRedo: () -> Unit, onColour: (String) -> Unit, onThickness: (Int) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf(
+                Triple("highlight", EngineGlyphs.Highlight, "Highlight"),
+                Triple("text", EngineGlyphs.TextBox, "Text"),
+                Triple("draw", EngineGlyphs.Draw, "Draw"),
+                Triple("picture", EngineGlyphs.Picture, "Picture"),
+            ).forEach { (name, icon, label) ->
+                EuIconAction(icon, if (tool == name) "$label (tap again to scroll and read)" else label, onClick = { onTool(name) },
+                    enabled = enabled, tint = if (tool == name) scheme.primary else Color.Unspecified)
+            }
+            Spacer(Modifier.weight(1f))
+            EuIconAction(EngineGlyphs.Undo, "Undo", onClick = onUndo, enabled = enabled && canUndo)
+            EuIconAction(EngineGlyphs.Redo, "Redo", onClick = onRedo, enabled = enabled && canRedo)
+        }
+        if (tool == "highlight" || tool == "text" || tool == "draw") {
+            var colour by remember(tool) { mutableStateOf(AnnotateColours.chosen(prefs, tool)) }
+            var thick by remember { mutableIntStateOf(AnnotateColours.thickness(prefs)) }
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                AnnotateColours.options(tool).forEach { (hex, name) ->
+                    val here = hex == colour
+                    Box(
+                        Modifier.size(32.dp)
+                            .border(if (here) 2.dp else 1.dp, if (here) scheme.onSurface else scheme.outline, androidx.compose.foundation.shape.CircleShape)
+                            .padding(4.dp)
+                            .background(Color(android.graphics.Color.parseColor(hex)), androidx.compose.foundation.shape.CircleShape)
+                            .clickable(enabled = enabled) { colour = hex; AnnotateColours.choose(prefs, tool, hex); onColour(hex) }
+                            .semantics { contentDescription = name + if (here) ", chosen" else "" },
+                    )
+                }
+                if (tool == "draw") {
+                    Spacer(Modifier.width(6.dp))
+                    AnnotateColours.thicknesses.forEach { (w, name) ->
+                        val here = w == thick
+                        Box(
+                            Modifier.size(32.dp)
+                                .border(if (here) 2.dp else 0.dp, if (here) scheme.onSurface else Color.Transparent, androidx.compose.foundation.shape.CircleShape)
+                                .clickable(enabled = enabled) { thick = w; prefs.edit().putInt("pdf-thickness", w).apply(); onThickness(w) }
+                                .semantics { contentDescription = "$name line" + if (here) ", chosen" else "" },
+                            contentAlignment = Alignment.Center,
+                        ) { Box(Modifier.size((4 + w * 1.4f).dp).background(scheme.onSurface, androidx.compose.foundation.shape.CircleShape)) }
+                    }
+                }
+            }
+        }
+    }
+}
 
 private const val LOCKED = "This PDF is locked with a password."
 
