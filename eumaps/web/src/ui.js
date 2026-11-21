@@ -320,7 +320,7 @@ export function stateLabel(result) {
  * opts: { query, units, areaName, full, onClose, onToggle, onShare, onCopyAndOpen, onOpenUrl, geoLinks, go }
  * `go` (optional) is "Getting there", the first thing in the details — see goSection.
  */
-export function renderPlaceCard(container, result, { query, units, areaName, full = false, onClose, onToggle, onShare, onCopyAndOpen, onOpenUrl, geoLinks = false, go = null, likelyHere = [], hoursNote = '', here = [], saved = false, onSave = null, onCopyCoords = null, now = undefined, departures = null }) {
+export function renderPlaceCard(container, result, { query, units, areaName, full = false, onClose, onToggle, onShare, onCopyAndOpen, onOpenUrl, geoLinks = false, go = null, likelyHere = [], hoursNote = '', here = [], saved = false, onSave = null, onCopyCoords = null, now = undefined, departures = null, compare = null }) {
   const p = result.place;
   const g = p.google || {};
   const stale = result.stale;
@@ -409,6 +409,8 @@ export function renderPlaceCard(container, result, { query, units, areaName, ful
       el('div', { class: 'card-more-actions' },
         query ? el('button', { type: 'button', class: 'btn text', title: 'Copies the search term, then opens Google Maps — paste it into the reviews search there', onClick: () => onCopyAndOpen(p, query) }, `Check reviews for “${query}”`) : null,
         onCopyCoords ? el('button', { type: 'button', class: 'btn text', dataset: { act: 'coords' }, title: 'Copy the coordinates (latitude, longitude)', onClick: () => onCopyCoords(p) }, 'Copy coordinates') : null,
+        // Compare two places (2026-11-21, minimal): the first tap remembers this one; on another place, "Compare with …" shows both side by side.
+        compare ? el('button', { type: 'button', class: 'btn text', dataset: { act: 'compare' }, title: compare.with ? `Side by side with ${compare.with}` : 'Remember this place, then open another to see both side by side', onClick: () => compare.onClick() }, compare.with ? `Compare with ${compare.with}` : compare.picked ? 'Picked to compare — open another place' : 'Compare…') : null,
         onSave ? el('button', { type: 'button', class: 'btn text', dataset: { act: 'save' }, 'aria-pressed': String(!!saved), title: saved ? 'Take it off your saved places' : 'Keep this place in your saved places, on this device', onClick: () => onSave(p) }, saved ? 'Remove from saved' : 'Save place') : null,
         geoLinks ? el('button', { type: 'button', class: 'btn text', dataset: { act: 'geo' }, title: 'The same spot in any map app on this phone', onClick: () => onOpenUrl?.(geoUri(p)) }, 'Other map apps') : null,
         handoff.how !== 'pin' && !g.id ? el('a', { class: 'btn text', dataset: { act: 'pin' }, href: `https://www.google.com/maps/search/?api=1&query=${p.lat.toFixed(6)},${p.lon.toFixed(6)}`, target: '_blank', rel: 'noopener', title: 'Google Maps, as a pin on the exact spot' }, 'Exact spot as a pin') : null,
@@ -529,6 +531,31 @@ export function renderOverview(ov, { units, isOn, onCat, onCuisine }) {
     local.length ? el('div', { class: 'ov-line' }, 'Local: ', el('b', {}, local.map((c) => c.label).join(', ')), '.') : null,
     gather.length ? el('div', { class: 'ov-line' }, ...gather.flatMap((c, i) => [i ? ' · ' : null, el('b', {}, c.label), ` mostly ${around(c.where)}`]), '.') : null,
     rest.length ? el('details', { class: 'more' }, el('summary', {}, `All ${ov.cuisines.length} cuisines`), el('div', { class: 'ov-cuisines' }, ...rest.map(chip))) : null,
+  );
+}
+
+/**
+ * Two places side by side (a sheet): what each is, how far, how long to get there, open now, today's hours,
+ * cuisines. a, b: results (as the list holds them); nowA/nowB: each place's own clock. Each name opens its card.
+ */
+export function renderCompare(container, a, b, { units, nowA, nowB, onClose, onOpen }) {
+  const today = (r, now) => (r.place.hours ? weekHours(r.place.hours, now)[0]?.text || '—' : r.place.hoursRaw || 'not known');
+  const rows = [
+    ['What', (r) => kindWords(r.place, 3)],
+    ['Distance', (r) => (r.distance != null ? fmtDistance(r.distance, units) : '—')],
+    ['Getting there', (r) => fmtTravel(r.travel) || '—'],
+    ['Now', (r) => stateLabel(r)],
+    ['Today', (r, i) => today(r, i ? nowB : nowA)],
+    ['Cuisines', (r) => [...new Set(r.place.cuisines || [])].map((c) => c.replace(/_/g, ' ')).join(', ') || '—'],
+  ];
+  container.replaceChildren(
+    el('div', { class: 'grab', 'aria-hidden': 'true' }),
+    el('div', { class: 'sheet-head' }, el('h2', {}, 'Side by side'), el('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close', title: 'Close', onClick: onClose }, icon('close'))),
+    el('div', { class: 'sheet-body' },
+      el('table', { class: 'compare', dataset: { line: 'compare' } },
+        el('thead', {}, el('tr', {}, el('th', {}, ''), ...[a, b].map((r) => el('th', {}, el('button', { type: 'button', class: 'btn text', onClick: () => onOpen(r) }, r.place.name || r.place.label || 'unnamed'))))),
+        el('tbody', {}, ...rows.map(([k, f]) => el('tr', {}, el('th', { scope: 'row' }, k), ...[a, b].map((r, i) => el('td', {}, f(r, i))))))),
+      el('p', { class: 'note' }, 'Minutes are as the list measures them, from the same starting point. Everything here is on this device.')),
   );
 }
 

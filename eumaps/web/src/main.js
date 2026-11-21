@@ -17,7 +17,7 @@ import { Follow, minutesWords } from './nav.js';
 import { RealtimeFeeds, feedsOf } from './transit/realtime.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
 import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT } from './markers.js';
-import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
+import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderCompare, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
 import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer, TRANSIT_CLIENT } from './route.js';
 import { journeyFeatures, journeyCoords, stopWords, lineColor, lineLabel, lineText, hm } from './transit/view.js';
 import { localOf, momentOf } from './transit/timetable.js';
@@ -1375,6 +1375,17 @@ async function toggleSaved(p) {
   tellFamilyPlaces(app.saved, app.prefs);
   setStatus(isSaved(p) ? 'Saved on this device — the gear lists your saved places.' : 'Taken off your saved places.');
   redrawCard();
+}
+
+// ── two places side by side (2026-11-21, minimal: docs/DECISIONS.md › Compare) ──
+function compareTap(result) {
+  const a = app.compareA;
+  if (!a || a.place.key === result.place.key) { app.compareA = a?.place.key === result.place.key ? null : result; setStatus(app.compareA ? `${result.place.name || 'This place'} is picked to compare — open another place and tap “Compare with”.` : ''); redrawCard(); return; }
+  const fresh = (r) => app.results.find((x) => x.place.key === r.place.key) || r; // the list's minutes and hours, as they are now
+  closeModals();
+  renderCompare($('#kinds'), fresh(a), fresh(result), { units: units(), nowA: placesNow(a.place), nowB: placesNow(result.place), onClose: closeModals,
+    onOpen: (r) => { closeModals(); if (r.place.loose) openLoose(r.place); else openPlace(fresh(r)); } });
+  $('#kinds').hidden = false; $('#scrim').hidden = false;
 }
 
 // ── recent places: what a person opened, newest first — on this device only, never sent (2026-11-21) ──
@@ -2803,6 +2814,7 @@ function showCard(result) {
     departures: stopDepartures(p),
     here: p.here || [],
     saved: isSaved(p), onSave: toggleSaved,
+    compare: p.kind === 'spot' ? null : { picked: app.compareA?.place.key === p.key, with: app.compareA && app.compareA.place.key !== p.key ? (app.compareA.place.name || app.compareA.place.label || 'the other place') : '', onClick: () => compareTap(result) },
     onCopyCoords: async (pl) => { const t = `${pl.lat.toFixed(6)}, ${pl.lon.toFixed(6)}`; try { await copyText(t); setStatus(`Copied ${t}`); } catch { setStatus('This browser cannot copy here.', true); } },
     full: app.cardFull,
     geoLinks: IN_ANDROID_APP,

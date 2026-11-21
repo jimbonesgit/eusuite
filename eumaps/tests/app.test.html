@@ -458,6 +458,27 @@
         q.value = ''; q.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(450);
         E.searchHere('around'); await sleep(300);
       }
+      // ── two places side by side (2026-11-21, minimal) ──
+      {
+        const rows = [...d.querySelectorAll('#list .row')];
+        rows[0].click(); await sleep(40);
+        if (!d.querySelector('#sheet').classList.contains('is-full')) { d.querySelector('#sheet [data-act="more"]').click(); await sleep(80); }
+        d.querySelector('#sheet [data-act="compare"]').click(); await sleep(40);
+        ok(/Picked to compare/.test(d.querySelector('#sheet [data-act="compare"]').textContent), 'Compare… picks this place');
+        rows[1].click(); await sleep(40);
+        if (!d.querySelector('#sheet').classList.contains('is-full')) { d.querySelector('#sheet [data-act="more"]').click(); await sleep(80); }
+        const btn = d.querySelector('#sheet [data-act="compare"]');
+        ok(btn.textContent.startsWith('Compare with '), `on another place: ${btn.textContent}`);
+        btn.click(); await sleep(60);
+        const tbl = d.querySelector('#kinds [data-line="compare"]');
+        const heads = tbl ? [...tbl.querySelectorAll('thead th .btn')].map((b) => b.textContent) : [];
+        const labels = tbl ? [...tbl.querySelectorAll('tbody th')].map((t) => t.textContent) : [];
+        ok(!d.querySelector('#kinds').hidden && heads.length === 2 && heads[0] === rows[0].querySelector('.name').textContent && heads[1] === rows[1].querySelector('.name').textContent, `side by side: ${heads.join(' | ')}`);
+        eq(labels, ['What', 'Distance', 'Getting there', 'Now', 'Today', 'Cuisines'], 'what, how far, how long, open now, today\'s hours, cuisines');
+        tbl.querySelectorAll('thead th .btn')[0].click(); await sleep(40);
+        ok(d.querySelector('#kinds').hidden && d.querySelector('#sheet').dataset.key === rows[0].dataset.key, 'a name opens its card');
+        d.querySelector('#sheet .icon-btn').click(); await sleep(40);
+      }
       // ── recent places: what was opened, on this device, clearable (2026-11-21) ──
       {
         const rows = [...d.querySelectorAll('#list .row')];
