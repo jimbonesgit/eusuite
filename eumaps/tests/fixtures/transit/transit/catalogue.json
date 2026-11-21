@@ -13,7 +13,7 @@
     12.34,
     51.352
    ],
-   "baked": "2026-11-19",
+   "baked": "2026-11-21",
    "counts": {
     "stations": 12,
     "stops": 13,
@@ -25,11 +25,11 @@
     "footpaths": 3
    },
    "end": "20261129",
-   "version": "e2322867575d",
-   "file": "town-e2322867575d.bin",
-   "bytes": 1156,
-   "rawBytes": 8556,
-   "sha256": "e2322867575d3ffc0234fa26d097b7b21f57742e021ccf995b5798d410033d34",
+   "version": "3828bd2c8b60",
+   "file": "town-3828bd2c8b60.bin",
+   "bytes": 3139,
+   "rawBytes": 10987,
+   "sha256": "3828bd2c8b60fc78f6a4976d4231a5018754dfaae310857a71f50704d5374f3b",
    "sources": [
     {
      "name": "made up",
@@ -37,8 +37,17 @@
      "licence": "none",
      "date": "2026-11-18"
     }
-   ]
+   ],
+   "realtime": {
+    "tripUpdates": "rt/trip-updates.pb",
+    "alerts": "rt/alerts.pb",
+    "source": {
+     "name": "Town Transit",
+     "url": "https://example.invalid/rt",
+     "licence": "none"
+    }
+   }
   }
  ],
- "updated": "2026-11-19"
+ "updated": "2026-11-21"
 }

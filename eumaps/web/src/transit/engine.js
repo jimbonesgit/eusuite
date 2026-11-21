@@ -7,12 +7,15 @@
 import { Timetable, decodeTimetable, gunzipBytes } from './timetable.js';
 import { plan, reachMany, departures, TRANSIT } from './raptor.js';
 import { readStored } from './shelf.js';
+import { decodeFeed } from './gtfsrt.js';
+import { indexTrips, journeyLive, boardLive, canLive } from './rtlive.js';
 
 export class TransitEngine {
   /** read(city) → the city's file (ArrayBuffer, gzip-wrapped). Default: the shelf on this device. */
   constructor({ read = (city) => readStored(city) } = {}) {
     this.read = read;
     this.tables = new Map();    // city key → Promise<Timetable>
+    this.rt = new Map();        // city key → { trips: { at, fetchedAt, byTrip }, alerts: { at, fetchedAt, feed } } — the city's own live feeds
     this.stats = { loads: 0, loadMs: 0 };
   }
 
@@ -27,6 +30,7 @@ export class TransitEngine {
   keepOnly(cities) {
     const keys = new Set((cities || []).map((c) => c.key || c.file));
     for (const k of [...this.tables.keys()]) if (!keys.has(k)) this.tables.delete(k);
+    for (const k of [...this.rt.keys()]) if (!keys.has(k)) this.rt.delete(k);
   }
 
   table(city) {
@@ -58,13 +62,59 @@ export class TransitEngine {
     return { ok: true, city: TransitEngine.about(city), ...r, ms: Date.now() - t0 };
   }
 
-  /** The next departures from the stops at a point → { ok, city, stops, rows } | { ok: false, why: 'none' }. */
+  /**
+   * The next departures from the stops at a point → { ok, city, stops, rows, live, alerts } | { ok: false, why: 'none' }.
+   * With the city's live feeds read (`realtime`), each row carries `rt` ({ delay } | { cancelled } | { skipped } | { known: false })
+   * and `live` says how old the feed is; without them, `live` is null — scheduled times.
+   */
   async departures({ cities, lat, lon, at, radiusM, n }) {
     this.keepOnly(cities);
     const city = this.cityFor(cities, [{ lat, lon }]);
     if (!city) return { ok: false, why: 'none' };
     const tt = await this.table(city);
-    return { ok: true, city: TransitEngine.about(city), ...departures(tt, { lat, lon, at, radiusM, n }) };
+    const r = departures(tt, { lat, lon, at, radiusM, n });
+    const rt = this.rtFor(city, tt);
+    const alerts = rt ? boardLive(tt, rt, r.rows, r.near || [], at) : [];
+    for (const row of r.rows) delete row.trip; // (kept inside the engine)
+    return { ok: true, city: TransitEngine.about(city), ...r, near: undefined, live: rt ? TransitEngine.feedAbout(rt) : null, alerts };
+  }
+
+  /** The city's live feeds held here, when its timetable can read them. */
+  rtFor(city, tt) {
+    const rt = this.rt.get(city.key || city.file);
+    return rt && (rt.trips || rt.alerts) && canLive(tt) ? rt : null;
+  }
+
+  static feedAbout(rt) {
+    const parts = [rt.trips, rt.alerts].filter(Boolean);
+    return { at: Math.min(...parts.map((x) => x.at)), fetchedAt: Math.min(...parts.map((x) => x.fetchedAt)), hasTrips: !!rt.trips, hasAlerts: !!rt.alerts };
+  }
+
+  /**
+   * A city's live feed, read by the page (realtime.js) → kept for that city: kind 'trips' | 'alerts', bytes = the
+   * FeedMessage. → { ok, at (the feed's own time, ms), n } | { ok: false, why }.
+   */
+  async realtime({ key, kind, bytes, fetchedAt }) {
+    let feed;
+    try { feed = decodeFeed(new Uint8Array(bytes)); } catch (e) { return { ok: false, why: String(e?.message || e) }; }
+    const at = feed.timestamp ? feed.timestamp * 1000 : fetchedAt;
+    const cur = this.rt.get(key) || {};
+    if (kind === 'trips') cur.trips = { at, fetchedAt, byTrip: indexTrips(feed) };
+    else cur.alerts = { at, fetchedAt, feed: { alerts: feed.alerts } };
+    this.rt.set(key, cur);
+    return { ok: true, at, n: kind === 'trips' ? feed.trips.length : feed.alerts.length };
+  }
+
+  /** A journey planned on this device + the city's live feeds → mergeLive's shape + { at, fetchedAt, alerts } | { ok: false }. */
+  async live({ cities, journey, at = Date.now() }) {
+    this.keepOnly(cities);
+    const ends = journey.legs.filter((l) => l.kind === 'ride').flatMap((l) => [l.from, l.to]);
+    const city = this.cityFor(cities, ends);
+    if (!city) return { ok: false, why: 'none' };
+    const tt = await this.table(city);
+    const rt = this.rtFor(city, tt);
+    if (!rt) return { ok: false, why: 'no-feed' };
+    return { ok: true, ...journeyLive(tt, rt, journey, at), ...TransitEngine.feedAbout(rt) };
   }
 
   /** Seconds by transit to many places, leaving at `at` → { ok, seconds, city } | { ok: false, why }. */
@@ -121,4 +171,6 @@ export class TransitClient {
   plan(q) { return this.run('plan', q); }
   many(q) { return this.run('many', q); }
   departures(q) { return this.run('departures', q); }
+  realtime(q) { return this.run('realtime', q); }
+  live(q) { return this.run('live', q); }
 }

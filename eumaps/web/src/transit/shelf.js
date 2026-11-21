@@ -148,11 +148,14 @@ export function parseCatalogue(json, url, cfg = TIMETABLES) {
   if (!json || json.format !== cfg.format || !Array.isArray(json.cities)) throw new Error('not a timetable list eumaps can read');
   const ok = (c) => c && typeof c.id === 'string' && /^[a-z0-9_-]+$/i.test(c.id) && c.name && /^\d{8}$/.test(c.start || '') && c.days > 0 && Array.isArray(c.bbox) && c.bbox.length === 4 &&
     typeof c.file === 'string' && c.bytes > 0 && /^[0-9a-f]{64}$/.test(c.sha256 || '') && c.version;
-  return json.cities.filter(ok).map((c) => ({ ...c, end: endOf(c), url: new URL(c.file, url).href }));
+  // A city's live feeds (bake_transit.py --rt-*) may be written relative to the catalogue, like its file.
+  const abs = (u) => { try { return new URL(u, url).href; } catch { return ''; } };
+  const rt = (r) => (r && typeof r === 'object' ? { ...r, ...(r.tripUpdates ? { tripUpdates: abs(r.tripUpdates) } : {}), ...(r.alerts ? { alerts: abs(r.alerts) } : {}) } : undefined);
+  return json.cities.filter(ok).map((c) => ({ ...c, end: endOf(c), url: new URL(c.file, url).href, ...(c.realtime ? { realtime: rt(c.realtime) } : {}) }));
 }
 
 // ── the shelf ──────────────────────────────────────────────────────────────
-const KEEP = ['id', 'name', 'tz', 'start', 'days', 'end', 'bbox', 'baked', 'version', 'file', 'bytes', 'rawBytes', 'sha256', 'sources', 'counts'];
+const KEEP = ['id', 'name', 'tz', 'start', 'days', 'end', 'bbox', 'baked', 'version', 'file', 'bytes', 'rawBytes', 'sha256', 'sources', 'counts', 'realtime'];
 const DAY_MS = 864e5;
 
 /** Is a point inside a city's box ([w, s, e, n])? */

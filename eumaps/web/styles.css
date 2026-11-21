@@ -524,3 +524,13 @@ bdi { unicode-bidi: isolate; }
 .dep-row .dep-in { color: var(--amber); font-size: 13px; font-variant-numeric: tabular-nums; }
 .dep-row .dep-head { min-width: 0; overflow-wrap: anywhere; }
 .dep-row .dep-plat { grid-column: 3 / -1; color: var(--muted); font-size: 12px; }
+.dep-row { grid-template-columns: 3.2em 3.6em auto 1fr auto; }
+.dep-row .live { margin-left: 0; justify-self: end; }
+.dep-row.is-cancelled .dep-time, .dep-row.is-cancelled .dep-head { text-decoration: line-through; color: var(--muted); }
+/* service alerts from a city's own live feed */
+.rt-alerts { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rt-alert { padding: 6px 10px; border-left: 3px solid var(--gold); background: var(--overlay); border-radius: 4px; font-size: 13px; user-select: text; }
+.rt-alert.is-bad { border-left-color: var(--error); }
+.rt-alert .sub { color: var(--muted); }
+.rt-alert details { margin-top: 2px; } .rt-alert summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.rt-alert a { color: var(--amber); overflow-wrap: anywhere; }

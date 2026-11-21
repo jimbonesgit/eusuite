@@ -42,6 +42,8 @@ class MainActivity : Activity() {
     private var pendingGeo: Pair<String, GeolocationPermissions.Callback>? = null
     /** The page's identification for Transitous (route.js TRANSIT_CLIENT), handed over at start. */
     @Volatile private var transitClient: String? = null
+    /** The live feeds (GTFS-Realtime) of the cities kept on this phone, as the page handed them over: the only addresses [realtimeFeed] fetches. */
+    @Volatile private var realtimeUrls: Set<String> = emptySet()
     private val ground = Color.parseColor("#14110E")
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -236,6 +238,9 @@ class MainActivity : Activity() {
                 // Live delays from Transitous (only ever asked by the page, on a tap, with its switch on):
                 // sent with the app's identification as User-Agent, which Transitous asks for and a page cannot set.
                 u.host == TRANSITOUS_HOST && request.method == "GET" -> transitClient?.let { transitous(request, it) }
+                // A city's own live feed (asked by the page only while a journey or a stop's board is open):
+                // fetched here because an operator's address seldom lets a web page read it (CORS).
+                request.method == "GET" && u.scheme == "https" && u.toString() in realtimeUrls -> realtimeFeed(request)
                 else -> null
             }
         }
@@ -279,6 +284,23 @@ class MainActivity : Activity() {
             val charset = Regex("charset=([^;]+)", RegexOption.IGNORE_CASE).find(type)?.groupValues?.get(1)?.trim() ?: "utf-8"
             val body = (if (code >= 400) c.errorStream else c.inputStream) ?: "".byteInputStream()
             WebResourceResponse(mime, charset, code, c.responseMessage?.takeIf { it.isNotBlank() } ?: "Status", headers, body)
+        } catch (_: IOException) {
+            WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", headers, "".byteInputStream())
+        }
+    }
+
+    /** One live feed, as plain bytes, with no identification beyond Android's own; any failure answers 502 (the page keeps the timetable's times). */
+    private fun realtimeFeed(request: WebResourceRequest): WebResourceResponse {
+        val headers = mutableMapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-store")
+        return try {
+            val c = URL(request.url.toString()).openConnection() as HttpURLConnection
+            c.connectTimeout = 10_000
+            c.readTimeout = 20_000
+            c.setRequestProperty("Accept", "application/x-protobuf, application/octet-stream")
+            val code = c.responseCode
+            if (code in 300..399 || code < 100) { c.disconnect(); return WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", headers, "".byteInputStream()) }
+            val body = (if (code >= 400) c.errorStream else c.inputStream) ?: "".byteInputStream()
+            WebResourceResponse("application/octet-stream", null, code, c.responseMessage?.takeIf { it.isNotBlank() } ?: "Status", headers, body)
         } catch (_: IOException) {
             WebResourceResponse("text/plain", "utf-8", 502, "Bad Gateway", headers, "".byteInputStream())
         }
@@ -405,6 +427,15 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun transitClient(line: String) {
             if (line.length in 1..300 && line.all { it in ' '..'~' }) transitClient = line
+        }
+
+        /** The live feed addresses of the kept cities (https only, at most 64): the page's whole list, replacing the last. */
+        @JavascriptInterface
+        fun realtimeFeeds(json: String) {
+            realtimeUrls = runCatching {
+                val a = org.json.JSONArray(json)
+                (0 until minOf(a.length(), 64)).map { a.getString(it) }.filter { it.startsWith("https://") && it.length < 2000 }.toSet()
+            }.getOrDefault(emptySet())
         }
 
         /**

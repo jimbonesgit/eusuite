@@ -4,6 +4,29 @@
 
 import { el, icon } from '../ui.js';
 import { delayWords } from './live.js';
+import { pickText, EFFECTS, CAUSES } from './gtfsrt.js';
+import { ageWords, REALTIME } from './realtime.js';
+
+const phoneLangs = () => (typeof navigator !== 'undefined' ? navigator.languages || [navigator.language] : []);
+
+/** Service alerts from a city's own feed: what is affected, in the phone's language where the feed has it; the details behind a fold. */
+export function alertList(alerts, { langs = phoneLangs() } = {}) {
+  if (!alerts?.length) return null;
+  return el('ul', { class: 'rt-alerts', dataset: { line: 'alerts' } }, ...alerts.slice(0, 6).map((a) => {
+    const head = pickText(a.header, langs) || EFFECTS[a.effect] || 'Notice';
+    const more = pickText(a.description, langs), url = pickText(a.url, langs);
+    const what = [EFFECTS[a.effect] && EFFECTS[a.effect] !== head ? EFFECTS[a.effect] : '', CAUSES[a.cause] || ''].filter(Boolean).join(' · ');
+    return el('li', { class: `rt-alert${a.effect === 1 ? ' is-bad' : ''}`, dataset: { alert: a.id || '' } },
+      el('b', {}, head), what ? el('span', { class: 'sub' }, ` (${what})`) : null,
+      more || url ? el('details', {}, el('summary', {}, 'More'), more ? el('div', {}, more) : null, url && /^https:\/\//.test(url) ? el('a', { href: url, target: '_blank', rel: 'noopener' }, url) : null) : null);
+  }));
+}
+
+/** "Live: Town Transit's feed, 40 s old" — or that it is old. */
+export function feedWords(source, at, now = Date.now()) {
+  const age = now - at;
+  return `Live times from ${source?.name ? `${source.name}’s` : 'the city’s'} own feed, ${ageWords(age)} old${age > REALTIME.staleMs ? ' — the feed has not been updated lately' : ''}.`;
+}
 
 const KIND_WORD = { tram: 'Tram', metro: 'Metro', rail: 'Train', bus: 'Bus', ferry: 'Ferry', cable: 'Cable car', funicular: 'Funicular', coach: 'Coach' };
 // A line the feed gives no colour: a muted colour by kind, never the accent (amber is for what can be tapped).
@@ -125,7 +148,8 @@ function legsList(j, tz, units, live, fmtDist) {
     }
     const lv = byLeg.get(i);
     const news = [];
-    if (lv?.cancelled) news.push(el('span', { class: 'live is-bad' }, 'cancelled'));
+    if (lv?.skipped) news.push(el('span', { class: 'live is-bad' }, 'does not stop here'));
+    else if (lv?.cancelled) news.push(el('span', { class: 'live is-bad' }, 'cancelled'));
     else if (lv?.matched) {
       news.push(el('span', { class: `live${lv.depDelay > 59 ? ' is-late' : ''}`, title: lv.live ? 'Live running information' : 'The server has this trip, but no live data for it' }, lv.live ? delayWords(lv.depDelay) : 'scheduled'));
       if (lv.track && lv.plannedTrack && lv.track !== lv.plannedTrack) news.push(el('span', { class: 'live is-late' }, `platform ${lv.track} (not ${lv.plannedTrack})`));
@@ -180,8 +204,15 @@ export function renderTransitPlan(t, { tz, units, fmtDist, on }) {
   // live: said only when it was asked
   const lv = t.live;
   if (lv?.busy) out.push(el('div', { class: 'line sub go-busy' }, `Checking live times with ${t.liveHost}…`));
+  else if (lv?.feedError) out.push(el('div', { class: 'line sub', dataset: { line: 'live-feed' } }, `Scheduled times — the city’s live feed ${lv.feedError}.`));
   else if (lv?.error) out.push(el('div', { class: 'line sub' }, `Live times could not be checked (${lv.error}) — scheduled times shown.`));
-  else if (lv?.legs) {
+  else if (lv?.legs && lv.src === 'feed') {
+    // the city's own feed (GTFS-Realtime, read on this device): live where it says so, scheduled elsewhere — and how old it is
+    const al = alertList(lv.alerts);
+    if (al) out.push(al);
+    out.push(el('div', { class: 'line sub', dataset: { line: 'live-feed' } }, `${feedWords(lv.source, lv.at)}${lv.anyLive ? '' : ' It has nothing for this journey: scheduled times.'}`));
+    if (lv.credit) out.push(el('div', { class: 'line go-credit' }, lv.credit));
+  } else if (lv?.legs) {
     out.push(el('div', { class: 'line sub' }, `Live times from ${lv.host} at ${hm(lv.at, tz)}${lv.anyLive ? '' : ' — it has no live data for this journey'}.`));
     if (lv.alt) out.push(el('div', { class: 'line live-alt' }, el('b', {}, 'Live alternative: '), `${hm(lv.alt.start, tz)} → ${hm(lv.alt.end, tz)} · ${lv.alt.line} · ${changes(lv.alt.changes)}${lv.alt.from ? ` · from ${lv.alt.from}${lv.alt.track ? `, platform ${lv.alt.track}` : ''}` : ''}`));
     out.push(el('div', { class: 'line go-credit' }, lv.credit));

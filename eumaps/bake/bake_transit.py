@@ -82,6 +82,15 @@ THE FILE (little-endian; gzip-wrapped):
     svBits u8[V*ceil(days/8)]  bit d of service v = it runs on window day d (day 0 = start)
     fpStart u32[N+1]         CSR: footpaths out of each stop
     fpTo u32[sum]  fpSec u16[sum]
+
+  LIVE FEEDS (only when the city is baked with --rt-trip-updates and/or --rt-alerts): the phone then
+  reads the city's own GTFS-Realtime feeds (web/src/transit/realtime.js, gtfsrt.js) and needs the
+  feed's ids to find our trips, stops and routes in them. The file then also carries
+    trKey u32[T]             FNV-1a 32 of each trip's GTFS trip_id (fnv1a32 below; a collision is
+                             caught by checking the update's stops and times)
+  and meta.strings gains stopIds [N], stationIds [S] (a station's own id, or its stop's) and
+  routeIds [R]; meta.realtime (and the catalogue entry's `realtime`) = { tripUpdates, alerts,
+  source: { name, url, licence } }. A city without feeds pays nothing for this.
 """
 import argparse, csv, datetime, glob, gzip, hashlib, io, json, math, os, sys, time, zipfile
 from collections import defaultdict
@@ -95,6 +104,15 @@ M_LAT = 111194.93
 
 # GTFS route_type (basic and extended) → our kinds.
 KIND = {'tram': 0, 'metro': 1, 'rail': 2, 'bus': 3, 'ferry': 4, 'cable': 5, 'funicular': 6, 'coach': 7}
+
+
+def fnv1a32(s):
+    """The trip id hash the phone computes the same way (gtfsrt.js fnv1a32)."""
+    h = 0x811c9dc5
+    for b in s.encode('utf-8'):
+        h ^= b
+        h = (h * 0x01000193) & 0xFFFFFFFF
+    return h
 
 
 def kind_of(route_type):
@@ -178,7 +196,7 @@ def unshuffled(buf, off, n, dtype):
     return list(a)
 
 
-def bake(gtfs_path, *, city_id, name, start=None, days=60, walk_m=300, walk_k=12, bbox=None, log=print):
+def bake(gtfs_path, *, city_id, name, start=None, days=60, walk_m=300, walk_k=12, bbox=None, realtime=None, log=print):
     t0 = time.time()
     z = zipfile.ZipFile(gtfs_path)
     feed = next(rows(z, 'feed_info.txt'), {}) or {}
@@ -270,7 +288,7 @@ def bake(gtfs_path, *, city_id, name, start=None, days=60, walk_m=300, walk_k=12
         fk = (p, tuple(vals))
         f = profile_ix.get(fk)
         if f is None: f = profile_ix[fk] = len(profile_vals); profile_vals.append(vals)
-        trips_by_pattern[p].append((base, f, tr['service_id'], (tr.get('trip_headsign') or '').strip(), [x - base for x in arr], [x - base for x in dep]))
+        trips_by_pattern[p].append((base, f, tr['service_id'], (tr.get('trip_headsign') or '').strip(), [x - base for x in arr], [x - base for x in dep], tid))
 
     for r in rows(z, 'stop_times.txt'):
         tid = r['trip_id']
@@ -398,14 +416,15 @@ def bake(gtfs_path, *, city_id, name, start=None, days=60, walk_m=300, walk_k=12
     # services in use, renumbered
     svc_ix, svc_list = {}, []
     pt_route, pt_stops, pt_trips, ps_stop, ps_flags = [], [0], [0], [], []
-    tr_dep, tr_prof, tr_svc, tr_head = [], [], [], []
+    tr_dep, tr_prof, tr_svc, tr_head, tr_key = [], [], [], [], []
     prof_ix2, pr_start, pr_val = {}, [0], []
     for rid, sids, flags, lst in final:
         pt_route.append(route_ix[rid])
         ps_stop.extend(sids); ps_flags.extend(flags); pt_stops.append(len(ps_stop))
         prev = 0
-        for k, (dep, f, svc, head, *_rest) in enumerate(lst):
+        for k, (dep, f, svc, head, _a, _d, tid) in enumerate(lst):
             tr_dep.append(dep if k == 0 else dep - prev); prev = dep
+            tr_key.append(fnv1a32(tid))
             if f not in prof_ix2:
                 prof_ix2[f] = len(pr_start) - 1; pr_val.extend(profile_vals[f]); pr_start.append(len(pr_val))
             tr_prof.append(prof_ix2[f])
@@ -442,6 +461,7 @@ def bake(gtfs_path, *, city_id, name, start=None, days=60, walk_m=300, walk_k=12
         ('svBits', 'u8', sv_bits),
         ('fpStart', 'u32', fp_start), ('fpTo', 'u32', fp_to), ('fpSec', 'u16', fp_sec),
     ]
+    if realtime: sections.append(('trKey', 'u32', tr_key))
     lats = [s[1] for s in stations]; lons = [s[2] for s in stations]
     meta = {
         'format': FORMAT, 'id': city_id, 'name': name, 'tz': tz,
@@ -455,6 +475,9 @@ def bake(gtfs_path, *, city_id, name, start=None, days=60, walk_m=300, walk_k=12
         'strings': {'names': names, 'platforms': plats, 'routes': rnames, 'headsigns': heads},
         'sections': [[n, t, len(v)] for n, t, v in sections],
     }
+    if realtime:
+        meta['realtime'] = realtime
+        meta['strings'].update({'stopIds': stops, 'stationIds': [k for k, _ in sorted(station_ix.items(), key=lambda x: x[1])], 'routeIds': route_list})
     mj = json.dumps(meta, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     parts = [b'EUTT', bytes([FORMAT, 0, 0, 0]), len(mj).to_bytes(4, 'little'), mj]
     parts += [shuffled(v, t) for n, t, v in sections]
@@ -505,6 +528,7 @@ def write(raw, meta, out_root, sources):
     if cat.get('format') != CATALOGUE_FORMAT: cat = {'format': CATALOGUE_FORMAT, 'cities': []}
     entry = {k: meta[k] for k in ('id', 'name', 'tz', 'start', 'days', 'bbox', 'baked', 'counts')}
     entry.update({'end': end_day(meta), 'version': version, 'file': name, 'bytes': len(gz), 'rawBytes': len(raw), 'sha256': sha, 'sources': sources})
+    if meta.get('realtime'): entry['realtime'] = meta['realtime']
     cat['cities'] = sorted([c for c in cat.get('cities', []) if c.get('id') != meta['id']] + [entry], key=lambda c: c['id'])
     cat['updated'] = datetime.date.today().isoformat()
     tmp = cp + '.tmp'
@@ -534,6 +558,9 @@ def main(argv=None):
     ap.add_argument('--walk-k', type=int, default=12, help='at most this many walking links per stop to other stations (default 12)')
     ap.add_argument('--bbox', help='keep only stops inside west,south,east,north')
     ap.add_argument('--source', action='append', default=[], help='credit line(s): "name|url|licence|date"')
+    ap.add_argument('--rt-trip-updates', metavar='URL', help='the city\'s GTFS-Realtime TripUpdates feed (delays, cancellations): read by the phone, only while a journey or a stop\'s departures are open')
+    ap.add_argument('--rt-alerts', metavar='URL', help='the city\'s GTFS-Realtime service alerts feed')
+    ap.add_argument('--rt-source', default='', help='credit for the live feeds: "name|url|licence"')
     ap.add_argument('--drop', metavar='ID', help='take this city off the shelf instead of baking')
     ap.add_argument('-o', '--out', default='bake/timetables', help='the shelf folder; the city goes into <out>/transit/ (default bake/timetables)')
     a = ap.parse_args(argv)
@@ -545,7 +572,13 @@ def main(argv=None):
         ap.error('bake/out rides in the Android app (its assets); timetables are downloaded per city, never bundled — use the default bake/timetables')
     bbox = [float(x) for x in a.bbox.split(',')] if a.bbox else None
     print(f'baking {a.gtfs} → {a.id}')
-    raw, meta = bake(a.gtfs, city_id=a.id, name=a.name, start=a.start, days=a.days, walk_m=a.walk_m, walk_k=a.walk_k, bbox=bbox)
+    realtime = None
+    if a.rt_trip_updates or a.rt_alerts:
+        for u in (a.rt_trip_updates, a.rt_alerts):
+            if u and not u.startswith('https://'): ap.error(f'a live feed must be https:// (the phone refuses anything else): {u}')
+        realtime = {k: v for k, v in (('tripUpdates', a.rt_trip_updates), ('alerts', a.rt_alerts)) if v}
+        realtime['source'] = dict(zip(('name', 'url', 'licence'), a.rt_source.split('|'))) if a.rt_source else {'name': a.name}
+    raw, meta = bake(a.gtfs, city_id=a.id, name=a.name, start=a.start, days=a.days, walk_m=a.walk_m, walk_k=a.walk_k, bbox=bbox, realtime=realtime)
     sources = [dict(zip(('name', 'url', 'licence', 'date'), s.split('|'))) for s in a.source]
     gz, entry = write(raw, meta, a.out, sources)
     print(f'  wrote {a.out}/transit/{entry["file"]}  {gz / 1e6:.2f} MB gzip ({len(raw) / 1e6:.2f} MB raw); window {meta["start"]} + {meta["days"]} days (ends {entry["end"]}); sha256 {entry["sha256"][:16]}…')

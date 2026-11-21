@@ -344,7 +344,7 @@ export async function transitTests({ ok, eq, section }) {
     eq([await shelf.list(), asked.length], [[], 0], 'nothing is kept and nothing is asked until a person opens the picker');
     const cat = await shelf.catalogue();
     ok(cat.ok && cat.cities.length === 1 && cat.cities[0].url === `https://maps.example/transit/${townEntry.file}` && asked.length === 1, 'opening the picker reads the catalogue once; the file\'s address is beside it');
-    eq(sizeWords(cat.cities[0].bytes) + ' · ' + sizeWords(2243915), '1 KB · 2.2 MB', 'sizes as a person reads them ("Get Paris timetable · 2.2 MB")');
+    eq(sizeWords(cat.cities[0].bytes) + ' · ' + sizeWords(2243915), '3 KB · 2.2 MB', 'sizes as a person reads them ("Get Paris timetable · 2.2 MB")');
     eq(await sha256Hex(townBytes), townEntry.sha256, 'the catalogue\'s SHA-256 is the file\'s');
     const g = await shelf.get(cat.cities[0]);
     const k1 = (await shelf.list())[0];

@@ -21,6 +21,7 @@ import { generalTests } from './general.test.js';
 import { languageTests } from './languages.test.js';
 import { transitTests } from './transit.test.js';
 import { navTests } from './nav.test.js';
+import { realtimeTests } from './realtime.test.js';
 
 const out = [];
 let pass = 0, fail = 0;
@@ -470,6 +471,7 @@ async function main() {
   await languageTests({ ok, eq, section, K, WED_NOON });
   await transitTests({ ok, eq, section });
   await navTests({ ok, eq, section });
+  await realtimeTests({ ok, eq, section });
 
   section('the gear\'s menu');
   {

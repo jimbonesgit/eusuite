@@ -486,6 +486,7 @@ export function departures(tt, q, cfg = TRANSIT) {
   const near = tt.near(q.lat, q.lon, q.radiusM || 150).slice(0, 24);
   const until = secs + (q.withinMin || 90) * 60, n = q.n || 16;
   const seen = new Set();
+  out.near = near.map(([s]) => s); // our stop indices (a live feed's alerts are matched on them)
   for (const [s] of near) {
     const name = tt.stopName(s);
     if (!out.stops.includes(name)) out.stops.push(name);
@@ -498,7 +499,7 @@ export function departures(tt, q, cfg = TRANSIT) {
         if (!f || f[2] > until) break;
         const [trip, off, abs] = f;
         const key = `${trip}@${off}`;
-        if (!seen.has(key)) { seen.add(key); out.rows.push({ dep: momentOf(y, m, d, abs, tz), route: tt.route(a.ptRoute[p]), head: tt.headsigns[a.trHead[trip]] || '', stop: name, platform: tt.platform(s) }); }
+        if (!seen.has(key)) { seen.add(key); out.rows.push({ dep: momentOf(y, m, d, abs, tz), route: tt.route(a.ptRoute[p]), head: tt.headsigns[a.trHead[trip]] || '', stop: name, platform: tt.platform(s), trip: { pattern: p, trip, day: day + off, pos: i } }); }
         t = abs + 1;
       }
     }

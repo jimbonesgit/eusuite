@@ -50,6 +50,49 @@ STOPS = {  # id: (name, lat, lon, parent, platform)
 }
 
 
+# ── GTFS-Realtime, written by hand (protobuf wire format; no library) — the fixtures the phone's reader is tested on ──
+def _varint(n):
+    n &= (1 << 64) - 1
+    out = bytearray()
+    while True:
+        b = n & 0x7F; n >>= 7
+        if n: out.append(b | 0x80)
+        else: out.append(b); return bytes(out)
+def _key(f, w): return _varint((f << 3) | w)
+def pb_int(f, n): return _key(f, 0) + _varint(n)
+def pb_str(f, s): b = s.encode('utf-8') if isinstance(s, str) else s; return _key(f, 2) + _varint(len(b)) + b
+def pb_msg(f, *parts): return pb_str(f, b''.join(parts))
+def pb_tr(f, *texts): return pb_msg(f, *[pb_msg(1, pb_str(1, t), *([pb_str(2, l)] if l else [])) for t, l in texts])
+
+RT_AT = 1794812360  # 2026-11-16 06:59:20 UTC: 40 s before the app tests' clock (08:00 Berlin)
+
+def feed(*entities): return pb_msg(1, pb_str(1, '2.0'), pb_int(2, 0), pb_int(3, RT_AT)) + b''.join(entities)
+
+def trip_updates():
+    """The 08:02 express on time at West, +2 min at Centre; the 08:05 bus 22 +4 min from Centre; the 08:20 bus cancelled;
+    the 08:35 bus skipping South; a trip nobody knows; an update for another day (not today's trip)."""
+    stu = lambda stop, arr=None, dep=None, rel=None: pb_msg(2, *([pb_msg(2, pb_int(1, arr))] if arr is not None else []), *([pb_msg(3, pb_int(1, dep))] if dep is not None else []), pb_str(4, stop), *([pb_int(5, rel)] if rel is not None else []))
+    tu = lambda tid, *parts, date='20261116', rel=None: pb_msg(2, pb_str(1, f'tu-{tid}-{date}'), pb_msg(3, pb_msg(1, pb_str(1, tid), pb_str(3, date), *([pb_int(4, rel)] if rel is not None else [])), *parts))
+    return feed(
+        tu('Ax1', stu('A1', dep=0), stu('C:A', arr=120, dep=120)),
+        tu('BWD8', stu('C:B', arr=210, dep=240)),
+        tu('BWD9', rel=3),
+        tu('BWD10', stu('B2', dep=60), stu('B4', rel=1)),
+        tu('nobody-knows', stu('A1', dep=300)),
+        tu('BWD11', stu('B1', dep=600), date='20261117'),
+    )
+
+def alerts():
+    """Roadworks on line 22 (English and German), South closed, one long over."""
+    period = lambda a, b: pb_msg(1, pb_int(1, a), pb_int(2, b))
+    return feed(
+        pb_msg(2, pb_str(1, 'roadworks'), pb_msg(5, period(RT_AT - 86400, RT_AT + 7 * 86400), pb_msg(5, pb_str(2, 'B')), pb_int(6, 10), pb_int(7, 3),
+               pb_tr(10, ('Roadworks on the Ring', 'en'), ('Bauarbeiten am Ring', 'de')), pb_tr(11, ('Line 22 runs up to 5 min late.', 'en')))),
+        pb_msg(2, pb_str(1, 'south'), pb_msg(5, pb_msg(5, pb_str(5, 'B4')), pb_int(7, 1), pb_tr(10, ('South stop closed', ''))))  ,
+        pb_msg(2, pb_str(1, 'old'), pb_msg(5, period(RT_AT - 10 * 86400, RT_AT - 9 * 86400), pb_msg(5, pb_str(2, 'A')), pb_int(7, 1), pb_tr(10, ('Long over', 'en')))),
+    )
+
+
 def hms(s): return f'{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}'
 
 
@@ -108,7 +151,8 @@ def main():
     os.makedirs(OUT)
     src = os.path.join(OUT, 'town-gtfs.zip')
     n_trips = write_gtfs(src)
-    raw, meta = bt.bake(src, city_id='town', name='Town', start='20261116', days=14, log=lambda *_: None)
+    rt = {'tripUpdates': 'rt/trip-updates.pb', 'alerts': 'rt/alerts.pb', 'source': {'name': 'Town Transit', 'url': 'https://example.invalid/rt', 'licence': 'none'}}
+    raw, meta = bt.bake(src, city_id='town', name='Town', start='20261116', days=14, realtime=rt, log=lambda *_: None)
     credit = [{'name': 'made up', 'url': '', 'licence': 'none', 'date': '2026-11-18'}]
     fails = []
     def check(cond, msg):
@@ -119,6 +163,7 @@ def main():
     os.makedirs(shelf)
     for n in ('town-000000000000.bin', 'other-111111111111.bin'): open(os.path.join(shelf, n), 'wb').write(b'old')
     gz, entry = bt.write(raw, meta, OUT, credit)
+    plain_raw, plain_meta = bt.bake(src, city_id='town', name='Town', start='20261116', days=14, log=lambda *_: None)
     os.remove(src)
     body = open(os.path.join(shelf, entry['file']), 'rb').read()
     cat = json.load(open(os.path.join(shelf, 'catalogue.json'), encoding='utf-8'))
@@ -178,6 +223,14 @@ def main():
     check(sid['Harbour'][0] not in fp(sid['East'][0]), 'East → Harbour is forbidden although 150 m apart')
     check(sid['East'][0] in fp(sid['Harbour'][0]), '… while Harbour → East is an ordinary walking link')
     check(len(m['strings']['platforms']) == 3 and m['strings']['platforms'][a['spPlat'][ca]] == '1', 'platform codes are kept')
+    # live feeds: the ids the phone needs to find our trips, stops and routes in them
+    check(m['realtime'] == rt and entry['realtime'] == rt, 'the live feeds are in the file and in the catalogue')
+    check(len(a['trKey']) == c['trips'] and len(set(a['trKey'])) == c['trips'] and bt.fnv1a32('Ax1') in a['trKey'], 'each trip carries the hash of its trip_id')
+    check(m['strings']['stopIds'][ca] == 'C:A' and m['strings']['stationIds'][a['spStation'][ca]] == 'C' and 'B' in m['strings']['routeIds'], 'stop, station and route ids are kept for the live feeds')
+    check('trKey' not in [x[0] for x in plain_meta['sections']] and 'stopIds' not in plain_meta['strings'] and 'realtime' not in plain_meta, f'a city baked without live feeds carries none of it ({len(plain_raw)} bytes raw against {len(raw)})')
+    rtdir = os.path.join(shelf, 'rt'); os.makedirs(rtdir, exist_ok=True)
+    open(os.path.join(rtdir, 'trip-updates.pb'), 'wb').write(trip_updates())
+    open(os.path.join(rtdir, 'alerts.pb'), 'wb').write(alerts())
     with open(os.path.join(OUT, 'town.json'), 'w', encoding='utf-8') as f:
         json.dump({'stops': {k: [v[1], v[2]] for k, v in STOPS.items()}, 'tz': 'Europe/Berlin', 'start': '2026-11-16'}, f, indent=1)
     print(f'\n{len(fails)} failed; timetable {gz} bytes gzip, {len(raw)} raw → {OUT}')

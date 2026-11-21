@@ -7,7 +7,7 @@ import { KINDS, DIETS, displayNames, fmtDistance, mapsHandoff, geoUri, streetAdd
 import { fmtMinutes, weekHours } from './hours.js';
 import { weightDots, weightToDots, dotsToWeight } from './search.js';
 import { ROUTE, MODES, fmtTravel, toMinutes, journeyLine, directionsUrl, hostOf, serviceUrl, liveServer, TRANSITOUS_CONTACT } from './route.js';
-import { renderTransitPlan, lineColor, lineLabel, lineText } from './transit/view.js';
+import { renderTransitPlan, lineColor, lineLabel, lineText, alertList, feedWords } from './transit/view.js';
 import { cityState, newerIn, dayWords as shelfDay, sizeWords, isKept, inBox, TIMETABLES } from './transit/shelf.js';
 import { HOSTED_LAYER } from './foodlayer.js';
 
@@ -622,16 +622,29 @@ function departureBoard(d) {
   if (d.busy && !d.rows.length) { out.push(el('div', { class: 'line go-busy' }, 'Reading the timetable on this device…')); return [el('div', { class: 'card-section departures', dataset: { line: 'departures' } }, ...out)]; }
   if (!d.rows.length) { out.push(el('div', { class: 'line' }, d.none ? 'The timetable on this device has no stop here.' : 'Nothing leaves from here in the next 90 minutes.')); return [el('div', { class: 'card-section departures', dataset: { line: 'departures' } }, ...out)]; }
   const now = Date.now();
+  // The city's own live feed, where it has one (transit/realtime.js): its alerts first, then each row's news.
+  const al = d.live ? alertList(d.alerts) : null;
+  if (al) out.push(al);
   out.push(el('ol', { class: 'dep-list' }, ...d.rows.map((r) => {
-    const mins = Math.round((r.dep - now) / 60000);
-    return el('li', { class: 'dep-row' },
+    const x = d.live ? r.rt : null;
+    const when = x?.delay != null ? r.dep + x.delay * 1000 : r.dep;
+    const mins = Math.round((when - now) / 60000);
+    const gone = x?.cancelled || x?.skipped;
+    // live: "+3" (late) or "on time"; scheduled: nothing (the line under the list says the times are scheduled)
+    const news = x?.cancelled ? el('span', { class: 'live is-bad' }, 'cancelled') : x?.skipped ? el('span', { class: 'live is-bad' }, 'not stopping') : x?.delay != null ? el('span', { class: `live${x.delay >= 60 ? ' is-late' : ''}`, title: 'Live, from the city’s own feed' }, Math.abs(x.delay) < 60 ? 'on time' : `${x.delay > 0 ? '+' : '−'}${Math.round(Math.abs(x.delay) / 60)}`) : null;
+    return el('li', { class: `dep-row${gone ? ' is-cancelled' : ''}`, dataset: { rt: x ? (x.cancelled ? 'cancelled' : x.skipped ? 'skipped' : x.delay != null ? String(x.delay) : 'none') : '' } },
       el('span', { class: 'dep-time' }, clockAt(r.dep)),
-      el('span', { class: 'dep-in' }, mins <= 0 ? 'now' : `${mins} min`),
+      el('span', { class: 'dep-in' }, gone ? '' : mins <= 0 ? 'now' : `${mins} min`),
       el('span', { class: 'line-chip', style: `background:${lineColor(r.route)};color:${lineText(r.route)}` }, lineLabel(r.route)),
       el('span', { class: 'dep-head' }, r.head ? `→ ${r.head}` : ''),
+      news,
       r.platform ? el('span', { class: 'dep-plat' }, `platform ${r.platform}`) : null);
   })));
-  out.push(el('div', { class: 'line go-credit' }, `Scheduled times from the timetable on this device${d.stops.length > 1 ? ` · ${d.stops.slice(0, 3).join(', ')}` : ''}.`));
+  const where = d.stops.length > 1 ? ` · ${d.stops.slice(0, 3).join(', ')}` : '';
+  out.push(el('div', { class: 'line go-credit', dataset: { line: 'dep-source' } },
+    d.live ? `${feedWords(d.source, d.live.at)} Rows without a mark: scheduled times from the timetable on this device${where}.`
+      : d.feedError ? `Scheduled times from the timetable on this device${where} — the city’s live feed ${d.feedError}.`
+        : `Scheduled times from the timetable on this device${where}.`));
   return [el('div', { class: 'card-section departures', dataset: { line: 'departures' } }, ...out)];
 }
 
@@ -833,6 +846,9 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
       // TRANSIT: timetables baked into the app (journeys worked out here), and the one opt-in that asks a server.
       el('h3', {}, 'Transit'),
       ...renderTimetables(timetables),
+      // A city's OWN live feeds (GTFS-Realtime), where its timetable came with them: nothing about you is sent.
+      el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: prefs.transitFeeds !== false, dataset: { pref: 'transitFeeds' }, onChange: (e) => onChange('transitFeeds', e.target.checked) }), ' Live times from a city’s own feed'),
+      el('p', { class: 'note', dataset: { line: 'transit-feeds' } }, 'Where a city’s timetable comes with its operator’s live feed, eumaps downloads that feed — the whole of it, as any visitor would — while a journey or a stop’s departures are open, at most once a minute, and shows delays, cancellations and service alerts with how old they are. Nothing about you, your position or your journey is sent. Without a connection, the scheduled times.'),
       el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: !!prefs.transitLive, dataset: { pref: 'transitLive' }, onChange: (e) => onChange('transitLive', e.target.checked) }), ' Live delays and alternatives'),
       el('p', { class: 'note', dataset: { line: 'transit-live' } }, `When you open a transit journey, asks ${hostOf(liveServer({ ...prefs, transitLive: true }) || ROUTE.services.transit.suggest)} once: the journey’s first and last STOP and its time — not where you are, not where you are going, not who you are. It answers with delays, cancellations, platform changes and a live alternative; if it cannot, the scheduled times stay. The server is the “Transit journeys server” below${prefs.transitUrl ? '' : ' (empty: Transitous, a community-run service for open-source apps — transitous.org)'}.`),
       // Transitous asks the apps that use it to name a contact; on the web build this page is what names it.
@@ -944,6 +960,9 @@ export function whatLeaves(prefs = {}, liveDefaults = [], record = null) {
       ? `Routes and “real times”: only when you tap for them, and only after you agreed — your starting point and the destination(s) go to ${routing.join(', ')}. One request per tap. ${consent.some((h) => routing.includes(h)) ? 'You have agreed.' : 'You have not been asked yet.'}`
       : 'Routes and “real times” from a server: switched off — nothing is sent.',
     'Nothing, for transit journeys and “By transit” minutes where a timetable is on this device: they are worked out here.',
+    prefs.transitFeeds !== false
+      ? 'A city’s own live feed (where its timetable has one): downloaded whole from its operator while a journey or a stop’s departures are open, at most once a minute — nothing is sent with it.'
+      : 'A city’s own live feed: switched off — nothing is downloaded.',
     prefs.transitLive
       ? `Live transit delays: switched on — each time you open a journey from the timetable on this device, its first and last stop and its time go to ${hostOf(liveServer(prefs))}. Not your position, not the place.`
       : 'Live transit delays: switched off — nothing is sent.',

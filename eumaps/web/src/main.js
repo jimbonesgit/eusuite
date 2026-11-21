@@ -14,6 +14,7 @@ import { Proxy, linkGoogleResults, restoreLinks, RatingsLoader, CapReached } fro
 import { db, settings } from './db.js';
 import { FoodLayer, HOSTED_LAYER } from './foodlayer.js';
 import { Follow, minutesWords } from './nav.js';
+import { RealtimeFeeds, feedsOf } from './transit/realtime.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
 import { DOT, GOOGLE_ONLY_COLOR, LABEL_TOP_N, LABEL_ALL_ZOOM, rankOf, legendLines, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT } from './markers.js';
 import { renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
@@ -78,6 +79,8 @@ const app = {
     // Getting there (route.js): whose minutes the rows show; whether servers may be asked at all (each still
     // needs a tap and, the first time, a yes); their addresses ('' = built in); which servers were agreed to.
     travelMode: 'walk', routeAsk: true, transitAsk: true, routeWalkUrl: '', routeBikeUrl: '', transitUrl: '', transitLive: false, routeConsent: {},
+    // A city's own live feeds (GTFS-Realtime, transit/realtime.js), where its timetable came with them: on (nothing is sent with them).
+    transitFeeds: true,
     // City timetables (transit/shelf.js): where their list is read from ('' = TIMETABLES.catalogue).
     timetablesUrl: '',
     // Finding a place by name where no gazetteer is baked: may a server be asked (on its own tap, after the ask), and which.
@@ -180,6 +183,7 @@ async function boot() {
   // the city they are in, by itself, once eumaps knows where they are (cityHere).
   app.shelf = new Shelf({ catalogueUrl: timetablesUrl });
   app.travel = new Travel({ onChange: onTravelChange, ...(app.shelf.store.shared ? {} : { transitRead: (c) => readStored(c, app.shelf.store) }) });
+  app.rtFeeds = new RealtimeFeeds({ send: (key, kind, bytes, fetchedAt) => app.travel.transit.realtime({ key, kind, bytes, fetchedAt }) });
   refreshShelf().then(() => app.shelf.sweep()).then(() => app.shelf.keepUpToDate()).then((done) => {
     if (done?.length) { refreshShelf(); setStatus(`Timetable kept up to date: ${done.length} cit${done.length === 1 ? 'y' : 'ies'} refreshed.`); }
   }).catch(() => {});
@@ -2209,6 +2213,8 @@ function navStep(first = false) {
   if (!n || !app.me) return;
   if (n.follow.expired()) { stopNav(); drawRoutePill(); setStatus('Stopped following the route (a long while since Start).'); return; }
   n.state = n.follow.update({ lat: app.me.lat, lon: app.me.lon, accuracy: app.me.accuracy }, Date.now());
+  // On a journey from the timetable on this device, the city's own live feed is read again once a minute while following (nothing is sent with it).
+  if (n.way.kind === 'transit' && app.tplan?.result?.city && Date.now() - (app.tplan.liveCheckedAt || 0) > 60000 && feedCity(app.tplan.result.city)) checkLive({ quiet: true });
   drawNav();
   if (!n.free && app.map) {
     app.selfMove = true;
@@ -2377,9 +2383,25 @@ function selectJourney(i) {
 }
 
 /** Live delays for the chosen journey: ONE request, only with the switch on and a connection; any failure keeps the scheduled times, quietly. */
-async function checkLive() {
+async function checkLive({ quiet = false } = {}) {
   const t = app.tplan, j = t?.result?.journeys?.[t.sel || 0];
-  if (!j || !liveServer(app.prefs) || navigator.onLine === false) return;
+  if (!j) return;
+  // The city's own live feed first (nothing about the journey is sent); the journey server only when there is none.
+  const fc = t.result.city ? feedCity(t.result.city) : null;
+  if (fc) {
+    t.liveCheckedAt = Date.now();
+    if (!quiet && !t.live?.legs) { t.liveHost = 'the city’s own feed'; t.live = { busy: true }; redrawCard(); }
+    let st = null, lv = null;
+    try { st = await app.rtFeeds.ensure(fc); } catch { st = null; }
+    if (st?.live) {
+      try { const r = await app.travel.transit.live({ cities: app.travel.cities, journey: j, at: Date.now() }); if (r?.ok) lv = { ...r, src: 'feed', source: fc.realtime.source || null, credit: feedCredit(fc.realtime.source) }; } catch { /* the scheduled times stay */ }
+    }
+    if (app.tplan !== t || t.result.journeys[t.sel] !== j) return;
+    t.live = lv || { feedError: feedErrorWords(st?.error) };
+    redrawCard(); drawRoutePill();
+    return;
+  }
+  if (quiet || !liveServer(app.prefs) || navigator.onLine === false) return;
   t.liveHost = serverHost(liveServer(app.prefs));
   t.live = { busy: true }; redrawCard();
   try { const lv = await app.services.live(j); if (app.tplan === t && t.result.journeys[t.sel] === j) t.live = lv; }
@@ -2689,14 +2711,32 @@ const STOP_KINDS = new Set(['tram_stop', 'bus_stop', 'bus_station', 'station', '
 
 /** Departures for a stop's card, from the timetable on this device: worked out once a minute, nothing sent. */
 function stopDepartures(p) {
-  if (!isStop(p) || !app.travel?.cityAt(p)) return null;
+  const city = isStop(p) ? app.travel?.cityAt(p) : null;
+  if (!city) return null;
+  // The city's own live feed, where it has one: made fresh (at most once a minute) while this board is open; a new copy redraws it.
+  const fc = feedCity(city);
+  if (fc) {
+    const before = app.rtFeeds.status(fc).fetchedAt;
+    app.rtFeeds.ensure(fc).then((st) => {
+      const d = app.deps;
+      if (d?.key !== p.key) return;
+      if (st.fetchedAt !== before) { d.at = 0; redrawCard(); }
+      else if (!d.busy && !d.live && st.error && d.feedError !== feedErrorWords(st.error)) { d.feedError = feedErrorWords(st.error); redrawCard(); }
+    }).catch(() => {});
+  }
   const d = app.deps?.key === p.key ? app.deps : null;
   if (!d || (!d.busy && Date.now() - d.at > 60000)) {
     const at = Date.now();
-    const mine = { key: p.key, at, busy: true, rows: d?.rows || [], stops: d?.stops || [], tz: d?.tz };
+    const mine = { key: p.key, at, busy: true, rows: d?.rows || [], stops: d?.stops || [], tz: d?.tz, live: d?.live || null, alerts: d?.alerts || [], source: fc?.realtime?.source || null };
     app.deps = mine;
     app.travel.transit.departures({ cities: app.travel.cities, lat: p.lat, lon: p.lon, at, radiusM: STOP_RADIUS[p.kind] || 150, n: 14 })
-      .then((r) => { if (app.deps !== mine) return; app.deps = { key: p.key, at, busy: false, rows: r?.ok ? r.rows : [], stops: r?.ok ? r.stops : [], tz: r?.city?.tz, none: !r?.ok }; redrawCard(); })
+      .then((r) => {
+        if (app.deps !== mine) return;
+        const live = fc && r?.live ? r.live : null;
+        const err = fc && !live ? app.rtFeeds.status(fc).error : '';
+        app.deps = { key: p.key, at, busy: false, rows: r?.ok ? r.rows : [], stops: r?.ok ? r.stops : [], tz: r?.city?.tz, none: !r?.ok, live, alerts: live ? r.alerts || [] : [], source: fc?.realtime?.source || null, feedError: err ? feedErrorWords(err) : '' };
+        redrawCard();
+      })
       .catch(() => { if (app.deps === mine) { app.deps = { key: p.key, at, busy: false, rows: [], stops: [], none: true }; redrawCard(); } });
     clearTimeout(app.depsTimer);
     app.depsTimer = setTimeout(() => { if (app.openKey === p.key && !$('#sheet').hidden) redrawCard(); }, 61000);
@@ -2704,6 +2744,16 @@ function stopDepartures(p) {
   return app.deps;
 }
 const STOP_RADIUS = { station: 300, bus_station: 200, subway: 250, named_place: 120 };
+
+/** The kept city record with live feeds to read, when the switch allows them; else null. */
+function feedCity(city) {
+  if (!city || app.prefs.transitFeeds === false || !app.rtFeeds) return null;
+  const rec = (app.travel?.cities || []).find((c) => c.id === city.id) || city;
+  return feedsOf(rec).length ? rec : null;
+}
+/** A feed's failure as the end of "the city's live feed …". */
+function feedErrorWords(e) { return e === 'offline' ? 'needs a connection' : e ? `${e}` : 'could not be read'; }
+function feedCredit(src) { return src?.name ? `Live data: ${src.name}${src.licence ? ` (${src.licence})` : ''}.` : ''; }
 /** A stop or a station: a place of that kind, or a stop's name tapped on the map (the map's own label: "Tram stop", "Railway"…). */
 function isStop(p) { return STOP_KINDS.has(p.kind) || (p.source === 'label' && /\b(tram stop|bus stop|bus station|station|subway|halt|railway|tram|bus)\b/i.test(p.label || '')); }
 
@@ -2869,6 +2919,8 @@ function timetablesUrl() { return app.prefs.timetablesUrl?.trim() || TIMETABLES.
 async function refreshShelf() {
   const kept = await app.shelf.list();
   app.travel?.setCities(kept);
+  // The Android app reads a city's live feeds for the page (an operator's address seldom allows a web page to read it): exactly these addresses, nothing else.
+  if (IN_ANDROID_APP) { try { window.EumapsAndroid?.realtimeFeeds?.(JSON.stringify(kept.flatMap((c) => feedsOf(c).map((f) => f.url)))); } catch { /* an older app */ } }
   app.cardDirty = true;
   return kept;
 }
@@ -2942,7 +2994,7 @@ async function applyPref(k, v) {
   if (k === 'travelMode') applyStateToControls();
   // The live switch IS the agreement for its server: the words beside it say what is sent to whom.
   if (k === 'transitLive' && v) { const host = serverHost(liveServer(app.prefs)); if (host && !hasConsent(app.prefs, host)) { app.prefs.routeConsent = { ...(app.prefs.routeConsent || {}), [host]: new Date().toISOString().slice(0, 10) }; await settings.set('prefs', app.prefs); } }
-  if (k === 'transitLive') app.cardDirty = true;
+  if (k === 'transitLive' || k === 'transitFeeds') app.cardDirty = true;
   if (k === 'routeAsk' || k === 'transitAsk' || k === 'transitUrl' || k === 'routeWalkUrl' || k === 'routeBikeUrl' || k === 'routeConsent') app.cardDirty = true;
   if (k === 'timetablesUrl') app.tt.catalogue = null; // a list read from the old address no longer applies
   if (k === 'nameAsk' || k === 'nameSearchUrl') { app.remote = null; app.listSig = ''; }
