@@ -397,8 +397,14 @@ other builds ran: dragging a finger over two lines of every day
 31,412 points thinned to 2,299 drawn in ~1 ms; answering: each year along
 time 9–31 → 1–2 ms, a scatter by month 18–37 → 2–5 ms, through the year
 by day 12–41 → 7–13 ms, every day along time ~20–37 → 17–28 ms (the same
-work: every day is drawn), boxes per year 13–36 → 10–23 ms. Nothing in
-Explore was re-fetched: a place's past is parsed once a session and kept
+work: every day is drawn), boxes per year 13–36 → 10–23 ms. The forecast graph got the same treatment
+(drawn once into a layer; the cursor line, its dots and the strips'
+figures on their own canvas; no thinning needed at ≤ 384 hours): dragging
+along it with every strip and three models on, 12.6 → 9.8 ms a frame over
+48 hours and 28.4 → 23.2 ms over 8 days (`MeteogramScrubBench`; most of
+what is left is the software renderer putting the whole picture together,
+which a phone's GPU does).
+Nothing in Explore was re-fetched: a place's past is parsed once a session and kept
 on disk for good (this year's part renewed after three days).
 
 **Nothing overflows.** The plot's scale gutter is as wide as its widest

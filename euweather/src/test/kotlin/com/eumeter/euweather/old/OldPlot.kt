@@ -3,6 +3,7 @@ package com.eumeter.euweather.old
 // FROZEN COPY of core/Plot.kt at 3719d30 (see OldExplore.kt). Not used by the app.
 
 import com.eumeter.euweather.core.*
+import com.eumeter.euweather.core.GraphColors
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures

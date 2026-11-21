@@ -93,27 +93,6 @@ Built (2026-11-21, 77c3959): each day row shows the day's chance before its mm (
 
 **Built (2026-11-21, later): the cut-off is a setting.** Settings › **Chance of rain** (a closed fold after Units; its line says "Shown from 10%" / "Always shown"): "Show chance of rain from" Always / 10% / 20% / 30% / 50%, default 10%. It lives in the shared store (`Store.dayChanceFrom`, key `day_chance_from`), so phone and desktop read it the same way. The fold's note says which figure it is and where it comes from (Open-Meteo's `precipitation_probability_max`, from ensemble models), and that a day without one shows none; the day rows' own explanation now gives the chosen figure and where to change it. "Always" shows every chance the service gave, "0%" included, but never one it didn't give. Tests: `ForecastTest.dayRowChanceFollowsTheSetting`, `DeskStoreTest.chanceOfRainSettingIsKept`.
 
-#### euweather redesigned (2026-11-21, night): the Map apart, Explore asked any way
-
-Jim: the map and around here are not Explore; radar wanted for every place, not only local; graphs janky with text overflowing; Explore assumed months on x. Commits 1192061 (plan in README), cc81904 (engine, plot), d347cee (screens). Checked by reading the code, the unit tests and renders at 360 dp / font 1.3 — **not run on a phone or on the desktop**.
-
-| Walk (phone · desktop) | Verdict |
-|---|---|
-| Today | **works, unchanged.** Temperature, the sentence, the 48-hour graph, the days. The bar's icons are now update · Explore (chart) · gear; the status line drops under the page marks when the bar is narrow (it was cut to "Updated …" at 360 dp / 1.3). A long place name in the bar is still cut with an ellipsis (family rule); Places shows it whole. |
-| The next days | **works, unchanged.** Day rows open into their hours. |
-| Radar for another city | **fixed.** Phone: swipe to the Map page — every saved place is a chip, "Find a town" searches any name and holds it (its weather, Save, Climate); the next hour is worked out again wherever the map settles. Desktop (had no radar at all): the Map page is the radar round any saved place or any town found by name. Both: each place's page has a **Radar** fold (150 km round the place, rings, the other places, what the pixels say, the motion of the last half hour). |
-| Explore "is it getting warmer" | **fixed.** Chart icon › Explore › "Getting warmer?": each year's mean temperature 1940–last year as points with the fitted line, "+x °C a decade (1940–2025, 86 points, r = …)" under it. Before, years could not be put on x in any useful way. |
-| Compare two places | **works, clearer.** "+ Compare a place" (saved, any town, or a spot held on the map › "Explore its past beside your places"): each place its own colour on the same scale; a long name in its chip gives way with an ellipsis and its close mark always shows (it was cut off). |
-| Explore's other questions | **built.** Starting questions: every summer since 1940 (boxes), days over 30°, first frost, last frost, hot days then and now (histogram, 1951–1980 beside the last thirty years), rain against warmth, this year against the usual, wet months, a day's hours, chance of frost by date; then "Ask it differently" for any quantity, figure, axis, step and form. |
-| Scrubbing a plot | **fixed.** Was a full redraw per finger move; now the plot is a layer and only the cursor moves (73–75 → 27 ms a frame on the desktop's software renderer, two lines of 31,412 days). |
-
-Phone checks needed (Jim), euweather:
-1. Map page: tap each place chip — the map goes there; Find a town › "Lyon" › Go › the chip — the map goes there and the card below shows Lyon's weather; pan far away, wait two seconds with Next hour on — the predicted hour is worked out there.
-2. A place page › Radar fold: the picture appears within seconds, rings and the other places are where they should be, the sentence under it matches what is seen; Play steps through two hours.
-3. Desktop: the Map page (left of Here) › a place chip, then a town by name — the radar appears; "Save … as a place" adds it.
-4. Explore › each starting question with real data: nothing overflows, the first-frost dates look right for Berlin (October–November), "A day's hours" fetches the hours once (one larger request) and then draws.
-5. Drag a finger along a 30-year daily line: the cursor follows without lag.
-
 ### eulock (`eulock/`, `eulock-desktop/`, `eulock-ui/`)
 
 | Flow | Verdict |
