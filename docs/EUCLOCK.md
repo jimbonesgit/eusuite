@@ -254,3 +254,93 @@ seals the phone's files (`clock-use/<writer>/<date>.csv`, same metrics and
 uids; `desktop/store/DesktopFamilyUse.kt`). Left: eumeter desktop's `open`
 ignores `do=reminders` / `do=edit` (it shows the item); see
 `docs/DESKTOP_PARITY.md`.
+
+## 8. Redesign (2026-11-21): things you keep, not runs you file
+
+Jim, 2026-11-21, after using it on his phone: "why would anyone ever want
+time data without the thing it refers to??? … i start a clock running, say
+assign to eumeter, nothing comes up until it ends and then i cant resume it
+… let me choose the metric while its still running, let it live
+permanently there. the stop button can reset to 0 … dont need history of
+every stopwatch and timer by default, let stopwatches persist over time like
+timers can". Not edge-trimming: the model changed.
+
+**The new model, in plain words.**
+
+1. **Names travel with the data.** eumeter is the person's private store;
+   nothing of theirs is too private for it. Every row euclock gives eumeter
+   says what it refers to: a run's entry carries the stopwatch's name (and
+   its span, laps and tags) in its note; every `clock-use` row carries the
+   stopwatch's, timer's or alarm's name in a `label` column (eu-common
+   `UseRows`, optional, so the other streams' files are unchanged), and
+   eumeter shows it as the entry's note. The rule "times and tags only,
+   never names" is gone from the code, the switch's words and these docs.
+2. **A stopwatch is a thing you keep**, like a timer: "Reading" lives on
+   the Stopwatch page's grid and is used again and again. There is always
+   one general, unnamed **Stopwatch** for "start now, decide later".
+   - Start, **Pause and Resume** always work; **Lap** while it runs.
+   - **Reset** (the old Stop) ends the run and brings it back to 0 — the
+     stopwatch stays. Nothing is thrown away: the run that just ended is
+     recorded where the stopwatch is tied (3), and kept on the stopwatch as
+     its **last run** either way, with its laps.
+   - **No history of every run by default.** euclock keeps each
+     stopwatch's last run only. The record lives in eumeter when the
+     stopwatch is tied. "Keep every run here too" (Settings, off) keeps all
+     of them, as before. Runs kept before this change stay, as **Earlier
+     runs** (nothing on the phone is lost).
+3. **Tied to an eumeter metric, at any time, for good.** On any stopwatch,
+   running or not, **Record into eumeter…** opens the family's metric
+   picker right then (FoldedGroups: groups by where things live — home page
+   by page, then cabinets, then no tile; search; never A–Z) with **New
+   duration metric "Reading"** on top. The tie is the stopwatch's and stays:
+   every run, at **Reset**, becomes one duration entry in that metric (its
+   end as the time, its length, and its name, span and laps as the note).
+   The tie is shown on the stopwatch ("Into Reading"), changed or removed
+   from the same place. The general stopwatch records **one run at a time**
+   ("Record this run into…", after the fact). A run reset while eumeter
+   can't be reached waits on the stopwatch ("waiting for eumeter") and goes
+   the next time it can — never lost, never asked again. Without eumeter
+   none of this is shown: euclock is a complete stopwatch app alone.
+   *Why Reset records (not a separate Record button):* one button, one
+   meaning — "this run is over". The button says what it will do: **Reset**
+   on an untied stopwatch, **Record** on a tied one (it records, then reads
+   0).
+   *How entries reach eumeter:* the person chose the metric in euclock's
+   picker, so that choice is the consent; the entry is the capture `entry`
+   kind's shape (eu-common `FamilyCapture.Entry`) sent through eumeter's
+   clock door, `clock-entry` (phone: the seam, euclock alone; desktop:
+   eumeter's socket), and logged by eumeter's own entry path, which decides
+   the room as for any live entry. `clock-metrics` lists the duration
+   metrics in place order and makes a new one.
+4. **Timers: euclock's own grid of timers.** The Timers page is euclock's
+   organised grid, standalone or not; "eumeter's timers" as a separate list
+   is gone. A timer is a thing kept on the grid (name, length, sound);
+   **+ New timer** opens one sheet with the presets inside it (they fill the
+   length), **Add** keeps it on the grid, **Start once** runs a one-off that
+   leaves when it is done. Presets show on the page itself only while there
+   are no timers yet. With eumeter installed each timer is one of eumeter's
+   TIMER metrics (so eumeter's engine rings it, the one engine rule), and
+   **On eumeter's home** gives it a tile there — the tile is then a widget
+   of the same timer, never a second set. Without eumeter euclock keeps the
+   timers itself and rings them with its own engine; when eumeter arrives
+   they are handed to it. Stopwatches and timers are one design: the same
+   grid (ui-core's `PagedTileGrid`, hold to arrange, eumeter's edit mode),
+   the same tile (name, time, one play/pause button), a tap opens the item.
+5. **Next is the next thing that will happen**, never a container: "Next:
+   Take pills · 18:00". A reminder manager is a group; its lines are the
+   entries (core `Upcoming`). The Alarms list draws a manager as a group
+   header over its lines, and the day strip names lines, not managers.
+6. **The clock face is drawn crisp**: vector at the real size, sixty minute
+   ticks, hands placed from the millisecond and a sweeping seconds hand
+   (it moved once a second before, a dot on the rim), so it reads sharp.
+7. **Arrangements** (where tiles stand on the two grids) are this device's,
+   kept in euclock's settings, never in eumeter's record.
+
+**Migration** (core `WatchMigration`, tested): on the first start, the old
+book becomes stopwatches — each live stopwatch keeps its run (running or
+paused, laps and all); the first unnamed one is the general stopwatch;
+every name used in the old history becomes a stopwatch with its most recent
+run as its last run, tied to the metric its last run was given to; a run
+"waiting" for a metric goes to that stopwatch's queue for eumeter. The old
+runs and laps stay in their files as Earlier runs; timer presets and every
+setting stay as they were.
