@@ -331,3 +331,84 @@ eumail (after `fetch.sh` + `apply.py` + build):
 
 eubrowser desktop:
 13. Open "eubrowser options…": the "Send from eumessages" line reads well.
+
+## eumeter
+
+Walked as an everyday person on the phone (`:app`, shared `:ui-core`), through
+the code and the tests. No device was used, and the record was not read.
+**Fixed** = changed in this round; **Fine** = checked, nothing to do;
+**Proposal** = a question of taste or a placement decision for Jim.
+
+### Flows and verdicts
+
+| Flow | Verdict |
+|---|---|
+| First run: empty home | Fine: a welcome, one line, "Add a tile" (`HomeEmptyState`). Loading shows nothing rather than a false empty. |
+| First run: adding the first thing | **Fixed.** With no metric yet, "Add a tile" and the + area skipped the chooser and opened "New metric", which offers only measurement types. A newcomer could not make a note, to-do list, alarm, timer, reminder, room, cabinet, drawer, widget or file tile until they had made a metric. The chooser now always opens. "Something you have" and "Refile items here" are ghosted while there is nothing to pick. |
+| Adding one of each kind | Fine: each kind has its own option, the form scrolls, Save stays reachable, the tile lands in the first free cell of the surface you are on. **Fixed:** the button read "Create metric & tile" for an alarm, room, note, timer… It now names what is being made ("Create alarm"). |
+| Validation | Fine: name required (except alarm, timer, single reminder, spacer); alarm/timer problems are named. **Fixed:** a snooze typed as "ten" or "5 min" saved as *no* snooze while the switch read on. Such text now makes the field red and blocks Save with "Snooze takes minutes, like 10 or 5, 10." This applies to the phone (new and edit) and the desktop editor. |
+| Logging from a tile, undo/redo/edit chip | Fine (`EntryUndoViewModel`, tested by `EntryUndoEditTest`). |
+| Double-tap opens history | Fine: one route for every tile (`EumeterNavHost`). |
+| Deleting a wrong entry | **Fixed.** Delete on a metric's data page or in the log was final from the person's side: the row is only tombstoned, but nothing offered it back, and the log's dialog said "This action cannot be undone." A delete now raises the usual chip, "‹name› · Deleted — tap to undo", which restores the row. The dialogs say so. The pulse delete wording now matches what happens (marks, never erases). |
+| Editing an entry | Fine (`EntryEditSheet`, lock-aware). **Fixed:** what was typed in it (value, note, tags, time, annotation) survives a turn of the phone. |
+| A metric's data and stats | Fine: separate loading, empty and full states; views scroll. **Fixed:** the person's own values, notes, annotations and tags on the data page could not be selected or copied (the log could). They are now selectable, and a tap still expands a note. **Fixed:** opening the data page of something deleted elsewhere (an old link) loaded forever. It now says it is no longer in the record. |
+| Writing a note | Fine: autosave on leave and to background; an empty untitled note is not kept. |
+| To-do list | **Fixed.** A task typed in the add field but not yet added was lost on Back. It is now added when you leave (not on a mere screen rebuild). The add and edit fields survive rotation. |
+| Quick notes | **Fixed.** While editing, a stray tap outside the dialog or Back threw the changes away. With changes typed, only Save or Cancel close it. Reading a quick note: its text is now selectable. |
+| Finding things: search | Fine: finds notes by body text, has an empty line ("Nothing matches…"), Back closes it first, results copyable. **Fixed:** the file-name half of search ran on the main thread on every keystroke, over every device's file list. It now runs after the same pause as the record search, off the main thread. |
+| Cabinets, File in | Fine: the destination picker scrolls; organise uses the shared `FoldedGroups`. |
+| Log screen | Fine: copyable rows, a "Search everything" button. **Fixed:** day rows had no keys, so on a long record a new or deleted entry recomposed every row below it and the scroll could jump. They are now keyed (unique by construction). **Fixed:** Back closes the log's metric search before leaving the log. **Fixed:** "Add past entry" kept nothing over a rotation; the sheet and its fields now survive it. |
+| Quick alarm, alarm editor | Fine: one time field, "No repeat ▾", More with ✕ on each extra. **Fixed:** the typed time field committed each partial reading, so "7:75" saved as 07:07 behind a red box. A reading that never made sense now puts back what was saved before typing began. This is the same shared field for alarms, reminders and "also" times. |
+| Timer | Fine: a bad length is red with words and blocks Save; runs are persisted and restored. |
+| Reminders | Fine: the manager shows "next in…", Done with Undo, history. **Fixed:** "Done" on a notification removed the *first* one-off with the same words. "Call mum" today and tomorrow: Done on today's took tomorrow's out. It now picks the one whose day and time match the firing. |
+| Ring screen, snooze, dismiss | Fine: drag-only while ringing, persisted across process death. Not touched: no clear bug was found in the ring path. |
+| Time dial dialog | **Fixed:** the dial now scrolls inside its dialog, so OK and Cancel stay in reach on a phone held sideways. |
+| Sessions | Fine: start (double-tap guarded), pause, save & end, hold-to-discard; they survive the app being killed. **Fixed:** the "No session running" nudge drew white text on the room's own colour, so a pale room colour was unreadable. The text is now dark on a pale colour, and it wraps instead of pushing "Start" off. |
+| Routines | Fine: steps, reorder, undo, a confirm before delete. **Fixed:** edits were written only on leaving, so a turn of the phone or a theme switch reloaded the routine and lost them. The draft now survives the rebuild. **Fixed:** "Make routine" from an alarm, then Back, left an empty "Morning" routine in the list. A new routine left as it was first shown is not kept. |
+| Entering and leaving a room | Fine: the room banner shows where you are; Back walks out the way you came; Home goes straight home. **Fixed:** room settings (open state, name, colour) survive rotation. |
+| Arranging home | Fine: move, resize, remove, drawer drop and page carry all have undo; Back order is search, then folder, then drawer manager, then edit mode, then room. **Fixed:** with tiles picked, Back now lets go of the picks first (as a tap on empty space does) instead of leaving edit mode. |
+| Open drawer / folder in light mode | **Fixed.** Names in an open drawer and in the edit folder popup were white on the light theme's pale card, close to invisible. They now use the theme's text colour, and stay white only while being dragged out over the scrim. |
+| Widgets | Fine: the chooser orders by page, row and column; config cancels unless something is picked. Proposal below on its fold control. |
+| Settings: day change time | **Fixed.** It was a free field that stored and synced every keystroke ("0", "04", "04:"), and "4pm" was taken as nothing. It now saves only a real time, read by the same parser as the alarm fields ("4", "430", "4:30am"). Anything else shows red with "Not a time — like 04:00 or 4am", and leaving the field shows the saved time. |
+| Settings: Manage › Metrics, empty | **Fixed.** On the Archived tab it said "No metrics yet. Tap + to create your first one." even with plenty of live metrics. It now says "Nothing archived." or "Every metric is archived." The chosen tab survives rotation. |
+| Backup ("Back up now") | **Fixed.** A failure showed raw exception text, or a bare class name such as "SecurityException", and vanished after 4 s. It now reads "Not written — ‹what happened and what to do›" (lost folder access: choose it again; folder gone; out of memory). eumeter's own written messages pass through. A failure stays until the next try. **Fixed:** the section's wording "control panel" (rule: no "panel" in what people read). |
+| Import dialogs and save errors | **Fixed.** Imports (folder of notes, Habits, voice notes), metric create/edit saves, and home/manage load errors showed `e.message ?: e.toString()` ("java.io.FileNotFoundException: …") or "Unknown error". They now go through one plain-words mapping (`domain/PlainError.kt`). **Fixed:** the "Import a folder of notes" dialog did not scroll. |
+| Restore | Fine by design: restoring is eusync's job, and eumeter has no restore of its own. See the proposal. |
+| Back navigation | Fine on home, the tile sheet and the pulse overlay. Two fixes above (log search, picked tiles). |
+| Rotation / dark mode | `MainActivity` has no `configChanges`, so both rebuild the screen. The typed-text losses found are fixed above. The pulse annotation sheet is not fixed: its target entry is not saveable, so it needs a ViewModel home, and it stays a known gap. |
+| Long record | Fine: home's whole-table reads are suspend calls off the main thread. Two fixes above (log keys, file search). |
+| Copyable text | Fixed on the data page and in the quick-note reader. Already fine: log rows, version history, search results, sticky notes. |
+| Scrolling | All 112 phone `AlertDialog`s were scanned. **Fixed:** the cloud-migration prompt, the time dial, and the folder-of-notes import. The rest hold fixed text or already scroll. |
+
+### Proposals (taste or placement: Jim decides)
+
+1. **Captures made inside a room go to the main record by default.** A new room's capture scope (pulses, words, quick notes, hues, audio) is "general" unless changed in room settings › Go to (`RoomCaptureScope.kt:21`). That reads against "nothing a person logs in a room lands in the main record unless opted in". Where data lives is your call, so it is not changed here. Option: a new room defaults to "In room".
+2. **The add chooser is a flat list of 15.** It scrolls and the order is yours. The rarer entries (spacer, refile, import a folder, a file) could sit behind one "More".
+3. **Widget chooser has its own fold code** (`widget/WidgetChooser.kt`) instead of `FoldedGroups`. Moving it needs `FoldedGroups` to learn "starts open" (Home is always open there), so it was left as is.
+4. **Rooms in Manage are A–Z** (`RoomDao ORDER BY name`), and the "Add past entry" metric picker is A–Z within each type. By where they live, like the other choosers?
+5. **The layout undo chip shows only in edit mode.** A move undone after tapping Done is not offered, though it is kept for 10 s more. Should the chip outlive Done?
+6. **A size changed in the tile's settings sheet has no undo** (a size changed on the grid has one).
+7. **Settings is long and has no search.** "Appearance" also holds launcher items. Tags, surveys, cabinets, routines and the tutorial sit under no heading. Rooms are only in Manage. Diagnostics (freeze log, alarm log, animation playground) come after eusync, so eusync is not last. A small reorder plus one "Diagnostics" fold would help.
+8. **Theme switch label flips** ("Dark theme" / "Light theme"): when off, it reads as "Light theme" switched off.
+9. **Routines are only in Settings › Routines and an alarm's settings,** with no "Run now" to try one (ROUTINES.md lists "by hand").
+10. **The alarm editor never says when it will next ring** for repeats; only the tile does.
+11. **"Done" on an early "also" nudge** takes the whole one-off out, so the main time never fires. Intended?
+12. **A one-off on a day already past** saves with only a hint ("That's already passed").
+13. **Untitled note's bin:** one tap deletes a new note with text in it, with no ask. It was chosen as "text or not", but a mis-tap loses the words.
+14. **Widget whose metric was deleted:** it says "Metric not found / Tap to open eumeter" and keeps fixed dark colours. Should a tap open the chooser to repoint it?
+15. **String and multiple-choice value dialogs:** Save with nothing typed does nothing, without a word. Duration disables its button instead. One behaviour for all three?
+16. **"no entries" label** in the log's per-metric rows, and the "Nothing opened here yet" heading in search, label an absence.
+
+### Phone checks needed (nothing here ran on a device)
+
+- Fresh install: "Add a tile" opens the chooser; the two "what you have" rows are ghosted.
+- Delete an entry from a data page and from the log: the chip appears, and a tap brings the row back.
+- Long-press a value or note on a data page: it selects, and a tap still expands a note.
+- Light theme: names in an open drawer and in the edit-mode folder popup read clearly. A pale room colour's session nudge reads.
+- Rotate during: Add past entry, the entry editor, room settings, a routine being edited, a to-do with a half-typed task.
+- To-do: type a task, press Back, reopen: the task is there.
+- Quick note edit: tap outside with changes: it stays open.
+- Alarm: type "7:75" in the time, leave the field: the saved time is what it was before. Snooze "ten": red, and Save names the problem.
+- Settings day change: type "4am": saved as 04:00; type "x": red; leave: shows the saved time.
+- Search everything with eufiles folder lists present: typing stays smooth.
+- Log on a long record: scrolling and deleting feel steady.
