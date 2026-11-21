@@ -12,6 +12,55 @@ window.brandProductName = 'euoffice';
 window.brandProductURL = 'https://www.collaboraoffice.com/';
 /* Help › FAQ stays Collabora's own help pages (true: the editor is theirs). */
 
+/* ── No sidebar by default (Jim 2026-11-21: "I don't like their sidebar, keep the tools at the top") ──
+ *
+ * The tools stay at the top: the desktop app and tablets open with the tabbed
+ * toolbar (upstream already asks for it: userinterfacemode=notebookbar), and
+ * the sidebar on the right starts CLOSED for documents, spreadsheets and
+ * presentations. It is upstream's own setting, "<kind>.ShowSidebar", given a
+ * default here the way an integrator gives one (window.uiDefaults): in the
+ * apps a choice the person made wins over a default (savedUIState), so
+ * opening the sidebar (View › Sidebar, or a button that needs a deck) keeps
+ * it open next time, and closing it keeps it closed. Phones have no sidebar
+ * (upstream's phone layout puts properties in a sheet from the bottom).
+ *
+ * global.js (loaded after this file) sets window.uiDefaults = {} as it
+ * starts, so the defaults are merged into whatever it sets, never replacing
+ * a value it gives. Upstream's code is not edited.
+ */
+(function () {
+	var OURS = {
+		text: { ShowSidebar: 'false' },
+		spreadsheet: { ShowSidebar: 'false' },
+		presentation: { ShowSidebar: 'false' },
+		drawing: { ShowSidebar: 'false' }
+	};
+	function merged(given) {
+		var out = {};
+		var k, j;
+		for (k in OURS) { out[k] = {}; for (j in OURS[k]) out[k][j] = OURS[k][j]; }
+		if (given && typeof given === 'object') {
+			for (k in given) {
+				if (given[k] && typeof given[k] === 'object' && out[k] && typeof out[k] === 'object') {
+					for (j in given[k]) out[k][j] = given[k][j];
+				} else {
+					out[k] = given[k];
+				}
+			}
+		}
+		return out;
+	}
+	var current = merged(window.uiDefaults);
+	try {
+		Object.defineProperty(window, 'uiDefaults', {
+			configurable: true,
+			enumerable: true,
+			get: function () { return current; },
+			set: function (v) { current = merged(v); }
+		});
+	} catch (e) { /* the sidebar keeps upstream's default */ }
+})();
+
 /* ── Zotero from the person's own Zotero, on the desktop (Jim 2026-11-20: "local zotero would be awesome") ──
  *
  * Collabora's Zotero plugin speaks only to Zotero's web API (api.zotero.org,
