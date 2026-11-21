@@ -100,14 +100,73 @@ class NavStackTest {
         assertEquals(listOf("pick:"), n.stack)
     }
 
-    @Test fun `a started-at-a-place stack leaves the app on the first back`() {
-        // opened by another app on a folder: that folder is the first screen
-        val n = nav("a/b")
-        assertFalse(n.canBack)
-        n.up("a")
-        assertTrue(n.canBack)
+    @Test fun `a crumb you walked down from is a return, not a step`() {
+        val n = nav("home")
+        n.go("storage"); n.go("storage/DCIM"); n.go("storage/DCIM/Camera")
+        n.upTo("storage")
+        assertEquals(listOf("home", "storage"), n.stack)
+        // and Back from there is eufiles' top, not back down into Camera
         n.back()
-        assertEquals("a/b", n.top)
+        assertEquals("home", n.top)
+    }
+
+    @Test fun `a crumb never visited is a step, and the crumb you are on is nothing`() {
+        val n = nav("home")
+        n.go("Pictures"); n.go("Pictures/2024")
+        n.upTo("Pictures/2024")
+        assertEquals(listOf("home", "Pictures", "Pictures/2024"), n.stack)
+        n.upTo("storage")
+        assertEquals("storage", n.top)
+        n.back()
+        assertEquals("Pictures/2024", n.top)
+    }
+
+    /** Jim, 2026-11-21: the drawer's Pictures, then Back once → eufiles' top. */
+    @Test fun `a jump from the drawer and one back is eufiles' top`() {
+        val n = nav("home")
+        n.go("record"); n.go("record/cab"); n.go("home")           // wandered, then home
+        n.go("Pictures")                                            // the drawer: one jump
+        n.go("Pictures/2024")
+        n.back()
+        assertEquals("Pictures", n.top)
+        n.back()
+        assertEquals("home", n.top)
+    }
+
+    @Test fun `opened at a place from outside, back is eufiles' top before it leaves`() {
+        // FilesManager seeds [top, place]: a home tile or the widget no longer leaves on the first Back
+        val n = nav("home", "Downloads")
+        assertTrue(n.canBack)
+        assertEquals(BackStep.PREVIOUS_SCREEN, backStep(canPop = n.canBack))
+        n.back()
+        assertEquals("home", n.top)
+        assertEquals(BackStep.LEAVE_APP, backStep(canPop = n.canBack))
+    }
+
+    // ── the crumbs ──
+
+    @Test fun `a jump's crumbs start where it landed, the rest folded`() {
+        val full = listOf("Storage" to "/s", "0" to "/s/0", "Pictures" to "/s/0/Pictures", "2024" to "/s/0/Pictures/2024")
+        assertEquals(listOf(Crumb.Top, Crumb.More, Crumb.At("Pictures", "/s/0/Pictures"), Crumb.At("2024", "/s/0/Pictures/2024")),
+            anchoredCrumbs(full, "/s/0/Pictures", expanded = false))
+        // asked for: the whole path
+        assertEquals(listOf<Crumb<String>>(Crumb.Top) + full.map { Crumb.At(it.first, it.second) }, anchoredCrumbs(full, "/s/0/Pictures", expanded = true))
+        // landed at the root, or somewhere not on this path: the whole path, nothing folded
+        assertEquals(5, anchoredCrumbs(full, "/s", expanded = false).size)
+        assertEquals(5, anchoredCrumbs(full, "/elsewhere", expanded = false).size)
+        assertEquals(Crumb.Top, anchoredCrumbs(emptyList<Pair<String, String>>(), null, false).single())
+    }
+
+    /**
+     * ONE BACK HANDLER (2026-11-21). Six handlers whose priority was their composition order
+     * became one, in FilesManager; screens only tell it what they hold (ScreenBack). Pinned on
+     * the source so a screen can't quietly register its own again.
+     */
+    @Test fun `there is exactly one back handler, the app's`() {
+        val dir = java.io.File("src/main/kotlin/com/eumeter/ui/filesmanager")
+        val calls = dir.listFiles()!!.filter { it.name.endsWith(".kt") }.flatMap { f ->
+            f.readLines().filter { "lib.BackHandler(" in it && !it.trimStart().startsWith("//") && !it.trimStart().startsWith("*") }.map { f.name } }
+        assertEquals(listOf("ManagerUi.kt"), calls)
     }
 
     @Test fun `entering a screen afresh forgets what was remembered of it, returning does not`() {

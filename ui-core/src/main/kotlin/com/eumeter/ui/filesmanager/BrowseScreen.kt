@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -142,8 +143,14 @@ private data class Ctx(val item: Item?, val at: Offset)
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?, onClip: (Clip?) -> Unit,
-                          /** The bar's arrow, a crumb, Backspace: UP to that folder; null = above the top folder, Home. */
+                          /** A crumb, Alt+Up, Backspace: UP to that folder (back to it when it is in the history). */
                           onUp: (Loc?) -> Unit,
+                          /** The bar's arrow: BACK, the history (docs/EUFILES_RECORD_OPS.md §7.2). */
+                          onBack: () -> Unit = {},
+                          /** The first crumb: eufiles' top, one tap from anywhere. */
+                          onHome: () -> Unit = {},
+                          /** Where the jump that led here landed: the crumbs start there ("Pictures › 2024"). */
+                          landing: Loc? = null,
                           /** Into a folder: a step forward. */
                           onOpen: (Loc) -> Unit, onArchive: (Item) -> Unit = {},
                           onNewTab: ((Loc) -> Unit)? = null, split: (() -> Unit)? = null, splitOn: Boolean = false,
@@ -226,12 +233,13 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
     val fixed = readOnly || collection || RecordRoles.closedFolder(lib, loc)
     // where this folder sits: the crumbs, and the folder above it (none above a top folder: there the arrow leads Home)
     val crumbs = if (readOnly) Virtual.crumbs(lib, loc) else lib.crumbs(loc)
-    val above: Loc? = crumbs.getOrNull(crumbs.size - 2)?.second?.takeIf { it != loc }
+    var wholePath by remember(loc) { mutableStateOf(false) }
+    val shownCrumbs = anchoredCrumbs<Loc>(crumbs, landing, wholePath)
 
     // BACK, by the rule (NavStack.kt): what lies over the screen, then the selection, then the search —
     // and only then (not handled here) the screen before this one.
     val step = backStep(overlay = editingPath || arranging, selecting = selected.isNotEmpty(), searching = searching)
-    lib.BackHandler(enabled = active && step.isLocal) {
+    ScreenBack(step, active) {
         when (step) {
             BackStep.CLOSE_OVERLAY -> { editingPath = false; arranging = false }
             BackStep.LEAVE_SELECTION -> selected = emptySet()
@@ -475,8 +483,10 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             }
         } else {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                // the bar's arrow in a folder leads UP (Back, the system's, is the history)
-                IconButton(onClick = { onUp(above) }) { Icon(com.eumeter.look.EuIcons.Up, if (above != null) "Up to ${crumbs[crumbs.size - 2].first}" else "Up to eufiles' home") }
+                // THE BAR'S ARROW IS BACK, the history, as the system's Back is (2026-11-21): from the
+                // drawer's Pictures it returns to where you jumped from, never up through storage › 0 › …;
+                // going up is the crumbs' job
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 Column(Modifier.weight(1f)) {
                     Text(if (readOnly) Virtual.label(lib, loc) else lib.label(loc), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     listing?.getOrNull()?.let { l ->
@@ -517,13 +527,9 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
                     else if (e.key == Key.Escape) { editingPath = false; true } else false
                 })
         } else {
-            if (crumbs.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    crumbs.forEachIndexed { i, (name, l) ->
-                        if (i > 0) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { if (l != loc) onUp(l) }) { EuLabel(name) }
-                    }
-                }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                CrumbRow<Loc>(shownCrumbs, here = loc, onTop = onHome, onMore = { wholePath = true }, onCrumb = { l -> onUp(l) },
+                    modifier = Modifier.weight(1f, fill = false))
                 // the empty end of the path is where you click to type one (as the desktop's file managers do)
                 Spacer(Modifier.weight(1f).height(40.dp).then(if (lib.pathOf(loc) != null) Modifier.clickable { editingPath = true } else Modifier))
             }

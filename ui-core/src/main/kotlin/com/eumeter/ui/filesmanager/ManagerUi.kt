@@ -134,7 +134,12 @@ private sealed interface Screen {
     data object Phone : Screen
     data class Recover(val deviceId: String, val uid: String) : Screen
     data object Marks : Screen
-    data class Browse(val loc: Loc) : Screen
+    /**
+     * A folder. [anchor]: where the jump that led here landed (the drawer's Pictures, a bookmark,
+     * a link) — its crumbs start there ("Pictures › 2024"), the path above folded behind "…";
+     * null = the whole path. Carried down into sub-folders.
+     */
+    data class Browse(val loc: Loc, val anchor: Loc? = null) : Screen
     data object Trash : Screen
     data class Archive(val item: Item) : Screen
     data object Duplicates : Screen
@@ -151,6 +156,8 @@ private sealed interface Screen {
  */
 private class Pane(start: List<Screen>) : NavStack<Screen>(start) {
     val id = nextPane++
+    /** What the screen on top has to put away before Back goes to the history (NavStack.kt, ScreenBack). */
+    val layer = BackLayer()
     private val memory = HashMap<Screen, IntArray>()
     /** Where [s] was scrolled to (list index, offset, grid index, offset); zeros for a screen entered afresh. */
     fun memoryOf(s: Screen): IntArray = memory.getOrPut(s) { IntArray(4) }
@@ -158,7 +165,11 @@ private class Pane(start: List<Screen>) : NavStack<Screen>(start) {
     fun home() = go(Screen.Home)
     /** A fresh pane at the same place (a new tab, the other half of a split). */
     fun twin() = Pane(if (top == Screen.Home) listOf(Screen.Home) else listOf(Screen.Home, top))
-    companion object { var nextPane = 0 }
+    companion object Jump {
+        var nextPane = 0
+        /** A jump to [loc] (the drawer, a bookmark, a link, Recent): the place's crumbs start there. */
+        fun jump(loc: Loc) = Screen.Browse(loc, loc)
+    }
 }
 
 /** A tab: one pane, or two side by side (split view, F3). */
@@ -184,30 +195,50 @@ private data class Op(val move: Boolean, val fromUid: String, val entry: InvEntr
  * and the sidebar — what the desktop's file managers have (2026-11-15).
  */
 @Composable
-fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened: () -> Unit = {}) {
+fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened: () -> Unit = {},
+                 /** A place handed in while open gets a tab of its own (desktop); false = a step in the pane in view (phone). */
+                 openInTab: Boolean = true) {
     val prefs = remember(lib) { UiPrefs(lib) }
-    // Opened ON a place (another app's "open folder", eumeter's "show this file"): that place is the first screen,
-    // so Back returns to the app that asked; the bar's arrow still leads up, and from the top to Home.
-    val tabs = remember { androidx.compose.runtime.mutableStateListOf(Tab(Pane(listOf(start?.let { Screen.Browse(it) } ?: Screen.Home)))) }
+    // OPENED ON A PLACE (a folder tile on eumeter's home, the bookmarks widget, another app's "open folder"): eufiles'
+    // top with that place on it, so Back goes to the top, then leaves (2026-11-21). It was the ONLY screen — the
+    // first Back left the app, which is what Jim met ("back button closing the app instead of going up a level").
+    val tabs = remember { androidx.compose.runtime.mutableStateListOf(Tab(Pane(listOfNotNull(Screen.Home, start?.let { Pane.jump(it) })))) }
     var current by remember { mutableStateOf(0) }
     val tab = tabs[current.coerceIn(0, tabs.lastIndex)]
     val pane = tab.pane
     // THE CLIPBOARD: what Copy / Cut picked up, carried between folders, panes and tabs until pasted.
     var clip by remember { mutableStateOf<Clip?>(null) }
     fun newTab(from: Pane = pane) { tabs.add(current + 1, Tab(from.twin())); current += 1 }
-    fun newTabAt(loc: Loc) { tabs.add(current + 1, Tab(Pane(listOf(Screen.Home, Screen.Browse(loc))))) }
-    // A place handed in while open (a family link from eumeter's home): its own tab, in front.
-    androidx.compose.runtime.LaunchedEffect(open) { if (open != null) { newTabAt(open); current += 1; onOpened() } }
-    fun closeTab(i: Int) { if (tabs.size < 2) return; tabs.removeAt(i); if (i < current) current--; current = current.coerceIn(0, tabs.lastIndex) }
-    // BACK (the rule in NavStack.kt). A screen settles its own steps first — its handlers are composed after this
-    // one, so they win while they have something to put away; what is left is the history, then a second tab.
-    val step = backStep(canPop = pane.canBack, extraTab = tabs.size > 1)
-    lib.BackHandler(enabled = step != BackStep.LEAVE_APP) {
-        if (step == BackStep.PREVIOUS_SCREEN) pane.back()
-        // a tab at its first screen: close it and return to the tab it was opened from (the one before it)
-        else { val i = current.coerceIn(0, tabs.lastIndex); closeTab(i); current = (i - 1).coerceIn(0, tabs.lastIndex) }
+    fun newTabAt(loc: Loc) { tabs.add(current + 1, Tab(Pane(listOf(Screen.Home, Pane.jump(loc))))) }
+    // A place handed in while open (a family link from eumeter's home, the widget): its own tab in front (desktop),
+    // or a step in the pane in view (phone) — never a second eufiles stacked under (the phone is singleTop now).
+    androidx.compose.runtime.LaunchedEffect(open) {
+        if (open != null) { if (openInTab) { newTabAt(open); current += 1 } else pane.go(Pane.jump(open)); onOpened() }
     }
-    fun openRoot(r: BrowseRoot, p: Pane) { if (r.mounted) p.go(Screen.Browse(r.loc)) else lib.mount(r) { p.go(Screen.Browse(it)) } }
+    fun closeTab(i: Int) { if (tabs.size < 2) return; tabs.removeAt(i); if (i < current) current--; current = current.coerceIn(0, tabs.lastIndex) }
+    // THE NAVIGATION DRAWER on a narrow window (its state here: Back closes it first)
+    val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+    val drawerScope = androidx.compose.runtime.rememberCoroutineScope()
+    // BACK, ONE HANDLER, ONE CHAIN (NavStack.kt, docs/EUFILES_RECORD_OPS.md §7.2). Until 2026-11-21 the drawer, home,
+    // each folder and the record each registered a handler of their own, and which one Android asked first was the
+    // order they happened to compose in. Now screens only say what they hold (ScreenBack → the pane's BackLayer) and
+    // this is the only handler: the drawer, then what the screen holds (overlay, selection, search), then the
+    // history, then an extra tab. Disabled only at the chain's end, so Android leaves the app only at eufiles' top.
+    val layer = pane.layer
+    val local = layer.step
+    val step = backStep(overlay = drawer.isOpen || local == BackStep.CLOSE_OVERLAY, selecting = local == BackStep.LEAVE_SELECTION,
+        searching = local == BackStep.LEAVE_SEARCH, canPop = pane.canBack, extraTab = tabs.size > 1)
+    lib.BackHandler(enabled = step != BackStep.LEAVE_APP) {
+        when (step) {
+            BackStep.CLOSE_OVERLAY -> if (drawer.isOpen) drawerScope.launch { drawer.close() } else layer.act()
+            BackStep.LEAVE_SELECTION, BackStep.LEAVE_SEARCH -> layer.act()
+            BackStep.PREVIOUS_SCREEN -> pane.back()
+            // a tab at its first screen: close it and return to the tab it was opened from (the one before it)
+            BackStep.CLOSE_TAB -> { val i = current.coerceIn(0, tabs.lastIndex); closeTab(i); current = (i - 1).coerceIn(0, tabs.lastIndex) }
+            BackStep.LEAVE_APP -> {}
+        }
+    }
+    fun openRoot(r: BrowseRoot, p: Pane) { if (r.mounted) p.go(Pane.jump(r.loc)) else lib.mount(r) { p.go(Pane.jump(it)) } }
     val rootFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
 
@@ -242,7 +273,7 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
     // THE SIDEBAR on a wide window (Nautilus, Dolphin): places, bookmarks, trash, always one click away
     if (wide) {
         Sidebar(lib, prefs, here = (pane.top as? Screen.Browse)?.loc, atHome = pane.top == Screen.Home,
-            onHome = pane::home, onRecent = { pane.go(Screen.Recent) }, onBrowse = { pane.go(Screen.Browse(it)) }, onTrash = { pane.go(Screen.Trash) },
+            onHome = pane::home, onRecent = { pane.go(Screen.Recent) }, onBrowse = { pane.go(Pane.jump(it)) }, onTrash = { pane.go(Screen.Trash) },
             onStarred = { pane.go(Screen.Starred) }, onRoot = { openRoot(it, pane) },
             onRecord = { pane.go(Screen.Record(com.eumeter.ui.files.core.RecordNav.TOP)) }, inRecord = pane.top is Screen.Record)
         androidx.compose.material3.VerticalDivider()
@@ -265,17 +296,14 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
         if (tabs.size > 1) TabStrip(tabs.map { t -> screenTitle(lib, t.pane.top) }, current, onPick = { current = it }, onClose = ::closeTab, onNew = { newTab() })
         // THE NAVIGATION DRAWER on a narrow window (Jim, 2026-11-20: "a hamburger menu top left the way standard file
         // explorers have"): the wide window's sidebar, slid in — eumeter's record, Recent, Starred, places, folders, Trash.
-        val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
-        val drawerScope = androidx.compose.runtime.rememberCoroutineScope()
         fun closeThen(f: () -> Unit) { f(); drawerScope.launch { drawer.close() } }
-        lib.BackHandler(enabled = drawer.isOpen) { drawerScope.launch { drawer.close() } }
         val openMenu: (() -> Unit)? = if (wide) null else ({ drawerScope.launch { drawer.open() } })
         androidx.compose.material3.ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = !wide && (drawer.isOpen || pane.top == Screen.Home),
             modifier = Modifier.weight(1f).fillMaxWidth(),
             drawerContent = { if (!wide) androidx.compose.material3.ModalDrawerSheet(Modifier.width(280.dp)) {
                 Sidebar(lib, prefs, here = (pane.top as? Screen.Browse)?.loc, atHome = pane.top == Screen.Home,
                     onHome = { closeThen(pane::home) }, onRecent = { closeThen { pane.go(Screen.Recent) } },
-                    onBrowse = { l -> closeThen { pane.go(Screen.Browse(l)) } }, onTrash = { closeThen { pane.go(Screen.Trash) } },
+                    onBrowse = { l -> closeThen { pane.go(Pane.jump(l)) } }, onTrash = { closeThen { pane.go(Screen.Trash) } },
                     onStarred = { closeThen { pane.go(Screen.Starred) } }, onRoot = { r -> closeThen { openRoot(r, pane) } },
                     onRecord = { closeThen { pane.go(Screen.Record(com.eumeter.ui.files.core.RecordNav.TOP)) } }, inRecord = pane.top is Screen.Record)
             } }) {
@@ -296,9 +324,11 @@ fun FilesManager(lib: FilesHost, start: Loc? = null, open: Loc? = null, onOpened
                     }
                 }) {
                     androidx.compose.runtime.key(p.id) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalBackLayer provides p.layer) {
                         PaneView(lib, prefs, p, wide, clip, onClip = { clip = it }, onNewTab = ::newTabAt, openRoot = { openRoot(it, p) },
                             split = if (wide) ::toggleSplit else null, splitOn = tab.panes.size > 1, active = i == tab.active || tab.panes.size == 1,
                             onMenu = openMenu)
+                        }
                     }
                     if (tab.panes.size > 1 && i == tab.active) Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.primary))
                 }
@@ -407,23 +437,26 @@ private fun PaneView(lib: FilesHost, prefs: UiPrefs, p: Pane, wide: Boolean, cli
         // keyed by the place: each folder is its own screen, with its own selection, search and scroll
         is Screen.Browse -> androidx.compose.runtime.key(s) {
             BrowseScreen(lib, prefs, s.loc, clip, onClip = onClip,
-                onUp = { above -> p.up(above?.let { Screen.Browse(it) } ?: Screen.Home) },
-                onOpen = { p.go(Screen.Browse(it)) }, onArchive = { p.go(Screen.Archive(it)) },
+                // a crumb, Alt+Up: back to it when it is in the history, else a step (NavStack.upTo)
+                onUp = { above -> p.upTo(above?.let { Screen.Browse(it, s.anchor) } ?: Screen.Home) },
+                onBack = back, onHome = { p.upTo(Screen.Home) }, landing = s.anchor,
+                onOpen = { p.go(Screen.Browse(it, s.anchor)) }, onArchive = { p.go(Screen.Archive(it)) },
                 onNewTab = onNewTab, split = split, splitOn = splitOn, memory = p.memoryOf(s), active = active)
         }
         is Screen.Archive -> ArchiveScreen(lib, s.item, onBack = back)
         is Screen.Record -> androidx.compose.runtime.key(s) {
-            RecordScreen(lib, prefs, s.place, onGo = { p.go(Screen.Record(it)) }, onUp = { up -> p.up(up?.let { Screen.Record(it) } ?: Screen.Home) },
-                onFiles = recordFilesLoc(lib)?.let { l -> { p.go(Screen.Browse(l)) } }, active = active)
+            RecordScreen(lib, prefs, s.place, onGo = { p.go(Screen.Record(it)) }, onUp = { up -> p.upTo(up?.let { Screen.Record(it) } ?: Screen.Home) },
+                onFiles = recordFilesLoc(lib)?.let { l -> { p.go(Pane.jump(l)) } }, active = active,
+                onBack = back, onHome = { p.upTo(Screen.Home) }, memory = p.memoryOf(s))
         }
-        Screen.Duplicates -> DuplicatesScreen(lib, onBack = back, onFolder = { p.go(Screen.Browse(it)) })
+        Screen.Duplicates -> DuplicatesScreen(lib, onBack = back, onFolder = { p.go(Pane.jump(it)) })
         Screen.Trash -> TrashScreen(lib, onBack = back)
-        Screen.Recent -> RecentScreen(lib, onBack = back, onFolder = { p.go(Screen.Browse(it)) })
-        Screen.Starred -> StarredScreen(lib, prefs, onBack = back, onFolder = { p.go(Screen.Browse(it)) })
+        Screen.Recent -> RecentScreen(lib, onBack = back, onFolder = { p.go(Pane.jump(it)) })
+        Screen.Starred -> StarredScreen(lib, prefs, onBack = back, onFolder = { p.go(Pane.jump(it)) })
         Screen.Home -> HomeScreen(lib, prefs, wide, memory = p.memoryOf(Screen.Home), onRecent = { p.go(Screen.Recent) }, onOpenFolder = { d, u ->
                 val live = if (d == lib.deviceId) lib.locOfTracked(u) else null
-                p.go(if (live != null) Screen.Browse(live) else Screen.Folder(d, u, "")) },
-            onBrowse = { p.go(Screen.Browse(it)) }, onTrash = { p.go(Screen.Trash) }, onDuplicates = { p.go(Screen.Duplicates) },
+                p.go(if (live != null) Pane.jump(live) else Screen.Folder(d, u, "")) },
+            onBrowse = { p.go(Pane.jump(it)) }, onTrash = { p.go(Screen.Trash) }, onDuplicates = { p.go(Screen.Duplicates) },
             onMarks = { p.go(Screen.Marks) },
             onPlace = { pl -> p.go(Screen.Folder(pl.source.deviceId, pl.source.uid, if (pl.entry.isDir) pl.entry.path else pl.entry.parent)) },
             onReport = { p.go(Screen.Report(it)) }, onSettings = { p.go(Screen.Settings) },
@@ -487,7 +520,7 @@ private fun HomeScreen(lib: FilesHost, prefs: UiPrefs, wide: Boolean,
     var adding by remember { mutableStateOf(false) }
     val cat = lib.catalog
     val me = lib.deviceId
-    lib.BackHandler(enabled = searching) { searching = false; query = "" }
+    ScreenBack(if (searching) BackStep.LEAVE_SEARCH else null) { searching = false; query = "" }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = if (onMenu != null) 0.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // the drawer's door, top left, where every file explorer keeps it

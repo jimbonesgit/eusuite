@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ShortText
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Apps
@@ -127,8 +128,16 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (String) -> Unit, onUp: (String?) -> Unit, onFiles: (() -> Unit)?,
-                          active: Boolean = true) {
+internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (String) -> Unit,
+                          /** A crumb: up to that place (back to it when it is in the history). */
+                          onUp: (String?) -> Unit, onFiles: (() -> Unit)?,
+                          active: Boolean = true,
+                          /** The bar's arrow: Back, the history. */
+                          onBack: () -> Unit = {},
+                          /** The first crumb: eufiles' top. */
+                          onHome: () -> Unit = {},
+                          /** Where this place was scrolled to when it was left (list index, offset). */
+                          memory: IntArray = IntArray(4)) {
     val access = lib.recordAccess
     var tick by remember { mutableIntStateOf(0) }
     val model by produceState(RecordMap.last, access, lib.browseVersion, tick) {
@@ -152,8 +161,11 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
     var rowMenu by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf<Pair<Act, List<Row>>?>(null) }
     val scope = rememberCoroutineScope()
+    // RETURNING to a place finds it where it was left (the pane remembers, as for folders)
+    val listState = rememberLazyListState(memory[0], memory[1])
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { memory[0] = listState.firstVisibleItemIndex; memory[1] = listState.firstVisibleItemScrollOffset } }
 
-    lib.BackHandler(enabled = active && (selected.isNotEmpty() || searching)) {
+    ScreenBack(backStep(selecting = selected.isNotEmpty(), searching = searching), active) {
         if (selected.isNotEmpty()) selected = emptySet() else { searching = false; query = "" }
     }
 
@@ -228,6 +240,11 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
      */
     @Composable
     fun RecordTile(r: Row, sel: Boolean, all: List<Row>) {
+        if (r.kind == RecordNav.RowKind.SECTION) {
+            com.eumeter.look.EuFoldHeader(r.title, r.facts.firstOrNull()?.toIntOrNull() ?: 0, isOpen = true, folding = false,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) {}
+            return
+        }
         if (r.kind == RecordNav.RowKind.GROUP) {
             com.eumeter.look.EuFoldHeader(r.title, all.count { it.group == r.key }, r.key in openGroups,
                 modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
@@ -235,17 +252,26 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
             }
             return
         }
+        val inside = remember(r, m) { if (m == null) emptyList() else RecordNav.inside(m, r) }
         Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.medium)
             .background(if (sel) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
-            .rowInput(r).padding(6.dp), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(iconOf(r), null, tint = if (r.archived) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(32.dp))
-                Spacer(Modifier.height(4.dp))
-                Text(r.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                    color = if (r.archived) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
-                r.facts.firstOrNull()?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            .rowInput(r).padding(10.dp)) {
+            Column(Modifier.fillMaxSize()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RecordIcon(r, 36.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(r.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        color = if (r.archived) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
+                }
+                Spacer(Modifier.height(6.dp))
+                // a cabinet's or room's first things, by name: one look instead of a step inside
+                inside.forEach { n ->
+                    Text("· $n", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface)
+                }
+                Spacer(Modifier.weight(1f))
+                lineOf(r).takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
             if (r.item != null) Box(Modifier.align(Alignment.TopEnd)) { RowMenu(r) }
         }
@@ -268,11 +294,11 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
             }
         } else {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                val up = RecordNav.parent(m, place)
-                IconButton(onClick = { onUp(up) }) { Icon(com.eumeter.look.EuIcons.Up, if (up != null) "Up to ${RecordNav.title(m, up)}" else "Up to eufiles' home") }
+                // the bar's arrow is BACK, the history; up is the crumbs' job (docs/EUFILES_RECORD_OPS.md §7.2)
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 Column(Modifier.weight(1f)) {
                     Text(RecordNav.title(m, place), style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    if (m != null) Text(if (place == RecordNav.TOP) "Your whole record, as eumeter keeps it" else counted(rows.count { it.kind != RecordNav.RowKind.GROUP }, "item"),
+                    if (m != null) Text(if (place == RecordNav.TOP) "Your whole record, as eumeter keeps it" else counted(rows.count { it.item != null }, "item"),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 val tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -293,13 +319,8 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
             }
         }
         // ── where you are ──
-        val crumbs = RecordNav.crumbs(m, place)
-        if (crumbs.size > 1 && !searching) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            crumbs.forEachIndexed { i, (name, p) ->
-                if (i > 0) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { if (p != place) onUp(p) }) { EuLabel(name) }
-            }
-        }
+        if (!searching) CrumbRow<String>(anchoredCrumbs<String>(RecordNav.crumbs(m, place), null, false), here = place, onTop = onHome, onMore = {},
+            onCrumb = { p -> onUp(p) })
         if (searching) {
             val f = remember { FocusRequester() }
             LaunchedEffect(Unit) { runCatching { f.requestFocus() } }
@@ -314,6 +335,8 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
             // THE GRID: the family's one grid (PagedTileGrid → PanelGridLayout), each row a tile in home's order;
             // eufiles arranges nothing of eumeter's here, so it never enters edit mode (eumeter arranges its home)
             gridOn -> {
+                // THE HOUSE, WITH WHAT'S INSIDE (§7.4): the same kinds in the same order, as large tiles that show
+                // what a row can't — a cabinet's first things, a room's door and what it holds
                 val boxes = remember(shown) { recordGridBoxes(shown) }
                 val tiles = remember(shown, boxes) { boxes.map { b -> com.eumeter.ui.grid.PagedTile(shown[b.id.toInt()], 0, b) } }
                 com.eumeter.ui.grid.PagedTileGrid(
@@ -327,8 +350,14 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            else -> LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState()) {
+            else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 items(shown, key = { it.key }) { r ->
+                    // A KIND'S HEADER (§7.3): the family's header, plain — always open
+                    if (r.kind == RecordNav.RowKind.SECTION) {
+                        com.eumeter.look.EuFoldHeader(r.title, r.facts.firstOrNull()?.toIntOrNull() ?: 0, isOpen = true, folding = false,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp)) {}
+                        return@items
+                    }
                     // an inline section's header: the family's fold (eu-look EuFoldHeader), opened in place
                     if (r.kind == RecordNav.RowKind.GROUP) {
                         com.eumeter.look.EuFoldHeader(r.title, rows.count { it.group == r.key }, r.key in openGroups,
@@ -343,13 +372,12 @@ internal fun RecordScreen(lib: FilesHost, prefs: UiPrefs, place: String, onGo: (
                         .rowInput(r)
                         .padding(start = if (r.group != null) 30.dp else 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Icon(iconOf(r), null, tint = if (r.archived) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(28.dp))
+                        RecordIcon(r, 40.dp)
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
                             Text(r.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = if (r.archived) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
-                            val line = (r.facts + listOfNotNull(r.changed.takeIf { it > 0 }?.let { ago(it) })).joinToString(" · ")
+                            val line = lineOf(r)
                             if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
@@ -429,6 +457,7 @@ private fun ActEntries(acts: List<Act>, close: () -> Unit, run: (Act) -> Unit) {
     acts.forEach { a ->
         val label = when (a) {
             Act.OPEN_IN_EUMETER -> "Open in eumeter"
+            Act.VERSIONS -> "Versions"
             Act.RENAME -> "Rename…"
             Act.MOVE -> "Move to…"
             Act.ARCHIVE -> "Archive"
@@ -444,17 +473,38 @@ private fun ActEntries(acts: List<Act>, close: () -> Unit, run: (Act) -> Unit) {
 private fun doAct(a: Act, rs: List<Row>, lib: FilesHost, ask: (Pair<Act, List<Row>>) -> Unit, send: (String, List<Row>, String?) -> Unit) {
     when (a) {
         Act.OPEN_IN_EUMETER -> rs.singleOrNull()?.let { openInEumeter(lib, it) }
+        Act.VERSIONS -> rs.singleOrNull()?.let { openInEumeter(lib, it, versions = true) }
         Act.ARCHIVE -> send(RecordAsk.ARCHIVE, rs, null)
         Act.UNARCHIVE -> send(RecordAsk.UNARCHIVE, rs, null)
         else -> ask(a to rs)
     }
 }
 
-private fun openInEumeter(lib: FilesHost, r: Row) {
+/**
+ * Opens [r] in eumeter: a note in its editor, or [versions] — its every version, in eumeter's log
+ * (eu://eumeter/note/<uid>?do=versions). Opening is looking: nothing is written by opening.
+ */
+private fun openInEumeter(lib: FilesHost, r: Row, versions: Boolean = false) {
     val i = r.item ?: return
     if (!lib.canOpenInEumeter) { lib.problem = "eumeter isn't here to open it" + if (lib.deviceNoun == "computer") " — start eumeter, then try again." else "."; return }
     val note = r.type.equals("NOTE", true) || r.type.equals("TODO", true)
-    lib.openInEumeter(if (note) EumeterAsks.noteLink(i.uid, i.name) else EuLink(EuApps.EUMETER.name, "metric", i.uid, label = i.name))
+    val link = if (note) EumeterAsks.noteLink(i.uid, i.name) else EuLink(EuApps.EUMETER.name, "metric", i.uid, label = i.name)
+    lib.openInEumeter(if (versions) link.copy(params = link.params + ("do" to "versions")) else link)
+}
+
+/** A row's quiet line: its facts, then when ("12 versions · edited 2 h ago", "Number · 340 entries · last today"). */
+internal fun lineOf(r: Row): String = (r.facts + listOfNotNull(r.changed.takeIf { it > 0 }?.let { t ->
+    ago(t).let { a -> r.whenWord?.let { "$it $a" } ?: a } })).joinToString(" · ")
+
+/** A row's picture at a size a thumb finds: the kind's icon on a soft round ground. */
+@Composable
+private fun RecordIcon(r: Row, size: androidx.compose.ui.unit.Dp) {
+    Box(Modifier.size(size).clip(androidx.compose.foundation.shape.CircleShape)
+        .background(if (r.archived) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.secondaryContainer),
+        contentAlignment = Alignment.Center) {
+        Icon(iconOf(r), null, tint = if (r.archived) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.size(size * 0.55f))
+    }
 }
 
 /** The older single delete asks (delete-note / delete-room / delete-cabinet), for an eumeter that knows only those. */
@@ -475,11 +525,7 @@ private fun searchAll(m: RecordMap.Model, q: String): List<Row> {
         around.firstOrNull { it.key == "c:" + c.uid }
             ?.let { it.copy(group = null, facts = it.facts + m.whereOf(c.record, c.parentUid)) }
     }
-    val things = m.things.filter { hit(it.name) }.sortedByDescending { it.changed }.take(300).map { t ->
-        Row("t:" + t.uid, RecordNav.RowKind.THING, t.name.ifBlank { "Untitled" },
-            listOfNotNull(t.noun.replaceFirstChar { it.uppercase() }, m.whereOf(t.record, t.drawerUid), if (t.archived) "archived" else null),
-            t.changed, t.type, item = RecordNav.thingItem(t), archived = t.archived)
-    }
+    val things = m.things.filter { hit(it.name) }.sortedByDescending { it.changed }.take(300).map { t -> RecordNav.thingRow(m, t, where = true) }
     return rooms + cabs + things
 }
 
@@ -514,25 +560,29 @@ private fun iconOf(r: Row): ImageVector = when (r.glyph) {
 private fun counted(n: Int, one: String) = "%,d %s".format(n, if (n == 1) one else one + "s")
 
 /**
- * THE NAVIGATOR'S GRID: [rows] flowing into eumeter's grid in their order (home's order, RecordNav),
- * four tiles of [FolderLayout.SPAN] × [FolderLayout.ROWS] to a row as in eufiles' folders; a folded
- * section's header takes a row of its own, the grid's full width and one row tall. Box ids are the
- * rows' indexes.
+ * THE NAVIGATOR'S GRID (docs/EUFILES_RECORD_OPS.md §7.4): [rows] flowing into eumeter's grid in
+ * their order (by kind, home's order inside each). Large tiles, [TILE_SPAN] columns × [TILE_ROWS]
+ * rows — two to a row — so a cabinet's tile can show what it holds; a kind's header (or a folded
+ * section's) takes a row of its own, the grid's full width and one row tall. Box ids are the rows' indexes.
  */
 internal fun recordGridBoxes(rows: List<Row>): List<com.eumeter.ui.grid.GridEdit.Box> {
     val cols = com.eumeter.ui.grid.GRID_COLUMNS
     val out = ArrayList<com.eumeter.ui.grid.GridEdit.Box>(rows.size)
     var col = 0; var row = 0
     rows.forEachIndexed { i, r ->
-        if (r.kind == RecordNav.RowKind.GROUP) {
-            if (col > 0) { row += FolderLayout.ROWS; col = 0 }
+        if (r.kind == RecordNav.RowKind.GROUP || r.kind == RecordNav.RowKind.SECTION) {
+            if (col > 0) { row += TILE_ROWS; col = 0 }
             out += com.eumeter.ui.grid.GridEdit.Box(i.toLong(), 0, row, cols, 1)
             row += 1
         } else {
-            if (col + FolderLayout.SPAN > cols) { row += FolderLayout.ROWS; col = 0 }
-            out += com.eumeter.ui.grid.GridEdit.Box(i.toLong(), col, row, FolderLayout.SPAN, FolderLayout.ROWS)
-            col += FolderLayout.SPAN
+            if (col + TILE_SPAN > cols) { row += TILE_ROWS; col = 0 }
+            out += com.eumeter.ui.grid.GridEdit.Box(i.toLong(), col, row, TILE_SPAN, TILE_ROWS)
+            col += TILE_SPAN
         }
     }
     return out
 }
+
+/** The record's grid tile: half the grid wide, three rows tall. */
+internal const val TILE_SPAN = 4
+internal const val TILE_ROWS = 3

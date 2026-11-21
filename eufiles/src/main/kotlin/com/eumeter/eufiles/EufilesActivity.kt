@@ -56,6 +56,9 @@ class EufilesActivity : ComponentActivity() {
     private var eusyncInstalled by androidx.compose.runtime.mutableStateOf(false)
     /** With All-files access: the path eumeter named, waiting on the one "Connect". */
     private var askConnectPath by androidx.compose.runtime.mutableStateOf<String?>(null)
+    /** A place handed in while eufiles is open (a tile, the widget, "open folder"): a step in the pane in view. */
+    private var handed by androidx.compose.runtime.mutableStateOf<com.eumeter.ui.filesmanager.Loc?>(null)
+    private lateinit var host: AndroidHost
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -66,26 +69,17 @@ class EufilesActivity : ComponentActivity() {
         eumeterInstalled = isEumeterInstalled()
         eusyncInstalled = isEusyncInstalled()
         picking = intent?.action == Intent.ACTION_GET_CONTENT
-        val host = AndroidHost()
+        host = AndroidHost()
         val start = startLoc(intent)
-        // eumeter asked for one file: open it once its folder list is in (local, or the backup copy)
-        if (isOpenPlace(intent)) intent.getStringExtra("path")?.let { path ->
-            val root = start?.root ?: return@let
-            lifecycleScope.launch {
-                repeat(30) {
-                    val ready = host.catalog.inventories.any { "inv:${it.source.deviceId}:${it.source.uid}" == root }
-                    if (ready) { com.eumeter.ui.filesmanager.Virtual.open(host, com.eumeter.ui.filesmanager.Item(
-                        com.eumeter.ui.filesmanager.Loc(root, path), path.substringAfterLast('/'), false)); return@launch }
-                    kotlinx.coroutines.delay(200)
-                }
-            }
-        }
+        openPlacedFile(intent, start)
         // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
         com.eumeter.look.EuTones.save = com.eumeter.seam.TonesPref.bind(this) { com.eumeter.look.EuTide.enabled = it }
         setContent {
             com.eumeter.look.EuFamily(isSystemInDarkTheme()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Box(Modifier.safeDrawingPadding()) { FilesManager(host, start = start) }
+                    Box(Modifier.safeDrawingPadding()) {
+                        FilesManager(host, start = start, open = handed, onOpened = { handed = null }, openInTab = false)
+                    }
                     // THE ONE CONSENT, when eufiles can already reach the folder by path
                     askConnectPath?.let { path ->
                         com.eumeter.look.EuConfirm(
@@ -121,6 +115,35 @@ class EufilesActivity : ComponentActivity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** eumeter asked for one file: open it once its folder list is in (local, or the backup copy). */
+    private fun openPlacedFile(i: Intent?, start: com.eumeter.ui.filesmanager.Loc?) {
+        if (!isOpenPlace(i)) return
+        val path = i?.getStringExtra("path") ?: return
+        val root = start?.root ?: return
+        lifecycleScope.launch {
+            repeat(30) {
+                val ready = host.catalog.inventories.any { "inv:${it.source.deviceId}:${it.source.uid}" == root }
+                if (ready) { com.eumeter.ui.filesmanager.Virtual.open(host, com.eumeter.ui.filesmanager.Item(
+                    com.eumeter.ui.filesmanager.Loc(root, path), path.substringAfterLast('/'), false)); return@launch }
+                kotlinx.coroutines.delay(200)
+            }
+        }
+    }
+
+    /**
+     * OPENED AGAIN WHILE OPEN (singleTop, 2026-11-21): a folder tile or the widget used to
+     * start a SECOND eufiles on top of the first, with a one-screen history — Back
+     * finished it and showed whatever the older one held. Now the place is a step in
+     * the window already open, so Back returns to where you were.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val at = startLoc(intent)
+        if (at != null) handed = at
+        openPlacedFile(intent, at)
     }
 
     // Leaving: the home-screen widget shows the bookmarks as they are now.
@@ -495,8 +518,17 @@ class EufilesActivity : ComponentActivity() {
             return if (Saf.isPath(tree)) tree.path else if (full) storage.pathOfTree(tree.toString()) else null
         }
         override val canOpenInEumeter: Boolean get() = eumeterInstalled
+        /**
+         * OPENING A NOTE RETURNS HERE (docs/EUFILES_RECORD_OPS.md §7.5): eumeter's link
+         * window, started into eufiles' own task (no NEW_TASK), so Back from the note
+         * comes back to eufiles. Through EuSeam.open it landed in eumeter's main
+         * activity — the launcher's own task — and Back dropped the person on eumeter's
+         * home. An eumeter without the link window still opens the old way.
+         */
         override fun openInEumeter(link: com.eumeter.common.EuLink) {
-            if (!com.eumeter.seam.EuSeam.open(this@EufilesActivity, link)) lib.problem = "Couldn't open eumeter here."
+            val view = Intent(Intent.ACTION_VIEW, Uri.parse(link.format())).setClassName(EUMETER, "$EUMETER.FamilyLinkActivity")
+            val inOurTask = runCatching { startActivity(view); true }.getOrDefault(false)
+            if (!inOurTask && !com.eumeter.seam.EuSeam.open(this@EufilesActivity, link)) lib.problem = "Couldn't open eumeter here."
         }
         override suspend fun eumeterOffers(): Set<String> =
             com.eumeter.seam.EuSeam.hello(this@EufilesActivity, com.eumeter.common.EuApps.EUMETER)?.offers?.toSet().orEmpty()

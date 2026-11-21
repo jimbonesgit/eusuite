@@ -64,6 +64,19 @@ internal open class NavStack<T>(start: List<T>) {
     fun up(parent: T) { if (stack.size > 1 && stack[stack.size - 2] == parent) back() else go(parent) }
 
     /**
+     * A CRUMB (2026-11-21): back to [s] when it is in this history — the screens above it
+     * go, as that many Backs would, so walking down a tree and tapping a crumb never piles
+     * up history — otherwise a step to it. Back then answers by the history as always.
+     */
+    fun upTo(s: T) {
+        val i = stack.lastIndexOf(s)
+        if (i < 0) { go(s); return }
+        if (i == stack.lastIndex) return
+        ahead = stack.subList(i + 1, stack.size).reversed() + ahead
+        stack = stack.take(i + 1)
+    }
+
+    /**
      * Finished with the screens on top that [done] matches (a chooser, with
      * every folder walked inside it): they leave the history altogether —
      * neither Back nor Forward returns to a finished chooser.
@@ -101,3 +114,60 @@ internal fun backStep(overlay: Boolean = false, selecting: Boolean = false, sear
 
 /** Back steps a screen settles itself, before the app's history is touched. */
 internal val BackStep.isLocal: Boolean get() = this == BackStep.CLOSE_OVERLAY || this == BackStep.LEAVE_SELECTION || this == BackStep.LEAVE_SEARCH
+
+/**
+ * WHAT THE SCREEN ON TOP HAS TO PUT AWAY, told to the app's ONE back handler
+ * (2026-11-21). Back used to be six handlers — the app's, the drawer's, and one
+ * in each screen — whose priority was the order they happened to compose in.
+ * Now a screen only says what it holds ([ScreenBack]); [FilesManager] owns
+ * the single handler and runs the chain ([backStep]) over it. One per pane.
+ */
+internal class BackLayer {
+    /** The local step the screen on top would take (overlay, selection, search), or null. */
+    var step by mutableStateOf<BackStep?>(null)
+    /** Does it. Set with [step]. */
+    var act: () -> Unit = {}
+    /** Who set it: a screen leaving clears only what it set itself. */
+    internal var owner: Any? = null
+}
+
+internal val LocalBackLayer = androidx.compose.runtime.staticCompositionLocalOf<BackLayer?> { null }
+
+/**
+ * A screen's part of Back: while [active] and [step] is one of its own ([isLocal]),
+ * Back runs [onBack]; otherwise the app's chain goes on to the history.
+ */
+@androidx.compose.runtime.Composable
+internal fun ScreenBack(step: BackStep?, active: Boolean = true, onBack: () -> Unit) {
+    val layer = LocalBackLayer.current ?: return
+    val me = androidx.compose.runtime.remember { Any() }
+    val act by androidx.compose.runtime.rememberUpdatedState(onBack)
+    val mine = step?.takeIf { active && it.isLocal }
+    androidx.compose.runtime.SideEffect {
+        if (mine != null) { layer.step = mine; layer.act = { act() }; layer.owner = me }
+        else if (layer.owner === me) { layer.step = null; layer.owner = null }
+    }
+    androidx.compose.runtime.DisposableEffect(layer) { onDispose { if (layer.owner === me) { layer.step = null; layer.owner = null } } }
+}
+
+/** One crumb of a place's path: eufiles' top, the folded part above a jump's landing, or a place. */
+internal sealed interface Crumb<out T> {
+    data object Top : Crumb<Nothing>
+    data object More : Crumb<Nothing>
+    data class At<T>(val name: String, val place: T) : Crumb<T>
+}
+
+/**
+ * THE PATH, FROM WHERE YOU LANDED (Jim, 2026-11-21: "i go from hamburger menu to
+ * like pictures, but then the 'up' button i cant even get back to home/top without
+ * going through multiple sublevels i never previously went through"). [full] is the
+ * whole path, root first; [anchor] where a jump landed (the drawer's Pictures). The
+ * crumbs start with eufiles' top, then — when the anchor is below the root and the
+ * whole path isn't asked for ([expanded]) — one "…" for what lies above the anchor,
+ * then the anchor down to here.
+ */
+internal fun <T> anchoredCrumbs(full: List<Pair<String, T>>, anchor: T?, expanded: Boolean): List<Crumb<T>> {
+    val at = if (anchor == null || expanded) -1 else full.indexOfFirst { it.second == anchor }
+    val shown = if (at > 0) full.drop(at) else full
+    return listOf<Crumb<T>>(Crumb.Top) + (if (at > 0) listOf(Crumb.More) else emptyList()) + shown.map { Crumb.At(it.first, it.second) }
+}

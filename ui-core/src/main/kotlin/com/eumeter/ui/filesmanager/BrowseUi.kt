@@ -177,7 +177,8 @@ internal fun ArchiveScreen(lib: FilesHost, archive: Item, onBack: () -> Unit) {
         value = withContext(Dispatchers.IO) { runCatching { lib.archiveEntries(archive) } }
     }
     val here = parentOf(archive.loc) ?: archive.loc
-    lib.BackHandler(enabled = dir.isNotEmpty()) { dir = dir.substringBeforeLast('/', "") }
+    // a folder inside the archive is put away first, as an overlay is (the app's one back chain, NavStack.kt)
+    ScreenBack(if (dir.isNotEmpty()) BackStep.CLOSE_OVERLAY else null) { dir = dir.substringBeforeLast('/', "") }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { if (dir.isEmpty()) onBack() else dir = dir.substringBeforeLast('/', "") }) {

@@ -173,57 +173,82 @@ class RecordMapTest {
         assertEquals(2, m.thingBy["m-walk"]!!.entries)
     }
 
-    /** SHOWN THE WAY HOME IS (2026-11-20): the top lists what home holds — things, each cabinet (Unsorted
-     *  too), each room — in home's order; no Home, Cabinets or Rooms screen between. */
-    @Test fun topIsWhatHomeHoldsInHomesOrder() {
+    /** BY KIND (2026-11-21, docs/EUFILES_RECORD_OPS.md §7.3): the top lists what home holds — cabinets,
+     *  rooms, notes, tracking… each under its header, home's order inside each; no Home, Cabinets or Rooms
+     *  SCREEN between. */
+    @Test fun topIsWhatHomeHoldsGroupedByKindInHomesOrder() {
         val m = model()
         val top = RecordNav.rows(m, RecordNav.TOP)
         val keys = top.map { it.key }
-        assertFalse("no Cabinets or Rooms node", top.any { it.title == "Cabinets" || it.title == "Rooms" || it.title == "Home" })
-        // by where each tile and door stands: walks (0,0), diary (0,2), Band's door (0,4), Personal's (0,6), Work's door (page 1)
-        assertEquals(listOf("t:m-walk", "t:m-diary", "r:$ROOM", "r:room-personal", "c:c-work"), keys.take(5))
-        // then what has no tile or door: things, cabinets (Unsorted among them), rooms; Tidy up last
-        assertEquals(listOf("t:m-untitled", "t:m-loose"), keys.drop(5).take(2))
-        assertEquals(setOf("c:c-empty", "c:" + SyncStamp.HOME_UNSORTED_UID, "c:" + SyncStamp.HOME_CABINET_UID), keys.drop(7).take(3).toSet())
-        assertEquals("r:$DEAD", keys[10])
+        assertFalse("no Home node", top.any { it.kind == RecordNav.RowKind.PLACE && it.title == "Home" })
+        assertEquals(listOf("Cabinets", "Rooms", "Notes & to-dos", "Tracking"),
+            top.filter { it.kind == RecordNav.RowKind.SECTION }.map { it.title })
+        fun under(title: String): List<String> {
+            val at = top.indexOfFirst { it.kind == RecordNav.RowKind.SECTION && it.title == title }
+            return top.drop(at + 1).takeWhile { it.kind != RecordNav.RowKind.SECTION && it.kind != RecordNav.RowKind.PLACE }.map { it.key }
+        }
+        // cabinets: Work's door first (it has one), then the doorless ones (Unsorted among them)
+        assertEquals("c:c-work", under("Cabinets").first())
+        assertEquals(setOf("c:c-work", "c:c-empty", "c:" + SyncStamp.HOME_UNSORTED_UID, "c:" + SyncStamp.HOME_CABINET_UID), under("Cabinets").toSet())
+        // rooms by their doors (Band's at (0,4), Personal's at (0,6)), the doorless one after
+        assertEquals(listOf("r:$ROOM", "r:room-personal", "r:$DEAD"), under("Rooms"))
+        // notes: the tiled diary first, then the untiled newest first
+        assertEquals(listOf("t:m-diary", "t:m-untitled", "t:m-loose"), under("Notes & to-dos"))
+        assertEquals(listOf("t:m-walk"), under("Tracking"))
         assertEquals("Tidy up", top.last().title)
         assertFalse("archived things are not at home", "t:m-old" in keys)
         assertFalse("a room's cabinet isn't the main record's", "c:c-inroom" in keys)
         assertFalse("a deleted room is not at home", "r:$GONE" in keys)
         assertFalse("a nested room is inside its room", "r:$NESTED" in keys)
-        assertTrue("nothing folded: few cabinets and rooms", top.none { it.group != null || it.kind == RecordNav.RowKind.GROUP })
-        // entering a cabinet: its drawers, then its things
-        assertEquals(listOf("c:d-sub", "t:m-plan"), RecordNav.rows(m, RecordNav.cab("c-work")).map { it.key })
+        // a note's line: its versions, and "edited"; a counter's: its kind and entries, and "last"
+        val diary = top.single { it.key == "t:m-diary" }
+        assertEquals(listOf("1 version"), diary.facts); assertEquals("edited", diary.whenWord)
+        val walk = top.single { it.key == "t:m-walk" }
+        assertEquals(listOf("Yes / no", "2 entries"), walk.facts); assertEquals("last", walk.whenWord)
+        // entering a cabinet: its drawers, then its things — two kinds, so each under its header
+        assertEquals(listOf("s:cab:c-work:CABINETS", "c:d-sub", "s:cab:c-work:NOTES", "t:m-plan"), RecordNav.rows(m, RecordNav.cab("c-work")).map { it.key })
+        assertEquals("Drawers", RecordNav.rows(m, RecordNav.cab("c-work")).first().title)
+        // one kind only: no header at all
+        assertEquals(listOf("t:m-deep"), RecordNav.rows(m, RecordNav.cab("d-sub")).map { it.key })
         // up from a top cabinet is home (its record's place), not a Cabinets list
         assertEquals(RecordNav.TOP, RecordNav.parent(m, RecordNav.cab("c-work")))
         assertEquals(RecordNav.TOP, RecordNav.parent(m, RecordNav.cab(SyncStamp.HOME_UNSORTED_UID)))
         assertEquals(RecordNav.cab("c-work"), RecordNav.parent(m, RecordNav.cab("d-sub")))
     }
 
-    /** Many cabinets (or rooms) gather in one inline section that opens in place — never a second screen. */
-    @Test fun manyCabinetsFoldInline() {
-        val base = model()
-        val many = (1..RecordNav.FOLD_AT + 1).map { RecordMap.Cabinet("cx$it", "Cab $it", null, "", it.toLong()) }
-        val m = RecordMap.Model(base.things, base.cabinets + many, base.rooms, base.removed, emptyMap(), emptyMap(), emptyMap())
-        val top = RecordNav.rows(m, RecordNav.TOP)
-        val header = top.single { it.kind == RecordNav.RowKind.GROUP }
-        assertEquals("Cabinets", header.title)
-        val members = top.filter { it.group == header.key }
-        assertEquals(base.topCabinets("").size + many.size, members.size)
-        assertTrue(members.all { it.kind == RecordNav.RowKind.CABINET })
-        assertTrue("rooms are few: shown directly", top.any { it.key == "r:$ROOM" && it.group == null })
-        // closed: only the header shows; open: its rows, in place right after it
-        val closed = RecordNav.visible(top, emptySet())
-        assertTrue(closed.none { it.group != null } && header in closed)
-        val open = RecordNav.visible(top, setOf(header.key))
-        assertEquals(top.size, open.size)
-        assertEquals(open.indexOf(header) + 1, open.indexOfFirst { it.group == header.key })
+    /**
+     * THE BLUETOOTH TILES (Jim, 2026-11-21: "tiny icons for control like bluetooth at the top burying
+     * anything meaningful"): home's first row is controls, but the list leads with what is kept; the
+     * controls fold, closed, at the end — still there to archive or delete.
+     */
+    @Test fun homeOnlyControlsFoldLastEvenWhenTheyLeadHome() {
+        fun t(uid: String, type: String, changed: Long = 1) = RecordMap.Thing(uid, uid, type, false, null, 1, changed, 3, changed, false, "")
+        fun spot(row: Int, col: Int) = RecordMap.Spot(0, row, col, 1)
+        val m = RecordMap.Model(
+            things = listOf(t("bluetooth", "WIDGET"), t("torch", "WIDGET"), t("gap", "SPACER"), t("journal", "NOTE"),
+                t("weight", "NUMERIC"), t("wake", "ALARM"), t("todo", "TODO", changed = 50)),
+            cabinets = emptyList(), rooms = emptyList(), removed = emptyList(),
+            tiles = mapOf("bluetooth" to mapOf("home" to spot(0, 0)), "torch" to mapOf("home" to spot(0, 1)),
+                "gap" to mapOf("home" to spot(0, 2)), "journal" to mapOf("home" to spot(2, 0)),
+                "weight" to mapOf("home" to spot(3, 0)), "wake" to mapOf("home" to spot(1, 0))),
+            cabinetDoors = emptyMap(), roomDoors = emptyMap(),
+        )
+        val rows = RecordNav.rows(m, RecordNav.TOP)
+        val shown = RecordNav.visible(rows, emptySet()).filter { it.kind != RecordNav.RowKind.PLACE }
+        assertEquals(listOf("Notes & to-dos", "t:journal", "t:todo", "Tracking", "t:weight", "Alarms, timers & reminders", "t:wake", "On home only"),
+            shown.map { if (it.kind == RecordNav.RowKind.THING) it.key else it.title })
+        val fold = rows.single { it.kind == RecordNav.RowKind.GROUP }
+        assertEquals(listOf("t:bluetooth", "t:torch", "t:gap"), rows.filter { it.group == fold.key }.map { it.key })
+        assertTrue("a control's line names it and nothing else", rows.single { it.key == "t:bluetooth" }.let { it.facts == listOf("App") && it.whenWord == null })
+        // opened in place, right after its header
+        val open = RecordNav.visible(rows, setOf(fold.key))
+        assertEquals(open.indexOf(fold) + 1, open.indexOfFirst { it.key == "t:bluetooth" })
     }
 
     @Test fun roomsHaveTheSameStructureInsideAndNest() {
         val m = model()
         // a room's place: what its home holds, the same way — its things, its cabinets (Unsorted too), its rooms
-        val band = RecordNav.rows(m, RecordNav.room(ROOM)).map { it.key }
+        val band = RecordNav.rows(m, RecordNav.room(ROOM)).filter { it.item != null }.map { it.key }
         assertEquals(setOf("t:rm-song", "c:rc-gigs", "c:" + RecordMap.unsortedUid(ROOM), "r:$NESTED"), band.toSet())
         assertEquals(1, m.thingBy["rm-song"]!!.entries)
         assertEquals(RecordNav.room(ROOM), RecordNav.parent(m, RecordNav.room(NESTED)))
@@ -260,6 +285,12 @@ class RecordMapTest {
         val acts = RecordNav.acts(m, listOf(walk))
         assertTrue(RecordNav.Act.OPEN_IN_EUMETER in acts && RecordNav.Act.RENAME in acts && RecordNav.Act.ARCHIVE in acts)
         assertTrue(RecordNav.Act.UNARCHIVE in RecordNav.acts(m, listOf(old)))
+        // a note's versions are one step from its row; a counter has entries, not versions
+        assertTrue(RecordNav.Act.VERSIONS in RecordNav.acts(m, listOf(RecordNav.thingItem(m.thingBy["m-diary"]!!))))
+        assertFalse(RecordNav.Act.VERSIONS in acts)
+        // a cabinet's tile shows its inside: drawers, then things
+        val work = RecordNav.rows(m, RecordNav.TOP).single { it.key == "c:c-work" }
+        assertEquals(listOf("Sub", "Plan"), RecordNav.inside(m, work))
         assertFalse(RecordNav.Act.ARCHIVE in RecordNav.acts(m, listOf(walk, old)))
         // a selection across records can't be moved; a top cabinet can't be moved
         val song = RecordNav.thingItem(m.thingBy["rm-song"]!!)

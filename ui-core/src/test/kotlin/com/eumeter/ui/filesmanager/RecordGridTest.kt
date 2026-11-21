@@ -11,17 +11,27 @@ class RecordGridTest {
 
     private fun row(key: String, kind: RecordNav.RowKind = RecordNav.RowKind.THING) = RecordNav.Row(key, kind, key, emptyList())
 
-    @Test fun rowsFlowFourToARowAndAFoldTakesARowOfItsOwn() {
-        val rows = listOf(row("a"), row("b"), row("c"), row("d"), row("e"), row("g", RecordNav.RowKind.GROUP), row("f"))
+    /** The grid is the house with what's inside (§7.4): large tiles, two to a row; a kind's header on its own row. */
+    @Test fun rowsFlowTwoToARowAndEachKindsHeaderTakesARowOfItsOwn() {
+        val rows = listOf(row("Cabinets", RecordNav.RowKind.SECTION), row("a", RecordNav.RowKind.CABINET), row("b", RecordNav.RowKind.CABINET),
+            row("c", RecordNav.RowKind.CABINET), row("Notes", RecordNav.RowKind.SECTION), row("d"), row("On home only", RecordNav.RowKind.GROUP), row("e"))
         val boxes = recordGridBoxes(rows)
         assertEquals(rows.indices.map { it.toLong() }, boxes.map { it.id })
-        // four 2×3 tiles to a row, in order
-        assertEquals(listOf(0 to 0, 2 to 0, 4 to 0, 6 to 0, 0 to 3), boxes.take(5).map { it.col to it.row })
-        assertEquals(FolderLayout.SPAN to FolderLayout.ROWS, boxes[0].colSpan to boxes[0].rowSpan)
-        // the fold's header: a fresh line, the grid's width, one row
-        assertEquals(listOf(0, 6, GRID_COLUMNS, 1), boxes[5].let { listOf(it.col, it.row, it.colSpan, it.rowSpan) })
-        // after it, the flow starts again at the left
-        assertEquals(0 to 7, boxes[6].col to boxes[6].row)
+        // the header: the grid's width, one row
+        assertEquals(listOf(0, 0, GRID_COLUMNS, 1), boxes[0].let { listOf(it.col, it.row, it.colSpan, it.rowSpan) })
+        // two large tiles to a row, in order
+        assertEquals(listOf(0 to 1, TILE_SPAN to 1, 0 to 1 + TILE_ROWS), boxes.subList(1, 4).map { it.col to it.row })
+        assertEquals(TILE_SPAN to TILE_ROWS, boxes[1].colSpan to boxes[1].rowSpan)
+        assertEquals(GRID_COLUMNS, 2 * TILE_SPAN)
+        // the next kind starts a fresh line after the half-filled one
+        assertEquals(0 to 1 + 2 * TILE_ROWS, boxes[4].col to boxes[4].row)
+        assertEquals(0 to 2 + 2 * TILE_ROWS, boxes[5].col to boxes[5].row)
+        // the folded controls' header, then its tile
+        assertEquals(GRID_COLUMNS, boxes[6].colSpan)
+        assertEquals(0, boxes[7].col)
+        // nothing overlaps
+        val cells = boxes.flatMap { b -> (b.col until b.col + b.colSpan).flatMap { c -> (b.row until b.row + b.rowSpan).map { c to it } } }
+        assertEquals(cells.size, cells.toSet().size)
     }
 
     private fun thing(uid: String, name: String, drawer: String? = null, record: String = "") =
@@ -53,6 +63,7 @@ class RecordGridTest {
             note("Zebra.md"),
         )
         val ordered = Virtual.homeOrder(m, "", null, listed).map { it.name }
-        assertEquals(listOf("Zebra.md", "Band", "Work", "Mid plan-tmid.md", "Apple.md", "Orphan.md"), ordered)
+        // by kind since 2026-11-21 (the ways deeper first: cabinets, rooms), home's order inside each kind
+        assertEquals(listOf("Work", "Band", "Zebra.md", "Mid plan-tmid.md", "Apple.md", "Orphan.md"), ordered)
     }
 }

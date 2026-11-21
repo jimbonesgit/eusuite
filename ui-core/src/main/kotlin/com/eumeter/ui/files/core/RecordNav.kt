@@ -23,10 +23,10 @@ import com.eumeter.ui.files.core.RecordMap.Model
  * the things filed at home, each cabinet (Unsorted among them) and each
  * room, in home's own order — where their tiles and doors stand, page by
  * page, row by row ([homeRows]); never a "Cabinets" or "Rooms" screen.
- * Entering a cabinet or a room shows its contents the same way. When a
- * record has more cabinets (or rooms, or a cabinet more drawers) than
- * [FOLD_AT], they gather in one inline section ([RowKind.GROUP]) that
- * opens in place, the family's folded shape (ui-core FoldedGroups).
+ * Entering a cabinet or a room shows its contents the same way. Since
+ * 2026-11-21 those are grouped BY KIND ([Shelf], [byKind]): the ways deeper
+ * (cabinets, rooms) first, then notes, tracking, alarms…, and the
+ * home-only controls folded at the end — home's order inside each.
  *
  * Everything a person can act on carries a [RecordAsk.Item] — what eufiles
  * names when it asks eumeter.
@@ -41,10 +41,31 @@ object RecordNav {
     const val TIDY = "tidy"
     val TIDY_GROUPS = listOf("archived", "removed", "notile", "doorless", "empty", "leftover")
 
-    enum class RowKind { PLACE, THING, CABINET, ROOM, REMOVED, GROUP }
+    /**
+     * [SECTION]: a kind's plain header (always open); [GROUP]: a folded section's header,
+     * whose rows show only while it is open (the home-only controls).
+     */
+    enum class RowKind { PLACE, THING, CABINET, ROOM, REMOVED, GROUP, SECTION }
 
-    /** More cabinets, rooms or drawers than this in one place, and they fold into one inline section. */
-    const val FOLD_AT = 8
+    /**
+     * WHAT A PLACE HOLDS, BY KIND (docs/EUFILES_RECORD_OPS.md §7.3; Jim, 2026-11-21:
+     * "the list view of your eumeter record just being tiny icons for control like
+     * bluetooth at the top burying anything meaningful"). The ways deeper first, then
+     * what the person writes and tracks; home-only controls folded at the end.
+     */
+    enum class Shelf(val title: String) {
+        CABINETS("Cabinets"), ROOMS("Rooms"), NOTES("Notes & to-dos"), TRACKING("Tracking"),
+        TIMES("Alarms, timers & reminders"), CONTROLS("On home only"),
+    }
+
+    /** The kind a thing is listed under, by its stored inputType. */
+    fun shelfOf(inputType: String?): Shelf = when (inputType?.uppercase()) {
+        "NOTE", "TODO" -> Shelf.NOTES
+        "ALARM", "TIMER", "REMINDER" -> Shelf.TIMES
+        // they do something on a device and hold no record: apps, quick settings, spacers, old room tiles
+        "WIDGET", "SPACER", "ROOM" -> Shelf.CONTROLS
+        else -> Shelf.TRACKING
+    }
     /** A place row's picture. */
     enum class Glyph { HOME, CABINETS, CABINET, UNSORTED, ROOMS, ROOM, TIDY, ARCHIVED, REMOVED, NOTILE, DOORLESS, EMPTY, LEFTOVER }
 
@@ -66,6 +87,8 @@ object RecordNav {
         val archived: Boolean = false,
         /** The inline section ([RowKind.GROUP] row's key) this row is folded into; null = always shown. */
         val group: String? = null,
+        /** The word before [changed] on the row's line: "edited" (a note), "last" (an entry); null = the date alone. */
+        val whenWord: String? = null,
     )
 
     /** The rows a host shows with [open] sections open: a folded section's rows only while it is open. */
@@ -78,36 +101,52 @@ object RecordNav {
     fun cabinetItem(m: Model, c: RecordMap.Cabinet) = Item(Kind.CABINET, c.uid, recOf(c.record), m.label(c))
     fun roomItem(r: RecordMap.Room) = Item(Kind.ROOM, r.uid, null, r.name)
 
-    private fun thingRow(m: Model, t: RecordMap.Thing, where: Boolean) = Row(
-        "t:" + t.uid, RowKind.THING, t.name.ifBlank { "Untitled" },
-        listOfNotNull(
-            t.noun.replaceFirstChar { it.uppercase() },
-            if (where) m.whereOf(t.record, t.drawerUid) else null,
-            if (t.type.equals("WIDGET", true) || t.type.equals("SPACER", true)) null else counted(t.entries, if (t.type.equals("NOTE", true) || t.type.equals("TODO", true)) "version" else "entry", if (t.type.equals("NOTE", true) || t.type.equals("TODO", true)) "versions" else "entries"),
-            if (t.archived) "archived" else if (!m.hasTile(t)) "no tile" else null,
-        ),
-        t.changed, t.type, item = thingItem(t), archived = t.archived,
-    )
+    /**
+     * A thing's row. Its line says what matters for its kind: a note "12 versions",
+     * a counter "Number · 340 entries" ([whenWord] then adds "edited …" / "last …");
+     * a home-only control just what it is. [where] (search, tidy up): where it lives.
+     */
+    internal fun thingRow(m: Model, t: RecordMap.Thing, where: Boolean): Row {
+        val kind = shelfOf(t.type)
+        val note = kind == Shelf.NOTES
+        return Row(
+            "t:" + t.uid, RowKind.THING, t.name.ifBlank { "Untitled" },
+            listOfNotNull(
+                // a note's icon says note or to-do; the other kinds mix, so their word leads
+                if (note && !where) null else t.noun.replaceFirstChar { it.uppercase() },
+                if (where) m.whereOf(t.record, t.drawerUid) else null,
+                when {
+                    kind == Shelf.CONTROLS -> null
+                    note -> counted(t.entries, "version")
+                    else -> counted(t.entries, "entry", "entries")
+                },
+                if (t.archived) "archived" else if (!m.hasTile(t) && kind != Shelf.CONTROLS) "no tile" else null,
+            ),
+            t.changed, t.type, item = thingItem(t), archived = t.archived,
+            whenWord = when { kind == Shelf.CONTROLS -> null; note -> "edited"; t.entries > 0 -> "last"; else -> "made" },
+        )
+    }
 
     private fun cabinetRow(m: Model, c: RecordMap.Cabinet, where: Boolean): Row {
         val inside = m.thingsIn(c).size
         val drawers = m.children(c).size
         return Row("c:" + c.uid, RowKind.CABINET, m.label(c),
             listOfNotNull(
-                if (m.isUnsorted(c)) "Unsorted" else if (c.isTop) "Cabinet" else "Drawer",
+                // under its kind's header the word is said already; in search and tidy up it isn't
+                if (!where) null else if (m.isUnsorted(c)) "Unsorted" else if (c.isTop) "Cabinet" else "Drawer",
                 if (where) m.whereOf(c.record, c.parentUid) else null,
                 if (inside + drawers == 0) "empty" else listOfNotNull(
                     drawers.takeIf { it > 0 }?.let { counted(it, "drawer") }, inside.takeIf { it > 0 }?.let { counted(it, "thing") }).joinToString(", "),
                 if (m.cabinetDoor(c) == null && !m.isUnsorted(c)) "no door" else null,
             ),
-            c.updatedAt, glyph = if (m.isUnsorted(c)) Glyph.UNSORTED else Glyph.CABINET, opens = cab(c.uid), item = cabinetItem(m, c))
+            maxOf(c.updatedAt, m.thingsIn(c).maxOfOrNull { it.changed } ?: 0L),
+            glyph = if (m.isUnsorted(c)) Glyph.UNSORTED else Glyph.CABINET, opens = cab(c.uid), item = cabinetItem(m, c), whenWord = "changed")
     }
 
     private fun roomRow(m: Model, r: RecordMap.Room): Row {
         val things = m.things.count { it.record == r.uid && !it.archived }
         return Row("r:" + r.uid, RowKind.ROOM, r.name.ifBlank { "Room" },
             listOfNotNull(
-                "Room",
                 when {
                     r.deleted -> "deleted — only its folder is left"
                     r.archived -> "archived"
@@ -117,7 +156,8 @@ object RecordNav {
                 if (!r.deleted) counted(things, "thing") else null,
                 r.parentRoom?.let { p -> "in " + (m.roomBy[p]?.name ?: "a room") },
             ),
-            r.updatedAt, glyph = Glyph.ROOM, opens = if (r.deleted) null else room(r.uid), item = if (r.deleted) null else roomItem(r), archived = r.archived)
+            r.updatedAt, glyph = Glyph.ROOM, opens = if (r.deleted) null else room(r.uid), item = if (r.deleted) null else roomItem(r), archived = r.archived,
+            whenWord = "changed")
     }
 
     private fun place(key: String, title: String, glyph: Glyph, facts: List<String>, opens: String) =
@@ -127,33 +167,52 @@ object RecordNav {
     fun homeThings(m: Model, rec: String) = m.things.filter { it.record == rec && it.drawerUid == null && !it.archived }
 
     /**
-     * WHAT A RECORD'S HOME HOLDS, as home shows it: the things filed at home,
-     * its cabinets (Unsorted too) and its rooms, in home's order — by where
-     * each one's tile or door stands (page, row, column); what has none
-     * after, things then cabinets then rooms, each kind in its own usual
-     * order. Many cabinets (or rooms) fold into one inline section.
+     * WHAT A RECORD'S HOME HOLDS, BY KIND ([Shelf], docs/EUFILES_RECORD_OPS.md §7.3): its
+     * cabinets (Unsorted too), its rooms, then the things filed at home — notes, tracking,
+     * alarms…, and the home-only controls folded at the end. Inside each kind, home's own
+     * order: where each tile or door stands (page, row, column), then the most recently
+     * changed, names only to break a tie.
      */
     fun homeRows(m: Model, rec: String): List<Row> {
         val surface = RecordMap.surfaceKey(rec.ifEmpty { null }, null)
-        val things = m.ordered(homeThings(m, rec), surface)
-        val cabs = m.orderedCabinets(m.topCabinets(rec))
-        val rooms = m.orderedRooms(m.roomsIn(rec))
-        val foldCabs = cabs.size > FOLD_AT
-        val foldRooms = rooms.size > FOLD_AT
-        // (spot or null, kind rank, rank within kind, row)
-        data class Placed(val spot: RecordMap.Spot?, val kind: Int, val i: Int, val row: Row)
-        val placed = ArrayList<Placed>()
-        things.forEachIndexed { i, t -> placed += Placed(m.spotOn(t, surface), 0, i, thingRow(m, t, false)) }
-        if (!foldCabs) cabs.forEachIndexed { i, c -> placed += Placed(m.cabinetDoor(c), 1, i, cabinetRow(m, c, false)) }
-        if (!foldRooms) rooms.forEachIndexed { i, r -> placed += Placed(m.roomDoor(r), 2, i, roomRow(m, r)) }
-        val inline = placed.sortedWith(compareBy<Placed>({ it.spot == null }, { it.spot }).thenBy { it.kind }.thenBy { it.i }).map { it.row }
-        return inline +
-            (if (foldCabs) group("cabinets:$rec", "Cabinets", Glyph.CABINETS, counted(cabs.size, "cabinet"), cabs.map { cabinetRow(m, it, false) }) else emptyList()) +
-            (if (foldRooms) group("rooms:$rec", "Rooms", Glyph.ROOMS, counted(rooms.size, "room"), rooms.map { roomRow(m, it) }) else emptyList())
+        val things = m.ordered(homeThings(m, rec), surface).map { thingRow(m, it, false) }
+        val cabs = m.orderedCabinets(m.topCabinets(rec)).map { cabinetRow(m, it, false) }
+        val rooms = m.orderedRooms(m.roomsIn(rec)).map { roomRow(m, it) }
+        return byKind("rec:$rec", cabs, rooms, things)
+    }
+
+    /**
+     * The kinds, each under its header ([RowKind.SECTION]); the home-only controls as a
+     * folded section ([RowKind.GROUP], closed). A kind with nothing shows no header; a
+     * place holding one kind shows none at all. [things] keep their order within a kind.
+     */
+    fun byKind(id: String, cabinets: List<Row>, rooms: List<Row>, things: List<Row>, cabinetsTitle: String = Shelf.CABINETS.title): List<Row> {
+        val parts = listOf(Shelf.CABINETS to cabinets, Shelf.ROOMS to rooms) +
+            listOf(Shelf.NOTES, Shelf.TRACKING, Shelf.TIMES, Shelf.CONTROLS).map { k -> k to things.filter { shelfOf(it.type) == k } }
+        val live = parts.filter { it.second.isNotEmpty() }
+        if (live.size <= 1) return live.flatMap { it.second }
+        return live.flatMap { (k, rows) ->
+            val title = if (k == Shelf.CABINETS) cabinetsTitle else k.title
+            if (k == Shelf.CONTROLS) group("$id:controls", title, null, counted(rows.size, "tile"), rows)
+            else listOf(Row("s:$id:${k.name}", RowKind.SECTION, title, listOf(rows.size.toString()))) + rows
+        }
+    }
+
+    /**
+     * WHAT A TILE SHOWS OF ITS INSIDE (the grid, §7.4): a cabinet's or a room's first [n]
+     * names in its own order (drawers and cabinets, rooms, then its things, controls left
+     * out), so the house can be browsed one look per cabinet instead of a step into each.
+     */
+    fun inside(m: Model, r: Row, n: Int = 3): List<String> {
+        val place = r.opens ?: return emptyList()
+        if (r.kind != RowKind.CABINET && r.kind != RowKind.ROOM) return emptyList()
+        return rows(m, place).asSequence()
+            .filter { it.group == null && (it.kind == RowKind.THING || it.kind == RowKind.CABINET || it.kind == RowKind.ROOM) }
+            .take(n).map { it.title }.toList()
     }
 
     /** An inline section: its header row, then its rows, each marked as folded into it. */
-    private fun group(id: String, title: String, glyph: Glyph, count: String, rows: List<Row>): List<Row> {
+    private fun group(id: String, title: String, glyph: Glyph?, count: String, rows: List<Row>): List<Row> {
         val key = "g:$id"
         return listOf(Row(key, RowKind.GROUP, title, listOf(count), glyph = glyph)) + rows.map { it.copy(group = key) }
     }
@@ -200,9 +259,7 @@ object RecordNav {
         place.startsWith("cab:") -> m.cabinetBy[place.removePrefix("cab:")]?.let { c ->
             val drawers = m.orderedCabinets(m.children(c)).map { cabinetRow(m, it, false) }
             val things = m.ordered(m.thingsIn(c), RecordMap.surfaceKey(null, c.uid)).map { thingRow(m, it, false) }
-            // many drawers fold into one inline section, after what is loose here
-            if (drawers.size > FOLD_AT) things + group("drawers:${c.uid}", "Drawers", Glyph.CABINET, counted(drawers.size, "drawer"), drawers)
-            else drawers + things
+            byKind("cab:${c.uid}", drawers, emptyList(), things, cabinetsTitle = "Drawers")
         }.orEmpty()
         place.startsWith("rooms:") -> m.orderedRooms(m.roomsIn(place.removePrefix("rooms:"))).map { roomRow(m, it) }
         place.startsWith("room:") -> place.removePrefix("room:").let { uid -> if (uid in m.roomBy) homeRows(m, uid) else emptyList() }
@@ -259,7 +316,7 @@ object RecordNav {
 
     // ── what can be done to a selection ──
 
-    enum class Act { OPEN_IN_EUMETER, RENAME, MOVE, ARCHIVE, UNARCHIVE, DELETE }
+    enum class Act { OPEN_IN_EUMETER, VERSIONS, RENAME, MOVE, ARCHIVE, UNARCHIVE, DELETE }
 
     fun acts(m: Model, items: List<Item>): List<Act> {
         if (items.isEmpty()) return emptyList()
@@ -268,6 +325,8 @@ object RecordNav {
         val allThings = things.size == items.size
         return buildList {
             if (one?.kind == Kind.THING) add(Act.OPEN_IN_EUMETER)
+            // a note's or to-do's every version, in eumeter's log (docs/EUFILES_RECORD_OPS.md §7.5)
+            if (one?.kind == Kind.THING && m.thingBy[one.uid]?.let { shelfOf(it.type) == Shelf.NOTES } == true) add(Act.VERSIONS)
             if (one != null && when (one.kind) {
                     Kind.THING -> true
                     Kind.CABINET -> m.cabinetBy[one.uid]?.let { !m.isUnsorted(it) } == true
