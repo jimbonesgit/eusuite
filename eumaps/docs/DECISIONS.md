@@ -1198,3 +1198,30 @@ back to anyone you dont share it with." And: "a lot of hours are also wrong."
   drawn along their shapes in their line colours, with legs, platforms, live delays and Leave at /
   Arrive by (each change one request on that tap). Stops and stations show their next departures
   from a timetable on the device (`departures` in raptor.js).
+
+## 2026-11-21 — a city's live feeds: several per city, combined feeds, trips without trip_id, saying who asks
+
+- **Several feeds per kind**: the catalogue's `realtime.tripUpdates` / `alerts` take a list; one
+  address stays a plain string (the form every app already reads, and what `bake_transit.py` writes
+  when there is one). The baker's `--rt-trip-updates` / `--rt-alerts` repeat. The phone fetches a
+  city's feeds side by side, each under its own once-a-minute rule and 2 → 30 min set-aside; the
+  engine keeps one copy per feed and merges them (one trip index; each alert once, by id or by text
+  and targets). At most 16 per kind.
+- **A combined feed is listed under both kinds** (`--rt-feed`), not marked by a new field: the phone
+  sees the same address twice, fetches it once and reads trips and alerts from it. gtfs.de and
+  Tisséo's `GtfsRt.pb` are listed so.
+- **Trips without `trip_id`** (HSL): by `route_id` + `start_time` + `start_date` (+ `direction_id`,
+  baked as `trDir` with the feeds), else by a stop and its scheduled time (`scheduled_time`, or
+  `time − delay`) — the two ways GTFS-RT allows. Every stop the update names that the timetable
+  knows must be on the trip's pattern, so a wrong match is unlikely; `trip_id` always wins. Helsinki
+  stays `unclear` in `catalogue_sources.json` until a real feed has been checked.
+- **Saying who asks**: the Android app's feed requests carry User-Agent
+  `eumaps/<version> (+https://jimbonesgit.github.io/eumaps-layer/)` — the app and its page, never a
+  person's name or address — and the catalogue's `headers`, a CLOSED list of names (only
+  `ET-Client-Name` today, set to `jimbonesgit-eumaps` for Entur; the baker adds it for
+  `api.entur.io`). A key is never a header there: the catalogue is public, and keyed feeds still need
+  a relay. The page's GET stays plain in the app (the app adds the headers; no CORS preflight); the
+  web build sends the catalogue's headers itself and cannot set a User-Agent. Transitous keeps its
+  own identification line (`TRANSIT_CLIENT`), unchanged.
+- Tested only on hand-written protobuf fixtures (`tests/test_bake_transit.py` → `rt/combined.pb`);
+  no real feed was fetched.

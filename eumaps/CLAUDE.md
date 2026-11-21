@@ -85,7 +85,11 @@ where the spec left them open.
   (`neededGain`, `pointlessRideAt` in raptor.js); a drawn route stays on the map until its pill's ×. Never put a
   timetable under `bake/out` (it rides in the APK; the baker refuses). A city's OWN live feeds
   (GTFS-Realtime, `--rt-*` at bake time; `transit/realtime.js`, `gtfsrt.js`, `rtlive.js`) are read on
-  the phone only while a journey / board / followed route is open, ≤ once a minute, nothing sent;
+  the phone only while a journey / board / followed route is open, ≤ once a minute per feed, nothing sent;
+  several feeds per kind (lists), a combined feed listed under both (fetched once), trips without trip_id
+  matched by route + start + direction; the app's feed requests say who asks with User-Agent
+  `eumaps/<version> (+https://jimbonesgit.github.io/eumaps-layer/)` and the catalogue's `headers` (closed
+  list: `ET-Client-Name`) — never a key, never a person's name or email (docs/DECISIONS.md 2026-11-21);
   every live mark says live + its age, the rest says scheduled. Following a route (`web/src/nav.js`,
   Start on the route pill) uses only the location dot's fixes, never in the background. Live delays
   from a journey server ONLY behind the

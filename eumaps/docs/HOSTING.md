@@ -457,9 +457,14 @@ it per device). Change the constant if the host differs. Pages answers with open
   Transit shows `TRANSITOUS_CONTACT` from `web/src/route.js` (set 2026-11-20) — Transitous
   identifies browser clients by the page they come from.
 - **Live feeds (optional, 2026-11-21).** A city baked with `--rt-trip-updates URL` and/or
-  `--rt-alerts URL` (and `--rt-source "name|url|licence"`) carries, in its catalogue entry and
-  in its file, `realtime: { tripUpdates, alerts, source }` — GTFS-Realtime feeds published by
-  the city's own operator, **not** hosted here. The phone downloads them itself
+  `--rt-alerts URL` (each repeatable, for a city whose feeds are split by line group or mode),
+  `--rt-feed URL` (one feed carrying both: listed under both, fetched once), `--rt-header "NAME:
+  value"` and `--rt-source "name|url|licence"` carries, in its catalogue entry and in its file,
+  `realtime: { tripUpdates, alerts, source, headers? }` — each kind one address (a string, as
+  before) or a list when there are several — GTFS-Realtime feeds published by the city's own
+  operator, **not** hosted here. `headers` holds only names from a closed list (`ET-Client-Name`
+  today; the same list in `bake_transit.py`, `realtime.js` and `MainActivity.kt`) and never a key:
+  the catalogue is public. The phone downloads them itself
   (`web/src/transit/realtime.js`): only while a journey, a stop's departures or a followed
   route is open, at most once a minute per feed, nothing about the person sent, a failing feed
   left alone 2 → 30 min. The file then also carries `trKey` (FNV-1a 32 of each GTFS `trip_id`)
@@ -493,17 +498,20 @@ it per device). Change the constant if the host differs. Pages answers with open
     not built.
   - **Licence limits, not fetch limits.** *Turin (GTT)* is non-commercial only. eumaps is
     non-commercial today; if that changes, GTT must come off.
-  - **Courtesy the phone does not yet give.**
-    - OVapi (Netherlands) asks for an identifying User-Agent, `If-Modified-Since` when polling
-      more than once a minute, and gzip. Its feeds are about 3.7 MB a minute.
-    - Entur (Norway) asks for an `ET-Client-Name` header and rate-limits clients without one.
-    - ZDiTM (Szczecin) asks for an identifying User-Agent.
-
-    The Android app's `realtimeFeed` sends none of these yet. Adding a User-Agent / `ET-Client-Name`
-    there, as is done for Transitous, is a small follow-up.
+  - **Courtesy the operators ask for (sent since 2026-11-21 by the Android app's `realtimeFeed`).**
+    - Every feed request: User-Agent `eumaps/<version> (+https://jimbonesgit.github.io/eumaps-layer/)`
+      — the app and its page, no person, no email. OVapi (Netherlands) and ZDiTM (Szczecin) ask for
+      an identifying User-Agent. gzip is asked for by Android's HTTP client by itself.
+    - Entur (Norway): `ET-Client-Name: jimbonesgit-eumaps` (its `<company>-<application>` form),
+      from the city's `realtime.headers`; `bake_transit.py` adds it for `api.entur.io` feeds.
+    - OVapi's `If-Modified-Since` applies to polling more than once a minute, which eumaps never
+      does. Its feeds are about 3.7 MB a minute (trip updates and train updates now both read).
+    - The web build cannot set a User-Agent (its page identifies it) and sends the catalogue's
+      headers itself, which needs the operator's CORS to allow them (unverified for Entur).
   - **One nationwide feed for all of Germany** (gtfs.de, `realtime-free.pb`, CC BY-SA 4.0, beta).
     Nothing forbids phones from fetching it, but its size is undocumented and every phone would
-    download the whole of Germany each minute. Measure it once in a browser, and write to
+    download the whole of Germany each minute. It carries trip updates AND alerts: the catalogue
+    lists it under both, so it is fetched once and both are read. Measure it once in a browser, and write to
     info@gtfs.de, before publishing more than one trial city with it.
   - **French cities through `proxy.transport.data.gouv.fr`** are the best case. The national
     access point caches each feed so that "the producer sees a single request regardless of

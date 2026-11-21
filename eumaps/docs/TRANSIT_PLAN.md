@@ -432,19 +432,28 @@ and cancellations — up-to-date info for timetables … live vs scheduled, and 
 ### A city's own live feeds (`transit/gtfsrt.js`, `rtlive.js`, `realtime.js`)
 
 - **Source**: GTFS-Realtime trip updates and service alerts published by the city's operator,
-  named per city at bake time (`bake_transit.py --rt-trip-updates/--rt-alerts/--rt-source`;
-  HOSTING.md §6a). Chosen over asking Transitous for boards because the feed carries the SAME ids
+  named per city at bake time (`bake_transit.py --rt-trip-updates/--rt-alerts/--rt-feed/--rt-header/--rt-source`;
+  HOSTING.md §6a). Each kind may be several feeds (the flags repeat; the catalogue's `tripUpdates` /
+  `alerts` are one address, as before, or a list); one feed carrying both is listed under both. Chosen over asking Transitous for boards because the feed carries the SAME ids
   as the timetable baked (trips, stops, routes) and the phone sends nothing about the person or the
   journey — it downloads the whole feed like any visitor. Transitous stays for journeys where no
   feed exists (its off-by-default switch, one request per tap, stops only).
 - **When**: while a journey from the device, a stop's board or a followed transit route is open —
-  at most once a minute per feed, one request at a time, a failing feed left alone 2 → 30 min,
+  at most once a minute per feed, one request at a time per feed (a city's several feeds side by
+  side, each under its own minute and set-aside; a feed listed under both kinds is ONE request), a
+  failing feed left alone 2 → 30 min,
   nothing offline, never in the background. Settings › Transit › "Live times from a city's own
   feed" (ON: nothing is sent, and which cities have feeds is Jim's choice when he bakes).
 - **Reading**: a small protobuf reader of our own (`gtfsrt.js`; only the fields used, unknown ones
-  skipped, negative delays). Trips are found by the FNV-1a hash of `trip_id` (`trKey`) and the
-  update's `start_date` (another day's update is not today's); stops by `stop_id` (a feed giving
-  only `stop_sequence` is read as positions). A delay holds from the stop it is given for until the
+  skipped, negative delays, `scheduled_time`). A city's feeds are merged in the engine: every feed's
+  trip updates in one index, each alert once (same id, or same text and targets, in two feeds = one).
+  Trips are found by the FNV-1a hash of `trip_id` (`trKey`) and the update's `start_date` (another
+  day's update is not today's). An update WITHOUT `trip_id` (as the GTFS-RT spec allows; HSL) is
+  matched by `route_id` + `start_time` + `start_date`, and `direction_id` where both the feed and
+  the timetable say it (`trDir`, baked with the feeds); failing that, by one of its stops and the
+  scheduled time there (`scheduled_time`, or `time − delay`). Either way every stop the update names
+  that the timetable knows must be on the trip's pattern (`updateFor` in rtlive.js). Stops by
+  `stop_id` (a feed giving only `stop_sequence` is read as positions). A delay holds from the stop it is given for until the
   next update (the GTFS-RT rule); `CANCELED`/`DELETED` trips are cancelled; `SKIPPED` stops say "not
   stopping"; `NO_DATA` is scheduled. Alerts count when in force now and naming a line, a stop (or its
   station) or a trip of the journey / the board, or the whole network.
@@ -455,6 +464,13 @@ and cancellations — up-to-date info for timetables … live vs scheduled, and 
   40 s old" — "— the feed has not been updated lately" past 5 min — or "Scheduled times — the city's
   live feed needs a connection / answered 503 / could not be read". The follow mode reads the same
   live arrival and live departure times.
+- **Identifying ourselves**: the Android app sends every feed request with User-Agent
+  `eumaps/<version> (+https://jimbonesgit.github.io/eumaps-layer/)` (OVapi and ZDiTM ask for one;
+  the app and its page, nothing about the person) and the headers the city's catalogue entry asks for
+  (`realtime.headers`, a closed list — today only `ET-Client-Name`; Entur's feeds get
+  `ET-Client-Name: jimbonesgit-eumaps`, added by the baker for `api.entur.io`). The page's own GET
+  stays plain in the app (no CORS preflight); the web build cannot set a User-Agent and sends the
+  catalogue's headers itself, which costs a preflight the operator must allow.
 - **Unverified**: no real feed has been read (none may be fetched from the dev machine): feed
   sizes on a phone (big cities' trip updates run to several MB — the minute's limit and the
   on-screen-only rule keep that bounded, but it is mobile data), operators whose trip ids differ
@@ -465,10 +481,18 @@ and cancellations — up-to-date info for timetables … live vs scheduled, and 
   then Europe")**: `bake/feeds/catalogue_sources.json` (90 rows: addresses, keys, licences,
   whether phones may fetch, sources); `bake/fetch_and_bake.py` (Jim runs it) downloads and bakes a
   city with its feeds only when its row is `ready`; HOSTING.md §6a lists the feeds that need a relay.
-  Gaps in the engine this research found:
-  - **HSL (Helsinki)** trip updates carry no `trip_id`. They are matched by route + start date/time
-    + direction, which rtlive.js does not do yet. Its alerts do work.
-  - **One trip-updates URL per city.** NYC subway (8 feeds), Kraków (bus/tram), Sydney and
-    Melbourne (by mode), and OVapi (trains apart) split their feeds.
-  - **Trip updates and alerts in one feed** (gtfs.de, Tisséo `GtfsRt.pb`): the alerts in it are not
-    read.
+  Gaps in the engine this research found — closed 2026-11-21 (tested on hand-written fixtures only:
+  `tests/test_bake_transit.py` writes `rt/combined.pb`, read by `tests/realtime.test.js` and
+  `tests/transit.app.test.html`):
+  - **HSL (Helsinki)** trip updates carry no `trip_id`: now matched by route + start time + start
+    date + direction (above). The catalogue row stays `unclear` until one real HSL feed has been
+    checked against a baked HSL timetable (that its `start_time` is the first stop's departure, and
+    its `direction_id` the GTFS one).
+  - **Several feeds per kind**: the catalogue takes lists. OVapi now lists `trainUpdates.pb` beside
+    `tripUpdates.pb` (that address is inferred from the publisher's naming — check it), New York
+    lists its 8 subway feeds (still needs a relay: terms). Kraków stays two cities (bus and tram come
+    as two static zips; the baker takes one). Sydney and Melbourne still need keys.
+  - **Trip updates and alerts in one feed** (gtfs.de `realtime-free.pb`, Tisséo `GtfsRt.pb`): listed
+    under both, fetched once, its alerts read (Tisséo's `Alert.pb` too; the same alert is shown once).
+  - **Courtesy headers** (OVapi, ZDiTM: User-Agent; Entur: `ET-Client-Name`): sent by the Android app
+    (above).
