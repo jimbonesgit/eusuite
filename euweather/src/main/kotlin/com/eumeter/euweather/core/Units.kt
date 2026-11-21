@@ -44,6 +44,17 @@ data class Units(val temp: TempUnit = TempUnit.C, val wind: WindUnit = WindUnit.
 }
 
 fun percent(v: Float): String = if (v.isNaN()) "–" else "${v.roundToInt()}%"
+
+/** Below this a day's chance of rain is not shown on its row (an unlikely shower is noise beside the mm). */
+const val DAY_CHANCE_SHOWN = 10f
+
+/**
+ * A day row's chance of rain, beside its mm: the service's daily
+ * `precipitation_probability_max` (the day's highest hourly chance of at
+ * least 0.1 mm, worked out by Open-Meteo from ensemble models), rounded.
+ * "" when not given or under [DAY_CHANCE_SHOWN].
+ */
+fun dayChance(v: Float): String = if (v.isNaN() || v.roundToInt() < DAY_CHANCE_SHOWN) "" else percent(v)
 fun pressure(v: Float): String = if (v.isNaN()) "–" else "${v.roundToInt()} hPa"
 fun uv(v: Float): String = if (v.isNaN()) "–" else String.format(Locale.ROOT, "%.1f", v)
 

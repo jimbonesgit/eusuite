@@ -104,6 +104,17 @@ class ForecastTest {
         assertTrue(f.days[1].rainChance.isNaN())
     }
 
+    /** A day row's chance of rain, beside its mm: the service's daily precipitation_probability_max, from the answer (a fixture, no network). */
+    @Test fun dayRowChanceOfRain() {
+        val f = forecast()
+        assertEquals(80f, f.days[0].rainChance, 0f)
+        assertEquals("80%", com.eumeter.euweather.core.dayChance(f.days[0].rainChance))
+        assertEquals("", com.eumeter.euweather.core.dayChance(f.days[1].rainChance))   // not given: nothing, never "0%"
+        assertEquals("", com.eumeter.euweather.core.dayChance(9.4f))                   // under 10%: not shown
+        assertEquals("10%", com.eumeter.euweather.core.dayChance(9.6f))
+        assertEquals("100%", com.eumeter.euweather.core.dayChance(100f))
+    }
+
     @Test fun indexAtFollowsThePlacesClock() {
         val f = forecast()
         val halfPastThree = LocalDateTime.of(2026, 11, 13, 3, 30).atZone(ZoneId.of("Europe/Berlin")).toInstant().toEpochMilli()
