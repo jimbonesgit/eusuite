@@ -412,3 +412,91 @@ the code and the tests. No device was used, and the record was not read.
 - Settings day change: type "4am": saved as 04:00; type "x": red; leave: shows the saved time.
 - Search everything with eufiles folder lists present: typing stays smooth.
 - Log on a long record: scrolling and deleting feel steady.
+
+## eumessages, euhome, eusync — everyday use (2026-11-21)
+
+Walked through the code and tests as someone using each app every day,
+phone first, then the desktop twin. Nothing was run on a device; no record,
+message or real data was read. Verdicts as above: **works**, **fixed**,
+**proposal**. Commits: eumessages e5fab99, euhome 7f78227, eusync f20c244 and f1c373f.
+
+### eumessages (`eumessages/`, `eumessages-desktop/`)
+
+| Flow | Verdict |
+|---|---|
+| First setup: notification access | **works.** An empty inbox without access is the welcome page: what eumessages reads, that it stays on the phone (online only for a Signal account linked by hand), one tonal "Allow notification access". With messages already there and access lost, a card on top of the list says so and takes you there. **Fixed:** while eumessages is the SMS app that card said "new messages are not arriving here" — texts still do; it now says which still arrive. |
+| First setup: default SMS app | **fixed (findability).** Settings › Text messages offers "Make eumessages the SMS app" (Android's own dialog) with what changes and what doesn't (MMS, RCS) said first, and "Bring in the texts already on this phone". It sat under Mirror, Rounds, Sending and Appearance; Text messages and Signal now follow Notification access at the top — where messages come from, together. **Fixed:** after "Choose another SMS app" (answered in Android's settings) the section still said eumessages was the SMS app until the page was left; it reads the role again on coming back. |
+| Reading and replying to a text | **works**, one hole **fixed.** Opening a thread reads it (`Reading.markRead`: the phone's store as SMS app, a read receipt for Signal, the app's own "mark read" only by the person's rule); the composer says where the words go ("Reply through WhatsApp" / "Write here, send in …" with a line saying it opens the app). Send later is the clock beside Send. **Fixed:** with eumessages as the SMS app, New offered "eumessages" itself as the app to write in (the SMS app's package is our own); its chats couldn't send, handed the words back to ourselves through an `smsto:` link and left an empty conversation behind. New now offers "Text messages", lands in the very conversation a text from that number lands in (by its last nine digits) and sends from there; `sms:` links use the same path (contacts' name when allowed). Text conversations also show the text-message icon instead of a blank grey disc (they belong to no installed app). |
+| A WhatsApp / Signal conversation via notifications | **works.** Rows show the app's badge, "Also in" chips cross to the same person in other apps, "Still unread in WhatsApp: reading here tells nobody" with "Mark read there", reactions as chips, suggestions as chips. Replies go through the notification's reply door while it lives — also after euhome took the notification down for "only in the bell" (a listener's take-down is never read as "read elsewhere", and the reply door is kept). |
+| Finding an old message (search) | **fixed.** The magnifier in the bar (phone) / the search pill (desktop) finds names and message words, eumail's threads under "In eumail". The words had to stand together as one phrase ("dinner anna" found nothing while "anna" … "dinner" did), and `%`/`_` acted as wildcards. Now every word, in any order, in the name or any message — the rule eumail's search just got — and the line under a hit is the newest message holding the words the name lacks (`shared/Search.kt`, one copy for phone and desktop; `SearchTest` both sides, the desktop one on real SQLite). Each key pressed started a whole-history search (on the desktop on the window's thread); both now wait for typing to pause (250 ms). |
+| Long-press multiselect | **works.** A long press picks; taps pick/unpick; the family selection bar (`EuSelectionBar`): read/unread, notifications, archive, delete (asks; "the phone keeps its texts" for SMS), Select all, pin, the one row's whole menu behind More. Back/Escape leaves. Desktop: long press or Ctrl+click. |
+| Mark all read | **works.** `DoneAll` in the bar, ghosted when nothing shown is unread; reads exactly what the list shows (side, filter, search), each by its own route; says that eumail's mail stays unread until read in eumail. |
+| Muting; "always through" vs "only in the bell" | **works.** Row menu › More › Notifications… : As usual / Always through / Quiet, each with one line of what it does; the selection bar does several. "Always through" is honoured by euhome's take-down (re-checked against eumessages' list when its moment comes) and by eumessages' own rounds; a conversation's notification carries the Through mark. |
+| The Email side (eumail through the seam), sort | **works.** Two sides by default once mail comes in (TabRow, as eumeter's Manage); the Email side's sort is the shared `MailSortBar` on eu-look's `EuListBar`; New on the Email side writes in eumail, else a mail window that hands the mail to the person's chosen mail app. Without eumail and with mail notifications off there is no Email tab. |
+| Contacts | **works.** Off by default; asked only from Settings › Contacts or New ("Search your contacts here too"); "Choose from contacts" works without the permission (Android's picker). |
+| Grid / list | **works.** The family's `EuViewToggle` at the start of the chip row and "Home" in the gear; the grid is eumeter's `EditTileGrid` with its edit header. |
+| Rooms | **works (now euhome's).** eumessages holds no room switch since 2026-11-20 (old keys are cleared on start); the only room-facing thing it supplies is the always-through list. |
+| Coming back from background | **works.** onResume re-reads notification access, asks Android to rebind a granted-but-unbound listener, wakes Signal; lists follow the store's version while away. |
+| Many threads (performance) | **fixed, three costs.** (1) Every change in the store (each arriving message, each read) re-counted pictures/links/files/stars over the whole history — four full scans, one reading every message's words — only to know whether to show each chip; now each stops at the first message found (`contentCounts`, EXISTS). (2) Every row entering the list asked the package manager for its app's icon and decoded it on the main thread; now once per app. (3) Faces were decoded again each time a row came back into view (initial first, then the face); kept in a 12 MB cache. |
+| Desktop twin | **works**; Delete in a conversation's menu now sits last after a divider, as on the phone (§6). |
+
+Proposals (eumessages):
+- The welcome page offers notification access only. A quiet second line "Or make eumessages the SMS app" (to Settings › Text messages) would serve someone who wants texts only.
+- Settings is one long page (access, Text messages, Signal, Mirror + rounds + sending + appearance, computer, contacts, kinds, mail, apps, earlier messages). Splitting "Mirror" from Rounds/Sending/Appearance (they sit under its heading) would read better; a taste call.
+- The row menu's "Delete…" asks "Nothing changes in Text messages" for a text conversation; the selection bar's wording ("the phone keeps its texts") is clearer and could be used for one too.
+- The desktop's `loaded` still reads the store on the window's thread for every change (now only after typing pauses for search); moving it off-thread as the phone does is a bigger change.
+
+Phone checks (eumessages):
+- As the SMS app: New › "Text messages" chip (with the SMS icon) › a contact or a typed number → the thread sends directly; no "eumessages" chip in New; no stray empty conversation.
+- Settings: Text messages and Signal right under Notification access; "Choose another SMS app" in Android's settings, Back → the section says texts reach eumessages through the SMS app's notifications.
+- Search "word1 word2" in either order finds a conversation where they are in different messages; the line under it shows the message.
+- Scroll a long inbox quickly: faces stay put, no initial-then-face flicker on rows coming back.
+
+### euhome (`euhome/`)
+
+| Flow | Verdict |
+|---|---|
+| What a person sees | **works.** One page (`EuTopBar` "euhome"): each access as a section with what it lets eumeter do and what it reads, its state in the accent when on, a tonal "Turn on…/Allow…" while off and a plain link once on. Lock now / Power menu to try the first. |
+| Notification dots and the bell | **works.** The section says presence only, unless eumeter's bell is on (eumeter › Settings › Notifications), then two weeks of content on this phone; "Listening. 3 apps have a notification right now." or "Allowed, but Android has not connected the listener yet — switch it off and on". euhome's own one notification ("7 came while you were in Work") asks its own permission only once the bell is in use. Every switch is eumeter's; a room's "only in the bell" is the consent (no second switch). Take-down waits 6 s and re-checks "always through". |
+| Quick settings | **works**, one dead end **fixed.** Brightness (Modify system settings), Do not disturb (access), Bluetooth (Nearby devices) — each with its grant, and the line saying which switches no app may flip. **Fixed:** once Android had refused the Bluetooth question twice it stopped showing it, and "Allow…" did nothing at all; it now opens euhome's page in Android's settings. |
+| Hosted widgets | **fixed (findability).** euhome hosts other apps' widgets for eumeter's home (Android 11+), but its page never said so — someone wondering where widgets come from, or why euhome is needed for them, found nothing. A section now says it, how one is added and that Android asks once per app. |
+| Phone use | **works.** Usage access, said to keep nothing itself. |
+
+Proposals (euhome):
+- euhome is always dark (`EuFamily(dark = true)`) while the other family apps follow the phone; follow it?
+- A list of the widgets euhome holds, with "release" for one left behind by a removed tile (bindings are released when eumeter deletes the tile; one lost in between stays bound).
+
+Phone checks (euhome):
+- Refuse Nearby devices twice, then "Allow…" → euhome's app info page opens.
+- The new "Other apps' widgets" section reads right.
+
+### eusync (`eusync/`, `eusync-desktop/`, `eusync-core/`)
+
+| Flow | Verdict |
+|---|---|
+| First pairing / linking (Drive, a server) | **works, slightly confusing.** Phone: the welcome's three cards, then "Where does your record sync?" — Google Drive (eusync finds or makes the one `eumeter` folder, nothing to pick) or My own server; changing carrier clears the per-file state first, so the mirror can never delete. Desktop: the same wizard, its "Not sure?" pointing at the phone's "Your record" card. Its first two cards ("I already use eumeter", "My record is on another device") do the same thing (proposal). A server's address and secret are typed again on each device. |
+| "Is my stuff synced?" at a glance | **fixed.** The phone's record card said "Last try · Wed 14:22 · failed: …" where 14:22 was the last *success* (the time is only written on success), and a weekday can't tell this week from last; the desktop room card had no time at all and kept the last good run's "2 down" after a failed full check while the tray showed an X. Now one shared line (`SyncNote.lastCarriedLine`, eusync-core, `LastCarriedLineTest`): "Last carried 12 min ago · 2 down, 1 up", or "failed: … · last carried 3 h ago" / "not carried yet" — phone record card, room rows and room screen, desktop room card (refreshed every 30 s). Tray icon and every status text still come from one state (`SyncManager.carry` → `trayStatusText`); offline rests as "Offline — waiting for a connection". |
+| A conflict | **works.** Phone home shows "N to sort out" only when a person is needed, plus "Conflicts (n)" at the foot; desktop "Conflicts (n)" in amber and the room card says "see Conflicts below"; both count by the same rule. Journals and data.json copies resolve themselves. Text files get piece pickers (All of it / Only this device's / Only X's), others "Keep the one here / Keep X's". |
+| Offline and back | **works.** Phone: a run asks Android what's wrong first and ends at once with "waiting for the network — <why>", then a network-gated catch-up at 1, 2, 4, 8, then at most 15 min (never WorkManager's own backoff); eumeter is told "carries itself when the network is back". Desktop: a probe first; a 20 s watcher asks for a quick sync when the connection returns or the laptop wakes. |
+| Revoking a device | **works, honest about its limits.** Devices › Remove writes `revoked.json` (merged, never replaced, fails open); the removed device stops, says "this device was removed by X", and the phone offers "Remove it from this device" / "Keep it for now" — never deletes the record. Cooperative only; the dialog says to change the folder's real access too. |
+| Sync history | **works; desktop fixed.** Runs grouped by surface, the record first; "when · device · how long" + a summary from the run's counts; a row opens the "Changes" digest in words (JournalDigest) and the files. **Fixed (desktop):** it listed raw paths only — each now named first ("recent changes", "the record", … via `ChangeSummary.describePath`, as the phone); failure rows were red (now neutral, as the phone); its run-cost line falsely said every file was compared. |
+| Battery and data use | **works; one open question.** Phone: a 15-min quick pass and a 6-hourly pass, both needing a connection and not-low battery; the full walk only when `WalkSchedule` says one is due (about nightly); opening the app starts nothing; a run turns into a foreground "Syncing" notification only after 90 s; eusync's own other notification is "needs attention" (sign-in/consent trouble or 3 days without a sync). Desktop: a quick pass every N min (default 15) + the change watcher; **fixed** its Settings label, which said "Background full check every (minutes)" for what is the quick look ("Look for other devices' changes every (minutes)"). No Wi-Fi-only choice: the nightly walk and big uploads can use mobile data (proposal). |
+| Never pushed on someone who doesn't use it | **fixed, several places.** Phone Settings said in error red that the record "doesn't travel yet" without eusync — now neutral: "…stays on this phone only, which is fully supported"; "Back up now" said "eusync called to carry" without eusync; the room settings dialog (phone and desktop) said "Sharing a room needs eusync — see Settings" and showed a "Share with eusync…" that did nothing — both now only where eusync is installed; the desktop's first-run "Open the eusync app…", "Open eusync" button and "Start eusync alongside eumeter" switch weren't gated, and its folder line said "install the eusync companion" (now affirms local-only). Already right: gear menus gated, "eusync is closed" nudges gated and neutral, the phone's eusync section at the bottom of Settings. |
+
+Nothing in the merge engine, the home/ disk-migration code or the backup
+code was changed. eusync-core and eusync-desktop: 257 tests, 0 failures;
+`:eusync`, `:app`, `:desktop` compile.
+
+Proposals (eusync):
+- Desktop eumeter Settings has its eusync material near the top (Folder, Sync, Startup); the phone keeps it at the bottom. Move it to a bottom eusync section?
+- The phone tutorial (TutorialScreen.kt 107–119) has a whole "Other devices & sharing — eusync" page saying all sync "goes through" eusync. Only with eusync installed, or reworded as optional?
+- Still ungated eusync mentions: the legacy cloud-migration dialog (HomeScreen ~753) and record-move flow, "(no eusync)" labels in Manage › Rooms, eufiles views' "Back up with eusync" (ui-core ManagerUi, RecordParts, FolderLinkViews). Keep, gate or reword?
+- Developer leftovers every person sees: the phone header "build <time>", "Drive sharing test" in the phone's foot links and Settings, and its file-id field in desktop Settings › Google Drive. Behind a debug switch?
+- "Wi-Fi only for the nightly full check and large transfers" (quick passes stay on any network)?
+- Desktop welcome: merge or tell apart "I already use eumeter" / "My record is on another device".
+- Smaller: phone "Sync all rooms" also carries the record; desktop "record FAILED" in capitals; desktop Drive "Disconnect" acts on one tap without asking; after desktop "Sign in again" no sync starts by itself (noted 2026-09-05); a few direct status writes on the desktop (Main.kt ~1490, ~1502, ~2919) can read "Error — …" under an error icon.
+
+Phone checks (eusync):
+- Record card after a good carry: "Last carried N min ago · …"; in airplane mode a Quick sync keeps the last real carry's time ("failed: … · last carried …" or "waiting…"), never "Last try · <old time>". Room rows and room screen the same.
+- eumeter Settings without eusync: neutral grey "eusync isn't installed: your record stays on this phone only, which is fully supported"; "Back up now" ends without "eusync called to carry"; room settings dialog shows no eusync line or Share button (with eusync: both, and Share opens eusync on the room).
+- Desktop: the room card's time updates; a failed full check reads "failed: …"; history detail names files in words; eumeter shows nothing of eusync when `/opt/eusync` is absent.
