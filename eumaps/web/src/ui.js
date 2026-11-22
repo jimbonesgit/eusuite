@@ -6,6 +6,7 @@
 import { KINDS, DIETS, displayNames, fmtDistance, mapsHandoff, geoUri, streetAddress, osmUrl } from './places.js';
 import { fmtMinutes, weekHours } from './hours.js';
 import { weightDots, weightToDots, dotsToWeight } from './search.js';
+import { BASE_MAPS, OVERLAYS, LAYER_STRINGS } from './layers.js';
 import { ROUTE, MODES, fmtTravel, toMinutes, journeyLine, directionsUrl, hostOf, serviceUrl, liveServer, TRANSITOUS_CONTACT } from './route.js';
 import { renderTransitPlan, lineColor, lineLabel, lineText, alertList, feedWords } from './transit/view.js';
 import { cityState, newerIn, dayWords as shelfDay, sizeWords, isKept, inBox, TIMETABLES } from './transit/shelf.js';
@@ -32,6 +33,7 @@ export function el(tag, attrs = {}, ...children) {
 // Outlined shapes eumeter uses, drawn inline on the 24-unit grid in the
 // button's own colour. Never a text glyph (✕, ◎) standing in for an icon.
 const ICONS = {
+  layers: 'M11.99,18.54l-7.37,-5.73L3,14.07l9,7 9,-7 -1.63,-1.27 -7.38,5.74zM12,16l7.36,-5.73L21,9l-9,-7 -9,7 1.63,1.27L12,16zM12,4.53L17.74,9 12,13.47 6.26,9 12,4.53z',
   close: 'M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z',
   share: 'M18,16.08c-0.76,0 -1.44,0.3 -1.96,0.77L8.91,12.7c0.05,-0.23 0.09,-0.46 0.09,-0.7s-0.04,-0.47 -0.09,-0.7l7.05,-4.11c0.54,0.5 1.25,0.81 2.04,0.81 1.66,0 3,-1.34 3,-3s-1.34,-3 -3,-3 -3,1.34 -3,3c0,0.24 0.04,0.47 0.09,0.7L8.04,9.81C7.5,9.31 6.79,9 6,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3c0.79,0 1.5,-0.31 2.04,-0.81l7.12,4.16c-0.05,0.21 -0.08,0.43 -0.08,0.65 0,1.61 1.31,2.92 2.92,2.92s2.92,-1.31 2.92,-2.92c0,-1.61 -1.31,-2.92 -2.92,-2.92zM18,4c0.55,0 1,0.45 1,1s-0.45,1 -1,1 -1,-0.45 -1,-1 0.45,-1 1,-1zM6,13c-0.55,0 -1,-0.45 -1,-1s0.45,-1 1,-1 1,0.45 1,1 -0.45,1 -1,1zM18,20.02c-0.55,0 -1,-0.45 -1,-1s0.45,-1 1,-1 1,0.45 1,1 -0.45,1 -1,1z',
   openInNew: 'M19,19H5V5h7V3H5c-1.11,0 -2,0.9 -2,2v14c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2v-7h-2v7zM14,3v2h3.59l-9.83,9.83 1.41,1.41L19,6.41V10h2V3h-7z',
@@ -159,6 +161,43 @@ export function renderKindsSheet(container, { groups, onPick, onClose, title = '
         el('h3', {}, g.label),
         el('div', { class: 'kind-grid' }, ...g.kinds.map((k) => el('button', { type: 'button', class: 'chip quick', dataset: { kind: k.id }, onClick: () => onPick(k) }, el('span', { class: 'label' }, k.label)))),
       ]),
+    ),
+  );
+}
+
+/** A string of the Layers sheet in the reader's language (words/<lang>.json `ui`), English where it has none. */
+function layerWord(id) {
+  const s = say(id);
+  return !s || s === id || s === id.replace(/_/g, ' ') ? LAYER_STRINGS[id] || id : s;
+}
+
+/**
+ * THE LAYERS SHEET (layers.js): the base map (one of BASE_MAPS), what is shown on it (OVERLAYS, each a
+ * switch), and the globe. Every change is applied at once and kept on this device.
+ * layers: { base, overlays: [ids], globe }; states: { overlayId: 'yes' | 'base' | 'no' } (layers.js overlayState);
+ * onBase(id), onOverlay(id, on), onGlobe(on).
+ */
+export function renderLayersSheet(container, { layers, states = {}, globe = true, onBase, onOverlay, onGlobe, onClose }) {
+  const row = (input, label, note, extra = {}) => el('label', { class: 'check layer-row', ...extra }, input, el('span', { class: 'layer-words' }, el('span', { class: 'layer-name' }, label), note ? el('span', { class: 'layer-note' }, note) : null));
+  container.replaceChildren(
+    el('div', { class: 'grab', 'aria-hidden': 'true' }),
+    el('div', { class: 'sheet-head' }, el('h2', {}, layerWord('layers_title')), el('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close', title: 'Close', onClick: onClose }, icon('close'))),
+    el('div', { class: 'sheet-body' },
+      el('h3', {}, layerWord('layers_base')),
+      el('div', { class: 'layer-list', role: 'radiogroup', 'aria-label': layerWord('layers_base') }, ...BASE_MAPS.map((b) => row(
+        el('input', { type: 'radio', name: 'layer-base', value: b.id, checked: layers.base === b.id ? true : null, dataset: { base: b.id }, onChange: (e) => { if (e.target.checked) onBase(b.id); } }),
+        layerWord(b.ui), b.noteUi ? layerWord(b.noteUi) : ''))),
+      el('h3', {}, layerWord('layers_shown')),
+      el('div', { class: 'layer-list' }, ...OVERLAYS.map((o) => {
+        // What the base map already draws, or what cannot be drawn without a map: ghosted, never hidden.
+        const st = states[o.id] || 'yes';
+        const on = st === 'base' || layers.overlays.includes(o.id);
+        return row(
+          el('input', { type: 'checkbox', checked: on ? true : null, disabled: st === 'base' ? true : null, dataset: { overlay: o.id }, onChange: (e) => onOverlay(o.id, e.target.checked) }),
+          layerWord(o.ui), st === 'base' ? layerWord('layers_in_base') : st === 'no' ? `${layerWord(o.noteUi)} — ${layerWord('layers_no_tiles')}` : layerWord(o.noteUi), st === 'yes' ? {} : { class: 'check layer-row is-ghost' });
+      })),
+      ...(globe ? [el('h3', {}, layerWord('layers_far')),
+        el('div', { class: 'layer-list' }, row(el('input', { type: 'checkbox', checked: layers.globe ? true : null, dataset: { layer: 'globe' }, onChange: (e) => onGlobe(e.target.checked) }), layerWord('layers_globe'), layerWord('layers_globe_note')))] : []),
     ),
   );
 }
@@ -857,7 +896,7 @@ export class Chips {
 // docs/FAMILY_UI.md §6: the few settings worth changing without leaving the map — each of them also in
 // Settings. Text only, one line each. A choice shows what is chosen in the accent and unfolds on a tap;
 // "Open settings" is always last, under a divider.
-export const MAP_STYLES = [['dark', 'Dark'], ['liberty', 'Liberty'], ['positron', 'Light'], ['bright', 'Bright']];
+export const MAP_STYLES = BASE_MAPS.map((b) => [b.id, b.label]); // the same names as the Layers sheet (layers.js)
 export const DISTANCE_UNITS = [['auto', 'My locale'], ['metric', 'Kilometres'], ['imperial', 'Miles']];
 export const TRAVEL_MODES = [['walk', 'On foot'], ['bike', 'By bike'], ['transit', 'By transit']];
 export function renderGearMenu(container, { prefs, onChange, onOpenSettings, keep = null, saved = null, recent = null, mark = null }) {
@@ -961,7 +1000,7 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
     el('div', { class: 'sheet-body' },
       field('Map style', (() => {
         const s = el('select', { onChange: (e) => onChange('mapStyle', e.target.value) });
-        for (const [v, l] of [['dark', 'Dark (OpenFreeMap)'], ['liberty', 'Liberty (OpenFreeMap)'], ['positron', 'Positron, light (OpenFreeMap)'], ['bright', 'Bright (OpenFreeMap)']]) s.append(el('option', { value: v, selected: prefs.mapStyle === v }, l));
+        for (const [v, l] of MAP_STYLES) s.append(el('option', { value: v, selected: prefs.mapStyle === v }, l));
         return s;
       })()),
       field('Distances', (() => {

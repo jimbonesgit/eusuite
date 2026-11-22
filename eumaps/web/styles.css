@@ -199,7 +199,16 @@ a { color: var(--gold); }
 .map-tools-foot { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 /* A short window onto the map: the zoom buttons and the scale give way first, then the legend. */
 @container mapwin (max-height: 300px) { .map-tools .maplibregl-ctrl-group, .map-tools .maplibregl-ctrl-scale { display: none; } }
-@container mapwin (max-height: 170px) { .map-tools #legend-btn, .map-tools-foot { display: none; } }
+@container mapwin (max-height: 170px) { .map-tools #legend-btn, .map-tools #layers-btn, .map-tools-foot { display: none; } }
+/* The Layers sheet (ui.js renderLayersSheet): lower than Settings, so the map it changes shows above it. */
+.layers-sheet { max-height: 62vh; }
+.layer-list { display: flex; flex-direction: column; }
+.layer-row { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; padding: 6px 0; }
+.layer-row input { flex: 0 0 auto; margin-top: 2px; }
+.layer-words { display: flex; flex-direction: column; min-width: 0; user-select: text; }
+.layer-name { color: var(--text); font-size: 15px; line-height: 22px; }
+.layer-note { color: var(--muted); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.layer-row.is-ghost { opacity: 0.55; }
 .map-btn { width: 44px; height: 44px; background: var(--elevated); border: 1px solid var(--outline); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
 .map-btn:hover { background: var(--overlay); }
 #north { color: var(--amber); }

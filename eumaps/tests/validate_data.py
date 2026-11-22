@@ -321,6 +321,8 @@ SCRIPTS = {
 HANT_ONLY = "藥館車銀醫廁書園場機郵劇鐵電麵飯門樓國廣樂兒寵貨髮診圖學橋買賣紀銷術傘陽鏡鑰錢幣櫃廳餅雜誌筆紙禮寶龍點燈攝會議辦員碼號線運動網裝區領釣漁鮮雞魚麥"
 HANS_ONLY = "药馆车银医厕书园场机邮剧铁电饭门楼国广乐儿宠货诊图学桥买卖纪销术伞阳镜钥钱币柜厅饼杂笔纸礼宝龙点灯摄会议办员码号线运动网装区领钓渔鲜鸡鱼麦"
 UI_IDS = {"usually", "sometimes", "what_for", "likely", "on_signs", "read_as", "in_language"}
+# The Layers sheet (web/src/layers.js LAYER_STRINGS; tests/layers.test.js checks en.json holds every one).
+UI_IDS |= {"layers_title", "layers_base", "layers_shown", "layers_far", "layers_globe", "layers_globe_note", "layers_in_base", "layers_no_tiles", "base_dark", "base_liberty", "base_liberty_note", "base_positron", "base_bright", "ov_transit", "ov_transit_note", "ov_cycling", "ov_cycling_note", "ov_walking", "ov_walking_note", "ov_water", "ov_water_note", "ov_nature", "ov_nature_note", "ov_borders", "ov_borders_note", "ov_relief", "ov_relief_note"}
 WORD_SECTIONS = ("kinds", "things", "labels", "signs", "thing_labels")
 
 

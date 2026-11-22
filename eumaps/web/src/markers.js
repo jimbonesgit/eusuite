@@ -74,23 +74,25 @@ export function pickTap(cands) {
 /**
  * A name the MAP draws, tapped while exploring (country and world tiers): what it is and how far in
  * a tap on it goes — from what the map's own tiles carry (OpenMapTiles `place`, `water_name`,
- * `mountain_peak`, `park`), nothing asked of anyone. zoom null = stay at this zoom, only centre it.
+ * `waterway`, `mountain_peak`, `park`), nothing asked of anyone. zoom null = stay at this zoom, only centre it.
  */
-export const GEO_LAYERS = new Set(['place', 'water_name', 'mountain_peak', 'park', 'aerodrome_label']);
+export const GEO_LAYERS = new Set(['place', 'water_name', 'waterway', 'mountain_peak', 'park', 'aerodrome_label']);
 const GEO_ZOOM = { continent: 3, country: 5, state: 7, province: 7, region: 7, island: 9, city: FETCH_MIN_ZOOM, town: 13, village: 14, suburb: 14, quarter: 14, neighbourhood: 15, hamlet: 15 };
 const GEO_WORD = { state: 'Region', province: 'Region', mountain_peak: 'Peak', water_name: 'Water', aerodrome_label: 'Airport', park: 'Park' };
-export function geoFromLabel(f, { lang = 'en', zoom = 0, imperial = false } = {}) {
+export function geoFromLabel(f, { lang = 'en', zoom = 0, imperial = false, at = null } = {}) {
   const p = f?.properties || {};
   if (!GEO_LAYERS.has(f?.sourceLayer)) return null;
   const local = p.name || p['name:latin'] || '';
   const mine = p[`name:${lang}`] || p[`name_${lang}`] || '';
   const name = mine || local || p.name_en || p['name:en'] || '';
-  if (!name || f.geometry?.type !== 'Point') return null;
-  const cls = f.sourceLayer === 'place' ? String(p.class || 'place') : f.sourceLayer === 'water_name' ? String(p.class || 'water') : f.sourceLayer;
+  // A name written along a line (a river, a strait) has no point of its own: it is where the finger was (`at`).
+  const pt = f.geometry?.type === 'Point' ? f.geometry.coordinates : at && isFinite(at.lng) && isFinite(at.lat) ? [at.lng, at.lat] : null;
+  if (!name || !pt) return null;
+  const cls = f.sourceLayer === 'place' ? String(p.class || 'place') : f.sourceLayer === 'water_name' ? String(p.class || 'water') : f.sourceLayer === 'waterway' ? String(p.class || 'river') : f.sourceLayer;
   const word = GEO_WORD[cls] || cls.replace(/_/g, ' ');
   let what = `${word[0].toUpperCase()}${word.slice(1)}`;
   if (f.sourceLayer === 'mountain_peak' && (imperial ? p.ele_ft : p.ele)) what += ` · ${imperial ? `${p.ele_ft} ft` : `${p.ele} m`}`;
-  const [lon, lat] = f.geometry.coordinates;
+  const [lon, lat] = pt;
   const target = f.sourceLayer === 'place' ? GEO_ZOOM[cls] ?? null : null;
   // Each tap goes further in: never out, and at least one zoom level when it moves at all.
   return { name, local: local && local !== name ? local : '', what, cls, lat, lon, zoom: target == null ? null : Math.max(target, Math.min(zoom + 1, FETCH_MIN_ZOOM)) };

@@ -80,6 +80,8 @@
              dots mean, north (only while the map is turned); main.js adds the zoom buttons, the scale and the credits under them. -->
         <div id="map-tools" class="map-tools">
           <button id="locate" class="icon-btn map-btn" type="button" aria-label="Go to my location" title="My location"><svg class="ic" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12,8c-2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4 -1.79,-4 -4,-4zM20.94,11c-0.46,-4.17 -3.77,-7.48 -7.94,-7.94L13,1h-2v2.06C6.83,3.52 3.52,6.83 3.06,11L1,11v2h2.06c0.46,4.17 3.77,7.48 7.94,7.94L11,23h2v-2.06c4.17,-0.46 7.48,-3.77 7.94,-7.94L23,13v-2h-2.06zM12,19c-3.87,0 -7,-3.13 -7,-7s3.13,-7 7,-7 7,3.13 7,7 -3.13,7 -7,7z"/></svg></button>
+          <!-- Layers: the base map and what is shown on it (layers.js). It opens a sheet: a door, not a chip. -->
+          <button id="layers-btn" class="icon-btn map-btn" type="button" aria-label="Map layers" title="Map layers" aria-haspopup="dialog" aria-expanded="false" aria-controls="layers"><svg class="ic" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M11.99,18.54l-7.37,-5.73L3,14.07l9,7 9,-7 -1.63,-1.27 -7.38,5.74zM12,16l7.36,-5.73L21,9l-9,-7 -9,7 1.63,1.27L12,16zM12,4.53L17.74,9 12,13.47 6.26,9 12,4.53z"/></svg></button>
           <button id="legend-btn" class="icon-btn map-btn" type="button" aria-label="What the dots mean" title="What the dots mean" aria-haspopup="dialog" aria-expanded="false" aria-controls="legend"><svg class="ic" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M11,7h2v2h-2zM11,11h2v6h-2zM12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM12,20c-4.41,0 -8,-3.59 -8,-8s3.59,-8 8,-8 8,3.59 8,8 -3.59,8 -8,8z"/></svg></button>
           <button id="north" class="icon-btn map-btn" type="button" aria-label="Turn the map north up" title="North up" hidden><svg class="ic" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12,7.27l4.28,10.43 -3.47,-1.53 -0.81,-0.36 -0.81,0.36 -3.47,1.53L12,7.27M12,2L4.5,20.29l0.71,0.71L12,18l6.79,3 0.71,-0.71L12,2z"/></svg></button>
         </div>
@@ -149,6 +151,8 @@
     </div>
     <!-- "More kinds": every kind of place that is not food (also the list of saved places, and the answer to "what is this word?"). -->
     <aside id="kinds" class="settings kinds-sheet" hidden aria-label="More kinds of place"></aside>
+    <!-- Map layers: base map, what is shown on it, the globe (ui.js renderLayersSheet). -->
+    <aside id="layers" class="settings layers-sheet" hidden aria-label="Map layers"></aside>
     <aside id="settings" class="settings" hidden aria-label="Settings"></aside>
   </div>
 

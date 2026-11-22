@@ -23,6 +23,7 @@ import { transitTests } from './transit.test.js';
 import { navTests } from './nav.test.js';
 import { realtimeTests } from './realtime.test.js';
 import { usabilityTests } from './usability.test.js';
+import { layersTests } from './layers.test.js';
 
 const out = [];
 let pass = 0, fail = 0;
@@ -469,6 +470,7 @@ async function main() {
   await liveTests();
   await routingTests({ ok, eq, section, K });
   await usabilityTests({ ok, eq, section });
+  await layersTests({ ok, eq, section });
   await generalTests({ ok, eq, section, K, foodPlaces: places, WED_NOON });
   await languageTests({ ok, eq, section, K, WED_NOON });
   await transitTests({ ok, eq, section });
@@ -485,7 +487,7 @@ async function main() {
     eq(items().map((b) => b.textContent), ['Map styleDark', 'DistancesMy locale', 'Travel timesOn foot', 'Open settings'], 'closed: each choice with what is chosen, Open settings last');
     ok(box.lastElementChild.dataset.open === 'settings' && box.lastElementChild.previousElementSibling.tagName === 'HR', 'Open settings sits under a divider');
     box.querySelector('[data-pref="mapStyle"]').click();
-    eq(items().map((b) => b.textContent), ['Map styleDark', 'Dark', 'Liberty', 'Light', 'Bright', 'DistancesMy locale', 'Travel timesOn foot', 'Open settings'], 'a tap unfolds the options under the choice');
+    eq(items().map((b) => b.textContent), ['Map styleDark', 'Dark', 'Standard', 'Light', 'Bright', 'DistancesMy locale', 'Travel timesOn foot', 'Open settings'], 'a tap unfolds the options under the choice');
     ok(box.querySelector('.sub.is-on').textContent === 'Dark' && box.querySelector('.sub.is-on').getAttribute('aria-checked') === 'true', 'the chosen option is marked');
     box.querySelector('[data-value="positron"]').click();
     eq(changes, [['mapStyle', 'positron']], 'picking an option changes that preference');

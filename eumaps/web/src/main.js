@@ -18,7 +18,7 @@ import { Follow, minutesWords } from './nav.js';
 import { RealtimeFeeds, feedsOf } from './transit/realtime.js';
 import { SearchSession, paddedArea, inArea } from './area.js';
 import { DOT, GOOGLE_ONLY_COLOR, TOP_N, LABEL_TOP_N, LABEL_ALL_ZOOM, TIERS, FETCH_MIN_ZOOM, PLACES_MIN_ZOOM, CITY_LABEL_N, CLOSED_DIM, CLOSED_LABEL, mapPriority, pickTap, geoFromLabel, GEO_LAYERS, fadedInCity, rankOf, legendLines, legendKey, orderWords, CATEGORIES, CATEGORY_COLOR, categoryOf, LIT, crowding, scaledByZoom } from './markers.js';
-import { Chips, renderChips, renderRow, renderPlaceCard, renderLegend, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderCompare, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
+import { Chips, renderChips, renderRow, renderPlaceCard, renderLegend, renderLayersSheet, renderSettings, renderGearMenu, renderQuickKinds, renderKindsSheet, renderCompare, renderGotoRow, renderReadings, renderOverview, renderCatFilters, renderCatEditor, setLanguage, el, icon } from './ui.js';
 import { ROUTE, serviceUrl, serviceOn, hasConsent, consentText, routeMessage, hostOf as serverHost, RouteServices, minutesLegend, liveServer, TRANSIT_CLIENT } from './route.js';
 import { journeyFeatures, journeyCoords, stopWords, lineColor, lineLabel, lineText, hm } from './transit/view.js';
 import { localOf, momentOf } from './transit/timetable.js';
@@ -26,6 +26,7 @@ import { Travel } from './travel.js';
 import { tellFamilyPlaces, tellFamilyPosition, canOfferRoutines, ROUTINE_PLACES_PREF } from './family.js';
 import { recordController, KEPT_WORDS } from './record.js';
 import { Shelf, TIMETABLES, readStored, newerIn, sizeWords } from './transit/shelf.js';
+import { OVERLAYS, readLayers, withOverlay, styleInfo, geographyPlan, overlayPlan, overlayState, isOverlayLayer, overlayOfLayer, RELIEF_SRC } from './layers.js';
 
 const STYLE_URLS = {
   dark: 'https://tiles.openfreemap.org/styles/dark',
@@ -98,7 +99,7 @@ const app = {
   overpass: new OverpassClient({ onStatus: (s) => { if (s.phase === 'request' && s.attempt > 1) setStatus(`${thinCount() ? 'Places from the map · ' : ''}OpenStreetMap details: trying ${s.mirror.replace('https://', '').split('/')[0]}…`); } }),
   proxy: null,
   ratings: null,
-  prefs: { mapStyle: 'dark', units: 'auto', proxyUrl: '', proxyKey: '', googleSearch: true, lazyRatings: true, foodLayerUrl: '', liveEndpoints: '',
+  prefs: { mapStyle: 'dark', mapOverlays: [], mapGlobe: false, units: 'auto', proxyUrl: '', proxyKey: '', googleSearch: true, lazyRatings: true, foodLayerUrl: '', liveEndpoints: '',
     // Getting there (route.js): whose minutes the rows show; whether servers may be asked at all (each still
     // needs a tap and, the first time, a yes); their addresses ('' = built in); which servers were agreed to.
     travelMode: 'walk', routeAsk: true, transitAsk: true, routeWalkUrl: '', routeBikeUrl: '', transitUrl: '', transitLive: false, routeConsent: {},
@@ -327,7 +328,8 @@ function initMap() {
   app.map.on('rotate', syncNorth);
   mountMapTools();
   initLongPress();
-  app.map.on('style.load', () => { ensureLayers(); app.routeFocus = undefined; app.dotPaint = null; syncRouteFocus(); });
+  // Geography and the chosen overlays first (they lie under eumaps' own dots), then the dots (layers.js; docs/ZOOM.md).
+  app.map.on('style.load', () => { applyGeography(); syncOverlays(); if (readLayers(app.prefs).globe) syncProjection(); ensureLayers(); app.routeFocus = undefined; app.dotPaint = null; syncRouteFocus(); if (!$('#layers').hidden) app.drawLayers?.(); });
   app.map.on('moveend', onMoveEnd);
   // Following a route, a hand moving the map lets it be: the map stops following until Recentre.
   app.map.on('dragstart', () => { if (app.nav && !app.nav.free) { app.nav.free = true; drawRoutePill(); } });
@@ -518,6 +520,65 @@ function windowRect() {
   return { top, bottom: top + h, width: mr.width, height: h, mapH: mr.height };
 }
 
+// ── MAP LAYERS (layers.js; docs/ZOOM.md › Geography, › Layers) ─────────────
+// layers.js reads the style and says what to add and set; here it is done to the map. Everything
+// but "Relief far out" is drawn from the vector tiles the map already has: no request is made.
+const mapLang = () => (navigator.language || 'en').split('-')[0];
+const layerOpts = () => ({ lang: mapLang(), imperial: units() === 'imperial', hint: app.prefs.mapStyle });
+/** Add planned layers that are not there yet: under the layer each names, else under eumaps' own dots and route. */
+function addPlanned(m, items) {
+  const top = m.getLayer('eumaps-route-edge') ? 'eumaps-route-edge' : undefined;
+  for (const { layer, before } of items) {
+    if (m.getLayer(layer.id)) continue;
+    try { m.addLayer(layer, before && m.getLayer(before) ? before : top); } catch { /* a style this layer does not fit: the map stays as the style drew it */ }
+  }
+}
+/** Once per loaded style: names legible, borders clear, seas / rivers / peaks where the style has none — all below zoom 10. */
+function applyGeography() {
+  const m = app.map, style = m.getStyle();
+  if (!style) return;
+  const plan = geographyPlan(style, layerOpts());
+  for (const s of plan.set) { try { if (s.kind === 'paint') m.setPaintProperty(s.id, s.prop, s.value); else m.setLayoutProperty(s.id, s.prop, s.value); } catch { /* left as the style had it */ } }
+  addPlanned(m, plan.add);
+}
+/** The overlays the person switched on are on the map, the others are not (after a style loads, and on every switch). */
+function syncOverlays() {
+  const m = app.map, style = m?.getStyle();
+  if (!style) return;
+  const want = readLayers(app.prefs).overlays;
+  for (const l of style.layers) { if (isOverlayLayer(l.id) && !want.includes(overlayOfLayer(l.id))) { try { m.removeLayer(l.id); } catch { /* already gone */ } } }
+  if (!want.includes('relief') && m.getSource(RELIEF_SRC)) { try { m.removeSource(RELIEF_SRC); } catch { /* still in use: it goes with the style */ } }
+  for (const id of want) {
+    const plan = overlayPlan(id, style, layerOpts());
+    for (const [sid, src] of Object.entries(plan.sources)) { try { if (!m.getSource(sid)) m.addSource(sid, src); } catch { /* a map that takes no such source */ } }
+    addPlanned(m, plan.add);
+  }
+}
+/** Globe when zoomed far out (the map library turns flat again by itself as one zooms in), or flat throughout. */
+function syncProjection() {
+  try { app.map.setProjection({ type: readLayers(app.prefs).globe ? 'globe' : 'mercator' }); } catch { /* a map library without projections */ }
+}
+/** THE LAYERS SHEET: base map, what is shown on it, the globe. A door (it opens something), on the map with the other tools. */
+function openLayers() {
+  closeModals();
+  const panel = $('#layers');
+  const draw = () => {
+    const info = styleInfo(app.map?.getStyle() || {}, app.prefs.mapStyle);
+    renderLayersSheet(panel, {
+      layers: readLayers(app.prefs), states: Object.fromEntries(OVERLAYS.map((o) => [o.id, overlayState(o.id, info)])),
+      globe: typeof app.map?.setProjection === 'function',
+      onBase: async (id) => { await applyPref('mapStyle', id); draw(); },
+      onOverlay: async (id, on) => { await applyPref('mapOverlays', withOverlay(app.prefs.mapOverlays, id, on)); draw(); },
+      onGlobe: (on) => applyPref('mapGlobe', on),
+      onClose: closeModals,
+    });
+  };
+  app.drawLayers = draw; // a base map that finishes loading while the sheet is open says anew what it carries
+  draw();
+  panel.hidden = false; $('#scrim').hidden = false;
+  $('#layers-btn').setAttribute('aria-expanded', 'true');
+}
+
 /** The dots' sources and layers, added to every style as it loads (a style change wipes them). */
 function ensureLayers() {
   const m = app.map;
@@ -686,8 +747,9 @@ function exploreTap(e) {
     feats = m.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]]);
   } catch { return; }
   const own = new Set([PLACES_SRC, ME_SRC, ROUTE_SRC, SPOT_SRC, TRANSIT_SRC, SAVED_SRC, NAV_SRC]);
+  // Any name the map draws there — the style's own or one geography or an overlay added (a peak, a sea, a river).
   const f = feats.find((x) => !own.has(x.source) && x.layer?.type === 'symbol' && GEO_LAYERS.has(x.sourceLayer));
-  const g = f && geoFromLabel(f, { lang: (navigator.language || 'en').split('-')[0], zoom: m.getZoom(), imperial: units() === 'imperial' });
+  const g = f && geoFromLabel(f, { lang: mapLang(), zoom: m.getZoom(), imperial: units() === 'imperial', at: e.lngLat });
   if (!g) return;
   notify(`${g.name}${g.local ? ` (${g.local})` : ''} — ${g.what}`);
   try { m.flyTo({ center: [g.lon, g.lat], ...(g.zoom != null ? { zoom: g.zoom } : {}), duration: 900 }); } catch { /* a map with no size yet */ }
@@ -705,6 +767,8 @@ function initControls() {
   $('#north').addEventListener('click', () => app.map.easeTo({ bearing: 0, duration: 300 }));
   $('#search-area').addEventListener('click', () => { if (searchHere('rigid')) { $('#list-wrap').scrollTop = 0; scheduleGoogle(); } });
   $('#legend-btn').addEventListener('click', toggleLegend);
+  $('#layers-btn').addEventListener('click', () => { if ($('#layers').hidden) openLayers(); else closeModals(); });
+  initSheetSwipe($('#layers'));
   $('#ranked-btn').addEventListener('click', toggleLegend);
   initGearMenu();
   initDivider();
@@ -3293,6 +3357,8 @@ async function applyPref(k, v) {
   if (k === 'travelMode') syncModeSeg(); // at once: a search running while the setting is written already measures the new way
   await settings.set('prefs', app.prefs);
   if (k === 'mapStyle') { app.blankStyle = false; app.map.setStyle(STYLE_URLS[v] || STYLE_URLS.dark, { diff: false }); }
+  if (k === 'mapOverlays') syncOverlays();
+  if (k === 'mapGlobe') syncProjection();
   if (k === 'foodLayerUrl') { setFoodLayer(); loadView(); }
   if (k === 'liveEndpoints') { app.overpass.setEndpoints(v); app.overpass.forgive(); }
   if (k === 'lazyRatings') app.ratings.enabled = v;
@@ -3418,7 +3484,7 @@ async function openSettings(opts) {
 // ── BACK (2026-11-22): one step at a time — following → the route → the card → the search → leave ──
 /** One step back; false = nothing here to close (the Android app then steps back through searches, or leaves). */
 function backOnce(opts) {
-  const modal = !$('#settings').hidden || !$('#filters').hidden || !$('#kinds').hidden || !$('#gear-menu').hidden || !$('#legend').hidden;
+  const modal = !$('#settings').hidden || !$('#filters').hidden || !$('#kinds').hidden || !$('#layers').hidden || !$('#gear-menu').hidden || !$('#legend').hidden;
   const step = backStep({ ask: !$('#ask').hidden, modal, nav: !!app.nav, route: !!(app.route || app.tplan), card: !$('#sheet').hidden, cardFull: app.cardFull, query: opts?.keepSearch !== true && !!app.state.query.trim(), history: (app.searchPushes || 0) > 0 });
   if (step === 'ask') answerAsk(false);
   else if (step === 'modal') closeModals();
@@ -3489,6 +3555,8 @@ function closeModals() {
   closeLegend();
   $('#settings').hidden = true;
   $('#kinds').hidden = true;
+  $('#layers').hidden = true;
+  $('#layers-btn').setAttribute('aria-expanded', 'false');
   $('#filters').hidden = true;
   $('#filters-btn').setAttribute('aria-expanded', 'false');
   $('#scrim').hidden = true;

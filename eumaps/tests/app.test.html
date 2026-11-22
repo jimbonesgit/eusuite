@@ -153,8 +153,10 @@
           [...d.querySelectorAll('#list .row')].find((n) => n.dataset.key === rich.place.key)?.click(); await sleep(30);
           eq([...sheet.querySelectorAll('.cuisine-chip')].map((n) => n.textContent), [...new Set(rich.place.cuisines)].map((c) => c.replace(/_/g, ' ')), 'every cuisine of the place, as chips');
           ok(sheet.querySelectorAll('.facts dt').length >= 1 && [...sheet.querySelectorAll('.card-details h3')].map((h) => h.textContent).includes('Hours'), `its details as label · value lines (${[...sheet.querySelectorAll('.facts dt')].map((n) => n.textContent).join(', ')}) and its hours`);
-          // (a handle or an address may hold an underscore: “@dein_alex” is the place's own word, not a raw tag value)
-          ok(![...sheet.querySelectorAll('.facts dd')].some((n) => /_|\bnull\b|undefined/.test(n.textContent.replace(/(@|https?:\/\/)\S+/g, ''))), `no raw tag values or empty words in them (${[...sheet.querySelectorAll('.facts dd')].filter((n) => /_|\bnull\b|undefined/.test(n.textContent)).map((n) => n.previousSibling.textContent + ': ' + n.textContent).join('; ')})`);
+          // (a handle or an address may hold an underscore: “@dein_alex” is the place's own word, not a raw tag value —
+          // and so is a link shown without its https:// (“Menu: example.de/GK_2024.pdf”, ui.js bare): a link's own text is not judged.)
+          const factWords = (n) => { const c = n.cloneNode(true); c.querySelectorAll('a').forEach((a) => a.remove()); return c.textContent.replace(/(@|https?:\/\/)\S+/g, ''); };
+          ok(![...sheet.querySelectorAll('.facts dd')].some((n) => /_|\bnull\b|undefined/.test(factWords(n))), `no raw tag values or empty words in them (${[...sheet.querySelectorAll('.facts dd')].filter((n) => /_|\bnull\b|undefined/.test(factWords(n))).map((n) => n.previousSibling.textContent + ': ' + n.textContent).join('; ')})`);
         } else ok(false, 'the fixture has a place with cuisine, hours and service tags');
       }
       // Gestures (synthetic pointers).
@@ -533,6 +535,81 @@
         d.querySelector('#gear').click(); await sleep(20);
         ok(d.querySelector('#gear-menu [data-act="recent"]').disabled, 'with none, the item is ghosted');
         d.querySelector('#gear').click(); await sleep(20);
+      }
+      // ── map layers (2026-11-22; web/src/layers.js, docs/ZOOM.md › Geography, › Layers) ──
+      // The real map library, given the two fixture styles (abridged from the map's own) with their sources
+      // pointed at this test server: it must accept every layer and property eumaps adds, as written.
+      {
+        const btn = d.querySelector('#layers-btn'), sheet = d.querySelector('#layers');
+        ok(btn && btn.closest('#map-tools') && btn.nextElementSibling?.id === 'legend-btn', 'Layers is one button on the map, with the other tools');
+        eq([A.prefs.mapStyle, A.prefs.mapOverlays, A.prefs.mapGlobe], ['dark', [], false], 'nothing chosen: today’s map');
+        btn.click(); await sleep(40);
+        ok(!sheet.hidden && sheet.querySelector('h2').textContent === 'Map layers' && btn.getAttribute('aria-expanded') === 'true' && !d.querySelector('#scrim').hidden, 'a tap opens the Layers sheet');
+        ok([...sheet.querySelectorAll('[data-overlay]')].every((i) => !i.checked && i.closest('label').classList.contains('is-ghost')), 'on the plain ground (no map tiles) every overlay is off and ghosted, none hidden');
+        w.__eumaps.backOnce(); await sleep(30);
+        ok(sheet.hidden && btn.getAttribute('aria-expanded') === 'false', 'Back closes it');
+        const errors = []; const onErr = (e) => errors.push(String(e?.error?.message || e)); A.map.on('error', onErr);
+        const bad = () => errors.filter((m) => /layers\.|sources\.|paint|layout|filter|expression|text-|line-|fill-|raster-|circle-|projection/i.test(m));
+        const load = async (name) => {
+          const style = await (await fetch(`/tests/fixtures/styles/${name}.json`)).json();
+          style.sources = { openmaptiles: { type: 'vector', tiles: [`${w.location.origin}/no-tiles/{z}/{x}/{y}.pbf`], maxzoom: 14 }, ...(style.sources.ne2_shaded ? { ne2_shaded: { type: 'raster', tiles: [`${w.location.origin}/no-tiles/{z}/{x}/{y}.png`], tileSize: 256, maxzoom: 6 } } : {}) };
+          style.glyphs = `${w.location.origin}/no-fonts/{fontstack}/{range}.pbf`;
+          A.blankStyle = true; // keep the app's own "no style" recovery out of the way
+          A.map.setStyle({ version: 8, sources: {}, layers: [] }, { diff: false }); await sleep(60);
+          A.map.setStyle(style, { diff: false });
+          for (let i = 0; i < 80 && !(A.map.getLayer('eumaps-geo-border-country') && A.map.getLayer('eumaps-me')); i++) await sleep(50);
+        };
+        const order = () => A.map.getStyle().layers.map((l) => l.id);
+        const L = (id) => A.map.getLayer(id);
+        await load('dark');
+        ok(['eumaps-geo-sea', 'eumaps-geo-rivers', 'eumaps-geo-border-region', 'eumaps-geo-border-country', 'eumaps-geo-border-disputed', 'eumaps-geo-water-names', 'eumaps-geo-peaks'].every(L), 'dark: the map takes geography’s layers (seas, rivers, borders, water names, peaks)');
+        eq(bad(), [], 'and accepts every one of them, and every restyled name, as written');
+        eq(A.map.getPaintProperty('place_city_large', 'text-color'), ['step', ['zoom'], '#F3E9DC', 10, 'rgb(101,101,101)'], 'city names: cream below zoom 10, the style’s own from there');
+        ok(Array.isArray(A.map.getLayoutProperty('place_city', 'text-size')) && A.map.getLayoutProperty('place_city_large', 'text-size') === 14, 'small city names are raised below zoom 10; a larger size is left');
+        eq(A.map.getPaintProperty('place_village', 'text-color'), 'rgb(101,101,101)', 'a village’s name is untouched');
+        { const o = order(); ok(o.indexOf('eumaps-geo-border-country') < o.indexOf('water_name') && o.indexOf('eumaps-geo-peaks') > o.indexOf('place_country_major') && o.indexOf('eumaps-geo-peaks') < o.indexOf('eumaps-route-edge'), 'borders lie under the map’s names; geography’s names over the map and under eumaps’ own route and dots'); }
+        ok(L('eumaps-geo-border-country').maxzoom === 10 && L('eumaps-geo-peaks').minzoom === 7, 'all of it ends at zoom 10 (peaks from 7)');
+        // Each overlay: a tap in the sheet puts its layers on the map and keeps the choice; a second takes them off.
+        btn.click(); await sleep(40);
+        const sw = (id) => sheet.querySelector(`[data-overlay="${id}"]`);
+        const mine = (id) => order().filter((x) => x.startsWith(`eumaps-ov-${id}-`));
+        const expect = { transit: 4, cycling: 1, walking: 2, water: 4, nature: 4, borders: 3 };
+        ok(Object.keys(expect).every((id) => !sw(id).disabled && !sw(id).closest('label').classList.contains('is-ghost')), 'with map tiles, the overlays can be switched');
+        for (const [id, n] of Object.entries(expect)) {
+          sw(id).click();
+          for (let i = 0; i < 40 && mine(id).length < n; i++) await sleep(50); // the choice is written to the device first, then drawn
+          const o = order();
+          ok(mine(id).length === n && A.prefs.mapOverlays.includes(id) && sw(id).checked, `${id}: on — ${n} layers on the map (${mine(id).map((x) => x.replace(`eumaps-ov-${id}-`, '')).join(', ')}), kept in the preferences`);
+          ok(mine(id).every((x) => o.indexOf(x) < o.indexOf('eumaps-route-edge')) && mine(id).filter((x) => ['line', 'fill'].includes(L(x).type)).every((x) => o.indexOf(x) < o.indexOf('water_name')), `${id}: under eumaps’ own dots; its lines under the map’s names`);
+        }
+        eq(bad(), [], 'the map accepts every overlay layer as written');
+        eq(A.prefs.mapOverlays, ['transit', 'cycling', 'walking', 'water', 'nature', 'borders'], 'the choice is kept in the sheet’s order');
+        ok(sw('relief').closest('label').classList.contains('is-ghost') && !A.map.getSource('eumaps-relief'), 'relief is not offered for tiles that are not the documented server’s (this test’s own)');
+        // A new base map: the overlays chosen come back on it by themselves.
+        await load('liberty');
+        ok(Object.entries(expect).every(([id, n]) => mine(id).length === n), 'after the base map changes, the chosen overlays are on the new one');
+        ok(!L('eumaps-geo-sea') && !L('eumaps-geo-water-names') && L('eumaps-geo-border-country') && L('eumaps-geo-peaks'), 'liberty: only borders and peaks are added (its water and sea names are plain to see)');
+        eq(A.map.getPaintProperty('label_country_1', 'text-color'), '#2E2620', 'liberty: country names in dark ink');
+        eq(bad(), [], 'and the light style takes everything as written too');
+        await sleep(80);
+        ok(sw('relief').checked && sw('relief').disabled, 'on a base map with relief of its own the sheet says so (shown on, ghosted)');
+        for (const id of Object.keys(expect)) { sw(id).click(); for (let i = 0; i < 40 && mine(id).length; i++) await sleep(50); }
+        ok(order().every((x) => !x.startsWith('eumaps-ov-')) && A.prefs.mapOverlays.length === 0, 'switched off: every overlay layer is gone, the choice is empty again');
+        // The globe.
+        const globe = sheet.querySelector('[data-layer="globe"]');
+        ok(!!globe && !globe.checked, 'the map library has a globe: offered, off');
+        if (globe) {
+          globe.click();
+          for (let i = 0; i < 40 && A.map.getProjection()?.type !== 'globe'; i++) await sleep(50);
+          ok(A.prefs.mapGlobe === true && A.map.getProjection()?.type === 'globe', `Globe on: the map’s projection is the globe (${JSON.stringify(A.map.getProjection())})`);
+          sheet.querySelector('[data-layer="globe"]').click();
+          for (let i = 0; i < 40 && A.map.getProjection()?.type !== 'mercator'; i++) await sleep(50);
+          ok(A.prefs.mapGlobe === false && A.map.getProjection()?.type === 'mercator', 'and off: flat again');
+        }
+        eq(bad(), [], 'no complaint from the map throughout');
+        A.map.off('error', onErr);
+        sheet.querySelector('.sheet-head .icon-btn').click(); await sleep(30);
+        ok(sheet.hidden && d.querySelector('#scrim').hidden, 'Close puts the sheet away');
       }
     } catch (e) {
       fail++; out.push(`CRASH ${e.stack || e}`);

@@ -1389,3 +1389,38 @@ agent that built it. What was chosen where the list left it open:
   "Any distance") looked like the switch "Open now" beside them: they now carry a caret. "Filters" keeps its pill: it
   has its own icon, is pinned, and counts what is on.
 
+## 2026-11-22 — map layers; geography when zoomed out (docs/QUESTIONS_2026-11-22.md Q5–Q7)
+
+Jim, Q5: "showing real geography is awesome, having more layers in general is a future feature request for eumaps
+we get a lot. so could be the time to develop the layers already." Q6: small points at city zoom stay. Q7: saved
+stars quieter and smaller far out stay.
+
+- **What the map draws** (confirmed in the code): four OpenFreeMap styles by URL (`STYLE_URLS` in main.js: `dark`
+  the default, `liberty`, `positron`, `bright`), OpenMapTiles-schema vector tiles from `tiles.openfreemap.org/planet`,
+  MapLibre GL 5.6.0 from unpkg (bundled in the Android app). Dark or light is the person's choice of style, nothing
+  automatic. The service worker never keeps a style or a tile (network only): only the app shell.
+- **One Layers control** (`web/src/layers.js`, docs/ZOOM.md › Layers): a button on the map opens a sheet — base map
+  (Dark · Standard · Light · Bright; "Liberty" is now called Standard everywhere), six overlays, relief, the globe.
+  Nothing chosen = the map as it was.
+- **Overlays cost no request**: each is drawn from the vector tiles already fetched. First set: public transport,
+  cycling, paths and peaks, water, parks and protected areas, borders. Buildings and street-level things were left
+  for later; routes (bus lines, cycle networks, hiking trails) and contours are not in these tiles at all.
+- **Geography below zoom 10** is restyled by default (docs/ZOOM.md › Geography): the dark style drew its names in
+  grey `rgb(101,101,101)` at 10 px on `rgb(12,12,12)`, its water at `rgb(27,27,29)`, borders at 23% grey, and no
+  sea names or peaks at all — which is the complaint. Styles are read by what their layers draw, not by layer ID.
+- **Relief**: OpenFreeMap documents one relief source, the Natural Earth shaded-relief pictures its own `liberty`
+  style uses (zoom 0–6, same host, no key). So: Standard has it; on the other base maps "Relief far out" adds the
+  same pictures (off by default, and the switch says the server is asked for more). No other host is contacted.
+- **Real terrain was NOT added** (it needs a second host — a decision for Jim). The library supports hillshade
+  and 3D terrain from elevation tiles; OpenFreeMap serves none. Options, none of them checked beyond their own
+  public description — terms and limits to be read before any is used: (a) Mapterhorn (open elevation tiles, no
+  key; a young volunteer service); (b) the "Terrain Tiles" open dataset on AWS (Mapzen terrarium tiles, no key,
+  attribution list required); (c) MapTiler terrain (account + key, free tier metered: a key cannot ship in an open
+  app without a proxy). Cost in requests for any of them: elevation tiles at every zoom the map is looked at, about
+  as many again as the vector tiles (one 256/512 px picture per map tile), where the Natural Earth relief costs a
+  dozen small pictures and only far out.
+- **Globe**: MapLibre 5.6.0 has it (globe came with 5.0); offered as a switch, off by default — not seen on a
+  phone yet.
+- **Strings**: the sheet's 27 strings go through `Knowledge.t` (`words/<lang>.json` › `ui`, English where a
+  language has none): English, German, French and Japanese are written; the other 22 languages show English.
+

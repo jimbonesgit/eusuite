@@ -127,4 +127,4 @@ where the spec left them open.
   `unsure` (not loaded), never into matching. The language typed never reaches
   a server. Tests: `tests/languages.test.js`, `tests/languages.test.html`.
 
-- Zoom tiers (what is drawn, named, tappable and fetched at each zoom): `docs/ZOOM.md`. In a row of chips only what searches or filters is a chip; what opens something is a "door" (`docs/DECISIONS.md`, 2026-11-22).
+- Zoom tiers (what is drawn, named, tappable and fetched at each zoom): `docs/ZOOM.md`. Map layers (`web/src/layers.js`: base maps, overlays, geography below zoom 10 — › Geography, › Layers there): overlays are drawn ONLY from the vector tiles already loaded; a layer that needs another request or host is Jim's decision, and styles are read by what their layers draw, never by layer ID. In a row of chips only what searches or filters is a chip; what opens something is a "door" (`docs/DECISIONS.md`, 2026-11-22).
