@@ -48,6 +48,7 @@ class ClockDesk(
         FamilyClock.OP_ANSWERS -> answers(arg)
         FamilyClock.OP_METRICS -> FamilyClock.MetricsAsk.parse(arg)?.let { metrics(it) }
         FamilyClock.OP_ENTRY -> FamilyClock.parseEntry(arg, nowMs())?.let { entry(it) }
+        FamilyClock.OP_ENTRY_DELETE -> FamilyClock.parseEntryDelete(arg)?.let { entryDelete(it) }
         else -> null
     }
 
@@ -57,32 +58,82 @@ class ClockDesk(
     }.getOrDefault(emptySet())
 
     /**
-     * `clock-metrics` (docs/EUTIME.md §8): the general record's duration
-     * metrics in the order they live (DesktopRoutines.choices, the phone's
-     * RoutineCatalog order — never A–Z), or a new one, with no tile.
+     * `clock-metrics` (docs/EUTIME.md §8): the general record's duration and
+     * number metrics in the order they live (DesktopRoutines.choices, the
+     * phone's RoutineCatalog order — never A–Z), each with its type.
+     *
+     * IT ONLY LISTS, as the phone's ClockDoor: the "new" that made a metric
+     * named after the stopwatch at one tap ("Stopwatch", then "Stopwatch (2)")
+     * is gone. A new metric is made by the person in eumeter's own add chooser.
      */
-    private fun metrics(ask: FamilyClock.MetricsAsk): String {
-        val name = ask.newName
-        if (name != null) {
-            val row = Ops.createMetric(store, Ops.freeMetricName(store, name), "DURATION")
-            return FamilyClock.MetricChoice.listJson(listOf(FamilyClock.MetricChoice(row.optString("uid"), row.optString("name"), "No tile")))
+    private fun metrics(@Suppress("UNUSED_PARAMETER") ask: FamilyClock.MetricsAsk): String {
+        val rows = DesktopRoutines.choices(store).mapNotNull { c ->
+            val type = c.type.name.takeIf { it in FamilyClock.RUN_TYPES } ?: return@mapNotNull null
+            FamilyClock.MetricChoice(c.uid, c.name, c.place, type)
         }
-        val rows = DesktopRoutines.choices(store).filter { it.type == com.eumeter.ui.model.PanelInputType.DURATION }
-            .map { FamilyClock.MetricChoice(it.uid, it.name, it.place) }
         return FamilyClock.MetricChoice.listJson(rows)
     }
 
+    private fun runMetric(s: DesktopStore, uid: String, general: Boolean): JSONObject? = s.rows(T.METRICS).firstOrNull {
+        it.optString("uid") == uid && it.isLive && !it.optBoolean("isArchived") && it.optString("inputType") in FamilyClock.RUN_TYPES &&
+            (!general || it.optString("roomUid").isBlank())
+    }
+
+    /** The store an entry of [metricUid] lives in: the room in view while the person's session runs there and the metric is its own, else the main record. */
+    private fun storeOf(metricUid: String): Pair<DesktopStore, JSONObject>? {
+        val room = DesktopCapture.sessionRoom(com.eumeter.desktop.FamilyDoor.captureRoom)
+        room?.let { r -> runMetric(r, metricUid, general = false)?.let { return r to it } }
+        return runMetric(store, metricUid, general = true)?.let { store to it }
+    }
+
     /**
-     * `clock-entry`: one run of a stopwatch tied to the entry's metric — the
-     * capture door's own write (DesktopCapture.addEntry: a session room's
-     * metric into that room's store, a general one into the main record),
-     * never a new metric. The person chose the metric in eutime: the consent.
+     * `clock-entry`: one run of a stopwatch tied to the entry's metric — a
+     * session room's metric into that room's store, a general one into the
+     * main record (the capture door's rule), never a new metric. A duration
+     * metric takes the length; a number metric a number of the entry's unit;
+     * the run's tags go on the entry. With an entry uid of eutime's own the
+     * same uid again CHANGES that entry (and brings a deleted one back), as
+     * the phone's ClockDoor. The person chose the metric in eutime: the consent.
      */
     private fun entry(e: com.eumeter.common.FamilyCapture.Entry): String {
         val uid = e.metricUid ?: return FamilyClock.okJson(false, why = "metric")
-        val done = DesktopCapture.addEntry(store, e.copy(note = e.note ?: e.name), uid, com.eumeter.desktop.FamilyDoor.captureRoom)
+        // a room's own window: not the record eutime's metrics are in — not now, and never "gone" (which unties the stopwatch)
+        if (store.roomMode) return FamilyClock.okJson(false, why = "busy")
+        val (target, metric) = storeOf(uid) ?: return FamilyClock.okJson(false, why = "gone")
+        val type = metric.optString("inputType")
+        val whole: Long? = when (type) {
+            FamilyClock.TYPE_DURATION -> e.secs
+            FamilyClock.TYPE_INTEGER -> com.eumeter.common.FamilyCapture.asWhole(e.secs, e.unit)
+            else -> null
+        }
+        val number: Double? = if (type == FamilyClock.TYPE_NUMERIC) com.eumeter.common.FamilyCapture.asNumber(e.secs, e.unit) else null
+        val note = e.note ?: e.name
+        val own = e.entry?.takeIf { com.eumeter.common.FamilyCapture.wroteEntry(com.eumeter.common.EuApps.EUTIME.name, it) }
+        val had = own?.let { target.row(T.ENTRIES, it) }
+        if (had != null) {
+            if (had.optString("metricUid") != uid) return FamilyClock.okJson(false, why = "entry")
+            target.editRow(T.ENTRIES, own!!) {
+                remove("deletedAt")
+                if (whole != null) put("valueInt", whole) else remove("valueInt")
+                if (number != null) put("valueNumeric", number) else remove("valueNumeric")
+                put("timestamp", e.at)
+                if (note.isBlank()) remove("note") else put("note", note.trim())
+                e.tagsText?.let { put("tags", it) } ?: put("tags", JSONObject.NULL)
+            }
+            return FamilyClock.okJson(true, uid)
+        }
+        val row = Ops.logEntry(target, metric, valueNumeric = number, valueInt = whole, note = note, timestamp = e.at, uid = own)
+        e.tagsText?.let { tags -> target.editRow(T.ENTRIES, row.optString("uid")) { put("tags", tags) } }
+        return FamilyClock.okJson(true, uid)
+    }
+
+    /** `clock-entry-delete`: one entry eutime wrote (no other can be named), tombstoned as the log's own delete does. */
+    private fun entryDelete(entryUid: String): String {
+        val room = DesktopCapture.sessionRoom(com.eumeter.desktop.FamilyDoor.captureRoom)
+        val target = listOfNotNull(room, store).firstOrNull { it.row(T.ENTRIES, entryUid)?.isLive == true }
             ?: return FamilyClock.okJson(false, why = "gone")
-        return FamilyClock.okJson(true, done.first)
+        target.tombstone(T.ENTRIES, entryUid)
+        return FamilyClock.okJson(true, entryUid)
     }
 
     private fun kindOf(m: JSONObject) = KINDS[m.optString("inputType")]

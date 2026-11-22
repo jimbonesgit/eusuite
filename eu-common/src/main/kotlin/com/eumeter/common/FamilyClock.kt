@@ -34,15 +34,26 @@ import org.json.JSONObject
  *  - [OP_ANSWERS] arg "<fromMs>..<toMs>" → [Answer] rows: each alarm ring in
  *                 the window — answered or not, how fast, how many snoozes
  *                 (eutime's data page).
- *  - [OP_METRICS] arg [MetricsAsk] → [MetricChoice] list: eumeter's DURATION
- *                 metrics in the order they live (home page by page, then
- *                 cabinets, then no tile — never A–Z), for eutime's picker;
- *                 or a NEW duration metric by name (no tile).
+ *  - [OP_METRICS] arg [MetricsAsk] → [MetricChoice] list: the person's
+ *                 DURATION and NUMBER metrics in the order they live (home
+ *                 page by page, then cabinets, then no tile — never A–Z),
+ *                 for eutime's picker. IT NEVER MAKES A METRIC (2026-11-22:
+ *                 the old "new" made one called "Stopwatch" at a tap, and
+ *                 "Stopwatch (2)" at the next): a new metric is made in
+ *                 eumeter's own editor, by the person, with their name.
  *  - [OP_ENTRY]   arg [FamilyCapture.Entry] JSON with its metric → `{ok, uid}`:
  *                 one run of a stopwatch TIED to that metric, logged by
- *                 eumeter's own entry path (which decides the room). The
- *                 person chose the metric in eutime's picker; that is the
- *                 consent, so nothing asks again (docs/EUTIME.md §8).
+ *                 eumeter's own entry path (which decides the room): the
+ *                 length itself into a duration metric, a number of
+ *                 [FamilyCapture.Entry.unit]s into a number metric, with the
+ *                 run's own tags. The person chose the metric in eutime's
+ *                 picker; that is the consent, so nothing asks again
+ *                 (docs/EUTIME.md §8). With [FamilyCapture.Entry.entry] the
+ *                 same uid again CHANGES that entry (its value, time, note,
+ *                 tags) — and brings it back if it was deleted.
+ *  - [OP_ENTRY_DELETE] arg `{entry}` → `{ok}`: deletes one entry eutime
+ *                 wrote ([FamilyCapture.wroteEntry]; no other entry can be
+ *                 named), as a delete in eumeter's own log does.
  *
  * Replies carry their JSON under [KEY_JSON]. A null reply means "absent"
  * (eumeter not installed, older, or the caller not eutime) — eutime then
@@ -57,7 +68,20 @@ object FamilyClock {
     const val OP_ANSWERS = "clock-answers"
     const val OP_METRICS = "clock-metrics"
     const val OP_ENTRY = "clock-entry"
-    val OPS = listOf(OP_LIST, OP_EDIT, OP_ARM, OP_DELETE, OP_TIMER, OP_ANSWERS, OP_METRICS, OP_ENTRY)
+    const val OP_ENTRY_DELETE = "clock-entry-delete"
+    val OPS = listOf(OP_LIST, OP_EDIT, OP_ARM, OP_DELETE, OP_TIMER, OP_ANSWERS, OP_METRICS, OP_ENTRY, OP_ENTRY_DELETE)
+
+    /** A metric a run can go into: the length itself, or a number of minutes / seconds / hours. */
+    const val TYPE_DURATION = "DURATION"
+    const val TYPE_NUMERIC = "NUMERIC"
+    const val TYPE_INTEGER = "INTEGER"
+    val RUN_TYPES = setOf(TYPE_DURATION, TYPE_NUMERIC, TYPE_INTEGER)
+
+    /** `{entry}` — [OP_ENTRY_DELETE]'s arg, and the entry uid read back from one (null unless it is eutime's own). */
+    fun entryDeleteJson(entryUid: String): String = JSONObject().put("entry", entryUid).toString()
+    fun parseEntryDelete(arg: String?): String? = runCatching {
+        JSONObject(arg ?: return null).optString("entry").takeIf { FamilyCapture.wroteEntry(EuApps.EUTIME.name, it) }
+    }.getOrNull()
 
     const val KEY_JSON = "json"
 
@@ -355,36 +379,44 @@ object FamilyClock {
     }
 
     /**
-     * ONE OF EUMETER'S DURATION METRICS, as eutime's picker lists it
-     * ([OP_METRICS]): its record uid, its name, and WHERE IT LIVES ("Home ·
+     * ONE OF THE PERSON'S METRICS A RUN CAN GO INTO, as eutime's picker lists
+     * it ([OP_METRICS]): its record uid, its name, WHERE IT LIVES ("Home ·
      * page 1", a cabinet's path, "No tile") — the picker's groups, in the
-     * order eumeter gives them.
+     * order eumeter gives them — and its [type] ([RUN_TYPES]: a duration
+     * metric takes the length; a number metric a number of minutes, seconds
+     * or hours, the person's choice).
      */
-    data class MetricChoice(val uid: String, val name: String, val place: String = "") {
-        fun toJson(): JSONObject = JSONObject().put("uid", uid).put("name", name).apply { if (place.isNotBlank()) put("place", place) }
+    data class MetricChoice(val uid: String, val name: String, val place: String = "", val type: String = TYPE_DURATION) {
+        val number: Boolean get() = type != TYPE_DURATION
+        fun toJson(): JSONObject = JSONObject().put("uid", uid).put("name", name).apply {
+            if (place.isNotBlank()) put("place", place)
+            if (type != TYPE_DURATION) put("type", type)
+        }
         companion object {
             fun listJson(rows: List<MetricChoice>): String = JSONObject().put("metrics", JSONArray().apply { rows.forEach { put(it.toJson()) } }).toString()
             fun parseList(text: String?): List<MetricChoice>? = runCatching {
                 val a = JSONObject(text ?: return null).optJSONArray("metrics") ?: return null
                 (0 until a.length()).mapNotNull { i ->
                     val o = a.optJSONObject(i) ?: return@mapNotNull null
-                    MetricChoice(o.optString("uid").ifBlank { return@mapNotNull null }, o.optString("name"), o.optString("place", ""))
+                    MetricChoice(o.optString("uid").ifBlank { return@mapNotNull null }, o.optString("name"), o.optString("place", ""),
+                        o.optString("type").takeIf { it in RUN_TYPES } ?: TYPE_DURATION)
                 }
             }.getOrNull()
         }
     }
 
-    /** [OP_METRICS]'s arg: list them, or make a new duration metric called [name] (eumeter frees the name). */
-    data class MetricsAsk(val newName: String? = null) {
-        fun toJson(): String = JSONObject().apply { put("do", if (newName != null) "new" else "list"); newName?.let { put("name", it) } }.toString()
+    /**
+     * [OP_METRICS]'s arg: list them. Nothing else: the "new" this once took
+     * (a metric made at a tap, called "Stopwatch" when the stopwatch had no
+     * name) is refused — an older eutime that still asks gets no answer.
+     */
+    class MetricsAsk {
+        fun toJson(): String = JSONObject().put("do", "list").toString()
+        override fun equals(other: Any?) = other is MetricsAsk
+        override fun hashCode() = 1
         companion object {
             fun parse(text: String?): MetricsAsk? = runCatching {
-                val o = JSONObject(text ?: "{}")
-                when (o.optString("do", "list")) {
-                    "new" -> MetricsAsk(o.optString("name").trim().take(80).ifBlank { "Stopwatch" })
-                    "list" -> MetricsAsk()
-                    else -> null
-                }
+                if (JSONObject(text ?: "{}").optString("do", "list") == "list") MetricsAsk() else null
             }.getOrNull()
         }
     }

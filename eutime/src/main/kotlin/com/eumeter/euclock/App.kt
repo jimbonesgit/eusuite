@@ -262,7 +262,7 @@ fun ClockApp(
                             savedRecent = prefs.recentTimers, keepRecent = { prefs.recentTimers = it },
                             say = { chips.say(it) }, prefill = timerPrefill)
                         Tab.STOPWATCH -> StopwatchesPage(host, watchGrid, onPhone = true, open = { page = Page.Watch(it) },
-                            adding = newWatch, onAdding = { newWatch = it })
+                            adding = newWatch, onAdding = { newWatch = it }, records = records, clocks = ringing)
                     }
                     NavigationBar {
                         for (t in Tab.entries) NavigationBarItem(

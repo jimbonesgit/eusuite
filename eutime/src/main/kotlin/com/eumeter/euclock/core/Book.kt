@@ -31,8 +31,26 @@ data class LapRow(val run: String, val n: Int, val at: Long, val totalMs: Long, 
  * the duration metric (what its capture chooser returned), [metricName] its
  * name then, [at] when it was given. The entry itself is eumeter's.
  */
-data class Assigned(val target: String, val metricUid: String, val metricName: String, val at: Long) {
+data class Assigned(
+    val target: String, val metricUid: String, val metricName: String, val at: Long,
+    /** A NUMBER metric's unit ("min", "s", "h"); blank for a duration metric. */
+    val unit: String = "",
+    /** The uid of the entry in eumeter ([EntryUid]); blank for one given before 2026-11-22, which eutime cannot name. */
+    val entry: String = "",
+) {
     companion object { fun lapTarget(run: String, n: Int) = "$run#$n" }
+}
+
+/**
+ * A RUN CHANGED BY HAND (a mis-tap, a stopwatch left running): its length,
+ * when it began, its own tags. The end follows from the beginning, the
+ * length and the time it stood paused, so the row stays one that adds up.
+ */
+object RunEdit {
+    fun apply(r: RunRow, started: Long, elapsedMs: Long, tags: List<String>): RunRow {
+        val len = elapsedMs.coerceAtLeast(1000L)
+        return r.copy(started = started, elapsedMs = len, ended = started + len + r.pausedMs, tags = Tags.clean(tags))
+    }
 }
 
 /** Tags as eutime keeps them: trimmed, no separators inside, no blanks, no repeats (first spelling wins). */
@@ -109,6 +127,12 @@ data class Book(
         )
     }
 
+    /** An ended run changed (its length, when it began, its own tags); its id never changes. */
+    fun edit(run: String, edit: (RunRow) -> RunRow): Book = copy(runs = runs.map { if (it.id == run) edit(it).copy(id = run) else it })
+
+    /** The run is recorded nowhere any more (taken out of eumeter, or its metric is gone). */
+    fun unassign(run: String): Book = copy(assigned = assigned.filter { it.target != run })
+
     /** Deletes an ended run and its laps (the screen asks first). */
     fun delete(run: String): Book = copy(runs = runs.filter { it.id != run }, laps = laps.filter { it.run != run },
         assigned = assigned.filter { it.target != run && !it.target.startsWith("$run#") })
@@ -183,10 +207,10 @@ object BookFiles {
         listOf(it.run, it.n.toString(), it.at.toString(), it.totalMs.toString(), it.splitMs.toString())
     })
 
-    val ASSIGNED_HEADER = listOf("target", "metric_uid", "metric_name", "at")
+    val ASSIGNED_HEADER = listOf("target", "metric_uid", "metric_name", "at", "unit", "entry")
 
     fun writeAssigned(rows: List<Assigned>): String = file(ASSIGNED_HEADER, rows.map {
-        listOf(it.target, it.metricUid, it.metricName, it.at.toString())
+        listOf(it.target, it.metricUid, it.metricName, it.at.toString(), it.unit, it.entry)
     })
 
     fun readAssigned(text: String?): List<Assigned> = body(text).mapNotNull { r ->
@@ -194,7 +218,7 @@ object BookFiles {
         val at = r[3].toLongOrNull() ?: return@mapNotNull null
         // a blank uid only on a pending one (at = 0: "choose in eumeter when it stops")
         if (r[1].isBlank() && at != 0L) return@mapNotNull null
-        Assigned(r[0], r[1], r[2], at)
+        Assigned(r[0], r[1], r[2], at, r.getOrElse(4) { "" }, r.getOrElse(5) { "" })
     }
 
     fun readLaps(text: String?): List<LapRow> = body(text).mapNotNull { r ->

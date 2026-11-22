@@ -41,8 +41,8 @@ separated."
 
 | Area | What |
 |---|---|
-| **Stopwatches** | Start one with a tap; start more while others run. Each counts up, takes laps without stopping, and can be paused or ended. A running one has its own notification with Lap and Stop. |
-| **Assign, during or after** | *Replaced by §8 (2026-11-21):* a stopwatch is tied to an eumeter metric at any time, for good; each run goes in at Reset ("Record"). The general stopwatch records one run, also after the fact. |
+| **Stopwatches** | Start one with a tap; start more while others run. Each counts up, takes laps without stopping, and can be paused or ended. A running one has its own notification with its buttons (§9.7). |
+| **Assign, during or after** | *Replaced by §8 (2026-11-21) and corrected by §9 (2026-11-22):* a stopwatch is linked to any of the person's duration or number metrics, the link changed or removed at any time; **Record** puts a run there, **Reset** never does; a recorded run can be changed, moved, taken out or deleted. *(§8's words:)* a stopwatch is tied to an eumeter metric at any time, for good; each run goes in at Reset ("Record"). The general stopwatch records one run, also after the fact. |
 | **Timers** | Several at once, with quick presets. With eumeter installed, a timer can also be one of eumeter's TIMER metrics. |
 | **Alarms and reminders** | One list of everything that will ring, from eumeter's engine: next ring first, and the day ahead drawn as a strip. Editing opens the same quick-alarm editor, through the seam. |
 | **Clock** | A large face in the family look; other time zones if wanted. |
@@ -296,15 +296,19 @@ timers can". Not edge-trimming: the model changed.
    one general, unnamed **Stopwatch** for "start now, decide later".
    - Start, **Pause and Resume** always work; **Lap** while it runs.
    - **Reset** (the old Stop) ends the run and brings it back to 0 — the
-     stopwatch stays. Nothing is thrown away: the run that just ended is
-     recorded where the stopwatch is tied (3), and kept on the stopwatch as
-     its **last run** either way, with its laps.
+     stopwatch stays. The run is kept on the stopwatch as its **last run**,
+     with its laps, and goes nowhere else. *Corrected 2026-11-22 (§9): Reset
+     on a linked stopwatch used to BE the record; it never records now.*
    - **No history of every run by default.** eutime keeps each
      stopwatch's last run only. The record lives in eumeter when the
      stopwatch is tied. "Keep every run here too" (Settings, off) keeps all
      of them, as before. Runs kept before this change stay, as **Earlier
      runs** (nothing on the phone is lost).
-3. **Tied to an eumeter metric, at any time, for good.** On any stopwatch,
+3. *(Superseded by §9, 2026-11-22: the link is changed and removed freely,
+   Record is its own act, any duration or number metric can be picked, and
+   nothing is ever made from the picker. Kept here as what was built on
+   2026-11-21.)*
+   **Tied to an eumeter metric, at any time, for good.** On any stopwatch,
    running or not, **Record into eumeter…** opens the family's metric
    picker right then (FoldedGroups: groups by where things live — home page
    by page, then cabinets, then no tile; search; never A–Z) with **New
@@ -341,7 +345,7 @@ timers can". Not edge-trimming: the model changed.
    timers itself and rings them with its own engine; when eumeter arrives
    they are handed to it. Stopwatches and timers are one design: the same
    grid (ui-core's `PagedTileGrid`, hold to arrange, eumeter's edit mode),
-   the same tile (name, time, one play/pause button), a tap opens the item.
+   the same tile, a tap opens the item. *(The tile's face: §9.)*
 5. **Next is the next thing that will happen**, never a container: "Next:
    Take pills · 18:00". A reminder manager is a group; its lines are the
    entries (core `Upcoming`). The Alarms list draws a manager as a group
@@ -379,3 +383,109 @@ capture-activity round trip), the desktop's own stopwatch screens (one set
 in shared/ now). No ring path changed; the own engine's clock-use rows gained
 the name (`OwnEngine.row`, written after the sound has stopped, as before).
 
+## 9. Corrections (2026-11-22): the acts are on the tile; the link is the person's
+
+Jim, 2026-11-22, after using the phone build: "these tiles have none of the
+features I keep asking for … what good is a panel when nothing is at all
+useful unless you click it"; "you can't change what a metric was? Misclicks
+ever happen?"; "now I have a stopwatch metric that eutime forced on me,
+couldn't undo … then even worse it just adds 'stopwatch 2' again"; "why are
+tags for a whole metric but can't for any given run? Or delete or change
+history?"; "stopwatch on notif area has resume and record but not cancel";
+"seems like can't cancel at all until delinking from a metric". Each was a
+choice made in §8, not a constraint. What changed:
+
+1. **A tile carries its acts on its face** (shared `ClockTile`, `TileActs`).
+   A stopwatch: Start / Pause / Resume, **Lap**, **Record** (linked) or
+   **Record into…** (opens the picker right there), **Reset**; at rest,
+   **Record last** while its last run is recorded nowhere. A timer: Start /
+   Pause / Resume, **+1 min**, **Stop** (with eumeter, which keeps the run),
+   **Reset**. By size, as eumeter's own tiles come down: every act by its
+   word when they fit (two rows on a tall tile), by its icon when they don't
+   (the usual half-width tile holds all four), the most used kept when even
+   the icons don't (start/pause, Reset, Record, Lap, in that order); a
+   two-row tile puts them beside the time; a one-row tile is the time alone
+   and a tap is the switch. One list per kind (`WatchActs`, `TimerActs`,
+   plain and tested) is read by the tile, the page and the notification, so
+   none lacks what another has. Opening a tile is for depth only.
+2. **Reset never records; Record is its own act.** Until now a linked
+   stopwatch had no Reset at all: the one button said "Record", so a run
+   could not be let go without unlinking first (on the tile, the page and the
+   notification alike). `WatchBook.reset` ends the run into the stopwatch's
+   last run and nothing else; `WatchBook.record` also queues it for the
+   linked metric. A Reset meant as a Record is one tap from put right
+   ("Record last" on the tile, "Record into <metric>" under Last run).
+3. **The link is set, changed and removed freely.** "Record into…" lists ANY
+   of the person's duration or number metrics (`clock-metrics` now carries
+   each one's type). A duration metric takes the length; a number metric
+   asks one thing more — minutes, seconds or hours — showing what the number
+   would be (`Tie.unit`; eumeter converts: two decimals into a NUMERIC
+   metric, a whole number into an INTEGER one). **Change** and **Remove**
+   stand beside the link (Remove asks nothing: nothing in eumeter changes).
+   The picker's **Don't record** is the way out that isn't another metric.
+4. **Nothing is ever made from eutime.** The picker's first row used to be
+   *New duration metric "<stopwatch's name>"*: one tap made a DURATION metric
+   in eumeter through `clock-metrics {do:"new"}`, named "Stopwatch" for the
+   general stopwatch, with no ask and no undo; a second tap made "Stopwatch
+   (2)" (eumeter's `freeName`), because the door made a new one each time
+   rather than look for the first. That ask is gone from eu-common
+   (`MetricsAsk` only lists; a "new" from an older eutime gets no answer),
+   from eumeter's `ClockDoor` and from desktop `ClockDesk`. **New metric in
+   eumeter…** opens eumeter's own create form (`eu://eumeter/metric/new?do=new`;
+   desktop: its add chooser): the person makes it the normal way, with their
+   name and every field, and it then stands on top of the picker ("Just
+   made"). When a linked metric is archived or deleted in eumeter, the next
+   record gets "gone": every stopwatch linked there is unlinked, the run
+   stays as the last run, nothing is made in its place.
+5. **A run is the person's to change.** Each run has ITS OWN tags (sent as
+   the entry's tags, eumeter's own field; no longer words in the note; the
+   stopwatch's tags are what a new run starts with). **Change this run**
+   (its length, when it began — ui-core's `EntryTimeField` — its tags) and
+   **Delete it** stand on a stopwatch's last run and on every kept run
+   (Earlier runs). Where the run is recorded: **Move…** to another metric,
+   **Take out** of eumeter again.
+6. **Changes reach eumeter's entries.** A run's entry is written under a uid
+   worked out from the run and the metric (`FamilyCapture.entryUid`:
+   `eutime-<run>@<metric uid>`), so: sending a run twice is one entry;
+   `clock-entry` with that uid again CHANGES the entry (value, time, note,
+   tags; a deleted one comes back); the new `clock-entry-delete` removes it —
+   and only an entry of that shape can be named, so eutime can change or
+   delete nothing it did not write. Removals wait for eumeter like runs do
+   (`WatchBook.removals`, kept in `watches.json`). eutime shows "Record
+   into…" only to an eumeter that offers `clock-entry-delete`, so an older
+   one is never sent a run it would misread. **Limit, said on the screen:** a
+   run recorded before 2026-11-22 has an entry with a uid eutime does not
+   know; it is changed or deleted in eumeter, and eutime says so.
+7. **Notifications.** A stopwatch's: Pause/Resume · Record (linked) · Reset —
+   Android shows three, so on a linked running stopwatch Lap is on the tile
+   and the page. An own timer's (eumeter absent) had no buttons: Pause /
+   Resume · Cancel. eumeter's own running-timer notification (TimerEngine,
+   when eumeter rings) is unchanged: see the open question below.
+8. **The start screen's mark.** eutime named no start-screen icon, so
+   Android 12+ took the launcher icon through its icon factory (a bitmap at
+   launcher size, shown larger). `values-v31/themes.xml` names the vector
+   mark itself (`windowSplashScreenAnimatedIcon`), drawn at the size shown.
+
+**Open (for Jim):** (a) eumeter's own timer notification has Pause and
+"Stop" / "Stop and record" but no Discard; adding it is in eumeter's
+TimerEngine, left alone under "do not change the ring path". (b) Runs older
+than a stopwatch's last one are in eutime only while "Keep every run here" is
+on (off by default, §8.2); with it off they are changed in eumeter's own data
+page. (c) eumeter's capture ask (`CaptureActivity` / `DesktopCapture`, no
+family app calls its `entry` kind any more) still offers "A new duration
+metric “<name>”" as a line the person can pick.
+
+**Built (2026-11-22), compiled and unit-tested, never run on a device:**
+eu-common `FamilyCapture` (entry tags, unit, uid), `FamilyClock`
+(`clock-entry-delete`, `MetricChoice.type`, `MetricsAsk` lists only);
+eumeter `ClockDoor`, `MainActivity` (the `do=new` link), desktop `ClockDesk`,
+`HomeScreen` (the same link); eutime core `Watches.kt` (`Tie.unit`,
+reset/record, `recordLast` as a move, `unrecordLast`, `editLast`,
+`deleteLast`, `removals`, `RunEntry`), `WatchKeeper.kt` (`record`, `editRun`,
+`unrecord`, `deleteRun`, the removal queue), `Book.kt` (`RunEdit`, `Assigned`
+unit + entry); shared `Watches.kt`, `TimersTab.kt`, `Clocks.kt`; phone
+`Notifier`, `ActionReceiver`, `OwnEngine.showTimers`, `Ringing`, `Eumeter`,
+`ClockStore`; desktop `DeskStore`, `DeskClocks`, `Main`. Tests:
+`WatchBookTest`, `WatchKeeperTest`, `TileActsTest` (eutime, also run by
+eutime-desktop), `FamilyClockTest`, `ClockDeskTieTest`. The alarm and timer
+ring path is unchanged.

@@ -18,10 +18,14 @@ import java.util.Date
 /**
  * A RUNNING STOPWATCH IN THE NOTIFICATIONS, one each, quietly: a silent
  * channel, the system's own chronometer doing the ticking (eutime posts
- * once per change, never per second), and its buttons — Lap, Pause and
- * Reset (a paused one: Resume and Reset; "Record" for a stopwatch tied to
- * eumeter, which is what its reset then does). Several running are one group, so they fold
- * together in the shade.
+ * once per change, never per second), and its buttons — the stopwatch's own
+ * acts (shared WatchActs, the list its tile and its page show): running,
+ * Pause · Record · Reset (Lap in place of Record on one with no link);
+ * paused, Resume · Record · Reset. RESET IS ALWAYS THERE: until 2026-11-22
+ * a linked stopwatch's notification had Resume and Record and no way to let
+ * the run go without opening eutime. Android shows three buttons at most,
+ * so on a linked running stopwatch Lap is on the tile and the page.
+ * Several running are one group, so they fold together in the shade.
  *
  * Not a foreground service: nothing needs to stay alive for a stopwatch to be
  * right, so the notification only shows it. On recent Android a person can
@@ -40,7 +44,7 @@ object Notifier {
     private fun channel(nm: NotificationManager) {
         if (nm.getNotificationChannel(CHANNEL) != null) return
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Running stopwatches", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "Each running stopwatch, with Lap and Stop"
+            description = "Each running stopwatch, with its buttons"
             setShowBadge(false)
             setSound(null, null)
             enableVibration(false)
@@ -77,7 +81,6 @@ object Notifier {
     private fun build(ctx: Context, w: Watch, now: com.eumeter.euclock.core.Mark): Notification {
         val sw = w.run!!
         val elapsed = sw.elapsed(now)
-        val resetWord = if (w.tie != null) "Record" else "Reset"
         val started = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(sw.started.wall))
         val laps = sw.laps().size
         val b = Notification.Builder(ctx, CHANNEL)
@@ -97,15 +100,20 @@ object Notifier {
                     if (laps > 0) append(" · lap ${laps + 1}")
                     w.tie?.let { append(" · into ${it.metricName}") }
                 })
-                .addAction(action(ctx, w.id, ActionReceiver.LAP, "Lap"))
-                .addAction(action(ctx, w.id, ActionReceiver.PAUSE, "Pause"))
-                .addAction(action(ctx, w.id, ActionReceiver.STOP, resetWord))
         } else {
             b.setShowWhen(false)
-                .setContentText("Paused at ${TimeText.watch(elapsed)} · started $started")
-                .addAction(action(ctx, w.id, ActionReceiver.RESUME, "Resume"))
-                .addAction(action(ctx, w.id, ActionReceiver.STOP, resetWord))
+                .setContentText("Paused at ${TimeText.watch(elapsed)} · started $started" + (w.tie?.let { " · into ${it.metricName}" } ?: ""))
         }
+        // three buttons at most: the ones kept first on a narrow tile (WatchActs.keep), in the tile's order
+        val linked = w.tie != null
+        val acts = WatchActs.of(w, records = linked).filter { it.kind != WatchActs.LINK }
+        val shown = acts.sortedBy { it.keep }.take(3).toSet()
+        for (a in acts) if (a in shown) b.addAction(action(ctx, w.id, when (a.kind) {
+            WatchActs.TOGGLE -> if (w.running) ActionReceiver.PAUSE else ActionReceiver.RESUME
+            WatchActs.LAP -> ActionReceiver.LAP
+            WatchActs.RECORD -> ActionReceiver.RECORD
+            else -> ActionReceiver.RESET
+        }, a.word))
         return b.build()
     }
 

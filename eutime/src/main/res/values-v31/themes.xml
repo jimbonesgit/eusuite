@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ draws its own start screen. Left alone, it takes the launcher icon through the system's
+         icon factory: a bitmap made at launcher-icon size, then shown several times larger (grainy;
+         Jim, 2026-11-22). Named here, the mark is drawn from its vector at the size it is shown.
+         The mark (C2, drawable/ic_launcher_foreground.xml) sits inside the centre two thirds of its
+         108 dp box, which is what the start screen shows of an icon with no background of its own. -->
+    <style name="Theme.Euclock" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground">@color/window_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+    </style>
+</resources>

@@ -388,6 +388,12 @@ class OwnEngine private constructor(private val app: Context) {
             val due = t.run.dueAt
             if (due != null) b.setUsesChronometer(true).setChronometerCountDown(true).setWhen(due).setShowWhen(true)
             else b.setShowWhen(false).setContentText("Paused · " + com.eumeter.euclock.core.TimeText.watch(t.run.remainingMs(now) ?: 0L, tenths = false) + " left")
+            // its acts in the shade (2026-11-22: it had none, so a running timer could only be stopped by opening eutime)
+            fun act(what: String, word: String) = Notification.Action.Builder(null, word, PendingIntent.getBroadcast(app, (t.id + what).hashCode(),
+                Intent(app, ActionReceiver::class.java).setAction(what).putExtra(ActionReceiver.EXTRA_ID, t.id),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
+            if (due != null) b.addAction(act(ActionReceiver.TIMER_PAUSE, "Pause")) else b.addAction(act(ActionReceiver.TIMER_RESUME, "Resume"))
+            b.addAction(act(ActionReceiver.TIMER_CANCEL, "Cancel"))
             nm.notify(5000 + (t.id.hashCode() and 0xFFFFFF), b.build())
         }
     }

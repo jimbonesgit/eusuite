@@ -286,6 +286,13 @@ open class MainActivity : ComponentActivity() {
             ?.takeIf { it.app == com.eumeter.common.EuApps.EUMETER.name && it.id.isNotBlank() }
             ?.let { link ->
                 intent?.data = null
+                // A NEW METRIC, MADE THE NORMAL WAY (eu://eumeter/metric/new?do=new — eutime's "New metric
+                // in eumeter…"): eumeter's own create form, every field and the name the person's. Nothing
+                // is made by the link; leaving the form makes nothing.
+                if (link.kind == "metric" && link.params["do"] == "new") {
+                    pendingRoute.value = com.eumeter.app.ui.navigation.Screen.CreateMetric.baseRoute
+                    return@let
+                }
                 lifecycleScope.launch(Dispatchers.IO) {
                     val m = runCatching { metricDaoForLinks.getAllLiveSuspend() }.getOrDefault(emptyList())
                         .firstOrNull { it.uid == link.id } ?: return@launch

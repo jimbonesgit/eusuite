@@ -20,9 +20,10 @@ import java.nio.file.Files
 
 /**
  * EUTIME'S STOPWATCH TIE, ANSWERED BY EUMETER DESKTOP (docs/EUTIME.md §8):
- * `clock-metrics` lists the duration metrics (and makes one), `clock-entry`
- * puts a tied run in with its name in the note — never a new metric, never
- * into a metric that is gone.
+ * `clock-metrics` lists the duration and number metrics (and never makes
+ * one), `clock-entry` puts a tied run in with its name in the note — never a
+ * new metric, never into a metric that is gone — and changes it again by its
+ * own uid; `clock-entry-delete` removes one eutime wrote.
  */
 class ClockDeskTieTest {
     private lateinit var folder: File
@@ -33,16 +34,47 @@ class ClockDeskTieTest {
     private fun desk(s: DesktopStore) = ClockDesk(s, DesktopTimers({ listOf(s) }, CoroutineScope(Dispatchers.Unconfined),
         loadRuns = { null }, saveRuns = {}, notifier = { _, _, _ -> }))
 
-    @Test fun `the picker lists duration metrics only and can make one`() {
+    @Test fun `the picker lists the duration and number metrics and never makes one`() {
         val s = DesktopStore(folder, "desk").also { it.load() }
         val reading = Ops.createMetric(s, "Reading", "DURATION")
-        Ops.createMetric(s, "Mood", "NUMERIC")
+        val minutes = Ops.createMetric(s, "Minutes read", "NUMERIC")
+        Ops.createMetric(s, "Did it", "BOOLEAN")
         val d = desk(s)
         val list = FamilyClock.MetricChoice.parseList(d.answer(FamilyClock.OP_METRICS, FamilyClock.MetricsAsk().toJson()))!!
-        assertEquals(listOf(reading.getString("uid")), list.map { it.uid })
-        val made = FamilyClock.MetricChoice.parseList(d.answer(FamilyClock.OP_METRICS, FamilyClock.MetricsAsk("Piano").toJson()))!!.single()
-        assertEquals("Piano", made.name)
-        assertEquals(2, FamilyClock.MetricChoice.parseList(d.answer(FamilyClock.OP_METRICS, FamilyClock.MetricsAsk().toJson()))!!.size)
+        assertEquals(setOf(reading.getString("uid"), minutes.getString("uid")), list.map { it.uid }.toSet())
+        assertEquals(FamilyClock.TYPE_NUMERIC, list.first { it.uid == minutes.getString("uid") }.type)
+        // the old ask that made a metric named after the stopwatch: no answer, nothing made (twice: no "Stopwatch (2)" either)
+        val before = s.rows(com.eumeter.desktop.model.T.METRICS).size
+        assertEquals(null, d.answer(FamilyClock.OP_METRICS, "{\"do\":\"new\",\"name\":\"Stopwatch\"}"))
+        assertEquals(null, d.answer(FamilyClock.OP_METRICS, "{\"do\":\"new\"}"))
+        assertEquals(before, s.rows(com.eumeter.desktop.model.T.METRICS).size)
+        assertFalse(s.rows(com.eumeter.desktop.model.T.METRICS).any { it.optString("name").startsWith("Stopwatch") })
+    }
+
+    @Test fun `a run goes into a number metric as minutes, with its tags, and can be changed and deleted`() {
+        val s = DesktopStore(folder, "desk").also { it.load() }
+        val minutes = Ops.createMetric(s, "Minutes read", "NUMERIC")
+        val uid = minutes.getString("uid")
+        val d = desk(s)
+        val own = FamilyCapture.entryUid("eutime", "run-1", uid)
+        val e = FamilyCapture.Entry(secs = 754, at = 2_000_000L, metricUid = uid, name = "Reading", tags = listOf("evening"), unit = FamilyCapture.UNIT_MINUTES, entry = own)
+        assertTrue(FamilyClock.parseOk(d.answer(FamilyClock.OP_ENTRY, FamilyClock.entryJson(e)))!!.ok)
+        // sent twice (a reply lost): still one entry
+        assertTrue(FamilyClock.parseOk(d.answer(FamilyClock.OP_ENTRY, FamilyClock.entryJson(e)))!!.ok)
+        val row = s.entriesOf(uid).single()
+        assertEquals(12.57, row.optDouble("valueNumeric"), 0.0001)
+        assertEquals("evening", row.optString("tags"))
+        // the run edited in eutime: the same entry, changed
+        assertTrue(FamilyClock.parseOk(d.answer(FamilyClock.OP_ENTRY, FamilyClock.entryJson(e.copy(secs = 600, at = 3_000_000L, tags = listOf("night")))))!!.ok)
+        val changed = s.entriesOf(uid).single()
+        assertEquals(10.0, changed.optDouble("valueNumeric"), 0.0001)
+        assertEquals(3_000_000L, changed.optLong("timestamp"))
+        assertEquals("night", changed.optString("tags"))
+        // deleted in eutime: gone from the metric; only an entry eutime wrote can be named
+        assertEquals(null, d.answer(FamilyClock.OP_ENTRY_DELETE, FamilyClock.entryDeleteJson("0123456789abcdef0123456789abcdef")))
+        assertTrue(FamilyClock.parseOk(d.answer(FamilyClock.OP_ENTRY_DELETE, FamilyClock.entryDeleteJson(own)))!!.ok)
+        assertTrue(s.entriesOf(uid).isEmpty())
+        assertEquals("gone", FamilyClock.parseOk(d.answer(FamilyClock.OP_ENTRY_DELETE, FamilyClock.entryDeleteJson(own)))!!.why)
     }
 
     @Test fun `a tied run goes in with its name, never anywhere else`() {

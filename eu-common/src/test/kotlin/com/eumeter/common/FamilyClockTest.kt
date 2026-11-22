@@ -1,6 +1,7 @@
 package com.eumeter.common
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -167,10 +168,39 @@ class FamilyClockTest {
         assertNull(FamilyClock.MetricChoice.parseList("not json"))
     }
 
-    @Test fun metricsAsksRoundTrip() {
+    @Test fun metricsAsksOnlyList() {
         assertEquals(FamilyClock.MetricsAsk(), FamilyClock.MetricsAsk.parse(FamilyClock.MetricsAsk().toJson()))
-        assertEquals(FamilyClock.MetricsAsk("Reading"), FamilyClock.MetricsAsk.parse(FamilyClock.MetricsAsk("Reading").toJson()))
         assertNull(FamilyClock.MetricsAsk.parse("{\"do\":\"drop\"}"))
+        // the old "new" (a metric made at a tap, "Stopwatch" when the stopwatch had no name) is no ask at all
+        assertNull(FamilyClock.MetricsAsk.parse("{\"do\":\"new\",\"name\":\"Stopwatch\"}"))
+        assertNull(FamilyClock.MetricsAsk.parse("{\"do\":\"new\"}"))
+    }
+
+    @Test fun aNumberMetricSaysItsType() {
+        val rows = listOf(FamilyClock.MetricChoice("n", "Minutes read", "Home · page 1", FamilyClock.TYPE_NUMERIC), FamilyClock.MetricChoice("d", "Reading"))
+        val back = FamilyClock.MetricChoice.parseList(FamilyClock.MetricChoice.listJson(rows))!!
+        assertEquals(rows, back)
+        assertTrue(back[0].number); assertFalse(back[1].number)
+    }
+
+    @Test fun aRunsEntryCarriesItsTagsUnitAndOwnUid() {
+        val uid = FamilyCapture.entryUid("eutime", "run-1", "m1")
+        val e = FamilyCapture.Entry(secs = 754, at = 2_000_000L, metricUid = "m1", name = "Reading", tags = listOf("evening", "novel"),
+            unit = FamilyCapture.UNIT_MINUTES, entry = uid)
+        assertEquals(e, FamilyClock.parseEntry(FamilyClock.entryJson(e)))
+        assertEquals("evening, novel", e.tagsText)
+        assertEquals(12.57, FamilyCapture.asNumber(754, FamilyCapture.UNIT_MINUTES), 0.0001)
+        assertEquals(754.0, FamilyCapture.asNumber(754, FamilyCapture.UNIT_SECONDS), 0.0001)
+        assertEquals(13L, FamilyCapture.asWhole(754, FamilyCapture.UNIT_MINUTES))
+        assertEquals(0.21, FamilyCapture.asNumber(754, FamilyCapture.UNIT_HOURS), 0.0001)
+    }
+
+    @Test fun onlyAnEntryEutimeWroteCanBeNamedForDeletion() {
+        val uid = FamilyCapture.entryUid("eutime", "run-1", "m1")
+        assertEquals(uid, FamilyClock.parseEntryDelete(FamilyClock.entryDeleteJson(uid)))
+        assertNull(FamilyClock.parseEntryDelete(FamilyClock.entryDeleteJson("0123456789abcdef0123456789abcdef")))
+        assertNull(FamilyClock.parseEntryDelete("{}"))
+        assertTrue(FamilyCapture.wroteEntry("eutime", uid)); assertFalse(FamilyCapture.wroteEntry("eufiles", uid))
     }
 
     @Test fun aTiedEntryCarriesItsNameAndNeedsItsMetric() {

@@ -4,15 +4,31 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * A STOPWATCH'S TIE TO AN EUMETER METRIC (docs/EUTIME.md §8): the metric's
- * record uid and its name when it was chosen. Set at any time — while it
- * runs, paused, at 0 — and kept: every run of the stopwatch becomes an entry
- * there when it is reset, until the tie is changed or removed.
+ * A STOPWATCH'S LINK TO ONE OF THE PERSON'S EUMETER METRICS (docs/EUTIME.md
+ * §8): the metric's record uid, its name when it was chosen, and — for a
+ * NUMBER metric — what one of its numbers is ([unit]: "min", "s" or "h";
+ * blank for a duration metric, which takes the length itself). Set at any
+ * time, CHANGED at any time, REMOVED at any time. It never makes a metric.
  */
-data class Tie(val metricUid: String, val metricName: String)
+data class Tie(val metricUid: String, val metricName: String, val unit: String = "") {
+    /** "Reading" · "Minutes read (minutes)". */
+    val words: String get() = if (unit.isBlank()) metricName else "$metricName (${unitWords(unit)})"
+
+    companion object {
+        fun unitWords(unit: String): String = when (unit) { "s" -> "seconds"; "h" -> "hours"; else -> "minutes" }
+    }
+}
 
 /** A finished run on its way to eumeter: sent as soon as eumeter answers, then gone from here (the record is eumeter's). */
-data class Outgoing(val watch: String, val run: RunRow, val laps: List<LapRow>, val tie: Tie)
+data class Outgoing(val watch: String, val run: RunRow, val laps: List<LapRow>, val tie: Tie) {
+    /** The uid of the entry this run is in [tie]'s metric: the same run sent again changes that entry, never adds one. */
+    val entryUid: String get() = EntryUid.of(run.id, tie.metricUid)
+}
+
+/** The eumeter entry a run became (eu-common FamilyCapture.entryUid, as eutime). */
+object EntryUid {
+    fun of(runId: String, metricUid: String): String = com.eumeter.common.FamilyCapture.entryUid(com.eumeter.common.EuApps.EUTIME.name, runId, metricUid)
+}
 
 /**
  * ONE STOPWATCH YOU KEEP (Jim, 2026-11-21: "let stopwatches persist over
@@ -23,10 +39,16 @@ data class Outgoing(val watch: String, val run: RunRow, val laps: List<LapRow>, 
  *
  *  - [run]: the run in progress (running or paused), or null when it reads 0.
  *  - [last]: the run that ended last, with its laps — kept for every
- *    stopwatch, so a reset never throws a run away. [lastInto] = the metric
- *    it was recorded into ("" = not recorded).
- *  - [tie]: where every run goes (null = nowhere: the last run waits here to
- *    be recorded by hand, or not).
+ *    stopwatch, so a reset never throws a run away; it can be changed (its
+ *    length, when it began, its own tags), recorded, moved to another metric,
+ *    taken out of eumeter again, or deleted.
+ *  - [lastTie]: the metric the last run is recorded in (null = not
+ *    recorded), and [lastEntry] the uid of its entry there ("" for a run
+ *    recorded before 2026-11-22, whose entry eutime cannot name: that one is
+ *    changed in eumeter).
+ *  - [tie]: where **Record** puts a run (null = nowhere). RESET NEVER RECORDS,
+ *    linked or not: until 2026-11-22 a linked stopwatch had no Reset at all,
+ *    only "Record", so a run could not be let go without unlinking first.
  */
 data class Watch(
     val id: String,
@@ -36,7 +58,8 @@ data class Watch(
     val run: Stopwatch? = null,
     val last: RunRow? = null,
     val lastLaps: List<LapRow> = emptyList(),
-    val lastInto: String = "",
+    val lastTie: Tie? = null,
+    val lastEntry: String = "",
     val created: Long = 0L,
 ) {
     val general: Boolean get() = id == GENERAL
@@ -44,7 +67,10 @@ data class Watch(
     val paused: Boolean get() = run?.paused == true
     fun elapsed(now: Mark): Long = run?.elapsed(now) ?: 0L
 
-    /** What it is called in a line: its name, or "Stopwatch" for the general one. */
+    /** The name of the metric the last run is recorded in ("" = not recorded). */
+    val lastInto: String get() = lastTie?.metricName.orEmpty()
+
+    /** What it is called in a line: its name, or "Stopwatch" for the general one (a word on a tile, never the name of anything made). */
     val title: String get() = name.ifBlank { "Stopwatch" }
 
     companion object {
@@ -58,7 +84,12 @@ data class Watch(
  * ([outbox]). Plain values: every change returns a new book, which the store
  * writes at once. The general stopwatch is always first ([of]).
  */
-data class WatchBook(val watches: List<Watch> = listOf(Watch(Watch.GENERAL)), val outbox: List<Outgoing> = emptyList()) {
+data class WatchBook(
+    val watches: List<Watch> = listOf(Watch(Watch.GENERAL)),
+    val outbox: List<Outgoing> = emptyList(),
+    /** Entries of eutime's own to take out of eumeter (a run deleted here, or moved to another metric), by entry uid. */
+    val removals: List<String> = emptyList(),
+) {
 
     fun watch(id: String): Watch? = watches.firstOrNull { it.id == id }
     /** Runs of [id] still on their way to eumeter. */
@@ -92,59 +123,125 @@ data class WatchBook(val watches: List<Watch> = listOf(Watch(Watch.GENERAL)), va
     fun lap(id: String, now: Mark) = change(id) { w -> w.copy(run = w.run?.lap(now)) }
 
     /**
-     * RESET (the old Stop): the run ends and the stopwatch reads 0 again; the
-     * stopwatch stays. The run becomes [Watch.last] (with its laps) and, when
-     * the stopwatch is tied, joins the [outbox] for eumeter. A run under a
-     * second is no run (a doubled tap): it just goes. Returns the new book and
-     * the run that ended (null when there was none), for a kept history.
+     * RESET: the run ends and the stopwatch reads 0 again; the stopwatch
+     * stays. The run becomes [Watch.last] (with its laps) and goes NOWHERE
+     * else — a linked stopwatch's too: letting a run go never needs the link
+     * removed first. A run under a second is no run (a doubled tap): it just
+     * goes. Returns the new book and the run that ended (null when there was
+     * none), for a kept history.
      */
-    fun reset(id: String, now: Mark, zoneMin: Int): Pair<WatchBook, Pair<RunRow, List<LapRow>>?> {
+    fun reset(id: String, now: Mark, zoneMin: Int): Pair<WatchBook, Pair<RunRow, List<LapRow>>?> = end(id, now, zoneMin, record = false)
+
+    /**
+     * RECORD: as [reset], and the run joins the [outbox] for the metric the
+     * stopwatch is linked to (an unlinked one: exactly a reset).
+     */
+    fun record(id: String, now: Mark, zoneMin: Int): Pair<WatchBook, Pair<RunRow, List<LapRow>>?> = end(id, now, zoneMin, record = true)
+
+    private fun end(id: String, now: Mark, zoneMin: Int, record: Boolean): Pair<WatchBook, Pair<RunRow, List<LapRow>>?> {
         val w = watch(id) ?: return this to null
         val sw = w.run?.end(now) ?: return this to null
         val endAt = sw.endedAt ?: now
         val elapsed = sw.elapsed(endAt)
-        val cleared = change(id) { it.copy(run = null) }
+        // the general stopwatch is "start now, decide later": a metric chosen for it is for that one run
+        val cleared = change(id) { it.copy(run = null, tie = if (it.general) null else it.tie) }
         if (elapsed < 1000) return cleared to null
         val row = RunRow(sw.id, sw.started.wall, endAt.wall, elapsed, sw.pausedMs(endAt), zoneMin, w.name, w.tags)
         val laps = sw.laps().map { LapRow(sw.id, it.n, it.at.wall, it.totalMs, it.splitMs) }
-        val next = cleared.change(id) { it.copy(last = row, lastLaps = laps, lastInto = "") }
-        val out = if (w.tie != null) next.copy(outbox = next.outbox + Outgoing(id, row, laps, w.tie)) else next
-        // the general stopwatch is "start now, decide later": a metric chosen for it is for that one run
-        return (if (w.general) out.tie(id, null) else out) to (row to laps)
+        val next = cleared.change(id) { it.copy(last = row, lastLaps = laps, lastTie = null, lastEntry = "") }
+        val out = if (record && w.tie != null) next.copy(outbox = next.outbox + Outgoing(id, row, laps, w.tie)) else next
+        return out to (row to laps)
     }
 
     /**
-     * Tied to [tie] for good (null: untied). A run in progress goes there when
-     * it is reset. On the general stopwatch it is for the run in progress only.
+     * Linked to [tie] (null: the link removed — nothing in eumeter changes).
+     * A run in progress goes there when it is recorded. On the general
+     * stopwatch it is for the run in progress only.
      */
     fun tie(id: String, tie: Tie?): WatchBook = change(id) { it.copy(tie = tie) }
 
+    /** The run [runId] on its way into [tie], once (a second ask for the same run replaces the first). */
+    private fun queue(watch: String, run: RunRow, laps: List<LapRow>, tie: Tie): WatchBook =
+        copy(outbox = outbox.filter { it.run.id != run.id } + Outgoing(watch, run, laps, tie))
+
+    /** The entry [entryUid] is to be taken out of eumeter (nothing for a blank uid: an entry eutime cannot name). */
+    private fun unqueue(entryUid: String): WatchBook =
+        if (entryUid.isBlank() || entryUid in removals) this else copy(removals = removals + entryUid)
+
     /**
-     * "Record this run into…": the stopwatch's last run, once, into [tie]
-     * (the general stopwatch's way, and any untied one's). Nothing when it
-     * was recorded already or is on its way.
+     * "Record this run into…": the stopwatch's last run into [tie]. Recorded
+     * there already: nothing. Recorded in ANOTHER metric (a mis-tap, a change
+     * of mind): it is taken out of that one and put into this one.
      */
     fun recordLast(id: String, tie: Tie): WatchBook {
         val w = watch(id) ?: return this
         val last = w.last ?: return this
-        if (w.lastInto.isNotBlank() || outbox.any { it.run.id == last.id }) return this
-        return copy(outbox = outbox + Outgoing(id, last, w.lastLaps, tie))
+        val waiting = outbox.firstOrNull { it.run.id == last.id }
+        if (waiting != null && waiting.tie == tie) return this
+        if (waiting == null && w.lastTie?.metricUid == tie.metricUid && w.lastTie.unit == tie.unit) return this
+        val moved = if (w.lastTie != null && w.lastTie.metricUid != tie.metricUid) unqueue(w.lastEntry) else this
+        return moved.change(id) { if (it.lastTie?.metricUid == tie.metricUid) it else it.copy(lastTie = null, lastEntry = "") }
+            .queue(id, last, w.lastLaps, tie)
     }
 
-    /** An earlier run (the kept history) into [tie], once. */
-    fun recordRun(run: RunRow, laps: List<LapRow>, tie: Tie): WatchBook =
-        if (outbox.any { it.run.id == run.id }) this else copy(outbox = outbox + Outgoing("", run, laps, tie))
-
-    /** eumeter took run [runId]: off the outbox, and the stopwatch's last run says where it went. */
-    fun sent(runId: String, metricName: String): WatchBook = copy(
-        outbox = outbox.filter { it.run.id != runId },
-        watches = watches.map { w -> if (w.last?.id == runId) w.copy(lastInto = metricName) else w },
-    )
+    /** The last run taken out of eumeter again (and off the queue): it stays here as the last run, recorded nowhere. */
+    fun unrecordLast(id: String): WatchBook {
+        val w = watch(id) ?: return this
+        val last = w.last ?: return this
+        return copy(outbox = outbox.filter { it.run.id != last.id }).unqueue(w.lastEntry)
+            .change(id) { it.copy(lastTie = null, lastEntry = "") }
+    }
 
     /**
-     * eumeter no longer has the metric (archived, deleted): the run comes off
-     * the outbox — the stopwatch keeps it as its last run when it still is,
-     * to record elsewhere — and every stopwatch tied there is untied.
+     * A last run CHANGED (its length, when it began, its own tags). Where it
+     * is recorded (or on its way), the entry in eumeter is changed too: the
+     * same entry, sent again.
+     */
+    fun editLast(runId: String, edit: (RunRow) -> RunRow): WatchBook {
+        val w = watches.firstOrNull { it.last?.id == runId } ?: return this
+        val row = edit(w.last!!).copy(id = runId)
+        if (row == w.last) return this
+        val next = change(w.id) { it.copy(last = row) }
+        val waiting = outbox.firstOrNull { it.run.id == runId }
+        return when {
+            waiting != null -> next.queue(w.id, row, w.lastLaps, waiting.tie)
+            w.lastTie != null && w.lastEntry.isNotBlank() -> next.queue(w.id, row, w.lastLaps, w.lastTie)
+            else -> next
+        }
+    }
+
+    /** The last run of whichever stopwatch has [runId], deleted: off the queue, and out of eumeter where eutime can name its entry. */
+    fun deleteLast(runId: String): WatchBook {
+        val w = watches.firstOrNull { it.last?.id == runId } ?: return this
+        return copy(outbox = outbox.filter { it.run.id != runId }).unqueue(w.lastEntry)
+            .change(w.id) { it.copy(last = null, lastLaps = emptyList(), lastTie = null, lastEntry = "") }
+    }
+
+    /** An earlier run (the kept history) into [tie]; [was] = the entry it has in another metric, to take out (a move). */
+    fun recordRun(run: RunRow, laps: List<LapRow>, tie: Tie, was: String = ""): WatchBook =
+        (if (was.isNotBlank() && was != EntryUid.of(run.id, tie.metricUid)) unqueue(was) else this).queue(outbox.firstOrNull { it.run.id == run.id }?.watch.orEmpty(), run, laps, tie)
+
+    /** An earlier run off the queue, and its entry [entryUid] (when it has one) out of eumeter. */
+    fun dropRun(runId: String, entryUid: String): WatchBook = copy(outbox = outbox.filter { it.run.id != runId }).unqueue(entryUid)
+
+    /** eumeter took run [runId]: off the outbox, and the stopwatch's last run says where it is. */
+    fun sent(runId: String, metricName: String): WatchBook {
+        val o = outbox.firstOrNull { it.run.id == runId }
+        val tie = o?.tie?.copy(metricName = metricName.ifBlank { o.tie.metricName })
+        return copy(
+            outbox = outbox.filter { it.run.id != runId },
+            watches = watches.map { w -> if (w.last?.id == runId && tie != null) w.copy(lastTie = tie, lastEntry = o.entryUid) else w },
+        )
+    }
+
+    /** eumeter took [entryUid] out (or never had it): off the list. */
+    fun removed(entryUid: String): WatchBook = copy(removals = removals - entryUid)
+
+    /**
+     * eumeter no longer has the metric (archived, deleted — by the person, in
+     * eumeter, the normal way): the run comes off the outbox — the stopwatch
+     * keeps it as its last run when it still is, to record elsewhere — and
+     * every stopwatch linked there is unlinked. Nothing is made in its place.
      */
     fun metricGone(o: Outgoing): WatchBook = copy(
         outbox = outbox.filter { it.run.id != o.run.id },
@@ -155,15 +252,16 @@ data class WatchBook(val watches: List<Watch> = listOf(Watch(Watch.GENERAL)), va
         put("v", 1)
         put("watches", JSONArray().apply { watches.forEach { put(WatchJson.watch(it)) } })
         put("outbox", JSONArray().apply { outbox.forEach { put(WatchJson.outgoing(it)) } })
+        if (removals.isNotEmpty()) put("removals", JSONArray(removals))
     }.toString()
 
     companion object {
         private fun clean(name: String) = name.trim().replace('\n', ' ').replace('\r', ' ').take(80)
 
         /** [watches] with the general stopwatch first (made when missing, one only). */
-        fun of(watches: List<Watch>, outbox: List<Outgoing> = emptyList()): WatchBook {
+        fun of(watches: List<Watch>, outbox: List<Outgoing> = emptyList(), removals: List<String> = emptyList()): WatchBook {
             val general = watches.firstOrNull { it.general } ?: Watch(Watch.GENERAL)
-            return WatchBook(listOf(general) + watches.filter { !it.general }.distinctBy { it.id }, outbox)
+            return WatchBook(listOf(general) + watches.filter { !it.general }.distinctBy { it.id }, outbox, removals)
         }
 
         /** The file read back; an empty book when there is none or it doesn't parse (never a throw). */
@@ -173,8 +271,10 @@ data class WatchBook(val watches: List<Watch> = listOf(Watch(Watch.GENERAL)), va
                 val o = JSONObject(text)
                 val ws = o.optJSONArray("watches") ?: JSONArray()
                 val ob = o.optJSONArray("outbox") ?: JSONArray()
+                val rm = o.optJSONArray("removals")
                 of((0 until ws.length()).mapNotNull { ws.optJSONObject(it)?.let(WatchJson::watch) },
-                    (0 until ob.length()).mapNotNull { ob.optJSONObject(it)?.let(WatchJson::outgoing) })
+                    (0 until ob.length()).mapNotNull { ob.optJSONObject(it)?.let(WatchJson::outgoing) },
+                    rm?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty())
             }.getOrNull()
         }
     }
@@ -182,8 +282,8 @@ data class WatchBook(val watches: List<Watch> = listOf(Watch(Watch.GENERAL)), va
 
 /** The JSON of the book's parts (watches.json); every reader skips what doesn't parse. */
 internal object WatchJson {
-    fun tie(t: Tie) = JSONObject().put("uid", t.metricUid).put("name", t.metricName)
-    fun tie(o: JSONObject?): Tie? = o?.optString("uid")?.takeIf { it.isNotBlank() }?.let { Tie(it, o.optString("name")) }
+    fun tie(t: Tie) = JSONObject().put("uid", t.metricUid).put("name", t.metricName).apply { if (t.unit.isNotBlank()) put("unit", t.unit) }
+    fun tie(o: JSONObject?): Tie? = o?.optString("uid")?.takeIf { it.isNotBlank() }?.let { Tie(it, o.optString("name"), o.optString("unit")) }
 
     fun run(r: RunRow) = JSONObject().put("id", r.id).put("started", r.started).put("ended", r.ended).put("elapsed", r.elapsedMs)
         .put("paused", r.pausedMs).put("zone", r.zoneMin).put("name", r.name).put("tags", JSONArray(r.tags))
@@ -223,15 +323,21 @@ internal object WatchJson {
         w.tie?.let { put("tie", tie(it)) }
         w.run?.let { put("run", events(it)) }
         w.last?.let { put("last", run(it)); put("lastLaps", laps(w.lastLaps)) }
+        // "lastInto" (the name alone) is what a book written before 2026-11-22 has, and what an older eutime reads
         if (w.lastInto.isNotBlank()) put("lastInto", w.lastInto)
+        w.lastTie?.takeIf { it.metricUid.isNotBlank() }?.let { put("lastTie", tie(it)) }
+        if (w.lastEntry.isNotBlank()) put("lastEntry", w.lastEntry)
         put("created", w.created)
     }
     fun watch(o: JSONObject): Watch? {
         val id = o.optString("id").ifBlank { return null }
         val name = o.optString("name"); val tags = strings(o.optJSONArray("tags"))
         val last = run(o.optJSONObject("last"))
+        // recorded before 2026-11-22: only the metric's name was kept (no uid: its entry cannot be named from here)
+        val lastTie = tie(o.optJSONObject("lastTie")) ?: o.optString("lastInto").takeIf { it.isNotBlank() }?.let { Tie("", it) }
         return Watch(id, name, tags, tie(o.optJSONObject("tie")), events(o.optJSONObject("run"), "", emptyList()), last,
-            last?.let { laps(o.optJSONArray("lastLaps"), it.id) }.orEmpty(), o.optString("lastInto"), o.optLong("created"))
+            last?.let { laps(o.optJSONArray("lastLaps"), it.id) }.orEmpty(), lastTie.takeIf { last != null },
+            o.optString("lastEntry").takeIf { last != null }.orEmpty(), o.optLong("created"))
     }
 
     fun outgoing(g: Outgoing) = JSONObject().put("watch", g.watch).put("run", run(g.run)).put("laps", laps(g.laps)).put("tie", tie(g.tie))
@@ -245,10 +351,11 @@ internal object WatchJson {
 }
 
 /**
- * WHAT EUMETER IS GIVEN FOR ONE RUN (docs/EUTIME.md §8): a duration entry
- * whose note says what it was — the stopwatch's name, when it ran, how long
- * it was paused, its laps and tags ("Reading · 18:02–18:47 · 2 laps 21:30,
- * 23:12 · evening"). Never a bare number: the thing travels with the time.
+ * WHAT EUMETER IS GIVEN FOR ONE RUN (docs/EUTIME.md §8): an entry whose note
+ * says what it was — the stopwatch's name, when it ran, how long it was
+ * paused, its laps ("Reading · 18:02–18:47 · 2 laps 21:30, 23:12"). Never a
+ * bare number: the thing travels with the time. The run's TAGS are the
+ * entry's own tags (eumeter's tags field), not words in the note.
  */
 object EntryNote {
     const val MAX = 300
@@ -265,9 +372,39 @@ object EntryNote {
         if (r.pausedMs >= 60_000) parts += "paused ${TimeText.length(r.pausedMs)}"
         if (laps.isNotEmpty()) parts += "${laps.size} ${if (laps.size == 1) "lap" else "laps"} " +
             laps.sortedBy { it.n }.joinToString(", ") { TimeText.watch(it.splitMs, tenths = false) }
-        if (r.tags.isNotEmpty()) parts += r.tags.joinToString(", ")
         val s = parts.joinToString(" · ")
         return if (s.length <= MAX) s else s.take(MAX - 1) + "…"
+    }
+}
+
+/**
+ * A RUN AS EUMETER'S DOOR TAKES IT (`clock-entry`), the same from the phone
+ * and the desktop: the length, when it ended and began, the metric and — for
+ * a number metric — the unit, the note ([EntryNote]), the run's own tags,
+ * and the entry's uid ([Outgoing.entryUid]) so the same run sent again
+ * changes its entry. And what the door's answers mean to the keeper.
+ */
+object RunEntry {
+    fun of(o: Outgoing) = com.eumeter.common.FamilyCapture.Entry(
+        secs = EntryNote.secs(o.run), at = o.run.ended, start = o.run.started,
+        metricUid = o.tie.metricUid, name = o.run.name.ifBlank { "Stopwatch" }, note = EntryNote.of(o.run, o.laps),
+        tags = o.run.tags, unit = o.tie.unit.ifBlank { null }, entry = o.entryUid,
+    )
+
+    /** Taken; the metric is gone (the stopwatch is unlinked and keeps the run); anything else — no answer, busy — waits. */
+    fun sent(ok: com.eumeter.common.FamilyClock.Ok?, o: Outgoing): WatchKeeper.Sent = when {
+        ok == null -> WatchKeeper.Sent.Later
+        ok.ok -> WatchKeeper.Sent.Taken(o.tie.metricName)
+        ok.why == "gone" -> WatchKeeper.Sent.Gone
+        else -> WatchKeeper.Sent.Later
+    }
+
+    /** Taken out, or it was not there any more: either way off the list; no answer waits. */
+    fun removed(ok: com.eumeter.common.FamilyClock.Ok?): WatchKeeper.Sent = when {
+        ok == null -> WatchKeeper.Sent.Later
+        ok.ok -> WatchKeeper.Sent.Taken("")
+        ok.why == "gone" -> WatchKeeper.Sent.Gone
+        else -> WatchKeeper.Sent.Later
     }
 }
 
@@ -314,7 +451,8 @@ object WatchMigration {
             val tieFrom = runs.firstNotNullOfOrNull { r -> done.filter { it.target == r.id }.maxByOrNull { it.at } }
             fun fill(w: Watch) = w.copy(
                 last = w.last ?: latest, lastLaps = if (w.last == null) old.lapsOf(latest.id) else w.lastLaps,
-                lastInto = if (w.last == null) givenLatest?.metricName.orEmpty() else w.lastInto,
+                // given before entries had uids eutime knows: where it went is known, its entry cannot be named
+                lastTie = if (w.last == null) givenLatest?.let { Tie(it.metricUid, it.metricName) } else w.lastTie,
                 tie = w.tie ?: if (key.isEmpty()) w.tie else tieFrom?.let { Tie(it.metricUid, it.metricName) },
             )
             if (key.isEmpty()) { general = fill(general); continue }

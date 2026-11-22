@@ -85,25 +85,23 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
         FamilyClock.MetricChoice.parseList(call(FamilyClock.OP_METRICS, FamilyClock.MetricsAsk().toJson()))
     }
 
-    override suspend fun newMetric(name: String): FamilyClock.MetricChoice? = withContext(Dispatchers.IO) {
-        FamilyClock.MetricChoice.parseList(call(FamilyClock.OP_METRICS, FamilyClock.MetricsAsk(name).toJson()))?.firstOrNull()
+    /** eumeter desktop's own add chooser (eu://eumeter/metric/new?do=new): the person makes the metric there. Nothing is made from here. */
+    override suspend fun openNewMetric(): Boolean = withContext(Dispatchers.IO) {
+        val link = EuLink(EuApps.EUMETER.name, "metric", "new", null, mapOf("do" to "new"))
+        FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", "open").put("link", link.format()))?.optBoolean("ok") == true
     }
 
-    /** One finished run into its stopwatch's metric (`clock-entry` on eumeter desktop's socket); blocking. */
-    fun entry(o: com.eumeter.euclock.core.Outgoing): com.eumeter.euclock.core.WatchKeeper.Sent {
-        val e = com.eumeter.common.FamilyCapture.Entry(
-            secs = com.eumeter.euclock.core.EntryNote.secs(o.run), at = o.run.ended, start = o.run.started,
-            metricUid = o.tie.metricUid, name = o.run.name.ifBlank { "Stopwatch" }, note = com.eumeter.euclock.core.EntryNote.of(o.run, o.laps),
-        )
-        val reply = FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", FamilyClock.OP_ENTRY).put("arg", FamilyClock.entryJson(e)), 4_000)
-            ?: return com.eumeter.euclock.core.WatchKeeper.Sent.Later
-        val ok = FamilyClock.parseOk(reply.optString(FamilyClock.KEY_JSON).ifBlank { null })
-        return when {
-            ok?.ok == true -> com.eumeter.euclock.core.WatchKeeper.Sent.Taken(o.tie.metricName)
-            ok?.why == "gone" -> com.eumeter.euclock.core.WatchKeeper.Sent.Gone
-            else -> com.eumeter.euclock.core.WatchKeeper.Sent.Later
-        }
-    }
+    private fun ask(op: String, arg: String): FamilyClock.Ok? =
+        FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", op).put("arg", arg), 4_000)
+            ?.let { FamilyClock.parseOk(it.optString(FamilyClock.KEY_JSON).ifBlank { null }) }
+
+    /** One finished run into its stopwatch's metric (`clock-entry` on eumeter desktop's socket; sent again, it changes its entry); blocking. */
+    fun entry(o: com.eumeter.euclock.core.Outgoing): com.eumeter.euclock.core.WatchKeeper.Sent =
+        com.eumeter.euclock.core.RunEntry.sent(ask(FamilyClock.OP_ENTRY, FamilyClock.entryJson(com.eumeter.euclock.core.RunEntry.of(o))), o)
+
+    /** One entry eutime wrote, taken out of eumeter (a run deleted or moved here); blocking. */
+    fun removeEntry(entryUid: String): com.eumeter.euclock.core.WatchKeeper.Sent =
+        com.eumeter.euclock.core.RunEntry.removed(ask(FamilyClock.OP_ENTRY_DELETE, FamilyClock.entryDeleteJson(entryUid)))
 
     private fun offers(): List<String> =
         FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", "hello"), 800)
@@ -134,7 +132,8 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
         val offered = runCatching { offers() }.getOrDefault(emptyList())
         val here = FamilyClock.OP_LIST in offered
         _eumeter.value = here
-        _records.value = FamilyClock.OP_ENTRY in offered
+        // the door as it is now (number metrics, a run's tags, entries eutime can change and take out): an older one is never sent a run
+        _records.value = FamilyClock.OP_ENTRY_DELETE in offered
         val now = System.currentTimeMillis()
         // hand over first, so what eumeter takes is listed once; what it didn't take (a paused countdown) stays in view
         if (here) { handOver(); runCatching { handOverShelf() } }

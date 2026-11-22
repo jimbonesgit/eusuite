@@ -285,7 +285,7 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
                             open = { page = Page.Timer(it.uid) }, adding = newTimer, onAdding = { newTimer = it },
                             savedRecent = prefs.recentTimers, keepRecent = { prefs.recentTimers = it }, say = { chips.say(it) })
                         Tab.STOPWATCH -> StopwatchesPage(store, watchGrid, onPhone = false, open = { page = Page.Watch(it) },
-                            adding = newWatch, onAdding = { newWatch = it })
+                            adding = newWatch, onAdding = { newWatch = it }, records = records, clocks = clocks)
                     }
                     NavigationBar {
                         for (t in Tab.entries) NavigationBarItem(

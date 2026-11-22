@@ -9,9 +9,9 @@ import java.util.TimeZone
  * THE STOPWATCHES ON THE DESKTOP (docs/EUTIME.md §8): the phone's
  * [WatchKeeper] over `~/.local/share/eutime/` (the same files, the same
  * migration from the old book), written at once and safely on every change.
- * A tied stopwatch's runs go to eumeter desktop over its family socket
- * (`clock-entry`, [DeskClocks.entry]); while eumeter isn't running they wait
- * on the stopwatch and go when it is.
+ * A linked stopwatch's recorded runs go to eumeter desktop over its family
+ * socket (`clock-entry`, [DeskClocks.entry]); while eumeter isn't running
+ * they wait on the stopwatch and go when it is. Reset never sends anything.
  */
 class DeskStore(private val prefs: DeskPrefs, private val clocks: DeskClocks) : WatchHost {
     override val keeper = WatchKeeper(
@@ -32,15 +32,23 @@ class DeskStore(private val prefs: DeskPrefs, private val clocks: DeskClocks) : 
         com.eumeter.desk.DeskTriggers.fire(ClockTriggerOffers.fire(ClockTriggerOffers.START, run, System.currentTimeMillis(), nameOf(id)))
     }
 
+    /** Reset: the run ends and is recorded nowhere (linked or not); it stays as the stopwatch's last run. */
     override fun reset(id: String) {
         val name = nameOf(id)
         val ended = keeper.reset(id) ?: return
+        com.eumeter.desk.DeskTriggers.fire(ClockTriggerOffers.fire(ClockTriggerOffers.STOP, ended.id, ended.ended, name))
+    }
+
+    /** Record: the run ends and goes into the metric the stopwatch is linked to. */
+    override fun record(id: String) {
+        val name = nameOf(id)
+        val ended = keeper.record(id) ?: return
         com.eumeter.desk.DeskTriggers.fire(ClockTriggerOffers.fire(ClockTriggerOffers.STOP, ended.id, ended.ended, name))
         flushSoon()
     }
 
     override fun flushSoon() {
-        if (keeper.book.value.outbox.isEmpty()) return
-        Thread({ keeper.flush { o -> clocks.entry(o) } }, "eutime-records").apply { isDaemon = true }.start()
+        if (!keeper.waiting || !clocks.records.value) return
+        Thread({ keeper.flush(remove = { uid -> clocks.removeEntry(uid) }) { o -> clocks.entry(o) } }, "eutime-records").apply { isDaemon = true }.start()
     }
 }

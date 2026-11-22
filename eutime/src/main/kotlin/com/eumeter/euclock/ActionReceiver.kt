@@ -5,12 +5,17 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * The buttons on a stopwatch's notification (Notifier). Not exported: only
- * eutime's own notifications reach it. [EXTRA_ID] is the stopwatch's id
- * (the one you keep, docs/EUTIME.md §8). STOP is Reset: the run ends and
- * the stopwatch reads 0 — a tied one's run goes to eumeter at once (off this
- * receiver's thread, [goAsync]), so a reset from the shade is recorded like
- * one from the screen; nothing is left "waiting for a tap".
+ * The buttons on a stopwatch's notification (Notifier) and on an own timer's
+ * (OwnEngine.showTimers). Not exported: only eutime's own notifications
+ * reach it. [EXTRA_ID] is the stopwatch's id (the one you keep,
+ * docs/EUTIME.md §8), or the own timer's run.
+ *
+ * [RESET] lets the run go: the stopwatch reads 0 and nothing is recorded,
+ * linked or not. [RECORD] ends it into the metric it is linked to — sent to
+ * eumeter at once (off this receiver's thread, [goAsync]), so a record from
+ * the shade is like one from the screen. [STOP] is the old button's name: a
+ * notification posted before the update still carries it, and it does what
+ * its word said then ("Record" on a linked stopwatch, "Reset" on any other).
  */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
@@ -20,17 +25,32 @@ class ActionReceiver : BroadcastReceiver() {
             LAP -> store.keeper.lap(id)
             PAUSE -> store.keeper.pause(id)
             RESUME -> store.keeper.resume(id)
-            STOP -> {
+            RESET -> store.reset(id)
+            RECORD, STOP -> {
                 val pending = goAsync()
                 val name = store.keeper.book.value.watch(id)?.title ?: "Stopwatch"
-                val ended = store.keeper.reset(id)
+                val ended = store.keeper.record(id)
                 Thread({
                     runCatching {
                         if (ended != null) ClockTriggers.fire(ctx, ClockTriggers.STOP, ended.id, ended.ended, name)
                         store.flushNow()
                     }
                     pending.finish()
-                }, "eutime-reset").start()
+                }, "eutime-record").start()
+            }
+            // an own timer (eumeter absent): pause, carry on, or let it go — without opening eutime
+            TIMER_PAUSE, TIMER_RESUME, TIMER_CANCEL -> {
+                val pending = goAsync()
+                val act = when (intent.action) {
+                    TIMER_PAUSE -> com.eumeter.common.FamilyClock.Act.PAUSE
+                    TIMER_RESUME -> com.eumeter.common.FamilyClock.Act.RESUME
+                    else -> com.eumeter.common.FamilyClock.Act.DISCARD
+                }
+                Thread({
+                    runCatching { kotlinx.coroutines.runBlocking { Ringing.get(ctx).ownTimer(act, id) } }
+                    pending.finish()
+                }, "eutime-timer").start()
+                return
             }
         }
         // a button pressed on a notification the store no longer has (reset elsewhere): put the shade right
@@ -42,7 +62,12 @@ class ActionReceiver : BroadcastReceiver() {
         const val LAP = "com.eumeter.euclock.LAP"
         const val PAUSE = "com.eumeter.euclock.PAUSE"
         const val RESUME = "com.eumeter.euclock.RESUME"
-        /** Reset (the button says "Reset", or "Record" on a tied stopwatch). */
+        /** The one button of before 2026-11-22 ("Reset", or "Record" on a linked stopwatch): still answered, as [RECORD]. */
         const val STOP = "com.eumeter.euclock.STOP"
+        const val RESET = "com.eumeter.euclock.RESET"
+        const val RECORD = "com.eumeter.euclock.RECORD"
+        const val TIMER_PAUSE = "com.eumeter.euclock.TIMER_PAUSE"
+        const val TIMER_RESUME = "com.eumeter.euclock.TIMER_RESUME"
+        const val TIMER_CANCEL = "com.eumeter.euclock.TIMER_CANCEL"
     }
 }

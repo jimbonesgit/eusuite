@@ -17,6 +17,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreTime
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,9 +76,38 @@ private fun timerTime(t: FamilyClock.Item, now: Long): String {
 }
 
 /**
+ * A TIMER'S ACTS, BY ITS STATE (plain, tested — the tile and the page read
+ * this one list): at rest Start; running Pause · +1 min · Stop · Reset;
+ * paused Resume · Stop · Reset; done, Off.
+ *
+ * **Reset** lets the run go and keeps nothing (the door's `discard`) — it is
+ * there whenever a run is in progress. **Stop** is shown only where it is a
+ * different thing: with eumeter, which keeps a stopped run as one of the
+ * timer's rows (and logs it where the timer says). Alone, eutime keeps no
+ * timer runs, so Stop and Reset would be one act under two names.
+ */
+object TimerActs {
+    const val TOGGLE = "toggle"; const val EXTEND = "extend"; const val STOP = "stop"; const val RESET = "reset"; const val OFF = "off"
+
+    data class Act(val kind: String, val word: String, val keep: Int)
+
+    fun of(run: FamilyClock.Run?, eumeter: Boolean): List<Act> = when {
+        run == null -> listOf(Act(TOGGLE, "Start", 0))
+        run.finishedAt != null -> listOf(Act(OFF, "Off", 0))
+        else -> buildList {
+            add(Act(TOGGLE, if (run.running) "Pause" else "Resume", 0))
+            if (run.targetMs != null && run.running) add(Act(EXTEND, "+1 min", 3))
+            if (eumeter) add(Act(STOP, "Stop", 2))
+            add(Act(RESET, "Reset", 1))
+        }
+    }
+}
+
+/**
  * TIMERS (docs/EUTIME.md §8 point 4): EUTIME'S OWN GRID OF TIMERS, the
  * same design as the stopwatches — eumeter's grid (hold to arrange), one
- * tile each with its round start / pause button, a tap opens the timer.
+ * tile each with its acts on its face ([TimerActs]: start / pause, +1 min,
+ * Stop, Reset — as many as the tile holds), a tap opens the timer.
  * Standalone, eutime keeps them and rings them; with eumeter each is one
  * of eumeter's TIMER metrics (eumeter's engine rings it), and a timer put on
  * eumeter's home is a tile there of this same timer — never a second set.
@@ -162,19 +198,26 @@ fun ColumnScope.TimersTab(
                     eumeter == true && t.tile -> "On eumeter's home"
                     else -> null
                 },
-                lineAccent = finished, running = run?.running == true, dim = run == null || run.paused, alarm = finished,
-                small = cell.rowSpan < 3 || cell.colSpan < 3,
-                atRest = run == null,
+                lineAccent = finished, dim = run == null || run.paused, alarm = finished,
+                atRest = run == null, mouse = !onPhone,
                 progress = run?.targetMs?.takeIf { it > 0 && !finished }?.let { target -> ((run.remainingMs(now) ?: 0L).toFloat() / target).coerceIn(0f, 1f) },
                 onOpen = { if (finished) act(FamilyClock.Act.STOP, t) else open(t) },
                 onHold = { grid.arranging = true },
-                toggle = if (finished) null else ({
-                    when {
-                        run == null -> act(FamilyClock.Act.START, t, t.timerSecs.takeIf { it > 0 && !t.stopwatch })
-                        run.running -> act(FamilyClock.Act.PAUSE, t)
-                        else -> act(FamilyClock.Act.RESUME, t)
+                acts = TimerActs.of(run, eumeter == true && !ringing.isOwn(t.uid)).map { a ->
+                    when (a.kind) {
+                        TimerActs.TOGGLE -> TileAct(a.word, if (run?.running == true) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, a.keep, main = true) {
+                            when {
+                                run == null -> act(FamilyClock.Act.START, t, t.timerSecs.takeIf { it > 0 && !t.stopwatch })
+                                run.running -> act(FamilyClock.Act.PAUSE, t)
+                                else -> act(FamilyClock.Act.RESUME, t)
+                            }
+                        }
+                        TimerActs.EXTEND -> TileAct(a.word, Icons.Outlined.MoreTime, a.keep) { act(FamilyClock.Act.EXTEND, t, 60) }
+                        TimerActs.STOP -> TileAct(a.word, Icons.Outlined.Stop, a.keep) { act(FamilyClock.Act.STOP, t) }
+                        TimerActs.RESET -> TileAct(a.word, Icons.Outlined.RestartAlt, a.keep) { act(FamilyClock.Act.DISCARD, t) }
+                        else -> TileAct(a.word, Icons.Outlined.NotificationsOff, a.keep, main = true) { act(FamilyClock.Act.STOP, t) }
                     }
-                }),
+                },
             )
         }
         }
@@ -264,8 +307,9 @@ private fun NewTimerDialog(
 }
 
 /**
- * ONE TIMER, OPENED: the time large, its controls (Start · Pause / Resume ·
- * +1 min · Stop; Off when it rings), its length, whether it stands on
+ * ONE TIMER, OPENED (depth; its acts are on its tile too): the time large,
+ * the same acts (Start · Pause / Resume · +1 min · Stop · Reset; Off when it
+ * rings), its length, whether it stands on
  * eumeter's home too, Edit (name, length, sound: the one editor) and Delete.
  */
 @Composable
@@ -305,20 +349,22 @@ fun ColumnScope.TimerPage(
                 else -> "Counting up"
             }, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                when {
-                    finished -> Button(onClick = { act(FamilyClock.Act.STOP) },
-                        colors = ButtonDefaults.buttonColors(containerColor = c.error, contentColor = c.onError)) { EuLabel("Off") }
-                    run == null -> FilledTonalButton(onClick = { act(FamilyClock.Act.START, t.timerSecs.takeIf { it > 0 && !t.stopwatch }); onStarted() },
-                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp)) { EuLabel("Start", style = MaterialTheme.typography.titleMedium) }
-                    else -> {
-                        if (run.running) FilledTonalButton(onClick = { act(FamilyClock.Act.PAUSE) }) { EuLabel("Pause") }
-                        else FilledTonalButton(onClick = { act(FamilyClock.Act.RESUME) }) { EuLabel("Resume") }
-                        if (run.targetMs != null) OutlinedButton(onClick = { act(FamilyClock.Act.EXTEND, 60) }) { EuLabel("+1 min") }
-                        OutlinedButton(onClick = { act(FamilyClock.Act.STOP) }) { EuLabel("Stop") }
-                    }
+            // the tile's own acts (TimerActs), by their words
+            val withEumeter = eumeter == true && !ringing.isOwn(uid)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (a in TimerActs.of(run, withEumeter)) when (a.kind) {
+                    TimerActs.OFF -> Button(onClick = { act(FamilyClock.Act.STOP) },
+                        colors = ButtonDefaults.buttonColors(containerColor = c.error, contentColor = c.onError)) { EuLabel(a.word) }
+                    TimerActs.TOGGLE -> if (run == null) FilledTonalButton(onClick = { act(FamilyClock.Act.START, t.timerSecs.takeIf { it > 0 && !t.stopwatch }); onStarted() },
+                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp)) { EuLabel(a.word, style = MaterialTheme.typography.titleMedium) }
+                    else FilledTonalButton(onClick = { act(if (run.running) FamilyClock.Act.PAUSE else FamilyClock.Act.RESUME) }) { EuLabel(a.word) }
+                    TimerActs.EXTEND -> OutlinedButton(onClick = { act(FamilyClock.Act.EXTEND, 60) }) { EuLabel(a.word) }
+                    TimerActs.STOP -> OutlinedButton(onClick = { act(FamilyClock.Act.STOP) }) { EuLabel(a.word) }
+                    else -> OutlinedButton(onClick = { act(FamilyClock.Act.DISCARD) }) { EuLabel(a.word) }
                 }
             }
+            if (run != null && !finished && withEumeter) Text("Stop ends this run and eumeter keeps it. Reset lets it go: nothing is kept.",
+                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(20.dp))
             HorizontalDivider()
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {

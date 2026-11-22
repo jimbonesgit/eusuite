@@ -53,43 +53,40 @@ object Eumeter {
 
     @Volatile private var recordsKnown: Pair<Long, Boolean>? = null
 
-    /** eumeter takes stopwatch runs (`clock-metrics`, `clock-entry`): "Record into eumeter" is shown only then. Cached a minute. */
+    /**
+     * eumeter takes stopwatch runs AS THEY ARE NOW (`clock-entry-delete` is
+     * offered: number metrics, a run's tags, entries eutime can change and
+     * take out again): "Record into…" is shown only then. An older eumeter
+     * is never sent a run it would misread. Cached a minute.
+     */
     fun records(ctx: Context, fresh: Boolean = false): Boolean {
         val now = System.currentTimeMillis()
         recordsKnown?.let { (at, v) -> if (!fresh && now - at < 60_000L) return v }
         val v = EuSeam.installed(ctx, EuApps.EUMETER) &&
-            EuSeam.hello(ctx, EuApps.EUMETER, TIMEOUT)?.offers?.contains(FamilyClock.OP_ENTRY) == true
+            EuSeam.hello(ctx, EuApps.EUMETER, TIMEOUT)?.offers?.contains(FamilyClock.OP_ENTRY_DELETE) == true
         recordsKnown = now to v
         return v
     }
 
-    /** eumeter's duration metrics in the order they live; null when it doesn't answer. */
+    /** The person's duration and number metrics in the order they live; null when eumeter doesn't answer. */
     fun metrics(ctx: Context): List<FamilyClock.MetricChoice>? =
         FamilyClock.MetricChoice.parseList(call(ctx, FamilyClock.OP_METRICS, FamilyClock.MetricsAsk().toJson()))
 
-    /** A new duration metric called [name] in eumeter; null when it doesn't answer. */
-    fun newMetric(ctx: Context, name: String): FamilyClock.MetricChoice? =
-        FamilyClock.MetricChoice.parseList(call(ctx, FamilyClock.OP_METRICS, FamilyClock.MetricsAsk(name).toJson()))?.firstOrNull()
+    /** eumeter's own form for a new metric (eu://eumeter/metric/new?do=new): made there, by the person. Nothing is made from here. */
+    fun openNewMetric(ctx: Context): Boolean =
+        EuSeam.open(ctx, EuLink(EuApps.EUMETER.name, "metric", "new", null, mapOf("do" to "new")))
 
     /**
-     * ONE FINISHED RUN, into the metric its stopwatch is tied to: a duration
-     * entry (eumeter's own entry path), its note the stopwatch's name, span
-     * and laps ([com.eumeter.euclock.core.EntryNote]). Blocking.
+     * ONE FINISHED RUN, into the metric its stopwatch is linked to
+     * ([com.eumeter.euclock.core.RunEntry]: eumeter's own entry path; the same
+     * run sent again changes its entry). Blocking.
      */
-    fun entry(ctx: Context, o: com.eumeter.euclock.core.Outgoing): com.eumeter.euclock.core.WatchKeeper.Sent {
-        val e = com.eumeter.common.FamilyCapture.Entry(
-            secs = com.eumeter.euclock.core.EntryNote.secs(o.run), at = o.run.ended, start = o.run.started,
-            metricUid = o.tie.metricUid, name = o.run.name.ifBlank { "Stopwatch" },
-            note = com.eumeter.euclock.core.EntryNote.of(o.run, o.laps),
-        )
-        val ok = FamilyClock.parseOk(call(ctx, FamilyClock.OP_ENTRY, FamilyClock.entryJson(e)))
-            ?: return com.eumeter.euclock.core.WatchKeeper.Sent.Later
-        return when {
-            ok.ok -> com.eumeter.euclock.core.WatchKeeper.Sent.Taken(o.tie.metricName)
-            ok.why == "gone" -> com.eumeter.euclock.core.WatchKeeper.Sent.Gone
-            else -> com.eumeter.euclock.core.WatchKeeper.Sent.Later
-        }
-    }
+    fun entry(ctx: Context, o: com.eumeter.euclock.core.Outgoing): com.eumeter.euclock.core.WatchKeeper.Sent =
+        com.eumeter.euclock.core.RunEntry.sent(FamilyClock.parseOk(call(ctx, FamilyClock.OP_ENTRY, FamilyClock.entryJson(com.eumeter.euclock.core.RunEntry.of(o)))), o)
+
+    /** One entry eutime wrote, taken out of eumeter (a run deleted or moved here). Blocking. */
+    fun removeEntry(ctx: Context, entryUid: String): com.eumeter.euclock.core.WatchKeeper.Sent =
+        com.eumeter.euclock.core.RunEntry.removed(FamilyClock.parseOk(call(ctx, FamilyClock.OP_ENTRY_DELETE, FamilyClock.entryDeleteJson(entryUid))))
 
     // ── custom ring sounds: the audio goes to eumeter, which rings ──────────
 

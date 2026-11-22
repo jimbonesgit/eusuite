@@ -77,7 +77,7 @@ class Ringing private constructor(private val app: Context) : Clocks {
     }
 
     override suspend fun metrics(): List<FamilyClock.MetricChoice>? = withContext(Dispatchers.IO) { runCatching { Eumeter.metrics(app) }.getOrNull() }
-    override suspend fun newMetric(name: String): FamilyClock.MetricChoice? = withContext(Dispatchers.IO) { runCatching { Eumeter.newMetric(app, name) }.getOrNull() }
+    override suspend fun openNewMetric(): Boolean = withContext(Dispatchers.Main) { runCatching { Eumeter.openNewMetric(app) }.getOrDefault(false) }
 
     override fun isOwn(uid: String?): Boolean = isEumeter() && (own.book.value.holds(uid) || shelf.any { it.id == uid })
 
@@ -148,6 +148,26 @@ class Ringing private constructor(private val app: Context) : Clocks {
             true
         }
         refresh(); ok
+    }
+
+    /**
+     * AN OWN TIMER'S ACT FROM ITS NOTIFICATION, by its run in the own engine
+     * (a kept timer's run, or a one-off): the very acts the screen's buttons
+     * make, so a kept timer goes back to rest on its tile.
+     */
+    suspend fun ownTimer(act: FamilyClock.Act, runId: String) {
+        val def = shelf.firstOrNull { it.runId == runId }
+        withContext(Dispatchers.IO) {
+            when (act) {
+                FamilyClock.Act.PAUSE -> own.pauseTimer(runId)
+                FamilyClock.Act.RESUME -> own.resumeTimer(runId)
+                else -> {
+                    own.stopTimer(runId)
+                    if (def != null) keepShelf(shelf.map { if (it.id == def.id) it.copy(runId = null) else it })
+                }
+            }
+        }
+        refresh()
     }
 
     companion object {

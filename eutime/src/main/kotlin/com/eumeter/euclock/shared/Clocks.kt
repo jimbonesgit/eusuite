@@ -32,15 +32,20 @@ interface Clocks {
     fun isOwn(uid: String?): Boolean = false
 
     /**
-     * eumeter takes a stopwatch's runs here (`clock-metrics` / `clock-entry`):
-     * "Record into eumeter" is shown only then. Without eumeter none of it is
-     * shown, and eutime is a whole stopwatch app on its own.
+     * eumeter takes a stopwatch's runs here (`clock-metrics` / `clock-entry` /
+     * `clock-entry-delete`): "Record into…" is shown only then. Without
+     * eumeter none of it is shown, and eutime is a whole stopwatch app on its
+     * own.
      */
     val records: StateFlow<Boolean>
-    /** eumeter's duration metrics in the order they live (null = no answer). */
+    /** The person's duration and number metrics in the order they live (null = no answer). */
     suspend fun metrics(): List<FamilyClock.MetricChoice>?
-    /** A new duration metric in eumeter called [name] (eumeter frees the name); null = no answer. */
-    suspend fun newMetric(name: String): FamilyClock.MetricChoice?
+    /**
+     * Opens EUMETER'S OWN form for a new metric (the person makes it there,
+     * the normal way, with their name). False when eumeter didn't open.
+     * eutime never makes a metric itself.
+     */
+    suspend fun openNewMetric(): Boolean
 
     companion object {
         const val DAY_MS = 86_400_000L

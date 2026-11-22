@@ -125,6 +125,7 @@ class ClockDoor(private val ctx: Context) {
             FamilyClock.OP_ANSWERS -> answers(arg)
             FamilyClock.OP_METRICS -> FamilyClock.MetricsAsk.parse(arg)?.let { metrics(it) }
             FamilyClock.OP_ENTRY -> FamilyClock.parseEntry(arg)?.let { entry(it) }
+            FamilyClock.OP_ENTRY_DELETE -> FamilyClock.parseEntryDelete(arg)?.let { entryDelete(it) }
             else -> null
         }
         json?.let { Bundle().apply { putString(FamilyClock.KEY_JSON, it) } }
@@ -163,37 +164,75 @@ class ClockDoor(private val ctx: Context) {
     // ── the stopwatch's tie (docs/EUTIME.md §8) ───────────────────────────
 
     /**
-     * `clock-metrics`: the GENERAL record's duration metrics in the order they
-     * live (RoutineCatalog.choices: home page by page, cabinets, then no tile
-     * — never A–Z), or a new one ("new", no tile: the person puts it on the
-     * home if they want it there, as CaptureActivity's new metric).
+     * `clock-metrics`: the GENERAL record's duration and number metrics in the
+     * order they live (RoutineCatalog.choices: home page by page, cabinets,
+     * then no tile — never A–Z), each with its type.
+     *
+     * IT ONLY LISTS. Until 2026-11-22 a "new" ask made a DURATION metric here
+     * at one tap in eutime's picker, named after the stopwatch — "Stopwatch"
+     * for the general one — and "Stopwatch (2)" at the next tap (freeName),
+     * with nothing to tell it from a metric the person made. A new metric is
+     * made by the person, in eumeter's own editor (eu://eumeter/metric/new?do=new).
      */
-    private suspend fun metrics(ask: FamilyClock.MetricsAsk): String {
-        val name = ask.newName
-        if (name != null) {
-            val free = d.names().freeName(name, null)
-            val id = d.metricRepository().insertMetric(Metric(name = free, inputType = Metric.InputType.DURATION, createdAt = System.currentTimeMillis()))
-            val uid = d.metricRepository().getMetricUid(id) ?: return FamilyClock.MetricChoice.listJson(emptyList())
-            return FamilyClock.MetricChoice.listJson(listOf(FamilyClock.MetricChoice(uid, free, "No tile")))
+    private suspend fun metrics(@Suppress("UNUSED_PARAMETER") ask: FamilyClock.MetricsAsk): String {
+        val rows = d.routineCatalog().choices().mapNotNull { c ->
+            val type = runType(c.type) ?: return@mapNotNull null
+            FamilyClock.MetricChoice(c.uid, c.name, c.place, type)
         }
-        val rows = d.routineCatalog().choices().filter { it.type == Metric.InputType.DURATION }
-            .map { FamilyClock.MetricChoice(it.uid, it.name, it.place) }
         return FamilyClock.MetricChoice.listJson(rows)
+    }
+
+    /** The metric types a run can go into (FamilyClock.RUN_TYPES), by eumeter's own names. */
+    private fun runType(t: Metric.InputType): String? = when (t) {
+        Metric.InputType.DURATION -> FamilyClock.TYPE_DURATION
+        Metric.InputType.NUMERIC -> FamilyClock.TYPE_NUMERIC
+        Metric.InputType.INTEGER -> FamilyClock.TYPE_INTEGER
+        else -> null
     }
 
     /**
      * `clock-entry`: one run of a stopwatch tied to [e]'s metric, through
      * eumeter's own entry path (LogMetricEntryUseCase decides the room, as for
-     * any live entry), with the stopwatch's name, span and laps as the note.
-     * The person chose the metric in eutime's picker: that is the consent.
+     * any live entry), with the stopwatch's name, span and laps as the note
+     * and the run's own tags on the entry. A duration metric takes the length
+     * (seconds); a number metric takes it as a number of [e]'s unit. The
+     * person chose the metric in eutime's picker: that is the consent.
+     *
+     * With an entry uid of eutime's own ([com.eumeter.common.FamilyCapture.wroteEntry])
+     * the row is pinned to it: the same uid again CHANGES that entry (value,
+     * time, note, tags — a run edited in eutime), and brings it back when it
+     * had been deleted. Never a second row, never a new metric.
      */
     private suspend fun entry(e: com.eumeter.common.FamilyCapture.Entry): String {
         val uid = e.metricUid ?: return FamilyClock.okJson(false, why = "metric")
         val row = d.metricDao().getByUidLive(uid) ?: return FamilyClock.okJson(false, why = "gone")
-        val m = d.metricRepository().getMetricById(row.id)?.takeIf { it.inputType == Metric.InputType.DURATION && !it.isArchived }
+        val m = d.metricRepository().getMetricById(row.id)?.takeIf { runType(it.inputType) != null && !it.isArchived }
             ?: return FamilyClock.okJson(false, why = "gone")
-        d.logMetricEntry().invoke(metricId = m.id, valueInt = e.secs, note = e.note ?: e.name, timestamp = e.at)
+        val whole: Long? = when (m.inputType) {
+            Metric.InputType.DURATION -> e.secs
+            Metric.InputType.INTEGER -> com.eumeter.common.FamilyCapture.asWhole(e.secs, e.unit)
+            else -> null
+        }
+        val number: Double? = if (m.inputType == Metric.InputType.NUMERIC) com.eumeter.common.FamilyCapture.asNumber(e.secs, e.unit) else null
+        val note = e.note ?: e.name
+        val own = e.entry?.takeIf { com.eumeter.common.FamilyCapture.wroteEntry(EuApps.EUTIME.name, it) }
+        val had = own?.let { d.metricRepository().getEntryByUidIncludingDeleted(it) }
+        if (had != null) {
+            if (had.metricId != m.id) return FamilyClock.okJson(false, why = "entry")
+            // deleted meanwhile (here or in eutime) and sent again: it comes back, then takes the change
+            if (d.metricRepository().getEntryByUid(own!!) == null) d.metricRepository().restoreEntry(had.id)
+            d.metricRepository().updateEntry(had.copy(valueInt = whole, valueNumeric = number, note = note, timestamp = e.at, tags = e.tagsText))
+            return FamilyClock.okJson(true, uid)
+        }
+        d.logMetricEntry().invoke(metricId = m.id, valueInt = whole, valueNumeric = number, note = note, timestamp = e.at, tags = e.tagsText, uid = own)
         return FamilyClock.okJson(true, uid)
+    }
+
+    /** `clock-entry-delete`: one entry eutime wrote (no other can be named), deleted as eumeter's own log deletes one. */
+    private suspend fun entryDelete(entryUid: String): String {
+        val had = d.metricRepository().getEntryByUid(entryUid) ?: return FamilyClock.okJson(false, why = "gone")
+        d.metricRepository().deleteEntry(had)
+        return FamilyClock.okJson(true, entryUid)
     }
 
     private fun itemOf(
