@@ -129,6 +129,119 @@ Checked: the launcher lays the module beside a stand-in engine and passes
 **Not yet seen in a real eubrowser** (no install or launch was made):
 Jim, open ≡ and Tools after the next `install.sh`.
 
+## The new tab as a grid the person arranges (Jim, 2026-11-22)
+
+Jim: "the eubrowser new tab screen for example can start by looking almost
+same as Firefox default but long hold and then you get grid customisation" —
+one case of the family rule that a screen starts as a suggested arrangement
+that works out of the box and looks familiar, and is then the person's to
+arrange (move, resize, remove, add back, back to the suggested arrangement).
+The family's grid is Kotlin/Compose (`eu-look`, `ui-core`) and cannot be
+linked into Firefox, so here the layer carries the rule itself.
+
+### Desktop: built, as a switch, OFF until chosen
+
+Switch "Arrange the new tab" (area "New tab", `eubrowser.newtab.grid`).
+Everything is in `desktop/layer/newtab/`:
+
+| File | What |
+|---|---|
+| `EubrowserNewtab.sys.mjs` (+ `…Parent`, `…Child`) | The browser side, loaded by `eubrowser.cfg` like the eusafe module. With the switch on it points Firefox's own new-tab door (`AboutNewTab.newTabURL`, the one an extension's new tab uses) and the DEFAULT home page at `resource://eubrowser-newtab/newtab.html`; with it off, nothing. Hands the page its lists, keeps the arrangement, does the search hand-off. |
+| `newtab.html`, `newtab.css`, `newtab.js` | The page. An ordinary web-content page of its own site (so its own process): it can do nothing a web page cannot, and asks the browser side for everything through one event pair. |
+| `grid.mjs` | The arrangement as plain data and pure functions (12 columns; move / resize / remove / add / suggested / normalise). |
+
+What the person gets:
+- **Out of the box**: the mark and name where Firefox has its logo, the
+  search field, one row of eight shortcuts — Firefox's own new tab with the
+  stories and the weather gone (what the "Quiet new tab" switch shows), on
+  Firefox's own ground colours, light or dark. A quiet "Arrange" sits bottom
+  right, where Firefox keeps its "customise".
+- **Hold anywhere** on the page for half a second (or press Arrange): the
+  tiles get outlines, a × and a resize corner; a hold on a tile already has
+  that tile in hand, so hold-then-drag is one gesture. Dragging moves a tile
+  cell by cell, and what is in the way moves down. The bar at the bottom adds
+  back what is off the page (also "Recent bookmarks" and "Recently visited",
+  which the suggested arrangement does not show), offers "Suggested
+  arrangement" when the page differs from it, "Undo" (every step, including
+  the return to the suggested arrangement; also Ctrl+Z), and "Done" (also
+  Escape). Keyboard: arrows move the focused tile, Shift+arrows resize,
+  Delete takes it off. Nothing is shown that cannot be used: no Undo with
+  nothing to undo, no "Suggested arrangement" when it already is.
+- **Search** is a stand-in field, as Firefox's own is: a press puts the typing
+  caret in the address bar (`gURLBar.setHiddenFocus` / `handoff`, copied from
+  how `AboutPrivateBrowsingParent` does it). A new tab opens with the address
+  bar empty and focused exactly as before (the page is `BROWSER_NEW_TAB_URL`,
+  so `isBlankPageURL` / `isInitialPage` hold).
+- **Shortcuts** are Firefox's own list (`AboutNewTab.getTopSites()`): what was
+  pinned or dismissed on Firefox's page holds here, paid ones are never shown.
+  The tile's height IS Firefox's "rows" setting
+  (`browser.newtabpage.activity-stream.topSitesRows`, 1–4), written when the
+  tile is resized, so both pages agree.
+- The arrangement is kept in the profile (`eubrowser.newtab.layout`, a small
+  JSON text; absent = the suggested arrangement). No network request, nothing
+  reported, no storage of the page's own.
+
+Why a switch and not the default: it is **not** "almost the same as Firefox
+default" in two ways Jim should see before it becomes one —
+1. **no stories and no weather** (they are Mozilla's network services; this
+   page asks the network for nothing);
+2. **a shortcut cannot yet be pinned, edited, dismissed or added from this
+   page** (Firefox's page has a menu on each for that; ours shows the same
+   list but changes to it are still made on Firefox's page, i.e. with the
+   switch off). The functions exist (`NewTabUtils.pinnedLinks` /
+   `blockedLinks`); they were not wired without a real run to check them.
+
+Also different, by necessity:
+- Private windows keep `about:privatebrowsing` (done with Firefox's own rule
+  for a new tab that is not its own: `browser.newtab.extensionControlled` as a
+  default). In "never remember history" mode a new tab is that page too.
+- The home page follows only as a default: a home page the person set is
+  theirs. How Settings › Home words the home page and new-tab choices with
+  this on has not been seen.
+- It wins over "Blank new tab" and "Quiet new tab" if both are on; an
+  extension that sets its own new tab wins over it.
+- Firefox's wallpapers do not apply to it.
+
+Checked without starting eubrowser:
+- `tests/newtab_grid_test.mjs` (Node): the arrangement rules and the check
+  the browser side makes before keeping an arrangement — 34 checks pass.
+- `tests/newtab_page_test.sh`: the real page in a headless Chrome with a
+  stand-in for the browser side — hold / short press / wandering press, the
+  held tile in hand, move, corner resize, ×, add back (its list fetched
+  then), Undo, Suggested arrangement and its Undo, keyboard, Done, Escape,
+  no sideways overflow — 25 checks pass. `…/newtab_page_test.html?show` is
+  the page to look at and use in any browser.
+- The launcher lays `layer/newtab/` beside a stand-in engine; a second start
+  writes nothing.
+
+**Not yet run in a real eubrowser** — everything on the browser side is read
+from Firefox 160's source, not exercised: that the page loads from
+`resource://eubrowser-newtab/` in a web process, that the actor pair talks,
+the address-bar hand-off, the shortcuts and favicons, private windows, the
+home page. `tests/newtab_browser_test.py` checks exactly those on a COPY of
+the engine with a temporary profile (the model of `eulock_fill_test.py`);
+it is written and has never been run.
+
+### Phone: designed, not built — Jim's choice
+
+Fenix's home (`home/ui/Homepage.kt`, 160) is one Compose `Column` with the
+order hard-coded as `if (x != null) Section()` blocks: shortcuts, privacy
+report, jump back in (+ synced tab), bookmarks, recently visited,
+collections. Settings › Homepage already switches each on or off; **nothing
+anywhere controls their order**, and nothing long-presses empty home space
+(only the items have menus). Stories are a button in the header now, not a
+section. Shortcuts are 4 columns × 2 rows, a compile-time constant.
+
+| | What the person gets | Cost in `apply.py` |
+|---|---|---|
+| (a) Order + show/hide by long hold | Hold empty home space (or the ≡ menu's "Customize homepage") → the sections listed, drag to reorder, a switch on each (the existing ones), "Suggested order". Sections stay full-width rows: a list, not a grid. | One multi-line replace of the ~87-line section block in `Homepage.kt` (→ a loop over a stored order), one string setting in `Settings.kt` + its key, a long-press on the column, and ONE new file of ours for the arranging sheet. ~40 changed upstream lines in 3 files + ~200 of ours. Fails loudly when a release reshapes the block, which Mozilla does often on this screen. Needs Jim's yes (more than a small edit). |
+| (b) A real grid | Tiles of any size, as in eumeter's home. | Replaces `Homepage()` (815-line file) and the state behind it with ours, in a tree where `eu-look`/`ui-core` cannot be linked: a rewrite to re-do at every Firefox release. Against the one rule as it stands. |
+| (c) Leave it Firefox's | Today's home; the show/hide switches in Settings. | Nothing. |
+
+Recommended order of doing: (c) now, (a) if Jim wants the phone to follow
+the rule at all; (b) only if eubrowser's phone home is to become a family
+screen in its own right.
+
 ## Filling logins from eusafe (Jim, 2026-11-15)
 
 Two switches in the options window, area "Passwords", both off until chosen:

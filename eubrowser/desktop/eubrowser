@@ -36,6 +36,9 @@ for f in "$LAYER"/eumessages/*.sys.mjs; do lay "$f" "$FX/eubrowser-eumessages/$(
 # eubrowser's own actions in the app menu and Tools (eubrowser options…,
 # Bring over from Firefox…, Add an ad blocker…): the same way.
 for f in "$LAYER"/menu/*.sys.mjs; do lay "$f" "$FX/eubrowser-menu/$(basename "$f")"; done
+# The new tab as a grid (the module, and the page it shows): the same way.
+# Inert until its switch ("Arrange the new tab") is on.
+for f in "$LAYER"/newtab/*; do lay "$f" "$FX/eubrowser-newtab/$(basename "$f")"; done
 # eumessages' own unseen instance (eumessages-desktop, Own.kt): the engine
 # with the layer laid as above, on a profile that is eumessages' own, with
 # none of eubrowser's first-open questions, options or hand-offs. The

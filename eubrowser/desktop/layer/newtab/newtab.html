@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- eubrowser's new tab (layer/newtab). Shown only when the person switched on
+     "Arrange the new tab" (eubrowser options); otherwise the new tab is
+     Firefox's own. Nothing here asks the network for anything. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>New Tab</title>
+  <link rel="icon" href="mark.png">
+  <link rel="stylesheet" href="newtab.css">
+  <script type="module" src="newtab.js"></script>
+</head>
+<body>
+  <main id="grid" aria-label="New tab"></main>
+  <button id="arrange" type="button" title="Arrange this page (or hold anywhere on it)">Arrange</button>
+  <div id="bar" role="toolbar" aria-label="Arranging" hidden></div>
+</body>
+</html>

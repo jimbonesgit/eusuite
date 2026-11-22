@@ -66,6 +66,15 @@
       }
     },
     {
+      "key": "newtab-grid",
+      "area": "New tab",
+      "title": "Arrange the new tab",
+      "says": "The new tab becomes a page you arrange yourself: hold anywhere on it (or press Arrange) to move, resize, take off or add back the search field, your shortcuts, recent bookmarks and recent visits. It starts as Firefox's new tab without the stories and weather. Private windows are unchanged.",
+      "prefs": {
+        "eubrowser.newtab.grid": true
+      }
+    },
+    {
       "key": "reading-look",
       "area": "Reading",
       "title": "Warm reading view",

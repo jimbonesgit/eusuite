@@ -1,0 +1,166 @@
+<!doctype html>
+<!-- The new tab's PAGE (layer/newtab: newtab.html/.css/.js) in any browser, with
+     a stand-in for eubrowser answering it — so its drawing and its arranging
+     can be tried and tested without eubrowser. Says nothing about the browser
+     side (EubrowserNewtab.sys.mjs); newtab_browser_test.py is for that.
+
+       tests/newtab_page_test.sh            runs the checks below, headless
+       …/newtab_page_test.html?show         just the page, to look at and use
+       …?show&all                           with every tile on it
+       …?show&arranging                     as it looks while arranging
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>running</title>
+<link rel="stylesheet" href="../layer/newtab/newtab.css">
+</head>
+<body>
+<script type="module">
+const q = new URLSearchParams(location.search);
+const sent = []; // every request the page made
+let stored = q.has("all") ? { v: 1, tiles: [
+  { id: "mark", x: 4, y: 0, w: 4, h: 2 }, { id: "search", x: 2, y: 2, w: 8, h: 1 }, { id: "shortcuts", x: 1, y: 3, w: 10, h: 4 },
+  { id: "bookmarks", x: 1, y: 7, w: 5, h: 4 }, { id: "visited", x: 6, y: 7, w: 5, h: 4 }] } : null;
+const names = ["Wikipedia", "Fahrplan", "Wetter", "Rezepte", "Karten", "Nachrichten", "Lexikon", "Musik", "Bahn", "Post", "Kino", "Markt"];
+const site = (n, i) => ({ url: `https://example.org/${i}`, title: n, icon: "" });
+const lists = { shortcuts: names.map(site), bookmarks: names.slice(0, 7).map(site), visited: names.slice(3).map(site) };
+
+// The stand-in for EubrowserNewtabChild + Parent.
+window.addEventListener("EubrowserNewtab:send", e => {
+  const m = JSON.parse(e.detail);
+  sent.push(m);
+  let answer = true;
+  if (m.name === "Load") {
+    answer = { layout: stored };
+    for (const k of m.data.kinds) answer[k] = lists[k];
+  } else if (m.name === "Save") {
+    stored = m.data.layout;
+  } else if (m.name === "Search") {
+    setTimeout(() => recv({ name: "SearchState", data: "focused" }), 0);
+  }
+  setTimeout(() => recv({ id: m.id, answer }), 0);
+});
+const recv = o => window.dispatchEvent(new CustomEvent("EubrowserNewtab:recv", { detail: JSON.stringify(o) }));
+
+// The page's own body, then its script.
+const html = await (await fetch("../layer/newtab/newtab.html")).text();
+document.body.append(...new DOMParser().parseFromString(html, "text/html").body.children);
+await import("../layer/newtab/newtab.js");
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+await sleep(100);
+
+if (q.has("show")) {
+  if (q.has("arranging")) $("#arrange").click();
+  document.title = "New Tab";
+} else {
+  const out = [];
+  const check = (ok, what) => out.push((ok ? "ok   " : "FAIL ") + what);
+  const ids = () => $$(".tile").map(t => t.dataset.id).sort().join();
+  const point = (type, el, dx = 0, dy = 0, opts = {}) => {
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 7, clientX: r.left + r.width / 2 + dx, clientY: r.top + r.height / 2 + dy, ...opts }));
+  };
+  const barButton = text => $$("#bar button").find(b => b.textContent.includes(text));
+  const saves = () => sent.filter(m => m.name === "Save");
+  try {
+    check(ids() === "mark,search,shortcuts", "starts with the mark, search and shortcuts (" + ids() + ")");
+    check($$(".shortcut").length === 8, "one row: eight shortcuts (" + $$(".shortcut").length + ")");
+    check(sent[0].name === "Load" && sent[0].data.kinds.join() === "shortcuts", "asks only for what it shows");
+    check($("#bar").hidden && !document.body.classList.contains("arranging"), "not arranging, no bar");
+
+    $(".search").click();
+    await sleep(30);
+    check(sent.at(-1).name === "Search" && $(".search").classList.contains("focused"), "pressing search asks for the address bar and shows the caret");
+    recv({ name: "SearchState", data: "done" });
+
+    // A short press is not a hold.
+    point("pointerdown", $(".shortcut"));
+    await sleep(200);
+    point("pointerup", $(".shortcut"));
+    await sleep(450);
+    check(!document.body.classList.contains("arranging"), "a short press does not start arranging");
+    // A press that wanders is not a hold.
+    point("pointerdown", $(".mark"));
+    point("pointermove", $(".mark"), 40, 0);
+    await sleep(650);
+    check(!document.body.classList.contains("arranging"), "nor does a press that moves away");
+    point("pointerup", $(".mark"));
+
+    // Holding on a shortcut starts arranging, with that tile in hand; letting go opens nothing.
+    const link = $(".shortcut");
+    point("pointerdown", link);
+    await sleep(650);
+    check(document.body.classList.contains("arranging") && !$("#bar").hidden, "holding starts arranging and shows the bar");
+    check($(".tile[data-id=shortcuts]").classList.contains("held"), "the held tile is already in hand");
+    const row = 64;
+    point("pointermove", $("#grid"), 0, 0, { clientY: $(".shortcut").getBoundingClientRect().top + row * 3 });
+    point("pointerup", $("#grid"));
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    link.isConnected ? link.dispatchEvent(click) : $(".shortcut").dispatchEvent(click);
+    check(click.defaultPrevented, "the press that held does not open the link");
+    await sleep(30);
+    check(saves().length === 1 && saves()[0].data.layout.tiles.find(t => t.id === "shortcuts").y > 3, "dragging on moved the shortcuts down and kept it (" + JSON.stringify(saves().map(m => m.data.layout)) + ")");
+    check(barButton("Undo") && barButton("Suggested") && barButton("Done"), "the bar offers Undo, Suggested arrangement, Done");
+    check(barButton("Recent bookmarks") && barButton("Recently visited"), "and the two tiles that can be added");
+
+    barButton("Undo").click();
+    await sleep(30);
+    check(saves().at(-1).data.layout === null && !barButton("Undo") && !barButton("Suggested"), "Undo is back at the suggested arrangement; nothing more to undo");
+
+    barButton("Recent bookmarks").click();
+    await sleep(60);
+    check(ids() === "bookmarks,mark,search,shortcuts" && $$(".tile[data-id=bookmarks] .link").length === 7, "adding recent bookmarks shows them, fetched then");
+    check(!barButton("Recent bookmarks") && barButton("Recently visited"), "it is no longer offered");
+
+    // Resize by the corner: shortcuts to two rows.
+    const sc = $(".tile[data-id=shortcuts]");
+    point("pointerdown", sc.querySelector(".size"));
+    point("pointermove", $("#grid"), 0, 0, { clientX: sc.getBoundingClientRect().right - 5, clientY: sc.getBoundingClientRect().bottom + row * 2 - 5 });
+    point("pointerup", $("#grid"));
+    await sleep(30);
+    check(saves().at(-1).data.layout.tiles.find(t => t.id === "shortcuts").h === 4 && $$(".shortcut").length === 12, "dragging the corner makes two rows of shortcuts (" + $$(".shortcut").length + " shown)");
+
+    $(".tile[data-id=mark] .away").click();
+    await sleep(30);
+    check(ids() === "bookmarks,search,shortcuts" && barButton("eubrowser"), "× takes the mark off; it can be added back");
+
+    // Keyboard: arrows move, Delete removes.
+    const st = $(".tile[data-id=search]");
+    const before = saves().at(-1).data.layout.tiles.find(t => t.id === "search").x;
+    st.focus();
+    st.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    await sleep(30);
+    check(saves().at(-1).data.layout.tiles.find(t => t.id === "search").x === before - 1, "an arrow key moves the focused tile");
+
+    barButton("Suggested").click();
+    await sleep(60);
+    check(ids() === "mark,search,shortcuts" && saves().at(-1).data.layout === null && barButton("Undo"), "Suggested arrangement puts the page back, and can be undone");
+    barButton("Undo").click();
+    await sleep(60);
+    check(ids() === "bookmarks,search,shortcuts", "Undo brings the person's own arrangement back");
+
+    barButton("Done").click();
+    check(!document.body.classList.contains("arranging") && $("#bar").hidden, "Done ends arranging");
+    $("#arrange").click();
+    check(document.body.classList.contains("arranging"), "the Arrange button starts it too");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    check(!document.body.classList.contains("arranging"), "Escape ends it");
+    const overflow = document.documentElement.scrollWidth > document.documentElement.clientWidth;
+    check(!overflow, "nothing sticks out sideways");
+  } catch (e) {
+    out.push("FAIL threw: " + e + "\n" + e.stack);
+  }
+  const pre = document.createElement("pre");
+  pre.id = "result";
+  pre.textContent = out.join("\n") + "\n" + (out.some(l => l.startsWith("FAIL")) ? "FAILED" : "PASS");
+  document.body.replaceChildren(pre);
+  document.title = "done";
+}
+</script>
+</body>
+</html>

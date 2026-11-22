@@ -151,7 +151,7 @@ function applyOnOff() {
       label: "eusafe",
       tooltiptext: "Fill a login from eusafe (Ctrl+\\)",
       defaultArea: CUI.AREA_NAVBAR,
-      onCommand: e => openMenu(e.target.ownerGlobal, { anchor: e.target }),
+      onCommand: e => openMenu(e.target.documentGlobal || e.target.ownerGlobal, { anchor: e.target }),
     });
   } else if (!on && exists) {
     CUI.destroyWidget(WIDGET);
