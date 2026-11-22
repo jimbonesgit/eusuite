@@ -25,6 +25,8 @@ python3 -I "$HERE/apply.py" "$SRC"
 # Upstream's own Gradle settings stand (its isolated projects need the configuration cache, so
 # --no-configuration-cache is refused). Of its two flavours the family takes "foss": no Google
 # Play billing or services inside; "full" differs only by those (first built 2026-11-22).
+# Gradle finds the SDK by ANDROID_HOME (a local.properties in upstream's tree does not survive a re-lay).
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 ( cd "$SRC" && ./gradlew :app-thunderbird:assembleFossRelease )
 APK_DIR="$SRC/app-thunderbird/build/outputs/apk/foss/release"
 UNSIGNED=$(ls "$APK_DIR"/*.apk 2>/dev/null | head -1 || true)
