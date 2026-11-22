@@ -74,7 +74,7 @@ object PictureActs {
     internal fun exposure(seconds: Double): String =
         if (seconds >= 1 || seconds <= 0) trimmed(seconds) + " s" else "1/" + Math.round(1 / seconds) + " s"
 
-    private fun modified(ctx: Context, uri: Uri): Long? = runCatching {
+    internal fun modified(ctx: Context, uri: Uri): Long? = runCatching {
         when (uri.scheme) {
             "file" -> uri.path?.let { File(it).lastModified() }?.takeIf { it > 0 }
             else -> ctx.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { c ->
@@ -202,26 +202,14 @@ object PictureActs {
      * Places. null: the folder can't be read, or holds this one picture
      * only; the picture then shows alone, as before. Blocking.
      */
-    fun siblings(ctx: Context, src: UriSource): List<UriSource>? = runCatching {
-        val uri = src.uri
-        val found: List<Pair<UriSource, Long>> = when {
-            uri.scheme == "file" -> {
-                val me = File(uri.path ?: return null)
-                me.parentFile?.listFiles()?.filter { it.isFile && FileKinds.of(it.name, null) == FileKind.IMAGE && !it.name.endsWith(".svg", true) }
-                    ?.map { f -> (if (f == me) src else UriSource(ctx, Uri.fromFile(f), null)) to f.lastModified() }
-            }
-            uri.authority == "com.android.externalstorage.documents" && DocumentsContract.isTreeUri(uri) -> {
-                val tree = DocumentsContract.buildTreeDocumentUri(uri.authority, DocumentsContract.getTreeDocumentId(uri))
-                val id = DocumentsContract.getDocumentId(uri)
-                val parent = parentDocId(id) ?: return null
-                Tree.list(ctx, tree, parent)?.filter { !it.isDir && FileKinds.of(it.name, it.mime) == FileKind.IMAGE && !it.name.endsWith(".svg", true) }
-                    ?.map { e -> (if (e.docId == id) src else UriSource(ctx, e.uri, e.mime)) to (e.modified ?: 0L) }
-            }
-            else -> null
-        } ?: return null
+    fun siblings(ctx: Context, src: UriSource): List<UriSource>? {
+        // (the folder is read in one place for pictures, sound and video alike: FolderMates)
+        val found = FolderMates.entries(ctx, src)
+            ?.filter { FileKinds.of(it.name, it.mime) == FileKind.IMAGE && !it.name.endsWith(".svg", true) }
+            ?.map { e -> (if (e.self) src else UriSource(ctx, e.uri, e.mime)) to e.modified } ?: return null
         val list = order(found)
-        list.takeIf { it.size > 1 && it.any { p -> p === src } }
-    }.getOrNull()
+        return list.takeIf { it.size > 1 && it.any { p -> p === src } }
+    }
 
     /** Newest first (a camera folder is looked at from its latest picture); a stable order where dates tie. */
     internal fun <T> order(found: List<Pair<T, Long>>): List<T> = found.sortedByDescending { it.second }.map { it.first }

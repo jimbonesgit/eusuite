@@ -73,6 +73,14 @@ double-tap, fling, the quick-zoom gesture (double tap and drag), keyboard
 and mouse zoom, and it works inside a pager (swiping between pictures pans
 first, then pages). Being Compose, it takes the family look as is.
 
+A double tap steps through sizes a person can use (2026-11-22,
+`PictureZoom`): from the fitted picture to 100% (one pixel of the picture on
+one of the screen), with a stop between for a photo far bigger than the
+screen, then the whole picture again; a small picture gets 2.5×. (Telephoto's
+own double tap went straight to the deepest zoom allowed, 16 screen pixels to
+each pixel of the picture.) A picture's ⋮ also has "Use as…" (wallpaper, a
+contact's photo: the system's own chooser).
+
 Coil decodes what the phone can: JPEG, PNG, WebP, **HEIC/HEIF** (Android 9+),
 **AVIF** (Android 12+), BMP, ICO; **GIF and animated WebP** play (coil-gif);
 **SVG** draws (coil-svg); and a **video's frame** makes its thumbnail
@@ -227,6 +235,44 @@ maintained) were weighed; either would look unlike eumeter's notes.
 2026-11-18): plays nearly every container and codec, seeks exactly,
 picture-in-picture, remembers where you were. coil-video now gives videos a
 thumbnail in recents and folders.
+
+**The player's hands (2026-11-22; `Media.kt`, pure parts in `PlayerLogic.kt`
+and `FolderMates.kt`).** Jim: "one finger drag seems worth too, but two
+finger zoom should be important … all the handiness things you might expect
+or appreciate in one place."
+- *One touch is one thing.* One finger: a tap shows or hides the controls; a
+  double tap on a side skips 10 s (the middle plays or pauses); drawn
+  sideways over the fitted picture it seeks, the time reached and the
+  distance shown large (a width of the screen is 90 s, a tenth of a long
+  film, never more than the file), and a second finger landing calls the
+  seek off: back where it was. A drag that starts at the screen's very edge
+  is the system's Back, never a seek. Two fingers: the picture is pinched
+  larger (to 8×) and moved, and nothing else can happen. Zoomed, one finger
+  moves the picture; a double tap or "Fit" brings the whole picture back.
+- *The picture stays a SurfaceView*, scaled and moved by the view's own
+  scale and translation inside a clipping box. Since Android 7 (euview's
+  floor is 8) a SurfaceView's surface follows its view's transform in step
+  with the rest of the window, and it lies behind the window, so whatever
+  the window draws outside the box covers it. A TextureView would cost the
+  video's direct path to the display (more battery, no HDR, less exact
+  frame timing) to gain nothing here.
+- *The folder's other files.* Where euview can read the folder (a file://
+  path, a folder added to Places) the player has previous and next, in the
+  order of the names as people number them ("2" before "10"). A file lent
+  for one look has no folder euview may see: no buttons are drawn.
+- *More (⋮):* Subtitles (the file's own tracks, and a subtitle file lying
+  beside the video: `film.srt`, `film.en.vtt`, `.ssa/.ass`; the first one
+  beside it shows as the video opens), the sound track when there are
+  several, "At the end" (Stop / Play it again / Play the next, kept for
+  every file), "Fill the screen" for a video. Speed keeps its own pill
+  (0.5–2×, pitch kept).
+- *It plays as it opens* when the person just opened it (Settings › "Play
+  as soon as it opens", on); never a file put back after the system closed
+  euview.
+- *Not built* (ranked in the round's report): the folder playing on while
+  euview is in the background (the player lives with the open file, not in
+  the service), frame step, A–B repeat, a sleep timer, a frame's
+  screenshot, brightness/volume swipes, a rotation lock.
 
 **Playing on in the background, with lock-screen controls (Jim,
 2026-11-21; `Background.kt`).**

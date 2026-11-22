@@ -85,6 +85,8 @@ class ViewActivity : ComponentActivity() {
     private var pickedHere by mutableStateOf(false)
     /** A folder's pictures, when one of them was opened from it: swiped through (AlbumPager). */
     private var album by mutableStateOf<List<UriSource>?>(null)
+    /** The folder's sound and video, when one of them is open and euview can read the folder: the player's next and previous. */
+    private var playlist: List<UriSource>? = null
     private var askLeave by mutableStateOf(false)
     /** A recent or a folder's file that would not open: why, said in a dialog that can also take it off Recent. */
     private var cantOpen by mutableStateOf<CantOpen?>(null)
@@ -147,12 +149,14 @@ class ViewActivity : ComponentActivity() {
         playerHost.pipAvailable = android.os.Build.VERSION.SDK_INT >= 26 &&
             packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
         playerHost.enterPip = { enterPip() }
+        playerHost.step = { forward -> stepMedia(forward) }
+        playerHost.subtitlesFor = { src -> (src as? UriSource)?.let { FolderMates.subtitles(this, it) } ?: emptyList() }
         // COMING BACK after the system closed euview in the background (or a change it rebuilds the window for:
         // font size, language): a file opened from euview's own start screen opens again where it was; a file
         // another app handed over comes back with that app's intent, as before.
         val restored = savedInstanceState?.getString(STATE_URI)?.let { Uri.parse(it) }
         if (restored != null) {
-            current = UriSource(this, restored, savedInstanceState.getString(STATE_MIME))
+            current = UriSource(this, restored, savedInstanceState.getString(STATE_MIME)).also { withSiblings(it) }
             pickedHere = true
         } else {
             // several pictures shared at once swipe like a folder's; anything else opens as one file
@@ -160,7 +164,10 @@ class ViewActivity : ComponentActivity() {
             if (shared != null) { current = shared.first(); album = shared.takeIf { it.size > 1 } }
             else current = sourceFrom(intent)
             // remembered once, when it arrives (not again on every rebuild of the window)
-            if (savedInstanceState == null) (current as? UriSource)?.let { opened(it) }
+            (current as? UriSource)?.let {
+                if (shared == null) withSiblings(it)
+                if (savedInstanceState == null) { opened(it); playsAsItOpens(it) }
+            }
             startEdit = intent?.action == Intent.ACTION_EDIT
         }
         // this app's own "Tones follow the day and seasons" (eu-seam TonesPref; eumeter may set it for all)
@@ -221,7 +228,7 @@ class ViewActivity : ComponentActivity() {
                         // BACK: a file opened from euview's own first screen goes back to it — unsaved typing asks first
                         // (the editor's own Back is composed inside the viewer, after this one, so it is asked before this).
                         // (the bar's arrow can be tapped mid-edit: typing is never dropped without an ask)
-                        val toStart = { if (unsaved) askLeave = true else { current = null; pickedHere = false; album = null } }
+                        val toStart = { if (unsaved) askLeave = true else { current = null; pickedHere = false; album = null; noPlaylist() } }
                         BackHandler(enabled = src != null && pickedHere) { toStart() }
                         // a file another app handed over leaves to that app with Back: unsaved changes ask first there too
                         BackHandler(enabled = src != null && !pickedHere && unsaved) { askLeave = true }
@@ -305,7 +312,9 @@ class ViewActivity : ComponentActivity() {
                                         pending = null; unsaved = false
                                         current?.let { drafts.discard(it) }
                                         album = pendingAlbum; pendingAlbum = null
+                                        noPlaylist()
                                         current = next; startEdit = edit; showSettings = false; pickedHere = false
+                                        (next as? UriSource)?.let { if (album == null) withSiblings(it) }
                                     }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) }
                                 },
                                 dismissButton = { TextButton(onClick = { pending = null; pendingAlbum = null }) { EuLabel("Keep editing") } },
@@ -347,16 +356,50 @@ class ViewActivity : ComponentActivity() {
         val edit = intent.action == Intent.ACTION_EDIT
         // Never drop typing for a file that just arrived: ask first.
         if (unsaved) { pending = next to edit; pendingAlbum = pics }
-        else { album = pics; current = next; startEdit = edit; showSettings = false; pickedHere = false }
+        else {
+            album = pics; current = next; startEdit = edit; showSettings = false; pickedHere = false
+            noPlaylist()
+            (next as? UriSource)?.let { if (pics == null) withSiblings(it); playsAsItOpens(it) }
+        }
         (next as? UriSource)?.let { opened(it) }
     }
 
     /** A file chosen on the start screen: opened, Back returns there. */
     private fun openHere(src: UriSource) {
         album = null
+        noPlaylist()
         current = src; startEdit = false; pickedHere = true
         opened(src)
         withSiblings(src)
+        playsAsItOpens(src)
+    }
+
+    /** A sound or video just opened by the person starts playing (Settings › "Play as soon as it opens"); the player takes this once. */
+    private fun playsAsItOpens(src: UriSource) {
+        if (settings.current.playOnOpen) playerHost.autoplayFor = src
+    }
+
+    private fun noPlaylist() {
+        playlist = null
+        playerHost.inFolder = false; playerHost.hasPrevious = false; playerHost.hasNext = false
+    }
+
+    private fun withPlaylist(list: List<UriSource>, at: UriSource) {
+        val i = list.indexOfFirst { it === at }
+        playlist = list
+        playerHost.inFolder = i >= 0 && list.size > 1
+        playerHost.hasPrevious = FolderRules.step(list.size, i, forward = false) != null
+        playerHost.hasNext = FolderRules.step(list.size, i, forward = true) != null
+    }
+
+    /** The player's next / previous: the folder's file after (or before) the open one, which starts playing. */
+    private fun stepMedia(forward: Boolean) {
+        val list = playlist ?: return
+        val to = FolderRules.step(list.size, list.indexOfFirst { it === current }, forward)?.let { list[it] } ?: return
+        current = to; startEdit = false
+        withPlaylist(list, to)
+        playerHost.autoplayFor = to
+        opened(to)
     }
 
     /**
@@ -365,7 +408,16 @@ class ViewActivity : ComponentActivity() {
      * still the one open. Where the folder can't be read it stays one picture, as before.
      */
     private fun withSiblings(src: UriSource) {
-        if (FileKinds.of(src.name, src.mime) != com.eumeter.ui.files.FileKind.IMAGE) return
+        val kind = FileKinds.of(src.name, src.mime)
+        // sound and video: the folder's others in the order of their names, for the player's next and previous
+        if (kind == com.eumeter.ui.files.FileKind.AUDIO || kind == com.eumeter.ui.files.FileKind.VIDEO) {
+            Thread {
+                val list = FolderMates.media(this, src) ?: return@Thread
+                runOnUiThread { if (current === src) withPlaylist(list, src) }
+            }.start()
+            return
+        }
+        if (kind != com.eumeter.ui.files.FileKind.IMAGE) return
         Thread {
             val list = PictureActs.siblings(this, src) ?: return@Thread
             runOnUiThread { if (current === src && album == null) album = list }
@@ -522,8 +574,15 @@ class ViewActivity : ComponentActivity() {
     // ── a picture's ⋮: Info, Rotate, Delete (PictureActs.kt) ───────────────────
 
     private fun pictureMenu(src: FileSource, kind: com.eumeter.ui.files.FileKind): List<Pair<String, () -> Unit>> {
-        if (kind != com.eumeter.ui.files.FileKind.IMAGE || src !is UriSource) return emptyList()
-        if (FileKinds.extensionOf(src.name) == "svg" || src.mime?.startsWith("image/svg") == true) return emptyList()
+        if (src !is UriSource) return emptyList()
+        // every other kind of file: what it is (a sound's or a video's length, picture size, bit rate, names)
+        if (kind != com.eumeter.ui.files.FileKind.IMAGE || FileKinds.extensionOf(src.name) == "svg" || src.mime?.startsWith("image/svg") == true) return listOf(
+            "Info" to {
+                pictureInfo = src.name to emptyList()
+                Thread { val lines = FileInfo.lines(this@ViewActivity, src, kind); runOnUiThread { if (pictureInfo?.first == src.name) pictureInfo = src.name to lines } }.start()
+                Unit
+            },
+        )
         return buildList {
             add("Info" to {
                 pictureInfo = src.name to emptyList()
@@ -532,11 +591,21 @@ class ViewActivity : ComponentActivity() {
             })
             // written over the file where euview may; a picture lent to read is turned as a copy the person places
             val how = if (src.writable) "" else " (as a copy…)"
+            // wallpaper, a contact's photo: whatever apps on the phone take a picture "as" something
+            if (src.uri.scheme == "content") add("Use as…" to { useAs(src) })
             add("Rotate right$how" to { rotate(src, clockwise = true) })
             add("Rotate left$how" to { rotate(src, clockwise = false) })
             // only where it can work: a picture lent to look at is deleted in the app that holds it
             if (src.writable) add("Delete…" to { askDelete = src })
         }
+    }
+
+    /** The system's "use this picture as…" (wallpaper, contact photo), with a read grant: the person picks which. */
+    private fun useAs(src: UriSource) {
+        val attach = Intent(Intent.ACTION_ATTACH_DATA).setDataAndType(src.uri, src.mime ?: "image/*")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra("mimeType", src.mime ?: "image/*")
+        attach.clipData = ClipData.newRawUri(src.name, src.uri)
+        if (runCatching { startActivity(Intent.createChooser(attach, null)) }.isFailure) chips.say("No app on this phone takes a picture as a wallpaper or a contact's photo.")
     }
 
     private fun rotate(src: UriSource, clockwise: Boolean) {

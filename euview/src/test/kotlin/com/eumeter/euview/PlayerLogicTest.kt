@@ -150,4 +150,101 @@ class PlayerLogicTest {
         assertEquals(500f, turned.x, 0.001f)
         assertEquals("2.4×", PlayerLogic.zoomLabel(2.44f))
     }
+
+    // ── a finger drawn across the picture ──
+
+    @Test fun aDragIsASeekOnlyWhenClearlySideways() {
+        val slop = 20f
+        assertEquals(PlayerLogic.Drag.UNDECIDED, PlayerLogic.dragKind(10f, 10f, slop))
+        assertEquals(PlayerLogic.Drag.UNDECIDED, PlayerLogic.dragKind(20f, 0f, slop))
+        assertEquals(PlayerLogic.Drag.SEEK, PlayerLogic.dragKind(30f, 5f, slop))
+        assertEquals(PlayerLogic.Drag.SEEK, PlayerLogic.dragKind(-40f, -10f, slop))
+        // up, down, or a diagonal: something else, never a seek
+        assertEquals(PlayerLogic.Drag.OTHER, PlayerLogic.dragKind(3f, 40f, slop))
+        assertEquals(PlayerLogic.Drag.OTHER, PlayerLogic.dragKind(25f, 25f, slop))
+        assertEquals(PlayerLogic.Drag.OTHER, PlayerLogic.dragKind(-30f, 21f, slop))
+    }
+
+    @Test fun aWidthOfDragIsWorthATimeThatSuitsTheFile() {
+        assertEquals(0L, PlayerLogic.dragSpan(0))
+        // a short clip: the whole of it, no more
+        assertEquals(30_000L, PlayerLogic.dragSpan(30_000))
+        // an ordinary video: 90 s a width
+        assertEquals(90_000L, PlayerLogic.dragSpan(5 * 60_000L))
+        // a two-hour film: a tenth, 12 minutes
+        assertEquals(12 * 60_000L, PlayerLogic.dragSpan(2 * 3600_000L))
+    }
+
+    @Test fun dragSeekMapsTheFingerToATime() {
+        val tenMin = 10 * 60_000L
+        // half the width forward: 45 s on
+        assertEquals(60_000L + 45_000L, PlayerLogic.dragSeek(60_000, 500f, 1000f, tenMin))
+        assertEquals(60_000L - 45_000L, PlayerLogic.dragSeek(60_000, -500f, 1000f, tenMin))
+        // back where the finger began: exactly where it started
+        assertEquals(60_000L, PlayerLogic.dragSeek(60_000, 0f, 1000f, tenMin))
+        // never before the start, never past the end
+        assertEquals(0L, PlayerLogic.dragSeek(10_000, -1000f, 1000f, tenMin))
+        assertEquals(tenMin, PlayerLogic.dragSeek(tenMin - 10_000, 1000f, 1000f, tenMin))
+        // nothing known (no length yet, no width): it stays
+        assertEquals(7_000L, PlayerLogic.dragSeek(7_000, 300f, 1000f, 0))
+        assertEquals(7_000L, PlayerLogic.dragSeek(7_000, 300f, 0f, tenMin))
+        assertEquals(7_000L, PlayerLogic.dragSeek(7_000, Float.NaN, 1000f, tenMin))
+    }
+
+    @Test fun signedClockSaysWhichWay() {
+        assertEquals("+0:42", PlayerLogic.signedClock(42_000))
+        assertEquals("−1:05", PlayerLogic.signedClock(-65_000))
+        assertEquals("+0:00", PlayerLogic.signedClock(0))
+    }
+
+    @Test fun fillCoversTheScreen() {
+        // a 16:9 picture fitted in an upright phone (1080 × 2000): 1080 × 607.5, filled by height
+        assertEquals(2000f / 607.5f, PlayerLogic.fillScale(1080f, 607.5f, 1080f, 2000f), 1e-3f)
+        // a 16:9 picture on a 20:9 screen on its side: a little larger fills it
+        assertEquals(2400f / 1920f, PlayerLogic.fillScale(1920f, 1080f, 2400f, 1080f), 1e-3f)
+        // already covering: 1; never past the deepest zoom; nothing known: 1
+        assertEquals(1f, PlayerLogic.fillScale(1000f, 500f, 1000f, 500f))
+        assertEquals(ZoomMath.MAX, PlayerLogic.fillScale(10f, 1000f, 1000f, 1000f))
+        assertEquals(1f, PlayerLogic.fillScale(0f, 0f, 1000f, 1000f))
+        // filled, the picture still sits inside the zoom's own bounds
+        val z = PlayerLogic.zoom(PlayerLogic.Zoom(PlayerLogic.fillScale(1920f, 1080f, 2400f, 1080f)), 1f, 0f, 0f, 0f, 0f, 1920f, 1080f, 2400f, 1080f)
+        assertEquals(1.25f, z.scale, 1e-3f); assertEquals(0f, z.x); assertEquals(0f, z.y)
+    }
+
+    // ── tracks, and the end ──
+
+    @Test fun tracksAreNamedByLanguageThenTheirOwnWords() {
+        val en = java.util.Locale.ENGLISH
+        assertEquals("English", PlayerLogic.trackLabel(null, "en", 1, en))
+        assertEquals("French · Commentary", PlayerLogic.trackLabel("Commentary", "fr", 2, en))
+        // the file's label only repeats the language: said once
+        assertEquals("English", PlayerLogic.trackLabel("english", "en", 1, en))
+        assertEquals("Film.srt", PlayerLogic.trackLabel("Film.srt", null, 1, en))
+        // nothing known, or "undetermined": its number
+        assertEquals("Track 3", PlayerLogic.trackLabel(null, "und", 3, en))
+        assertEquals("Track 1", PlayerLogic.trackLabel("  ", null, 1, en))
+        assertEquals(listOf("English", "English (2)", "French", "English (3)"), PlayerLogic.distinct(listOf("English", "English", "French", "English")))
+    }
+
+    @Test fun playTheNextNeedsAFolder() {
+        assertEquals(listOf(PlayerLogic.WhenEnded.STOP, PlayerLogic.WhenEnded.REPEAT), PlayerLogic.whenEndedChoices(hasFolder = false))
+        assertEquals(PlayerLogic.WhenEnded.NEXT, PlayerLogic.whenEndedChoices(hasFolder = true).last())
+        assertEquals(PlayerLogic.WhenEnded.STOP, PlayerLogic.whenEnded(null, true))
+        assertEquals(PlayerLogic.WhenEnded.STOP, PlayerLogic.whenEnded("something older", true))
+        assertEquals(PlayerLogic.WhenEnded.REPEAT, PlayerLogic.whenEnded("REPEAT", false))
+        assertEquals(PlayerLogic.WhenEnded.NEXT, PlayerLogic.whenEnded("NEXT", true))
+        // chosen once for a folder, then a lone file is opened: it stops
+        assertEquals(PlayerLogic.WhenEnded.STOP, PlayerLogic.whenEnded("NEXT", false))
+    }
+
+    @Test fun aFilesInfoInWords() {
+        assertEquals("128 kbit/s", FileInfo.bitRate(128_000))
+        assertEquals("4.5 Mbit/s", FileInfo.bitRate(4_500_000))
+        assertNull(FileInfo.bitRate(0))
+        assertEquals("1920 × 1080 pixels", FileInfo.pictureSize(1920, 1080, 0))
+        // recorded with the phone upright: stored on its side, seen upright
+        assertEquals("1080 × 1920 pixels", FileInfo.pictureSize(1920, 1080, 90))
+        assertNull(FileInfo.pictureSize(null, 1080, 0))
+        assertNull(FileInfo.pictureSize(0, 0, null))
+    }
 }

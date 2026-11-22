@@ -112,7 +112,7 @@ fun PictureBody(source: FileSource, modifier: Modifier = Modifier) {
             }
             d == null -> CircularProgressIndicator()
             else -> {
-                val state = rememberZoomableImageState(rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 16f)))
+                val state = rememberZoomableImageState(rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = MAX_PICTURE_ZOOM)))
                 ZoomableAsyncImage(
                     // Coil's failure would otherwise leave the screen blank: it turns into the words above
                     // (a picture turned here is a new request: decoded from the file again, never from what memory held)
@@ -125,6 +125,8 @@ fun PictureBody(source: FileSource, modifier: Modifier = Modifier) {
                     state = state,
                     // A TAP FILLS THE SCREEN with the picture (the bars step aside); another brings them back
                     onClick = if (host != null) ({ _ -> host.full = !host.full }) else null,
+                    // A DOUBLE TAP steps through the useful sizes (PictureZoom), where the finger is
+                    onDoubleClick = PictureDoubleTap,
                 )
             }
         }
@@ -132,6 +134,47 @@ fun PictureBody(source: FileSource, modifier: Modifier = Modifier) {
 }
 
 private const val MAX_PICTURE_BYTES = 256 * 1024 * 1024
+private const val MAX_PICTURE_ZOOM = 16f
+
+/**
+ * A DOUBLE TAP'S SIZES, pure (PictureZoomTest). Sizes are counted in the
+ * picture's own pixels: 1 is "100%", one pixel of the picture on one of the
+ * screen. From the fitted picture a double tap goes closer in steps a person
+ * can use, then back to the whole picture:
+ *  - a photo far bigger than the screen: fitted → 2.5× the fit → 100% → fitted;
+ *  - a picture about the screen's size: fitted → 100% → fitted;
+ *  - a small picture (already shown at 100% or larger): fitted → 2.5× → fitted.
+ * (The library's own double tap went straight to the deepest zoom allowed:
+ * 16 screen pixels to each pixel of the picture.)
+ */
+object PictureZoom {
+    const val STEP = 2.5f
+
+    /** The sizes a double tap stops at above [fit] (the fitted picture's size), smallest first. */
+    fun levels(fit: Float, max: Float = MAX_PICTURE_ZOOM): List<Float> {
+        if (fit <= 0f || !fit.isFinite()) return emptyList()
+        val out = ArrayList<Float>()
+        val mid = fit * STEP
+        // 100% is worth a stop when it is clearly closer than the fit; the step between, when 100% is far off
+        if (1f >= fit * 1.3f) { if (1f > mid * 1.6f) out += mid; out += 1f }
+        else out += mid
+        return out.map { it.coerceAtMost(max) }.filter { it > fit * 1.05f }.distinct()
+    }
+
+    /** Where a double tap leads from [now]: the next size above it, or null for "the whole picture again". */
+    fun next(fit: Float, now: Float, max: Float = MAX_PICTURE_ZOOM): Float? = levels(fit, max).firstOrNull { it > now * 1.05f }
+}
+
+private object PictureDoubleTap : me.saket.telephoto.zoomable.DoubleClickToZoomListener {
+    override suspend fun onDoubleClick(state: me.saket.telephoto.zoomable.ZoomableState, centroid: androidx.compose.ui.geometry.Offset) {
+        val t = state.contentTransformation
+        if (!t.isSpecified) return
+        val fit = maxOf(t.scaleMetadata.initialScale.scaleX, t.scaleMetadata.initialScale.scaleY)
+        // (the library counts a size as screen pixels to each pixel of the picture: its own double tap compares the same two)
+        val to = PictureZoom.next(fit, maxOf(t.scale.scaleX, t.scale.scaleY))
+        if (to == null) state.resetZoom() else state.zoomTo(zoomFactor = to, centroid = centroid)
+    }
+}
 
 /**
  * SWIPING THROUGH A FOLDER'S PICTURES: each page is the whole viewer (its name line, Open with, Share, the

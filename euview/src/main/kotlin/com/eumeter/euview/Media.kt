@@ -108,6 +108,9 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
@@ -145,6 +148,19 @@ class PlayerHost {
     /** Whether this phone offers picture-in-picture at all. */
     var pipAvailable = false
     var enterPip: () -> Unit = {}
+
+    // THE FOLDER'S OTHER SOUND AND VIDEO (FolderMates): known a moment after the file opens, and only where
+    // euview can read the folder. Without one there is no next or previous, and none is drawn.
+    /** The open file lies among others that play. */
+    var inFolder by mutableStateOf(false)
+    var hasPrevious by mutableStateOf(false)
+    var hasNext by mutableStateOf(false)
+    /** On to the folder's next file (or back to the one before); it starts playing. */
+    var step: (forward: Boolean) -> Unit = {}
+    /** The file that starts playing as it opens (asked for by the window that opened it); taken once. */
+    var autoplayFor: FileSource? = null
+    /** The subtitle files lying beside a video ("film.srt"). Blocking: called off the main thread. */
+    var subtitlesFor: (FileSource) -> List<FolderMates.SubtitleFile> = { emptyList() }
 }
 
 val LocalPlayerHost = staticCompositionLocalOf<PlayerHost?> { null }
@@ -170,10 +186,18 @@ private class PlayState {
     var speed by mutableFloatStateOf(1f)
     /** Where the file was picked up again, shown a few seconds with "Start over". */
     var resumedFrom by mutableStateOf<Long?>(null)
+    /** The subtitle and sound tracks the file (and a subtitle file beside it) offers, as the menu lists them. */
+    var textTracks by mutableStateOf<List<TrackChoice>>(emptyList())
+    var audioTracks by mutableStateOf<List<TrackChoice>>(emptyList())
+    var whenEnded by mutableStateOf(PlayerLogic.WhenEnded.STOP)
 }
+
+/** One track to choose: its words, and where the player finds it. */
+private class TrackChoice(val label: String, val group: TrackGroup, val index: Int, val selected: Boolean)
 
 private const val SPEED_PREFS = "euview_player"
 private const val K_SPEED = "speed"
+private const val K_ENDED = "when_ended"
 
 /**
  * V7 AUDIO + V8 VIDEO in euview — Media3 ExoPlayer under the family's own
@@ -203,21 +227,35 @@ private const val K_SPEED = "speed"
  */
 @Composable
 fun MediaView(source: FileSource, video: Boolean, modifier: Modifier) {
+    // ONE PLAYER PER FILE, and everything that touches it: another file arriving in the same place (the folder's
+    // next, a second "Open with") rebuilds all of it, so no gesture or button is left holding the player before.
+    androidx.compose.runtime.key(source) { MediaOf(source, video, modifier) }
+}
+
+@Composable
+private fun MediaOf(source: FileSource, video: Boolean, modifier: Modifier) {
     val uri = (source as? UriSource)?.uri
     // A file from inside another (an archive's entry) has no address: it plays from memory.
     val bytes by produceState<ByteArray?>(null, source) {
         if (uri == null) value = withContext(Dispatchers.IO) { runCatching { source.read(FileLimits.INNER_BYTES) }.getOrNull() ?: ByteArray(0) }
     }
-    if (uri == null && bytes == null) {
+    // A video's subtitle files ("film.srt" beside "film.mkv"), looked for before the player is built: they are
+    // part of what it is given to play. Only where euview can read the folder; nothing found is the usual case.
+    val host = LocalPlayerHost.current
+    val subtitles by produceState<List<FolderMates.SubtitleFile>?>(if (video && uri != null && host != null) null else emptyList(), source) {
+        if (value == null) value = withContext(Dispatchers.IO) { runCatching { host?.subtitlesFor?.invoke(source) }.getOrNull() ?: emptyList() }
+    }
+    val subs = subtitles
+    if ((uri == null && bytes == null) || subs == null) {
         Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
-    Player(source, uri, bytes, video, modifier)
+    Player(source, uri, bytes, video, subs, modifier)
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun Player(source: FileSource, uri: Uri?, bytes: ByteArray?, video: Boolean, modifier: Modifier) {
+private fun Player(source: FileSource, uri: Uri?, bytes: ByteArray?, video: Boolean, subtitles: List<FolderMates.SubtitleFile>, modifier: Modifier) {
     val ctx = LocalContext.current
     val host = LocalPlayerHost.current
     val platform = LocalFilePlatform.current
@@ -233,7 +271,11 @@ private fun Player(source: FileSource, uri: Uri?, bytes: ByteArray?, video: Bool
         store.save(source, "media-ms", if (PlayerLogic.worthResuming(pos, dur)) pos else null)
     }
 
+    val settings = LocalEuview.current?.settings
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(player) {
+        /** A subtitle file beside the video is being played with it; dropped again if the player can't take it. */
+        var withSubtitles = uri != null && subtitles.isNotEmpty()
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 st.playing = isPlaying
@@ -247,13 +289,42 @@ private fun Player(source: FileSource, uri: Uri?, bytes: ByteArray?, video: Bool
                     st.ready = true
                     st.duration = player.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0L
                 }
-                if (state == Player.STATE_ENDED) { st.position = st.duration; resume?.save(source, "media-ms", null) }
+                if (state == Player.STATE_ENDED) {
+                    st.position = st.duration; resume?.save(source, "media-ms", null)
+                    // "Play the next": on to the folder's next file, while euview is being looked at (or is a small
+                    // window). Left in the background it stops here: nothing new starts by itself unseen.
+                    if (st.whenEnded == PlayerLogic.WhenEnded.NEXT && host?.hasNext == true && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) host.step(true)
+                }
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0)
                     st.aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
             }
-            override fun onPlayerError(error: PlaybackException) { st.error = describe(error); st.playing = false }
+            override fun onPlayerError(error: PlaybackException) {
+                // a subtitle file that can't be read must not cost the video: once more, without it
+                if (withSubtitles && uri != null) {
+                    withSubtitles = false
+                    val at = runCatching { player.currentPosition }.getOrDefault(0L)
+                    runCatching { player.setMediaItem(MediaItem.fromUri(uri), at); player.prepare() }
+                        .onSuccess { platform.say?.invoke("The subtitle file beside ${source.name} couldn't be read; playing without it."); return }
+                }
+                st.error = describe(error); st.playing = false
+            }
+            override fun onTracksChanged(tracks: Tracks) {
+                fun choices(type: Int): List<TrackChoice> {
+                    val found = ArrayList<Triple<TrackGroup, Int, Boolean>>()
+                    val labels = ArrayList<String>()
+                    for (g in tracks.groups) if (g.type == type) for (i in 0 until g.length) if (g.isTrackSupported(i)) {
+                        val f = g.getTrackFormat(i)
+                        found += Triple(g.mediaTrackGroup, i, g.isTrackSelected(i))
+                        labels += PlayerLogic.trackLabel(f.label, f.language, found.size)
+                    }
+                    return PlayerLogic.distinct(labels).mapIndexed { n, label -> TrackChoice(label, found[n].first, found[n].second, found[n].third) }
+                }
+                st.textTracks = choices(C.TRACK_TYPE_TEXT)
+                st.audioTracks = choices(C.TRACK_TYPE_AUDIO)
+                if (st.textTracks.none { it.selected }) st.cues = ""
+            }
             override fun onMediaMetadataChanged(m: MediaMetadata) {
                 st.title = m.title?.toString()?.takeIf { it.isNotBlank() }
                 st.artist = (m.artist ?: m.albumArtist)?.toString()?.takeIf { it.isNotBlank() }
@@ -264,7 +335,14 @@ private fun Player(source: FileSource, uri: Uri?, bytes: ByteArray?, video: Bool
         }
         player.addListener(listener)
         runCatching {
-            if (uri != null) player.setMediaItem(MediaItem.fromUri(uri))
+            if (uri != null) player.setMediaItem(
+                if (!withSubtitles) MediaItem.fromUri(uri)
+                else MediaItem.Builder().setUri(uri).setSubtitleConfigurations(subtitles.mapIndexed { i, s ->
+                    // the first one is shown as the video opens (Subtitles › Off in the menu puts it away)
+                    MediaItem.SubtitleConfiguration.Builder(s.uri).setMimeType(s.about.mime).setLanguage(s.about.language)
+                        .setLabel(s.about.name).setSelectionFlags(if (i == 0) C.SELECTION_FLAG_DEFAULT else 0).build()
+                }).build(),
+            )
             else {
                 val data = bytes ?: ByteArray(0)
                 val factory = DataSource.Factory { ByteArrayDataSource(data) }
@@ -273,7 +351,12 @@ private fun Player(source: FileSource, uri: Uri?, bytes: ByteArray?, video: Bool
             val speed = PlayerLogic.nearestSpeed(prefs.getFloat(K_SPEED, 1f))
             player.playbackParameters = PlaybackParameters(speed)
             st.speed = speed
+            st.whenEnded = PlayerLogic.whenEnded(prefs.getString(K_ENDED, null), hasFolder = true)
+            if (st.whenEnded == PlayerLogic.WhenEnded.REPEAT) player.repeatMode = Player.REPEAT_MODE_ONE
             resume?.load(source, "media-ms")?.takeIf { it > 0 }?.let { at -> player.seekTo(at); st.resumedFrom = at }
+            // IT PLAYS AS IT OPENS when the window that opened it asked so (a file just opened, the folder's next):
+            // never a file put back after the system closed euview.
+            if (host != null && host.autoplayFor === source) { host.autoplayFor = null; player.playWhenReady = true }
             player.prepare()
         }.onFailure { st.error = "This can't be played here." }
         onDispose {
@@ -297,7 +380,6 @@ private fun Player(source: FileSource, uri: Uri?, bytes: ByteArray?, video: Bool
 
     // PLAYING ON IN THE BACKGROUND (Background.kt): only when the person said yes. The lock screen's and the
     // notification's controls reach this player through NowPlaying while it exists; the service ends with it.
-    val settings = LocalEuview.current?.settings
     val background = settings?.current?.backgroundPlay ?: BackgroundPlay.OFF
     val backgroundNow by androidx.compose.runtime.rememberUpdatedState(background)
     DisposableEffect(player) {
@@ -318,7 +400,6 @@ private fun Player(source: FileSource, uri: Uri?, bytes: ByteArray?, video: Bool
 
     // Background: a video pauses (its picture is gone) unless it went on in a small window or the person chose
     // to keep playing in the background; audio goes on.
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, player, video) {
         val obs = LifecycleEventObserver { _, e ->
             when (e) {
@@ -388,7 +469,7 @@ private fun Player(source: FileSource, uri: Uri?, bytes: ByteArray?, video: Bool
 
     val act = Actions(player, st, prefs)
     if (video) VideoScreen(source, player, st, act, host, modifier)
-    else AudioScreen(source, st, act, modifier)
+    else AudioScreen(source, st, act, host, modifier)
 }
 
 /** What the controls do. */
@@ -418,6 +499,20 @@ private class Actions(private val player: ExoPlayer, private val st: PlayState, 
         prefs.edit().putFloat(K_SPEED, s).apply()
     }
     fun startOver() = runCatching { player.seekTo(0); st.position = 0; st.resumedFrom = null }
+    /** The subtitle or sound track to use ([type]: C.TRACK_TYPE_TEXT / _AUDIO); null = none of that kind (subtitles off). */
+    fun track(type: Int, choice: TrackChoice?) = runCatching {
+        val b = player.trackSelectionParameters.buildUpon()
+        if (choice == null) b.clearOverridesOfType(type).setTrackTypeDisabled(type, true)
+        else b.setTrackTypeDisabled(type, false).setOverrideForType(TrackSelectionOverride(choice.group, choice.index))
+        player.trackSelectionParameters = b.build()
+        if (choice == null && type == C.TRACK_TYPE_TEXT) st.cues = ""
+    }
+    /** What happens when the file has played out: kept for every file. */
+    fun whenEnded(w: PlayerLogic.WhenEnded) = runCatching {
+        st.whenEnded = w
+        player.repeatMode = if (w == PlayerLogic.WhenEnded.REPEAT) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        prefs.edit().putString(K_ENDED, w.name).apply()
+    }
 }
 
 @OptIn(UnstableApi::class)
@@ -470,6 +565,11 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
     var skipTick by remember { mutableIntStateOf(0) }
     var dragging by remember { mutableStateOf<Float?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var moreOpen by remember { mutableStateOf(false) }
+    // A FINGER DRAWN ACROSS THE PICTURE seeks: where it started from and where it has reached (null: no such drag).
+    var seek by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    /** The enlargement at which the picture covers the whole screen ("Fill"); 1 when fitted already does. */
+    var fillAt by remember { mutableFloatStateOf(1f) }
     // THE PICTURE'S ZOOM (two fingers): how far in, and where. Its size is said for a moment while it changes.
     var zoom by remember(source) { mutableStateOf(PlayerLogic.Zoom()) }
     var zoomTick by remember { mutableIntStateOf(0) }
@@ -478,8 +578,8 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
     // With TalkBack (touch exploration) the controls stay: a control that fades while it is being found can't be used.
     val ctx = LocalContext.current
     val explore = remember { (ctx.getSystemService(Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)?.isTouchExplorationEnabled == true }
-    LaunchedEffect(controls, st.playing, touched, dragging, menuOpen) {
-        if (controls && st.playing && dragging == null && !menuOpen && !explore) { delay(3500); controls = false }
+    LaunchedEffect(controls, st.playing, touched, dragging, menuOpen, moreOpen) {
+        if (controls && st.playing && dragging == null && !menuOpen && !moreOpen && !explore) { delay(3500); controls = false }
     }
     // Playing stopped (paused from the notification, a call, headphones out, the end): the controls come back.
     // A tap can still put them away, to look at the still picture alone.
@@ -506,6 +606,7 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
             val bw = constraints.maxWidth.toFloat()
             val bh = constraints.maxHeight.toFloat()
             val (w, h) = PlayerLogic.fit(st.aspect, bw, bh)
+            androidx.compose.runtime.SideEffect { fillAt = PlayerLogic.fillScale(w, h, bw, bh) }
             // (brought back inside the box as it is now: the phone may have been turned since the pinch)
             val z = if (pip) PlayerLogic.Zoom() else PlayerLogic.zoom(zoom, 1f, 0f, 0f, 0f, 0f, w, h, bw, bh)
             AndroidView(
@@ -529,8 +630,10 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
         if (pip) return@Box
         // THE GESTURES ([playerGestures]). One finger: a tap shows or hides the controls; a double tap on a side
         // skips 10 s (again to skip more; a single tap while skipping adds another 10 s), in the middle it plays or
-        // pauses. Two fingers: the picture is pinched larger and moved, and NOTHING else happens: a pinch is never
-        // a tap, so it can never skip. Zoomed, one finger moves the picture and a double tap fits it again.
+        // pauses; drawn sideways it SEEKS, the time it has reached shown large, and a second finger landing calls
+        // the seek off (back where it was). Two fingers: the picture is pinched larger and moved, and NOTHING else
+        // happens: a pinch is never a tap, so it can never skip, nor a seek. Zoomed, one finger moves the picture
+        // and a double tap fits it again.
         Box(
             Modifier.fillMaxSize()
                 // the same as a tap, for TalkBack: the picture is a button that shows or hides the controls
@@ -538,6 +641,17 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
                 .pointerInput(Unit) {
                     playerGestures(
                         zoomed = { zoom.zoomed },
+                        canSeek = { st.duration > 0 && st.error == null },
+                        onSeekDrag = { dx ->
+                            val from = seek?.first ?: st.position
+                            val to = PlayerLogic.dragSeek(from, dx, size.width.toFloat(), st.duration)
+                            if (seek?.second != to) act.scrub(to)
+                            seek = from to to
+                        },
+                        onSeekEnd = { cancelled ->
+                            seek?.let { (from, to) -> act.land(if (cancelled) from else to) }
+                            seek = null
+                        },
                         onTap = { o ->
                             val side = PlayerLogic.side(o.x, size.width.toFloat())
                             if (skipSide != 0 && side == skipSide) doubleTapSkip(side)
@@ -565,6 +679,17 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
             modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 64.dp)
                 .background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(horizontal = 16.dp, vertical = 8.dp),
         )
+        // The seek a finger is drawing: the time reached, and how far that is from where it began.
+        seek?.let { (from, to) ->
+            Column(
+                Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 8.dp)
+                    .semantics { contentDescription = "Seeking to " + PlayerLogic.clock(to) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(PlayerLogic.clock(to) + " / " + PlayerLogic.clock(st.duration), color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                Text(PlayerLogic.signedClock(to - from), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.titleMedium)
+            }
+        }
         // The skip's mark, on its side.
         if (skipSide != 0) Box(
             Modifier.fillMaxSize().padding(horizontal = 32.dp),
@@ -580,7 +705,7 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
         if (st.buffering && st.error == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
 
         AnimatedVisibility(
-            visible = st.error == null && (controls || dragging != null || menuOpen || (explore && !st.playing)),
+            visible = st.error == null && seek == null && (controls || dragging != null || menuOpen || moreOpen || (explore && !st.playing)),
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -599,16 +724,8 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
                     }
                     Text(source.name, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                // Middle: back 10 s · play / pause · on 10 s.
-                Row(
-                    Modifier.align(Alignment.Center),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(36.dp),
-                ) {
-                    SkipButton(forward = false, onDark = true) { act.skip(-PlayerLogic.SKIP_MS); touched++ }
-                    PlayButton(st.playing, big = true, ended = st.ended) { act.toggle(); touched++ }
-                    SkipButton(forward = true, onDark = true) { act.skip(PlayerLogic.SKIP_MS); touched++ }
-                }
+                // Middle: back 10 s · play / pause · on 10 s; with the folder's other files to go to, those at the ends.
+                Transport(st, act, host, onDark = true, Modifier.align(Alignment.Center)) { touched++ }
                 // While scrubbing: the time the thumb is at, large.
                 dragging?.let { d ->
                     Text(
@@ -624,6 +741,11 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
                         Spacer(Modifier.weight(1f))
                         // zoomed in: the way back to the whole picture (a double tap does the same)
                         if (zoom.zoomed) TextButton(onClick = { zoom = PlayerLogic.Zoom(); touched++ }) { EuLabel("Fit", color = Color.White) }
+                        // subtitles, the sound track, what happens at the end, filling the screen: behind one More
+                        PlayerMore(st, act, host, onDark = true, onOpen = { moreOpen = it }) {
+                            if (fillAt > 1.02f && kotlin.math.abs(zoom.scale - fillAt) > 0.01f)
+                                Action("Fill the screen") { zoom = PlayerLogic.Zoom(fillAt); zoomTick++ }
+                        }
                         if (host != null && host.pipAvailable) IconButton(onClick = { host.enterPip() }) {
                             Icon(PlayerGlyphs.Pip, contentDescription = "Picture in picture", tint = Color.White)
                         }
@@ -665,37 +787,60 @@ private fun VideoScreen(source: FileSource, player: ExoPlayer, st: PlayState, ac
  */
 private suspend fun PointerInputScope.playerGestures(
     zoomed: () -> Boolean,
+    canSeek: () -> Boolean,
     onTap: (Offset) -> Unit,
     onDoubleTap: (Offset) -> Unit,
     onTransform: (centroid: Offset, pan: Offset, zoom: Float) -> Unit,
+    onSeekDrag: (dx: Float) -> Unit,
+    onSeekEnd: (cancelled: Boolean) -> Unit,
 ) {
     /** One touch, first finger down to last finger up: where it tapped, or null when it was anything else. */
     suspend fun AwaitPointerEventScope.touch(down: PointerInputChange): Offset? {
         var tap = true
         var moved = Offset.Zero
-        while (true) {
-            val e = awaitPointerEvent()
-            val pressed = e.changes.filter { it.pressed }
-            when {
-                pressed.size >= 2 -> {
-                    tap = false
-                    val factor = e.calculateZoom()
-                    val pan = e.calculatePan()
-                    if (factor != 1f || pan != Offset.Zero) onTransform(e.calculateCentroid(useCurrent = true), pan, factor)
-                    e.changes.forEach { if (it.positionChange() != Offset.Zero) it.consume() }
-                }
-                pressed.size == 1 -> {
-                    val c = pressed[0]
-                    val d = c.positionChange()
-                    moved += d
-                    if (moved.getDistance() > viewConfiguration.touchSlop) tap = false
-                    if (!tap && zoomed() && d != Offset.Zero) { onTransform(c.position, d, 1f); c.consume() }
-                }
-                else -> {
-                    val up = e.changes.firstOrNull() ?: return null
-                    return if (tap && up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) up.position else null
+        // (a drag from the screen's very edge is the system's own Back: never a seek)
+        val edge = 24.dp.toPx()
+        var drag = if (down.position.x < edge || down.position.x > size.width - edge) PlayerLogic.Drag.OTHER else PlayerLogic.Drag.UNDECIDED
+        var seekFrom = 0f
+        try {
+            while (true) {
+                val e = awaitPointerEvent()
+                val pressed = e.changes.filter { it.pressed }
+                when {
+                    pressed.size >= 2 -> {
+                        tap = false
+                        // a second finger calls a seek off, and this touch can no longer become one
+                        if (drag == PlayerLogic.Drag.SEEK) onSeekEnd(true)
+                        drag = PlayerLogic.Drag.OTHER
+                        val factor = e.calculateZoom()
+                        val pan = e.calculatePan()
+                        if (factor != 1f || pan != Offset.Zero) onTransform(e.calculateCentroid(useCurrent = true), pan, factor)
+                        e.changes.forEach { if (it.positionChange() != Offset.Zero) it.consume() }
+                    }
+                    pressed.size == 1 -> {
+                        val c = pressed[0]
+                        val d = c.positionChange()
+                        moved += d
+                        if (moved.getDistance() > viewConfiguration.touchSlop) tap = false
+                        if (drag == PlayerLogic.Drag.UNDECIDED && !tap) {
+                            // decided once, as the finger leaves its spot: sideways over the fitted picture is a seek
+                            drag = if (zoomed() || !canSeek()) PlayerLogic.Drag.OTHER
+                                else PlayerLogic.dragKind(moved.x, moved.y, viewConfiguration.touchSlop).takeIf { it == PlayerLogic.Drag.SEEK } ?: PlayerLogic.Drag.OTHER
+                            seekFrom = moved.x
+                        }
+                        if (drag == PlayerLogic.Drag.SEEK) { onSeekDrag(moved.x - seekFrom); c.consume() }
+                        else if (!tap && zoomed() && d != Offset.Zero) { onTransform(c.position, d, 1f); c.consume() }
+                    }
+                    else -> {
+                        if (drag == PlayerLogic.Drag.SEEK) { drag = PlayerLogic.Drag.OTHER; onSeekEnd(false) }
+                        val up = e.changes.firstOrNull() ?: return null
+                        return if (tap && up.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) up.position else null
+                    }
                 }
             }
+        } finally {
+            // the touch was taken away (the system's gesture, the window going): a seek under way is called off
+            if (drag == PlayerLogic.Drag.SEEK) onSeekEnd(true)
         }
     }
     awaitEachGesture {
@@ -707,10 +852,75 @@ private suspend fun PointerInputScope.playerGestures(
     }
 }
 
+/**
+ * The middle of the controls: back 10 s · play / pause · on 10 s, and, when the
+ * open file lies among others that play, the folder's previous and next at
+ * the ends (the one that leads nowhere is ghosted, not hidden).
+ */
+@Composable
+private fun Transport(st: PlayState, act: Actions, host: PlayerHost?, onDark: Boolean, modifier: Modifier, waiting: Boolean = false, touched: () -> Unit = {}) {
+    val folder = host?.inFolder == true
+    Row(
+        if (folder) modifier.widthIn(max = 420.dp).fillMaxWidth() else modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (folder) Arrangement.SpaceEvenly else Arrangement.spacedBy(if (onDark) 36.dp else 28.dp),
+    ) {
+        val tint = if (onDark) Color.White else MaterialTheme.colorScheme.onSurface
+        if (folder && host != null) IconButton(onClick = { host.step(false) }, enabled = host.hasPrevious) {
+            Icon(PlayerGlyphs.Previous, contentDescription = "The folder's previous file", tint = if (host.hasPrevious) tint else tint.copy(alpha = 0.38f))
+        }
+        SkipButton(forward = false, onDark = onDark) { act.skip(-PlayerLogic.SKIP_MS); touched() }
+        if (waiting) Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        else PlayButton(st.playing, big = true, ended = st.ended) { act.toggle(); touched() }
+        SkipButton(forward = true, onDark = onDark) { act.skip(PlayerLogic.SKIP_MS); touched() }
+        if (folder && host != null) IconButton(onClick = { host.step(true) }, enabled = host.hasNext) {
+            Icon(PlayerGlyphs.Next, contentDescription = "The folder's next file", tint = if (host.hasNext) tint else tint.copy(alpha = 0.38f))
+        }
+    }
+}
+
+/**
+ * THE PLAYER'S "MORE" — the family's gear menu (eu-look [com.eumeter.look.EuGearMenuItems]) under a ⋮: each choice
+ * only when the file has it. Subtitles (the file's own tracks, and a subtitle file lying beside it), the sound
+ * track when there are several, what happens at the end, and [extra] (the video's "Fill the screen"); "Open
+ * settings" closes it, as in every gear.
+ */
+@Composable
+private fun PlayerMore(
+    st: PlayState, act: Actions, host: PlayerHost?, onDark: Boolean, onOpen: (Boolean) -> Unit = {},
+    extra: @Composable com.eumeter.look.EuGearMenuScope.() -> Unit = {},
+) {
+    var open by remember { mutableStateOf(false) }
+    DisposableEffect(open) { onOpen(open); onDispose { onOpen(false) } }
+    val controls = LocalEuview.current
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(com.eumeter.look.EuIcons.More, contentDescription = "More", tint = if (onDark) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            com.eumeter.look.EuGearMenuItems(close = { open = false }, onOpenSettings = { controls?.openSettings?.invoke() }) {
+                val text = st.textTracks
+                if (text.isNotEmpty()) Choice("Subtitles", listOf("Off") + text.map { it.label }, text.indexOfFirst { it.selected } + 1) { i ->
+                    act.track(C.TRACK_TYPE_TEXT, text.getOrNull(i - 1))
+                }
+                val sound = st.audioTracks
+                if (sound.size > 1) Choice("Sound track", sound.map { it.label }, sound.indexOfFirst { it.selected }.coerceAtLeast(0)) { i ->
+                    sound.getOrNull(i)?.let { act.track(C.TRACK_TYPE_AUDIO, it) }
+                }
+                val ends = PlayerLogic.whenEndedChoices(host?.inFolder == true)
+                Choice("At the end", ends.map { it.label }, ends.indexOf(PlayerLogic.whenEnded(st.whenEnded.name, host?.inFolder == true)).coerceAtLeast(0)) { i ->
+                    ends.getOrNull(i)?.let { act.whenEnded(it) }
+                }
+                extra()
+            }
+        }
+    }
+}
+
 // ── audio ───────────────────────────────────────────────────────────────────
 
 @Composable
-private fun AudioScreen(source: FileSource, st: PlayState, act: Actions, modifier: Modifier) {
+private fun AudioScreen(source: FileSource, st: PlayState, act: Actions, host: PlayerHost?, modifier: Modifier) {
     LaunchedEffect(st.resumedFrom) { if (st.resumedFrom != null) { delay(8000); st.resumedFrom = null } }
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
@@ -738,13 +948,11 @@ private fun AudioScreen(source: FileSource, st: PlayState, act: Actions, modifie
         Column(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
             Scrubber(st, onDark = false, onDrag = { if (it != null) act.scrub(it.toLong()) }, onLand = { act.land(it) })
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-            SkipButton(forward = false, onDark = false) { act.skip(-PlayerLogic.SKIP_MS) }
-            if (!st.ready && st.buffering) Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else PlayButton(st.playing, big = true, ended = st.ended) { act.toggle() }
-            SkipButton(forward = true, onDark = false) { act.skip(PlayerLogic.SKIP_MS) }
+        Transport(st, act, host, onDark = false, Modifier, waiting = !st.ready && st.buffering)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SpeedChip(st.speed, onDark = false) { act.speed(it) }
+            PlayerMore(st, act, host, onDark = false)
         }
-        SpeedChip(st.speed, onDark = false) { act.speed(it) }
         st.resumedFrom?.let { at -> ResumedNote(at, onDark = false, act, Modifier) }
     }
 }

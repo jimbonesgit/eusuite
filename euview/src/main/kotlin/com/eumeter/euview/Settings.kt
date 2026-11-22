@@ -68,6 +68,8 @@ data class EuviewSettings(
     val readingWidth: ReadingWidth = ReadingWidth.NORMAL,
     /** Sound (and a video's sound) going on when euview is left, with lock-screen controls (Background.kt): asked once. */
     val backgroundPlay: BackgroundPlay = BackgroundPlay.UNASKED,
+    /** A sound or video starts playing as the person opens it (never one put back after the system closed euview). */
+    val playOnOpen: Boolean = true,
 ) {
     fun viewerPrefs() = FileViewerPrefs(textScale = textSize.scale, wrapCode = wrapCode, readingWidth = readingWidth.width)
 }
@@ -90,6 +92,7 @@ class SettingsStore(ctx: Context) {
             .putBoolean(K_WRAP, next.wrapCode)
             .putString(K_WIDTH, next.readingWidth.name)
             .putString(K_BACKGROUND, next.backgroundPlay.name)
+            .putBoolean(K_PLAY_ON_OPEN, next.playOnOpen)
             .apply()
     }
 
@@ -102,6 +105,7 @@ class SettingsStore(ctx: Context) {
             wrapCode = sp.getBoolean(K_WRAP, d.wrapCode),
             readingWidth = enumOr(sp.getString(K_WIDTH, null), d.readingWidth),
             backgroundPlay = enumOr(sp.getString(K_BACKGROUND, null), d.backgroundPlay),
+            playOnOpen = sp.getBoolean(K_PLAY_ON_OPEN, d.playOnOpen),
         )
     }
 
@@ -115,6 +119,7 @@ class SettingsStore(ctx: Context) {
         const val K_WRAP = "wrap_code"
         const val K_WIDTH = "reading_width"
         const val K_BACKGROUND = "background_play"
+        const val K_PLAY_ON_OPEN = "play_on_open"
     }
 }
 
@@ -186,6 +191,10 @@ fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modi
             Section("Reading width (markdown)") {
                 Chips(ReadingWidth.entries, s.readingWidth, { it.label }) { v -> store.update { it.copy(readingWidth = v) } }
             }
+            EuSwitchRow(
+                "Play as soon as it opens", s.playOnOpen, { v -> store.update { it.copy(playOnOpen = v) } },
+                Modifier.widthIn(max = 720.dp), about = "A sound or video you open starts by itself. Off: it waits for Play.",
+            )
             // asked once, the first time something played as euview was left; changed here at any time after
             EuSwitchRow(
                 "Keep playing in the background", s.backgroundPlay == BackgroundPlay.ON,

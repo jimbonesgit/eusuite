@@ -94,6 +94,87 @@ object PlayerLogic {
         else -> 0
     }
 
+    // ── a finger drawn across the picture ────────────────────────────────────
+
+    /** What one finger moving over the picture is doing, decided once it has left the slop. */
+    enum class Drag { UNDECIDED, SEEK, OTHER }
+
+    /**
+     * A finger that moved [dx], [dy] from where it came down: still a tap
+     * (inside [slop]), a SEEK when it went clearly sideways, anything else
+     * (up, down, a diagonal) is not a seek and never becomes one later in
+     * the same touch.
+     */
+    fun dragKind(dx: Float, dy: Float, slop: Float): Drag {
+        if (dx * dx + dy * dy <= slop * slop) return Drag.UNDECIDED
+        return if (kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f) Drag.SEEK else Drag.OTHER
+    }
+
+    /**
+     * How much time the whole width of the picture is worth to a drag: 90 s
+     * for an ordinary video (fine enough to find a sentence), a tenth of a
+     * long one (a two-hour film: 12 minutes a width), never more than the
+     * file itself. 0 when the length is unknown: then there is no drag seek.
+     */
+    fun dragSpan(durationMs: Long): Long =
+        if (durationMs <= 0) 0L else minOf(durationMs, maxOf(90_000L, durationMs / 10))
+
+    /** Where a drag of [dxPx] across a picture [widthPx] wide leads from [fromMs]: inside the file, [fromMs] itself when nothing is known. */
+    fun dragSeek(fromMs: Long, dxPx: Float, widthPx: Float, durationMs: Long): Long {
+        if (widthPx <= 0f || durationMs <= 0 || !dxPx.isFinite()) return fromMs
+        return seekTarget(fromMs, (dxPx / widthPx * dragSpan(durationMs)).toLong(), durationMs)
+    }
+
+    /** "+0:42", "−1:05": how far a drag has moved the time. */
+    fun signedClock(deltaMs: Long): String = (if (deltaMs < 0) "−" else "+") + clock(kotlin.math.abs(deltaMs))
+
+    /**
+     * The enlargement at which the fitted picture ([picW] × [picH]) covers
+     * the whole box, its overflow cut off ("Fill"): 1 when it already does,
+     * never past [ZoomMath.MAX].
+     */
+    fun fillScale(picW: Float, picH: Float, boxW: Float, boxH: Float): Float {
+        if (picW <= 0f || picH <= 0f || boxW <= 0f || boxH <= 0f) return 1f
+        return maxOf(boxW / picW, boxH / picH).coerceIn(ZoomMath.MIN, ZoomMath.MAX)
+    }
+
+    // ── tracks, and what happens at the end ──────────────────────────────────
+
+    /**
+     * A sound or subtitle track in words: its language ("English"), the
+     * file's own name for it when it adds anything ("English · Commentary"),
+     * else "Track 2". [language] is a tag as files carry it ("en", "eng",
+     * "und").
+     */
+    fun trackLabel(label: String?, language: String?, number: Int, locale: Locale = Locale.getDefault()): String {
+        val lang = language?.takeIf { it.isNotBlank() && it != "und" }?.let { tag ->
+            val l = Locale.forLanguageTag(tag)
+            l.getDisplayLanguage(locale).takeIf { it.isNotBlank() && !it.equals(tag, ignoreCase = true) }
+                ?.replaceFirstChar { c -> c.titlecase(locale) }
+        }
+        val own = label?.trim()?.takeIf { it.isNotEmpty() && !it.equals(lang, ignoreCase = true) }
+        return listOfNotNull(lang, own).joinToString(" · ").ifEmpty { "Track $number" }
+    }
+
+    /** [labels] told apart where two read the same: "English", "English (2)". */
+    fun distinct(labels: List<String>): List<String> {
+        val seen = HashMap<String, Int>()
+        return labels.map { l -> val n = (seen[l] ?: 0) + 1; seen[l] = n; if (n == 1) l else "$l ($n)" }
+    }
+
+    /** What the player does when a file has played out. */
+    enum class WhenEnded(val label: String) { STOP("Stop"), REPEAT("Play it again"), NEXT("Play the next") }
+
+    /** The choices offered: "Play the next" only where there is a folder to go on in. */
+    fun whenEndedChoices(hasFolder: Boolean): List<WhenEnded> =
+        if (hasFolder) listOf(WhenEnded.STOP, WhenEnded.REPEAT, WhenEnded.NEXT) else listOf(WhenEnded.STOP, WhenEnded.REPEAT)
+
+    /** The stored choice as it holds for this file: "Play the next" with no folder (or an unknown word) is Stop. */
+    fun whenEnded(stored: String?, hasFolder: Boolean): WhenEnded {
+        val w = WhenEnded.entries.firstOrNull { it.name == stored } ?: WhenEnded.STOP
+        return if (w == WhenEnded.NEXT && !hasFolder) WhenEnded.STOP else w
+    }
+
     /**
      * Whether a place reached in a file is worth keeping: past the first few
      * seconds, and not at the very end (a file played out opens at its start
