@@ -1,31 +1,48 @@
 /* eubrowser's new tab — the page.
  *
- * It starts as the suggested arrangement (grid.mjs: the mark, search, one row
- * of shortcuts — what Firefox's own new tab shows). Holding anywhere on the
- * page, or the Arrange button, starts arranging: drag a tile to move it, drag
- * its corner to resize it, × takes it off, the bar adds one back, undoes, or
- * returns to the suggested arrangement.
+ * A grid of the person's own things (grid.mjs): search, their sites (pinned
+ * ones at their place, the most visited in the places left), their bookmarks
+ * (the toolbar first; a folder opens in place), and, if added, their recent
+ * visits and the mark.
  *
- * The page itself may do nothing a web page may not. What it shows (the
- * shortcuts, recent bookmarks, recent visits) and where the arrangement is
- * kept come from the browser through EubrowserNewtabChild, which hears the
- * "EubrowserNewtab:send" events below and answers with "EubrowserNewtab:recv".
+ * A site is a tile of its own: a press opens it; a right-click, a hold, or
+ * its "…" button opens its menu (pin / unpin, edit, open in a new or a
+ * private window, copy the address, dismiss); dragging it onto another place
+ * pins it there. Bookmarks and visits have the same menu, with "Pin to
+ * sites". A hold on any other part of the page, or the Arrange button, starts
+ * arranging: drag a tile to move it, drag its corner to resize it, × takes it
+ * off, the bar adds one back, undoes, or returns to the suggested arrangement.
+ *
+ * The page itself may do nothing a web page may not. What it shows and
+ * everything it changes go through the browser (EubrowserNewtabChild hears
+ * the "EubrowserNewtab:send" events below and answers with
+ * "EubrowserNewtab:recv"), which checks each request.
  */
 import * as G from "./grid.mjs";
 
 const HOLD_MS = 500;
 const HOLD_SLOP = 8;
+const KINDS = ["sites", "bookmarks", "visited"];
+const CHIP_MS = 8000;
 
 const grid = document.getElementById("grid");
 const bar = document.getElementById("bar");
+const menu = document.getElementById("menu");
+const chip = document.getElementById("chip");
+const dialog = document.getElementById("edit");
 const arrangeButton = document.getElementById("arrange");
 
 let layout = G.suggested();
-let data = { shortcuts: [], bookmarks: [], visited: [] };
+let data = { sites: [], bookmarks: null, visited: [] };
+let privateWindows = true;
 let arranging = false;
 let undo = []; // arrangements to go back to, while arranging
 const tiles = new Map(); // id → element
-let shownRows = 0; // rows of shortcuts now drawn
+const items = new WeakMap(); // a site tile or a list row → what it stands for
+let shownRows = 0; // rows of sites now drawn
+let perRow = 0; // sites across, as now drawn
+let capacity = 0; // places the sites tile now shows
+let folderAt = null; // the bookmarks folder now open (null: where the tile starts)
 
 // ── talking to the browser ────────────────────────────────────────────────
 let seq = 0;
@@ -43,29 +60,38 @@ window.addEventListener("EubrowserNewtab:recv", e => {
   if (m.id && waiting.has(m.id)) {
     waiting.get(m.id)(m.answer);
     waiting.delete(m.id);
-  } else if (m.name === "Shortcuts") {
-    data.shortcuts = m.data || [];
-    fill("shortcuts");
+  } else if (m.name === "Sites") {
+    data.sites = m.data || [];
+    fill("sites");
   } else if (m.name === "SearchState") {
     searchState(m.data);
   }
 });
 
 /** The kinds of content the arrangement shows — only those are asked for. */
-const kinds = () => ["shortcuts", "bookmarks", "visited"].filter(k => G.tile(layout, k));
+const kinds = () => KINDS.filter(k => G.tile(layout, k));
+const got = k => (k === "bookmarks" ? !!data.bookmarks : data[k].length > 0);
 
 async function load() {
-  const got = await ask("Load", { kinds: kinds() });
-  if (!got) return;
-  if (!arranging) layout = G.normalise(got.layout); // while arranging, the page's own is the newest
+  const first = await ask("Load", { kinds: kinds() });
+  if (!first) return;
+  if (!arranging) layout = G.normalise(first.layout); // while arranging, the page's own is the newest
+  privateWindows = first.privateWindows !== false;
   // The stored arrangement may show more than the suggested one this was asked for.
-  const more = kinds().filter(k => !(k in got));
+  const more = kinds().filter(k => !(k in first));
   const rest = more.length ? await ask("Load", { kinds: more }) : null;
-  data = { ...data, ...pick(got), ...pick(rest) };
+  take(first);
+  take(rest);
   render();
-  for (const k of ["shortcuts", "bookmarks", "visited"]) fill(k);
+  for (const k of KINDS) fill(k);
+  if (folderAt && G.tile(layout, "bookmarks")) openFolder(folderAt); // stay in the folder that was open
 }
-const pick = o => (o ? Object.fromEntries(["shortcuts", "bookmarks", "visited"].filter(k => Array.isArray(o[k])).map(k => [k, o[k]])) : {});
+function take(o) {
+  if (!o) return;
+  if (Array.isArray(o.sites)) data.sites = o.sites;
+  if (Array.isArray(o.visited)) data.visited = o.visited;
+  if (o.bookmarks && Array.isArray(o.bookmarks.items) && !folderAt) data.bookmarks = o.bookmarks;
+}
 
 function save() {
   ask("Save", { layout: G.isSuggested(layout) ? null : layout });
@@ -79,8 +105,24 @@ function el(tag, props = {}, ...children) {
     else if (k in e) e[k] = v;
     else e.setAttribute(k, v);
   }
-  e.append(...children);
+  e.append(...children.filter(c => c !== null && c !== undefined));
   return e;
+}
+
+/* The few pictures the page draws itself (docs/FAMILY_UI.md §4: an icon, not a typed glyph). Fixed text, nothing from outside. */
+const PICTURES = {
+  more: '<circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  back: '<path d="M14.5 5.5L8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  into: '<path d="M9.5 5.5L16 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  plus: '<path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+};
+function picture(name) {
+  const s = el("span", { class: "pic" });
+  s.setAttribute("aria-hidden", "true");
+  s.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor">${PICTURES[name]}</svg>`;
+  return s;
 }
 
 function render() {
@@ -92,7 +134,7 @@ function render() {
     if (!e) {
       e = el("section", { class: "tile" },
         el("div", { class: "content" }),
-        el("button", { class: "away", type: "button", title: "Take off the page", ariaLabel: "Take " + G.TILES[t.id].title + " off the page", textContent: "×" }),
+        el("button", { class: "away", type: "button", title: "Take off the page", ariaLabel: "Take " + G.TILES[t.id].title + " off the page" }, picture("close")),
         el("div", { class: "size", title: "Drag to resize" }));
       e.dataset.id = t.id;
       e.setAttribute("aria-label", G.TILES[t.id].title);
@@ -106,13 +148,13 @@ function render() {
   }
   // While arranging there is always room to drop a tile lower down.
   grid.style.minHeight = arranging ? `calc(${G.rows(layout) + 3} * (var(--row) + var(--gap)))` : "";
-  if (shownRows !== G.shortcutRows(layout)) fill("shortcuts"); // a resize changes how many it shows
+  if (shownRows !== G.siteRows(layout) || perRow !== sitesAcross()) fill("sites"); // a resize changes how many it shows
   if (arranging) drawBar();
 }
 
 function linkFace(item, size) {
   if (item.icon) {
-    const img = el("img", { alt: "", width: size, height: size, src: item.icon });
+    const img = el("img", { alt: "", width: size, height: size, src: item.icon, draggable: false });
     img.addEventListener("error", () => img.replaceWith(letter(item)));
     return img;
   }
@@ -123,11 +165,44 @@ function letter(item) {
   try { c = new URL(item.url).hostname.replace(/^www\./, "")[0] || ""; } catch (e) {}
   return document.createTextNode((item.title?.replace(/^@/, "")[0] || c).toUpperCase());
 }
-function links(items) {
-  return el("div", { class: "links" }, ...items.map(i => {
-    const face = i.icon ? linkFace(i, 16) : el("span", { class: "dot" });
-    return el("a", { class: "link", href: i.url, title: i.url }, face, el("span", { textContent: i.title || i.url }));
-  }));
+
+/** A row of a list: a bookmark or a visit (a link), or a bookmarks folder (opens in place). */
+function row(i) {
+  if (i.folder) {
+    const b = el("button", { class: "link folder", type: "button" }, picture("folder"), el("span", { textContent: i.title }), picture("into"));
+    b.addEventListener("click", () => { if (!arranging) openFolder(i.folder, true); });
+    return b;
+  }
+  const face = i.icon ? linkFace(i, 16) : el("span", { class: "dot" });
+  const a = el("a", { class: "link", href: i.url, title: i.url }, face, el("span", { textContent: i.title || i.url }));
+  items.set(a, { site: { url: i.url, title: i.title || "" } });
+  return a;
+}
+
+/** How many site tiles fit across the sites tile at its present width. */
+function sitesAcross() {
+  const wrap = tiles.get("sites")?.querySelector(".sites");
+  const t = G.tile(layout, "sites");
+  if (!t) return 0;
+  const cs = getComputedStyle(document.documentElement);
+  const least = parseFloat(cs.getPropertyValue("--site")) || 76;
+  const gap = parseFloat(cs.getPropertyValue("--gap")) || 12;
+  const width = wrap?.clientWidth || 0;
+  return width ? Math.max(1, Math.floor((width + gap) / (least + gap))) : t.w;
+}
+
+function siteTile(s, place) {
+  const go = el("a", { class: "go", href: s.url, title: s.url }, el("span", { class: "face" }, linkFace(s, 32)), el("span", { class: "name", textContent: s.title }));
+  const more = el("button", { class: "more", type: "button", title: "More", ariaLabel: "More for " + s.title }, picture("more"));
+  const e = el("div", { class: "site" + (s.pinned ? " pinned" : "") }, go, more);
+  e.dataset.place = place;
+  items.set(e, { site: s, place });
+  more.addEventListener("click", ev => {
+    ev.preventDefault();
+    const r = more.getBoundingClientRect();
+    openMenu(siteMenu(s, place), r.left, r.bottom + 4, more);
+  });
+  return e;
 }
 
 function fill(id) {
@@ -142,14 +217,59 @@ function fill(id) {
     const b = el("button", { class: "search", type: "button" }, el("i", { class: "caret" }), el("span", { textContent: "Search or enter address" }));
     b.addEventListener("click", () => { if (!arranging) ask("Search", {}); });
     box.replaceChildren(b);
-  } else if (id === "shortcuts") {
-    shownRows = G.shortcutRows(layout);
-    const show = data.shortcuts.slice(0, G.shortcutRows(layout) * 8);
-    box.replaceChildren(el("div", { class: "shortcuts" }, ...show.map(s =>
-      el("a", { class: "shortcut", href: s.url, title: s.url }, el("span", { class: "face" }, linkFace(s, 32)), el("span", { textContent: s.title })))));
+  } else if (id === "sites") {
+    let wrap = box.querySelector(".sites");
+    if (!wrap) {
+      wrap = el("div", { class: "sites" });
+      box.replaceChildren(wrap);
+      new ResizeObserver(() => { if (perRow !== sitesAcross()) fill("sites"); }).observe(wrap);
+    }
+    shownRows = G.siteRows(layout);
+    perRow = sitesAcross();
+    capacity = shownRows * perRow;
+    wrap.style.gridTemplateColumns = `repeat(${perRow}, minmax(0, 1fr))`;
+    const cells = [];
+    let offered = false; // one "add a site", in the first place nothing holds
+    for (let i = 0; i < capacity; i++) {
+      const s = data.sites[i];
+      if (s) { cells.push(siteTile(s, i)); continue; }
+      let c;
+      if (!offered) {
+        offered = true;
+        c = el("button", { class: "site add", type: "button", title: "Add a site" }, el("span", { class: "face" }, picture("plus")), el("span", { class: "name", textContent: "Add a site" }));
+        c.addEventListener("click", () => { if (!arranging) editSite(null, i); });
+      } else {
+        c = el("span", { class: "site hole" });
+      }
+      c.dataset.place = i;
+      cells.push(c);
+    }
+    wrap.replaceChildren(...cells);
+  } else if (id === "bookmarks") {
+    const v = data.bookmarks;
+    const head = el("div", { class: "head" });
+    if (v && !v.top) {
+      const back = el("button", { class: "back", type: "button", title: "Back", ariaLabel: "Back" }, picture("back"));
+      back.addEventListener("click", () => { if (!arranging) openFolder(v.up, true); });
+      head.append(back);
+    }
+    head.append(el("h2", { textContent: v?.title || G.TILES.bookmarks.title }));
+    box.replaceChildren(el("div", { class: "list" }, head, el("div", { class: "links" }, ...(v?.items || []).map(row))));
   } else {
-    box.replaceChildren(el("div", { class: "list" }, el("h2", { textContent: G.TILES[id].title }), links(data[id] || [])));
+    box.replaceChildren(el("div", { class: "list" }, el("div", { class: "head" }, el("h2", { textContent: G.TILES[id].title })), el("div", { class: "links" }, ...(data[id] || []).map(row))));
   }
+}
+
+async function openFolder(folder, byHand = false) {
+  const v = await ask("Folder", { folder: folder || null });
+  if (!v || !Array.isArray(v.items)) {
+    if (folder) openFolder(null, byHand); // the folder is gone: back to where the tile starts
+    return;
+  }
+  data.bookmarks = v;
+  folderAt = v.folder || null;
+  fill("bookmarks");
+  if (byHand) tiles.get("bookmarks")?.querySelector(".back, .link")?.focus({ preventScroll: true });
 }
 
 /* The search field is a stand-in, as Firefox's own is: a press puts the
@@ -162,9 +282,186 @@ function searchState(state) {
   b.classList.toggle("typed", state === "typed");
 }
 
+// ── a site's menu ─────────────────────────────────────────────────────────
+function siteMenu(s, place) {
+  return [
+    s.pinned
+      ? { label: "Unpin", act: () => ask("Unpin", { url: s.url }) }
+      : { label: "Pin", act: () => ask("Pin", { url: s.url, title: s.title, index: place }) },
+    { label: "Edit…", act: () => editSite(s, place) },
+    ...openItems(s),
+    { label: "Dismiss", act: () => dismiss(s, place) },
+    null,
+    { label: "Arrange the page", act: () => setArranging(true) },
+  ];
+}
+/** The menu of a bookmark or a visit. */
+function linkMenu(s) {
+  return [
+    ...(G.tile(layout, "sites") ? [{ label: "Pin to sites", act: () => pinNew(s) }] : []),
+    ...openItems(s),
+    null,
+    { label: "Arrange the page", act: () => setArranging(true) },
+  ];
+}
+function openItems(s) {
+  return [
+    { label: "Open in new window", act: () => ask("Open", { url: s.url, where: "window" }) },
+    ...(privateWindows ? [{ label: "Open in private window", act: () => ask("Open", { url: s.url, where: "private" }) }] : []),
+    { label: "Copy address", act: () => copy(s.url) },
+  ];
+}
+
+let menuBack = null; // what gets the focus back when the menu closes
+function openMenu(entries, x, y, from) {
+  closeMenu();
+  menuBack = from || document.activeElement;
+  menu.replaceChildren(...entries.map(i => {
+    if (!i) return el("hr");
+    const b = el("button", { type: "button", role: "menuitem", textContent: i.label });
+    b.addEventListener("click", () => { closeMenu(false); i.act(); });
+    return b;
+  }));
+  menu.hidden = false;
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + "px";
+  menu.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + "px";
+  menu.querySelector("button")?.focus({ preventScroll: true });
+}
+function closeMenu(giveBack = true) {
+  if (menu.hidden) return;
+  menu.hidden = true;
+  menu.replaceChildren();
+  if (giveBack && menuBack?.isConnected) menuBack.focus({ preventScroll: true });
+  menuBack = null;
+}
+menu.addEventListener("keydown", e => {
+  const all = [...menu.querySelectorAll("button")];
+  const at = all.indexOf(document.activeElement);
+  if (e.key === "ArrowDown") all[(at + 1) % all.length]?.focus();
+  else if (e.key === "ArrowUp") all[(at - 1 + all.length) % all.length]?.focus();
+  else if (e.key === "Home") all[0]?.focus();
+  else if (e.key === "End") all.at(-1)?.focus();
+  else if (e.key === "Escape" || e.key === "Tab") closeMenu();
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+});
+document.addEventListener("pointerdown", e => { if (!menu.hidden && !e.target.closest("#menu")) closeMenu(false); }, true);
+window.addEventListener("scroll", () => closeMenu(false), true);
+window.addEventListener("resize", () => closeMenu(false));
+window.addEventListener("blur", e => { if (e.target === window) closeMenu(false); }); // the window's own, not a field's
+
+/** What a site tile or a list row stands for, from anything inside it. */
+function itemAt(target) {
+  const node = target?.nodeType === 1 ? target : target?.parentElement;
+  const e = node?.closest?.(".site, .link");
+  const it = e && items.get(e);
+  return it ? { ...it, element: e } : null;
+}
+function menuFor(it) {
+  return it.place === undefined ? linkMenu(it.site) : siteMenu(it.site, it.place);
+}
+
+// ── what a site's menu does ───────────────────────────────────────────────
+/** Pin a bookmark or a visit: the first place no pinned site holds; if every place shown is pinned, one more row. */
+function pinNew(s) {
+  let at = G.freePlace(data.sites, capacity);
+  if (at < 0) {
+    at = capacity;
+    const t = G.tile(layout, "sites");
+    const grown = t && G.resize(layout, "sites", t.w, t.h + G.TILES.sites.stepH);
+    if (grown && G.tile(grown, "sites").h > t.h) {
+      layout = grown;
+      save();
+      render();
+    }
+  }
+  ask("Pin", { url: s.url, title: s.title, index: at });
+}
+
+function dismiss(s, place) {
+  ask("Dismiss", { url: s.url });
+  say("Dismissed " + s.title, "Undo", () => ask("Undismiss", { url: s.url, title: s.title, pinned: !!s.pinned, index: place }));
+}
+
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    const t = el("textarea", { value: text });
+    document.body.append(t);
+    t.select();
+    try { document.execCommand("copy"); } catch (err) {}
+    t.remove();
+  }
+  say("Address copied");
+}
+
+/* The word after an act (docs/FAMILY_UI.md §14): a pill at the bottom, with
+ * Undo where the act can be taken back; it goes after a while. */
+let chipTimer = 0;
+function say(text, action, act) {
+  clearTimeout(chipTimer);
+  const parts = [el("span", { textContent: text })];
+  if (action) {
+    const b = el("button", { type: "button", textContent: action });
+    b.addEventListener("click", () => { hush(); act(); });
+    parts.push(b);
+  }
+  chip.replaceChildren(...parts);
+  chip.hidden = false;
+  chipTimer = setTimeout(hush, CHIP_MS);
+}
+function hush() {
+  clearTimeout(chipTimer);
+  chip.hidden = true;
+  chip.replaceChildren();
+}
+
+/** A web address as typed → the address, or null. "example.org" is https://example.org/. */
+export function address(typed) {
+  const v = String(typed || "").trim();
+  if (!v || /\s/.test(v)) return null;
+  let u;
+  try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : "https://" + v); } catch (e) { return null; }
+  if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname) return null;
+  if (!u.hostname.includes(".") && u.hostname !== "localhost") return null;
+  return u.href;
+}
+
+/* Edit a site's name and address, or (s null) add one at [place]. */
+let editing = null;
+function editSite(s, place) {
+  const f = dialog.querySelector("form");
+  editing = { s, place };
+  dialog.querySelector("h2").textContent = s ? "Edit site" : "Add a site";
+  f.elements.title.value = s?.title || "";
+  f.elements.url.value = s?.url || "";
+  f.querySelector(".wrong").hidden = true;
+  f.querySelector("[value=save]").textContent = s ? "Save" : "Add";
+  dialog.showModal();
+  (s ? f.elements.title : f.elements.url).focus();
+}
+dialog.querySelector("[value=cancel]").addEventListener("click", () => dialog.close());
+dialog.querySelector("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const f = e.target;
+  const url = address(f.elements.url.value);
+  f.querySelector(".wrong").hidden = !!url;
+  if (!url || !editing) return;
+  const title = f.elements.title.value.trim();
+  const { s, place } = editing;
+  if (s) ask("Edit", { was: s.url, url, title, index: place });
+  else ask("Pin", { url, title, index: place });
+  dialog.close();
+});
+dialog.addEventListener("close", () => { editing = null; });
+
 // ── arranging ─────────────────────────────────────────────────────────────
 function setArranging(on) {
   if (arranging === on) return;
+  closeMenu(false);
   arranging = on;
   undo = [];
   document.body.classList.toggle("arranging", on);
@@ -185,7 +482,7 @@ function commit(next, before = layout) {
 /** Draw the arrangement, and fetch what a tile that has just come onto the page shows. */
 function show() {
   render();
-  if (kinds().some(k => !data[k]?.length)) load();
+  if (kinds().some(k => !got(k))) load();
 }
 
 function back() {
@@ -203,6 +500,12 @@ function drawBar() {
     return b;
   };
   const parts = G.removed(layout).map(id => button("+ " + G.TILES[id].title, () => commit(G.add(layout, id)), "Put back on the page"));
+  if (G.tile(layout, "sites")) {
+    parts.push(button("Add a site", () => {
+      const free = G.freePlace(data.sites, capacity);
+      editSite(null, free < 0 ? capacity : free);
+    }));
+  }
   if (parts.length) parts.push(el("span", { class: "gap" }));
   if (!G.isSuggested(layout)) parts.push(button("Suggested arrangement", () => commit(G.suggested()), "Back to how the page started (Undo brings yours back)"));
   if (undo.length) parts.push(button("Undo", back));
@@ -242,7 +545,6 @@ grid.addEventListener("pointerdown", e => {
   startDrag(tileEl, e, !!e.target.closest(".size"));
   e.preventDefault();
 });
-grid.addEventListener("dragstart", e => { if (arranging) e.preventDefault(); });
 grid.addEventListener("pointermove", e => {
   if (!drag || e.pointerId !== drag.pointer) return;
   const c = cell(e);
@@ -290,14 +592,52 @@ grid.addEventListener("keydown", e => {
 });
 
 document.addEventListener("keydown", e => {
-  if (!arranging) return;
+  if (!arranging || dialog.open || !menu.hidden) return;
   if (e.key === "Escape") setArranging(false);
   else if (e.key === "z" && (e.ctrlKey || e.metaKey)) back();
 });
 
-// Holding still anywhere on the page starts arranging — and if the hold is on
-// a tile, that tile is already in hand, so hold-then-drag is one gesture. The
-// press that did it must not also open the link or the search field under it.
+// ── dragging a site (or a bookmark, or a visit) onto a place pins it there ──
+// The browser's own drag of a link, so it can still be dropped on the tab
+// bar or the bookmarks toolbar as from any page.
+let dragged = null;
+const overPlace = e => {
+  const node = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+  const c = node?.closest?.(".sites .site");
+  return c && c.dataset.place !== undefined ? c : null;
+};
+const clearOver = () => { for (const c of grid.querySelectorAll(".site.over")) c.classList.remove("over"); };
+grid.addEventListener("dragstart", e => {
+  endHold();
+  closeMenu(false);
+  if (arranging) { e.preventDefault(); return; }
+  dragged = itemAt(e.target);
+});
+grid.addEventListener("dragover", e => {
+  const c = dragged && overPlace(e);
+  if (!c) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+  if (!c.classList.contains("over")) { clearOver(); c.classList.add("over"); }
+});
+grid.addEventListener("dragleave", e => { if (!overPlace(e)) clearOver(); });
+grid.addEventListener("drop", e => {
+  const c = dragged && overPlace(e);
+  clearOver();
+  if (!c) return;
+  e.preventDefault();
+  const place = +c.dataset.place;
+  const { site, place: from } = dragged;
+  dragged = null;
+  if (from !== place) ask("Pin", { url: site.url, title: site.title, index: place });
+});
+grid.addEventListener("dragend", () => { dragged = null; clearOver(); });
+
+// ── the hold ──────────────────────────────────────────────────────────────
+// Holding still on a site, a bookmark or a visit opens its menu. Holding
+// still anywhere else on the page starts arranging — and if that hold is on a
+// tile, the tile is already in hand, so hold-then-drag is one gesture. The
+// press that did either must not also open the link or the field under it.
 let hold = null;
 let swallowClick = false;
 let heldAt = 0;
@@ -305,15 +645,20 @@ function endHold() { if (hold) { clearTimeout(hold.timer); hold = null; } }
 document.addEventListener("pointerdown", e => {
   endHold();
   swallowClick = false;
-  if (arranging || e.button !== 0 || e.target.closest("#bar, #arrange")) return;
+  if (arranging || e.button !== 0 || dialog.open || e.target.closest("#bar, #arrange, #menu, #chip, .more")) return;
   const at = { clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId };
   const tileEl = e.target.closest(".tile");
+  const it = itemAt(e.target);
   hold = {
     x: e.clientX, y: e.clientY,
     timer: setTimeout(() => {
       hold = null;
       swallowClick = true;
       heldAt = Date.now();
+      if (it?.element.isConnected) {
+        openMenu(menuFor(it), at.clientX, at.clientY, it.element.querySelector("a") || it.element);
+        return;
+      }
       setArranging(true);
       if (tileEl?.isConnected) startDrag(tileEl, at, false);
     }, HOLD_MS),
@@ -326,12 +671,23 @@ for (const type of ["pointerup", "pointercancel", "dragstart", "scroll", "blur"]
 window.addEventListener("click", e => {
   if (swallowClick) { swallowClick = false; e.preventDefault(); e.stopPropagation(); }
 }, true);
-window.addEventListener("contextmenu", e => { // a finger's hold also asks for the menu
-  if (Date.now() - heldAt < 800) e.preventDefault();
+
+// A right-click (or the menu key) on a site, a bookmark or a visit: its menu.
+// With Shift, and everywhere else on the page, the browser's own menu.
+window.addEventListener("contextmenu", e => {
+  if (Date.now() - heldAt < 800) { e.preventDefault(); return; } // a finger's hold also asks for the menu
+  if (arranging || e.shiftKey || dialog.open) return;
+  const it = itemAt(e.target);
+  if (!it) return;
+  e.preventDefault();
+  endHold();
+  let x = e.clientX, y = e.clientY;
+  if (!x && !y) { const r = it.element.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + r.height / 2; }
+  openMenu(menuFor(it), x, y, it.element.querySelector("a") || it.element);
 }, true);
 
 arrangeButton.addEventListener("click", () => setArranging(true));
-document.addEventListener("visibilitychange", () => { if (!document.hidden && !arranging && !drag) load(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !arranging && !drag && !dragged && !dialog.open && menu.hidden) load(); });
 
 render();
 load();

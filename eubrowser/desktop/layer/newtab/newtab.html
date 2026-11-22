@@ -1,7 +1,7 @@
 <!doctype html>
-<!-- eubrowser's new tab (layer/newtab). Shown only when the person switched on
-     "Arrange the new tab" (eubrowser options); otherwise the new tab is
-     Firefox's own. Nothing here asks the network for anything. -->
+<!-- eubrowser's new tab (layer/newtab): the person's own sites and bookmarks as
+     a grid they arrange. Nothing here asks the network for anything. Shown
+     unless "Firefox's own new tab" is switched on (eubrowser options). -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -14,7 +14,21 @@
 </head>
 <body>
   <main id="grid" aria-label="New tab"></main>
-  <button id="arrange" type="button" title="Arrange this page (or hold anywhere on it)">Arrange</button>
+  <button id="arrange" type="button" title="Arrange this page (or hold on an empty part of it)">Arrange</button>
   <div id="bar" role="toolbar" aria-label="Arranging" hidden></div>
+  <div id="menu" role="menu" hidden></div>
+  <div id="chip" role="status" hidden></div>
+  <dialog id="edit" aria-labelledby="edit-title">
+    <form method="dialog">
+      <h2 id="edit-title"></h2>
+      <label>Name <input name="title" type="text" maxlength="200" autocomplete="off"></label>
+      <label>Address <input name="url" type="text" maxlength="2000" autocomplete="off" inputmode="url" spellcheck="false"></label>
+      <p class="wrong" hidden>That is not a web address.</p>
+      <div class="buttons">
+        <button type="button" value="cancel">Cancel</button>
+        <button type="submit" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

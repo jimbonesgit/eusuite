@@ -1,5 +1,5 @@
 {
-  "about": "eubrowser's switches (Jim, 2026-11-13: 'custom is king'). ONE list, read by eubrowser_options.py (the options window) and applied through eubrowser.cfg. Each switch is real Firefox settings: ON writes `prefs` as the person's own choice, OFF clears them back to the default. Nothing here is on unless the person switches it on. A switch's ON value must DIFFER from the default: Firefox does not store a choice equal to the default, so such a switch would read as off again. Every name was checked against Firefox 160's source; re-check when the engine moves far. To add a switch: add an entry here — nothing else.",
+  "about": "eubrowser's switches (Jim, 2026-11-13: 'custom is king'). ONE list, read by eubrowser_options.py (the options window) and applied through eubrowser.cfg. Each switch is real Firefox settings: ON writes `prefs` as the person's own choice, OFF clears them back to the default. Nothing here is on unless the person switches it on (a switch may also turn one of eubrowser's own defaults OFF: \"Firefox's own new tab\"). A switch's ON value must DIFFER from the default: Firefox does not store a choice equal to the default, so such a switch would read as off again. Every name was checked against Firefox 160's source; re-check when the engine moves far. To add a switch: add an entry here — nothing else.",
   "options": [
     {
       "key": "vertical-tabs",
@@ -47,13 +47,12 @@
       }
     },
     {
-      "key": "quiet-newtab",
+      "key": "firefox-newtab",
       "area": "New tab",
-      "title": "Quiet new tab",
-      "says": "No stories and no weather — just search and your own shortcuts.",
+      "title": "Firefox's own new tab",
+      "says": "The new tab is Firefox's page instead of eubrowser's grid of your sites and bookmarks. Stories and weather stay off there until you turn them on in that page's own settings.",
       "prefs": {
-        "browser.newtabpage.activity-stream.feeds.section.topstories": false,
-        "browser.newtabpage.activity-stream.showWeather": false
+        "eubrowser.newtab.grid": false
       }
     },
     {
@@ -63,15 +62,6 @@
       "says": "A new tab is an empty page.",
       "prefs": {
         "browser.newtabpage.enabled": false
-      }
-    },
-    {
-      "key": "newtab-grid",
-      "area": "New tab",
-      "title": "Arrange the new tab",
-      "says": "The new tab becomes a page you arrange yourself: hold anywhere on it (or press Arrange) to move, resize, take off or add back the search field, your shortcuts, recent bookmarks and recent visits. It starts as Firefox's new tab without the stories and weather. Private windows are unchanged.",
-      "prefs": {
-        "eubrowser.newtab.grid": true
       }
     },
     {

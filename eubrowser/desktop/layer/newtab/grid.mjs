@@ -4,6 +4,9 @@
  * is. An arrangement is { v: 1, tiles: [{ id, x, y, w, h }] } on a grid COLS
  * wide and as tall as it needs; a tile that is not in the list is not shown
  * (it can be added back). Every function returns a NEW arrangement.
+ *
+ * The same for the list of sites the Sites tile shows (pinAt, unpinned,
+ * merged, freePlace, at the end).
  */
 
 export const COLS = 12;
@@ -11,23 +14,26 @@ export const MAX_Y = 60;
 
 /* What can sit on the page, in the order "add back" offers it. w/h: the size
  * it takes when added; min/maxH: how far it can be resized; stepH: heights it
- * snaps to (a row of shortcuts is two grid rows tall). */
+ * snaps to (a row of site tiles is two grid rows tall). */
 export const TILES = {
-  mark:      { title: "eubrowser",         w: 4,  h: 2, minW: 2, minH: 1, maxH: 3,  stepH: 1 },
-  search:    { title: "Search",            w: 8,  h: 1, minW: 3, minH: 1, maxH: 1,  stepH: 1 },
-  shortcuts: { title: "Shortcuts",         w: 10, h: 2, minW: 2, minH: 2, maxH: 8,  stepH: 2 },
-  bookmarks: { title: "Recent bookmarks",  w: 5,  h: 4, minW: 3, minH: 2, maxH: 12, stepH: 1 },
-  visited:   { title: "Recently visited",  w: 5,  h: 4, minW: 3, minH: 2, maxH: 12, stepH: 1 },
+  search:    { title: "Search",           w: 8,  h: 1, minW: 3, minH: 1, maxH: 1,  stepH: 1 },
+  sites:     { title: "Sites",            w: 10, h: 4, minW: 2, minH: 2, maxH: 12, stepH: 2 },
+  bookmarks: { title: "Bookmarks",        w: 10, h: 3, minW: 3, minH: 2, maxH: 12, stepH: 1 },
+  visited:   { title: "Recently visited", w: 5,  h: 4, minW: 3, minH: 2, maxH: 12, stepH: 1 },
+  mark:      { title: "eubrowser",        w: 4,  h: 2, minW: 2, minH: 1, maxH: 3,  stepH: 1 },
 };
 
-/** The arrangement a new tab starts with: what Firefox's own new tab shows (mark, search, one row of shortcuts). */
+/* Names a tile had in an earlier build → its name now. */
+const WAS = { shortcuts: "sites" };
+
+/** The arrangement a new tab starts with: search, two rows of the person's sites, their bookmarks. */
 export function suggested() {
   return {
     v: 1,
     tiles: [
-      { id: "mark", x: 4, y: 0, w: 4, h: 2 },
-      { id: "search", x: 2, y: 2, w: 8, h: 1 },
-      { id: "shortcuts", x: 1, y: 3, w: 10, h: 2 },
+      { id: "search", x: 2, y: 0, w: 8, h: 1 },
+      { id: "sites", x: 1, y: 2, w: 10, h: 4 },
+      { id: "bookmarks", x: 1, y: 6, w: 10, h: 3 },
     ],
   };
 }
@@ -65,8 +71,10 @@ export function normalise(raw) {
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.tiles)) return suggested();
   const seen = new Set();
   const tiles = [];
-  for (const t of raw.tiles) {
-    if (!t || typeof t !== "object" || !Object.hasOwn(TILES, t.id) || seen.has(t.id)) continue;
+  for (const one of raw.tiles) {
+    if (!one || typeof one !== "object") continue;
+    const t = Object.hasOwn(WAS, one.id) ? { ...one, id: WAS[one.id] } : one;
+    if (!Object.hasOwn(TILES, t.id) || seen.has(t.id)) continue;
     seen.add(t.id);
     tiles.push(fit(t));
   }
@@ -122,8 +130,55 @@ export function cellAt(px, py, box, rowH, gap) {
   };
 }
 
-/** How many rows of shortcuts the shortcuts tile shows (0 when it is not on the page). */
-export function shortcutRows(layout) {
-  const t = tile(layout, "shortcuts");
-  return t ? Math.floor(t.h / TILES.shortcuts.stepH) : 0;
+/** How many rows of site tiles the sites tile shows (0 when it is not on the page). */
+export function siteRows(layout) {
+  const t = tile(layout, "sites");
+  return t ? Math.floor(t.h / TILES.sites.stepH) : 0;
+}
+
+/* ── the sites: pinned ones keep their place, the most visited fill the rest ──
+ *
+ * The browser side and the page both use these, so the page can show what a
+ * change will do before the browser has answered. A place is an index into
+ * the list of pinned sites, which has holes (null) where nothing is pinned.
+ */
+
+/** [pins] with [site] put at [index]. What stood there, and its neighbours up to the first hole, move one along:
+ * towards the place the site itself left if it was pinned before that (so moving one reorders the rest), else to the right. */
+export function pinAt(pins, site, index) {
+  const from = pins.findIndex(p => p && p.url === site.url);
+  const out = pins.map(p => (p && p.url !== site.url ? p : null));
+  const at = Math.max(0, Math.min(Number.isInteger(index) ? index : 0, 400));
+  while (out.length <= at) out.push(null);
+  if (out[at]) {
+    const step = from >= 0 && from < at ? -1 : 1;
+    let hole = at;
+    while (out[hole]) hole += step;
+    for (let i = hole; i !== at; i -= step) out[i] = out[i - step];
+  }
+  out[at] = site;
+  return trimmed(out);
+}
+
+/** [pins] without the site at [url]; the others stay exactly where they are. */
+export const unpinned = (pins, url) => trimmed(pins.map(p => (p && p.url !== url ? p : null)));
+
+function trimmed(pins) {
+  const out = pins.map(p => p || null);
+  while (out.length && !out[out.length - 1]) out.pop();
+  return out;
+}
+
+/** What the sites tile shows: each pinned site at its place, the rest filled in order from [frequent]; null = an empty place before a later pin. */
+export function merged(pins, frequent, max) {
+  const rest = [...frequent];
+  const out = [];
+  for (let i = 0; i < max && (i < pins.length || rest.length); i++) out.push(pins[i] || rest.shift() || null);
+  return trimmed(out);
+}
+
+/** The first place among the first [capacity] that no pinned site holds (-1: every one is pinned). */
+export function freePlace(sites, capacity) {
+  for (let i = 0; i < capacity; i++) if (!sites[i] || !sites[i].pinned) return i;
+  return -1;
 }

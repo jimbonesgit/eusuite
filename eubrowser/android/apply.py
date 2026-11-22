@@ -24,8 +24,12 @@ a Firefox clone that I can customise as I find changes desired"):
   - the home page's dark ground in the family's warm dark instead of navy
   - a quiet first run: no Firefox onboarding, no default-browser asks,
     nothing sent and nothing switched remotely unless the person turns it on
+  - the home screen's shortcuts as a family grid the person arranges
+    (layer/home/EubrowserHomeGrid.kt, ours; one call in Firefox's Homepage.kt
+    points at it), and the other home sections off until switched on.
+    EUBROWSER_HOME_GRID=0 lays everything but this (Firefox's own home).
 """
-import os, re, subprocess, sys
+import os, re, shutil, subprocess, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 art = os.path.join(here, "..", "art")
@@ -33,6 +37,8 @@ FENIX = "mobile/android/fenix"
 # Firefox's shared Android component that builds the long-press menu of a link.
 CONTEXT_MENU = "mobile/android/android-components/components/feature/contextmenu"
 GROUND = "#0D0A08"
+# The home grid (see "THE HOME SCREEN" below). One flag: off = Firefox's own home, untouched.
+HOME_GRID = os.environ.get("EUBROWSER_HOME_GRID", "1") != "0"
 
 # Texts that keep the word "Firefox" because there it is true: they speak of
 # Firefox on the person's other devices (sync is Mozilla's, and the other end
@@ -247,6 +253,40 @@ def main(src):
     edit("nimbus.fml.yaml", "as in Firefox: voice search in the address bar",
          "        type: Boolean\n        default: false\n", "        type: Boolean\n        default: true\n",
          ("  voice-search-in-display-mode:\n", "  homepage-weather-widget:\n"))
+
+    # THE HOME SCREEN (Jim, 2026-11-22: "a simple eusuite style grid would be
+    # a great thing to have here", "some balance is possible"). Firefox's home
+    # is a column of sections; its first, the shortcuts, becomes OUR grid of
+    # the same sites (pinned, then most visited; never a paid one): family
+    # tiles, a hold on empty grid space to arrange (move, take off, add back,
+    # add a bookmark or a site, suggested arrangement, undo). All of it is in
+    # layer/home/EubrowserHomeGrid.kt, which takes exactly what Firefox's own
+    # section took, so the edit to Firefox's file is the call's name and one
+    # import. Firefox's section and everything it used stay in the source.
+    # The other sections keep their switches in Settings > Homepage and start
+    # OFF, so out of the box the home is the search bar and the grid: "jump
+    # back in", the trackers-blocked card and the stories button (Mozilla's
+    # content service) were on; bookmarks and recently visited already
+    # started off. A switch the person already set is theirs and stays.
+    if HOME_GRID:
+        ours = os.path.join(here, "layer", "home", "EubrowserHomeGrid.kt")
+        if not os.path.isfile(ours): sys.exit(f"eubrowser layer: the home grid's source is missing: {ours}")
+        into = os.path.join(app, java, "home", "eubrowser"); os.makedirs(into, exist_ok=True)
+        shutil.copyfile(ours, os.path.join(into, "EubrowserHomeGrid.kt"))
+        print("  · home grid: our file laid")
+        edit(java + "home/ui/Homepage.kt", "home grid: in place of the shortcuts section",
+             "                                TopSitesSection(\n                                    state = topSiteState,\n",
+             "                                EubrowserHomeGrid(\n                                    state = topSiteState,\n")
+        edit(java + "home/ui/Homepage.kt", "home grid: import",
+             "import org.mozilla.fenix.home.fake.FakeHomepagePreview\n",
+             "import org.mozilla.fenix.home.eubrowser.EubrowserHomeGrid\nimport org.mozilla.fenix.home.fake.FakeHomepagePreview\n")
+        edit("nimbus.fml.yaml", "home: the other sections start off",
+             '            "top-sites": true,\n            "jump-back-in": true,\n            "pocket": true,\n            "pocket-sponsored-stories": true,\n'
+             '            "synced-tabs": true,\n            "collections": true,\n            "privacy-report": true,\n',
+             '            "top-sites": true,\n            "jump-back-in": false,\n            "pocket": false,\n            "pocket-sponsored-stories": false,\n'
+             '            "synced-tabs": true,\n            "collections": true,\n            "privacy-report": false,\n')
+    else:
+        print("  · home grid: NOT laid (EUBROWSER_HOME_GRID=0), the home is Firefox's own")
 
     # THE NAME, EVERYWHERE THE APP SPEAKS. Firefox's texts name the app two
     # ways: through a placeholder (fixed by the two name strings in

@@ -1,11 +1,11 @@
-/* eubrowser's new tab, arranged as a grid (Jim, 2026-11-22: the new tab
- * "can start by looking almost same as Firefox default but long hold and then
- * you get grid customisation").
+/* eubrowser's new tab: a grid of the person's own sites (Jim, 2026-11-22:
+ * "home made eusuite style grid with familiar bookmarks … what shows when
+ * that is off which is either frequent sites or pinned sites if pinned").
  *
  * Part of eubrowser's LAYER: loaded by eubrowser.cfg, laid beside the engine
- * by the launcher, never a change to Firefox itself. It does NOTHING unless
- * the person switched on "Arrange the new tab" (eubrowser options), which
- * sets eubrowser.newtab.grid — with it off the new tab is Firefox's own.
+ * by the launcher, never a change to Firefox itself. It is the new tab unless
+ * the person switched on "Firefox's own new tab" (eubrowser options), which
+ * turns eubrowser.newtab.grid off; "Blank new tab" still gives a blank one.
  *
  * When it is on:
  *   - a new tab and the home page open resource://eubrowser-newtab/newtab.html
@@ -19,15 +19,28 @@
  *
  * The page is an ordinary web-content page (its own site, so its own
  * process); it can do nothing a web page cannot. This module hands it, on
- * request, only what the arrangement shows — the shortcuts Firefox's own new
- * tab would show (same list: pins and dismissals made there hold here), the
- * recent bookmarks, the recent visits — and keeps the arrangement in the
- * profile (eubrowser.newtab.layout). No network, nothing reported anywhere.
+ * request, only what it shows — the person's sites (pinned ones at their
+ * place, the most visited in the places left), their bookmarks (the toolbar
+ * first, folders opened one at a time), their recent visits — keeps the
+ * arrangement in the profile (eubrowser.newtab.layout), and does for it the
+ * few things a page cannot: pin, unpin, edit and dismiss a site, open one in
+ * a new or a private window, hand typing to the address bar. Everything the
+ * page says is checked here before it is acted on.
+ *
+ * Pinned and dismissed sites are kept where Firefox keeps them
+ * (NewTabUtils.pinnedLinks / blockedLinks), so Firefox's own new tab, should
+ * the person go back to it, shows the same sites.
+ *
+ * Nothing here asks the network for anything: no stories, no weather, nothing
+ * paid, nothing of Mozilla's content services. Nothing is reported anywhere.
  */
+
+import { pinAt, unpinned, merged } from "./grid.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   AboutNewTab: "resource:///modules/AboutNewTab.sys.mjs",
+  NewTabUtils: "resource://gre/modules/NewTabUtils.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
   PrivateBrowsingUtils: "resource://gre/modules/PrivateBrowsingUtils.sys.mjs",
 });
@@ -38,16 +51,24 @@ const PREF_LAYOUT = "eubrowser.newtab.layout";
 // Firefox's own settings this stays in step with.
 const PREF_HOME = "browser.startup.homepage";
 const PREF_EXT = "browser.newtab.extensionControlled";
-const PREF_ROWS = "browser.newtabpage.activity-stream.topSitesRows";
+const PREF_NEWTAB = "browser.newtabpage.enabled"; // false = the person wants a blank new tab
+const PREF_PINNED = "browser.newtabpage.pinned";
+const PREF_BLOCKED = "browser.newtabpage.blocked";
 
-const KINDS = ["shortcuts", "bookmarks", "visited"];
+const KINDS = ["sites", "bookmarks", "visited"];
 const LIST_MAX = 24;
+const SITES_MAX = 60; // twelve grid rows of ten: the most the sites tile can show
+const FOLDER_MAX = 150;
+const URL_MAX = 2000;
+const TITLE_MAX = 200;
+// The bookmark folders the page may open by name, and what the page calls them.
+const ROOTS = { toolbar_____: "Bookmarks", menu________: "Bookmarks menu", unfiled_____: "Other bookmarks", mobile______: "Mobile bookmarks" };
 
 let started = false;
 let stockHome = null; // Firefox's own default home page, to put back
 const live = new Set(); // the page actors now open
 
-export const isOn = () => Services.prefs.getBoolPref(PREF_ON, false);
+export const isOn = () => Services.prefs.getBoolPref(PREF_ON, false) && Services.prefs.getBoolPref(PREF_NEWTAB, true);
 
 /** Called once by eubrowser.cfg, which has already mapped resource://eubrowser-newtab/ to this folder. */
 export function init() {
@@ -62,13 +83,15 @@ export function init() {
     },
     matches: ["resource://eubrowser-newtab/*"],
     // The page lives in a web page process, so everything it says is treated
-    // as untrusted: it can ask for the three lists, hand over an arrangement
-    // (checked in cleanLayout) and ask for the address bar. Nothing else.
+    // as untrusted: see "what the page may ask" below. Nothing else.
     safeForUntrustedWebProcess: true,
   });
 
   Services.prefs.addObserver(PREF_ON, () => apply());
-  Services.obs.addObserver(() => { pushShortcuts(); }, "newtab-top-sites-changed");
+  Services.prefs.addObserver(PREF_NEWTAB, () => apply());
+  // Pinned or dismissed anywhere (here, Firefox's own page, another window): every open page follows.
+  Services.prefs.addObserver(PREF_PINNED, () => pushSites());
+  Services.prefs.addObserver(PREF_BLOCKED, () => pushSites());
   try {
     apply();
   } catch (e) {
@@ -121,13 +144,13 @@ function mine(actor) {
 export async function onLoad(actor, data) {
   if (!mine(actor)) return null;
   const want = Array.isArray(data?.kinds) ? KINDS.filter(k => data.kinds.includes(k)) : [];
-  const out = { layout: storedLayout() };
+  const out = { layout: storedLayout(), privateWindows: !!lazy.PrivateBrowsingUtils.enabled };
   for (const k of want) {
     try {
       out[k] = await LISTS[k]();
     } catch (e) {
       console.error("eubrowser new tab:", k, e);
-      out[k] = [];
+      out[k] = k === "bookmarks" ? null : [];
     }
   }
   return out;
@@ -138,12 +161,6 @@ export function onSave(actor, data) {
   const layout = cleanLayout(data?.layout);
   if (layout) Services.prefs.setStringPref(PREF_LAYOUT, JSON.stringify(layout));
   else Services.prefs.clearUserPref(PREF_LAYOUT);
-  // The shortcuts tile's height IS Firefox's "rows of shortcuts" setting, so
-  // Firefox gathers as many as the tile shows (and its own page agrees).
-  const s = layout?.tiles.find(t => t.id === "shortcuts");
-  const rows = s ? Math.min(4, Math.max(1, Math.floor(s.h / 2))) : 1;
-  if (!layout) Services.prefs.clearUserPref(PREF_ROWS);
-  else if (Services.prefs.getIntPref(PREF_ROWS, 1) !== rows) Services.prefs.setIntPref(PREF_ROWS, rows);
   return true;
 }
 
@@ -174,13 +191,30 @@ export function cleanLayout(raw) {
   return { v: 1, tiles };
 }
 
-// ── the lists ─────────────────────────────────────────────────────────────
+/* A site from the page → only an ordinary web address of sane length and a
+ * plain one-line name, or null. Nothing else the page says about a site is
+ * kept. */
+export function cleanSite(raw) {
+  if (!raw || typeof raw.url !== "string" || raw.url.length > URL_MAX || !web(raw.url) || /\s/.test(raw.url)) return null;
+  let url;
+  try { url = new URL(raw.url); } catch (e) { return null; }
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || !url.hostname) return null;
+  const title = typeof raw.title === "string" ? raw.title.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, TITLE_MAX) : "";
+  return { url: raw.url, title };
+}
+
+/** A place among the sites, from the page: a small whole number, or null. */
+export const cleanPlace = v => (Number.isInteger(v) && v >= 0 && v < SITES_MAX ? v : null);
+
+const guid = v => (typeof v === "string" && /^[A-Za-z0-9_-]{12}$/.test(v) ? v : null);
+
+// ── the sites ─────────────────────────────────────────────────────────────
 
 const web = url => typeof url === "string" && /^https?:\/\//i.test(url);
 
-async function icon(url) {
+async function icon(url, size = 64) {
   try {
-    const f = await lazy.PlacesUtils.favicons.getFaviconForPage(Services.io.newURI(url), 64);
+    const f = await lazy.PlacesUtils.favicons.getFaviconForPage(Services.io.newURI(url), size);
     const d = f?.dataURI?.spec || "";
     return d.length < 200000 ? d : "";
   } catch (e) {
@@ -192,30 +226,70 @@ function host(url) {
   try { return Services.io.newURI(url).host.replace(/^www\./, ""); } catch (e) { return url; }
 }
 
+/** Firefox's own short name for a site ("wikipedia" for https://www.wikipedia.org/). */
+function shortName(url) {
+  try { return lazy.NewTabUtils.shortURL({ url }) || host(url); } catch (e) { return host(url); }
+}
+
+/* The pinned sites as Firefox keeps them: a list with holes, each entry
+ * { url, label? } (+ fields of Firefox's own we carry along untouched). */
+function pins() {
+  return Array.from(lazy.NewTabUtils.pinnedLinks.links, p => (p && typeof p.url === "string" ? p : null));
+}
+
+function keepPins(next) {
+  const P = lazy.NewTabUtils.pinnedLinks;
+  // PinnedLinks has no "set the whole list"; Firefox's own TopSitesFeed
+  // (_saveGroupedPins) lays a list down the same way.
+  P._links = next;
+  P.save();
+  // Firefox's own new tab and the address bar's list of top sites follow at once.
+  try {
+    lazy.AboutNewTab.activityStream?.store?.feeds?.get("feeds.system.topsites")?.refresh({ broadcast: true });
+  } catch (e) {}
+}
+
+/* The entry Firefox keeps for a pinned site. A name equal to Firefox's own
+ * short name is not kept as a custom one. */
+function pinEntry(site, was) {
+  const e = { ...(was || {}), url: site.url };
+  if (site.title && site.title !== shortName(site.url)) e.label = site.title;
+  else delete e.label;
+  return e;
+}
+
 const LISTS = {
-  /* Firefox's own shortcuts, as its new tab has them (pinned, dismissed,
-   * ordered there). Paid ones are never shown. */
-  async shortcuts() {
-    let rows = [];
-    try { rows = lazy.AboutNewTab.getTopSites() || []; } catch (e) {}
-    const out = [];
-    for (const s of rows) {
-      if (!s || !web(s.url) || s.sponsored_position || s.show_sponsored_label) continue;
-      out.push({ url: s.url, title: s.label || s.title || s.hostname || host(s.url), icon: await icon(s.url) });
-      if (out.length >= 32) break;
+  /* Pinned sites at their places; the most visited (never a dismissed one,
+   * never a second from a site already pinned) in the places left. A search
+   * shortcut Firefox pinned ("@…") is not a site and is not shown; its place
+   * is filled like a free one. Nothing paid exists in this list at all. */
+  async sites() {
+    const N = lazy.NewTabUtils;
+    const all = pins();
+    const shown = all.map(p => (p && web(p.url) && !p.searchTopSite ? p : null));
+    const taken = new Set(shown.filter(Boolean).map(p => host(p.url)));
+    let frequent = [];
+    try {
+      // Firefox's own measure for its shortcuts (TopSitesFeed: 30 days, 5 visits).
+      frequent = await N.activityStreamLinks.getTopSites({
+        numItems: SITES_MAX,
+        includeFavicon: false,
+        topsiteFrecency: lazy.PlacesUtils.history.pageFrecencyThreshold(30, 5, false),
+      });
+    } catch (e) {
+      console.error("eubrowser new tab: most visited", e);
     }
-    return out;
+    frequent = frequent.filter(l => l && web(l.url) && !taken.has(host(l.url)));
+    const list = merged(shown, frequent, SITES_MAX);
+    return Promise.all(list.map(async s => s && {
+      url: s.url,
+      title: (shown.includes(s) && s.label) || shortName(s.url),
+      icon: await icon(s.url),
+      pinned: shown.includes(s),
+    }));
   },
 
-  async bookmarks() {
-    const got = await lazy.PlacesUtils.bookmarks.getRecent(LIST_MAX);
-    const out = [];
-    for (const b of got) {
-      const url = b.url?.href;
-      if (web(url)) out.push({ url, title: b.title || host(url), icon: await icon(url) });
-    }
-    return out;
-  },
+  bookmarks: () => folder(null),
 
   async visited() {
     const db = await lazy.PlacesUtils.promiseDBConnection();
@@ -226,21 +300,168 @@ const LISTS = {
     const out = [];
     for (const r of rows) {
       const url = r.getResultByName("url");
-      if (web(url)) out.push({ url, title: r.getResultByName("title") || host(url), icon: await icon(url) });
+      if (web(url)) out.push({ url, title: r.getResultByName("title") || host(url), icon: await icon(url, 32) });
     }
     return out;
   },
 };
 
-async function pushShortcuts() {
-  if (!live.size || !isOn()) return;
-  try {
-    const list = await LISTS.shortcuts();
-    for (const actor of live) {
-      try { actor.sendAsyncMessage("EubrowserNewtab:Shortcuts", list); } catch (e) {}
+let pushing = null;
+/** Every open page gets the list again (once, however many changes arrive together). */
+function pushSites() {
+  if (!live.size || !isOn() || pushing) return;
+  pushing = Promise.resolve().then(async () => {
+    pushing = null;
+    try {
+      const list = await LISTS.sites();
+      for (const actor of live) {
+        try { actor.sendAsyncMessage("EubrowserNewtab:Sites", list); } catch (e) {}
+      }
+    } catch (e) {
+      console.error("eubrowser new tab:", e);
     }
+  });
+}
+
+/** Pin a site at a place (it stays there; what stood there moves along). Also how a pinned site is moved. */
+export function onPin(actor, data) {
+  if (!mine(actor)) return false;
+  const site = cleanSite(data);
+  const at = cleanPlace(data?.index);
+  if (!site || at === null) return false;
+  const now = pins();
+  // A site the person once dismissed and now asks for is wanted again.
+  lazy.NewTabUtils.blockedLinks.unblock({ url: site.url });
+  keepPins(pinAt(now, pinEntry(site, now.find(p => p?.url === site.url)), at));
+  pushSites();
+  return true;
+}
+
+export function onUnpin(actor, data) {
+  if (!mine(actor)) return false;
+  const site = cleanSite(data);
+  if (!site) return false;
+  keepPins(unpinned(pins(), site.url));
+  pushSites();
+  return true;
+}
+
+/** A site's name and/or address changed: a pinned one keeps its place, another is pinned where it is shown. */
+export function onEdit(actor, data) {
+  if (!mine(actor)) return false;
+  const was = cleanSite({ url: data?.was });
+  const site = cleanSite(data);
+  const at = cleanPlace(data?.index);
+  if (!was || !site) return false;
+  let now = pins();
+  const old = now.findIndex(p => p?.url === was.url);
+  if (old < 0 && at === null) return false;
+  const entry = pinEntry(site, old >= 0 ? now[old] : null);
+  if (site.url !== was.url) {
+    lazy.NewTabUtils.blockedLinks.unblock({ url: site.url });
+    now = unpinned(now, was.url);
+  }
+  keepPins(pinAt(now, entry, old >= 0 ? old : at));
+  pushSites();
+  return true;
+}
+
+/** "Do not show this site again": Firefox's own list of dismissed sites, which also unpins it. */
+export function onDismiss(actor, data) {
+  if (!mine(actor)) return false;
+  const site = cleanSite(data);
+  if (!site) return false;
+  lazy.NewTabUtils.blockedLinks.block({ url: site.url }); // Firefox's own page hears of it by itself
+  pushSites();
+  return true;
+}
+
+/** Undo of a dismissal: shown again, and pinned back where it was if it was pinned. */
+export function onUndismiss(actor, data) {
+  if (!mine(actor)) return false;
+  const site = cleanSite(data);
+  const at = cleanPlace(data?.index);
+  if (!site) return false;
+  lazy.NewTabUtils.blockedLinks.unblock({ url: site.url });
+  if (data?.pinned === true && at !== null) keepPins(pinAt(pins(), pinEntry(site), at));
+  pushSites();
+  return true;
+}
+
+function windowOf(actor) {
+  const browser = actor.browsingContext.top.embedderElement;
+  return browser?.documentGlobal || browser?.ownerGlobal || null; // the name changed in Firefox 160
+}
+
+/** Open a site in a new window or a new private window — the two a page cannot do by itself. */
+export function onOpen(actor, data) {
+  if (!mine(actor)) return false;
+  const site = cleanSite(data);
+  const win = windowOf(actor);
+  if (!site || !win || (data?.where !== "window" && data?.where !== "private")) return false;
+  const priv = data.where === "private";
+  if (priv && !lazy.PrivateBrowsingUtils.enabled) return false;
+  // As Firefox's own new tab opens them (PlacesFeed.openLink).
+  win.openTrustedLinkIn(site.url, "window", { private: priv });
+  return true;
+}
+
+// ── bookmarks: one folder at a time ───────────────────────────────────────
+
+/* What a bookmarks folder holds, in the person's own order: sub-folders and
+ * web bookmarks. guid null = where the tile starts: the bookmarks toolbar's
+ * contents, then the other places bookmarks live, each as a folder (only
+ * those that hold something). */
+async function folder(g) {
+  const db = await lazy.PlacesUtils.promiseDBConnection();
+  const kids = async parent => {
+    const rows = await db.executeCached(
+      `SELECT b.guid, b.type, b.title, h.url FROM moz_bookmarks b
+       LEFT JOIN moz_places h ON h.id = b.fk
+       WHERE b.parent = (SELECT id FROM moz_bookmarks WHERE guid = :g)
+       ORDER BY b.position LIMIT :n`, { g: parent, n: FOLDER_MAX });
+    const out = [];
+    for (const r of rows) {
+      const type = r.getResultByName("type");
+      const id = r.getResultByName("guid");
+      const title = r.getResultByName("title") || "";
+      if (type === 2) out.push({ folder: id, title: title || "Folder" });
+      else if (type === 1 && web(r.getResultByName("url"))) out.push({ url: r.getResultByName("url"), title });
+    }
+    return Promise.all(out.map(async i => (i.url ? { ...i, title: i.title || host(i.url), icon: await icon(i.url, 32) } : i)));
+  };
+  const holds = async parent => {
+    const rows = await db.executeCached(
+      `SELECT 1 FROM moz_bookmarks WHERE parent = (SELECT id FROM moz_bookmarks WHERE guid = :g) LIMIT 1`, { g: parent });
+    return rows.length > 0;
+  };
+
+  if (!g) {
+    const items = await kids("toolbar_____");
+    for (const root of ["menu________", "unfiled_____", "mobile______"]) {
+      if (await holds(root)) items.push({ folder: root, title: ROOTS[root] });
+    }
+    return { folder: null, title: ROOTS.toolbar_____, up: null, top: true, items };
+  }
+  if (Object.hasOwn(ROOTS, g)) return { folder: g, title: ROOTS[g], up: null, top: false, items: await kids(g) };
+  const rows = await db.executeCached(
+    `SELECT b.title, p.guid AS parent FROM moz_bookmarks b JOIN moz_bookmarks p ON p.id = b.parent
+     WHERE b.guid = :g AND b.type = 2`, { g });
+  if (!rows.length) return null;
+  const parent = rows[0].getResultByName("parent");
+  // "Up" from a folder on the toolbar is where the tile starts.
+  return { folder: g, title: rows[0].getResultByName("title") || "Folder", up: parent === "toolbar_____" || !guid(parent) || parent === "root________" ? null : parent, top: false, items: await kids(g) };
+}
+
+export async function onFolder(actor, data) {
+  if (!mine(actor)) return null;
+  const g = data?.folder == null ? null : guid(data.folder);
+  if (data?.folder != null && !g) return null;
+  try {
+    return await folder(g);
   } catch (e) {
-    console.error("eubrowser new tab:", e);
+    console.error("eubrowser new tab: bookmarks", e);
+    return null;
   }
 }
 
@@ -252,8 +473,7 @@ async function pushShortcuts() {
  * bar that is being typed in. */
 export function onSearch(actor) {
   if (!mine(actor)) return;
-  const browser = actor.browsingContext.top.embedderElement;
-  const win = browser?.documentGlobal || browser?.ownerGlobal; // the name changed in Firefox 160
+  const win = windowOf(actor);
   const urlBar = win?.gURLBar;
   if (!urlBar || lazy.PrivateBrowsingUtils.isWindowPrivate(win)) return;
   const tell = state => { try { actor.sendAsyncMessage("EubrowserNewtab:SearchState", state); } catch (e) {} };

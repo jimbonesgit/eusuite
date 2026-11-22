@@ -20,6 +20,7 @@ were not checked against Firefox 160's source.
 | Studies (experiments run on a sample of people) | APPLIED |
 | Automatic crash-report sending | APPLIED |
 | Paid shortcuts and paid stories on the new tab page | APPLIED |
+| Stories, weather and the picture of the day on Firefox's new tab (Mozilla's content services; Jim, 2026-11-22: "absolutely not"): off by default, also for whoever switches back to Firefox's page | APPLIED 2026-11-22 |
 | Paid and ad-network suggestions in the address bar | APPLIED |
 | Promotions for Mozilla VPN, Relay, the mobile app, "More from Mozilla", feature/extension recommendations, feedback prompts | APPLIED |
 | "Make Firefox your default?" nag; "What's new" page after updates; about:config warning page | APPLIED |
@@ -54,9 +55,10 @@ the person takes; only invisible fixes are defaults.
 
 ## The options window (built 2026-11-13)
 
-25 switches in `desktop/layer/options.json`, all off until the person turns
+24 switches in `desktop/layer/options.json` ("Quiet new tab" went on
+2026-11-22: what it did is now the default), all off until the person turns
 them on: look (tabs down the side, compact, scrollbars, bookmarks bar, dark
-pages), new tab (quiet, blank), warm reading view, tabs (keep window, next
+pages), new tab (Firefox's own, blank), warm reading view, tabs (keep window, next
 to current, recent order, restore session, bookmarks in new tab,
 double-click close, warn on close), full address, privacy (strict, clean
 links, https only, no notification asks), features (AI, ask where to save,
@@ -129,126 +131,219 @@ Checked: the launcher lays the module beside a stand-in engine and passes
 **Not yet seen in a real eubrowser** (no install or launch was made):
 Jim, open ≡ and Tools after the next `install.sh`.
 
-## The new tab as a grid the person arranges (Jim, 2026-11-22)
+## The new tab: the person's own sites and bookmarks, as a grid (Jim, 2026-11-22)
 
-Jim: "the eubrowser new tab screen for example can start by looking almost
-same as Firefox default but long hold and then you get grid customisation" —
-one case of the family rule that a screen starts as a suggested arrangement
-that works out of the box and looks familiar, and is then the person's to
-arrange (move, resize, remove, add back, back to the suggested arrangement).
-The family's grid is Kotlin/Compose (`eu-look`, `ui-core`) and cannot be
-linked into Firefox, so here the layer carries the rule itself.
+Jim, first: "the eubrowser new tab screen for example can start by looking
+almost same as Firefox default but long hold and then you get grid
+customisation". Then, asked whether the page built for that should become
+the default: "i do not want the mozilla weather and stories s*** absolutely
+not, im talking home made eusuite style grid with familiar bookmarks. im not
+talking firefox baseline as starting point, im talking about what shows when
+that is off which is either frequent sites or pinned sites if pinned. thats
+what can easily become custom eu grid." And for the phone: "some balance is
+possible. a simple eusuite style grid would be a great thing to have here."
 
-### Desktop: built, as a switch, OFF until chosen
+So the new tab is OUR grid of the person's sites (pinned ones at their place,
+the most visited in the places left) and their bookmarks, in the family look,
+arranged by a long hold, with nothing from Mozilla's content services. The
+family's grid is Kotlin/Compose (`eu-look`, `ui-core`) and cannot be linked
+into Firefox, so on both devices the layer carries the rule itself.
 
-Switch "Arrange the new tab" (area "New tab", `eubrowser.newtab.grid`).
-Everything is in `desktop/layer/newtab/`:
+### Desktop: built, and the default
+
+`eubrowser.newtab.grid` is a default (`defaultPref` true in `eubrowser.cfg`).
+The switch is now **"Firefox's own new tab"** (area "New tab": sets it
+false) for whoever wants Firefox's page back; **"Blank new tab"** still gives
+a blank one (the module stands down when `browser.newtabpage.enabled` is
+false; before, it would have won over it). Everything is in
+`desktop/layer/newtab/`:
 
 | File | What |
 |---|---|
-| `EubrowserNewtab.sys.mjs` (+ `…Parent`, `…Child`) | The browser side, loaded by `eubrowser.cfg` like the eusafe module. With the switch on it points Firefox's own new-tab door (`AboutNewTab.newTabURL`, the one an extension's new tab uses) and the DEFAULT home page at `resource://eubrowser-newtab/newtab.html`; with it off, nothing. Hands the page its lists, keeps the arrangement, does the search hand-off. |
+| `EubrowserNewtab.sys.mjs` (+ `…Parent`, `…Child`) | The browser side, loaded by `eubrowser.cfg` like the eusafe module. Points Firefox's own new-tab door (`AboutNewTab.newTabURL`, the one an extension's new tab uses) and the DEFAULT home page at `resource://eubrowser-newtab/newtab.html`. Hands the page its lists, keeps the arrangement, and does what a page cannot: pin / unpin / edit / dismiss a site, open one in a new or a private window, the search hand-off. |
 | `newtab.html`, `newtab.css`, `newtab.js` | The page. An ordinary web-content page of its own site (so its own process): it can do nothing a web page cannot, and asks the browser side for everything through one event pair. |
-| `grid.mjs` | The arrangement as plain data and pure functions (12 columns; move / resize / remove / add / suggested / normalise). |
+| `grid.mjs` | The rules as plain data and pure functions: the arrangement (12 columns; move / resize / remove / add / suggested / normalise) and where sites go (`pinAt`, `unpinned`, `merged`, `freePlace`), used by the page AND the browser side. |
 
 What the person gets:
-- **Out of the box**: the mark and name where Firefox has its logo, the
-  search field, one row of eight shortcuts — Firefox's own new tab with the
-  stories and the weather gone (what the "Quiet new tab" switch shows), on
-  Firefox's own ground colours, light or dark. A quiet "Arrange" sits bottom
-  right, where Firefox keeps its "customise".
-- **Hold anywhere** on the page for half a second (or press Arrange): the
-  tiles get outlines, a × and a resize corner; a hold on a tile already has
-  that tile in hand, so hold-then-drag is one gesture. Dragging moves a tile
-  cell by cell, and what is in the way moves down. The bar at the bottom adds
-  back what is off the page (also "Recent bookmarks" and "Recently visited",
-  which the suggested arrangement does not show), offers "Suggested
-  arrangement" when the page differs from it, "Undo" (every step, including
-  the return to the suggested arrangement; also Ctrl+Z), and "Done" (also
-  Escape). Keyboard: arrows move the focused tile, Shift+arrows resize,
-  Delete takes it off. Nothing is shown that cannot be used: no Undo with
-  nothing to undo, no "Suggested arrangement" when it already is.
+- **Out of the box**: a search pill, two rows of their sites, their
+  bookmarks. Family colours (docs/FAMILY_UI.md §1, light and dark), 12 px
+  tiles, tonal buttons, one amber accent. A quiet "Arrange" bottom right. The
+  mark and "Recently visited" are tiles that can be added.
+- **A site is a tile**: its icon on a rounded square, its name under it (the
+  person's own name for a pinned one, else Firefox's short name, "wikipedia").
+  A pinned one carries a small amber dot. A press opens it (middle-click and
+  Ctrl-click as on any link). **A right-click, a hold, or the "…" button that
+  appears on it opens its menu**: Pin / Unpin · Edit… · Open in new window ·
+  Open in private window · Copy address · Dismiss | Arrange the page. Text
+  only, on the card colour (FAMILY_UI §6). Shift+right-click is Firefox's own
+  menu, as is a right-click anywhere that is not a site, a bookmark or a
+  visit.
+- **Pinned sites keep their place; the most visited fill the rest.** Pin pins
+  a site where it stands. **Dragging a site onto another place pins it
+  there** (what stood there and its neighbours move one along; it is the
+  browser's own link drag, so a site can still be dragged to the tab bar or
+  the bookmarks toolbar). **Edit…** changes name and address in place.
+  **Dismiss** ("do not show again") is followed by a pill "Dismissed … |
+  Undo" (FAMILY_UI §14) that puts it back, pinned where it was. **Add a
+  site** is the first free place (a dashed "+" tile) and a button in the
+  arranging bar.
+- **Bookmarks**: the bookmarks toolbar's contents first, in the person's own
+  order, then "Bookmarks menu", "Other bookmarks" and "Mobile bookmarks" as
+  folders when they hold something. A folder opens in place, with Back. A
+  bookmark's menu (also a visit's): **Pin to sites** (the first place no pin
+  holds; one more row if every place shown is pinned) · Open in new window ·
+  Open in private window · Copy address | Arrange the page. A bookmark or a
+  visit can also be dragged onto a place among the sites. Bookmarklets and
+  other non-web bookmarks are not listed.
+- **Hold on any other part of the page** for half a second (or press
+  Arrange, or "Arrange the page" in a menu): tiles get outlines, a × and a
+  resize corner; a hold on a tile already has it in hand. The bar adds back
+  what is off the page, "Add a site", "Suggested arrangement" when the page
+  differs from it, "Undo" (every step; also Ctrl+Z), "Done" (also Escape).
+  Keyboard: arrows move the focused tile, Shift+arrows resize, Delete takes
+  it off. Nothing is shown that cannot be used.
 - **Search** is a stand-in field, as Firefox's own is: a press puts the typing
-  caret in the address bar (`gURLBar.setHiddenFocus` / `handoff`, copied from
-  how `AboutPrivateBrowsingParent` does it). A new tab opens with the address
-  bar empty and focused exactly as before (the page is `BROWSER_NEW_TAB_URL`,
-  so `isBlankPageURL` / `isInitialPage` hold).
-- **Shortcuts** are Firefox's own list (`AboutNewTab.getTopSites()`): what was
-  pinned or dismissed on Firefox's page holds here, paid ones are never shown.
-  The tile's height IS Firefox's "rows" setting
-  (`browser.newtabpage.activity-stream.topSitesRows`, 1–4), written when the
-  tile is resized, so both pages agree.
-- The arrangement is kept in the profile (`eubrowser.newtab.layout`, a small
-  JSON text; absent = the suggested arrangement). No network request, nothing
-  reported, no storage of the page's own.
+  caret in the address bar (`gURLBar.setHiddenFocus` / `handoff`). A new tab
+  opens with the address bar empty and focused exactly as before.
+- **The decision on the gesture** (a hold must not fight "hold to arrange"):
+  a hold or right-click ON a site, bookmark or visit is that item's menu; a
+  hold anywhere else arranges. The item's menu ends in "Arrange the page", so
+  arranging is one step away from there too.
 
-Why a switch and not the default: it is **not** "almost the same as Firefox
-default" in two ways Jim should see before it becomes one —
-1. **no stories and no weather** (they are Mozilla's network services; this
-   page asks the network for nothing);
-2. **a shortcut cannot yet be pinned, edited, dismissed or added from this
-   page** (Firefox's page has a menu on each for that; ours shows the same
-   list but changes to it are still made on Firefox's page, i.e. with the
-   switch off). The functions exist (`NewTabUtils.pinnedLinks` /
-   `blockedLinks`); they were not wired without a real run to check them.
+Where things are kept:
+- Pinned and dismissed sites: where Firefox keeps them
+  (`NewTabUtils.pinnedLinks` / `blockedLinks`, i.e.
+  `browser.newtabpage.pinned` / `.blocked`), so Firefox's own page shows the
+  same sites if the person goes back to it.
+  Checked against the Firefox 160 source: `PinnedLinks` has pin / unpin /
+  replace and no "set the list"; Firefox's own `TopSitesFeed._saveGroupedPins`
+  writes `_links` and calls `save()`, and so does ours. After a change we ask
+  Firefox's own top-sites feed to refresh (when it is running), so its page
+  and the address bar's empty list follow at once.
+- The most visited: `NewTabUtils.activityStreamLinks.getTopSites` with
+  Firefox's own measure for shortcuts (30 days, 5 visits; one per site;
+  dismissed ones left out). **Not** Firefox's new-tab store: the page works
+  whether or not Firefox's own new-tab machinery is running.
+- A search shortcut Firefox pinned ("@google", "@amazon") is not a site and is
+  not shown; its place is filled like a free one. Nothing paid exists in the
+  list at all.
+- The arrangement: `eubrowser.newtab.layout` in the profile (absent = the
+  suggested arrangement). **Resizing the sites tile no longer writes
+  Firefox's "rows of shortcuts" setting** (question 31): our tile shows what
+  fits it, Firefox's page keeps its own setting. (A build of earlier the same
+  day wrote it when the then-off switch was on; a value it left is
+  indistinguishable from the person's own and is left alone.)
+- What the page says is checked before anything is done (`cleanSite`: only
+  http/https addresses of sane length, a one-line name, nothing else kept;
+  `cleanPlace`; a bookmarks folder only by a well-formed id): the page lives
+  in a web process and is treated as untrusted.
 
-Also different, by necessity:
-- Private windows keep `about:privatebrowsing` (done with Firefox's own rule
-  for a new tab that is not its own: `browser.newtab.extensionControlled` as a
-  default). In "never remember history" mode a new tab is that page too.
+Mozilla's content: `eubrowser.cfg` now also defaults
+`feeds.section.topstories`, `showWeather` and
+`widgets.pictureOfTheDay.enabled` to false (beside the paid ones that already
+were), so stories and weather are off on FIREFOX'S page too; they can be
+turned on only there, in that page's own customise panel. Firefox keeps a
+default that autoconfig already set (`ActivityStreamPrefs.sys.mjs`,
+`DefaultPrefs.init`). Our page has none of them and loads nothing from
+outside itself. The "Quiet new tab" switch is gone (it would now equal the
+default).
+
+Also different from Firefox's page, by necessity:
+- Private windows keep `about:privatebrowsing` (Firefox's own rule for a new
+  tab that is not its own: `browser.newtab.extensionControlled` as a default).
 - The home page follows only as a default: a home page the person set is
-  theirs. How Settings › Home words the home page and new-tab choices with
-  this on has not been seen.
-- It wins over "Blank new tab" and "Quiet new tab" if both are on; an
-  extension that sets its own new tab wins over it.
+  theirs. How Settings › Home words the choices has not been seen.
+- An extension that sets its own new tab wins over it.
 - Firefox's wallpapers do not apply to it.
 
-Checked without starting eubrowser:
-- `tests/newtab_grid_test.mjs` (Node): the arrangement rules and the check
-  the browser side makes before keeping an arrangement — 34 checks pass.
+Not done, and why:
+- **A site tile of its own size anywhere on the grid.** Sites live in the
+  Sites tile (which is sized and placed like any tile, 1 to 6 rows); a single
+  site cannot be pulled out of it to stand alone at 1×1 or larger. It needs a
+  second kind of pin (ours, beside Firefox's list). Say if wanted.
+- Moving a pinned site by keyboard (the mouse drag and Edit are the ways).
+
+Checked (2026-11-22, second round):
+- `tests/newtab_grid_test.mjs` (Node): the arrangement rules, where pinned
+  and most-visited sites go, and the checks on what the page hands over: 68
+  checks pass.
 - `tests/newtab_page_test.sh`: the real page in a headless Chrome with a
-  stand-in for the browser side — hold / short press / wandering press, the
-  held tile in hand, move, corner resize, ×, add back (its list fetched
-  then), Undo, Suggested arrangement and its Undo, keyboard, Done, Escape,
-  no sideways overflow — 25 checks pass. `…/newtab_page_test.html?show` is
-  the page to look at and use in any browser.
-- The launcher lays `layer/newtab/` beside a stand-in engine; a second start
-  writes nothing.
+  stand-in for the browser side: the suggested page, a pinned site keeping
+  its place, the menu by right-click / hold / button, Pin, Unpin, Open in
+  new / private window, Dismiss and Undo, Edit (and a refused non-address),
+  Add a site, drag onto a place, bookmarks folders in and back, Pin to
+  sites, hold elsewhere → arranging with the tile in hand, move, resize, ×,
+  add back, Undo, Suggested, keyboard, no sideways overflow, nothing asked of
+  the network: 64 checks pass. `…/newtab_page_test.html?show` (also
+  `&all`, `&arranging`, `&menu`, `&edit`, `&folder`, `&empty`) is the page to
+  look at in any browser. It now takes a free port (the fixed one collided
+  with another test and "tested" that test's server).
+- `tests/newtab_browser_test.py`: a COPY of the engine, a temporary profile
+  given a few made-up sites and bookmarks, headless, three runs: 46 checks
+  pass. As installed: our page is the new tab, in its own web process,
+  address bar empty and focused; it shows the profile's most visited and its
+  toolbar bookmarks; Pin, Edit, a pin placed before another, Dismiss, its
+  Undo and Unpin, asked for through the page's own door, land in Firefox's
+  pinned / dismissed lists and on the page; ten kinds of bad request are
+  refused and change nothing; folders open; the site menu opens on the real
+  page; a new and a private window open; Firefox's own top-sites list follows
+  a pin; stories, weather and the paid things are off. With "Firefox's own new
+  tab": Firefox's page, same quiet defaults. With "Blank new tab": not our
+  page.
 
-Run on a COPY of the engine with a temporary profile, headless
-(`tests/newtab_browser_test.py`, 17 checks pass, 2026-11-22): with the switch
-on a new tab loads the page in its own web process
-(`webIsolated=resource://eubrowser-newtab`), the address bar is empty and
-typing goes to it (the same steps on Firefox's own page are the control), the
-page reaches the browser side and draws the suggested arrangement, a private
-window keeps `about:privatebrowsing`, the default home page follows; with it
-off everything is Firefox's. (The test first failed its focus check: a new
-profile's first-run dialog opens a moment after the window reports ready and
-took the focus — Firefox's own new tab lost it the same way. The test now
-closes it first; a real profile has no such dialog.)
+**Not yet seen on a real screen**: favicons from a real history, the search
+field's hand-off, the feel of the hold and of dragging a site, the "…" button
+on hover, the pill, how the page sits at Jim's window sizes, Settings ›
+Home's wording.
 
-**Not yet seen**: shortcuts and favicons with a real history (a new profile
-has none, on either page), the search field's hand-off, the feel of the hold,
-the mark image, Settings › Home's wording.
+### Phone: built (the shortcuts section becomes our grid)
 
-### Phone: designed, not built — Jim's choice
+Fenix's home (`home/ui/Homepage.kt`, 160) is one Compose `Column` of
+sections in a fixed order: shortcuts, privacy report, jump back in,
+bookmarks, recently visited, collections. The "balance" taken: **only the
+first section is ours**; the screen, its header, search bar and every other
+section stay Firefox's.
 
-Fenix's home (`home/ui/Homepage.kt`, 160) is one Compose `Column` with the
-order hard-coded as `if (x != null) Section()` blocks: shortcuts, privacy
-report, jump back in (+ synced tab), bookmarks, recently visited,
-collections. Settings › Homepage already switches each on or off; **nothing
-anywhere controls their order**, and nothing long-presses empty home space
-(only the items have menus). Stories are a button in the header now, not a
-section. Shortcuts are 4 columns × 2 rows, a compile-time constant.
+- `android/layer/home/EubrowserHomeGrid.kt` is ours (laid by `apply.py` into
+  `home/eubrowser/`). It takes exactly the parameters Firefox's
+  `TopSitesSection` took, so the upstream edit is **the call's name and one
+  import** in `Homepage.kt` (two named edits that fail loudly). Firefox's own
+  section stays in the source, unused.
+- What it shows: Firefox's own list (pinned, then most visited), never a paid
+  one, as family tiles (icon on a rounded square, name under it; an amber pin
+  mark on pinned ones), 4 to 8 across by screen width, all of them (no "show
+  more").
+- A tap opens; **a hold on a tile is its menu**: Open in private tab · Pin
+  (most-visited only) · Edit · Remove (pinned) / Take off the grid + Delete
+  from history (most-visited) · Arrange. Pin, edit, remove and open go through
+  Firefox's own interactor, so the shortcuts screen and sync see them.
+- **A hold on empty grid space** (or "Arrange"): tiles get an amber outline
+  and a ×; drag to move (the others make room); × takes a tile off the grid
+  without unpinning or deleting anything; the bar under the grid has **Add**
+  (what was taken off, the person's bookmarks newest first → pinned, or "A
+  site by its address…"), **Suggested arrangement** and **Undo** when they
+  can do something, **Done**. No resizing (not cheap there).
+- The arrangement (order, and what was taken off) is two keys in the app's
+  own preferences (`eubrowser.home_grid.order` / `.hidden`).
+- Our "add a site" is a small dialog of ours, not Firefox's sheet (which
+  lists "popular sites" from a manifest shipped in the app).
+- **The other sections start off**: in `nimbus.fml.yaml` the defaults of
+  jump back in, the trackers-blocked card and stories (and paid stories) go
+  to false; bookmarks and recently visited already started off. Each keeps
+  its switch in Settings › Homepage, and a switch the person already set
+  stays as set. Out of the box: the wordmark, the search bar, our grid.
+- `EUBROWSER_HOME_GRID=0 apply.py …` lays everything but this (Firefox's own
+  home and section defaults).
 
-| | What the person gets | Cost in `apply.py` |
-|---|---|---|
-| (a) Order + show/hide by long hold | Hold empty home space (or the ≡ menu's "Customize homepage") → the sections listed, drag to reorder, a switch on each (the existing ones), "Suggested order". Sections stay full-width rows: a list, not a grid. | One multi-line replace of the ~87-line section block in `Homepage.kt` (→ a loop over a stored order), one string setting in `Settings.kt` + its key, a long-press on the column, and ONE new file of ours for the arranging sheet. ~40 changed upstream lines in 3 files + ~200 of ours. Fails loudly when a release reshapes the block, which Mozilla does often on this screen. Needs Jim's yes (more than a small edit). |
-| (b) A real grid | Tiles of any size, as in eumeter's home. | Replaces `Homepage()` (815-line file) and the state behind it with ours, in a tree where `eu-look`/`ui-core` cannot be linked: a rewrite to re-do at every Firefox release. Against the one rule as it stands. |
-| (c) Leave it Firefox's | Today's home; the show/hide switches in Settings. | Nothing. |
+Built: `apply.py` twice (second run identical), then `android/build.sh`:
+BUILD SUCCESSFUL on the first run, `android/out/eubrowser.apk` (2026-11-22
+21:56). **Never run on a phone**: the drag, the hold on empty space (there is
+little of it when the rows are full: the menu's "Arrange" is the sure way
+in), the look on the dark ground and over a wallpaper are all unseen.
 
-Recommended order of doing: (c) now, (a) if Jim wants the phone to follow
-the rule at all; (b) only if eubrowser's phone home is to become a family
-screen in its own right.
+What bookmarks as a section of tiles (folders, in place) would take on the
+phone: nothing upstream (the storage is reachable from our file), about 150
+more lines of ours.
 
 ## Filling logins from eusafe (Jim, 2026-11-15)
 
@@ -322,7 +417,6 @@ Small comforts
 Privacy
 - Tracking protection "Strict": `browser.contentblocking.category = "strict"` (occasional embed/login breakage).
 - Strip tracking parameters from links: `privacy.query_stripping.enabled = true`.
-- New tab page without stories / weather.
 
 Linux
 - Middle-click autoscroll: `general.autoScroll = true`.

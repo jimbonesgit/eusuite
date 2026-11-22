@@ -1,17 +1,24 @@
 /* eubrowser's new tab — the window side of the page actor: hands the page's
- * three requests to EubrowserNewtab.sys.mjs. */
+ * requests to EubrowserNewtab.sys.mjs, which checks each before acting. */
 
-import { opened, closed, onLoad, onSave, onSearch } from "resource://eubrowser-newtab/EubrowserNewtab.sys.mjs";
+import * as N from "resource://eubrowser-newtab/EubrowserNewtab.sys.mjs";
 
 export class EubrowserNewtabParent extends JSWindowActorParent {
-  actorCreated() { opened(this); }
-  didDestroy() { closed(this); }
+  actorCreated() { N.opened(this); }
+  didDestroy() { N.closed(this); }
 
   receiveMessage(msg) {
     switch (msg.name) {
-      case "EubrowserNewtab:Load": return onLoad(this, msg.data);
-      case "EubrowserNewtab:Save": return onSave(this, msg.data);
-      case "EubrowserNewtab:Search": onSearch(this); return true;
+      case "EubrowserNewtab:Load": return N.onLoad(this, msg.data);
+      case "EubrowserNewtab:Save": return N.onSave(this, msg.data);
+      case "EubrowserNewtab:Search": N.onSearch(this); return true;
+      case "EubrowserNewtab:Pin": return N.onPin(this, msg.data);
+      case "EubrowserNewtab:Unpin": return N.onUnpin(this, msg.data);
+      case "EubrowserNewtab:Edit": return N.onEdit(this, msg.data);
+      case "EubrowserNewtab:Dismiss": return N.onDismiss(this, msg.data);
+      case "EubrowserNewtab:Undismiss": return N.onUndismiss(this, msg.data);
+      case "EubrowserNewtab:Open": return N.onOpen(this, msg.data);
+      case "EubrowserNewtab:Folder": return N.onFolder(this, msg.data);
     }
     return null;
   }

@@ -8,6 +8,9 @@
        …/newtab_page_test.html?show         just the page, to look at and use
        …?show&all                           with every tile on it
        …?show&arranging                     as it looks while arranging
+       …?show&menu   …?show&edit   …?show&folder   …?show&empty
+                                            a site's menu, the edit sheet, a
+                                            bookmarks folder, a new profile
 -->
 <html lang="en">
 <head>
@@ -18,27 +21,71 @@
 </head>
 <body>
 <script type="module">
+import * as G from "../layer/newtab/grid.mjs";
 const q = new URLSearchParams(location.search);
 const sent = []; // every request the page made
 let stored = q.has("all") ? { v: 1, tiles: [
-  { id: "mark", x: 4, y: 0, w: 4, h: 2 }, { id: "search", x: 2, y: 2, w: 8, h: 1 }, { id: "shortcuts", x: 1, y: 3, w: 10, h: 4 },
-  { id: "bookmarks", x: 1, y: 7, w: 5, h: 4 }, { id: "visited", x: 6, y: 7, w: 5, h: 4 }] } : null;
+  { id: "search", x: 2, y: 0, w: 8, h: 1 }, { id: "sites", x: 1, y: 2, w: 10, h: 4 },
+  { id: "bookmarks", x: 1, y: 6, w: 5, h: 5 }, { id: "visited", x: 6, y: 6, w: 5, h: 5 }, { id: "mark", x: 4, y: 11, w: 4, h: 2 }] } : null;
 const names = ["Wikipedia", "Fahrplan", "Wetter", "Rezepte", "Karten", "Nachrichten", "Lexikon", "Musik", "Bahn", "Post", "Kino", "Markt"];
-const site = (n, i) => ({ url: `https://example.org/${i}`, title: n, icon: "" });
-const lists = { shortcuts: names.map(site), bookmarks: names.slice(0, 7).map(site), visited: names.slice(3).map(site) };
+const site = (n, i) => ({ url: `https://${n.toLowerCase()}.example/`, title: n, icon: "" });
 
-// The stand-in for EubrowserNewtabChild + Parent.
+// The stand-in for the browser side: pinned sites (with holes), the most
+// visited, dismissed ones, a small bookmarks tree — the same rules
+// (grid.mjs pinAt / unpinned / merged) the real one uses.
+let pins = q.has("empty") ? [] : [null, null, { url: "https://bahn.example/", title: "Bahn" }];
+const frequent = q.has("empty") ? [] : names.map(site);
+const dismissed = new Set();
+const opened = [];
+const tree = {
+  "": { title: "Bookmarks", top: true, up: null, items: [
+    { url: "https://wikipedia.example/", title: "Wikipedia", icon: "" }, { folder: "folderAAAAAA", title: "Reisen" },
+    { url: "https://rezepte.example/brot", title: "Brot backen", icon: "" }, { folder: "menu________", title: "Bookmarks menu" }] },
+  folderAAAAAA: { title: "Reisen", top: false, up: null, items: [
+    { url: "https://fahrplan.example/", title: "Fahrplan", icon: "" }, { folder: "folderBBBBBB", title: "Karten" }] },
+  folderBBBBBB: { title: "Karten", top: false, up: "folderAAAAAA", items: [{ url: "https://karten.example/alpen", title: "Alpen", icon: "" }] },
+  menu________: { title: "Bookmarks menu", top: false, up: null, items: [{ url: "https://post.example/", title: "Post", icon: "" }] },
+};
+const folder = g => (tree[g || ""] ? { folder: g || null, ...tree[g || ""] } : null);
+function sites() {
+  const taken = new Set(pins.filter(Boolean).map(p => p.url));
+  const rest = frequent.filter(f => !taken.has(f.url) && !dismissed.has(f.url));
+  return G.merged(pins, rest, 60).map(s => s && { url: s.url, title: s.title, icon: "", pinned: pins.includes(s) });
+}
+const lists = { sites, bookmarks: () => folder(null), visited: () => names.slice(3).map(site) };
+const push = () => setTimeout(() => recv({ name: "Sites", data: sites() }), 0);
+
 window.addEventListener("EubrowserNewtab:send", e => {
   const m = JSON.parse(e.detail);
   sent.push(m);
+  const d = m.data || {};
   let answer = true;
   if (m.name === "Load") {
-    answer = { layout: stored };
-    for (const k of m.data.kinds) answer[k] = lists[k];
+    answer = { layout: stored, privateWindows: true };
+    for (const k of d.kinds) answer[k] = lists[k]();
   } else if (m.name === "Save") {
-    stored = m.data.layout;
+    stored = d.layout;
   } else if (m.name === "Search") {
     setTimeout(() => recv({ name: "SearchState", data: "focused" }), 0);
+  } else if (m.name === "Pin") {
+    dismissed.delete(d.url);
+    pins = G.pinAt(pins, { url: d.url, title: d.title || new URL(d.url).hostname }, d.index); push();
+  } else if (m.name === "Unpin") {
+    pins = G.unpinned(pins, d.url); push();
+  } else if (m.name === "Edit") {
+    const old = pins.findIndex(p => p?.url === d.was);
+    if (d.url !== d.was) pins = G.unpinned(pins, d.was);
+    pins = G.pinAt(pins, { url: d.url, title: d.title || new URL(d.url).hostname }, old >= 0 ? old : d.index); push();
+  } else if (m.name === "Dismiss") {
+    dismissed.add(d.url); pins = G.unpinned(pins, d.url); push();
+  } else if (m.name === "Undismiss") {
+    dismissed.delete(d.url);
+    if (d.pinned) pins = G.pinAt(pins, { url: d.url, title: d.title }, d.index);
+    push();
+  } else if (m.name === "Open") {
+    opened.push(d);
+  } else if (m.name === "Folder") {
+    answer = folder(d.folder);
   }
   setTimeout(() => recv({ id: m.id, answer }), 0);
 });
@@ -47,7 +94,7 @@ const recv = o => window.dispatchEvent(new CustomEvent("EubrowserNewtab:recv", {
 // The page's own body, then its script.
 const html = await (await fetch("../layer/newtab/newtab.html")).text();
 document.body.append(...new DOMParser().parseFromString(html, "text/html").body.children);
-await import("../layer/newtab/newtab.js");
+const page = await import("../layer/newtab/newtab.js");
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const $ = s => document.querySelector(s);
@@ -56,6 +103,15 @@ await sleep(100);
 
 if (q.has("show")) {
   if (q.has("arranging")) $("#arrange").click();
+  if (q.has("menu")) {
+    // A picture is taken of a window that is not in front, which closes a menu: show a copy of it that stays.
+    await sleep(300);
+    const r = $(".site .go").getBoundingClientRect();
+    $(".site").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.right - 10, clientY: r.top + 30 }));
+    document.body.append($("#menu").cloneNode(true));
+  }
+  if (q.has("edit")) { $(".site .more").click(); $$("#menu button").find(b => b.textContent === "Edit…").click(); }
+  if (q.has("folder")) { $(".link.folder").click(); await sleep(50); }
   document.title = "New Tab";
 } else {
   const out = [];
@@ -66,83 +122,201 @@ if (q.has("show")) {
     el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 7, clientX: r.left + r.width / 2 + dx, clientY: r.top + r.height / 2 + dy, ...opts }));
   };
   const barButton = text => $$("#bar button").find(b => b.textContent.includes(text));
+  const item = text => $$("#menu button").find(b => b.textContent === text);
+  const menuWords = () => $$("#menu > *").map(b => (b.tagName === "HR" ? "|" : b.textContent)).join(",");
   const saves = () => sent.filter(m => m.name === "Save");
+  const last = name => sent.filter(m => m.name === name).at(-1)?.data;
+  const shown = () => $$(".sites > .site:not(.hole):not(.add)").map(e => e.querySelector(".name").textContent + (e.classList.contains("pinned") ? "*" : ""));
+  const rightClick = el => { const r = el.getBoundingClientRect(); const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 20 }); el.dispatchEvent(ev); return ev; };
+  const siteNamed = n => $$(".sites > .site").find(e => e.querySelector(".name")?.textContent === n);
   try {
-    check(ids() === "mark,search,shortcuts", "starts with the mark, search and shortcuts (" + ids() + ")");
-    check($$(".shortcut").length === 8, "one row: eight shortcuts (" + $$(".shortcut").length + ")");
-    check(sent[0].name === "Load" && sent[0].data.kinds.join() === "shortcuts", "asks only for what it shows");
-    check($("#bar").hidden && !document.body.classList.contains("arranging"), "not arranging, no bar");
+    check(ids() === "bookmarks,search,sites", "starts with search, the sites and the bookmarks (" + ids() + ")");
+    check(sent[0].name === "Load" && sent[0].data.kinds.join() === "sites,bookmarks", "asks only for what it shows");
+    check($("#bar").hidden && $("#menu").hidden && $("#chip").hidden && !document.body.classList.contains("arranging"), "not arranging; no bar, no menu, no word");
+    const across = $$(".sites > *").length / 2;
+    check(across === 10 && $$(".sites > *").length === 20, "two rows of ten places at full width (" + $$(".sites > *").length + ")");
+    check(shown().slice(0, 4).join() === "Wikipedia,Fahrplan,Bahn*,Wetter", "a pinned site keeps its place (the third); the most visited fill the rest (" + shown().slice(0, 4).join() + ")");
+    check(shown().length === 12 && shown().filter(n => n === "Bahn*" || n === "Bahn").length === 1, "each site once (" + shown().length + ")");
+    check($$(".sites > .site.add").length === 1 && $(".sites > .site.add").dataset.place === "12", "one 'Add a site', in the first place nothing holds");
 
     $(".search").click();
     await sleep(30);
     check(sent.at(-1).name === "Search" && $(".search").classList.contains("focused"), "pressing search asks for the address bar and shows the caret");
     recv({ name: "SearchState", data: "done" });
 
+    // ── a site's menu ──
+    let ev = rightClick(siteNamed("Wikipedia").querySelector(".go"));
+    check(ev.defaultPrevented && !$("#menu").hidden, "a right-click on a site opens its menu instead of the browser's");
+    check(menuWords() === "Pin,Edit…,Open in new window,Open in private window,Copy address,Dismiss,|,Arrange the page", "the menu: " + menuWords());
+    check(document.activeElement === item("Pin"), "the first item has the focus");
+    $("#menu").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    check($("#menu").hidden, "Escape closes it");
+    ev = rightClick($(".search"));
+    check(!ev.defaultPrevented && $("#menu").hidden, "a right-click elsewhere is left to the browser");
+    ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, shiftKey: true });
+    siteNamed("Wikipedia").dispatchEvent(ev);
+    check(!ev.defaultPrevented, "and so is Shift+right-click on a site");
+
+    siteNamed("Wikipedia").querySelector(".more").click();
+    check(!$("#menu").hidden, "the tile's own button opens the menu too");
+    item("Pin").click();
+    await sleep(40);
+    check(last("Pin").url === "https://wikipedia.example/" && last("Pin").index === 0 && shown()[0] === "Wikipedia*" && $("#menu").hidden, "Pin pins it where it is");
+    rightClick(siteNamed("Wikipedia").querySelector(".go"));
+    check(!!item("Unpin") && !item("Pin"), "a pinned site offers Unpin");
+    item("Unpin").click();
+    await sleep(40);
+    check(shown().slice(0, 3).join() === "Wikipedia,Fahrplan,Bahn*", "Unpin: it is one of the most visited again, the other pin has not moved");
+
+    // A hold on a site opens its menu and opens nothing else.
+    const go = siteNamed("Fahrplan").querySelector(".go");
+    point("pointerdown", go);
+    await sleep(650);
+    check(!$("#menu").hidden && !document.body.classList.contains("arranging"), "holding a site opens its menu; it does not start arranging");
+    point("pointerup", go);
+    let click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    go.dispatchEvent(click);
+    check(click.defaultPrevented, "the press that held does not open the site");
+    item("Open in private window").click();
+    check(last("Open").where === "private" && last("Open").url === "https://fahrplan.example/", "Open in private window asks the browser");
+    await sleep(900); // (a menu asked for within a moment of a hold is the same finger's: ignored)
+    rightClick(go); item("Open in new window").click();
+    check(last("Open").where === "window", "Open in new window too");
+
+    // Dismiss, and its Undo.
+    rightClick(siteNamed("Bahn").querySelector(".go")); item("Dismiss").click();
+    await sleep(40);
+    check(!siteNamed("Bahn") && shown().slice(0, 3).join() === "Wikipedia,Fahrplan,Wetter", "Dismiss takes the site away (pinned or not)");
+    check(!$("#chip").hidden && $("#chip span").textContent === "Dismissed Bahn" && $("#chip button").textContent === "Undo", "and says so, with Undo");
+    $("#chip button").click();
+    await sleep(40);
+    check(shown().slice(0, 4).join() === "Wikipedia,Fahrplan,Bahn*,Wetter" && $("#chip").hidden, "Undo brings it back, pinned where it was");
+
+    // Edit.
+    rightClick(siteNamed("Wetter").querySelector(".go")); item("Edit…").click();
+    const form = $("#edit form");
+    check($("#edit").open && form.elements.title.value === "Wetter" && form.elements.url.value === "https://wetter.example/", "Edit shows the name and the address");
+    form.elements.url.value = "not an address";
+    form.requestSubmit();
+    check($("#edit").open && !form.querySelector(".wrong").hidden, "what is not a web address is not taken, and said");
+    form.elements.title.value = "Wetter morgen"; form.elements.url.value = "wetter.example/morgen";
+    form.requestSubmit();
+    await sleep(40);
+    check(!$("#edit").open && last("Edit").was === "https://wetter.example/" && last("Edit").url === "https://wetter.example/morgen" && shown()[3] === "Wetter morgen*", "Save keeps the new name and address, in the same place, pinned (" + shown()[3] + ")");
+    check(page.address("example.org") === "https://example.org/" && page.address("javascript:alert(1)") === null && page.address("file:///etc/passwd") === null && page.address("two words") === null, "an address without https:// gets it; nothing but web addresses");
+
+    // Add a site.
+    $(".sites > .site.add").click();
+    check($("#edit").open && $("#edit h2").textContent === "Add a site" && form.elements.url.value === "", "'Add a site' asks for an address");
+    form.elements.url.value = "neu.example"; form.elements.title.value = "Neu";
+    form.requestSubmit();
+    await sleep(40);
+    check(last("Pin").url === "https://neu.example/" && shown().includes("Neu*"), "and pins it in the free place");
+
+    // Dragging a site onto another place pins it there.
+    const from = siteNamed("Neu");
+    const dt = new DataTransfer();
+    from.querySelector(".go").dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    const target = siteNamed("Wikipedia");
+    const over = new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt });
+    target.dispatchEvent(over);
+    check(over.defaultPrevented && target.classList.contains("over"), "a dragged site can be dropped on a place");
+    target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    await sleep(40);
+    check(shown()[0] === "Neu*" && shown().slice(0, 3).join() === "Neu*,Wikipedia,Bahn*", "dropped on the first place, it is pinned there; the pins keep their places (" + shown().slice(0, 4).join() + ")");
+
+    // ── bookmarks ──
+    const bm = () => $$(".tile[data-id=bookmarks] .link").map(l => l.querySelector("span:not(.pic):not(.dot)").textContent + (l.classList.contains("folder") ? "/" : ""));
+    check(bm().join() === "Wikipedia,Reisen/,Brot backen,Bookmarks menu/" && !$(".tile[data-id=bookmarks] .back"), "bookmarks start with the toolbar's own, folders among them (" + bm().join() + ")");
+    $$(".link.folder")[0].click();
+    await sleep(40);
+    check(bm().join() === "Fahrplan,Karten/" && $(".tile[data-id=bookmarks] h2").textContent === "Reisen" && !!$(".tile[data-id=bookmarks] .back"), "a folder opens in place, with a way back");
+    $(".link.folder").click();
+    await sleep(40);
+    check(bm().join() === "Alpen", "and a folder inside it");
+    $(".tile[data-id=bookmarks] .back").click();
+    await sleep(40);
+    check(bm().join() === "Fahrplan,Karten/", "Back goes up one folder");
+    rightClick($(".tile[data-id=bookmarks] a.link"));
+    check(menuWords() === "Pin to sites,Open in new window,Open in private window,Copy address,|,Arrange the page", "a bookmark's menu: " + menuWords());
+    item("Open in new window").click();
+    $(".tile[data-id=bookmarks] .back").click();
+    await sleep(40);
+    check(bm().length === 4 && !$(".tile[data-id=bookmarks] .back"), "and back to the start");
+    rightClick($$(".tile[data-id=bookmarks] a.link")[1]); item("Pin to sites").click();
+    await sleep(40);
+    check(last("Pin").url === "https://rezepte.example/brot" && shown().includes("Brot backen*"), "a bookmark can be pinned to the sites (" + JSON.stringify(last("Pin")) + ")");
+
+    // ── arranging ──
     // A short press is not a hold.
-    point("pointerdown", $(".shortcut"));
+    point("pointerdown", $(".search"));
     await sleep(200);
-    point("pointerup", $(".shortcut"));
+    point("pointerup", $(".search"));
     await sleep(450);
     check(!document.body.classList.contains("arranging"), "a short press does not start arranging");
     // A press that wanders is not a hold.
-    point("pointerdown", $(".mark"));
-    point("pointermove", $(".mark"), 40, 0);
+    point("pointerdown", $(".search"));
+    point("pointermove", $(".search"), 40, 0);
     await sleep(650);
     check(!document.body.classList.contains("arranging"), "nor does a press that moves away");
-    point("pointerup", $(".mark"));
+    point("pointerup", $(".search"));
 
-    // Holding on a shortcut starts arranging, with that tile in hand; letting go opens nothing.
-    const link = $(".shortcut");
-    point("pointerdown", link);
+    // Holding on a part of the page that is not a site starts arranging, with that tile in hand.
+    const head = $(".tile[data-id=bookmarks] h2");
+    const before = saves().length;
+    point("pointerdown", head);
     await sleep(650);
-    check(document.body.classList.contains("arranging") && !$("#bar").hidden, "holding starts arranging and shows the bar");
-    check($(".tile[data-id=shortcuts]").classList.contains("held"), "the held tile is already in hand");
+    check(document.body.classList.contains("arranging") && !$("#bar").hidden, "holding elsewhere starts arranging and shows the bar");
+    check($(".tile[data-id=bookmarks]").classList.contains("held"), "the held tile is already in hand");
     const row = 64;
-    point("pointermove", $("#grid"), 0, 0, { clientY: $(".shortcut").getBoundingClientRect().top + row * 3 });
+    point("pointermove", $("#grid"), 0, 0, { clientY: head.getBoundingClientRect().top + row * 3 });
     point("pointerup", $("#grid"));
-    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
-    link.isConnected ? link.dispatchEvent(click) : $(".shortcut").dispatchEvent(click);
-    check(click.defaultPrevented, "the press that held does not open the link");
+    click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    $("#grid").dispatchEvent(click); // the click a real release ends with
+    check(click.defaultPrevented, "the press that held opens nothing");
     await sleep(30);
-    check(saves().length === 1 && saves()[0].data.layout.tiles.find(t => t.id === "shortcuts").y > 3, "dragging on moved the shortcuts down and kept it (" + JSON.stringify(saves().map(m => m.data.layout)) + ")");
-    check(barButton("Undo") && barButton("Suggested") && barButton("Done"), "the bar offers Undo, Suggested arrangement, Done");
-    check(barButton("Recent bookmarks") && barButton("Recently visited"), "and the two tiles that can be added");
+    check(saves().length === before + 1 && saves().at(-1).data.layout.tiles.find(t => t.id === "bookmarks").y > 6, "dragging on moved the bookmarks down and kept it");
+    check(barButton("Undo") && barButton("Suggested") && barButton("Done") && barButton("Add a site"), "the bar offers Add a site, Suggested arrangement, Undo, Done");
+    check(barButton("Recently visited") && barButton("eubrowser"), "and the two tiles that can be added");
+    await sleep(900);
+    ev = rightClick($(".sites .site"));
+    check(!ev.defaultPrevented && $("#menu").hidden, "no site menu while arranging");
 
     barButton("Undo").click();
     await sleep(30);
-    check(saves().at(-1).data.layout === null && !barButton("Undo") && !barButton("Suggested"), "Undo is back at the suggested arrangement; nothing more to undo");
+    check(saves().at(-1).data.layout === null && !barButton("Undo") && !barButton("Suggested"), "Undo is back at the suggested arrangement; nothing more to undo (" + JSON.stringify(saves().map(m => m.data.layout)) + ")");
 
-    barButton("Recent bookmarks").click();
+    barButton("Recently visited").click();
     await sleep(60);
-    check(ids() === "bookmarks,mark,search,shortcuts" && $$(".tile[data-id=bookmarks] .link").length === 7, "adding recent bookmarks shows them, fetched then");
-    check(!barButton("Recent bookmarks") && barButton("Recently visited"), "it is no longer offered");
+    check(ids() === "bookmarks,search,sites,visited" && $$(".tile[data-id=visited] .link").length === 9, "adding recently visited shows them, fetched then");
+    check(!barButton("Recently visited"), "it is no longer offered");
 
-    // Resize by the corner: shortcuts to two rows.
-    const sc = $(".tile[data-id=shortcuts]");
+    // Resize by the corner: the sites to three rows.
+    const sc = $(".tile[data-id=sites]");
     point("pointerdown", sc.querySelector(".size"));
     point("pointermove", $("#grid"), 0, 0, { clientX: sc.getBoundingClientRect().right - 5, clientY: sc.getBoundingClientRect().bottom + row * 2 - 5 });
     point("pointerup", $("#grid"));
     await sleep(30);
-    check(saves().at(-1).data.layout.tiles.find(t => t.id === "shortcuts").h === 4 && $$(".shortcut").length === 12, "dragging the corner makes two rows of shortcuts (" + $$(".shortcut").length + " shown)");
+    check(saves().at(-1).data.layout.tiles.find(t => t.id === "sites").h === 6 && $$(".sites > *").length === 30, "dragging the corner makes three rows of places (" + $$(".sites > *").length + ")");
 
-    $(".tile[data-id=mark] .away").click();
+    $(".tile[data-id=bookmarks] .away").click();
     await sleep(30);
-    check(ids() === "bookmarks,search,shortcuts" && barButton("eubrowser"), "× takes the mark off; it can be added back");
+    check(ids() === "search,sites,visited" && barButton("Bookmarks"), "× takes the bookmarks off; they can be added back");
 
     // Keyboard: arrows move, Delete removes.
     const st = $(".tile[data-id=search]");
-    const before = saves().at(-1).data.layout.tiles.find(t => t.id === "search").x;
+    const x0 = saves().at(-1).data.layout.tiles.find(t => t.id === "search").x;
     st.focus();
     st.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
     await sleep(30);
-    check(saves().at(-1).data.layout.tiles.find(t => t.id === "search").x === before - 1, "an arrow key moves the focused tile");
+    check(saves().at(-1).data.layout.tiles.find(t => t.id === "search").x === x0 - 1, "an arrow key moves the focused tile");
 
     barButton("Suggested").click();
     await sleep(60);
-    check(ids() === "mark,search,shortcuts" && saves().at(-1).data.layout === null && barButton("Undo"), "Suggested arrangement puts the page back, and can be undone");
+    check(ids() === "bookmarks,search,sites" && saves().at(-1).data.layout === null && barButton("Undo"), "Suggested arrangement puts the page back, and can be undone");
     barButton("Undo").click();
     await sleep(60);
-    check(ids() === "bookmarks,search,shortcuts", "Undo brings the person's own arrangement back");
+    check(ids() === "search,sites,visited", "Undo brings the person's own arrangement back");
 
     barButton("Done").click();
     check(!document.body.classList.contains("arranging") && $("#bar").hidden, "Done ends arranging");
@@ -150,8 +324,13 @@ if (q.has("show")) {
     check(document.body.classList.contains("arranging"), "the Arrange button starts it too");
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     check(!document.body.classList.contains("arranging"), "Escape ends it");
+    rightClick($(".sites .site .go")); item("Arrange the page").click();
+    check(document.body.classList.contains("arranging"), "and so does 'Arrange the page' in a site's menu");
+    barButton("Done").click();
     const overflow = document.documentElement.scrollWidth > document.documentElement.clientWidth;
     check(!overflow, "nothing sticks out sideways");
+    check(!sent.some(m => !["Load", "Save", "Search", "Pin", "Unpin", "Edit", "Dismiss", "Undismiss", "Open", "Folder"].includes(m.name)), "the page asked the browser for nothing else");
+    check(performance.getEntriesByType("resource").every(r => r.name.startsWith(location.origin)), "and the network for nothing");
   } catch (e) {
     out.push("FAIL threw: " + e + "\n" + e.stack);
   }

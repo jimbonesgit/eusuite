@@ -42,7 +42,7 @@ python3 ../art/build_icon.py --out ../art/out >/dev/null
 for s in 16 32 48 64 128 256 512; do
   install -Dm644 "../art/out/eubrowser-$s.png" "$HOME/.local/share/icons/hicolor/${s}x${s}/apps/eubrowser.png"
 done
-# The same mark on eubrowser's own new tab (layer/newtab, where Firefox's shows its logo).
+# The same mark for eubrowser's own new tab (layer/newtab: the tab's icon, and the mark tile a person can add).
 install -Dm644 ../art/out/eubrowser-128.png "$APP/layer/newtab/mark.png"
 mkdir -p "$HOME/.local/share/applications"
 sed "s#@BIN@#$HOME/.local/bin/eubrowser#g" eubrowser.desktop > "$HOME/.local/share/applications/eubrowser.desktop"

@@ -3,11 +3,11 @@
  * A messenger and nothing more: the page (newtab.js) says what it wants with
  * an "EubrowserNewtab:send" event carrying a JSON string { id, name, data };
  * this passes it to eubrowser's window (EubrowserNewtabParent) and gives the
- * answer back as an "EubrowserNewtab:recv" event. Only the three names below
+ * answer back as an "EubrowserNewtab:recv" event. Only the names below
  * travel; what they may do is decided on the window side.
  */
 
-const NAMES = ["Load", "Save", "Search"];
+const NAMES = ["Load", "Save", "Search", "Pin", "Unpin", "Edit", "Dismiss", "Undismiss", "Open", "Folder"];
 
 export class EubrowserNewtabChild extends JSWindowActorChild {
   handleEvent(e) {
