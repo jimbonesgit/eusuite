@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A long press on eutime's icon (usability U79): the three things a clock is opened for.
+     Each opens MainActivity on its tab with the thing already begun (MainActivity.takeLink). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_alarm"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_alarm"
+        android:shortcutShortLabel="@string/shortcut_alarm"
+        android:shortcutLongLabel="@string/shortcut_alarm">
+        <intent
+            android:action="com.eumeter.euclock.NEW_ALARM"
+            android:targetPackage="com.eumeter.euclock"
+            android:targetClass="com.eumeter.euclock.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="start_timer"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_timer"
+        android:shortcutShortLabel="@string/shortcut_timer"
+        android:shortcutLongLabel="@string/shortcut_timer">
+        <intent
+            android:action="com.eumeter.euclock.START_TIMER"
+            android:targetPackage="com.eumeter.euclock"
+            android:targetClass="com.eumeter.euclock.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="stopwatch"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_stopwatch"
+        android:shortcutShortLabel="@string/shortcut_stopwatch"
+        android:shortcutLongLabel="@string/shortcut_stopwatch">
+        <intent
+            android:action="com.eumeter.euclock.STOPWATCH"
+            android:targetPackage="com.eumeter.euclock"
+            android:targetClass="com.eumeter.euclock.MainActivity" />
+    </shortcut>
+</shortcuts>

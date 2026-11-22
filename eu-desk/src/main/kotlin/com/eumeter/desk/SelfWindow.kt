@@ -9,7 +9,7 @@ import java.awt.Frame
  * refused by the window manager, so the window is also asked for by pid,
  * the way a pager does it ([X11.activate]).
  *
- * Apps whose window can be closed to a tray (eusync, eulock, eumessages)
+ * Apps whose window can be closed to a tray (eusync, eusafe, eumessages)
  * first make it visible again themselves, then call this.
  */
 object SelfWindow {

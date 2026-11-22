@@ -2,7 +2,7 @@ package com.eumeter.common
 
 /**
  * THE FAMILY'S TEXT MATCHER. One way to say "this name answers this search",
- * and one order for the answers, so a search in eufiles, eulock, eumessages
+ * and one order for the answers, so a search in eufiles, eusafe, eumessages
  * and eumeter's cabinets agrees with itself.
  *
  * It starts as eumeter's own cabinet search (CabinetSearch, 2026-09-16),

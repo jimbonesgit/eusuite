@@ -1,0 +1,338 @@
+package com.eumeter.euclock.desktop
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.HourglassBottom
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import com.eumeter.common.FamilyClock
+import com.eumeter.euclock.AlarmsTab
+import com.eumeter.euclock.ClockTab
+import com.eumeter.euclock.EarlierRunPage
+import com.eumeter.euclock.EditorPage
+import com.eumeter.euclock.HistoryPage
+import com.eumeter.euclock.NewThingButton
+import com.eumeter.euclock.StopwatchesPage
+import com.eumeter.euclock.TimerPage
+import com.eumeter.euclock.TimersTab
+import com.eumeter.euclock.WatchPage
+import com.eumeter.euclock.timersOf
+import com.eumeter.look.EuChipHost
+import com.eumeter.look.EuConfirm
+import com.eumeter.look.EuDeleteIcon
+import com.eumeter.look.EuGearMenu
+import com.eumeter.look.EuIcons
+import com.eumeter.look.EuLabel
+import com.eumeter.look.EuTopBar
+import com.eumeter.look.LocalEuListMemory
+import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
+
+/** The four tabs, in the order of the bar (the phone's). */
+private enum class Tab(val key: String, val label: String) { CLOCK("clock", "Clock"), ALARMS("alarms", "Alarms"), TIMERS("timers", "Timers"), STOPWATCH("stopwatch", "Stopwatch");
+    companion object { fun of(k: String?) = entries.firstOrNull { it.key == k } }
+}
+
+private sealed interface Page {
+    data object Home : Page
+    data object History : Page
+    data class Run(val id: String) : Page
+    data class Watch(val id: String) : Page
+    data class Timer(val uid: String) : Page
+    data class Edit(val item: FamilyClock.Item?, val kind: FamilyClock.Kind, val from: Page = Home) : Page
+    data object Settings : Page
+    data object Data : Page
+}
+
+private val raiseCount = mutableStateOf(0)
+/** An item eumeter asked to show (eu://eutime/item/<uid>, its editor's "In eutime"): opened once the listing has it. */
+private val handedItem = mutableStateOf<String?>(null)
+
+private fun itemOf(link: String?): String? =
+    com.eumeter.common.EuLink.parse(link)?.takeIf { it.app == com.eumeter.common.EuApps.EUTIME.name && it.kind == "item" }?.id?.ifBlank { null }
+
+/** eutime's family socket (eu-desk): `show` (a second launch brings this one forward), `open {link}`, `hello`, `tones`. */
+private val door = com.eumeter.desk.FamilySocket("eutime", offers = listOf("open", com.eumeter.common.FamilyTriggers.OP_OFFER,
+    com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE)) { op, req ->
+    when (op) {
+        "show" -> { raiseCount.value++; com.eumeter.desk.SelfWindow.raise(); com.eumeter.desk.FamilySocket.ok() }
+        "open" -> {
+            val uid = itemOf(req.optString("link")) ?: return@FamilySocket com.eumeter.desk.FamilySocket.err("not-a-link")
+            handedItem.value = uid; raiseCount.value++; com.eumeter.desk.SelfWindow.raise(); com.eumeter.desk.FamilySocket.ok()
+        }
+        "status" -> com.eumeter.desk.FamilySocket.ok()
+        // eumeter's routines (docs/ROUTINES.md §7): the stopwatch triggers, as on the phone
+        com.eumeter.common.FamilyTriggers.OP_OFFER -> com.eumeter.desk.DeskTriggers.offerAnswer(com.eumeter.euclock.core.ClockTriggerOffers.offers("this computer"))
+        // eusafe's sealed backups (docs/EUSAFE_PROTECT.md): the stopwatch book and own alarms under "data/",
+        // the settings (~/.config/eutime) under "settings/"; a restore is staged and put in place at the next start
+        com.eumeter.desk.DeskBackup.BACKUP -> com.eumeter.desk.DeskBackup.answerBackup(req) { out -> writeBackup(out) }
+        com.eumeter.desk.DeskBackup.RESTORE -> com.eumeter.desk.DeskBackup.answerRestore(req) { input -> com.eumeter.desk.DeskBackup.stage(DeskFiles.dir, input, "eutime", settingsDir) }
+        // eumeter desktop's ask for the clock-use rows, while "Let eumeter record these" is on (DeskUse)
+        DeskUse.OP -> DeskUse.answer(req)
+        else -> null
+    }
+}
+
+/** eutime's settings on this computer (euclock.properties: the tab, the clocks, its switches), backed up with its data. */
+internal val settingsDir: java.io.File get() = java.io.File(com.eumeter.desk.XdgPaths.config, "eutime")
+
+/**
+ * Everything eutime keeps on this computer, as a tar (what a restore puts
+ * back), file by file: its data under "data/", its settings under "settings/"
+ * (the phone's backup carries its shared_prefs the same way).
+ */
+internal fun writeBackup(out: java.io.OutputStream, data: java.io.File = DeskFiles.dir, settings: java.io.File = settingsDir) {
+    val tar = com.eumeter.common.TarOut(out)
+    com.eumeter.common.EuTar.writeTree(data, tar, "data/", skip = { p -> p.endsWith(".tmp") })
+    if (settings.isDirectory) com.eumeter.common.EuTar.writeTree(settings, tar, "settings/", skip = { p -> p.endsWith(".tmp") })
+    tar.finish()
+}
+
+/** Said once in the window when folders exist under both the old name (euclock) and the new: nothing was moved (eu-desk OldHome). */
+private var oldHomeNotice: String? = null
+
+fun main(args: Array<String>) {
+    // FIRST, before anything is read or made: eutime was euclock until 2026-11-22. Its folders on this
+    // computer (~/.config/euclock, ~/.local/share/euclock) are renamed to eutime's: a rename, never a copy
+    // or a delete; folders under both names are left as they are and said in the window.
+    oldHomeNotice = com.eumeter.desk.OldHome.adoptFor(com.eumeter.common.EuApps.EUTIME).notice
+    val link = args.firstOrNull { it.startsWith("--link=") }?.removePrefix("--link=")
+    if (!door.start() && !com.eumeter.desk.SelfWindow.secondCopyAllowed) {
+        val req = if (link != null) org.json.JSONObject().put("op", "open").put("link", link) else org.json.JSONObject().put("op", "show")
+        com.eumeter.desk.FamilySocket.ask(com.eumeter.common.EuApps.EUTIME, req)
+        return
+    }
+    // a backup handed back by eusafe is put in place now, before the book is read (this copy holds the socket: no other runs)
+    com.eumeter.desk.DeskBackup.applyPending(DeskFiles.dir, settingsDir)
+    handedItem.value = itemOf(link)
+    com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eutime") { com.eumeter.look.EuTide.enabled = it }
+    run()
+}
+
+private fun run() = application {
+    // WM_CLASS pinned to "eutime" so the dock matches the desktop entry (the family's fix; inside application{})
+    remember {
+        runCatching {
+            val toolkit = java.awt.Toolkit.getDefaultToolkit()
+            val field = toolkit.javaClass.getDeclaredField("awtAppClassName")
+            field.isAccessible = true
+            field.set(toolkit, "eutime")
+        }
+    }
+    Window(
+        onCloseRequest = ::exitApplication,
+        title = "eutime",
+        icon = painterResource("eutime-icon.png"),
+        state = rememberWindowState(size = DpSize(560.dp, 860.dp)),
+    ) {
+        val scope = rememberCoroutineScope()
+        val prefs = remember { DeskPrefs() }
+        val clocks = remember { DeskClocks(scope, prefs).also { it.startEngine() } }
+        // a tied stopwatch's runs wait while eumeter isn't running, and go when it is (DeskClocks.refresh)
+        val store = remember { DeskStore(prefs, clocks).also { s -> clocks.onRecords = { s.flushSoon() } } }
+        var theme by remember { mutableStateOf(prefs.theme) }
+        val dark = when (theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
+        com.eumeter.look.EuFamily(dark) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                ClockDesktop(clocks, store, prefs, theme) { theme = it; prefs.theme = it }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs, theme: ThemeMode, setTheme: (ThemeMode) -> Unit) {
+    val listing by clocks.listing.collectAsState()
+    val eumeter by clocks.eumeter.collectAsState()
+    val records by clocks.records.collectAsState()
+    val history by store.keeper.history.collectAsState()
+    var tab by remember { mutableStateOf(Tab.of(prefs.tab) ?: Tab.CLOCK) }
+    var page by remember { mutableStateOf<Page>(Page.Home) }
+    // the quick dial ("+" on Alarms): null = not showing
+    var quick by remember { mutableStateOf<com.eumeter.euclock.QuickAsk?>(null) }
+    // the word after an act, and every change that didn't take (the family's chip, as on the phone)
+    val chips = remember { com.eumeter.look.EuChips() }
+    // folders under both the old name and the new: said until read, never a passing chip
+    var homeNotice by remember { mutableStateOf(oldHomeNotice) }
+    homeNotice?.let { words ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { homeNotice = null },
+            title = { Text("eutime was euclock") },
+            text = { androidx.compose.foundation.text.selection.SelectionContainer { Text(words, Modifier.verticalScroll(rememberScrollState())) } },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { homeNotice = null }) { EuLabel("OK") } },
+        )
+    }
+    var newTimer by remember { mutableStateOf(false) }
+    var newWatch by remember { mutableStateOf(false) }
+    var notificationsOn by remember { mutableStateOf(prefs.notifications) }
+    val watchGrid = remember { com.eumeter.euclock.ClockGridState() }
+    val timerGrid = remember { com.eumeter.euclock.ClockGridState() }
+    // the phone's one editor (shared/Editor.kt) with the desktop's words and way into eumeter
+    val editorPlace = remember(clocks) { DeskUse.editorPlace(clocks) { chips.say(it) } }
+    LaunchedEffect(Unit) { clocks.refresh(); store.flushSoon() }
+    val wanted = handedItem.value
+    LaunchedEffect(wanted, listing) {
+        val item = wanted?.let { w -> listing?.items?.firstOrNull { it.uid == w } } ?: return@LaunchedEffect
+        tab = if (item.kind == FamilyClock.Kind.TIMER) Tab.TIMERS else Tab.ALARMS
+        page = if (item.kind == FamilyClock.Kind.TIMER) Page.Timer(item.uid) else Page.Edit(item, item.kind); handedItem.value = null
+    }
+    fun back() { page = when (val p = page) { is Page.Run -> Page.History; is Page.Edit -> p.from; else -> Page.Home } }
+
+    CompositionLocalProvider(LocalEuListMemory provides prefs.listMemory) {
+      Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().onEscape {
+            if (page != Page.Home) back() else { watchGrid.arranging = false; timerGrid.arranging = false }
+        }) {
+            when (val p = page) {
+                Page.History -> HistoryPage(history, prefs.keepRuns, onBack = { back() }, open = { page = Page.Run(it) })
+                is Page.Run -> {
+                    val run = history.run(p.id)
+                    if (run == null) LaunchedEffect(Unit) { page = Page.History } else EarlierRunPage(store, run, records, clocks, onBack = { back() })
+                }
+                is Page.Watch -> WatchPage(store, p.id, records, clocks, onBack = { back() })
+                is Page.Timer -> TimerPage(p.uid, listing, eumeter, clocks, onEdit = { page = Page.Edit(it, it.kind, from = p) }, onBack = { back() }, say = { chips.say(it) })
+                Page.Settings -> DeskSettingsPage(theme, setTheme, notificationsOn, { prefs.notifications = it; notificationsOn = it }, prefs, eumeter, onBack = { back() })
+                Page.Data -> DeskDataPage(store, prefs, eumeter, clocks, onBack = { back() }, say = { chips.say(it) })
+                is Page.Edit -> EditorPage(p.item, p.kind, eumeter == true && !clocks.isOwn(p.item?.uid), clocks, editorPlace, onBack = { back() })
+                Page.Home -> {
+                    EuTopBar("eutime", onBack = null) {
+                        val arranging = (tab == Tab.STOPWATCH && watchGrid.arranging) || (tab == Tab.TIMERS && timerGrid.arranging)
+                        if (arranging) com.eumeter.ui.grid.EditDoneButton(onDone = { watchGrid.arranging = false; timerGrid.arranging = false })
+                        else when (tab) {
+                            // "+" IS THE DIAL (usability U20), as on the phone; a reminder has its own worded door in the list
+                            Tab.ALARMS -> IconButton(onClick = { quick = com.eumeter.euclock.QuickAsk() }) { Icon(EuIcons.Add, contentDescription = "New alarm") }
+                            Tab.TIMERS -> if (timersOf(listing).isNotEmpty()) NewThingButton("New timer") { newTimer = true }
+                            Tab.STOPWATCH -> NewThingButton("New stopwatch") { newWatch = true }
+                            else -> {}
+                        }
+                        if (!arranging) {
+                            // every door has a word (usability F5, U59, U115): the data page, Earlier runs and arranging are named in the gear
+                            EuGearMenu(onOpenSettings = { page = Page.Settings }) {
+                                if (tab == Tab.STOPWATCH || (tab == Tab.TIMERS && timersOf(listing).isNotEmpty()))
+                                    Action("Arrange tiles") { if (tab == Tab.STOPWATCH) watchGrid.arranging = true else timerGrid.arranging = true }
+                                if (tab == Tab.STOPWATCH && history.runs.isNotEmpty()) Action("Earlier runs") { page = Page.History }
+                                Action("Data") { page = Page.Data }
+                                Divider()
+                                Choice("Theme", listOf("Dark", "Light", "System"), theme.ordinal) { setTheme(ThemeMode.entries[it]) }
+                                Switch("Notify for eutime's own alarms and timers", notificationsOn) { prefs.notifications = it; notificationsOn = it }
+                            }
+                        }
+                    }
+                    when (tab) {
+                        Tab.CLOCK -> ClockTab(prefs.zones, { prefs.zones = it }, listing)
+                        Tab.ALARMS -> AlarmsTab(listing, eumeter, clocks, open = { page = Page.Edit(it, it.kind) },
+                            onNewAlarm = { quick = com.eumeter.euclock.QuickAsk() },
+                            onNewReminder = if (eumeter == true) ({ page = Page.Edit(null, FamilyClock.Kind.REMINDER) }) else null,
+                            say = { chips.say(it) },
+                            // an own alarm here is a silent notification while eutime is open, and none at all with notifying off (U62)
+                            ownCaveat = if (notificationsOn) com.eumeter.euclock.EditorPlace.OWN_ON_DESKTOP
+                                else "Notifying is switched off (the gear): an alarm or timer of eutime's own does nothing on this computer.")
+                        Tab.TIMERS -> TimersTab(listing, eumeter, clocks, prefs.presets, { prefs.presets = it },
+                            grid = timerGrid, onPhone = false,
+                            layout = remember { store.keeper.layout("timers") }, keepLayout = { store.keeper.setLayout("timers", it) },
+                            open = { page = Page.Timer(it.uid) }, adding = newTimer, onAdding = { newTimer = it },
+                            savedRecent = prefs.recentTimers, keepRecent = { prefs.recentTimers = it }, say = { chips.say(it) })
+                        Tab.STOPWATCH -> StopwatchesPage(store, watchGrid, onPhone = false, open = { page = Page.Watch(it) },
+                            adding = newWatch, onAdding = { newWatch = it })
+                    }
+                    NavigationBar {
+                        for (t in Tab.entries) NavigationBarItem(
+                            selected = tab == t, onClick = { tab = t; prefs.tab = t.key; watchGrid.arranging = false; timerGrid.arranging = false },
+                            icon = { Icon(when (t) { Tab.CLOCK -> Icons.Outlined.Schedule; Tab.ALARMS -> Icons.Outlined.Alarm; Tab.TIMERS -> Icons.Outlined.HourglassBottom; Tab.STOPWATCH -> Icons.Outlined.Timer }, contentDescription = null) },
+                            label = { Text(t.label, maxLines = 1, softWrap = false) },
+                        )
+                    }
+                }
+            }
+        }
+        EuChipHost(chips, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 92.dp))
+      }
+    }
+    com.eumeter.euclock.QuickAlarmDial(quick, clocks, chips, onEdit = { page = Page.Edit(it, it.kind) }, onClose = { quick = null })
+}
+
+/** Escape = Back (the desktop's dismiss key, as eumeter desktop's LocalDismissHandler). */
+private fun Modifier.onEscape(back: () -> Unit): Modifier = this.onPreviewKeyEvent { e ->
+    if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { if (com.eumeter.euclock.EditorLeave.ask?.invoke() != true) back(); true } else false
+}
+
+/** Settings: the theme, the own engine's notifications, and which engine is in charge. */
+@Composable
+private fun DeskSettingsPage(theme: ThemeMode, setTheme: (ThemeMode) -> Unit, notifications: Boolean, setNotifications: (Boolean) -> Unit,
+                             prefs: DeskPrefs, eumeter: Boolean?, onBack: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    EuTopBar("Settings", onBack = onBack)
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        com.eumeter.look.EuSection("Look")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThemeMode.entries.forEach { m ->
+                androidx.compose.material3.FilterChip(selected = theme == m, onClick = { setTheme(m) },
+                    label = { EuLabel(m.name.lowercase().replaceFirstChar { it.uppercase() }) })
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        com.eumeter.look.EuSection("Alarms and timers")
+        Text(when (eumeter) {
+            true -> "eumeter is running: every alarm, timer and reminder here is eumeter's, and eumeter notifies for them (the phone rings)."
+            false -> "eumeter isn't running: eutime keeps its own plain alarms and timers. " + com.eumeter.euclock.EditorPlace.OWN_ON_DESKTOP + " When eumeter starts, they are handed over to it."
+            null -> ""
+        }, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
+        com.eumeter.look.EuSwitchRow("Notify for eutime's own alarms and timers", notifications, setNotifications)
+        Spacer(Modifier.height(16.dp))
+        com.eumeter.look.EuSection("Stopwatches")
+        var keep by remember { mutableStateOf(prefs.keepRuns) }
+        com.eumeter.euclock.KeepRunsRow(keep) { keep = it; prefs.keepRuns = it }
+    }
+}

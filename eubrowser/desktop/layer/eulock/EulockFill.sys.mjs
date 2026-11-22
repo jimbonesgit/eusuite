@@ -1,21 +1,21 @@
-/* eubrowser × eulock — filling logins from eulock (docs/EULOCK.md).
+/* eubrowser × eusafe — filling logins from eusafe (docs/EUSAFE.md).
  *
  * Part of eubrowser's LAYER: loaded by eubrowser.cfg, laid beside the engine
  * by the launcher, never a change to Firefox itself. It does NOTHING unless
- * the person switched on "Fill logins from eulock" (eubrowser options), which
+ * the person switched on "Fill logins from eusafe" (eubrowser options), which
  * sets eubrowser.eulock.fill — so with it off eubrowser is exactly Firefox.
  *
- * The 1Password model: the browser asks, the unlocked eulock answers. eulock
+ * The 1Password model: the browser asks, the unlocked eusafe answers. eusafe
  * desktop listens on a Unix socket only this user can reach
- * ($XDG_RUNTIME_DIR/eulock/agent.sock); one JSON request, one JSON answer.
- * eubrowser pairs once (the person allows it in eulock) and keeps the token
+ * ($XDG_RUNTIME_DIR/eusafe/agent.sock); one JSON request, one JSON answer.
+ * eubrowser pairs once (the person allows it in eusafe) and keeps the token
  * in its profile. Passwords travel only for the page being filled, only when
  * the person asked for them (a click, Ctrl+\), and are never stored here.
  *
  * What the person sees, when it's on:
- *   - an eulock button in the toolbar, and Ctrl+\ — fill the page you're on;
- *   - a short list under a login box when it gets focus (eulock's setting);
- *   - after signing in somewhere new, a bar: "Save … to eulock?".
+ *   - an eusafe button in the toolbar, and Ctrl+\ — fill the page you're on;
+ *   - a short list under a login box when it gets focus (eusafe's setting);
+ *   - after signing in somewhere new, a bar: "Save … to eusafe?".
  */
 
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";
@@ -35,16 +35,16 @@ const PREF_TOKEN = "eubrowser.eulock.token";
 const WIDGET = "eubrowser-eulock-button";
 const HTML = "http://www.w3.org/1999/xhtml";
 
-// ── Talking to eulock ──────────────────────────────────────────────────────
+// ── Talking to eusafe ──────────────────────────────────────────────────────
 
 export const Agent = {
   socketPath() {
     const runtime = Services.env.get("XDG_RUNTIME_DIR");
     const base = runtime || PathUtils.join(Services.dirsvc.get("Home", Ci.nsIFile).path, ".cache");
-    return PathUtils.join(base, "eulock", "agent.sock");
+    return PathUtils.join(base, "eusafe", "agent.sock");
   },
 
-  /** One request → one answer. Never throws: an unreachable eulock is { ok:false, error:"unreachable" }. */
+  /** One request → one answer. Never throws: an unreachable eusafe is { ok:false, error:"unreachable" }. */
   ask(request, timeoutMs = 10000) {
     return new Promise(resolve => {
       let done = false;
@@ -80,16 +80,16 @@ export const Agent = {
     });
   },
 
-  /** Pair once; the person answers in eulock (up to two minutes). */
+  /** Pair once; the person answers in eusafe (up to two minutes). */
   async pair() {
     const r = await this.ask({ op: "pair", name: "eubrowser" }, 150000);
     if (r.ok && r.token) Services.prefs.setStringPref(PREF_TOKEN, r.token);
     return r;
   },
 
-  /** Start eulock if it isn't running (its installed launcher). */
+  /** Start eusafe if it isn't running (its installed launcher). */
   launch() {
-    for (const path of ["/opt/eulock/bin/eulock", PathUtils.join(Services.dirsvc.get("Home", Ci.nsIFile).path, ".local", "bin", "eulock")]) {
+    for (const path of ["/opt/eusafe/bin/eusafe", PathUtils.join(Services.dirsvc.get("Home", Ci.nsIFile).path, ".local", "bin", "eusafe")]) {
       try {
         const f = Cc["@mozilla.org/file/local;1"].createInstance(Ci.nsIFile);
         f.initWithPath(path);
@@ -133,7 +133,7 @@ export function init() {
     safeForUntrustedWebProcess: true,
   });
 
-  Services.obs.addObserver(win => { try { onWindow(win); } catch (e) { console.error("eulock: window setup failed", e); } }, "browser-delayed-startup-finished");
+  Services.obs.addObserver(win => { try { onWindow(win); } catch (e) { console.error("eusafe: window setup failed", e); } }, "browser-delayed-startup-finished");
   Services.prefs.addObserver(PREF_ON, () => applyOnOff());
 }
 
@@ -148,8 +148,8 @@ function applyOnOff() {
   if (on && !exists) {
     CUI.createWidget({
       id: WIDGET,
-      label: "eulock",
-      tooltiptext: "Fill a login from eulock (Ctrl+\\)",
+      label: "eusafe",
+      tooltiptext: "Fill a login from eusafe (Ctrl+\\)",
       defaultArea: CUI.AREA_NAVBAR,
       onCommand: e => openMenu(e.target.ownerGlobal, { anchor: e.target }),
     });
@@ -237,34 +237,34 @@ export async function openMenu(win, opts) {
 
   const status = await Agent.ask({ op: "status" }, 3000);
   if (status.error === "unreachable" || status.error === "timeout") {
-    if (opts.screen) return;                      // never pop up uninvited when eulock isn't there
-    const open = el(doc, "button", "eulock-row", "Open eulock");
+    if (opts.screen) return;                      // never pop up uninvited when eusafe isn't there
+    const open = el(doc, "button", "eulock-row", "Open eusafe");
     open.onclick = () => { Agent.launch(); panel.hidePopup(); };
-    render(el(doc, "p", "eulock-note", "eulock isn't running on this computer."), open);
+    render(el(doc, "p", "eulock-note", "eusafe isn't running on this computer."), open);
     return show();
   }
   if (!status.enabled) {
     if (opts.screen) return;
-    render(el(doc, "p", "eulock-note", "eulock isn't letting browsers fill. Switch it on in eulock › Settings › Filling in eubrowser."));
+    render(el(doc, "p", "eulock-note", "eusafe isn't letting browsers fill. Switch it on in eusafe › Settings › Filling in eubrowser."));
     return show();
   }
   if (opts.screen && !status.inline) return;
   if (!status.paired) {
     if (opts.screen) return;
-    const go = el(doc, "button", "eulock-row", "Connect to eulock");
+    const go = el(doc, "button", "eulock-row", "Connect to eusafe");
     go.onclick = async () => {
-      render(el(doc, "p", "eulock-note", "Allow eubrowser in the eulock window…"));
+      render(el(doc, "p", "eulock-note", "Allow eubrowser in the eusafe window…"));
       const r = await Agent.pair();
       if (r.ok) openMenu(win, opts);
-      else render(el(doc, "p", "eulock-note", r.error === "declined" ? "Not allowed in eulock." : "eulock didn't answer."));
+      else render(el(doc, "p", "eulock-note", r.error === "declined" ? "Not allowed in eusafe." : "eusafe didn't answer."));
     };
-    render(el(doc, "p", "eulock-note", "Connect eubrowser to eulock once — eulock asks you to allow it."), go);
+    render(el(doc, "p", "eulock-note", "Connect eubrowser to eusafe once — eusafe asks you to allow it."), go);
     return show();
   }
 
-  // Under a login box while locked: one quiet line, not eulock leaping forward.
+  // Under a login box while locked: one quiet line, not eusafe leaping forward.
   if (opts.screen && status.locked && !opts.force) {
-    const go = el(doc, "button", "eulock-row", "eulock is locked — unlock to fill");
+    const go = el(doc, "button", "eulock-row", "eusafe is locked — unlock to fill");
     go.onclick = () => openMenu(win, Object.assign({}, opts, { force: true }));
     render(go);
     return show();
@@ -272,7 +272,7 @@ export async function openMenu(win, opts) {
 
   const r = await Agent.ask({ op: "logins", url });
   if (r.locked) {
-    render(el(doc, "p", "eulock-note", "Unlock eulock to fill " + (host || "this page") + "…"));
+    render(el(doc, "p", "eulock-note", "Unlock eusafe to fill " + (host || "this page") + "…"));
     show();
     // Carry on by itself once the person has unlocked (up to two minutes).
     for (let i = 0; i < 120 && panel.state === "open"; i++) {
@@ -282,9 +282,9 @@ export async function openMenu(win, opts) {
     }
     return;
   }
-  if (!r.ok) { render(el(doc, "p", "eulock-note", "eulock said: " + r.error)); return show(); }
+  if (!r.ok) { render(el(doc, "p", "eulock-note", "eusafe said: " + r.error)); return show(); }
 
-  const nodes = [el(doc, "p", "eulock-title", "eulock · " + (host || ""))];
+  const nodes = [el(doc, "p", "eulock-title", "eusafe · " + (host || ""))];
   if (!r.items.length) nodes.push(el(doc, "p", "eulock-note", "No login saved for " + host + "."));
   for (const item of r.items) nodes.push(row(doc, item, () => fill(win, panel, actor, url, item, false, false)));
   const search = el(doc, "input", "eulock-search");
@@ -322,10 +322,10 @@ async function fill(win, panel, actor, url, item, elsewhere, fromSearch) {
     remember = check.value;
   }
   const s = await Agent.ask({ op: "secret", url, id: item.id, elsewhere, remember });
-  if (!s.ok) { panel.firstChild.replaceChildren(el(win.document, "p", "eulock-note", "eulock said: " + s.error)); return; }
+  if (!s.ok) { panel.firstChild.replaceChildren(el(win.document, "p", "eulock-note", "eusafe said: " + s.error)); return; }
   const target = actor || (await findLoginFrame(win));
   if (target) {
-    try { await target.sendQuery("EulockFill:Fill", { user: s.user, password: s.password, totp: s.totp }); } catch (e) { console.error("eulock: fill failed", e); }
+    try { await target.sendQuery("EulockFill:Fill", { user: s.user, password: s.password, totp: s.totp }); } catch (e) { console.error("eusafe: fill failed", e); }
   }
   panel.hidePopup();
 }
@@ -340,7 +340,7 @@ async function findLoginFrame(win) {
     try {
       const r = await actor.sendQuery("EulockFill:Find");
       if (r?.fields && (!best || r.focused)) { best = actor; if (r.focused) break; }
-    } catch (e) { console.error("eulock: couldn't look into a frame", e); }
+    } catch (e) { console.error("eusafe: couldn't look into a frame", e); }
   }
   return best;
 }
@@ -362,7 +362,7 @@ export function onTyping(actor) {
 
 const offered = new Map();
 
-/** After a sign-in: offer to save it, unless eulock already has exactly this. */
+/** After a sign-in: offer to save it, unless eusafe already has exactly this. */
 export async function onSubmitted(actor, data) {
   if (!isOn() || typeof data?.password !== "string" || !data.password) return;
   // The page process's own word for its address is not trusted. Both the
@@ -382,7 +382,7 @@ export async function onSubmitted(actor, data) {
   const c = await Agent.ask({ op: "check", url, user: data.user, password: data.password });
   if (c.known || !browser || !win?.gBrowser) return;
   const box = win.gBrowser.getNotificationBox(browser);
-  const label = c.update ? "Update the password of \"" + c.update + "\" in eulock?" : "Save your login for " + host + " to eulock?";
+  const label = c.update ? "Update the password of \"" + c.update + "\" in eusafe?" : "Save your login for " + host + " to eusafe?";
   const bar = await box.appendNotification("eubrowser-eulock-save", { label, priority: box.PRIORITY_INFO_MEDIUM }, [
     {
       label: c.update ? "Update" : "Save",

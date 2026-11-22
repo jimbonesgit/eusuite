@@ -12,7 +12,7 @@ import java.io.OutputStream
 
 /**
  * A FILE STREAMED BETWEEN TWO FAMILY APPS through a door's `openFile`, the way
- * [EuBackup] streams a backup to eulock — through a reliable pipe, never a
+ * [EuBackup] streams a backup to eusafe — through a reliable pipe, never a
  * Bundle (a Bundle tops out near a megabyte; a ring sound can be several).
  *
  * The answering app's [EuOffers.openFile] hands back [sink] (the caller

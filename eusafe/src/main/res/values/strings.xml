@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">eusafe</string>
+    <string name="fill_with_eusafe">Fill with eusafe</string>
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_search_long">Search eusafe</string>
+    <string name="shortcut_codes">Codes</string>
+    <string name="shortcut_codes_long">Authenticator codes</string>
+</resources>

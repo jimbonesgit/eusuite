@@ -13,7 +13,7 @@
  * Does NOTHING unless the person switched on "Send from eumessages"
  * (eubrowser options): no actor work, no socket, eubrowser stays Firefox.
  * The engine is untouched; this is the layer's privileged-config door, the
- * same one the eulock filling uses.
+ * same one the eusafe filling uses.
  */
 
 import { setTimeout } from "resource://gre/modules/Timer.sys.mjs";

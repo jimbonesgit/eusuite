@@ -10,7 +10,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.File
 
-/** eumessages' part of eulock's sealed backups: a consistent snapshot out, staged and put back at the next start. */
+/** eumessages' part of eusafe's sealed backups: a consistent snapshot out, staged and put back at the next start. */
 class BackupTest {
     @get:Rule val tmp = TemporaryFolder()
 

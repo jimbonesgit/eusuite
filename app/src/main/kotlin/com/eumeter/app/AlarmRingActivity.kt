@@ -222,7 +222,7 @@ class AlarmRingActivity : ComponentActivity() {
                     )
                 }
                 // THE FACE IS THE FAMILY'S (ui-core/src/phone RingScreen, the
-                // one euclock shows when it rings alone); what a choice does
+                // one eutime shows when it rings alone); what a choice does
                 // stays here, on eumeter's engine.
                 RingScreen(
                     face = face, now = now, nudge = hintNudge.intValue,

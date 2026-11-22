@@ -28,12 +28,12 @@ class DesktopCaptureTest {
     @After fun tearDown() { folder.deleteRecursively(); DesktopCapture.allowed.value.keys.forEach { DesktopCapture.revoke(it) } }
 
     private fun answer(store: DesktopStore, req: JSONObject) =
-        DesktopCapture.answer(store, "euclock", req, { FamilySocket.ok() }, { FamilySocket.err(it) })
+        DesktopCapture.answer(store, "eutime", req, { FamilySocket.ok() }, { FamilySocket.err(it) })
 
     @Test fun `asked once, then without asking`() {
         val s = DesktopStore(folder, "desk").also { it.load() }
         val runs = Ops.createMetric(s, "Runs", "DURATION")
-        val req = FamilyCapture.Entry(secs = 90, at = 1_000_000L, name = "Stopwatch").toJson("euclock")
+        val req = FamilyCapture.Entry(secs = 90, at = 1_000_000L, name = "Stopwatch").toJson("eutime")
 
         // the person says not now: nothing written
         val declined = Thread { while (DesktopCapture.asks.value.isEmpty()) Thread.sleep(5); DesktopCapture.done(DesktopCapture.asks.value.first(), FamilySocket.err("declined")) }
@@ -57,7 +57,7 @@ class DesktopCaptureTest {
         assertEquals(90L, s.entriesOf(runs.getString("uid")).single().optLong("valueInt"))
 
         // the next names the metric: added at once, no ask
-        val again = answer(s, FamilyCapture.Entry(secs = 30, at = 2_000_000L, metricUid = runs.getString("uid")).toJson("euclock"))
+        val again = answer(s, FamilyCapture.Entry(secs = 30, at = 2_000_000L, metricUid = runs.getString("uid")).toJson("eutime"))
         assertTrue(again.optBoolean("ok"))
         assertEquals(2, s.entriesOf(runs.getString("uid")).size)
         assertTrue(DesktopCapture.asks.value.isEmpty())
@@ -107,8 +107,8 @@ class DesktopCaptureTest {
         assertEquals(1, main.entriesOf(general.getString("uid")).size)
         assertTrue(room.rows(T.ENTRIES).none { it.optString("metricUid") == general.getString("uid") })
         // without asking, by the door, during the session
-        DesktopCapture.allowEntries("euclock")
-        val r = DesktopCapture.answer(main, "euclock", FamilyCapture.Entry(secs = 45, at = 4_000L, metricUid = reading.getString("uid")).toJson("euclock"),
+        DesktopCapture.allowEntries("eutime")
+        val r = DesktopCapture.answer(main, "eutime", FamilyCapture.Entry(secs = 45, at = 4_000L, metricUid = reading.getString("uid")).toJson("eutime"),
             { FamilySocket.ok() }, { FamilySocket.err(it) }, room)
         assertTrue(r.optBoolean("ok"))
         assertEquals(2, room.entriesOf(reading.getString("uid")).size)

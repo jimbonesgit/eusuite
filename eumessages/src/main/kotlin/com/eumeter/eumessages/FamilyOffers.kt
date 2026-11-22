@@ -59,10 +59,10 @@ class FamilyOffers : EuOffers {
     }
 
     /**
-     * Everything eumessages keeps, for eulock's sealed backups
-     * (docs/EULOCK_PROTECT.md): a consistent snapshot of messages.db (VACUUM
+     * Everything eumessages keeps, for eusafe's sealed backups
+     * (docs/EUSAFE_PROTECT.md): a consistent snapshot of messages.db (VACUUM
      * INTO), the pictures and faces beside it, and its settings — streamed,
-     * for eulock alone (EuBackup).
+     * for eusafe alone (EuBackup).
      */
     override fun backup(ctx: Context): com.eumeter.seam.EuBackup.Source = com.eumeter.seam.EuBackup.Source { out ->
         val store = Store.get(ctx)
@@ -71,7 +71,7 @@ class FamilyOffers : EuOffers {
         ))
     }
 
-    /** A backup handed back by eulock: staged, and put in place when eumessages next starts (App). */
+    /** A backup handed back by eusafe: staged, and put in place when eumessages next starts (App). */
     override fun restore(ctx: Context): com.eumeter.seam.EuBackup.Sink =
         com.eumeter.seam.EuBackup.Sink { input -> com.eumeter.seam.EuBackup.stageRestore(ctx, input, "eumessages") }
 }

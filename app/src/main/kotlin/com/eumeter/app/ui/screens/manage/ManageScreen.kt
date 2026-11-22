@@ -513,7 +513,7 @@ fun MetricDetailScreen(
             Spacer(Modifier.height(4.dp))
         }
 
-        // EUCLOCK, when installed: the same alarm, timer or reminder in euclock's
+        // EUTIME, when installed: the same alarm, timer or reminder in eutime's
         // richer editor and home (basics alone, richer together — the record
         // and the ringing stay eumeter's).
         if (com.eumeter.app.family.Euclock.isClockType(state.inputType)) {
@@ -529,7 +529,7 @@ fun MetricDetailScreen(
                     }
                 }
                 TextButton(onClick = { clockUid?.let { com.eumeter.app.family.Euclock.open(clockCtx, it, state.name) } }, enabled = clockUid != null) {
-                    EuLabel("In euclock"); Spacer(Modifier.width(6.dp)); Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, contentDescription = null, modifier = Modifier.size(14.dp))
+                    EuLabel("In eutime"); Spacer(Modifier.width(6.dp)); Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, contentDescription = null, modifier = Modifier.size(14.dp))
                 }
                 Spacer(Modifier.height(4.dp))
             }
@@ -888,7 +888,7 @@ internal fun AlarmScheduleFields(
 
 /**
  * THE RING SOUND ROW — one picker for everything that rings (an alarm, a
- * timer's countdown). Shared with euclock since 2026-11-20 (the phone-shared
+ * timer's countdown). Shared with eutime since 2026-11-20 (the phone-shared
  * ui-core/src/phone RingSoundRow); eumeter's previews still play through its
  * own AlarmSoundPlayer, exactly as before.
  */
@@ -909,7 +909,7 @@ internal fun RingSoundRow(
  * Type-specific fields for timer metrics — the alarm form's shape: an
  * optional name, the length in view, the ring sound behind "More". Kept
  * lengths and where runs are logged are set from the panel's own sheet.
- * The fields are shared with euclock's editor (ui-core TimerFormWithSound).
+ * The fields are shared with eutime's editor (ui-core TimerFormWithSound).
  */
 @Composable
 internal fun TimerTypeFields(
@@ -929,7 +929,7 @@ internal fun TimerTypeFields(
 
 /**
  * Type-specific fields for alarm metrics — the QUICK ALARM (Jim,
- * 2026-09-23, 10-02). The fields themselves are shared with euclock's
+ * 2026-09-23, 10-02). The fields themselves are shared with eutime's
  * editor (ui-core AlarmFormFields), so one alarm reads the same in both.
  */
 @Composable

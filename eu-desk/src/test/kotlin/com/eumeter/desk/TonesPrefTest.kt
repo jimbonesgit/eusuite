@@ -27,6 +27,15 @@ class TonesPrefTest {
         assertTrue(TonesPref.enabled("eufiles"))
     }
 
+    /** A choice kept under an app's former name (euclock) is the renamed app's until it is set again. */
+    @Test fun aChoiceUnderTheFormerNameStillHolds() {
+        TonesPref.file("euclock").apply { parentFile.mkdirs(); writeText("off\n") }
+        assertFalse(TonesPref.enabled("eutime"))
+        TonesPref.set("eutime", true)
+        assertTrue(TonesPref.enabled("eutime"))
+        assertEquals("off\n", TonesPref.file("euclock").readText())   // the old file is never rewritten or removed
+    }
+
     @Test fun anUnreadableFileReadsAsOn() {
         TonesPref.file("eufiles").apply { parentFile.mkdirs(); writeText("garbage") }
         assertTrue(TonesPref.enabled("eufiles"))

@@ -1,20 +1,20 @@
 package com.eumeter.common
 
 /**
- * CLOCK-USE: euclock's raw rows (docs/EUCLOCK.md §1 "Its own data page";
+ * CLOCK-USE: eutime's raw rows (docs/EUTIME.md §1 "Its own data page";
  * INTEGRATION.md §10.6, the Mirror principle). ONE ROW PER OCCURRENCE in
- * [UseRows]' shared shape, and both readings of them — euclock's own data
+ * [UseRows]' shared shape, and both readings of them — eutime's own data
  * page and eumeter's metrics over the same file — are worked out here, so
- * a figure read in euclock and in eumeter is the same figure.
+ * a figure read in eutime and in eumeter is the same figure.
  *
  * Kinds (value in seconds unless said):
  *  - [RUN]    a stopwatch run: start..end, value = time on the watch (pauses
  *             left out). subject = its tags, "; "-joined ("" = none).
  *  - [LAP]    one lap of a run: the lap's own start..its moment, value = the
  *             split. subject = the run's tags.
- *  - [TIMER]  one of euclock's OWN timers that ran (only where euclock rings
+ *  - [TIMER]  one of eutime's OWN timers that ran (only where eutime rings
  *             alone — with eumeter installed its timers are eumeter's rows).
- *  - [ANSWER] / [MISSED] one ring of euclock's OWN alarm: start = the ring,
+ *  - [ANSWER] / [MISSED] one ring of eutime's OWN alarm: start = the ring,
  *             end = turned off (answer; value = seconds to answer) or written
  *             off (missed; value 0). Never with eumeter: its alarms keep
  *             their own entries, so nothing is counted twice.
@@ -51,7 +51,7 @@ object ClockUse {
     fun tagsSubject(tags: List<String>): String = tags.joinToString("; ")
     fun tagsOf(subject: String): List<String> = subject.split(';').map { it.trim() }.filter { it.isNotEmpty() }
 
-    /** What euclock's data page shows, every figure from [rows]. */
+    /** What eutime's data page shows, every figure from [rows]. */
     data class Summary(
         val runs: Int,
         val runSecs: Long,

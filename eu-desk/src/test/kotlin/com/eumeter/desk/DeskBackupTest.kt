@@ -38,7 +38,7 @@ class DeskBackupTest {
             assertEquals("data/data.txt", e.path); assertEquals(200_000, e.data.readBytes().size)
             assertEquals("the work file is gone once read", 0, work.listFiles()!!.size)
 
-            // a folder outside eulock's work folder is refused
+            // a folder outside eusafe's work folder is refused
             assertEquals("not-allowed", FamilySocket.ask(sockFile, JSONObject().put("op", "backup").put("dir", tmp.root.path))!!.getString("error"))
 
             // restore: staged beside the data, applied at the next start

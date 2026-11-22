@@ -105,7 +105,7 @@ class DeskStoreTest {
 
     @Test fun aPlaceLinkNamesItsPage() {
         assertEquals("45.76_4.84", pageOf("eu://euweather/place/45.76_4.84"))
-        assertNull(pageOf("eu://euclock/item/abc"))
+        assertNull(pageOf("eu://eutime/item/abc"))
         assertNull(pageOf(null))
     }
 

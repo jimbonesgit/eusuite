@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.Color
  * amber for what can be pressed; warm off-white text.
  *
  * Until 2026-11-18 these values were copied "value for value" into eumeter's
- * ui-core Color.kt, the family theme, eulock's theme, eusync's EuColors and
+ * ui-core Color.kt, the family theme, eusafe's theme, eusync's EuColors and
  * eumessages' theme. Each now reads them from here; the ROLES each app gives
  * them (which colour outlines a field, which marks a selection) stay each
  * theme's own decision.

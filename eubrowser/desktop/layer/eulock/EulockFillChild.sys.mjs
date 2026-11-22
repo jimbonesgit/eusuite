@@ -1,10 +1,10 @@
-/* eubrowser × eulock — the page side (runs in the page's process).
+/* eubrowser × eusafe — the page side (runs in the page's process).
  *
  * Finds the login boxes, fills them when the person picked a login in
- * eulock's menu, and notices a sign-in so eubrowser can offer to save it.
+ * eusafe's menu, and notices a sign-in so eubrowser can offer to save it.
  * Reads nothing else on the page and sends nothing anywhere but to
  * eubrowser's own window (EulockFillParent). Silent unless the person
- * switched on "Fill logins from eulock".
+ * switched on "Fill logins from eusafe".
  */
 
 const PREF_ON = "eubrowser.eulock.fill";

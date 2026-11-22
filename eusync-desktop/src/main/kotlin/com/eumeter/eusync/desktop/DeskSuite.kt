@@ -13,7 +13,10 @@ import java.io.File
  * picked up when it exists — no app needs to be running, and an app gains a
  * part the first time it makes its folder. Every other app's files wait in
  * eusync's own `<data>/eusync/eusuite-elsewhere` and are handed over when
- * the app's folder appears (SuiteTree.adopt).
+ * the app's folder appears (SuiteTree.adopt). What is carried sits under
+ * `eusuite/<app's carryName>`: the name it was first carried under, which a
+ * renamed app keeps (eusafe's is still `eusuite/eulock`), so devices on
+ * different versions and the files already on the remote stay one set.
  */
 object DeskSuite {
     const val ELSEWHERE_DIR = "eusuite-elsewhere"
@@ -28,7 +31,7 @@ object DeskSuite {
     /** The suite as this computer has it now, under [data] (XDG data home). */
     fun tree(data: File): SuiteTree {
         val parts = APPS.mapNotNull { app ->
-            carryDir(data, app).takeIf { it.isDirectory }?.let { app.name to (CarryFolderTree(it) as LocalTree) }
+            carryDir(data, app).takeIf { it.isDirectory }?.let { app.carryName to (CarryFolderTree(it) as LocalTree) }
         }.toMap()
         return SuiteTree(parts, FileTree(elsewhereDir(data).apply { mkdirs() }))
     }

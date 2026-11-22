@@ -35,12 +35,12 @@ interface EuOffers {
         answer(ctx, method, arg, extras)
 
     /**
-     * This app's backup for eulock, streamed ([EuBackup]); null = it doesn't
-     * offer one ("can't be protected yet" in eulock). Only eulock is let in.
+     * This app's backup for eusafe, streamed ([EuBackup]); null = it doesn't
+     * offer one ("can't be protected yet" in eusafe). Only eusafe is let in.
      */
     fun backup(ctx: Context): EuBackup.Source? = null
 
-    /** Taking a backup back from eulock ([EuBackup]); null = it doesn't. */
+    /** Taking a backup back from eusafe ([EuBackup]); null = it doesn't. */
     fun restore(ctx: Context): EuBackup.Sink? = null
 
     /**
@@ -48,7 +48,7 @@ interface EuOffers {
      * every path but `backup` / `restore`), for [caller] (its package, as
      * Android names it). Null = absent. The app checks who asks itself, as
      * for any op; [EuPipe] makes the pipe. Used for custom ring sounds
-     * (eu-common FamilyClock.OP_SOUND: eumeter takes and lends audio to euclock).
+     * (eu-common FamilyClock.OP_SOUND: eumeter takes and lends audio to eutime).
      */
     fun openFile(ctx: Context, uri: android.net.Uri, mode: String, caller: String?): android.os.ParcelFileDescriptor? = null
 }

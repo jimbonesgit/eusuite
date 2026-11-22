@@ -8,7 +8,7 @@ import com.eumeter.euweather.core.Place
 /**
  * WHAT THE PLATFORM GIVES THE SHARED SCREENS (euweather/shared/, compiled by
  * the phone module and by euweather-desktop — one set of files, two
- * toolchains, the way euclock's shared/ is). Everything here is something
+ * toolchains, the way eutime's shared/ is). Everything here is something
  * only one platform can do, or does its own way: the phone's location,
  * permissions, widgets, the map's WebView and share sheet; the desktop's
  * Escape key and save dialog. The screens ask; they never fork.

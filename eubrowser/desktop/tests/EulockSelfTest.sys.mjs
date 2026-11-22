@@ -1,4 +1,4 @@
-/* Drives the real eulock menu inside a headless eubrowser, for
+/* Drives the real eusafe menu inside a headless eubrowser, for
  * eulock_fill_test.py. Never part of an install: the test lays it onto a
  * COPY of the engine and loads it from that copy's eubrowser.cfg. */
 

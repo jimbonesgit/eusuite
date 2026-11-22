@@ -12,18 +12,18 @@ import org.junit.Test
 import java.util.Calendar
 
 /**
- * The seam ops euclock uses (ClockDoor: clock-edit, clock-arm, clock-list's
+ * The seam ops eutime uses (ClockDoor: clock-edit, clock-arm, clock-list's
  * reading) go through ClockConfig. These pin that an edit coming through the
- * seam (as JSON, the way euclock sends it) writes exactly the config
- * eumeter's own editor and engines read — and never touches what euclock
+ * seam (as JSON, the way eutime sends it) writes exactly the config
+ * eumeter's own editor and engines read — and never touches what eutime
  * doesn't speak of.
  */
 class ClockConfigTest {
 
-    /** What arrives over the seam: the edit as euclock serialises it. */
+    /** What arrives over the seam: the edit as eutime serialises it. */
     private fun viaSeam(e: FamilyClock.Edit): FamilyClock.Edit = FamilyClock.Edit.parse(e.toJson())!!
 
-    @Test fun `a new alarm from euclock is what eumeter's engine reads`() {
+    @Test fun `a new alarm from eutime is what eumeter's engine reads`() {
         val edit = viaSeam(FamilyClock.Edit(kind = Kind.ALARM, times = listOf(Time(7, 30, setOf(1, 2, 3, 4, 5)), Time(6, 0, once = true)),
             message = "Up", snooze = listOf(5, 10), armed = true))
         val cfg = ClockConfig.applyEdit("""{"alarms":[],"alarmsOn":true}""", edit)
@@ -80,7 +80,7 @@ class ClockConfigTest {
         assertEquals("stopwatch", timerMode(ClockConfig.applyEdit(cfg, FamilyClock.Edit(uid = "t", kind = Kind.TIMER, stopwatch = true))))
     }
 
-    @Test fun `a single reminder from euclock is one eumeter reads`() {
+    @Test fun `a single reminder from eutime is one eumeter reads`() {
         val cfg = ClockConfig.applyEdit("""{"reminders":[],"reminderMode":"single"}""",
             viaSeam(FamilyClock.Edit(kind = Kind.REMINDER, text = "Water the plants", times = listOf(Time(18, 0, setOf(1, 4))))))
         val items = parseReminders(cfg)
@@ -92,7 +92,7 @@ class ClockConfigTest {
         assertEquals(Time(18, 0, setOf(1, 4)), ClockConfig.timeOf(items[0].spec))
     }
 
-    @Test fun `a reminder set is never rewritten from euclock`() {
+    @Test fun `a reminder set is never rewritten from eutime`() {
         val stored = """{"reminders":[{"text":"a","anchor":"08:00","armed":true},{"text":"b","every":120,"armed":false}],"reminderMode":"manager"}"""
         val cfg = ClockConfig.applyEdit(stored, FamilyClock.Edit(uid = "r", kind = Kind.REMINDER, text = "x", times = listOf(Time(9, 0))))
         assertEquals(parseReminders(stored), parseReminders(cfg))

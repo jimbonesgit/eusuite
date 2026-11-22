@@ -39,12 +39,12 @@ interface RoutineDoorEntryPoint {
  *    told: a want is a trigger id and the parameter values the person chose
  *    from that same app's offer.
  *  - `clock-list`, `clock-edit`, `clock-arm`, `clock-delete`, `clock-timer`,
- *    `clock-answers` — euclock, the richer home for eumeter's alarms, timers
- *    and reminders ([ClockDoor]; docs/EUCLOCK.md). The record and the one
- *    ringing engine stay eumeter's; euclock alone may ask.
+ *    `clock-answers` — eutime, the richer home for eumeter's alarms, timers
+ *    and reminders ([ClockDoor]; docs/EUTIME.md). The record and the one
+ *    ringing engine stay eumeter's; eutime alone may ask.
  *  - `clock-sound` + the `sound/<hash>.<ext>` pipe — the custom ring sounds
- *    eumeter keeps, so a sound euclock picks is copied into the app that
- *    rings it ([ClockDoor.sound], [ClockDoor.openSound]); euclock alone.
+ *    eumeter keeps, so a sound eutime picks is copied into the app that
+ *    rings it ([ClockDoor.sound], [ClockDoor.openSound]); eutime alone.
  */
 class EumeterOffers : EuOffers {
     override fun offers(ctx: Context): List<String> = listOf(
@@ -56,10 +56,10 @@ class EumeterOffers : EuOffers {
         // the record navigator's asks (RecordAsk): the same link-borne, always-confirmed path
         *com.eumeter.ui.files.core.RecordAsk.OPS.toTypedArray(),
         FamilyTriggers.OP_WANTED, FamilyTriggers.OP_FIRE,
-        // euclock: every alarm, timer and reminder, read and changed through eumeter's own
-        // config and engines (ClockDoor; eu-common FamilyClock). Answered to euclock alone.
+        // eutime: every alarm, timer and reminder, read and changed through eumeter's own
+        // config and engines (ClockDoor; eu-common FamilyClock). Answered to eutime alone.
         *com.eumeter.common.FamilyClock.OPS.toTypedArray(),
-        // euclock: the custom ring sounds eumeter keeps (copies; ClockDoor.sound), and the audio piped in and out
+        // eutime: the custom ring sounds eumeter keeps (copies; ClockDoor.sound), and the audio piped in and out
         com.eumeter.common.FamilyClock.OP_SOUND,
     )
 
@@ -95,10 +95,10 @@ class EumeterOffers : EuOffers {
     }
 
     /**
-     * The record folder, streamed to eulock (RecordBackup; EuBackup lets only
-     * eulock in). No `restore` here: eumeter's record comes back into a NEW
-     * folder, which eulock writes and the person then chooses in eumeter —
-     * never over the live record (docs/EULOCK_PROTECT.md).
+     * The record folder, streamed to eusafe (RecordBackup; EuBackup lets only
+     * eusafe in). No `restore` here: eumeter's record comes back into a NEW
+     * folder, which eusafe writes and the person then chooses in eumeter —
+     * never over the live record (docs/EUSAFE_PROTECT.md).
      */
     override fun openFile(ctx: Context, uri: android.net.Uri, mode: String, caller: String?): android.os.ParcelFileDescriptor? =
         if (ClockDoor.allowed(ctx, caller)) ClockDoor.openSound(ctx, uri, mode) else null

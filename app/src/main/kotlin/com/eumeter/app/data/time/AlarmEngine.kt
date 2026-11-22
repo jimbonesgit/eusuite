@@ -31,7 +31,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 // The ring sound's vocabulary and per-ring pick (AlarmSounds, alarmSoundUri)
 // moved UNCHANGED to the phone-shared ui-core/src/phone (2026-11-20), so
-// euclock's picker and own engine use the very same code. This engine calls
+// eutime's picker and own engine use the very same code. This engine calls
 // it exactly as before.
 
 /**

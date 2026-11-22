@@ -739,7 +739,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         timers.restore()
         onDispose { timers.close() }
     }
-    // EUCLOCK'S WAY IN (docs/EUCLOCK.md C5): its list and edits of eumeter's
+    // EUTIME'S WAY IN (docs/EUTIME.md C5): its list and edits of eumeter's
     // alarms, timers and reminders, answered from the main record on the UI
     // thread (as every other door ask). Nothing rings from here: the
     // ticker below and the timers above stay the one engine.
@@ -753,7 +753,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         com.eumeter.desktop.FamilyDoor.onClock = handler
         onDispose { if (com.eumeter.desktop.FamilyDoor.onClock === handler) com.eumeter.desktop.FamilyDoor.onClock = null }
     }
-    // euclock's clock-use rows on this computer (its Data › "Let eumeter record these"), sealed into
+    // eutime's clock-use rows on this computer (its Data › "Let eumeter record these"), sealed into
     // the main record as the phone seals them (DesktopFamilyUse; FamilyUseFiles reads them)
     androidx.compose.runtime.LaunchedEffect(store) { com.eumeter.desktop.store.DesktopFamilyUse.loop(store) }
     // ROUTINES (docs/ROUTINES.md; DESKTOP_PARITY #1): time slots looked at

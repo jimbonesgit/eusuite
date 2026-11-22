@@ -19,7 +19,7 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * EUCLOCK'S STOPWATCH TIE, ANSWERED BY EUMETER DESKTOP (docs/EUCLOCK.md §8):
+ * EUTIME'S STOPWATCH TIE, ANSWERED BY EUMETER DESKTOP (docs/EUTIME.md §8):
  * `clock-metrics` lists the duration metrics (and makes one), `clock-entry`
  * puts a tied run in with its name in the note — never a new metric, never
  * into a metric that is gone.

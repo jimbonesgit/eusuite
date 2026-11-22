@@ -51,8 +51,8 @@ interface ClockDoorEntryPoint {
 }
 
 /**
- * EUCLOCK'S WAY IN (docs/EUCLOCK.md §1–§4; eu-common FamilyClock is the
- * shape). eumeter keeps the record and the one ringing engine; euclock reads
+ * EUTIME'S WAY IN (docs/EUTIME.md §1–§4; eu-common FamilyClock is the
+ * shape). eumeter keeps the record and the one ringing engine; eutime reads
  * and changes eumeter's ALARM, TIMER and REMINDER metrics through here and
  * nothing else.
  *
@@ -64,7 +64,7 @@ interface ClockDoorEntryPoint {
  * observer. Timer acts call TimerEngine's own start/pause/stop, the same
  * calls the timer tile makes.
  *
- * Answered to euclock alone: the caller as Android names it, signed alike
+ * Answered to eutime alone: the caller as Android names it, signed alike
  * (the FAMILY_SEAM permission already keeps every other signer out).
  */
 class ClockDoor(private val ctx: Context) {
@@ -74,12 +74,12 @@ class ClockDoor(private val ctx: Context) {
     companion object {
         /** True when [caller] may use the clock ops. */
         fun allowed(ctx: Context, caller: String?): Boolean =
-            caller != null && caller == EuApps.EUCLOCK.androidPackage && EuTriggers.signedAlike(ctx, caller)
+            caller != null && caller == EuApps.EUTIME.androidPackage && EuTriggers.signedAlike(ctx, caller)
 
         /**
          * `clock-sound` (eu-common FamilyClock.OP_SOUND): the custom ring sounds
          * eumeter keeps (ui-core/src/phone RingSoundStore) — listed for
-         * euclock's picker, or whether one is here yet. Not the record: files
+         * eutime's picker, or whether one is here yet. Not the record: files
          * eumeter keeps beside it.
          */
         fun sound(ctx: Context, arg: String?): Bundle? {
@@ -94,8 +94,8 @@ class ClockDoor(private val ctx: Context) {
 
         /**
          * THE AUDIO ITSELF, piped (eu-seam EuPipe): `sound/<hash>.<ext>` opened
-         * "w" — euclock hands eumeter a sound, kept only when its bytes hash to
-         * that name; opened "r" — euclock reads one of eumeter's (to preview it,
+         * "w" — eutime hands eumeter a sound, kept only when its bytes hash to
+         * that name; opened "r" — eutime reads one of eumeter's (to preview it,
          * or keep its own copy). Any other path is absent.
          */
         fun openSound(ctx: Context, uri: android.net.Uri, mode: String): android.os.ParcelFileDescriptor? {
@@ -160,7 +160,7 @@ class ClockDoor(private val ctx: Context) {
         d.panelDao().getAllPanelMetricsSuspend().filter { it.panelId in panels }.map { it.metricId }.toHashSet()
     }.getOrDefault(emptySet())
 
-    // ── the stopwatch's tie (docs/EUCLOCK.md §8) ───────────────────────────
+    // ── the stopwatch's tie (docs/EUTIME.md §8) ───────────────────────────
 
     /**
      * `clock-metrics`: the GENERAL record's duration metrics in the order they
@@ -185,7 +185,7 @@ class ClockDoor(private val ctx: Context) {
      * `clock-entry`: one run of a stopwatch tied to [e]'s metric, through
      * eumeter's own entry path (LogMetricEntryUseCase decides the room, as for
      * any live entry), with the stopwatch's name, span and laps as the note.
-     * The person chose the metric in euclock's picker: that is the consent.
+     * The person chose the metric in eutime's picker: that is the consent.
      */
     private suspend fun entry(e: com.eumeter.common.FamilyCapture.Entry): String {
         val uid = e.metricUid ?: return FamilyClock.okJson(false, why = "metric")
@@ -330,8 +330,8 @@ class ClockDoor(private val ctx: Context) {
     }
 
     /**
-     * One of euclock's QUICK TIMERS: a TIMER metric marked [FamilyClock.QUICK_KEY],
-     * with no tile, so a preset tapped in euclock rings through eumeter's
+     * One of eutime's QUICK TIMERS: a TIMER metric marked [FamilyClock.QUICK_KEY],
+     * with no tile, so a preset tapped in eutime rings through eumeter's
      * alarm path like any timer. An idle one is reused (only as many exist as
      * have ever run at once); its runs are its rows, like every timer's.
      */
@@ -350,7 +350,7 @@ class ClockDoor(private val ctx: Context) {
         }
         val name = d.names().freeName(wanted?.takeIf { it.isNotBlank() } ?: "Quick timer", null)
         val id = repo.insertMetric(Metric(name = name, inputType = Metric.InputType.TIMER, config = config,
-            description = "A quick timer from euclock: it rings through eumeter's alarm path. No tile.", createdAt = System.currentTimeMillis()))
+            description = "A quick timer from eutime: it rings through eumeter's alarm path. No tile.", createdAt = System.currentTimeMillis()))
         return repo.getMetricById(id)!!
     }
 }

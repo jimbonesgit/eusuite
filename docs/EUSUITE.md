@@ -1,7 +1,7 @@
 # Where `eusuite/` lives (design, 2026-11-18)
 
 `eusuite/` is where eusync carries the family apps' own data between the
-person's devices: euweather's places, eulock's vault, the family's shared
+person's devices: euweather's places, eusafe's vault, the family's shared
 settings, and later eumessages, people, location. Its job is to make the
 apps work as one family across devices. Jim asked for its place to be
 thought through and chosen; this is the choice and the reasons.
@@ -59,12 +59,12 @@ Rules:
    change never makes the record walk again.
 4. **Files that can't conflict.** Every carry file is one append-only
    journal per device (`CarryJournal`), the way the record's journals and
-   eulock's vault work. Nobody is ever asked to arbitrate a carry file.
+   eusafe's vault work. Nobody is ever asked to arbitrate a carry file.
 5. **Apps not on this device keep their files.** They wait in eusync's own
    private folder (`SuiteTree.elsewhere`) and are handed over when the app
    is installed.
 6. **Sealed when sensitive.** An app whose data is sensitive seals its files
-   before handing them to eusync. eumessages waits for eulock's seal, as
+   before handing them to eusync. eumessages waits for eusafe's seal, as
    decided on 2026-11-16. Location history will too.
 7. **Never in a room.** `eusuite/` is the person's own. It is never under
    `rooms/`, and a shared room's invite never includes it.
@@ -81,4 +81,4 @@ Rules:
 - **euweather:** nothing more. Its "Carry places with eusync" switch appears
   once eusync offers `carrier`.
 - **Later users:** `family/devices` (one device name everywhere), then
-  eulock's vault, then shared places for eumaps and euweather.
+  eusafe's vault, then shared places for eumaps and euweather.

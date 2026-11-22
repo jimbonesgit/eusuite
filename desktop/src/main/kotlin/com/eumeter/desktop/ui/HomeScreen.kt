@@ -773,7 +773,7 @@ fun LayoutGridScreen(
             val noteLike = row?.optString("inputType") in setOf("NOTE", "TODO")
             when {
                 row == null -> false
-                // as the phone (MainActivity): do=edit is eumeter's own editor for it (euclock's "Edit in
+                // as the phone (MainActivity): do=edit is eumeter's own editor for it (eutime's "Edit in
                 // eumeter"), do=reminders a reminder's manager ("Manage in eumeter"); otherwise as before
                 link.params["do"] == "edit" && !noteLike -> { openEditor(link.id); true }
                 link.params["do"] == "reminders" && row.optString("inputType").equals("REMINDER", true) -> { reminderManagerUid = link.id; true }

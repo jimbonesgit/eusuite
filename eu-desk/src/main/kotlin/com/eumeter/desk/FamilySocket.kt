@@ -34,7 +34,7 @@ import java.util.concurrent.TimeUnit
  * that a dead copy's leftover socket must not block a new one: a socket file
  * nobody answers on is removed and taken).
  *
- * Built on eulock's bridge, with eusync's hardening: a reader that hasn't
+ * Built on eusafe's bridge, with eusync's hardening: a reader that hasn't
  * sent its line within [READ_DEADLINE_MS] is dropped (a stuck or hostile
  * client can't hold a thread forever), the accept loop never waits on a
  * client, and [ask] gives up after its timeout and returns null — absent.

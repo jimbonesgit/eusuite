@@ -4,11 +4,18 @@
 #
 #   ./install-desktop.sh                  every desktop app of the family
 #   ./install-desktop.sh eufiles          just that one
-#   ./install-desktop.sh eumeter eulock   just those
+#   ./install-desktop.sh eumeter eusafe   just those
 #
-# Apps: eumeter eusync eufiles euview eumessages eulock euclock euweather eubrowser eumail euoffice. Naming apps is
+# Apps: eumeter eusync eufiles euview eumessages eusafe eutime euweather eubrowser eumail euoffice. Naming apps is
 # how a new or risky one goes on by itself (2026-11-16): only the named apps
 # are built, stopped and replaced; everything else keeps running untouched.
+#
+# eusafe was eulock and eutime was euclock until 2026-11-22. The old words
+# are still taken as arguments and mean the renamed apps. Installing a
+# renamed app stops and REMOVES the package under its old name (dpkg -r,
+# never --purge), so the menu doesn't show both; nothing the person keeps
+# is in a package, and the renamed app takes its old folders over by itself
+# at its first start (eu-desk OldHome: ~/.config and ~/.local/share).
 #
 # dpkg -i, NOT apt install: apt SKIPS a package whose version equals the
 # installed one, and a dev rebuild usually carries the same version — every
@@ -19,11 +26,13 @@ set -e
 cd "$(dirname "$0")"
 JBR=/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
 
-ALL_APPS=(eumeter eusync eufiles euview eumessages eulock euclock euweather eubrowser eumail euoffice)
+ALL_APPS=(eumeter eusync eufiles euview eumessages eusafe eutime euweather eubrowser eumail euoffice)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
-    eumeter|eusync|eufiles|euview|eumessages|eulock|euclock|euweather|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
+    eulock)  echo "eulock is now called eusafe: installing eusafe."; APPS+=(eusafe) ;;
+    euclock) echo "euclock is now called eutime: installing eutime."; APPS+=(eutime) ;;
+    eumeter|eusync|eufiles|euview|eumessages|eusafe|eutime|euweather|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
@@ -36,6 +45,14 @@ module_of() {
   case "$1" in
     eumeter) echo desktop ;;
     *)       echo "$1-desktop" ;;
+  esac
+}
+
+# The package name an app had before it was renamed (empty: never renamed).
+old_name_of() {
+  case "$1" in
+    eusafe) echo eulock ;;
+    eutime) echo euclock ;;
   esac
 }
 
@@ -66,26 +83,49 @@ if [ "${#DEB_APPS[@]}" -gt 0 ]; then
   # "carrying" nothing for hours (2026-09-13 and again 2026-09-14). Leaving
   # "quit and relaunch" to the person was the bug. Only the apps being
   # installed are stopped.
-  STOPPED=()
+  # A renamed app is also stopped under its OLD name (/opt/eulock/bin/eulock):
+  # that copy is about to be removed, and the new one must not start beside it.
+  PROGS=()      # the program names to stop: each app, and its old name if it had one
   for app in "${DEB_APPS[@]}"; do
-    if pgrep -f "^/opt/$app/bin/$app" >/dev/null; then
-      STOPPED+=("$app")
-      pkill -f "^/opt/$app/bin/$app" 2>/dev/null || true
+    PROGS+=("$app")
+    old=$(old_name_of "$app"); [ -n "$old" ] && PROGS+=("$old")
+  done
+  STOPPED=()
+  for prog in "${PROGS[@]}"; do
+    if pgrep -f "^/opt/$prog/bin/$prog" >/dev/null; then
+      STOPPED+=("$prog")
+      pkill -f "^/opt/$prog/bin/$prog" 2>/dev/null || true
     fi
   done
   for _ in $(seq 1 20); do
     still=0
-    for app in "${STOPPED[@]}"; do
-      pgrep -f "^/opt/$app/bin/$app" >/dev/null && still=1
+    for prog in "${STOPPED[@]}"; do
+      pgrep -f "^/opt/$prog/bin/$prog" >/dev/null && still=1
     done
     [ "$still" = 0 ] && break
     sleep 0.5
   done
-  for app in "${STOPPED[@]}"; do
-    pkill -9 -f "^/opt/$app/bin/$app" 2>/dev/null || true
+  for prog in "${STOPPED[@]}"; do
+    pkill -9 -f "^/opt/$prog/bin/$prog" 2>/dev/null || true
   done
 
   sudo dpkg -i "${DEBS[@]}"
+
+  # THE PACKAGE UNDER THE OLD NAME GOES, once the renamed one is on: two
+  # copies in the menu, one of them opening onto nothing, is the confusion
+  # the rename was for. dpkg -r, never --purge: a package holds the program
+  # only, and nothing of the person's is touched (their folders are taken
+  # over by the renamed app at its first start).
+  for app in "${DEB_APPS[@]}"; do
+    old=$(old_name_of "$app"); [ -n "$old" ] || continue
+    if dpkg -s "$old" >/dev/null 2>&1; then
+      if sudo dpkg -r "$old"; then
+        echo "$old is now called $app: the old package $old was removed (the program only; what you keep in it is untouched and opens in $app)."
+      else
+        echo "$old is now called $app, but the old package could NOT be removed. Remove it by hand: sudo dpkg -r $old" >&2
+      fi
+    fi
+  done
 
   echo "installed:"
   for deb in "${DEBS[@]}"; do echo "  $(basename "$deb")"; done
@@ -97,7 +137,7 @@ if [ "${#DEB_APPS[@]}" -gt 0 ]; then
   # notification is attributed to ("Unknown app"). Start them from the menu
   # or the tray, the way they are always started.
   if [ "${#STOPPED[@]}" -gt 0 ]; then
-    echo "stopped for the install — start from the menu when ready: ${STOPPED[*]}"
+    echo "stopped for the install — start from the menu when ready (a renamed app under its new name): ${STOPPED[*]}"
   fi
 fi
 

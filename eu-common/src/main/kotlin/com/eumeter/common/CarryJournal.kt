@@ -6,7 +6,7 @@ import org.json.JSONObject
  * THE CARRIER'S FORM (docs/INTEGRATION.md §4): how a family app keeps data
  * eusync can carry between devices without anyone ever being asked to
  * arbitrate. One file per device and kind, `<kind>/<device>.jsonl`, that
- * only its own device writes — the shape eumeter's journals and eulock's
+ * only its own device writes — the shape eumeter's journals and eusafe's
  * vault already have. Each line is one row's state at one moment:
  *
  *     {"uid":"…","at":1731900000000,"by":"<device>","data":{…}}

@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.lerp
 /**
  * THE GLOWING ORB: eumeter's notification orb, and the piece dragged on the
  * family's ring screen (ui-core/src/phone …/alarm/RingScreen.kt). Here, in
- * the family look, since 2026-11-21 so euclock — which compiles eu-look but
+ * the family look, since 2026-11-21 so eutime — which compiles eu-look but
  * not ui-core's home surface — draws the very same orb when it rings alone.
  * ui-core's `drawNotificationOrb` is this.
  *

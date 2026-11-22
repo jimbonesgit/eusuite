@@ -576,7 +576,7 @@ class MainActivity : ComponentActivity() {
                         About(
                             "Lets a routine in eumeter keep chosen apps closed for a while — everything but the essentials, or a list you choose. " +
                                 "euhome is told only which app comes to the front, and acts only while a block runs. " +
-                                "Calls, emergency calls, texts, alarms, eumeter, euclock, the home screen and Android's Settings always open — " +
+                                "Calls, emergency calls, texts, alarms, eumeter, eutime, the home screen and Android's Settings always open — " +
                                 "so you can always switch this off there, even during a firm block.",
                         )
                     }

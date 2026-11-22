@@ -70,7 +70,7 @@ fun ringClock(at: Long): String = java.text.SimpleDateFormat("HH:mm", java.util.
 
 /**
  * THE FAMILY'S RING SCREEN (moved here from eumeter's AlarmRingActivity,
- * 2026-11-21, so euclock ringing alone shows the very same one: someone who
+ * 2026-11-21, so eutime ringing alone shows the very same one: someone who
  * installs eumeter later meets no different ring). ONLY THE FACE: whoever
  * shows it keeps the sounding — the service, the engine, the guard that
  * starts a silent ring again, Back and the volume keys — and is told the

@@ -6,8 +6,8 @@ perforations. Nothing borrowed from Thunderbird's bird-round-an-envelope or
 Gmail's coloured M (both trademarks); no paper plane either (that is eusync).
 Fill-only shapes in the 108-unit adaptive-icon space, inside the safe zone
 (radius 31.5 of 33). Method, colours, family row and safe-zone measure follow
-euclock/art/candidates.py and eulock/art/candidates.py (whose launcher reader
-is reused from euclock's script, not copied).
+eutime/art/candidates.py and eusafe/art/candidates.py (whose launcher reader
+is reused from eutime's script, not copied).
 
   python3 eumail/art/candidates.py
 
@@ -29,7 +29,7 @@ REPO = os.path.abspath(os.path.join(HERE, '..', '..'))
 O = (0xFD, 0x5F, 0x3A); A = (0xFB, 0xB8, 0x2E); G = '#0D0A08'   # eu-look EuPalette.LogoOrange / LogoAmber, ground
 SAFE = 31.5
 C = 54.0
-X0, X1 = 26.0, 82.0          # the gradient's run, as euclock's, euweather's and euview's marks
+X0, X1 = 26.0, 82.0          # the gradient's run, as eutime's, euweather's and euview's marks
 
 
 def f2(v): return f'{v:.2f}'
@@ -313,7 +313,7 @@ def reach(shapes):
     return far
 
 
-ZOOM = 1.42      # a desktop tile fills as a launcher shows the middle 72 units (eulock, eubrowser)
+ZOOM = 1.42      # a desktop tile fills as a launcher shows the middle 72 units (eusafe, eubrowser)
 
 
 def tile_png(shapes, px, path):
@@ -361,17 +361,17 @@ def mark_xml(desc, shapes):
     return '\n'.join(out) + '\n</vector>\n'
 
 
-# ── the family, from each app's live launcher source (euclock's reader) ──
+# ── the family, from each app's live launcher source (eutime's reader) ──
 
-def _euclock():
-    spec = importlib.util.spec_from_file_location('euclock_candidates', os.path.join(REPO, 'euclock', 'art', 'candidates.py'))
+def _eutime():
+    spec = importlib.util.spec_from_file_location('eutime_candidates', os.path.join(REPO, 'eutime', 'art', 'candidates.py'))
     mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
     return mod
 
 
 def family():
     import base64
-    vector_to_svg = _euclock().vector_to_svg
+    vector_to_svg = _eutime().vector_to_svg
     res = lambda app, *p: os.path.join(REPO, app, 'src', 'main', 'res', *p)
     fg = lambda app: res(app, 'drawable', 'ic_launcher_foreground.xml')
     out = []
@@ -381,7 +381,7 @@ def family():
     for name, path in [('eusync', fg('eusync')), ('euhome', fg('euhome')),
                        ('eumaps', os.path.join(REPO, 'eumaps', 'android', 'src', 'main', 'res', 'drawable', 'ic_launcher_foreground.xml')),
                        ('euview', fg('euview')), ('eufiles', fg('eufiles')), ('euweather', fg('euweather')),
-                       ('eumessages', fg('eumessages')), ('euclock', fg('euclock')), ('eulock', fg('eulock')),
+                       ('eumessages', fg('eumessages')), ('eutime', fg('eutime')), ('eusafe', fg('eusafe')),
                        ('eubrowser', os.path.join(REPO, 'eubrowser', 'art', 'out', 'ic_launcher_foreground.xml'))]:
         if os.path.exists(path): out.append((name, vector_to_svg(path, f'f{name}')))
     return out

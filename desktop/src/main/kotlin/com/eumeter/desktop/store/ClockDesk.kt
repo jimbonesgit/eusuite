@@ -13,9 +13,9 @@ import com.eumeter.ui.time.timerSecs
 import org.json.JSONObject
 
 /**
- * EUCLOCK ON THE DESKTOP, ANSWERED BY EUMETER (docs/EUCLOCK.md C5; the
+ * EUTIME ON THE DESKTOP, ANSWERED BY EUMETER (docs/EUTIME.md C5; the
  * shape is eu-common FamilyClock, the same ops the phone's ClockDoor
- * answers). euclock-desktop asks over eumeter's family socket
+ * answers). eutime-desktop asks over eumeter's family socket
  * (`{op: "clock-list", arg: "<from>..<to>"}` → `{ok, json}`).
  *
  * ONE ENGINE: nothing here schedules or rings. eumeter desktop's own engine
@@ -57,7 +57,7 @@ class ClockDesk(
     }.getOrDefault(emptySet())
 
     /**
-     * `clock-metrics` (docs/EUCLOCK.md §8): the general record's duration
+     * `clock-metrics` (docs/EUTIME.md §8): the general record's duration
      * metrics in the order they live (DesktopRoutines.choices, the phone's
      * RoutineCatalog order — never A–Z), or a new one, with no tile.
      */
@@ -76,7 +76,7 @@ class ClockDesk(
      * `clock-entry`: one run of a stopwatch tied to the entry's metric — the
      * capture door's own write (DesktopCapture.addEntry: a session room's
      * metric into that room's store, a general one into the main record),
-     * never a new metric. The person chose the metric in euclock: the consent.
+     * never a new metric. The person chose the metric in eutime: the consent.
      */
     private fun entry(e: com.eumeter.common.FamilyCapture.Entry): String {
         val uid = e.metricUid ?: return FamilyClock.okJson(false, why = "metric")
@@ -214,7 +214,7 @@ class ClockDesk(
         return FamilyClock.okJson(true, uid)
     }
 
-    /** One of euclock's quick timers (a TIMER metric marked quick, no tile); an idle one is reused, as on the phone. */
+    /** One of eutime's quick timers (a TIMER metric marked quick, no tile); an idle one is reused, as on the phone. */
     private fun quickTimer(secs: Long, wanted: String?): JSONObject {
         val running = timers.runs.value.keys
         val idle = live().firstOrNull { kindOf(it) == FamilyClock.Kind.TIMER && it.renderId !in running && ClockConfig.isQuick(config(it)) }
@@ -231,7 +231,7 @@ class ClockDesk(
         val uid = row.optString("uid")
         store.editRow(T.METRICS, uid) {
             put("config", ClockConfig.quickConfig(null, secs))
-            put("description", "A quick timer from euclock: it counts down in eumeter. No tile.")
+            put("description", "A quick timer from eutime: it counts down in eumeter. No tile.")
         }
         return store.row(T.METRICS, uid) ?: row
     }

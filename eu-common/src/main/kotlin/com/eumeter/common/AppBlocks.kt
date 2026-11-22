@@ -70,7 +70,7 @@ object AppBlocks {
     /**
      * ALWAYS OPEN, whatever a block says (never "can't be blocked by
      * mistake" — can't be blocked at all): the phone and emergency calls,
-     * the family apps that ring alarms (eumeter, euclock) and euhome itself,
+     * the family apps that ring alarms (eumeter, eutime) and euhome itself,
      * the system's own surfaces (the shade, the keyboard, the permission
      * screens), and the usual clock and phone apps by name. The device adds
      * its own at run time ([Block.blocks]'s `deviceEssentials`): the default
@@ -78,7 +78,7 @@ object AppBlocks {
      * that answers "set an alarm".
      */
     val ALWAYS_OPEN: Set<String> = setOf(
-        // the family: eumeter and euclock ring the alarms; euhome is the block itself
+        // the family: eumeter and eutime ring the alarms; euhome is the block itself
         "com.eumeter.app", "com.eumeter.euclock", "com.eumeter.eulock",
         // the system's own surfaces
         "android", "com.android.systemui", "com.android.permissioncontroller", "com.google.android.permissioncontroller",

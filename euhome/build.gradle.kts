@@ -7,7 +7,8 @@ plugins {
 }
 
 // EUHOME (was eulock — renamed 2026-10-29, "sounds like encryption"; the
-// name eulock now belongs to the keys app, docs/ENCRYPTED_ROOMS.md): the
+// name eulock then went to the keys app, itself renamed eusafe on
+// 2026-11-22 — docs/EUSAFE.md — so today no app is called eulock): the
 // accesses eumeter will never hold itself — the accessibility service
 // that can press the power button (lock the screen, open the power menu,
 // pull the shade), notification presence, and Android's usage access for

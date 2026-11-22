@@ -22,7 +22,7 @@ what to try on hardware.
 | 7 Capture in | **built**: share target; a family app adds a reminder (eumessages' answer-later), asked once | §5.7 |
 | 8 Carrier | **built**: journal form, apps' carry folders, the suite tree and pass, wired into eusync's runs on phone and desktop; euweather's places first | §5.8 |
 | 9 Shared grid, desktop faces | not started | §5.9 |
-| From Jim's notes in INTEGRATION.md (2026-11-18) | weather history **built** (§5.5, recorded in the background, gaps filled); device link **planned** ([DEVICE_LINK.md](DEVICE_LINK.md), owner: eusync recommended); routines **R1 built; triggers from any family app built 2026-11-19** ([ROUTINES.md](ROUTINES.md) §7: eumaps arrive/leave a saved place, euclock stopwatch start/stop; not on a phone yet); `eusuite/` placement **decided** ([EUSUITE.md](EUSUITE.md)); location timeline: in eumaps, not started | INTEGRATION.md §5.1, §5.2, §5.5 |
+| From Jim's notes in INTEGRATION.md (2026-11-18) | weather history **built** (§5.5, recorded in the background, gaps filled); device link **planned** ([DEVICE_LINK.md](DEVICE_LINK.md), owner: eusync recommended); routines **R1 built; triggers from any family app built 2026-11-19** ([ROUTINES.md](ROUTINES.md) §7: eumaps arrive/leave a saved place, eutime stopwatch start/stop; not on a phone yet); `eusuite/` placement **decided** ([EUSUITE.md](EUSUITE.md)); location timeline: in eumaps, not started | INTEGRATION.md §5.1, §5.2, §5.5 |
 
 A snapshot of the tree before any of it: `git stash list` → "pre-integration
 snapshot 2026-11-18". Committed from 2026-11-18 on (Jim: "commit as you go").
@@ -43,8 +43,8 @@ ordinary module (JetBrains Compose and AndroidX Compose jars collide).
 
 | Part | Kind | Holds | Used by |
 |---|---|---|---|
-| `eu-common` | plain Kotlin module | `SafeFile` (the safe write), `Csv`, `ConflictNames`, `Match` (search), `EuApps` (the family listed once), `EuLink` (`eu://` links), `UseRows` (use streams), `FamilyContext` (rooms told to the family) | `core-sync` (`api`), `eulock-core` (`api`), `eu-seam`, `eu-desk`, euview, eufiles, eufiles-desktop |
-| `eu-look` | source folder, package `com.eumeter.look` | `EuPalette`, `EuFamilyTheme`, `EuFamilyParts`, `EuGlyphs` | ui-core, eumeter phone, euview, eufiles, eumessages, euhome, eusync, euweather, eusync-desktop, eulock (both) |
+| `eu-common` | plain Kotlin module | `SafeFile` (the safe write), `Csv`, `ConflictNames`, `Match` (search), `EuApps` (the family listed once), `EuLink` (`eu://` links), `UseRows` (use streams), `FamilyContext` (rooms told to the family) | `core-sync` (`api`), `eusafe-core` (`api`), `eu-seam`, `eu-desk`, euview, eufiles, eufiles-desktop |
+| `eu-look` | source folder, package `com.eumeter.look` | `EuPalette`, `EuFamilyTheme`, `EuFamilyParts`, `EuGlyphs` | ui-core, eumeter phone, euview, eufiles, eumessages, euhome, eusync, euweather, eusync-desktop, eusafe (both) |
 | `eu-seam` | Android library | `FAMILY_SEAM`; the provider `com.eumeter.<name>.family` (`EuFamilyProvider`, answering `hello` itself and the rest through the app's `EuOffers`); the client `EuSeam.call` (null = absent, timeout 1.5 s); `EuSeam.open`; `EuPin` (Put on home) | all nine phone apps |
 | `eu-desk` | plain Kotlin module | `FamilySocket` (socket + single instance), `X11` (windows), `SelfWindow`, `XdgPaths`, `EumeterDesktop` (eumeter's folder), `Autostart` | all five desktop apps |
 
@@ -108,7 +108,7 @@ that replaced it.
 
 ### 5.1 `eu-common`
 
-Copies retired: about a dozen safe writes (eulock vault, eulock desktop
+Copies retired: about a dozen safe writes (eusafe vault, eusafe desktop
 device record and bridge settings, eumeter desktop prefs, eufiles desktop,
 eusync desktop's prefs/rooms/state, browser-use's taken list) → `SafeFile`;
 ui-core's `Csv` moved here; conflict-name rules from eusync, core-sync and
@@ -120,14 +120,14 @@ search → `Match` (eufiles now matches every word, so "tax 2026" finds
 Left as it is on purpose: eumeter desktop's streaming write of `data.json`
 (it reads the temp file back before the move), MirrorSync's `.part` write,
 browser-use's own CSV reader (sealed files already on disk must read
-byte-for-byte as before), eumessages' and eulock's search (SQL `LIKE` and
+byte-for-byte as before), eumessages' and eusafe's search (SQL `LIKE` and
 site matching are different jobs).
 
 ### 5.2 `eu-look`
 
 The three files moved to `eu-look/kotlin/com/eumeter/look/` (112 files
 re-pointed); the five `sharedFamilyLook` copy tasks are gone. `EuPalette`
-holds the colours once; eumeter's `Color.kt`, the family theme, eulock's
+holds the colours once; eumeter's `Color.kt`, the family theme, eusafe's
 theme, eusync's `EuColors` and eumessages' theme read it. Roles stay each
 theme's own (FAMILY_UI.md says how they differ).
 
@@ -138,19 +138,19 @@ It belongs to "eumessages' shared core" (Later).
 ### 5.3 `eu-seam` and `eu-desk`
 
 Every phone app has its door (merged manifests checked: `com.eumeter.eumeter
-.family`, `…euhome.family`, `…eulock.family`, `…eumaps.family`, …).
+.family`, `…euhome.family`, `…eusafe.family`, `…eumaps.family`, …).
 
 Desktop: eumeter and eufiles are single-instance through their sockets
 (before, a second eumeter launch wrote the same folder under the same writer
 id). eumessages' "show" used to be a file polled every 400 ms for the life of
 the process; it is the socket now (the file lock stays one release for an
-older running copy). eulock and eusync answer on the socket beside their own
-mechanisms (eusync's lock and wedged-instance recovery stay; eulock's bridge
+older running copy). eusafe and eusync answer on the socket beside their own
+mechanisms (eusync's lock and wedged-instance recovery stay; eusafe's bridge
 stays for eubrowser). The two X11 copies (eumeter's tiles, eumessages) share
 `eu-desk`'s plumbing; each keeps its own way of choosing a window.
 eumessages' autostart is `Autostart`.
 
-Not yet: eumeter's `EusyncCall` still uses eusync's TCP port; eulock's bridge
+Not yet: eumeter's `EusyncCall` still uses eusync's TCP port; eusafe's bridge
 and eumessages' web socket are not yet ops on the family socket.
 
 ### 5.4 Links and Put on home
@@ -177,7 +177,7 @@ and eumessages' web socket are not yet ops on the family socket.
 - **In notes:** links of any scheme already opened; nothing new.
 
 Not yet: eumaps (its pages are a web app; needs a bridge call), euview,
-eulock entries, eusync rooms; the ghosted look inside notes.
+eusafe entries, eusync rooms; the ghosted look inside notes.
 
 ### 5.5 Use streams
 
@@ -399,7 +399,7 @@ are in [EUSUITE.md](EUSUITE.md). **Wired 2026-11-18:**
   `~/.local/share/eusync/eusuite-elsewhere`.
 - Tests: `SuitePassTest` (7), `DeskSuiteTest` (1). eusync-core 222,
   eusync-desktop 19.
-- Not yet: `eusuite/README.txt`; non-`.jsonl` carry files (eulock's vault)
+- Not yet: `eusuite/README.txt`; non-`.jsonl` carry files (eusafe's vault)
   can still get a conflict copy the first time both sides change.
 
 ### 5.9 Shared grid and desktop faces — not started
@@ -420,11 +420,11 @@ build). Tests, all passing at the end:
 | `:eu-desk:test` | 6 (hello/ops, missing app, slow app, second copy, dead copy's socket, a client that never finishes) |
 | `:core-sync:test` | 207 |
 | `:eusync-core:test` | 215 (incl. `SuiteTreeTest`: two devices through the real mirror) |
-| `:eulock-core:test` | 64 |
+| `:eusafe-core:test` | 64 |
 | `:ui-core:test` | 598 (incl. `SessionUseTest`) |
 | `:desktop:test` | 270 |
 | `:app:testDebugUnitTest` | 111 |
-| `:eusync-desktop:test`, `:eulock-desktop:test`, `:eumessages-desktop:test` | 18, 24, 13 |
+| `:eusync-desktop:test`, `:eusafe-desktop:test`, `:eumessages-desktop:test` | 18, 24, 13 |
 
 ## 7. To try on hardware (none of it has been)
 
@@ -513,12 +513,12 @@ Every section of [INTEGRATION.md](INTEGRATION.md), and where it stands.
 | §1 small gaps: `isEuFamily`, open EUSYNC / OPEN_PLACE, no share target | **fixed** (§5.0, §5.7) | — |
 | §2 rule 1, one "Connections" list at the bottom of each app's settings | partly: each new link is a switch, off by default, in its app's settings, but under the feature's own heading, not a shared "Connections" list | gather them when the shared settings parts exist |
 | §2 rules 2–8 (direction, sole writer, raw rows, rooms separate, alarms ring, signature seams, ghost) | **kept** by everything built; checked again for weather-use (euweather offers, never reads) and routines (designed to run after the ring) | — |
-| §3.1 links and Put on home | **built** for eumessages, euweather, eufiles, eumeter notes/metrics; reminders carry links | eumaps (web bridge), euview, eulock entries, eusync rooms; ghosted look in notes |
+| §3.1 links and Put on home | **built** for eumessages, euweather, eufiles, eumeter notes/metrics; reminders carry links | eumaps (web bridge), euview, eusafe entries, eusync rooms; ghosted look in notes |
 | §3.2 use streams | **messages-use, weather-use built** | maps-use, files-use, keys-use, sync-use (§10.6); one registry for phone-use / browser-use readers |
 | §3.3 capture in | share → note; family app → reminder (asked once per app) | todo items, metric entries, euweather condition window → reminder |
 | §3.4 live faces | on the phone, the family widgets (`eu-widget-kit`, another session); no seam-level faces | faces provider, LINK tiles with a face (stage 9) |
 | §3.5 context out | **built**, reworked 2026-11-18 into "only in the bell" + bell history (§5.6) + the end-of-session summary | eubrowser's per-room blocked sites; eusync deferring passes during a session |
-| §4 carrier | **wired** into eusync on phone and desktop; `eusuite/` placed ([EUSUITE.md](EUSUITE.md)); euweather's places are the first thing carried | README in `eusuite/`; eulock vault; family devices / look |
+| §4 carrier | **wired** into eusync on phone and desktop; `eusuite/` placed ([EUSUITE.md](EUSUITE.md)); euweather's places are the first thing carried | README in `eusuite/`; eusafe vault; family devices / look |
 | §5.1 the morning | routines ([ROUTINES.md](ROUTINES.md)): R1 and family triggers built; Present / Change the home to come | R1–R4 |
 | §5.2 places shared | euweather places carried (when the carrier is on); weather history **built, in the background** | family places list; eumaps saved places; location timeline in eumaps |
 | §5.3 people | not started (open question 1) | |
@@ -526,7 +526,7 @@ Every section of [INTEGRATION.md](INTEGRATION.md), and where it stands.
 | §5.5 device link | **planned** ([DEVICE_LINK.md](DEVICE_LINK.md)); owner: eusync (Jim, 2026-11-18) | L0–L5 |
 | §5.6–5.9 weather that acts, euview viewer, files that travel, reading | not started | capture and links are in place for them |
 | §5.10 family search | not started | |
-| §5.11 eulock additions | not started (eulock v1 stands alone) | |
+| §5.11 eusafe additions | not started (eusafe v1 stands alone) | |
 | §5.12 housekeeping | `isEuFamily` and signatures **fixed**; one notification listener: open question 2 | |
 | §10.2 concepts built twice | holding interruptions: **one owner now** (eumessages; euhome stopped following rooms); reminding: answer-later → eumeter reminder **built**; charts: one week-by-hour drawing **built** | people grid on the shared grid (stage 9), one device name (`eusuite/family/devices`), one theme setting |
 | §10.3 plumbing | `eu-common` / `eu-desk` **built** (safe write, CSV, conflict names, matcher, single instance and socket) | moving every old copy onto them is gradual, done when each file is touched |

@@ -108,11 +108,53 @@ class EuCommonTest {
     @Test fun familyKnowsEveryApp() {
         assertTrue(EuApps.isFamily("com.eumeter.eumessages"))
         assertTrue(EuApps.isFamily("/usr/bin/eubrowser"))
-        assertTrue(EuApps.isFamily("eulock.desktop"))
+        assertTrue(EuApps.isFamily("eusafe.desktop"))
         assertFalse(EuApps.isFamily("org.mozilla.firefox"))
         assertEquals(EuApps.EUHOME, EuApps.byPackage("com.eumeter.eulock"))
-        assertEquals(EuApps.EULOCK, EuApps.byPackage("com.eumeter.keys"))
+        assertEquals(EuApps.EUSAFE, EuApps.byPackage("com.eumeter.keys"))
         assertEquals(13, EuApps.ALL.map { it.name }.toSet().size)
+    }
+
+    /** eulock → eusafe, euclock → eutime (2026-11-22): what was written under the old names still means the app. */
+    @Test fun aFormerNameIsTheRenamedApp() {
+        assertEquals(EuApps.EUSAFE, EuApps.byName("eulock"))
+        assertEquals(EuApps.EUTIME, EuApps.byName("euclock"))
+        assertEquals(EuApps.EUTIME, EuApps.byName("EuClock"))
+        assertEquals(EuApps.EUSAFE, EuApps.byName("eusafe"))
+        assertEquals(EuApps.EUTIME, EuApps.byProgram("euclock"))
+        assertEquals("eutime", EuApps.current("euclock"))
+        assertEquals("eumaps", EuApps.current("eumaps"))
+        assertEquals("nobody", EuApps.current("nobody"))
+        assertEquals(listOf("eutime", "euclock"), EuApps.everNamed("eutime"))
+        assertEquals(listOf("eusafe", "eulock"), EuApps.everNamed("eulock"))
+        assertEquals(listOf("eufiles"), EuApps.everNamed("eufiles"))
+        assertTrue(EuApps.isFamily("euclock.desktop"))
+        assertTrue(EuApps.isFamily("/opt/eulock/bin/eulock"))
+        // no app is CALLED by a former name, and none is a current one's
+        assertTrue(EuApps.ALL.none { it.name in EuApps.FORMER_NAMES.keys })
+        assertTrue(EuApps.FORMER_NAMES.values.all { v -> EuApps.ALL.any { it.name == v } })
+        // the ids Android knows them by did not move
+        assertEquals("com.eumeter.keys", EuApps.EUSAFE.androidPackage)
+        assertEquals("com.eumeter.euclock", EuApps.EUTIME.androidPackage)
+        assertEquals(EuApps.EUTIME, EuApps.byPackage("com.eumeter.euclock"))
+        // euhome's id is the word "eulock" too, and it is still euhome
+        assertEquals(EuApps.EUHOME, EuApps.byPackage("com.eumeter.eulock"))
+        // what eusync carries stays where it was first carried
+        assertEquals("eulock", EuApps.EUSAFE.carryName)
+        assertEquals("euclock", EuApps.EUTIME.carryName)
+        assertEquals("euweather", EuApps.EUWEATHER.carryName)
+    }
+
+    @Test fun aLinkWrittenBeforeTheRenameOpensTheRenamedApp() {
+        val old = EuLink.parse("eu://euclock/item/abc?label=Morning")!!
+        assertEquals("eutime", old.app)
+        assertEquals(EuApps.EUTIME, old.target)
+        assertEquals("abc", old.id)
+        assertEquals("Morning", old.label)
+        // written again, it carries the name of today
+        assertEquals("eu://eutime/item/abc?label=Morning", old.format())
+        assertEquals(EuApps.EUSAFE, EuLink.parse("eu://eulock/entry/1")!!.target)
+        assertEquals(EuApps.EUTIME, EuLink.parse("eu://eutime/run/7")!!.target)
     }
 
     // ── EuLink ──

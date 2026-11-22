@@ -28,7 +28,7 @@ lay() { # lay <from> <to>
 lay "$LAYER/policies.json"  "$FX/distribution/policies.json"
 lay "$LAYER/autoconfig.js"  "$FX/defaults/pref/autoconfig.js"
 lay "$LAYER/eubrowser.cfg"  "$FX/eubrowser.cfg"
-# eulock filling: the module eubrowser.cfg loads, beside the engine (page
+# eusafe filling: the module eubrowser.cfg loads, beside the engine (page
 # processes may read only from there). Inert until its switch is on.
 for f in "$LAYER"/eulock/*.sys.mjs; do lay "$f" "$FX/eubrowser-eulock/$(basename "$f")"; done
 # eumessages sending: the same way (inert until its switch is on).

@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""End-to-end test of eubrowser's eulock filling, in a real (headless) Firefox.
+"""End-to-end test of eubrowser's eusafe filling, in a real (headless) Firefox.
 
 Lays the layer onto a COPY of the installed engine (your eubrowser install
 and profile are never touched), serves a test login page on 127.0.0.1, and
-plays eulock with a fake agent on the socket that answers the bridge
-protocol (the real one is tested by eulock-desktop's BridgeTest). Then:
+plays eusafe with a fake agent on the socket that answers the bridge
+protocol (the real one is tested by eusafe-desktop's BridgeTest). Then:
 
   1. switch ON:  toolbar button + Ctrl+\\ exist, the list opens under the
      focused username box, choosing the login fills the page, and changing
-     the password then signing in shows the save bar, whose Save reaches eulock;
+     the password then signing in shows the save bar, whose Save reaches eusafe;
   2. switch OFF: no button, no key, no list — eubrowser is plain Firefox.
 
     python3 eubrowser/desktop/tests/eulock_fill_test.py [--engine DIR] [--keep]
 
-With --runtime DIR it talks to a REAL eulock listening in DIR/eulock/agent.sock
-instead of the fake (eulock-desktop's EubrowserEndToEndTest does this), runs
+With --runtime DIR it talks to a REAL eusafe listening in DIR/eusafe/agent.sock
+instead of the fake (eusafe-desktop's EubrowserEndToEndTest does this), runs
 only the switch-ON pass, and prints the page's URL so the caller can check
-what eulock now holds.
+what eusafe now holds.
 """
 import argparse, http.server, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
@@ -81,7 +81,7 @@ def run(engine, work, on, real_runtime=None, port=0):
         runtime, agent = real_runtime, None
     else:
         runtime = os.path.join(work, "run-%s" % on); os.makedirs(runtime)
-        agent = fake_agent(os.path.join(runtime, "eulock", "agent.sock"), seen)
+        agent = fake_agent(os.path.join(runtime, "eusafe", "agent.sock"), seen)
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Page)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     profile = os.path.join(work, "profile-%s" % on); os.makedirs(profile)
@@ -109,7 +109,7 @@ def run(engine, work, on, real_runtime=None, port=0):
     if agent: agent.close()
     srv.shutdown()
     if os.environ.get("EULOCK_TEST_LOG"):
-        print("\n".join(l for l in p.stdout.decode(errors="replace").splitlines() if "eulock" in l.lower() or "Error" in l)[-6000:])
+        print("\n".join(l for l in p.stdout.decode(errors="replace").splitlines() if "eusafe" in l.lower() or "Error" in l)[-6000:])
     if not os.path.exists(result):
         print(p.stdout.decode(errors="replace")[-4000:]); raise SystemExit("no result — Firefox output above")
     return json.load(open(result)), seen
@@ -118,7 +118,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--engine", default=os.path.expanduser("~/.local/share/eubrowser/firefox"))
     ap.add_argument("--keep", action="store_true")
-    ap.add_argument("--runtime", help="use the real eulock listening in RUNTIME/eulock/agent.sock")
+    ap.add_argument("--runtime", help="use the real eusafe listening in RUNTIME/eusafe/agent.sock")
     ap.add_argument("--port", type=int, default=0)
     a = ap.parse_args()
     work = tempfile.mkdtemp(prefix="eulock-fill-test-")
@@ -151,9 +151,9 @@ def main():
             if "error" in r: print(r["error"]); raise SystemExit(1)
             check(r.get("widgetLater") and r.get("keyLater"), "toolbar button and Ctrl+\\ are there")
             check(r.get("inline"), "the list opens under the focused username box")
-            check(any("Test site" in x for x in r.get("rows", [])), "the menu lists eulock's login (%s)" % r.get("rows"))
+            check(any("Test site" in x for x in r.get("rows", [])), "the menu lists eusafe's login (%s)" % r.get("rows"))
             check(r.get("filledTitle") == "filled:me|pw-123", "choosing it fills the page (%s)" % r.get("filledTitle"))
-            check("eulock" in (r.get("saveLabel") or ""), "the save bar shows (%r)" % r.get("saveLabel"))
+            check("eusafe" in (r.get("saveLabel") or ""), "the save bar shows (%r)" % r.get("saveLabel"))
             print("PASS" if not failures else "FAILED: %d" % len(failures))
             sys.exit(1 if failures else 0)
 
@@ -163,12 +163,12 @@ def main():
         ops = [q.get("op") for q in seen]
         check(r.get("widgetLater") and r.get("keyLater"), "toolbar button and Ctrl+\\ are there")
         check(r.get("inline"), "the list opens under the focused username box")
-        check(any("Test site" in x for x in r.get("rows", [])), "the menu lists the login eulock offered")
+        check(any("Test site" in x for x in r.get("rows", [])), "the menu lists the login eusafe offered")
         check(r.get("filledTitle") == "filled:me|pw-123", "choosing it fills username and password (%s)" % r.get("filledTitle"))
-        check("eulock" in (r.get("saveLabel") or ""), "signing in with a changed password shows the save bar (%r)" % r.get("saveLabel"))
+        check("eusafe" in (r.get("saveLabel") or ""), "signing in with a changed password shows the save bar (%r)" % r.get("saveLabel"))
         saves = [q for q in seen if q.get("op") == "save"]
         check(len(saves) == 1 and saves[0].get("password") == "changed-pw" and saves[0].get("user") == "me",
-              "Save hands eulock the new login (%s)" % saves)
+              "Save hands eusafe the new login (%s)" % saves)
         check(all(q.get("token") == "test-token" for q in seen if q.get("op") not in ("status",)), "every request carries the pairing token")
         print("    requests:", ops)
 
@@ -176,7 +176,7 @@ def main():
         r, seen = run(engine, work, False)
         check(not r.get("widgetLater") and not r.get("keyLater"), "no button, no key")
         check(not r.get("inline"), "no list under the login box")
-        check(not seen, "eulock is never even asked (%s)" % [q.get("op") for q in seen])
+        check(not seen, "eusafe is never even asked (%s)" % [q.get("op") for q in seen])
         print("PASS" if not failures else "FAILED: %d" % len(failures))
         sys.exit(1 if failures else 0)
     finally:

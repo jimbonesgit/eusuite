@@ -17,7 +17,7 @@
 #   phone fg                 which activity is in front
 #   phone awake on|off       keep the screen on while plugged in (off = restore)
 #
-# An app that blocks screenshots (eulock) still answers `ui`. A notification
+# An app that blocks screenshots (eusafe) still answers `ui`. A notification
 # sliding in at the top swallows taps there: look before tapping near it.
 ADB="${ADB:-/home/jim/Android/Sdk/platform-tools/adb}"
 SHOTS="${EU_SHOTS:-/tmp/eu-shots}"

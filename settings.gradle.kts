@@ -48,15 +48,15 @@ include(":eumessages-desktop")
 include(":eufiles-desktop")
 // euview desktop: the phone viewer's Linux twin over ui-core's shared viewers (docs/EUVIEW.md).
 include(":euview-desktop")
-// eulock — the keys app (docs/EULOCK.md). Android id com.eumeter.keys: euhome kept com.eumeter.eulock.
-include(":eulock-core")
-include(":eulock-desktop")
-include(":eulock")
+// eusafe — the keys app (docs/EUSAFE.md). Android id com.eumeter.keys: euhome kept com.eumeter.eulock.
+include(":eusafe-core")
+include(":eusafe-desktop")
+include(":eusafe")
 // The family's home-screen widgets: one face, one tone picker (eu-widget-kit/build.gradle.kts).
 include(":eu-widget-kit")
-// euclock — the family's home for time: clock, alarms, timers, stopwatches (docs/EUCLOCK.md).
-include(":euclock")
-// euclock desktop (stage C5): the phone's core/ and shared/ screens compiled as source.
-include(":euclock-desktop")
+// eutime — the family's home for time: clock, alarms, timers, stopwatches (docs/EUTIME.md).
+include(":eutime")
+// eutime desktop (stage C5): the phone's core/ and shared/ screens compiled as source.
+include(":eutime-desktop")
 // euweather desktop: the phone's core/ and shared/ (every screen, the store) compiled as source.
 include(":euweather-desktop")

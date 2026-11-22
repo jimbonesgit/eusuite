@@ -97,7 +97,7 @@ class DesktopRoutinesTest {
         val s = store()
         val mood = Ops.createMetric(s, "Mood", "INTEGER")
         val r = Routine(
-            uid = "r2", name = "After a run", trigger = RoutineTrigger.Family("euclock", "stop"),
+            uid = "r2", name = "After a run", trigger = RoutineTrigger.Family("eutime", "stop"),
             steps = listOf(RoutineStep.Record("s1", mood.getString("uid"), RecordMode.ADD, number = 2.0), RoutineStep.Ask("s2", mood.getString("uid"))),
             createdAt = 1L,
         )
@@ -105,8 +105,8 @@ class DesktopRoutinesTest {
         val notes = mutableListOf<String>()
         val now = System.currentTimeMillis()
         val e = DesktopRoutineEngine(s, notify = { t, _ -> notes += t }, stateFile = File(state, "f.json"), now = { now })
-        assertEquals(listOf(FamilyTriggers.Want("stop")), e.wantedBy("euclock"))
-        val fire = FamilyTriggers.Fire("euclock", "stop", emptyMap(), now, "stop:run1", "Stopwatch stopped")
+        assertEquals(listOf(FamilyTriggers.Want("stop")), e.wantedBy("eutime"))
+        val fire = FamilyTriggers.Fire("eutime", "stop", emptyMap(), now, "stop:run1", "Stopwatch stopped")
         assertEquals(1, e.onFamilyFire(fire))
         assertEquals(0, e.onFamilyFire(fire))   // the same firing again: the ledger
         val entries = s.rows(T.ENTRIES).filter { it.optString("metricUid") == mood.getString("uid") }
@@ -117,7 +117,7 @@ class DesktopRoutinesTest {
         DesktopRoutines.asks.value.forEach { DesktopRoutines.answered(it.id) }
         // deleted: wants nothing
         DesktopRoutines.delete(s, "r2")
-        assertTrue(e.wantedBy("euclock").isEmpty())
+        assertTrue(e.wantedBy("eutime").isEmpty())
         assertNull(DesktopRoutines.get(s, "r2"))
     }
 

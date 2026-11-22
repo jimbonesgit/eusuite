@@ -7,7 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /**
- * ONE ALARM MODEL (2026-11-20): euclock edits eumeter's whole `alarms` array
+ * ONE ALARM MODEL (2026-11-20): eutime edits eumeter's whole `alarms` array
  * and its ring sound, stored exactly where eumeter's own editor stores them.
  */
 class ClockSoundTest {

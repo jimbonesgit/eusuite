@@ -8,7 +8,7 @@ where the spec left them open.
 
 ## How to work here
 
-- eumaps is part of the eu family (eumeter, eusync, euhome, eulock). Lowercase name
+- eumaps is part of the eu family (eumeter, eusync, euhome, eusafe). Lowercase name
   everywhere a person sees it. The family's warm dark theme (ui-core
   `Color.kt`), the brand gradient and the mark built from the dial's parts
   (`art/build_icon.py`). The family's UI rules apply: plain case looks plain,

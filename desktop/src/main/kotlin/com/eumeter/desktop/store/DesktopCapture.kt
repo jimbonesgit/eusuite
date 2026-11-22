@@ -44,13 +44,14 @@ object DesktopCapture {
     private fun save(o: JSONObject) { runCatching { SafeFile.writeText(file, o.toString(), ownerOnly = true) } }
 
     private val _allowed = MutableStateFlow(allowedNow())
-    /** "euclock · entries" → "*", "eumessages" → a reminders tile's uid: what may be added without asking. */
+    /** "eutime · entries" → "*", "eumessages" → a reminders tile's uid: what may be added without asking. */
     val allowed: StateFlow<Map<String, String>> get() = _allowed
     private fun allowedNow(): Map<String, String> = load().let { o -> o.keys().asSequence().associateWith { o.optString(it) } }
 
-    fun entriesAllowed(app: String): Boolean = load().has(app + ENTRIES)
+    // A consent given under an app's former name (euclock, now eutime) still stands: read under every name it had.
+    fun entriesAllowed(app: String): Boolean = load().let { o -> com.eumeter.common.EuApps.everNamed(app).any { o.has(it + ENTRIES) } }
     fun allowEntries(app: String) { save(load().put(app + ENTRIES, "*")); _allowed.value = allowedNow() }
-    fun reminderTarget(app: String): String? = load().optString(app).ifBlank { null }
+    fun reminderTarget(app: String): String? = load().let { o -> com.eumeter.common.EuApps.everNamed(app).firstNotNullOfOrNull { o.optString(it).ifBlank { null } } }
     fun allowReminders(app: String, metricUid: String) { save(load().put(app, metricUid)); _allowed.value = allowedNow() }
     fun revoke(key: String) { save(load().apply { remove(key) }); _allowed.value = allowedNow() }
 

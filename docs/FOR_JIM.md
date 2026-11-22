@@ -4,9 +4,35 @@ Everything that's waiting on you, in one place, in the order I'd do it.
 Each step says what to run or tap, and what you should see.
 Tick things off here (or tell me) and I'll keep this list up to date.
 
-Last updated 2026-11-21.
+Last updated 2026-11-22.
 
 ---
+
+## 0. The rename: eulock is eusafe, euclock is eutime (2026-11-22)
+
+Built and unit-tested, not run on a device or installed.
+
+- **Computer:** run `./install-desktop.sh eusafe eutime` (or the whole
+  family; the old words `eulock` / `euclock` still work as arguments). It
+  stops the old programs, installs `eusafe` and `eutime`, and removes the old
+  packages `eulock` and `euclock` (the program only), saying so. Then start
+  eusafe and eutime from the menu: at first start each renames its old
+  folders (`~/.config/eulock` → `~/.config/eusafe`, `~/.local/share/eulock` →
+  `~/.local/share/eusafe`, the same for euclock → eutime). You should see
+  your vault and your stopwatches exactly as before. If a window says there
+  are folders under both names, nothing was moved: tell me.
+- **eubrowser on the computer:** reinstall it in the same go
+  (`./install-desktop.sh eubrowser`) and restart it: its filling now looks
+  for eusafe (`$XDG_RUNTIME_DIR/eusafe/agent.sock`). The connection you
+  allowed and its switches are kept.
+- **Phone:** run `./install-phone.sh` for the WHOLE family once (eumeter and
+  eutime talk through a door named for the app, so both must be the new
+  build; one without the other falls back to "eumeter isn't on this phone").
+  eusafe and eutime update in place: same vault, same alarms, same icon
+  position, the fingerprint and PIN, the autofill choice and the launcher
+  shortcuts all stand. Only the name under the icon changes.
+- Old `eu://euclock/…` links (tiles, notes) still open eutime. Nothing in
+  the record is rewritten.
 
 ## 1. Picks and decisions (a minute each)
 
@@ -14,7 +40,7 @@ Settled 2026-11-21 (built): euview marks up PDFs; euview may keep playing
 audio behind the lock screen (asked once, never again if you say no); room
 captures go to the main record by default; routines have "Run now" and a
 home tile; Done on an early "also" nudge leaves the real reminder coming;
-eulock keeps an unsaved entry through the 30 s lock; live feeds start with
+eusafe keeps an unsaved entry through the 30 s lock; live feeds start with
 the biggest cities, then Germany and Europe (§2); euweather's rain cut-off
 is a setting. Routines' app blocks (built, `docs/ROUTINES.md` §8): Android's
 Settings always opens, so euhome can always be switched off; a firm block's

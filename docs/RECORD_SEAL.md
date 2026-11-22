@@ -1,13 +1,13 @@
 # Sealing the record (design + codec, 2026-11-18) — BUILT, NOT DEPLOYED
 
-Jim, 2026-11-18: sealed versioned backups first ([EULOCK_PROTECT.md](EULOCK_PROTECT.md)),
+Jim, 2026-11-18: sealed versioned backups first ([EUSAFE_PROTECT.md](EUSAFE_PROTECT.md)),
 and "work in how to seal the record, built but not deployed — behind a
 developer/testing switch that is off and hidden". This is that: the format,
-the codec and its fault tests in `eulock-core` (`core/seal/RecordSeal.kt`,
+the codec and its fault tests in `eusafe-core` (`core/seal/RecordSeal.kt`,
 `RecordSealTest`). **No app reads or writes a sealed record.** Nothing in
 eumeter's storage, eusync or any screen calls it.
 
-It builds on [EULOCK.md](EULOCK.md) §5–§9 and keeps every rule there: never
+It builds on [EUSAFE.md](EUSAFE.md) §5–§9 and keeps every rule there: never
 forced, manual until trusted, eusync never holds a content key, a lost key
 is lost data.
 
@@ -19,7 +19,7 @@ is lost data.
 | Journal rows (`journal/<writer>.jsonl`) | yes, line by line (`ER1 …`) | append-only must stay append-only |
 | Journal header line | no (plain JSON, marked `"seal":"ER1"`, key id) | an older app must refuse the file, not read it as empty |
 | Writer ids and row stamps in journal lines | no | eusync's gap detection and the watermarks work without a key |
-| File and folder names, sizes, times | no | a sync tool needs them; they show activity patterns (EULOCK.md §10) |
+| File and folder names, sizes, times | no | a sync tool needs them; they show activity patterns (EUSAFE.md §10) |
 | Room folder names | no (they are uids) | the room's NAME is a row inside, sealed |
 
 Distinct names (`.enc`, `ER1`) mean an older reader never mistakes a sealed
@@ -44,17 +44,17 @@ the backups use. Nothing new.
 
 ## 3. Keys
 
-All derived from the phrase, as every eulock key (salt `eulock/v1`):
+All derived from the phrase, as every eusafe key (salt `eulock/v1`):
 
 - main record ("room zero"): info `record-key`;
 - a **personal** room: info `room-key/<roomUid>`, so each room has its own key
   and one room's key opens nothing else;
 - a **shared** room: a random key wrapped to each member (envelopes). This
-  needs the public-key parts (EULOCK.md §5–6, Tink, Jim's call). It is
+  needs the public-key parts (EUSAFE.md §5–6, Tink, Jim's call). It is
   **not built**; `RecordKey.forSharedRoom` is where it plugs in.
 
-Keys live in memory only, handed to eumeter by eulock while a thing is
-unlocked ("eumeter locks, eulock opens"). The handing over (phone seam
+Keys live in memory only, handed to eumeter by eusafe while a thing is
+unlocked ("eumeter locks, eusafe opens"). The handing over (phone seam
 `KEY_SEAM`, desktop agent socket) is **not built**.
 
 ## 4. How eumeter would read and write through it
@@ -74,7 +74,7 @@ today, so:
   family's SafeFile rule.
 - **The phone** keeps every row in `eumeter.db` (app sandbox) and projects
   the folder. Sealing protects the folder (Drive, shared storage); the
-  database stays a gate in the app (EULOCK.md §9, "phone lock depth").
+  database stays a gate in the app (EUSAFE.md §9, "phone lock depth").
 - **Projections** (standing-notes/*.md, quick-notes/) are switched off in a
   sealed record or room: they would be plain copies.
 
@@ -91,7 +91,7 @@ plain ones.
 
 **Protects**: someone in the Drive/Google account or on the WebDAV server;
 other phone apps reading shared storage; a stolen laptop's disk (with the
-desktop record sealed and eulock locked); a backup or USB copy of the folder.
+desktop record sealed and eusafe locked); a backup or USB copy of the folder.
 
 **Does not protect**: malware running as the person on an unlocked desktop;
 a compromised eu app; someone holding the 24 words or an unlocked device;
@@ -103,7 +103,7 @@ phone's private database (a gate, see §4).
 - **Plain → sealed** (`migrateIn`): file by file; each sealed copy is written
   whole, read back and compared before its plain file is removed. Journals:
   the live journal starts a new sealed segment; old plain segments are sealed
-  the same way. The folder gets a format mark first (EULOCK.md §7), so every
+  the same way. The folder gets a format mark first (EUSAFE.md §7), so every
   older app refuses it rather than reading it as empty.
 - **Sealed → plain** (`migrateOut`): the reverse, plain copy first.
 - **While a device is offline**: it meets a folder whose format it doesn't
@@ -123,16 +123,16 @@ phone's private database (a gate, see §4).
 ## 9. The developer switch
 
 `RecordSealDev.enabled()`: true only when the JVM property
-`eu.recordSeal.dev=on` is set **and** the file `~/.config/eulock/record-seal-dev`
+`eu.recordSeal.dev=on` is set **and** the file `~/.config/eusafe/record-seal-dev`
 exists. No screen, no default, and no app reads it yet. It is the one place a
 test build would turn sealing on, for a throwaway folder only.
 
 ## 10. What remains before it could be deployed
 
-1. **Format guard in every app** (EULOCK.md §7, step 1): eumeter phone and
+1. **Format guard in every app** (EUSAFE.md §7, step 1): eumeter phone and
    desktop, eusync phone and desktop refuse a folder with an unknown format
    mark — shipped one release before anything is sealed.
-2. **Key handover**: eulock ⇄ eumeter (phone `KEY_SEAM` call, desktop agent
+2. **Key handover**: eusafe ⇄ eumeter (phone `KEY_SEAM` call, desktop agent
    socket), unlock sessions with time-outs, keys in memory only.
 3. **eumeter's storage**: route the desktop's folder reads/writes
    (`DesktopStore`, the journal writer, standing notes, rooms) and the phone's
@@ -144,8 +144,8 @@ test build would turn sealing on, for a throwaway folder only.
 6. **eusync**: carry `.enc` / `ER1` untouched (it already treats them as
    bytes; to be proven in its sync suite), name sealed rows in its digest as
    "sealed" without opening them.
-7. **The test matrix** of EULOCK.md §7 (wrong key, cut-off, mixed epochs,
+7. **The test matrix** of EUSAFE.md §7 (wrong key, cut-off, mixed epochs,
    older app meets a sealed folder, killed mid-write, offline switch), then
    first use in an unimportant private room, by hand.
 8. Recover.java learns `.enc` and `ER1`, so the words + folder still recover
-   everything without eulock.
+   everything without eusafe.

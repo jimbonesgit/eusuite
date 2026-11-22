@@ -48,8 +48,23 @@ class FamilyTriggersTest {
         assertTrue(FamilyTriggers.matches("eumaps", "arrive", mapOf("place" to "home"), fire()))
         assertFalse(FamilyTriggers.matches("eumaps", "arrive", mapOf("place" to "work"), fire()))
         assertFalse(FamilyTriggers.matches("eumaps", "leave", mapOf("place" to "home"), fire()))
-        assertFalse(FamilyTriggers.matches("euclock", "arrive", mapOf("place" to "home"), fire()))
+        assertFalse(FamilyTriggers.matches("eutime", "arrive", mapOf("place" to "home"), fire()))
         assertFalse(FamilyTriggers.matches("", "", emptyMap(), fire(app = "", trigger = "")))
+    }
+
+    /** A routine kept in the record under "euclock" still fires when eutime says so; a firing from an older euclock still runs a routine written today. */
+    @Test fun aRoutineUnderAFormerNameStillFires() {
+        val stop = fire(app = "eutime", trigger = "stop", params = emptyMap(), id = "stop:run1")
+        assertTrue(FamilyTriggers.matches("euclock", "stop", emptyMap(), stop))
+        assertTrue(FamilyTriggers.matches("eutime", "stop", emptyMap(), stop))
+        assertTrue(FamilyTriggers.matches("eutime", "stop", emptyMap(), fire(app = "euclock", trigger = "stop", params = emptyMap())))
+        assertFalse(FamilyTriggers.matches("eulock", "stop", emptyMap(), stop))
+        // read off the wire, the old name is the app of today, and it is its own
+        val read = FamilyTriggers.parseFire(FamilyTriggers.toJson(fire(app = "euclock", trigger = "stop", params = emptyMap())).toString())!!
+        assertEquals("eutime", read.app)
+        assertEquals(Verdict.OK, FamilyTriggers.vet(read, EuApps.EUTIME, EuApps.EUMETER, now))
+        assertEquals(Verdict.OK, FamilyTriggers.vet(fire(app = "euclock", trigger = "stop"), EuApps.EUTIME, EuApps.EUMETER, now))
+        assertEquals("eutime", FamilyTriggers.parseOffers("""{"app":"euclock","triggers":[{"id":"stop"}]}""")!!.app)
     }
 
     @Test fun anyOrUnnamedParamTakesEveryValue() {
@@ -71,8 +86,8 @@ class FamilyTriggersTest {
 
     @Test fun acceptsOnlyFromTheAppItClaims() {
         assertEquals(Verdict.OK, FamilyTriggers.vet(fire(), EuApps.EUMAPS, EuApps.EUMETER, now))
-        // euclock can't fire eumaps' trigger: the caller is named by the system, not the firing
-        assertEquals(Verdict.NOT_ITS_OWN, FamilyTriggers.vet(fire(), EuApps.EUCLOCK, EuApps.EUMETER, now))
+        // eutime can't fire eumaps' trigger: the caller is named by the system, not the firing
+        assertEquals(Verdict.NOT_ITS_OWN, FamilyTriggers.vet(fire(), EuApps.EUTIME, EuApps.EUMETER, now))
         assertEquals(Verdict.NOT_FAMILY, FamilyTriggers.vet(fire(), null, EuApps.EUMETER, now))
         assertEquals(Verdict.FROM_SELF, FamilyTriggers.vet(fire(app = "eumeter"), EuApps.EUMETER, EuApps.EUMETER, now))
     }
@@ -92,7 +107,7 @@ class FamilyTriggersTest {
         // two devices (or a re-delivery) seeing the same event: same slot → same derived entry uid
         assertEquals(FamilyTriggers.slotLabel(fire(at = now)), FamilyTriggers.slotLabel(fire(at = now + 5_000)))
         assertNotEquals(FamilyTriggers.slotLabel(fire(id = "a")), FamilyTriggers.slotLabel(fire(id = "b")))
-        assertNotEquals(FamilyTriggers.slotLabel(fire(app = "euclock")), FamilyTriggers.slotLabel(fire()))
+        assertNotEquals(FamilyTriggers.slotLabel(fire(app = "eutime")), FamilyTriggers.slotLabel(fire()))
     }
 
     @Test fun ledgerDropsRepeatsAndForgetsOldOnes() {

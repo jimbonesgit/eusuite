@@ -622,8 +622,8 @@ class Store(val home: File) {
     }
 
     /**
-     * Everything kept, as a tar for eulock's sealed backups
-     * (docs/EULOCK_PROTECT.md): a consistent snapshot of messages.db (VACUUM
+     * Everything kept, as a tar for eusafe's sealed backups
+     * (docs/EUSAFE_PROTECT.md): a consistent snapshot of messages.db (VACUUM
      * INTO, SQLite's own), the pictures, faces and settings — file by file,
      * never whole in memory. Under "data/", which is what a restore puts back.
      */

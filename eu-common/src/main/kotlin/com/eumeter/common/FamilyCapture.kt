@@ -12,7 +12,7 @@ import org.json.JSONObject
  * reply waiting while the person answers.
  *
  *  - kind [KIND_ENTRY]: a length of time ([KEY_SECS] > 0) for a DURATION
- *    metric — euclock's stopwatch run or lap. [KEY_AT] = when it ended (the
+ *    metric — eutime's stopwatch run or lap. [KEY_AT] = when it ended (the
  *    entry's time), [KEY_START] for the note's line, [KEY_METRIC] = a uid
  *    eumeter gave before, [KEY_NAME] = what a new metric would be called,
  *    [KEY_NOTE]. Reply: `{ok, metric, metricName}`.

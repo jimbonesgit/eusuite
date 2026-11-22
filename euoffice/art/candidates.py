@@ -181,7 +181,7 @@ def family():
     fam = _EUMAIL_FAMILY()
     m12 = os.path.join(REPO, 'eumail', 'android', 'layer', 'res', 'drawable', 'eu_mark_placeholder.xml')
     if os.path.exists(m12):
-        fam.append(('eumail', E._euclock().vector_to_svg(m12, 'feumail')))
+        fam.append(('eumail', E._eutime().vector_to_svg(m12, 'feumail')))
     return fam
 
 

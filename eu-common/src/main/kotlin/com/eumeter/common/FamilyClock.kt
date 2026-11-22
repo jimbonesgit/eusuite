@@ -4,18 +4,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * EUCLOCK ⇄ EUMETER: everything that rings, read and changed through the
- * seam (docs/EUCLOCK.md §1–§4; INTEGRATION.md §10.1 "Basics alone, richer
+ * EUTIME ⇄ EUMETER: everything that rings, read and changed through the
+ * seam (docs/EUTIME.md §1–§4; INTEGRATION.md §10.1 "Basics alone, richer
  * together", Jim 2026-11-20).
  *
  * eumeter keeps the record and THE ONE RINGING ENGINE on a phone: its ALARM,
- * TIMER and REMINDER metrics, rung by its alarm path. euclock is the richer
+ * TIMER and REMINDER metrics, rung by its alarm path. eutime is the richer
  * home and editor for them. It never schedules anything of eumeter's itself:
  * it asks eumeter's door, eumeter changes its own metric config, and its own
  * engine re-arms from that as after any save.
  *
  * This file is the SHAPE both sides read and write (plain Kotlin + org.json,
- * tested on the JVM). The ops, answered by eumeter to euclock alone (the
+ * tested on the JVM). The ops, answered by eumeter to eutime alone (the
  * caller as Android names it, signed alike):
  *
  *  - [OP_LIST]    arg "<fromMs>..<toMs>" → [Listing]: every live alarm,
@@ -25,27 +25,27 @@ import org.json.JSONObject
  *  - [OP_ARM]     arg `{uid, on, index?}` → `{ok}`: the arm switch (index =
  *                 one line of a reminder set).
  *  - [OP_DELETE]  arg `{uid}` → `{ok}`: ARCHIVED in eumeter (it comes back
- *                 from eumeter's archive; nothing is lost). euclock asks first.
+ *                 from eumeter's archive; nothing is lost). eutime asks first.
  *  - [OP_TIMER]   arg [TimerAct] → `{ok, uid}`: start / pause / resume /
  *                 stop / discard / extend a TIMER metric's run, or `quick`:
- *                 a countdown of [TimerAct.secs] on one of euclock's quick
+ *                 a countdown of [TimerAct.secs] on one of eutime's quick
  *                 timers, kept in eumeter as TIMER metrics with no tile, so
  *                 it rings through eumeter's alarm path like any timer.
  *  - [OP_ANSWERS] arg "<fromMs>..<toMs>" → [Answer] rows: each alarm ring in
  *                 the window — answered or not, how fast, how many snoozes
- *                 (euclock's data page).
+ *                 (eutime's data page).
  *  - [OP_METRICS] arg [MetricsAsk] → [MetricChoice] list: eumeter's DURATION
  *                 metrics in the order they live (home page by page, then
- *                 cabinets, then no tile — never A–Z), for euclock's picker;
+ *                 cabinets, then no tile — never A–Z), for eutime's picker;
  *                 or a NEW duration metric by name (no tile).
  *  - [OP_ENTRY]   arg [FamilyCapture.Entry] JSON with its metric → `{ok, uid}`:
  *                 one run of a stopwatch TIED to that metric, logged by
  *                 eumeter's own entry path (which decides the room). The
- *                 person chose the metric in euclock's picker; that is the
- *                 consent, so nothing asks again (docs/EUCLOCK.md §8).
+ *                 person chose the metric in eutime's picker; that is the
+ *                 consent, so nothing asks again (docs/EUTIME.md §8).
  *
  * Replies carry their JSON under [KEY_JSON]. A null reply means "absent"
- * (eumeter not installed, older, or the caller not euclock) — euclock then
+ * (eumeter not installed, older, or the caller not eutime) — eutime then
  * runs its own plain engine (C4).
  */
 object FamilyClock {
@@ -61,7 +61,7 @@ object FamilyClock {
 
     const val KEY_JSON = "json"
 
-    /** The config key that marks one of euclock's quick timers in eumeter (a TIMER metric with no tile). */
+    /** The config key that marks one of eutime's quick timers in eumeter (a TIMER metric with no tile). */
     const val QUICK_KEY = "euclockQuick"
 
     enum class Kind { ALARM, TIMER, REMINDER;
@@ -69,7 +69,7 @@ object FamilyClock {
     }
 
     /**
-     * ONE TIME OF DAY an alarm rings at, in the shape euclock edits:
+     * ONE TIME OF DAY an alarm rings at, in the shape eutime edits:
      *  - [once] true: a one-off — on [date] ("yyyy-MM-dd") when given, else
      *    the next time the clock reads it; it switches itself off after.
      *  - [days] empty and not once: every day.
@@ -183,7 +183,7 @@ object FamilyClock {
         val next: Long?,
         /** Every ring inside the asked window, in time order. */
         val rings: List<Long> = emptyList(),
-        /** The times euclock can edit ([Time]). */
+        /** The times eutime can edit ([Time]). */
         val times: List<Time> = emptyList(),
         /** How many of its times are richer than [Time] (kept as they are by every edit). */
         val other: Int = 0,
@@ -196,7 +196,7 @@ object FamilyClock {
         val presets: List<Long> = emptyList(),
         val stopwatch: Boolean = false,
         val run: Run? = null,
-        /** One of euclock's quick timers (no tile in eumeter). */
+        /** One of eutime's quick timers (no tile in eumeter). */
         val quick: Boolean = false,
         /** Reminder: its lines, and whether it is a set ("manager") rather than one reminder. */
         val lines: List<Line> = emptyList(),
@@ -207,7 +207,7 @@ object FamilyClock {
          * ONE ALARM MODEL (Jim, 2026-11-20: "they are shared and the same"):
          * the alarm's stored `alarms` array exactly as eumeter keeps it (JSON
          * array text) — every kind of time, the richer ones included — so
-         * euclock edits it with eumeter's own fields (ui-core AlarmFormFields)
+         * eutime edits it with eumeter's own fields (ui-core AlarmFormFields)
          * and nothing is a subset. Blank from an older eumeter: [times] then.
          */
         val alarms: String = "",
@@ -292,7 +292,7 @@ object FamilyClock {
     /**
      * A CREATE OR A CHANGE ([OP_EDIT]). Null fields are left as they are
      * (on a create: eumeter's defaults). [times] replaces only the times
-     * euclock can edit; eumeter's richer ones ([Item.other]) stay.
+     * eutime can edit; eumeter's richer ones ([Item.other]) stay.
      */
     data class Edit(
         val uid: String? = null,
@@ -355,7 +355,7 @@ object FamilyClock {
     }
 
     /**
-     * ONE OF EUMETER'S DURATION METRICS, as euclock's picker lists it
+     * ONE OF EUMETER'S DURATION METRICS, as eutime's picker lists it
      * ([OP_METRICS]): its record uid, its name, and WHERE IT LIVES ("Home ·
      * page 1", a cabinet's path, "No tile") — the picker's groups, in the
      * order eumeter gives them.
@@ -390,7 +390,7 @@ object FamilyClock {
     }
 
     /** [OP_ENTRY]'s arg: the capture `entry` shape, its metric named (an entry for a tie always names one). */
-    fun entryJson(e: FamilyCapture.Entry): String = e.toJson(EuApps.EUCLOCK.name).toString()
+    fun entryJson(e: FamilyCapture.Entry): String = e.toJson(EuApps.EUTIME.name).toString()
 
     /** An [OP_ENTRY] arg read back; null unless it is an entry that names its metric. */
     fun parseEntry(text: String?, now: Long = System.currentTimeMillis()): FamilyCapture.Entry? = runCatching {
@@ -427,7 +427,7 @@ object FamilyClock {
         }
     }
 
-    /** One alarm ring, for euclock's data page ([OP_ANSWERS]). [outcome]: "off", "missed" or "did-not-ring". */
+    /** One alarm ring, for eutime's data page ([OP_ANSWERS]). [outcome]: "off", "missed" or "did-not-ring". */
     data class Answer(val uid: String, val name: String, val at: Long, val outcome: String, val latencySecs: Long?, val snoozes: Int) {
         val answered: Boolean get() = outcome == "off"
         fun toJson(): JSONObject = JSONObject().apply {
@@ -451,18 +451,18 @@ object FamilyClock {
 
     /**
      * THE SOUND LIBRARY OF THE APP THAT RINGS ([OP_SOUND], answered by eumeter to
-     * euclock alone; NOT in [OPS], which the desktop door also answers). A
+     * eutime alone; NOT in [OPS], which the desktop door also answers). A
      * custom sound is copied into eumeter's own store, never left as a grant
-     * euclock holds:
+     * eutime holds:
      *
      *  - call `clock-sound` arg `{"do":"list"}` → [KEY_JSON] = [SoundInfo] list:
      *    every sound eumeter keeps, so both pickers show one library.
      *  - call `clock-sound` arg `{"do":"has","ref":"eusound:<hash>.<ext>"}` →
      *    `{"have":bool}`.
-     *  - the audio itself STREAMS through a pipe (never a Bundle), as eulock's
+     *  - the audio itself STREAMS through a pipe (never a Bundle), as eusafe's
      *    backups do: `content://com.eumeter.eumeter.family/sound/<hash>.<ext>?name=…`
      *    opened "w" hands eumeter a sound (kept only if its bytes hash to the
-     *    name), opened "r" reads one of eumeter's (euclock's preview).
+     *    name), opened "r" reads one of eumeter's (eutime's preview).
      */
     const val OP_SOUND = "clock-sound"
 

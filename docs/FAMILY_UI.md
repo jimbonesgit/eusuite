@@ -10,7 +10,7 @@ Shared code, so the values are not copied by hand:
 
 | What | Where | Who uses it |
 |---|---|---|
-| The colours themselves (`EuPalette`: grounds, amber, text, the mark's orange → amber) | `eu-look/kotlin/com/eumeter/look/EuPalette.kt` | every theme reads them: the family theme, eumeter's `ui-core/…/theme/Color.kt`, eulock's, eusync's `EuColors`, eumessages' |
+| The colours themselves (`EuPalette`: grounds, amber, text, the mark's orange → amber) | `eu-look/kotlin/com/eumeter/look/EuPalette.kt` | every theme reads them: the family theme, eumeter's `ui-core/…/theme/Color.kt`, eusafe's, eusync's `EuColors`, eumessages' |
 | Palette roles, type scale, shapes (`EuFamilyTheme`, `EuFamily { }`) | `eu-look/kotlin/com/eumeter/look/EuFamilyTheme.kt` | euview, eufiles, eumessages, eusync (phone and desktop), euhome, euweather |
 | Bar, settings rows, confirm dialog, one-line label, icon names (`EuTopBar`, `EuSection`, `EuSwitchRow`, `EuNavRow`, `EuConfirm`, `EuLabel`, `EuDeleteIcon`, `EuIcons`, `EuGearMenu`, `EuGearMenuItems`, `Modifier.euBarBleed`) | `eu-look/kotlin/com/eumeter/look/EuFamilyParts.kt` | the same; eumeter (phone and desktop) uses `EuLabel`, `EuNavRow`, `EuSwitchRow`, `EuGearMenuItems` and `euBarBleed` on its own theme |
 | The tide: grounds follow the day and the seasons (`EuTide`; applied by `EuFamily` and eumeter's two themes). Each app keeps its own switch (`EuTones` + `EuTonesRow` in its appearance settings, stored by eu-seam / eu-desk `TonesPref`, bound before the first frame); eumeter's "Apply to all family apps" sets every app's switch once (seam method / socket op `tones`, eumeter only; `TonesFamily` in eu-common) | `eu-look/kotlin/com/eumeter/look/EuTide.kt`, `EuTones.kt` | every family app but eumaps and eubrowser |
@@ -25,9 +25,9 @@ All of it lives in **`eu-look/`** (package `com.eumeter.look`, since
 (`srcDir("../eu-look/kotlin")`; the desktop apps that take ui-core as a jar
 get it with ui-core). It needs only Compose, Material 3 and Material's core
 icons. Before, five apps copied three files out of ui-core at build time
-and eulock, eusync and eumessages kept the colour values by hand.
+and eusafe, eusync and eumessages kept the colour values by hand.
 
-Each theme still decides its own ROLES — eulock outlines text fields in a
+Each theme still decides its own ROLES — eusafe outlines text fields in a
 visible `#5A4E44` and tints "selected" with the accent, where the family
 theme uses the subtle divider colour. Bringing those in line is a design
 call, not a copy to remove.
@@ -59,7 +59,7 @@ call, not a copy to remove.
   off switch's thumb and border in `outline`, which in the dark palette is
   the divider colour: 1.3:1 on a surface, all but invisible. Every switch
   in the family is therefore `EuSwitch` (`euSwitchColors()` in
-  `EuFamilyParts.kt`; eulock's twin is `LockSwitch`), never a bare Material
+  `EuFamilyParts.kt`; eusafe's twin is `LockSwitch`), never a bare Material
   `Switch`:
 
   | Part | Role | Dark | Light |
@@ -381,7 +381,7 @@ plain, the destructive word in `error`. Only in `HoldToDiscardDialog`,
 where the destructive act is a hold, is the safe act ("Keep …") a tonal
 button.
 
-Examples (as built in eumeter, eusync, euhome, eumessages, eulock and the
+Examples (as built in eumeter, eusync, euhome, eumessages, eusafe and the
 widget kit):
 
 | Button | Where | Class | Why |
@@ -418,25 +418,25 @@ widget kit):
 | Put on home / Put 3 on home | app drawer, apps picked | tonal | adds tiles; each comes off again |
 | Done | a widget's colours page | tonal | one widget; open it again |
 | Import / Use it | "Import layout from …?", "Use …'s arrangement?" | **filled** | repaints a whole arrangement in one press; an arrangement is not recorded data, so it is not question 1 |
-| Restore this version / Make this the current version / Restore (a row) | note versions, eulock history, shelves | text (tonal for eulock's deleted entry) | one item; the version it replaces is kept |
+| Restore this version / Make this the current version / Restore (a row) | note versions, eusafe history, shelves | text (tonal for eusafe's deleted entry) | one item; the version it replaces is kept |
 | Set it up (recommended) / Pick again / Try again | the record-move asks | **filled** | the same commit as "Move record to this phone…": only the folder picker follows |
 | Start the move (recommended) / Continue / Open browser and sign in | eusync's asks | text | opens eumeter, a folder picker that only points, a browser |
 | Start carrying / Use this server | eusync's own-server form (phone, desktop) | **filled** | the last press before the whole record meets what that folder holds; its opener "My own server" stays tonal |
 | Set up / Share this room | eusync's host-a-room form, share ask | text | sharing only offers |
 | Join a room from a folder (no eusync)… | phone rooms | **filled** | the phone's "Link a shared room folder…" |
-| Bring in 12 | desktop's bookmark folders ask; eulock's import preview | **filled** | a batch chosen in one go |
+| Bring in 12 | desktop's bookmark folders ask; eusafe's import preview | **filled** | a batch chosen in one go |
 | Import | eumessages' chat-export page | **filled** | a batch of messages |
 | Choose Signal's main.jsonl | eumessages settings | **filled** | no preview: the file picker is all that is left before a whole history comes in |
 | Send in your mail app / Allow notification access / Choose who goes here | eumessages | tonal | opens another app, a system page, a picker |
-| Show my 24 words / I've written them down / Check | eulock first run | tonal | paging; the warning on the page is not about the press |
-| Choose a folder | eulock first run; Recovery with no folder yet | tonal | first run does not make it filled; points the vault at a folder |
-| Keep it here for now | eulock "Only on this phone?" | **filled** | confirm of a warning |
-| Move to another folder | eulock Recovery | **filled** | the whole vault is copied; only the folder picker follows |
-| Recover | eulock's recover page; its "One slip found" ask | **filled** (one each) | brings a whole vault onto this device |
-| Don't fill + Fill anyway | eulock "Fill it here?" (a login saved for another site) | tonal + text | a warning about harm: the safe answer leads (below) |
-| Unlock / Open / Turn on / Turn off / Use fingerprint / Save | eulock | tonal | the main act of its page; one setting, one entry |
-| Remove | eulock "Remove from this phone?" | text in `error` | this device's vault goes: destructive, never amber |
-| Allow + Don't allow | eulock's browser pairing ask | text + text | an ordinary question |
+| Show my 24 words / I've written them down / Check | eusafe first run | tonal | paging; the warning on the page is not about the press |
+| Choose a folder | eusafe first run; Recovery with no folder yet | tonal | first run does not make it filled; points the vault at a folder |
+| Keep it here for now | eusafe "Only on this phone?" | **filled** | confirm of a warning |
+| Move to another folder | eusafe Recovery | **filled** | the whole vault is copied; only the folder picker follows |
+| Recover | eusafe's recover page; its "One slip found" ask | **filled** (one each) | brings a whole vault onto this device |
+| Don't fill + Fill anyway | eusafe "Fill it here?" (a login saved for another site) | tonal + text | a warning about harm: the safe answer leads (below) |
+| Unlock / Open / Turn on / Turn off / Use fingerprint / Save | eusafe | tonal | the main act of its page; one setting, one entry |
+| Remove | eusafe "Remove from this phone?" | text in `error` | this device's vault goes: destructive, never amber |
+| Allow + Don't allow | eusafe's browser pairing ask | text + text | an ordinary question |
 | Off + Snooze 10 min | ringing alarm or timer (the alarm screen) | **drag targets**, not buttons: Off's hole in `error`, snoozes in outline | the live alarm case: a choice is the bell let go in a hole |
 | Open to turn off or snooze | a ringing alarm's notification | notification action | opens the alarm screen; nothing on the notification ends a sounding alarm |
 | OFF + Log as no response | the alarm screen, snoozed and silent | filled in `error` + text | nothing is sounding |
@@ -492,7 +492,7 @@ What is still open, each with its reason:
   and `›` between the parts of a path ("Work › Invoices"). They are part
   of what is read, not controls; a widget's face is drawn as text by the
   launcher.
-- **eulock first run**: "Choose a folder" is tonal and the main act, "Not
+- **eusafe first run**: "Choose a folder" is tonal and the main act, "Not
   now, keep it on this phone" is the text button beside it, and "Keep it
   here for now" in the "Only on this phone?" warning is filled (confirm of
   a warning). Built on the sensible reading of §10; Jim has not said.
@@ -502,7 +502,7 @@ What is still open, each with its reason:
 **Grids, swept 2026-11-20** (§13). Checked, phone and desktop: eumeter
 (`app/`, `desktop/`, `ui-core/`), eufiles + eufiles-desktop (ui-core
 `filesmanager/`), eumessages + eumessages-desktop, euhome, euweather,
-eulock (+ `eulock-ui`, `eulock-desktop`), euclock + euclock-desktop,
+eusafe (+ `eusafe-ui`, `eusafe-desktop`), eutime + eutime-desktop,
 eumaps/android, euview, eusync + eusync-desktop, `eu-widget-kit`. Searched
 for tile layouts, lazy grids, pagers, page dots, edit modes and arrangers.
 
@@ -523,8 +523,8 @@ for tile layouts, lazy grids, pagers, page dots, edit modes and arrangers.
   here, a dot a place, the add page's plus — marks with meanings, not
   page dots); euview's PDF page thumbnails and eumessages' "Found" pictures
   (galleries of content); eumeter's app chooser, icon picker, a drawer
-  tile's inner pager and the tutorial; chip rows (`FlowRow`) in euclock,
-  eusync and the widget kit. euhome, eulock, eumaps/android and
+  tile's inner pager and the tutorial; chip rows (`FlowRow`) in eutime,
+  eusync and the widget kit. euhome, eusafe, eumaps/android and
   eumessages-desktop draw no grid of tiles.
 - **Brought into line, 2026-11-20 (second pass):**
   - eumeter desktop's edit mode says Done **in the header**, as the phone
@@ -694,7 +694,7 @@ What every list in the family showed before this section, and where it stands.
 | eumessages · inbox filters | own `Chip` (pill, accent border) | All, kinds, unread, to answer, spaces, sources, archived | its own chip | open: to `FilterChip` (the family's filter) — the inbox's look, Jim's call |
 | euweather · every table of figures (`euweather/…/DataTable.kt`) | header text with `↑ ↓` typed beside the word; "By High ↓" above | any column, three-state (its way, the other, the table's own order) | own header, typed arrows | `EuSortHead(…, onClear)` with `EuSorts.cycle`; the summary line draws `EuSortArrow` |
 | euview · folder grid (`euview/…/FolderGrid.kt` 90–103) | text button "Name ↓" + menu (`↑ ↓` typed); own view `IconButton` | name, date, size; list ⇄ grid | own copy | to adopt `EuSortButton` + `EuViewToggle` (euview was being changed by other work on 2026-11-20) |
-| eumessages-desktop, eulock (+ui, desktop), eusync (+desktop), euclock, euhome | — | no list in them is sortable or switches view | — | nothing to change |
+| eumessages-desktop, eusafe (+ui, desktop), eusync (+desktop), eutime, euhome | — | no list in them is sortable or switches view | — | nothing to change |
 | eumaps (web) · results (`index.html` 99–101) | pill buttons "Best match / Nearest / Google rank" | result order | words in pills, no direction | noted only: eumaps is web; it should take the same words and the `ArrowDownward` path when it next changes |
 
 ## 13. Grids: one grid, everywhere
@@ -772,11 +772,11 @@ chip stack would sit under that window).
 | euweather (+ desktop) | "Up to date — updated 5 s ago" | the bar's status line | (c) a status line |
 | euweather (+ desktop) | "Copied 40 rows." under a table's buttons | `DataTable.kt` | (c) a plain line in place |
 | euweather | "X isn't among euweather's places" | `MainActivity` link | (c) arrives with a link, left a toast |
-| euclock | "eumeter didn't open. Is it up to date?" | `Give.kt` | (c) left a toast: no chip host in euclock, one rare failure |
+| eutime | "eumeter didn't open. Is it up to date?" | `Give.kt` | (c) left a toast: no chip host in eutime, one rare failure |
 | euhome | "euhome is switched off…", "This widget has no settings…" | `ActionReceiver`, `WidgetPickActivity` | (c) no screen: toast |
-| eulock phone + desktop | notice bar (inverse surface, ✕, 8 s): copied, imported, refusals | `eulock-ui` `Settings.kt` (`LockModel.notice`) | (b) `EuChip`: up to 4 lines, words selectable, swiped away |
-| eulock phone | autofill notice | `fill/FillActivity.kt` | (b) `EuChip` |
-| eulock phone | code scanner failure | `AndroidPlatform` toast | (c) raised by the camera screen's platform side: toast |
+| eusafe phone + desktop | notice bar (inverse surface, ✕, 8 s): copied, imported, refusals | `eusafe-ui` `Settings.kt` (`LockModel.notice`) | (b) `EuChip`: up to 4 lines, words selectable, swiped away |
+| eusafe phone | autofill notice | `fill/FillActivity.kt` | (b) `EuChip` |
+| eusafe phone | code scanner failure | `AndroidPlatform` toast | (c) raised by the camera screen's platform side: toast |
 | eusync phone + desktop | status tags "hosting", "joined", "drive" | `Theme.kt` `Chip` | (c) tags |
 | eumessages desktop | "Marked N read \| Undo" | `Selecting.kt` | (a) |
 | eumessages desktop | inbox filter `Chip`, link status line | `Main.kt`, `Link.kt` | (c) filters (§12: Jim's call), status line |

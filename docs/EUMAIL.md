@@ -194,7 +194,7 @@ lists) themed by Material 3 XML themes. The family colours reach both
   between them.
 - **eumeter use rows** [layer, M2]: "mail-use" rows (time + account, never
   who or what) via the seam `use`, like eumessages' mirror; opt-in.
-- **Backups via eulock** [layer, M2]: Thunderbird has its own settings
+- **Backups via eusafe** [layer, M2]: Thunderbird has its own settings
   export; mail itself lives on the servers. A seam `backup` of the settings
   export is possible; whether it is worth it is Jim's call.
 - *Not done on purpose:* routing attachments to euview, saving files only

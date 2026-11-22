@@ -173,7 +173,7 @@ is not, what radar cannot see, what thirty days cannot tell).
   conditions, alerts, and every drawing (graph, glyphs, field, year chart).
   A desktop host can compile this directory as it is.
 - `src/main/kotlin/.../shared/` — every SCREEN and the store, compiled by
-  the phone module AND by `euweather-desktop` (as euclock's `shared/`):
+  the phone module AND by `euweather-desktop` (as eutime's `shared/`):
   `Store` (settings through `StorePrefs`, kept answers, history, carry),
   `Screen` (the pages, the top bar, a place's page), `Days`, `Icons`,
   `Overlays` (Add a place, Places, Settings), `Views` (Around, Climate),
@@ -191,7 +191,7 @@ is not, what radar cannot see, what thirty days cannot tell).
   no map — its Map page is the radar round a place, no widgets), `DeskStore` (`~/.local/share/euweather/`: the
   phone's file names, settings in `euweather.properties` beside them, the
   carry folder eusync desktop picks up), `DeskUse` (`use` on the family
-  socket behind the phone's two switches), backup/restore for eulock. Its
+  socket behind the phone's two switches), backup/restore for eusafe. Its
   tests are the phone's JVM tests plus its own (`DeskStoreTest`).
 - `src/test` — unit tests on handwritten answers; nothing touches the network.
 - `src/preview` — `GraphPreviewTest`, rendered through `:desktop`'s test

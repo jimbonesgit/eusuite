@@ -12,7 +12,7 @@ package com.eumeter.ui.time
  * actually started. A ring that set its "playing" flag before knowing this
  * looked healthy while silent, and its guard never rang it again.
  *
- * Plain Kotlin (no Android types): eumeter's fallback player and euclock's
+ * Plain Kotlin (no Android types): eumeter's fallback player and eutime's
  * ring service both walk it.
  */
 object RingChain {

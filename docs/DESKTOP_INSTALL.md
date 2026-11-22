@@ -134,8 +134,8 @@ a clear OutOfMemoryError instead of taking the whole machine down.
 | eusync | 768 MB | 15 MB live at rest. A run carries whole files (data.json, 27 MB) and merges journals as text (two sides + union + output). 768 MB leaves room for a record twice today's size. |
 | eufiles | 768 MB | Folder inventories (one `.jsonl` per device and folder) are read whole and can list a whole home folder. |
 | eumessages | 512 MB | Inbox store + UI. The messengers themselves run in their own processes. |
-| euclock | 384 MB | UI plus its own small store. eumeter's alarms come over the seam, never by reading the record. |
-| eulock | 384 MB | UI plus the vault, which is small. PBKDF2 needs no memory to speak of. |
+| eutime | 384 MB | UI plus its own small store. eumeter's alarms come over the seam, never by reading the record. |
+| eusafe | 384 MB | UI plus the vault, which is small. PBKDF2 needs no memory to speak of. |
 | euweather | 512 MB | UI plus a place's kept answers. Thirty years of daily climate per place, and Explore › Data's tables of several places since 1940, are parsed and held while shown. |
 
 A cap only takes effect when an app is reinstalled from a newly built `.deb`.

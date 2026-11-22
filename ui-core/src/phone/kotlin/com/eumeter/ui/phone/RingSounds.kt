@@ -28,24 +28,24 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 // THE RING SOUND, ONE FOR THE FAMILY ON THE PHONE (Jim, 2026-11-20: "sound
-// picker of course we want in euclock, with the random option like eumeter …
+// picker of course we want in eutime, with the random option like eumeter …
 // dont want duplicating work").
 //
 // PHONE-ONLY SHARED SOURCE. ui-core/src/main is portable (desktop compiles it
 // too) and ringtones are Android's, so this lives beside it in
 // ui-core/src/phone, compiled AS SOURCE by every phone app that rings:
-// eumeter (:app) and euclock. One sound vocabulary, one random pick, one
+// eumeter (:app) and eutime. One sound vocabulary, one random pick, one
 // picker row — the same words, order and behaviour in both apps.
 //
 //  - [AlarmSounds] / [alarmSoundUri]: MOVED HERE UNCHANGED from eumeter's
 //    AlarmEngine.kt (2026-11-20) — eumeter's engine calls exactly the same
-//    code it always did; only where it lives changed. euclock's own engine
+//    code it always did; only where it lives changed. eutime's own engine
 //    (no eumeter on the phone) resolves its rings through the same object.
 //  - [RingSoundRow]: MOVED HERE UNCHANGED from eumeter's ManageScreen.kt; the
 //    preview player is passed in, because eumeter's (AlarmSoundPlayer) is
 //    also its engine's fallback ring and stays where the engine is.
 //  - [RingPreview]: a plain one-shot preview on the alarm stream, for an app
-//    whose ring path has no player of its own to lend (euclock).
+//    whose ring path has no player of its own to lend (eutime).
 
 /**
  * Ring sound: a content URI string, or null for the system default alarm.
@@ -154,7 +154,7 @@ object RingPreview {
 
 /**
  * WHERE A PICKER'S CUSTOM FILES GO and which kept sounds it lists: this app's
- * own store by default (eumeter; euclock alone). euclock provides its
+ * own store by default (eumeter; eutime alone). eutime provides its
  * eumeter-aware library while eumeter is on the phone.
  */
 val LocalRingSoundLibrary = androidx.compose.runtime.staticCompositionLocalOf<RingSoundLibrary> { OwnRingSounds }
@@ -193,7 +193,7 @@ fun RingSoundRow(
     val pickLater by androidx.compose.runtime.rememberUpdatedState(onPick)   // for picks that land after a copy
     val systemSounds = remember { AlarmSounds.library(soundContext) }
     // THE CUSTOM SOUNDS KEPT (copies, RingSoundStore): this app's, or with
-    // euclock the ones eumeter keeps too — one library in both pickers.
+    // eutime the ones eumeter keeps too — one library in both pickers.
     var customsAsked by remember { mutableStateOf(0) }
     val customSounds by androidx.compose.runtime.produceState(emptyList<Pair<String, String>>(), library, customsAsked) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { library.sounds(soundContext) }.getOrDefault(emptyList()) }
@@ -292,7 +292,7 @@ fun RingSoundRow(
                         },
                     )
                 }
-                // THE CUSTOM SOUNDS KEPT, newest first — the same library in eumeter and euclock
+                // THE CUSTOM SOUNDS KEPT, newest first — the same library in eumeter and eutime
                 customSounds.forEach { (title, setting) ->
                     DropdownMenuItem(
                         text    = { EuLabel(title) },

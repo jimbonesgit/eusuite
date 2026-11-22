@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">eulock</string>
-    <string name="fill_with_eulock">Fill with eulock</string>
-    <string name="shortcut_search">Search</string>
-    <string name="shortcut_search_long">Search eulock</string>
-    <string name="shortcut_codes">Codes</string>
-    <string name="shortcut_codes_long">Authenticator codes</string>
-</resources>

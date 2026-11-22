@@ -5,17 +5,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * EUCLOCK'S EDITS, TRANSLATED INTO EUMETER'S OWN CONFIG (docs/EUCLOCK.md;
+ * EUTIME'S EDITS, TRANSLATED INTO EUMETER'S OWN CONFIG (docs/EUTIME.md;
  * the seam shape is eu-common FamilyClock). Pure: config text in, config
  * text out, tested on the JVM (ClockConfigTest). Shared (ui-core) since
  * 2026-11-20: eumeter's phone ClockDoor and its desktop door (ClockDesk)
- * answer euclock from the same code.
+ * answer eutime from the same code.
  *
  * The stored config stays eumeter's and is PATCHED, never rebuilt: every key
- * euclock doesn't speak of (sound, colours, links, routines' marks…) rides
+ * eutime doesn't speak of (sound, colours, links, routines' marks…) rides
  * through untouched, and an alarm's richer times — every N minutes, every N
  * days, days of the month, a random window — are kept exactly as stored,
- * whatever euclock does to the plain times beside them. The ringing engine
+ * whatever eutime does to the plain times beside them. The ringing engine
  * is not touched here at all: it re-arms from the saved metric as after any
  * save in eumeter's own editor.
  */
@@ -96,7 +96,7 @@ object ClockConfig {
         var text = config ?: "{}"
         when (edit.kind) {
             FamilyClock.Kind.ALARM -> {
-                // the whole alarms array (euclock's editor is eumeter's own fields) wins over plain times
+                // the whole alarms array (eutime's editor is eumeter's own fields) wins over plain times
                 val whole = edit.alarms
                 if (whole != null) text = withAlarms(text, whole)
                 else edit.times?.let { text = withAlarmTimes(text, it) }
@@ -142,7 +142,7 @@ object ClockConfig {
     /**
      * eumeter's OWN WORDS for an alarm's times — each one as its editor says
      * it (scheduleSummary: "Daily at 07:30", "Weekly Mo, Fr at 07:00",
-     * "Random 08:00–20:00"), so the lists in euclock read like eumeter.
+     * "Random 08:00–20:00"), so the lists in eutime read like eumeter.
      */
     fun alarmWords(config: String?): String =
         com.eumeter.ui.util.parseAlarmEditItems(config).map { scheduleSummary(it) }.filter { it.isNotBlank() }
@@ -154,7 +154,7 @@ object ClockConfig {
     /**
      * A SINGLE reminder's words and time (eumeter's "single" kind: the tile
      * IS the reminder). A set (manager) is edited in eumeter's own manager;
-     * its lines are only armed from euclock ([FamilyClock.OP_ARM] with an
+     * its lines are only armed from eutime ([FamilyClock.OP_ARM] with an
      * index), so here a manager keeps its set and only the name may change.
      */
     fun withSingleReminder(config: String?, edit: FamilyClock.Edit): String {
@@ -223,7 +223,7 @@ object ClockConfig {
     const val DID_NOT_RING = "did not ring"
 
     /**
-     * How one alarm entry reads on euclock's data page: "off" (answered),
+     * How one alarm entry reads on eutime's data page: "off" (answered),
      * "did-not-ring", or "missed". [hasValue] = the entry carries a response
      * latency (valueInt / valueNumeric).
      */
@@ -234,7 +234,7 @@ object ClockConfig {
     }
 
     /**
-     * ONE LIVE ALARM / TIMER / REMINDER METRIC AS EUCLOCK SEES IT
+     * ONE LIVE ALARM / TIMER / REMINDER METRIC AS EUTIME SEES IT
      * ([FamilyClock.Item]) — the same on the phone (ClockDoor) and the
      * desktop (ClockDesk). [run] = the timer's run in flight on this device;
      * [ringing] = the device's engine says it is sounding now.

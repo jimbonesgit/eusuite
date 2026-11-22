@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 // CUSTOM RING SOUNDS ON THE PHONE (eu-common SoundStore is the plain part:
 // hashing, dedupe, the `eusound:` reference). PHONE-ONLY SHARED SOURCE, like
-// RingSounds.kt beside it: compiled by eumeter (:app) and euclock.
+// RingSounds.kt beside it: compiled by eumeter (:app) and eutime.
 //
 // A custom file picked in either app is COPIED into the app that rings it
 // (Jim, 2026-11-20: "copy it if needed to the app that doesnt have it …
@@ -105,7 +105,7 @@ object RingSoundStore {
 
 /**
  * THE CUSTOM SOUNDS A PICKER SHOWS AND WHERE A PICKED FILE GOES. eumeter keeps
- * them itself ([OwnRingSounds]); euclock, with eumeter on the phone, hands each
+ * them itself ([OwnRingSounds]); eutime, with eumeter on the phone, hands each
  * one to eumeter (which rings) and lists eumeter's library with its own.
  * Every call is blocking: off the main thread.
  */
@@ -120,7 +120,7 @@ interface RingSoundLibrary {
     fun playable(ctx: Context, setting: String): String?
 }
 
-/** This app's own store: what eumeter uses, and euclock alone. */
+/** This app's own store: what eumeter uses, and eutime alone. */
 object OwnRingSounds : RingSoundLibrary {
     override fun sounds(ctx: Context): List<Pair<String, String>> =
         runCatching { RingSoundStore.library(ctx).list().map { it.name to it.ref.toString() } }.getOrDefault(emptyList())

@@ -13,12 +13,21 @@ class TonesFamilyTest {
         assertFalse("eumeter" in names)
         assertFalse("eumaps" in names)
         assertFalse("eubrowser" in names)
-        for (n in listOf("eusync", "euhome", "euview", "eufiles", "euweather", "eumessages", "eulock", "euclock")) assertTrue(n, n in names)
+        for (n in listOf("eusync", "euhome", "euview", "eufiles", "euweather", "eumessages", "eusafe", "eutime")) assertTrue(n, n in names)
         assertTrue(TonesFamily.phoneTargets().all { it.androidPackage != null })
     }
 
     @Test fun desktopTargetsAreTheDesktopProgramsOnly() {
-        assertEquals(listOf("eusync", "euview", "eufiles", "euweather", "eumessages", "eulock", "euclock"), TonesFamily.desktopTargets().map { it.name })
+        assertEquals(listOf("eusync", "euview", "eufiles", "euweather", "eumessages", "eusafe", "eutime"), TonesFamily.desktopTargets().map { it.name })
+    }
+
+    /** The renamed apps are targets under their names of today only (eulock → eusafe, euclock → eutime). */
+    @Test fun noTargetGoesByAFormerName() {
+        val names = (TonesFamily.phoneTargets() + TonesFamily.desktopTargets()).map { it.name }
+        assertFalse("eulock" in names)
+        assertFalse("euclock" in names)
+        assertEquals(EuApps.EUTIME, EuApps.byName("euclock").also { assertTrue(it in TonesFamily.desktopTargets()) })
+        assertEquals(EuApps.EUSAFE, EuApps.byName("eulock").also { assertTrue(it in TonesFamily.phoneTargets()) })
     }
 
     @Test fun valueRoundTripsAndNeverGuesses() {

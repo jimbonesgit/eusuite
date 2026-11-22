@@ -43,8 +43,8 @@ No second app asks for Bluetooth.
 | `open` | both ways | a family link or a web address, to open on the other device | every app's "Open on computer / phone" |
 | `clip` | both ways | text the person **chose** to send (never read in the background) | a tray item, a quick-settings tile, the share sheet |
 | `file` | both ways | one file in chunks, with a checksum, resumable, size cap | eufiles "Send to…", eumessages media |
-| `code` | phone → computer | a one-time code eumessages saw arrive (§5.4) | eubrowser's fill, beside eulock's |
-| `unlock` | computer → phone → computer | "unlock eulock on the computer": the phone asks for a fingerprint and answers with a key share | eulock |
+| `code` | phone → computer | a one-time code eumessages saw arrive (§5.4) | eubrowser's fill, beside eusafe's |
+| `unlock` | computer → phone → computer | "unlock eusafe on the computer": the phone asks for a fingerprint and answers with a key share | eusafe |
 | `sync` | both ways | an eusync pass between the two devices, with no server | eusync |
 
 ## 3. Shape
@@ -62,7 +62,7 @@ No second app asks for Bluetooth.
   into small frames, so a message never waits behind a large file.
 - **Sizes.** `file` is capped (proposed: 50 MB) and refuses anything larger
   with a reason. Anything bigger goes by eusync's carrier.
-- **Trust, later.** Once eulock's recovery phrase is the family's pairing
+- **Trust, later.** Once eusafe's recovery phrase is the family's pairing
   identity (§5.11), `hello` can prove that both ends belong to the same
   person, beyond the Bluetooth pairing. `unlock` and `sync` wait for that
   proof.
@@ -75,7 +75,7 @@ No second app asks for Bluetooth.
 | L1 | `open` and `clip`: "Open on computer" in eumeter, eufiles, euweather, eumaps; a tray item and quick tile that send what the person chose | S | L0 |
 | L2 | `file`: eufiles "Send to computer / phone", landing in a chosen folder | M | L0 |
 | L3 | `code`: a one-time code shown on the phone is offered to the computer's fill | S | L0, §5.4 |
-| L4 | `unlock`: eulock on the computer unlocked with the phone's fingerprint | M–L | L0, eulock's key seam |
+| L4 | `unlock`: eusafe on the computer unlocked with the phone's fingerprint | M–L | L0, eusafe's key seam |
 | L5 | `sync`: eusync's mirror between the two devices with no server, with the link as the remote | L | L0, the carrier |
 
 L1 alone is useful: it gives the "send it to my other device" people ask for
@@ -94,7 +94,7 @@ L1 alone is useful: it gives the "send it to my other device" people ask for
      nearby link turns eusync on with no account at all ("nearby only").
    - The cost: eusync has internet, so things sent over Bluetooth pass
      through an app that could also reach the network. eusync already holds
-     the record and, later, eulock's secrets, so this adds no new trust.
+     the record and, later, eusafe's secrets, so this adds no new trust.
    - eumessages keeps its own v1 link as a fallback while eusync is absent,
      and moves onto eusync's link when eusync is present.
    - eupair stays the answer if Jim prefers the link apart from anything

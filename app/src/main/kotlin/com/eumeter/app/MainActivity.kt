@@ -291,7 +291,7 @@ open class MainActivity : ComponentActivity() {
                         .firstOrNull { it.uid == link.id } ?: return@launch
                     val noteLike = m.inputType.equals("NOTE", true) || m.inputType.equals("TODO", true)
                     pendingRoute.value = when {
-                        // eumeter's OWN EDITOR for it (euclock's "Edit in eumeter": the quick-alarm
+                        // eumeter's OWN EDITOR for it (eutime's "Edit in eumeter": the quick-alarm
                         // editor, the timer's and the reminder's, with every option eumeter has)
                         link.params["do"] == "edit" && !noteLike -> com.eumeter.app.ui.navigation.Screen.MetricDetail.route(m.id)
                         // a note's every version (eufiles' "Versions"): the log, narrowed to it

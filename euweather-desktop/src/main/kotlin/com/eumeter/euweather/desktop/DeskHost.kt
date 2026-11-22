@@ -145,7 +145,7 @@ object DeskTelling {
 
 /**
  * The system's own notification — native chrome, native do-not-disturb.
- * Straight to the session bus with gdbus, named euweather (as euclock's
+ * Straight to the session bus with gdbus, named euweather (as eutime's
  * DeskNotify); notify-send if gdbus isn't there; quietly nothing otherwise.
  */
 object DeskNotify {

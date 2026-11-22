@@ -160,7 +160,7 @@ internal fun BlockStepDialog(
                         )
                     }
                 }
-                Note("Always open: calls and emergency calls, texts, the clock and alarms, eumeter, euclock, euhome, Android's Settings, the home screen and the keyboard.")
+                Note("Always open: calls and emergency calls, texts, the clock and alarms, eumeter, eutime, euhome, Android's Settings, the home screen and the keyboard.")
 
                 Spacer(Modifier.height(12.dp))
                 EuSection("For how long")

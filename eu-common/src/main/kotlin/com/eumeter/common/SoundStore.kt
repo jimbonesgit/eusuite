@@ -13,7 +13,7 @@ import java.security.MessageDigest
  * roadblock … they can talk to each other and share the audio").
  *
  * A custom file picked on the phone used to be kept as the picker's content
- * URI plus a read grant held by the app that picked it. When euclock picked it
+ * URI plus a read grant held by the app that picked it. When eutime picked it
  * for one of eumeter's alarms, eumeter — the app that rings — held no grant,
  * and a grant can also be lost later (the file moved, the provider changed).
  * An alarm must ring, so the AUDIO ITSELF is now copied into the app that rings

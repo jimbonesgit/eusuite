@@ -235,7 +235,7 @@ data class WidgetSpec(
     /** The site a link stands for, as eubrowser names it: the host, without "www.". "" if there is none. */
     val site: String get() = siteOf(url.ifBlank { desktopTarget })
 
-    /** One of the eu family (eumeter, eusync, euhome, eulock, eumaps) — already drawn in
+    /** One of the eu family (eumeter, eusync, euhome, eusafe, eumaps) — already drawn in
      *  eumeter's tones, so the eumeter-tone mode leaves its icon alone
      *  (Jim, 2026-10-29). */
     val euFamily: Boolean get() = isEuFamily(packageName) || isEuFamily(desktopTarget)

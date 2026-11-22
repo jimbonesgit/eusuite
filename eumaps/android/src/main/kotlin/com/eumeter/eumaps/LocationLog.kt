@@ -26,7 +26,7 @@ import java.time.ZoneId
  * the fix was taken, and `zone` says which zone that was (a trip abroad stays readable). Only this
  * device writes its folder, and only into today's file (or yesterday's, for a fix delivered just
  * after midnight): after that the file is never written again (sealed). Other devices' folders would arrive here only through eusync — not wired
- * yet: docs/EUSUITE.md rule 6 holds location history back until eulock's seal exists. Until then
+ * yet: docs/EUSUITE.md rule 6 holds location history back until eusafe's seal exists. Until then
  * nothing here leaves the phone at all (the app's allowBackup is off, too).
  */
 object LocationLog {

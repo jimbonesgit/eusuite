@@ -23,7 +23,7 @@ import java.io.File
  * the desktop half of the phone's FamilyUseImportUseCase (docs/INTEGRATION.md
  * §3.2). Each stream in [SOURCES] is asked of its app over the app's family
  * socket (`use`), answered only while that app's own switch is on ("Let
- * eumeter record these": euclock's Data page; euweather's Settings › Weather
+ * eumeter record these": eutime's Data page; euweather's Settings › Weather
  * history, which must also be keeping it) — that switch is the consent;
  * eumeter asks for nothing more. An app not running, or its switch off,
  * answers nothing, and nothing is written.
@@ -54,10 +54,10 @@ object DesktopFamilyUse {
         val form: (kind: String) -> MetricForm?,
     )
 
-    /** The phone's metrics for euclock's rows (FamilyUseImportUseCase.clock): lengths in seconds. */
+    /** The phone's metrics for eutime's rows (FamilyUseImportUseCase.clock): lengths in seconds. */
     val CLOCK = Source(
-        UseRows.CLOCK, EuApps.EUCLOCK,
-        "From euclock (Data › Let eumeter record these): one row per stopwatch run and per lap.",
+        UseRows.CLOCK, EuApps.EUTIME,
+        "From eutime (Data › Let eumeter record these): one row per stopwatch run and per lap.",
     ) { kind ->
         val base = MetricForm(name = ClockUse.label(kind), inputType = PanelInputType.NUMERIC, accumulate = true)
         if (ClockUse.isDuration(kind)) base.copy(unit = "s") else base

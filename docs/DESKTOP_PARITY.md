@@ -1,7 +1,7 @@
 # Desktop parity: what the desktop has, app by app (2026-11-20)
 
 Jim, 2026-11-20: "desktop version of course should be built but really
-much less important for this app [euclock], but of course consistency
+much less important for this app [eutime], but of course consistency
 should have both always for all apps. make sure desktop in general across
 apps seeing the updates and changes."
 
@@ -13,7 +13,7 @@ remaining work, ranked, with sizes.
 
 **How this was checked.** By reading the code and the commits. Nothing
 here has been run on hardware. "Same code" means the desktop compiles the
-very files the phone does (ui-core, eu-look, eulock-ui, euclock's
+very files the phone does (ui-core, eu-look, eusafe-ui, eutime's
 `core/` and `shared/`), so the two cannot drift apart.
 
 **Grids** (FAMILY_UI.md §13, one grid everywhere) has its own column: does
@@ -34,8 +34,8 @@ every tile grid in the app's desktop program show with ui-core's
 | eumessages | yes (`eumessages-desktop/`) | eu-common, eu-look | being redone by the eumessages agent | read state, multi-select, mark all read (in hand by the eumessages agent); SMS and Signal clients |
 | eubrowser | yes (Firefox + our layer) | the layer | – | none known (see `eubrowser/CLAUDE.md`) |
 | eumail | **yes, new 2026-11-20** (Thunderbird desktop + our layer, `eumail/desktop/`) | the layer's approach and the seam's shapes (the engine is Thunderbird on each side); eumessages' mail rules and screens (`eumessages/…/shared/`) | – | thread links aren't portable phone ⇄ computer |
-| eulock | yes (`eulock-desktop/`) | eulock-core, eulock-ui (all screens) | no tile grid (the 24 words are a table, not tiles) | none: backups (Protect) are on the desktop and back up every running app that offers `backup` |
-| euclock | **yes, new today** (`euclock-desktop/`) | euclock `core/` + `shared/` (tabs, stopwatch pieces, the editor, the data page), ui-core `ClockConfig` + `AlarmFormFields` | no tile grid | none but the ring itself (see below) |
+| eusafe | yes (`eusafe-desktop/`) | eusafe-core, eusafe-ui (all screens) | no tile grid (the 24 words are a table, not tiles) | none: backups (Protect) are on the desktop and back up every running app that offers `backup` |
+| eutime | **yes, new today** (`eutime-desktop/`) | eutime `core/` + `shared/` (tabs, stopwatch pieces, the editor, the data page), ui-core `ClockConfig` + `AlarmFormFields` | no tile grid | none but the ring itself (see below) |
 
 ## eumeter
 
@@ -48,12 +48,12 @@ every tile grid in the app's desktop program show with ui-core's
 | One edit mode, `EditTileGrid` (1e4885f, 3093707) | yes | yes | desktop `HomeEditGrid` is the thin adapter |
 | Tones per app, "apply to all" (203c73f) | yes | yes | eu-desk `TonesPref`; every desktop app answers `tones` on its socket |
 | Search ranks by fit and use; desktop history shows edits (c889fd2) | yes | yes | |
-| Sealed backups for eulock (6f5670e) | yes | yes | `backup` op on eumeter's socket (`DeskBackup`) |
+| Sealed backups for eusafe (6f5670e) | yes | yes | `backup` op on eumeter's socket (`DeskBackup`) |
 | eufiles' record navigator asks (9c69e7d) | yes | yes | `FamilyRecordDesk` answers rename/move/archive/delete after eumeter's own confirmation |
-| euclock's clock ops (d0ea45f) | yes | **yes, added today** | `desktop/store/ClockDesk.kt`; same patching code as the phone (ui-core `ClockConfig`, moved there from `app/` today) |
-| "In euclock" in the metric editor (d0ea45f) | yes | **yes, added today** | MetricEditorScreen; opens `eu://euclock/item/<uid>` over euclock's socket or starts it with `--link=` |
+| eutime's clock ops (d0ea45f) | yes | **yes, added today** | `desktop/store/ClockDesk.kt`; same patching code as the phone (ui-core `ClockConfig`, moved there from `app/` today) |
+| "In eutime" in the metric editor (d0ea45f) | yes | **yes, added today** | MetricEditorScreen; opens `eu://eutime/item/<uid>` over eutime's socket or starts it with `--link=` |
 | `clock-use` / `messages-use` / `weather-use` streams | yes | yes | desktop `FamilyUseFiles.STREAMS` reads all three |
-| Routines R1 (352b075) and family triggers R2 (9bd6b04) | yes | **yes, added 2026-11-20** | Settings › Routines and the editor are the phone's screens, moved to ui-core `routine/RoutineScreens.kt` (+ `RoutineValues.kt`); `DesktopRoutineEngine` fires time slots (every 30 s while open, none older than 30 min) and family firings through the door, with the phone's derived entry uids; Ask steps notify and wait in the window (`RoutineAskHost`). Alarm triggers fire on the phone only (desktop alarms are a notification, never answered). euclock desktop offers its stopwatch triggers too (`core/Triggers.kt`, shared with the phone) |
+| Routines R1 (352b075) and family triggers R2 (9bd6b04) | yes | **yes, added 2026-11-20** | Settings › Routines and the editor are the phone's screens, moved to ui-core `routine/RoutineScreens.kt` (+ `RoutineValues.kt`); `DesktopRoutineEngine` fires time slots (every 30 s while open, none older than 30 min) and family firings through the door, with the phone's derived entry uids; Ask steps notify and wait in the window (`RoutineAskHost`). Alarm triggers fire on the phone only (desktop alarms are a notification, never answered). eutime desktop offers its stopwatch triggers too (`core/Triggers.kt`, shared with the phone) |
 | "Only in the bell", "always through" (c5de133, fc0baa7, 8941732) | yes (bell in euhome, switches in eumeter) | **yes, added 2026-11-20** | the listener is eumessages desktop (`Bell.kt`, it already watches the notification bus): keeps by eumeter's switches, closes takeable notifications the moment the desktop names them while only-in-the-bell (always, or a room's rule via `context.json`), holds its own deliveries, one "N came while you were in X" at the end. Every switch is eumeter desktop's (Settings › Notifications, `DesktopBell`), the bell is in its top bar; view and settings section are ui-core `bell/Bell.kt`, which the phone's TrayBell now uses too; rules eu-common `NotifBell`, history `BellBook`, wire `DeskBell`. **Closed 2026-11-20 (third pass):** "always through" per conversation in eumessages desktop (conversation menu › Notifications…, the phone's chooser word for word, and the multi-select bar), honoured by the desktop bell through `NotifBell.Through` (by key, or "t:" + name, so a conversation the phone carries matches what the computer's own program shows) and never held; one choice on both ends over the phone link (`notify` lines). While only in the bell holds, the desktop's do-not-disturb is on (`DndHold`: GNOME `show-banners`, prior value written before it changes, put back at the end, at exit and at the next start after a crash; no change on other desktops), and what must still show is posted critical (eumeter's alarms and reminders, eumessages' own for an always-through conversation). The bell is in the room banner too. **On purpose:** family programs' own notifications (eumeter's alarms and reminders) are kept in the bell but never closed: an alarm must always show (Bell.kt says so) |
 | Capture `entry` from other apps (8c1cfba) | yes | **yes, added 2026-11-20** | `capture` on the door (eu-common `FamilyCapture`, the phone's extras): `entry` and `reminder`, asked in eumeter's window the first time (`CaptureAskHost`), "without asking" per app, listed and turned off in Settings › Family (`DesktopCapture`); the caller waits for the answer up to 10 min. **Rooms follow the phone's rule** (LogMetricEntryUseCase; closed 2026-11-20): while the room in view runs the person's own session, its metrics are offered too ("· in <room>") and an entry into one goes into that room's own store, stamped with the session, never the main record; a general metric stays general recording |
 | Alarm ring sound picker (in progress by another agent) | yes | not needed | on purpose: on the desktop an alarm is one quiet notification and the phone rings (Jim, 2026-09-24) |
@@ -132,10 +132,10 @@ run on the desktop module too, against the same captured answers.
 | Explore › Data: sortable, filterable tables, compare places, custom plots, CSV | yes | yes | CSV: copy, or save through the system's save dialog; no share sheet on the desktop |
 | Places (drag to order), add by name | yes | yes | |
 | Fetching: same services, caches, manners | yes | yes | the same code: kept answer per place, renewed past 30 min, never twice within a minute by hand, extras only while their line is on. "Coming back" = the window gaining focus, and once an hour while left open |
-| Your conditions; Tell me (rain, frost, a window) | yes (also while closed) | while open | worked out from each fresh forecast (`alertsDue`, told-once memory shared), said by the desktop's own notification (gdbus, as euclock's) |
+| Your conditions; Tell me (rain, frost, a window) | yes (also while closed) | while open | worked out from each fresh forecast (`alertsDue`, told-once memory shared), said by the desktop's own notification (gdbus, as eutime's) |
 | Weather history + "Let eumeter record these" | yes | yes | `use` on the desktop socket behind the same two switches (`DeskUse`); kept only from what the open app fetches |
 | Carry places with eusync | yes | yes | `~/.local/share/euweather/carry/`, which eusync desktop picks up (`DeskSuite`); the switch shows when eusync desktop is installed |
-| Backups for eulock | yes | yes | `backup`/`restore` on the socket (DeskBackup); the folder whole (settings included), less the service's own answers, as on the phone |
+| Backups for eusafe | yes | yes | `backup`/`restore` on the socket (DeskBackup); the folder whole (settings included), less the service's own answers, as on the phone |
 | Tones, theme | yes | yes | eu-desk `TonesPref`, Settings › Appearance |
 | Family link `eu://euweather/place/<spot>` | yes | yes | `open` on the socket, or `--link=` at start |
 | Turning pages | swipe | the page marks in the bar, Ctrl+PageUp/PageDown | |
@@ -145,7 +145,7 @@ run on the desktop module too, against the same captured answers.
 | Telling while closed, history while closed | yes | no, on purpose | no background job on the desktop |
 
 eumeter desktop's `DesktopFamilyUse` asks euweather desktop's `use` as it
-asks euclock's (one list of streams, `SOURCES`): the same sealed
+asks eutime's (one list of streams, `SOURCES`): the same sealed
 `weather-use/<writer>/<date>.csv` files and the same metrics and uids as
 the phone; euweather not running or its switches off writes nothing.
 
@@ -175,23 +175,23 @@ EUMAIL.md §9. Left: desktop thread ids are Message-IDs, phone ids are
 Thunderbird-for-Android references, so a thread link only opens on the
 side that made it.
 
-## eulock
+## eusafe
 
-The desktop runs the phone's screens (eulock-ui) over the same core.
+The desktop runs the phone's screens (eusafe-ui) over the same core.
 Backups (Protect, 6f5670e, ded87ae) are on the desktop: `DesktopProtect`
 asks every running family app that offers `backup` over its socket
 (eumeter, eumessages today). Phone only on purpose: the Android autofill
 service (the desktop fills through eubrowser's bridge instead).
 
-## euclock
+## eutime
 
-**Built today (stage C5).** `euclock-desktop/`: Clock · Alarms · Timers ·
+**Built today (stage C5).** `eutime-desktop/`: Clock · Alarms · Timers ·
 Stopwatch, in the phone's order, on the phone's code:
 
-- `euclock/src/main/kotlin/com/eumeter/euclock/core/` (time maths, laps,
+- `eutime/src/main/kotlin/com/eumeter/euclock/core/` (time maths, laps,
   pauses, own alarms, file formats) and `…/shared/` (the Clock, Alarms and
   Timers tabs, the stopwatch card, lap lines, name-and-tags dialog,
-  history) are compiled by the phone module AND by euclock-desktop as
+  history) are compiled by the phone module AND by eutime-desktop as
   source. Moved there from the phone's files today, not copied. The
   screens reach "everything that rings" through one interface, `Clocks`
   (the phone's `Ringing` answers it, and the desktop's `DeskClocks`).
@@ -202,19 +202,19 @@ Stopwatch, in the phone's order, on the phone's code:
   with the same ui-core `ClockConfig` the phone's ClockDoor uses.
 - **One engine.** eumeter desktop already notifies for its alarms and
   reminders (ReminderTicker: one native notification each, the phone
-  rings) and counts its timers (DesktopTimers). euclock desktop notifies
-  for nothing of eumeter's. Without eumeter running, euclock keeps its own
+  rings) and counts its timers (DesktopTimers). eutime desktop notifies
+  for nothing of eumeter's. Without eumeter running, eutime keeps its own
   plain alarms and timers (the phone's `own.json` format) and notifies for
   them while it is open; when eumeter starts they are handed over to it,
   as on the phone.
 - Stopwatches keep the phone's two clocks: the wall clock and the kernel's
   boot time (`/proc/uptime`, which counts through suspend), told apart by
   the boot id.
-- `install-desktop.sh euclock`; a menu entry (`euclock.desktop`, WM class
+- `install-desktop.sh eutime`; a menu entry (`eutime.desktop`, WM class
   pinned like its siblings); mark C2 rendered from the launcher drawable to
-  `euclock-desktop/src/main/resources/euclock-icon.png`.
-- `eu://euclock/item/<uid>` opens an item's editor (eumeter desktop's "In
-  euclock").
+  `eutime-desktop/src/main/resources/eutime-icon.png`.
+- `eu://eutime/item/<uid>` opens an item's editor (eumeter desktop's "In
+  eutime").
 
 Missing on the desktop, compared with the phone:
 
@@ -228,7 +228,7 @@ Missing on the desktop, compared with the phone:
 
 - **Sort and view:** every list control found in the family is
   `EuListControls` (eumeter phone and desktop, ui-core cabinets and
-  filesmanager, euclock, eumessages). No bespoke sort bar was found in any
+  filesmanager, eutime, eumessages). No bespoke sort bar was found in any
   desktop module.
 - **Edit modes:** eumeter phone, eumeter desktop and eufiles (both) arrange
   with `EditTileGrid`. No other app arranges tiles.
@@ -254,21 +254,21 @@ Third pass (what the second left; compiled and unit-tested, nothing on hardware)
 - **Captures follow the room rules**: `DesktopCapture` + `FamilyDoor.captureRoom` (set by the room banner); `DesktopCaptureTest`.
 - **No flash while only in the bell**: GNOME do-not-disturb held and put back (`eumessages-desktop/…/Dnd.kt`); `DeskBell.DND_HELD_FILE` tells eumeter desktop to post its alarms critical meanwhile. Not tried on a live GNOME session: that critical banners show through do-not-disturb is GNOME's documented behaviour, unverified here.
 - **The bell in the room banner** (ui-core `BellButton` through `DesktopTrayBell`), beside the gear, as on the phone.
-- **euclock desktop backups carry `~/.config/euclock`** under `settings/` (eu-desk `DeskBackup.stage/applyPending` take an optional settings folder; older backups still restore).
+- **eutime desktop backups carry `~/.config/eutime`** under `settings/` (eu-desk `DeskBackup.stage/applyPending` take an optional settings folder; older backups still restore).
 
 Third pass (was #6; compiled and unit-tested, nothing on hardware):
 
-- **euclock's editor is one file** (`euclock/…/shared/Editor.kt`): the phone's
+- **eutime's editor is one file** (`eutime/…/shared/Editor.kt`): the phone's
   editor on ui-core `AlarmFormFields` / `TimerFormWithSound`, eumeter's own
   checks and auto-names, the On switch, the reminder's one time, the delete
   ask. Only `EditorPlace` differs per platform: the "whose alarm" line
   ("In eumeter's record — … eumeter notifies for it here; the phone rings
-  it." / "euclock's own: eumeter isn't running …"), 12/24 h, how eumeter's
+  it." / "eutime's own: eumeter isn't running …"), 12/24 h, how eumeter's
   pages open (seam link / family socket). `DeskEditor.kt` is gone.
 - **The data page is one file** (`shared/ClockData.kt`, `ClockDataPage`):
   `ClockUse.summary`, `EuWeekHours`, alarm answers, "Let eumeter record
   these", CSV export (phone: share sheet; desktop: the system save dialog).
-- **`clock-use` from the desktop:** euclock desktop answers `use` on its
+- **`clock-use` from the desktop:** eutime desktop answers `use` on its
   socket while the switch is on (`DeskUse`, off by default; runs and laps,
   the desktop's own engine only notifies); eumeter desktop asks hourly, a
   day at a time, and seals `clock-use/<writer>/<date>.csv` with the phone's
@@ -279,17 +279,17 @@ Second pass (the four ranked gaps; compiled and unit-tested, nothing on hardware
 
 - **Routines on eumeter desktop** (was #1): shared screens + engine, above.
 - **The bell on the desktop** (was #2): eumessages desktop listens, eumeter desktop holds the switches and shows it; the phone's TrayBell draws with the same ui-core view.
-- **Capture door** (was #3): `capture` on eumeter desktop's socket; **euclock desktop "Give to an eumeter metric"** for runs, laps and "when it stops" (`DeskGive.kt`), as on the phone.
-- **euclock backups** (was #7): phone `FamilyOffers.backup/restore` (EuBackup, staged, applied in the new `EuclockApp`), desktop `backup`/`restore` on its socket (DeskBackup, applied at start). eulock's Protect now reaches euclock on both.
+- **Capture door** (was #3): `capture` on eumeter desktop's socket; **eutime desktop "Give to an eumeter metric"** for runs, laps and "when it stops" (`DeskGive.kt`), as on the phone.
+- **eutime backups** (was #7): phone `FamilyOffers.backup/restore` (EuBackup, staged, applied in the new `EuclockApp`), desktop `backup`/`restore` on its socket (DeskBackup, applied at start). eusafe's Protect now reaches eutime on both.
 
 First pass:
 
-- euclock desktop built (above).
-- eumeter desktop answers euclock's clock ops, with the phone's code.
+- eutime desktop built (above).
+- eumeter desktop answers eutime's clock ops, with the phone's code.
 - ui-core `ClockConfig`: the phone's ClockDoor and the desktop's ClockDesk
   build each item, each new item and each quick timer from one place
   (`itemOf`, `newConfig`, `newName`, `quickConfig`, `answerOutcome`).
-- eumeter desktop's metric editor has "In euclock" for alarms, timers and
+- eumeter desktop's metric editor has "In eutime" for alarms, timers and
   reminders, as the phone's has.
-- `EuApps.EUCLOCK` names its desktop program, so eumeter desktop's family
+- `EuApps.EUTIME` names its desktop program, so eumeter desktop's family
   tiles and the tones "apply to all" reach it.

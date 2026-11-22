@@ -49,7 +49,7 @@ internal fun pageOf(link: String?): String? =
  * euweather's family socket (eu-desk), the phone's offers where they make
  * sense: `show` (a second launch brings this one forward), `open {link}` (a
  * place's page), `use` (the weather lived through, behind the phone's two
- * switches: DeskUse), `backup` / `restore` for eulock's sealed backups.
+ * switches: DeskUse), `backup` / `restore` for eusafe's sealed backups.
  * Carrying for eusync needs no op here: eusync desktop picks up the carry
  * folder itself (DeskStore). `hello` and `tones` are answered by the socket.
  */
@@ -87,7 +87,7 @@ fun main(args: Array<String>) {
         FamilySocket.ask(EuApps.EUWEATHER, req)
         return
     }
-    // a backup handed back by eulock is put in place now, before the store is read (this copy holds the socket: no other runs)
+    // a backup handed back by eusafe is put in place now, before the store is read (this copy holds the socket: no other runs)
     DeskBackup.applyPending(DeskFiles.dir)
     wantedPage.value = pageOf(link)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("euweather") { com.eumeter.look.EuTide.enabled = it }

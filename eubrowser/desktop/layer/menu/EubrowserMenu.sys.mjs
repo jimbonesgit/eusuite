@@ -10,7 +10,7 @@
  *   Add an ad blocker…          the add-on's page, in a new tab
  *
  * Where: the app menu (≡), right under Settings; and the menu bar's Tools menu (Alt), at its end.
- * Laid like the eulock module: loaded by eubrowser.cfg from beside the engine; Firefox's own
+ * Laid like the eusafe module: loaded by eubrowser.cfg from beside the engine; Firefox's own
  * files are untouched. Only in eubrowser's own windows: the launcher names itself in
  * EUBROWSER_LAUNCHER, which eumessages' unseen instance never sets, so it gets no menu.
  */

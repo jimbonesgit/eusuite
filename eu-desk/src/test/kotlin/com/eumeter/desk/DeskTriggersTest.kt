@@ -35,10 +35,22 @@ class DeskTriggersTest {
     }
 
     @Test fun wantedIsPerCallerApp() {
-        val r = DeskTriggers.answer(FamilyTriggers.OP_WANTED, JSONObject().put("app", "eulock"),
-            { app -> if (app == "eulock") listOf(FamilyTriggers.Want("locked")) else emptyList() }, { 0 }, now)!!
+        val r = DeskTriggers.answer(FamilyTriggers.OP_WANTED, JSONObject().put("app", "eusafe"),
+            { app -> if (app == "eusafe") listOf(FamilyTriggers.Want("locked")) else emptyList() }, { 0 }, now)!!
         assertEquals(listOf(FamilyTriggers.Want("locked")), FamilyTriggers.parseWants(r.optString(FamilyTriggers.KEY_JSON)))
         assertFalse(DeskTriggers.answer(FamilyTriggers.OP_WANTED, JSONObject().put("app", "nobody"), { emptyList() }, { 0 }, now)!!.optBoolean("ok"))
         assertNull(DeskTriggers.answer("other", JSONObject(), { emptyList() }, { 0 }, now))
+    }
+
+    /** A copy still running under its old name (euclock) is the renamed app: it is answered, and its firing is its own. */
+    @Test fun aFormerNameIsAnsweredAsTheRenamedApp() {
+        val r = DeskTriggers.answer(FamilyTriggers.OP_WANTED, JSONObject().put("app", "euclock"),
+            { app -> if (com.eumeter.common.EuApps.current(app) == "eutime") listOf(FamilyTriggers.Want("stop")) else emptyList() }, { 0 }, now)!!
+        assertTrue(r.optBoolean("ok"))
+        assertEquals(listOf(FamilyTriggers.Want("stop")), FamilyTriggers.parseWants(r.optString(FamilyTriggers.KEY_JSON)))
+        var ran = 0
+        val fired = DeskTriggers.answer(FamilyTriggers.OP_FIRE, fireReq("euclock"), { emptyList() }, { ran++; 1 }, now)!!
+        assertTrue(fired.toString(), fired.optBoolean("ok"))
+        assertEquals(1, ran)
     }
 }

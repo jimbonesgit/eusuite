@@ -35,12 +35,12 @@ eumeter.
 | eumeter → eufiles | both | `OPEN_PLACE` intent / `--place=` argument | open this folder |
 | eufiles → euview | phone | VIEW / EDIT with a read grant | open this file |
 | eubrowser → eumeter | desktop | outbox folder: request, daily CSV, taken | visits, downloads, bookmarks, sessions, blocked counts |
-| eubrowser ↔ eulock | desktop | Unix socket with a paired token | fill and save logins |
+| eubrowser ↔ eusafe | desktop | Unix socket with a paired token | fill and save logins |
 | eubrowser ↔ eumessages | desktop | Unix socket | send jobs typed into WhatsApp Web |
 | eumessages phone ↔ desktop | both | Bluetooth link | the same app on two devices |
 
 Islands: **euweather** (accepts nothing from outside), **eumaps** (only the
-system `geo:` link, and it saves nothing), **eulock on the phone** (autofill
+system `geo:` link, and it saves nothing), **eusafe on the phone** (autofill
 only), **euview** (reachable only from eufiles).
 
 Small gaps seen on the way:
@@ -71,7 +71,7 @@ Small gaps seen on the way:
    (a line on the ring screen, an earlier extra ring). It may never delay,
    silence or cancel one.
 7. **Signature-only seams** on the phone; user-only sockets and files with
-   a paired token on the desktop, as eulock's bridge does.
+   a paired token on the desktop, as eusafe's bridge does.
 8. **Ghost, don't hide.** A link whose app is missing on this device shows
    ghosted with its label, like an APP tile does today.
 
@@ -97,7 +97,7 @@ a device where the app is absent.
 | euweather | a place's forecast, a condition window, the map at a spot |
 | eufiles | a folder (already `OPEN_PLACE`), a file |
 | euview | a file at a position (page, line, time in audio) |
-| eulock | an entry by name (opening it asks for the unlock) |
+| eusafe | an entry by name (opening it asks for the unlock) |
 | eubrowser | a page (plain `https:` already serves) |
 | eusync | a room's sync page, the conflicts page |
 
@@ -186,7 +186,7 @@ the app's runtime folder.
 | euweather | now and next change ("14° · rain from 14:00") for a place |
 | eumessages | unread count for a person, a group, or held in the round |
 | eusync | state and last carry |
-| eulock | locked / unlocked, time left |
+| eusafe | locked / unlocked, time left |
 | eubrowser | time or visits today (visit counts already reach tiles) |
 | eufiles | backup state of a linked folder |
 
@@ -244,7 +244,7 @@ Decided 2026-11-16: eusync may carry any eu app's data.
 
 **Shape.** Each app that wants carrying keeps a **carry folder** and writes
 it so that it cannot conflict: one append-only file per device, the way
-journals and eulock's `vault/<device>.eulock` already work. Journals
+journals and eusafe's `vault/<device>.eulock` already work. Journals
 resolve themselves; nobody is asked to arbitrate.
 
 **On the phone** the carry folder stays inside the app's sandbox and is
@@ -254,9 +254,9 @@ folder under the app's data directory.
 
 | App | What would be carried | Notes |
 |---|---|---|
-| eulock | the vault | already designed for a synced folder; sealed by construction |
+| eusafe | the vault | already designed for a synced folder; sealed by construction |
 | euweather | places, condition windows, units | small; ends "set it up again on each device" |
-| eumessages | threads, groups, grid, answer-later | decided 2026-11-16: carried only once eulock seals it; needs a journal form beside `messages.db` |
+| eumessages | threads, groups, grid, answer-later | decided 2026-11-16: carried only once eusafe seals it; needs a journal form beside `messages.db` |
 | eufiles | bookmarks, starred, linked-folder list | inventories already ride in the record |
 | eumaps | saved places, once it has any (§5.2) | |
 | family | appearance, places, people (§5) | one small shared folder |
@@ -265,14 +265,14 @@ folder under the app's data directory.
 
 - **One recovery story.** New device: install, enter the 24 words, point
   eusync at the folder, and every app comes back. Today that is true of
-  eulock only.
+  eusafe only.
 - **One appearance.** Theme and accent are set separately in several apps;
   a family settings file ends that.
 - **eusync's history** can name what moved per app, using the digest it
   already builds for eumeter.
 
 **Cost: medium** for the seam and the first two apps; eumessages is its own
-piece of work and waits on eulock.
+piece of work and waits on eusafe.
 
 ## 5. Ideas, developed
 
@@ -312,11 +312,11 @@ places list (name, coordinates, a note) carried by eusync:
 - A place links from notes, reminders and todos.
 - eumaps can rank "eat outside" by the weather now.
 
-*now eulock getting in place, also recording location history. google takes your location data from you and if you dont want to share it with them cant track where youve been automatically, eumaps can fix that giving location data just to the user. 
+*now eusafe getting in place, also recording location history. google takes your location data from you and if you dont want to share it with them cant track where youve been automatically, eumaps can fix that giving location data just to the user. 
 
 → 2026-11-18: agreed in direction, and it is §9.4 (location timeline). Not built, because it is the most sensitive stream in the family.
 - It needs background location and battery care.
-- Its daily files should be sealed by eulock before eusync carries them.
+- Its daily files should be sealed by eusafe before eusync carries them.
 - **Decision needed:** does eumaps hold the recorder, or a separate small recorder app? eumaps is a web app with an Android shell, so a native recorder inside its shell is the likely answer.
 → Jim: in eumaps, for sure.
 *euweather showing saved places sounds great if its tucked behind saved places or an icon for not just cluttering the main area.
@@ -348,7 +348,7 @@ at all, or only hold links to them).**
 eumessages sees one-time codes arrive as notifications. Offer the code to
 whatever is asking: copy on the phone; on the desktop, send it over the
 existing Bluetooth link to eumessages-desktop and on to eubrowser's fill,
-beside eulock's. This is the "code from my phone fills on my computer"
+beside eusafe's. This is the "code from my phone fills on my computer"
 convenience people know from one vendor's ecosystem. **Value high, cost
 small-medium**: every hop already exists.
 
@@ -359,7 +359,7 @@ channel the family has. Lifted into a shared piece it could carry:
 
 - the clipboard and "open this on the other device";
 - a file from eufiles to the other device without Drive;
-- unlocking eulock on the desktop with the phone's fingerprint;
+- unlocking eusafe on the desktop with the phone's fingerprint;
 - an eusync pass between two devices in the same room, no server at all.
 
 **Value high, cost large.** Worth a plan of its own **(sign-off)**.
@@ -410,12 +410,12 @@ browser stays a switch.
 eumeter's home search asks each installed app for matches through a small
 signature-protected provider: threads, files, places, bookmarks, vault
 entry *names*. Results are family links. Each app decides what it answers;
-eulock answers names only, and only while unlocked. **Value medium-high,
+eusafe answers names only, and only while unlocked. **Value medium-high,
 cost medium.**
 
-### 5.11 eulock, beyond its own plan
+### 5.11 eusafe, beyond its own plan
 
-`docs/EULOCK.md` already plans `KEY_SEAM`, eusync's secrets, app locks,
+`docs/EUSAFE.md` already plans `KEY_SEAM`, eusync's secrets, app locks,
 sealed use-files and encrypted rooms. Additions from this document:
 
 - sealing any carry folder (§4), eumessages' first;
@@ -445,7 +445,7 @@ Value is judged by how much it changes daily use and how much it serves
 | 3 | weather-use (§3.2) | high | S | shared use shape |
 | 4 | messages-use (§3.2) | high | S | shared use shape |
 | 5 | Capture in + share target (§3.3) | high | M | links help |
-| 6 | Carrier: eulock vault, euweather, family settings (§4) | high | M | — |
+| 6 | Carrier: eusafe vault, euweather, family settings (§4) | high | M | — |
 | 7 | Verification codes (§5.4) | high | S–M | — |
 | 8 | The morning (§5.1) | high | S | faces, context |
 | 9 | Live faces (§3.4) | medium-high | S | links |
@@ -457,7 +457,7 @@ Value is judged by how much it changes daily use and how much it serves
 | 15 | Files that travel (§5.8) | medium | S–M | links |
 | 16 | Shared people (§5.3) | medium | M | carrier |
 | 17 | Device link as family asset (§5.5) | high | L | own plan |
-| 18 | eumessages carried and sealed (§4) | high | L | eulock seam |
+| 18 | eumessages carried and sealed (§4) | high | L | eusafe seam |
 
 ## 7. Suggested order
 
@@ -468,7 +468,7 @@ Value is judged by how much it changes daily use and how much it serves
 3. **Context out**, with eumessages rounds and do-not-disturb as the first
    two followers.
 4. **Capture in** and the share target.
-5. **Carrier** for eulock, euweather and family settings; shared places.
+5. **Carrier** for eusafe, euweather and family settings; shared places.
 6. **Faces**, then the morning and person tiles.
 7. Verification codes; family search; the rest as wanted.
 8. The device link and sealed eumessages carry, each with its own plan.
@@ -499,7 +499,7 @@ count. The fit column is our own reading.
 | 10 | A unified inbox with no cloud in the middle | Beeper FAQ and a privacy critique (seen in search results only) | built: eumessages |
 | 11 | Private location history with a timeline and no server | [Privacy Guides](https://discuss.privacyguides.net/t/location-history-app/11490) | partly: map and sync, no recorder: §9.4 |
 | 12 | Phone-to-desktop clipboard that just works | [KDE bug 492614](https://bugs.kde.org/show_bug.cgi?id=492614) | partly: §5.5, §9.5 |
-| 13 | Vault sync with no vendor and no merge accidents | [ctrl.blog](https://www.ctrl.blog/entry/keepass-file-conflicts-android.html), [KeePassDX #1800](https://github.com/Kunzisoft/KeePassDX/issues/1800) | strong once carried: eulock's per-device append-only vault cannot be overwritten whole (§4) |
+| 13 | Vault sync with no vendor and no merge accidents | [ctrl.blog](https://www.ctrl.blog/entry/keepass-file-conflicts-android.html), [KeePassDX #1800](https://github.com/Kunzisoft/KeePassDX/issues/1800) | strong once carried: eusafe's per-device append-only vault cannot be overwritten whole (§4) |
 | 14 | Contacts and calendar sync without running a server | [Privacy Guides](https://discuss.privacyguides.net/t/alternatives-to-etesync-for-contacts-sync/7344) | partly: eusync could carry vCard and ICS files |
 | 15 | One search across apps, people, messages, events, files | [Android Police](https://www.androidpolice.com/2021/06/09/with-better-search-on-ios-apple-keeps-beating-google-at-its-own-game/) | partly: §5.10 |
 
@@ -508,8 +508,8 @@ What this changes in the ranking of §6:
 - **The family already answers seven of the fifteen** (3, 6, 7, 8, 9, 10
   and most of 2). The integration work is what turns separate answers into
   one.
-- **Carrying eulock's vault moves up.** The pain people report with other
-  vaults is whole-file sync overwriting changes; eulock's format avoids it
+- **Carrying eusafe's vault moves up.** The pain people report with other
+  vaults is whole-file sync overwriting changes; eusafe's format avoids it
   by construction, but only shows once eusync carries it.
 - **Family search moves up**: it is asked for by name and the family is
   unusually able to do it.
@@ -600,7 +600,7 @@ as a timeline on eumaps' map.
   that opens on arriving somewhere.
 - **Cost: medium to large.** Background location, battery and telling a
   visit from a pass-by are hard. The most sensitive stream in the family:
-  it should wait for eulock's sealing.
+  it should wait for eusafe's sealing.
 
 ### 9.5 Hand-off
 
@@ -654,7 +654,7 @@ written twice**, not a good idea appearing in more than one app.
 - **Basics alone, richer together** (Jim, 2026-11-20). eumeter does the
   basics of anything it touches with nothing else installed: alarms,
   timers, reminders and so on, as it always has. Installing the companion
-  app (euclock for time, and the same for every other pair) makes those
+  app (eutime for time, and the same for every other pair) makes those
   same things work in the companion's style, with more options and deeper
   integration: richer editors, more kinds, its own home and views. The
   record and the single engine that acts don't change hands. Uninstalling
@@ -672,15 +672,15 @@ written twice**, not a good idea appearing in more than one app.
 | **Analysis and charts** | eumeter's data views; eumessages Mirror (8-week heatmap, counts by app, night arrivals); euweather's own graphs. Three sets of chart code | the shared data views | Mirror stays and is wanted. What is missing is the other half: the same rows recorded by eumeter (§3.2). Every app gets both (§10.6), drawn by one shared set of views |
 | **Saved places** | euweather only; eumaps has none; place lookup written twice for different ends | one family list (§5.2) | both read and add to it; neither keeps a private one |
 | **People** | eumessages (contacts, faces); eusync also reads contact emails for invites; eumeter's contacts tile only opens the phone's app | eumessages, or a people list (§9.3) | eusync picks invitees from the same list |
-| **Device name and id** | three ids (eumeter `writerId`, eufiles, eulock) and three name sources (eusync, eufiles, the phone model in eumessages) | one family identity | name a device once; every app shows the same name. `writerId` is never changed, others adopt beside it |
+| **Device name and id** | three ids (eumeter `writerId`, eufiles, eusafe) and three name sources (eusync, eufiles, the phone model in eumessages) | one family identity | name a device once; every app shows the same name. `writerId` is never changed, others adopt beside it |
 | **Appearance** | the family theme copied about ten times (eusync's is older with different values); theme or accent settings kept separately in eumeter, euview, euweather, eumessages | one family theme, one carried setting (§4) | each app may still override |
-| **Search** | six separate matchers (eumeter cabinets, eufiles, eumessages twice, eulock, eumaps); the same files rank differently in eumeter and eufiles | one shared matcher, then family search (§5.10) | |
+| **Search** | six separate matchers (eumeter cabinets, eufiles, eumessages twice, eusafe, eumaps); the same files rank differently in eumeter and eufiles | one shared matcher, then family search (§5.10) | |
 | **Weather, maps, messages, browser, files on the home** | eumeter's weather basic opens one vendor's app and shows nothing; euweather has its own widget, reachable only as a hosted widget | the person's choice | each basic lets the person pick which app it opens, as the browser basic does; the family app is listed among the others and never forced. If the chosen app offers a face (§3.4) the tile shows it. The Android widget stays for people using another home screen |
-| **Logins in the browser** | eulock's fill and Firefox's own password manager both on unless the "eulock only" switch is set | eulock | stays a switch ("custom is king"); the fill switch can point at it |
+| **Logins in the browser** | eusafe's fill and Firefox's own password manager both on unless the "eusafe only" switch is set | eusafe | stays a switch ("custom is king"); the fill switch can point at it |
 | **Web bookmarks** | imported once into eumeter as tiles, then held in both with no link | eubrowser | a tile is a link to a page, not a second bookmark store |
 | **Holding interruptions** | eumeter's bell ("only in the bell", always or per room session), eumessages' rounds | eumeter holds every switch, the room decides; euhome's listener keeps the bell and takes down (2026-11-20, INTEGRATION_BUILD §5.6); eumessages' rounds are its own messages feature | no app grows a second "focus mode" |
 | **Notification access** | euhome (dots, and eumeter's bell once turned on) and eumessages (content: the inbox). Different jobs, two grants | keep both | open question 2 |
-| **"Lock"** | euhome locks the screen (its id is still `com.eumeter.eulock`, fixed by its grants); eulock plans app locks | wording only | "lock the screen" is euhome, "app locks" and "vault lock" are eulock |
+| **"Lock"** | euhome locks the screen (its id is still `com.eumeter.eulock`, fixed by its grants); eusafe plans app locks | wording only | "lock the screen" is euhome, "app locks" and "vault lock" are eusafe |
 
 Already clean, worth keeping so: one Drive / WebDAV client (eusync only;
 eufiles' backup goes through it); file viewing (euview only); usage data
@@ -699,7 +699,7 @@ each app to grow a widget for eumeter.
 ### 10.3 Plumbing written more than once
 
 There is no shared library for the family. Only ui-core, core-sync,
-eusync-core, eulock-core and eulock-ui are shared, and eusync, euhome,
+eusync-core, eusafe-core and eusafe-ui are shared, and eusync, euhome,
 euweather, eumessages and eumaps use none of them. One small family module
 would own:
 
@@ -707,12 +707,12 @@ would own:
 |---|---|
 | Family theme | about ten |
 | Safe file write (temp file, then move) | about twelve |
-| Single instance, and a local socket to talk to a running app | three hand-made line protocols (eusync TCP, eulock and eumessages Unix sockets) |
+| Single instance, and a local socket to talk to a running app | three hand-made line protocols (eusync TCP, eusafe and eumessages Unix sockets) |
 | Raising a window on X11 | two (eumessages copied eumeter's) |
 | Autostart entry and XDG paths | three each |
 | CSV reading and writing | six, one of them a naive comma split (`PhoneUseFormat`) |
 | Zip reading | four |
-| Telling a sync conflict copy by its name | three, plus eulock's own |
+| Telling a sync conflict copy by its name | three, plus eusafe's own |
 | Posting a desktop notification | two |
 | QR drawing | two |
 
@@ -760,7 +760,7 @@ the same figure.
 | eumaps | searches run, places opened | maps-use | nothing kept |
 | eufiles / euview | files opened, reading time, what was added or removed | files-use | nothing kept |
 | eusync | what moved, when, how much, from which device | sync-use | plain-words history; not rows |
-| eulock | unlocks, fills, entries added or changed (never the secrets) | keys-use | nothing kept |
+| eusafe | unlocks, fills, entries added or changed (never the secrets) | keys-use | nothing kept |
 | euhealth | what the sensors measured | health-use | not built; a reader only (§9.1), so its page is the plainest |
 
 Rules for these:
@@ -779,7 +779,7 @@ Answered 2026-11-16:
   if building shows a better one).
 - A room's session view may show main-record use rows as a window; nothing
   is stored in the room (§3.5).
-- eumessages is carried by eusync only once eulock seals it (§4).
+- eumessages is carried by eusync only once eusafe seals it (§4).
 - The health reader is its own app, euhealth, kept small (§9.1).
 
 Still open:

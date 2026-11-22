@@ -1,0 +1,901 @@
+package com.eumeter.keys.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.eumeter.keys.core.DeviceRecord
+import com.eumeter.keys.core.EntryDraft
+import com.eumeter.keys.core.EntryHistory
+import com.eumeter.keys.core.EntryVersion
+import com.eumeter.keys.core.Generator
+import com.eumeter.keys.core.OtpScan
+import com.eumeter.keys.core.Totp
+import com.eumeter.keys.core.VaultSession
+import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
+
+// ---- locked -------------------------------------------------------------------
+
+/**
+ * Locked: whatever opens eusafe here, the easiest first — the fingerprint
+ * (asked at once), the PIN or passphrase (Enter unlocks), and the 24 words
+ * behind one line, once they are written down.
+ */
+@Composable
+fun LockedScreen(model: LockModel) {
+    val finger = model.hasFinger
+    val typed = model.hasTyped
+    var useWords by remember(finger || typed) { mutableStateOf(!finger && !typed) }
+    var words by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+    // The phone asks for the fingerprint as soon as eusafe opens.
+    LaunchedEffect(finger) { if (finger) model.unlockQuick(null) }
+    Page("") {
+        Wordmark()
+        Text("Locked", style = MaterialTheme.typography.titleMedium)
+        model.attention?.let { Warning(it) }
+        if (!useWords) {
+            if (finger) FilledTonalButton(onClick = { model.unlockQuick(null) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
+                IconLabel(Icons.Outlined.Fingerprint, "Unlock with fingerprint")
+            }
+            if (typed) {
+                val go = { if (secret.isNotEmpty() && !model.busy) { val s = secret.toCharArray(); secret = ""; model.unlockTyped(s) } }
+                // Where typing is the way in (no fingerprint), the caret is already in the field.
+                SecretField(secret, { secret = it }, model.typedLabel, digits = model.typedIsDigits, focus = !finger, onGo = go)
+                FilledTonalButton(onClick = go, enabled = secret.isNotEmpty() && !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Unlock") }
+            }
+            if (model.record?.wordsKept != false) TextButton(onClick = { useWords = true }) { Label("Use the 24 words instead") }
+            else Hint("Your recovery words aren't written down yet, so this is the only way in. eusafe asks for them on home.")
+        } else {
+            WordsField(words, { words = it }, "Your 24 words")
+            WordsFeedback(words)
+            FilledTonalButton(onClick = { model.unlockPhrase(words) }, enabled = words.isNotBlank() && !model.busy,
+                modifier = Modifier.fillMaxWidth()) { Label("Open") }
+            if (finger || typed) TextButton(onClick = { useWords = false; words = "" }) { Label(if (finger) "Use the fingerprint" else "Use your ${model.typedWord}") }
+        }
+        if (model.busy) Hint("Opening…")
+    }
+}
+
+// ---- the open vault ---------------------------------------------------------
+
+sealed interface Route {
+    /** Home: what the person keeps, and the doors to add more. */
+    data object List : Route
+    class View(val uid: String) : Route
+    /**
+     * [code]: a scanned one-time-code key to put into the entry being edited.
+     * [resume]: the text an editor held when the vault locked, put back as it was.
+     */
+    class Edit(val uid: String?, val kind: String, val code: OtpScan.Result.Key? = null, val resume: EntryDraft? = null) : Route
+    /** Every one-time code at once. */
+    data object Codes : Route
+    /** The settings' front page: a row for each place below. */
+    data object Settings : Route
+    /** This device: how eusafe opens here, locking by itself, the clipboard. [fingerOn]: straight to turning the fingerprint on (from the gear). */
+    class Device(val fingerOn: Boolean = false, val fromHome: Boolean = false) : Route
+    /** The words, the backup folder, the drill, the tool that needs no eusafe. */
+    data object Recovery : Route
+    /** Writing the recovery words down: why, the words, four typed back. */
+    class Words(val fromHome: Boolean = false) : Route
+    /** Setting up the backup folder. */
+    class Backup(val fromHome: Boolean = false) : Route
+    /** Filling logins in elsewhere on this device (the phone's autofill, the desktop's eubrowser). */
+    class Fill(val fromHome: Boolean = false) : Route
+    class Import(val fromHome: Boolean = false) : Route
+    data object Export : Route
+    /** A scanned one-time-code key (or an authenticator app's export), waiting to be placed. */
+    data object PlaceCode : Route
+    /** eusafe › Protect (backups of the family's apps) and its restore. */
+    data object Protect : Route
+    data object Restore : Route
+}
+
+@Composable
+fun OpenVault(model: LockModel) {
+    // An editor put away when the vault locked comes back first, as it was; otherwise
+    // set-up started from a door ends at that door: adding the thing the person came for.
+    val resumed = remember { model.takeParked() }
+    var route by remember {
+        mutableStateOf<Route>(resumed?.let { Route.Edit(it.uid, it.draft.kind, resume = it.draft) }
+            ?: model.takeStartDoor()?.let { Route.Edit(null, it) } ?: Route.List)
+    }
+    if (resumed != null) LaunchedEffect(Unit) { model.notice = "What you hadn't saved is back. Save to keep it." }
+    // A key scanned while not in a login's editor (the editor takes it itself): ask where it goes.
+    val scanned = model.scannedCode
+    val batch = model.scannedBatch
+    // After an export's codes were added, the page to be on is Codes: there they are.
+    var hadBatch by remember { mutableStateOf(false) }
+    LaunchedEffect(scanned, batch, route) {
+        val r = route
+        if (batch != null) hadBatch = true
+        if (batch != null && r != Route.PlaceCode) route = Route.PlaceCode
+        else if (scanned != null && (r !is Route.Edit || r.kind != EntryVersion.KIND_LOGIN) && r != Route.PlaceCode) route = Route.PlaceCode
+    }
+    // A launcher shortcut ("Codes"; "Search" is home's own) — never over an editor with text in it.
+    val wanted = model.wanted
+    LaunchedEffect(wanted, route) {
+        if (wanted != null && route is Route.Edit) model.wanted = null
+        else if (wanted == "codes") { model.wanted = null; route = Route.Codes }
+        else if (wanted == "search" && route !is Route.Edit && route != Route.List) route = Route.List
+    }
+    val home = { route = Route.List }
+    val settings = { route = Route.Settings }
+    when (val r = route) {
+        Route.List -> HomeScreen(model, open = { route = Route.View(it) }, add = { route = Route.Edit(null, it) },
+            settings = settings, go = { route = it })
+        is Route.View -> EntryScreen(model, r.uid, back = home, edit = { route = Route.Edit(r.uid, it) })
+        is Route.Edit -> EditScreen(model, r.uid, r.kind, r.code, r.resume,
+            done = { saved -> route = if (saved != null) Route.View(saved) else if (r.uid != null) Route.View(r.uid) else Route.List })
+        Route.Codes -> CodesScreen(model, back = home, open = { route = Route.View(it) })
+        Route.Settings -> SettingsScreen(model, back = home, go = { route = it })
+        is Route.Device -> DevicePage(model, r.fingerOn, back = if (r.fromHome) home else settings, words = { route = Route.Words() })
+        Route.Recovery -> RecoveryPage(model, back = settings, go = { route = it })
+        is Route.Words -> WordsFlow(model, done = { route = if (r.fromHome) Route.List else Route.Recovery })
+        is Route.Backup -> BackupFolderScreen(model, back = { route = if (r.fromHome) Route.List else Route.Recovery })
+        is Route.Fill -> FillPage(model, back = { model.fillAnswered(); route = if (r.fromHome) Route.List else Route.Settings })
+        Route.Protect -> ProtectPage(model, back = settings, restore = { route = Route.Restore })
+        Route.Restore -> RestorePage(model, back = { route = Route.Protect })
+        is Route.Import -> ImportPage(model, back = { route = if (r.fromHome) Route.List else Route.Settings })
+        Route.Export -> ExportPage(model, back = settings)
+        Route.PlaceCode -> when {
+            batch != null -> PlaceBatchScreen(model, batch, done = { hadBatch = false; model.scannedBatch = null; route = Route.Codes },
+                cancel = { hadBatch = false; model.scannedBatch = null; route = Route.List })
+            scanned != null -> PlaceCodeScreen(model, scanned,
+                into = { uid -> model.scannedCode = null; route = Route.Edit(uid, EntryVersion.KIND_LOGIN, scanned) },
+                cancel = { model.scannedCode = null; route = Route.List })
+            else -> LaunchedEffect(Unit) { route = if (hadBatch) Route.Codes else Route.List; hadBatch = false }
+        }
+    }
+}
+
+/**
+ * What is left to do that puts the vault at risk, and what is wrong with its
+ * folder — each one a button to the place that settles it (2026-11-22: these
+ * were sentences pointing at "Settings › Recovery").
+ */
+@Composable
+fun FolderBanner(model: LockModel, go: (Route) -> Unit = {}) {
+    val d = model.platform.deviceWord
+    val r = model.record
+    // One task at a time: the words first (their errand ends at the folder), then the folder. Neither is put before
+    // the doors of a vault that holds nothing yet: the first minute is for keeping the first thing, and nothing is at risk.
+    if (model.vault.versionCount == 0) return
+    if (r != null && !r.wordsKept) {
+        Task(Icons.Outlined.Edit, "Write down your recovery words",
+            "Until you do, what you keep here opens only on this $d, with your ${model.typedWord}" + (if (model.hasFinger) " (or fingerprint)" else "") + ". " +
+                "Forget it, or lose or break the $d, and it is all gone for good. Three minutes, pen and paper.") { go(Route.Words(fromHome = true)) }
+    } else when (val s = model.folderStatus) {
+        VaultSession.FolderStatus.NotChosen -> Task(Icons.Outlined.Folder, "Set up a backup folder",
+            "Everything is kept on this $d only. If it is lost or broken, your 24 words have nothing to open.") { go(Route.Backup(fromHome = true)) }
+        is VaultSession.FolderStatus.Unavailable -> Warning("Your backup folder can't be reached (${s.reason}). Changes are safe on this $d and are copied when it's back.")
+        is VaultSession.FolderStatus.OtherVault -> Task(Icons.Outlined.Folder, "Choose another backup folder",
+            "The chosen folder holds a different vault; nothing is written there.") { go(Route.Recovery) }
+        is VaultSession.FolderStatus.Newer -> Warning("This vault was written by a newer eusafe. You can read it; update eusafe to change it.")
+        is VaultSession.FolderStatus.Ok -> if (model.pending) Warning("Some changes haven't reached your backup folder yet. They are safe on this $d.")
+    }
+    if (model.vault.problems.isNotEmpty()) Task(Icons.Outlined.History, "Some lines couldn't be read",
+        "Everything else is here. Settings › Recovery lists them.") { go(Route.Recovery) }
+}
+
+/**
+ * The search box of every list here: the family's search icon, a cross to
+ * empty it. [requester]/[onFocus]: for the page that sends the keyboard there.
+ */
+@Composable
+private fun SearchField(query: String, onChange: (String) -> Unit, label: String = "Search",
+                        requester: androidx.compose.ui.focus.FocusRequester? = null, onFocus: (Boolean) -> Unit = {}) {
+    OutlinedTextField(query, onChange, label = { Label(label) }, singleLine = true,
+        modifier = Modifier.fillMaxWidth().let { if (requester != null) it.focusRequester(requester) else it }.onFocusChanged { onFocus(it.isFocused) },
+        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+        trailingIcon = { if (query.isNotEmpty()) IconAction(Icons.Outlined.Close, "Clear the search", onClick = { onChange("") }) })
+}
+
+/** How many of a group home shows before "Show all". */
+private const val GROUP_PREVIEW = 6
+
+private val LOCK_MINUTES = listOf(1, 5, 15, 60)
+internal fun lockWords(m: Int) = if (m == 60) "1 hour" else "$m min"
+
+/**
+ * Home. A new vault is the doors — what eusafe can do, one tap each. Once
+ * there is something in it, home leads with that: search, then what is kept,
+ * grouped by door, the most recently used first (never by name); each row
+ * copies its username and password without being opened. The gear at the top
+ * right drops down the quick settings.
+ *
+ * With a real keyboard the caret starts in the search box: type, then Enter
+ * opens the lit row, the arrows move it, Ctrl+B copies its username,
+ * Ctrl+Shift+C its password (plain Ctrl+C too while the box is empty — with
+ * text in it, Ctrl+C stays the box's own), Esc empties the search; Ctrl+F
+ * comes back to it.
+ */
+@Composable
+fun HomeScreen(model: LockModel, open: (String) -> Unit, add: (String) -> Unit, settings: () -> Unit, go: (Route) -> Unit = {}) {
+    var query by remember { mutableStateOf("") }
+    val scan = model.platform.codeScanner { model.offerCode(it) }
+    val p = model.platform
+    val r = model.record
+    val all = model.vault.live
+    val can = !model.readOnly
+    val q = query.trim().lowercase()
+    val found = remember(all, q, r?.recent) { model.byUse(all.filter { q.isEmpty() || it.matches(q) }) }
+    val logins = found.filter { it.current.kind != EntryVersion.KIND_NOTE }
+    val others = found.filter { it.current.kind == EntryVersion.KIND_NOTE }
+    val hasCodes = all.any { Totp.parse(it.current.totp) != null }
+
+    // ---- the keyboard ------------------------------------------------------
+    val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    var searching by remember { mutableStateOf(false) }
+    var lit by remember(q) { mutableStateOf(0) }
+    val rows = logins + others
+    val litUid = if (p.hasKeyboard && searching) rows.getOrNull(lit)?.uid else null
+    val keys = LocalKeys.current
+    val rowsNow by androidx.compose.runtime.rememberUpdatedState(rows)
+    val litNow by androidx.compose.runtime.rememberUpdatedState(lit)
+    val queryNow by androidx.compose.runtime.rememberUpdatedState(query)
+    val searchingNow by androidx.compose.runtime.rememberUpdatedState(searching)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val door: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = door@{ ev ->
+            val ctrl = ev.isCtrlPressed || ev.isMetaPressed
+            val row = rowsNow.getOrNull(litNow)?.current
+            when {
+                ctrl && ev.key == Key.F -> { runCatching { searchFocus.requestFocus() }; true }
+                !searchingNow -> false
+                ev.key == Key.Escape && queryNow.isNotEmpty() -> { query = ""; true }
+                ev.key == Key.DirectionDown -> { if (litNow < rowsNow.size - 1) lit = litNow + 1; true }
+                ev.key == Key.DirectionUp -> { if (litNow > 0) lit = litNow - 1; true }
+                (ev.key == Key.Enter || ev.key == Key.NumPadEnter) && row != null -> { open(row.uid); true }
+                ctrl && ev.key == Key.B && row != null && row.user.isNotBlank() -> { model.copy(row.user, sensitive = false, what = "Username copied"); true }
+                // Ctrl+C stays the search box's own while it holds text to copy; on an empty box it is the lit row's password.
+                ctrl && ev.key == Key.C && row != null && row.password.isNotBlank() && queryNow.isEmpty() -> {
+                    model.launch { if (model.confirmSecret()) model.copy(row.password, sensitive = true, what = "Password copied") }; true
+                }
+                ctrl && ev.isShiftPressed && ev.key == Key.C && row != null && row.password.isNotBlank() -> {
+                    model.launch { if (model.confirmSecret()) model.copy(row.password, sensitive = true, what = "Password copied") }; true
+                }
+                else -> false
+            }
+        }
+        keys.page = door
+        onDispose { if (keys.page === door) keys.page = null }
+    }
+    // The caret starts in the search box where there is a keyboard — and after the launcher's "Search" shortcut.
+    val wanted = model.wanted
+    LaunchedEffect(all.isNotEmpty(), wanted) {
+        if (all.isEmpty()) { if (wanted == "search") model.wanted = null; return@LaunchedEffect }
+        if (p.hasKeyboard || wanted == "search") { kotlinx.coroutines.delay(50); runCatching { searchFocus.requestFocus() } }
+        if (wanted == "search") model.wanted = null
+    }
+
+    Page("eusafe", actions = {
+        GearMenu(onOpenSettings = settings) {
+            Action("Lock now") { model.lock() }
+            if (r != null && r.folderRef.isNotEmpty()) Action("Read the backup folder again") { model.refresh() }
+            Divider()
+            if (r != null) {
+                if (!p.quickNeedsSecret) {
+                    val on = r.quick != null
+                    // Off needs nothing (it only removes a way in); on leads to where a fresh PIN is asked.
+                    Switch(p.quickSwitchLabel, checked = on, enabled = on || p.quickAvailable(), closes = true) {
+                        if (on) model.fingerOff() else go(Route.Device(fingerOn = true, fromHome = true))
+                    }
+                }
+                Choice("Lock after", LOCK_MINUTES.map(::lockWords), LOCK_MINUTES.indexOf(r.lockMinutes)) { model.setLockMinutes(LOCK_MINUTES[it]) }
+                Choice("Clear copies after", DeviceRecord.CLIP_CHOICES.map(LockModel::clipWords), DeviceRecord.CLIP_CHOICES.indexOf(r.clipSeconds)) {
+                    model.setClipSeconds(DeviceRecord.CLIP_CHOICES[it])
+                }
+            }
+        }
+    }) {
+        FolderBanner(model, go)
+        if (all.isEmpty()) {
+            Text("What would you like to keep safe?", style = MaterialTheme.typography.titleLarge)
+            Door(Icons.Outlined.Key, "Keep passwords", "Your logins and one-time codes, filled in for you in ${p.fillWhere}.", enabled = can) { add(EntryVersion.KIND_LOGIN) }
+            Door(Icons.Outlined.Shield, "Keep something safe", "A recovery code, a PIN, a card number. Put it here and stop thinking about it.", enabled = can) { add(EntryVersion.KIND_NOTE) }
+            // The scan door is here before any login exists: a code is often the first thing someone moves.
+            Door(Icons.Outlined.QrCodeScanner, "Add an authenticator code",
+                if (scan != null) "Scan the QR code a site shows for two-step sign-in, or an authenticator app's export." else "The six digits a site asks for after your password: paste its setup key.",
+                enabled = can) { if (scan != null) scan() else go(Route.Codes) }
+            if (can) NavRow("Bring in passwords", "From 1Password, Bitwarden or a browser.") { go(Route.Import(fromHome = true)) }
+        } else {
+            SearchField(query, { query = it }, requester = searchFocus, onFocus = { searching = it })
+            if (p.hasKeyboard && searching) Text("Enter opens · ↑ ↓ choose · Ctrl+B copies the username · Ctrl+Shift+C the password",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (q.isEmpty()) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { add(EntryVersion.KIND_LOGIN) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add a login") }
+                    OutlinedButton(onClick = { go(Route.Codes) }) { IconLabel(Icons.Outlined.Timer, "Codes") }
+                    if (scan != null) OutlinedButton(onClick = scan, enabled = can) { IconLabel(Icons.Outlined.QrCodeScanner, "Scan a code") }
+                }
+                // Offered once, right after the first login is saved: this is what "filled in for you" needs.
+                val fill = p.fillName
+                if (fill != null && r != null && !r.fillAsked && !p.fillOn() && logins.isNotEmpty()) {
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Have eusafe fill this in for you?", style = MaterialTheme.typography.titleSmall)
+                        Hint(p.fillAbout)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = { go(Route.Fill(fromHome = true)) }) { Label("Set up ${fill.lowercase()}") }
+                            TextButton(onClick = { model.fillAnswered(); model.notice = "It stays in Settings › $fill." }) { Label("Not now") }
+                        }
+                    }
+                }
+            }
+            if (found.isEmpty()) {
+                Hint("Nothing matches \"$query\". The search looks in names, usernames, websites, notes and extra fields.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { query = "" }) { Label("Clear the search") }
+                    if (can) TextButton(onClick = { add(EntryVersion.KIND_LOGIN) }) { IconLabel(Icons.Outlined.Add, "Add a login") }
+                }
+            }
+            if (logins.isNotEmpty()) Group("Logins", logins, q.isNotEmpty(), model, litUid, open) {}
+            if (others.isNotEmpty()) Group("Other things kept safe", others, q.isNotEmpty(), model, litUid, open) {
+                TextButton(onClick = { add(EntryVersion.KIND_NOTE) }, enabled = can) { IconLabel(Icons.Outlined.Add, "Add") }
+            } else if (q.isEmpty()) Door(Icons.Outlined.Shield, "Keep something safe", "A recovery code, a PIN, a card number.", enabled = can) { add(EntryVersion.KIND_NOTE) }
+            if (!hasCodes && q.isEmpty() && scan == null) Hint("Authenticator codes: open a login, Edit, and paste the setup key the site gives. They then show under Codes.")
+        }
+        val bin = model.vault.bin.filter { q.isEmpty() || it.matches(q) }
+        if (bin.isNotEmpty()) Fold("Deleted (${bin.size})", "Kept, and can be restored.") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { bin.forEach { EntryRow(it, model, false, copies = false) { open(it.uid) } } }
+        }
+        // Always here, so it is found after the first entry too (it used to leave home, unsaid); also in Settings.
+        if (all.isNotEmpty() && can && q.isEmpty()) NavRow("Bring in passwords", "From 1Password, Bitwarden, a browser, or an eusafe export.") { go(Route.Import(fromHome = true)) }
+    }
+}
+
+/** One door's entries under its head; a long group shows its first few, the rest behind "Show all". */
+@Composable
+private fun Group(title: String, entries: List<EntryHistory>, searching: Boolean, model: LockModel, litUid: String?, open: (String) -> Unit,
+                  tools: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    var showAll by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ListHead(title, tools)
+        val shown = if (searching || showAll || entries.size <= GROUP_PREVIEW + 1) entries else entries.take(GROUP_PREVIEW)
+        shown.forEach { EntryRow(it, model, it.uid == litUid) { open(it.uid) } }
+        if (shown.size < entries.size) TextButton(onClick = { showAll = true }) { Label("Show all ${entries.size}") }
+    }
+}
+
+/**
+ * Whether [q] (lower case) is anywhere in what the entry holds that may be
+ * looked for: its name, username, websites, notes, and its extra fields'
+ * names and shown values. Never a password or a hidden field's value: a row
+ * appearing as a secret is typed would say what the secret is.
+ */
+internal fun EntryHistory.matches(q: String): Boolean {
+    val c = current
+    return c.title.lowercase().contains(q) || c.user.lowercase().contains(q) || c.urls.any { it.lowercase().contains(q) } ||
+        c.notes.lowercase().contains(q) ||
+        c.fields.any { it.name.lowercase().contains(q) || (!it.hidden && it.value.lowercase().contains(q)) }
+}
+
+/**
+ * One entry on a list. A tap opens it; a login's username and password are
+ * copied from the row itself (2026-11-22: three taps each before), the
+ * password after the same check as showing it. [lit]: the row the keyboard
+ * acts on.
+ */
+@Composable
+internal fun EntryRow(h: EntryHistory, model: LockModel? = null, lit: Boolean = false, copies: Boolean = true, onClick: () -> Unit) {
+    val c = h.current
+    Row(Modifier.fillMaxWidth()
+        .background(if (lit) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
+        .clickable(onClick = onClick).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+            Text(c.title.ifBlank { "(no name)" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val sub = when {
+                c.kind == EntryVersion.KIND_NOTE -> ""
+                c.user.isNotBlank() -> c.user
+                else -> c.urls.firstOrNull().orEmpty()
+            } + if (c.totp.isNotBlank()) "  · code" else ""
+            if (sub.isNotBlank()) Text(sub.trim(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (model != null && copies && c.kind != EntryVersion.KIND_NOTE) {
+            if (c.user.isNotBlank()) RowCopy("User", "Copy the username") { model.used(h.uid); model.copy(c.user, sensitive = false, what = "Username copied") }
+            if (c.password.isNotBlank()) RowCopy("Password", "Copy the password") {
+                model.launch { if (model.confirmSecret()) { model.used(h.uid); model.copy(c.password, sensitive = true, what = "Password copied") } }
+            }
+        } else androidx.compose.foundation.layout.Spacer(Modifier.padding(end = 10.dp))
+    }
+}
+
+/** A row's copy button: the copy icon WITH its word — two bare copy icons side by side say nothing. */
+@Composable
+private fun RowCopy(word: String, what: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+        modifier = Modifier.semantics { contentDescription = what }) {
+        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+        androidx.compose.foundation.layout.Spacer(Modifier.width(3.dp))
+        Text(word, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+    }
+}
+
+// ---- every one-time code at once ------------------------------------------------
+
+/**
+ * Codes: every login that makes a one-time code, with the code now, in threes,
+ * and the seconds it has left — a tap copies it as a secret (2026-11-22: a
+ * code could only be seen inside its entry). Most recently used first.
+ */
+@Composable
+fun CodesScreen(model: LockModel, back: () -> Unit, open: (String) -> Unit) {
+    val scan = model.platform.codeScanner { model.offerCode(it) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis() / 1000; delay(1000) } }
+    val entries = model.vault.live
+    val withCode = remember(entries, model.record?.recent) { model.byUse(entries).mapNotNull { h -> Totp.parse(h.current.totp)?.let { h to it } } }
+    val can = !model.readOnly
+    Page("Codes", onBack = back) {
+        if (withCode.isEmpty()) {
+            Text("No authenticator codes yet", style = MaterialTheme.typography.titleMedium)
+            Hint("Sites that ask for six digits after your password show a QR code (or a setup key) when you switch two-step sign-in on. " +
+                "Give it to eusafe, and the digits appear here.")
+        }
+        if (scan != null) FilledTonalButton(onClick = scan, enabled = can, modifier = Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.QrCodeScanner, "Scan a QR code") }
+        if (withCode.isEmpty()) Hint((if (scan != null) "Or by hand: open" else "Open") +
+            " a login, press Edit, and paste the setup key into \"Authenticator code\". A new login works too: Add a login on home.")
+        for ((h, spec) in withCode) {
+            val code = Totp.code(spec, now)
+            val left = Totp.secondsLeft(spec, now)
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp))
+                .clickable { model.used(h.uid); model.copy(code, sensitive = true, what = "Code copied") }.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(h.current.title.ifBlank { spec.issuer ?: "(no name)" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val who = h.current.user.ifBlank { spec.account.orEmpty() }
+                    if (who.isNotBlank()) Text(who, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(code.chunked(3).joinToString(" "), style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+                }
+                Text("$left s", color = if (left <= 5) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                TextButton(onClick = { open(h.uid) }) { Label("Open") }
+            }
+        }
+        if (withCode.isNotEmpty()) Hint("A tap copies the code; it is cleared from the clipboard like a password." +
+            (if (scan == null) " To add another: open a login, press Edit, and paste the setup key into \"Authenticator code\"." else ""))
+    }
+}
+
+// ---- a scanned one-time-code key ------------------------------------------------
+
+@Composable
+fun PlaceCodeScreen(model: LockModel, key: OtpScan.Result.Key, into: (uid: String?) -> Unit, cancel: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val named = listOf(key.title, key.account).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    Page("Authenticator code", onBack = cancel) {
+        Text(if (named.isEmpty()) "An authenticator code's key was scanned." else "Scanned: $named", style = MaterialTheme.typography.titleMedium)
+        if (model.readOnly) { Warning("This vault was written by a newer eusafe; update eusafe to add to it."); return@Page }
+        Hint("Which login does it belong to? Nothing is saved until you press Save there.")
+        FilledTonalButton(onClick = { into(null) }, modifier = Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.Add, "New login") }
+        val logins = model.vault.live.filter { it.current.kind == EntryVersion.KIND_LOGIN }
+        if (logins.isNotEmpty()) {
+            SearchField(query, { query = it }, "Or an existing login")
+            val q = query.trim().lowercase()
+            // The ones the code names come first; then the most recently used.
+            val words = listOf(key.title, key.account).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+            fun near(h: EntryHistory) = words.any { w -> h.current.title.lowercase().contains(w) || h.current.user.lowercase() == w }
+            model.byUse(logins.filter { q.isEmpty() || it.matches(q) }).sortedByDescending(::near).forEach { h -> EntryRow(h) { into(h.uid) } }
+        }
+    }
+}
+
+/** An authenticator app's export, scanned: what it holds, and one button to add what isn't here yet. */
+@Composable
+fun PlaceBatchScreen(model: LockModel, batch: OtpScan.Result.Many, done: () -> Unit, cancel: () -> Unit) {
+    val fresh = remember(batch, model.vault) { model.newInBatch(batch) }
+    // Added: the batch is gone from the model; this page leaves for Codes.
+    Page("Authenticator export", onBack = cancel) {
+        Text("${counted(batch.keys.size, "code", "codes")} in this export" + (if (batch.part.isNotEmpty()) " (part ${batch.part})" else ""), style = MaterialTheme.typography.titleMedium)
+        if (batch.part.isNotEmpty()) Warning("The authenticator app split its export over several QR codes. This is part ${batch.part}: scan the others too, one after the other.")
+        if (model.readOnly) { Warning("This vault was written by a newer eusafe; update eusafe to add to it."); return@Page }
+        batch.keys.forEach { k ->
+            val here = fresh.none { it === k }
+            Text("• " + listOf(k.title, k.account).filter { it.isNotBlank() }.distinct().joinToString(" · ").ifBlank { "(no name)" } + if (here) "  (already here)" else "",
+                style = MaterialTheme.typography.bodyMedium, color = if (here) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+        }
+        if (batch.skipped.isNotEmpty()) Warning("Not taken:\n" + batch.skipped.joinToString("\n") { "• $it" })
+        if (fresh.isEmpty()) {
+            Hint("Nothing new: every code in it is already in eusafe.")
+            FilledTonalButton(onClick = done, modifier = Modifier.fillMaxWidth()) { Label("Show my codes") }
+        } else {
+            Hint("Each becomes a login of its own with its code; add its password later, or move the code into a login you have (Edit › Authenticator code).")
+            Button(onClick = { model.addScannedBatch() }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Label("Add ${counted(fresh.size, "code", "codes")}") }
+            TextButton(onClick = cancel) { Label("Cancel") }
+        }
+        Hint("The codes keep working in the authenticator app too. Remove them there only once you have seen them work from eusafe.")
+    }
+}
+
+// ---- one entry ----------------------------------------------------------------
+
+@Composable
+fun EntryScreen(model: LockModel, uid: String, back: () -> Unit, edit: (String) -> Unit) {
+    val h = model.vault.entry(uid)
+    if (h == null) { LaunchedEffect(uid) { back() }; return }
+    val c = h.current
+    var askDelete by remember { mutableStateOf(false) }
+    LaunchedEffect(uid) { model.used(uid) }
+    // With a keyboard: Ctrl+B copies this entry's username, Ctrl+Shift+C its password. Plain Ctrl+C is left alone:
+    // everything on this page can be selected, and Ctrl+C must go on copying what was selected.
+    val keys = LocalKeys.current
+    val cur by androidx.compose.runtime.rememberUpdatedState(c)
+    androidx.compose.runtime.DisposableEffect(uid) {
+        val door: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { ev ->
+            val ctrl = ev.isCtrlPressed || ev.isMetaPressed
+            when {
+                ctrl && ev.key == Key.B && cur.user.isNotBlank() -> { model.copy(cur.user, sensitive = false, what = "Username copied"); true }
+                ctrl && ev.isShiftPressed && ev.key == Key.C && cur.password.isNotBlank() -> {
+                    model.launch { if (model.confirmSecret()) model.copy(cur.password, sensitive = true, what = "Password copied") }; true
+                }
+                else -> false
+            }
+        }
+        keys.page = door
+        onDispose { if (keys.page === door) keys.page = null }
+    }
+    Page(c.title.ifBlank { "(no name)" }, onBack = back, actions = {
+        if (!h.deleted && !model.readOnly) {
+            // The editor shows everything the entry holds: the same check as showing a password.
+            IconAction(Icons.Outlined.Edit, "Edit", onClick = { model.launch { if (model.confirmSecret()) edit(c.kind) } })
+            IconAction(Icons.Outlined.Delete, "Delete", onClick = { askDelete = true }, tint = MaterialTheme.colorScheme.error)
+        }
+    }) {
+        if (h.deleted) {
+            Warning("Deleted. Every version is still kept. Restore brings it back.")
+            FilledTonalButton(onClick = { model.undelete(uid) }, enabled = !model.readOnly) { Label("Restore") }
+        }
+        val shown = if (h.deleted) h.versions.lastOrNull { !it.deleted } ?: c else c
+        if (shown.user.isNotBlank()) ValueRow(model, "Username", shown.user, secret = false)
+        if (shown.password.isNotBlank()) ValueRow(model, "Password", shown.password, secret = true)
+        Totp.parse(shown.totp)?.let { TotpRow(model, it) }
+        shown.urls.forEach { ValueRow(model, "Website", it, secret = false) }
+        shown.fields.forEach { ValueRow(model, it.name.ifBlank { "Field" }, it.value, secret = it.hidden) }
+        // A secret that is not a login is its text: hidden until asked for, like a password.
+        if (shown.kind == EntryVersion.KIND_NOTE) {
+            if (shown.notes.isNotBlank()) ValueRow(model, "Secret", shown.notes, secret = true)
+        } else if (shown.notes.isNotBlank()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Notes", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                IconAction(Icons.Outlined.ContentCopy, "Copy the notes", onClick = { model.copy(shown.notes, sensitive = true) })
+            }
+            SelectionContainer { Text(shown.notes) }
+        }
+        if (model.platform.hasKeyboard && (shown.user.isNotBlank() || shown.password.isNotBlank()))
+            Text("Ctrl+B copies the username · Ctrl+Shift+C the password · Esc goes back", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HistorySection(model, h)
+    }
+    if (askDelete) AlertDialog(
+        onDismissRequest = { askDelete = false },
+        title = { Text("Delete \"${c.title.ifBlank { "(no name)" }}\"?") },
+        text = { Text("It moves to Deleted, where every version stays and it can be restored at any time.") },
+        confirmButton = { TextButton(onClick = { askDelete = false; model.delete(uid) }) { Text("Delete", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) } },
+        dismissButton = { TextButton(onClick = { askDelete = false }) { Label("Cancel") } },
+    )
+}
+
+/**
+ * One value with its copy icon. A [secret] one is drawn as dots until the
+ * eye is pressed; showing or copying it asks [LockModel.confirmSecret] first.
+ */
+@Composable
+fun ValueRow(model: LockModel, label: String, value: String, secret: Boolean) {
+    var show by remember(value) { mutableStateOf(!secret) }
+    Column(Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                if (show) SelectionContainer { Text(value, fontFamily = if (secret) FontFamily.Monospace else null) }
+                else Text("••••••••••", fontFamily = FontFamily.Monospace)
+            }
+            if (secret) IconAction(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (show) "Hide" else "Show", onClick = {
+                if (show) show = false else model.launch { if (model.confirmSecret()) show = true }
+            })
+            IconAction(Icons.Outlined.ContentCopy, "Copy", onClick = {
+                if (!secret) model.copy(value, sensitive = false)
+                else model.launch { if (model.confirmSecret()) model.copy(value, sensitive = true) }
+            })
+        }
+    }
+}
+
+@Composable
+fun TotpRow(model: LockModel, spec: Totp.Spec) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(spec) { while (true) { now = System.currentTimeMillis() / 1000; delay(1000) } }
+    val code = Totp.code(spec, now)
+    Column(Modifier.fillMaxWidth()) {
+        Text("Authenticator code" + (spec.issuer?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                SelectionContainer {
+                    Text(code.chunked(3).joinToString(" "), style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+                }
+            }
+            Text("${Totp.secondsLeft(spec, now)} s", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+            IconAction(Icons.Outlined.ContentCopy, "Copy the code", onClick = { model.copy(code, sensitive = true, what = "Code copied") })
+        }
+    }
+}
+
+@Composable
+private fun HistorySection(model: LockModel, h: EntryHistory) {
+    var open by remember { mutableStateOf(false) }
+    if (h.versions.size < 2) return
+    HorizontalDivider()
+    TextButton(onClick = { open = !open }) {
+        IconLabel(Icons.Outlined.History, (if (open) "Hide" else "Show") + " history (${counted(h.versions.size, "version", "versions")})")
+    }
+    if (!open) return
+    val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    h.versions.asReversed().forEachIndexed { i, v ->
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp)).padding(10.dp)) {
+            SelectionContainer {
+                Column {
+                    Text(fmt.format(Date(v.at)) + (if (i == 0) " · current" else "") + (if (v.deleted) " · deleted" else ""),
+                        style = MaterialTheme.typography.labelMedium)
+                    if (!v.deleted) Text(v.title.ifBlank { "(no name)" } + (if (v.user.isNotBlank()) " · ${v.user}" else ""), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (!v.deleted) {
+                if (v.password.isNotBlank()) ValueRow(model, "Password then", v.password, secret = true)
+                if (i != 0 && !model.readOnly) TextButton(onClick = { model.restore(v) }) { Label("Make this the current version") }
+            }
+        }
+    }
+}
+
+// ---- editing ------------------------------------------------------------------
+
+@Composable
+fun EditScreen(model: LockModel, uid: String?, kind: String, code: OtpScan.Result.Key? = null, resume: EntryDraft? = null, done: (String?) -> Unit) {
+    val start = remember(uid) { uid?.let { model.vault.entry(it)?.current }?.let { EntryDraft.of(it) } ?: EntryDraft(kind = resume?.kind ?: kind) }
+    // remember, never rememberSaveable: saved state can be written to disk by the system (in plain text).
+    // [resume]: what this editor held when the vault locked, opened again with the vault's key.
+    var title by remember { mutableStateOf(resume?.title ?: start.title.ifBlank { code?.title.orEmpty() }) }
+    var user by remember { mutableStateOf(resume?.user ?: start.user.ifBlank { code?.account.orEmpty() }) }
+    var password by remember { mutableStateOf(resume?.password ?: start.password) }
+    // After a lock the password starts hidden again, whatever it was before.
+    var showPassword by remember { mutableStateOf(uid == null && resume == null) }
+    var urls by remember { mutableStateOf((resume?.urls ?: start.urls).joinToString("\n")) }
+    var totp by remember { mutableStateOf(resume?.totp ?: code?.text ?: start.totp) }
+    var notes by remember { mutableStateOf(resume?.notes ?: start.notes) }
+    var fields by remember { mutableStateOf(resume?.fields ?: start.fields) }
+    // Which hidden fields are shown while editing (by position; memory only, like the password's eye).
+    var shownFields by remember { mutableStateOf(emptySet<Int>()) }
+    var generating by remember { mutableStateOf(false) }
+    val isNote = start.kind == EntryVersion.KIND_NOTE
+
+    // A key scanned from here (or handed over by the phone's scanner meanwhile) lands in this login.
+    val scan = if (isNote) null else model.platform.codeScanner { model.offerCode(it) }
+    val scanned = model.scannedCode
+    LaunchedEffect(scanned) {
+        if (scanned != null && !isNote) {
+            totp = scanned.text
+            if (title.isBlank()) title = scanned.title
+            if (user.isBlank()) user = scanned.account
+            model.scannedCode = null
+        }
+    }
+
+    // LEAVING ASKS WHEN SOMETHING WAS TYPED (2026-11-21): Back used to drop the editor at once, so a
+    // generated password already given to a site could be lost with one stray Back. Memory only, as before.
+    val draftNow = EntryDraft(start.kind, title.trim(), user.trim(), password, urls.lines(), notes, totp, fields).normalized()
+    // What counts as "nothing changed": the entry as it was (a resumed editor is compared with that, not with itself).
+    val initial = remember(uid) {
+        if (resume == null) draftNow
+        else EntryDraft(start.kind, start.title.trim(), start.user.trim(), start.password, start.urls, start.notes, start.totp, start.fields).normalized()
+    }
+    var askLeave by remember { mutableStateOf(false) }
+    // Closing by the person's choice (saved or left): nothing of this editor is kept.
+    val close: (String?) -> Unit = { model.editorClosed(); done(it) }
+    val leave: () -> Unit = { if (draftNow != initial) askLeave = true else close(null) }
+
+    // KEPT THROUGH A LOCK (2026-11-21): when the vault locks (30 s away, idle, Lock now) or the window
+    // goes, the model seals what is typed here with the vault's key and puts it back after the unlock.
+    // Only changed text is kept; as typed, so it reopens exactly.
+    val changed by androidx.compose.runtime.rememberUpdatedState(draftNow != initial)
+    val raw by androidx.compose.runtime.rememberUpdatedState(EntryDraft(start.kind, title, user, password, urls.lines(), notes, totp, fields))
+    val now = remember(uid) { { if (changed) LockModel.EditorNow(uid, raw) else null } }
+    androidx.compose.runtime.DisposableEffect(now) {
+        model.editorOpened(now)
+        onDispose { model.editorGone(now) }
+    }
+
+    val canSave = !model.busy && !model.readOnly && (title.isNotBlank() || password.isNotBlank() || notes.isNotBlank() || totp.isNotBlank())
+    val saveNow = { model.save(uid, EntryDraft(start.kind, title.trim(), user.trim(), password, urls.lines(), notes, totp, fields)) { close(it) } }
+    // Save is in the bar, always in reach (2026-11-22: it was the last thing on a long scrolling form), and at the end too.
+    Page(if (uid == null) (if (isNote) "Keep something safe" else "New login") else "Edit", onBack = leave, actions = {
+        FilledTonalButton(onClick = saveNow, enabled = canSave, modifier = Modifier.padding(end = 8.dp)) { Label("Save") }
+    }) {
+        if (model.readOnly) Warning("This vault was written by a newer eusafe. Nothing can be saved until eusafe is updated.")
+        OutlinedTextField(title, { title = it }, label = { Label(if (isNote) "What it is" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (!isNote) {
+            OutlinedTextField(user, { user = it }, label = { Label("Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(password, { password = it }, label = { Label("Password") }, singleLine = true,
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.fillMaxWidth(),
+                trailingIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RevealToggle(showPassword) { showPassword = !showPassword }
+                        // Copied as a secret, cleared again like any other (selecting the text left it on the clipboard for good).
+                        if (password.isNotEmpty()) IconAction(Icons.Outlined.ContentCopy, "Copy the password", onClick = { model.copy(password, sensitive = true, what = "Password copied") })
+                    }
+                })
+            TextButton(onClick = { generating = true }) { Label("Generate…") }
+            OutlinedTextField(urls, { urls = it }, label = { Label("Websites (one per line)") }, minLines = 1, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(totp, { totp = it }, label = { Label("Authenticator code (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                trailingIcon = if (scan == null) null else ({ IconAction(Icons.Outlined.QrCodeScanner, "Scan the QR code", scan) }))
+            if (totp.isBlank()) {
+                Hint("For sites that ask for six digits after the password: " + (if (scan != null) "scan the QR code the site shows, or paste its setup key." else "paste the setup key the site shows."))
+                if (scan != null) TextButton(onClick = scan) { IconLabel(Icons.Outlined.QrCodeScanner, "Scan the QR code") }
+            }
+            if (totp.isNotBlank()) Hint(when {
+                Totp.parse(totp) == null -> "Not recognised. Paste the setup key the site gave you" +
+                    (if (scan != null) ", or scan its QR code." else ".")
+                start.totp.isNotBlank() && totp.trim() != start.totp -> "Recognised. It replaces the key this login had; the old one stays in its history."
+                else -> "Recognised. The code will show with this login."
+            })
+        }
+        // The other secret's text is the stored "notes" field (the kind's stored value stays "note").
+        if (isNote) {
+            OutlinedTextField(notes, { notes = it }, label = { Label("The secret") }, minLines = 3, modifier = Modifier.fillMaxWidth(),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace))
+            Hint("A recovery code, a PIN, a card number, a key. It is hidden until you ask to see it.")
+        } else OutlinedTextField(notes, { notes = it }, label = { Label("Notes") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+        Text("More fields", style = MaterialTheme.typography.labelLarge)
+        fields.forEachIndexed { i, f ->
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp)).padding(8.dp)) {
+                OutlinedTextField(f.name, { v -> fields = fields.toMutableList().also { it[i] = f.copy(name = v) } },
+                    label = { Label("Label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(f.value, { v -> fields = fields.toMutableList().also { it[i] = f.copy(value = v) } },
+                    label = { Label("Value") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = if (f.hidden && i !in shownFields) PasswordVisualTransformation() else VisualTransformation.None,
+                    // A hidden field gets the password's own eye (2026-11-21: it could not be shown while editing).
+                    trailingIcon = if (!f.hidden) null else ({
+                        RevealToggle(i in shownFields) { shownFields = if (i in shownFields) shownFields - i else shownFields + i }
+                    }))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(f.hidden, { v -> fields = fields.toMutableList().also { it[i] = f.copy(hidden = v) } })
+                    Text("Hidden", modifier = Modifier.weight(1f), maxLines = 1)
+                    IconAction(Icons.Outlined.Delete, "Remove this field", onClick = {
+                        fields = fields.toMutableList().also { it.removeAt(i) }
+                        shownFields = shownFields.filter { it != i }.map { if (it > i) it - 1 else it }.toSet()
+                    },
+                        tint = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+        TextButton(onClick = { fields = fields + EntryVersion.Field("", "", true) }) { IconLabel(Icons.Outlined.Add, "Add a field") }
+        FilledTonalButton(onClick = saveNow, enabled = canSave, modifier = Modifier.fillMaxWidth()) { Label("Save") }
+        if (uid != null) Hint("Saving keeps the previous version in its history.")
+    }
+    if (generating) GeneratorDialog(onUse = { password = it; showPassword = true; generating = false }, onDismiss = { generating = false })
+    if (askLeave) AlertDialog(
+        onDismissRequest = { askLeave = false },
+        title = { Text("Leave without saving?") },
+        text = { Text("What you typed here isn't kept. Save first to keep it" + (if (uid != null) "; the entry stays as it was." else ".")) },
+        confirmButton = { TextButton(onClick = { askLeave = false; close(null) }) { Text("Leave", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false) } },
+        dismissButton = { TextButton(onClick = { askLeave = false }) { Label("Keep editing") } },
+    )
+}
+
+/** The show/hide eye of a secret field in the editor: the password's and every hidden field's. */
+@Composable
+internal fun RevealToggle(shown: Boolean, onToggle: () -> Unit) =
+    IconAction(if (shown) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (shown) "Hide" else "Show", onClick = onToggle)
+
+@Composable
+fun GeneratorDialog(onUse: (String) -> Unit, onDismiss: () -> Unit) {
+    var words by remember { mutableStateOf(false) }
+    var length by remember { mutableStateOf(20f) }
+    var count by remember { mutableStateOf(6f) }
+    var upper by remember { mutableStateOf(true) }
+    var digits by remember { mutableStateOf(true) }
+    var symbols by remember { mutableStateOf(true) }
+    var seed by remember { mutableStateOf(0) }
+    val value = remember(words, length.toInt(), count.toInt(), upper, digits, symbols, seed) {
+        if (words) Generator.passphrase(count.toInt()) else Generator.password(length.toInt(), upper, digits, symbols)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Generate") },
+        text = {
+            // The dialog's text slot doesn't scroll by itself; on a short screen the sliders would be cut off.
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SelectionContainer { Text(value, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = !words, onClick = { words = false }, label = { Label("Characters") })
+                    FilterChip(selected = words, onClick = { words = true }, label = { Label("Words") })
+                }
+                if (words) {
+                    Text("${count.toInt()} words")
+                    Slider(count, { count = it }, valueRange = 4f..12f, steps = 7)
+                } else {
+                    Text("${length.toInt()} characters")
+                    Slider(length, { length = it }, valueRange = 8f..64f, steps = 55)
+                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(upper, { upper = it }); Text("Capitals") }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(digits, { digits = it }); Text("Digits") }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(symbols, { symbols = it }); Text("Symbols") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onUse(value) }) { Label("Use") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { seed++ }) { Label("Another") }
+                TextButton(onClick = onDismiss) { Label("Cancel") }
+            }
+        },
+    )
+}

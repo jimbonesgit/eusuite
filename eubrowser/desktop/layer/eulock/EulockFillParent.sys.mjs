@@ -1,4 +1,4 @@
-/* eubrowser × eulock — the window side of the page actor: hands the page's
+/* eubrowser × eusafe — the window side of the page actor: hands the page's
  * messages to EulockFill.sys.mjs. */
 
 import { onFocused, onTyping, onSubmitted } from "resource://eubrowser-eulock/EulockFill.sys.mjs";

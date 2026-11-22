@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- eusafe's ONLY permission: to show the system's own fingerprint
+         prompt for quick unlock. Granted at install, never asked
+         for, reads nothing. NO INTERNET, ever (docs/EUSAFE.md §3). The
+         autofill service below needs no permission of eusafe's own; the
+         person switches it on in Android's settings when they want it. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- Scanning a one-time-code key (eusafe/…/Scan.kt): eusafe only ASKS
+         apps the phone already has — a scanner app, or the camera app for
+         one picture. It holds no camera permission. These lines let it see
+         whether such an app exists (Android 11+ hides other apps otherwise). -->
+    <queries>
+        <intent><action android:name="com.google.zxing.client.android.SCAN" /></intent>
+        <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
+    </queries>
+
+    <!-- No cloud backup and no device-to-device copy: the vault travels only
+         through the folder the person chooses, and quick unlock is bound to
+         this phone's keystore anyway. -->
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@style/Theme.Eulock"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
+
+        <!-- its family door's offers (eu-seam): only the carry folder of sealed backups, to eusync, when switched on -->
+        <meta-data android:name="com.eumeter.seam.offers" android:value=".FamilyOffers" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- A long press on the icon: Search, Codes (res/xml/shortcuts.xml). -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+            <!-- A one-time-code key as a link (what a 2FA QR code holds): the
+                 phone's scanner, a camera or a browser can hand it to eusafe.
+                 Arriving saves nothing — see MainActivity.takeCode. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="otpauth" />
+            </intent-filter>
+        </activity>
+
+        <!-- The one file the camera app may write: a picture of a QR code,
+             into eusafe's private cache, lent per shot and deleted as soon as
+             it is read. Not exported; nothing else is reachable through it. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.scan"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/scan_paths" />
+        </provider>
+
+        <!-- FILLING IN OTHER APPS (Jim, 2026-11-15: password-manager
+             permissions may be included, asked for only when used). Android's
+             autofill service: does nothing until the person chooses eusafe in
+             Android's settings (eusafe Settings › Filling in other apps). Only
+             the system can bind it. It never opens the vault: every fill or
+             save goes through FillActivity's unlock. -->
+        <service
+            android:name=".fill.FillService"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data android:name="android.autofill" android:resource="@xml/autofill_service" />
+        </service>
+
+        <activity
+            android:name=".fill.FillActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Eulock" />
+    </application>
+</manifest>

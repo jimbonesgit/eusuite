@@ -14,15 +14,15 @@ import java.util.Properties
  * then move over it in one step.
  *
  * Until 2026-11-18 about a dozen copies of this lived across the family
- * (eulock's vault, eumeter desktop's prefs, eusync desktop, eufiles desktop,
- * eulock desktop's device record and bridge settings…), each a little
+ * (eusafe's vault, eumeter desktop's prefs, eusync desktop, eufiles desktop,
+ * eusafe desktop's device record and bridge settings…), each a little
  * different — some without the flush, some without a fallback for disks that
  * can't move atomically, one (eufiles desktop) writing straight over its file
  * until its torn-file fault was noticed. This is the most careful of them
- * (eulock's), with the others' extras folded in.
+ * (eusafe's), with the others' extras folded in.
  *
  * The temp file is `.<name>.part` by default: a dot-name, which every lister
- * in the family already skips (eulock's vault list, eufiles, the note vault,
+ * in the family already skips (eusafe's vault list, eufiles, the note vault,
  * inventories), and `.part`, which sync walkers skip. Pass [tmp] when a
  * caller's readers expect another name.
  *

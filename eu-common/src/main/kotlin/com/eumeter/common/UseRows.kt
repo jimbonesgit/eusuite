@@ -97,7 +97,7 @@ object UseRows {
     val MESSAGES = Stream("messages-use", "messagesUse")
     /** euweather: what the weather was where the person was, hour by hour. */
     val WEATHER = Stream("weather-use", "weatherUse")
-    /** euclock: one row per stopwatch run and per lap (and, only where euclock rings alone, per own timer and alarm ring), each with the name of what it was — [ClockUse]. */
+    /** eutime: one row per stopwatch run and per lap (and, only where eutime rings alone, per own timer and alarm ring), each with the name of what it was — [ClockUse]. */
     val CLOCK = Stream("clock-use", "clockUse")
 
     /**

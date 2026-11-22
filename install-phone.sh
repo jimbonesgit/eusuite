@@ -5,12 +5,17 @@
 #
 #   ./install-phone.sh                    every app of the family
 #   ./install-phone.sh euweather          just that one
-#   ./install-phone.sh eumeter eulock     just those, in the order named
+#   ./install-phone.sh eumeter eusafe     just those, in the order named
 #
 # Apps: eumeter eusync euhome eumaps euweather euview eufiles eumessages
-# eulock euclock eubrowser eumail euoffice. Naming apps is how a new or risky one goes on by itself
+# eusafe eutime eubrowser eumail euoffice. Naming apps is how a new or risky one goes on by itself
 # (2026-11-16): only the named apps are built and touched; the rest of the
 # phone stays exactly as it was.
+#
+# eusafe was eulock and eutime was euclock until 2026-11-22: the old words
+# are still taken as arguments and mean the renamed apps. On the phone each
+# is the SAME app as before (ids com.eumeter.keys and com.eumeter.euclock
+# never changed), so installing updates it in place with everything it holds.
 #
 # eumeter goes on as the FAST build by default (2026-10-30): release code,
 # not debuggable, so Android compiles it — a cold home in ~0.3–0.6 s with no
@@ -21,12 +26,14 @@
 set -e
 cd "$(dirname "$0")"
 APP_VARIANT=fast
-ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eulock euclock eubrowser eumail euoffice)
+ALL_APPS=(eumeter eusync euhome eumaps euweather euview eufiles eumessages eusafe eutime eubrowser eumail euoffice)
 APPS=()
 for arg in "$@"; do
   case "$arg" in
     --debug) APP_VARIANT=debug ;;
-    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eulock|euclock|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
+    eulock)  echo "eulock is now called eusafe: installing eusafe."; APPS+=(eusafe) ;;
+    euclock) echo "euclock is now called eutime: installing eutime."; APPS+=(eutime) ;;
+    eumeter|eusync|euhome|eumaps|euweather|euview|eufiles|eumessages|eusafe|eutime|eubrowser|eumail|euoffice) APPS+=("$arg") ;;
     *) echo "Unknown: $arg (--debug, or apps: ${ALL_APPS[*]})" >&2; exit 2 ;;
   esac
 done
@@ -34,7 +41,9 @@ done
 
 # One row per app: the Gradle task that builds it, the APK that makes, and
 # the id Android knows it by. euhome's id is still com.eumeter.eulock (its
-# grants hang on it), which is why eulock — the keys app — is com.eumeter.keys.
+# grants hang on it), which is why eusafe — the keys app, itself called eulock
+# for a while — is com.eumeter.keys. eutime's id is still com.eumeter.euclock:
+# the app was renamed, and Android must see an update, not a second app.
 task_of() {
   case "$1" in
     eumeter)    echo ":app:assemble${APP_VARIANT^}" ;;
@@ -59,7 +68,8 @@ pkg_of() {
   case "$1" in
     eumeter)    echo com.eumeter.app ;;
     euhome)     echo com.eumeter.eulock ;;
-    eulock)     echo com.eumeter.keys ;;
+    eusafe)     echo com.eumeter.keys ;;
+    eutime)     echo com.eumeter.euclock ;;
     *)          echo "com.eumeter.$1" ;;
   esac
 }

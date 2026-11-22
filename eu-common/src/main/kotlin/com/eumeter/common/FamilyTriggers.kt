@@ -8,7 +8,7 @@ import org.json.JSONObject
  * 2026-11-19: "all apps in the family can trigger routines"). A routine is a
  * trigger and its consequences; eumeter runs the consequences, but the
  * trigger may be something another family app notices: arriving at a saved
- * place (eumaps), a stopwatch stopping (euclock), …
+ * place (eumaps), a stopwatch stopping (eutime), …
  *
  * This file is the SHAPE, shared by every app on the phone and the desktop:
  *
@@ -133,7 +133,7 @@ object FamilyTriggers {
     /** An app's offers; null when unreadable. Triggers or params without an id are left out. */
     fun parseOffers(text: String?): Offers? = runCatching {
         val o = JSONObject(text ?: return null)
-        val app = clip(o.optString("app"), MAX_ID).takeIf { it.isNotEmpty() } ?: return null
+        val app = clip(o.optString("app"), MAX_ID).takeIf { it.isNotEmpty() }?.let(EuApps::current) ?: return null
         val a = o.optJSONArray("triggers") ?: JSONArray()
         val triggers = (0 until a.length()).mapNotNull { i ->
             val t = a.optJSONObject(i) ?: return@mapNotNull null
@@ -178,7 +178,7 @@ object FamilyTriggers {
     fun parseFire(text: String?): Fire? = runCatching {
         val o = JSONObject(text ?: return null)
         Fire(
-            app = clip(o.optString("app"), MAX_ID),
+            app = EuApps.current(clip(o.optString("app"), MAX_ID)),
             trigger = clip(o.optString("trigger"), MAX_ID),
             params = mapOf(o.optJSONObject("params")),
             at = o.optLong("at", 0L),
@@ -197,9 +197,9 @@ object FamilyTriggers {
     fun paramsHold(want: Map<String, String>, got: Map<String, String>): Boolean =
         want.all { (k, v) -> v.isBlank() || v == ANY || got[k] == v }
 
-    /** Does a routine triggered by ([app], [trigger], [params]) fire on [fire]? */
+    /** Does a routine triggered by ([app], [trigger], [params]) fire on [fire]? A routine kept under an app's former name still fires ([EuApps.current]). */
     fun matches(app: String, trigger: String, params: Map<String, String>, fire: Fire): Boolean =
-        app.isNotBlank() && app == fire.app && trigger.isNotBlank() && trigger == fire.trigger && paramsHold(params, fire.params)
+        app.isNotBlank() && EuApps.current(app) == EuApps.current(fire.app) && trigger.isNotBlank() && trigger == fire.trigger && paramsHold(params, fire.params)
 
     /** Is [fire] wanted by any of [wants] (the app side's check before sending)? */
     fun wanted(wants: List<Want>, fire: Fire): Boolean = wants.any { it.trigger == fire.trigger && paramsHold(it.params, fire.params) }
@@ -219,7 +219,7 @@ object FamilyTriggers {
         fire == null || fire.trigger.isEmpty() || fire.fireId.isEmpty() || fire.at <= 0L -> Verdict.MALFORMED
         callerApp == null -> Verdict.NOT_FAMILY
         callerApp == self -> Verdict.FROM_SELF
-        callerApp.name != fire.app -> Verdict.NOT_ITS_OWN
+        callerApp.name != EuApps.current(fire.app) -> Verdict.NOT_ITS_OWN
         fire.at < now - LATE_LIMIT_MS -> Verdict.TOO_LATE
         fire.at > now + AHEAD_LIMIT_MS -> Verdict.AHEAD
         else -> Verdict.OK

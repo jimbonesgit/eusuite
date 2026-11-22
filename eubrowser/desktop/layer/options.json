@@ -251,8 +251,8 @@
     {
       "key": "eulock-fill",
       "area": "Passwords",
-      "title": "Fill logins from eulock",
-      "says": "An eulock button and Ctrl+\\ fill the page you're on from eulock; signing in somewhere new offers to save it there. Needs eulock running on this computer, with filling switched on in its Settings.",
+      "title": "Fill logins from eusafe",
+      "says": "An eusafe button and Ctrl+\\ fill the page you're on from eusafe; signing in somewhere new offers to save it there. Needs eusafe running on this computer, with filling switched on in its Settings.",
       "prefs": {
         "eubrowser.eulock.fill": true
       }
@@ -260,8 +260,8 @@
     {
       "key": "eulock-only",
       "area": "Passwords",
-      "title": "Let eulock keep the passwords",
-      "says": "eubrowser stops offering to save and fill passwords itself, so only eulock does (as 1Password advises for its own). Passwords eubrowser already saved stay where they are.",
+      "title": "Let eusafe keep the passwords",
+      "says": "eubrowser stops offering to save and fill passwords itself, so only eusafe does (as 1Password advises for its own). Passwords eubrowser already saved stay where they are.",
       "prefs": {
         "signon.rememberSignons": false
       }

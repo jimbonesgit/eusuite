@@ -9,9 +9,9 @@ import java.io.OutputStream
 /**
  * THE FAMILY'S BACKUP STREAM: a plain POSIX tar (ustar, with a PAX header
  * for paths longer than ustar holds), uncompressed — any computer's `tar`
- * opens a restored backup, and eulock's chunking finds unchanged runs in it
- * (compressing first would scramble them; eulock compresses each piece
- * after cutting instead). docs/EULOCK_PROTECT.md.
+ * opens a restored backup, and eusafe's chunking finds unchanged runs in it
+ * (compressing first would scramble them; eusafe compresses each piece
+ * after cutting instead). docs/EUSAFE_PROTECT.md.
  *
  * Written strictly as a stream: one entry at a time, each copied through a
  * small buffer, never held whole (data.json is ~12 MB, and holding the record

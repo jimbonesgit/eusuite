@@ -349,12 +349,14 @@ fun RoutineEditorScreen(
                     )
                 }
                 is RoutineTrigger.Family -> {
+                    // the app as it is called now (a routine kept under "euclock" is eutime's); the stored row is not rewritten
+                    val appNow = com.eumeter.common.EuApps.current(t.app)
                     val offer = remember(familyOffers, t.app, t.trigger) {
-                        familyOffers.firstOrNull { it.app == t.app }?.triggers?.firstOrNull { it.id == t.trigger }
+                        familyOffers.firstOrNull { it.app == appNow }?.triggers?.firstOrNull { it.id == t.trigger }
                     }
                     Spacer(Modifier.height(6.dp))
                     OutlinedButton(onClick = { pickFamily = true }, modifier = Modifier.fillMaxWidth()) {
-                        EuLabel(t.app + " · " + (offer?.label ?: t.label.ifBlank { t.trigger }))
+                        EuLabel(appNow + " · " + (offer?.label ?: t.label.ifBlank { t.trigger }))
                     }
                     offer?.params?.forEach { p ->
                         val v = t.params[p.key]?.takeIf { it.isNotBlank() && it != com.eumeter.common.FamilyTriggers.ANY }
@@ -362,10 +364,10 @@ fun RoutineEditorScreen(
                             EuLabel(v?.let { x -> p.choices.firstOrNull { it.value == x }?.label ?: t.paramLabels[x] ?: x } ?: p.anyLabel)
                         }
                     }
-                    val note = offer?.note ?: familyOffers.firstOrNull { it.app == t.app }?.note
+                    val note = offer?.note ?: familyOffers.firstOrNull { it.app == appNow }?.note
                     Text(
-                        if (offer == null) "${t.app} doesn't offer this on ${host.device} right now; the routine waits until it does."
-                        else note ?: "Fires on ${host.device} when ${t.app} says so.",
+                        if (offer == null) "$appNow doesn't offer this on ${host.device} right now; the routine waits until it does."
+                        else note ?: "Fires on ${host.device} when $appNow says so.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

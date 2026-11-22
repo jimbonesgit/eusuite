@@ -147,7 +147,7 @@ class CaptureActivity : ComponentActivity() {
 
     /**
      * AN ENTRY FROM ANOTHER FAMILY APP (INTEGRATION.md §3.3 `entry`;
-     * docs/EUCLOCK.md C2): a length of time — euclock's stopwatch run or lap
+     * docs/EUTIME.md C2): a length of time — eutime's stopwatch run or lap
      * — for one of eumeter's DURATION metrics. The metric is picked in this
      * chooser the first time; the caller keeps the uid it gets back and
      * names it next time. The person says yes once, or yes always for that
@@ -308,13 +308,15 @@ class CaptureActivity : ComponentActivity() {
     /** Which family apps may add without asking, and into which tile (by metric uid). Device-local. */
     object Consent {
         private fun prefs(ctx: Context) = ctx.getSharedPreferences("family-capture", Context.MODE_PRIVATE)
-        fun target(ctx: Context, app: String): String? = prefs(ctx).getString("into-$app", null)
+        // A consent given under an app's former name (euclock, now eutime) still stands: read under every name it had.
+        private fun names(app: String) = com.eumeter.common.EuApps.everNamed(app)
+        fun target(ctx: Context, app: String): String? = names(app).firstNotNullOfOrNull { prefs(ctx).getString("into-$it", null) }
         fun allow(ctx: Context, app: String, metricUid: String) = prefs(ctx).edit().putString("into-$app", metricUid).apply()
         fun revoke(ctx: Context, app: String) = prefs(ctx).edit().remove("into-$app").apply()
         fun allowed(ctx: Context): Map<String, String> = prefs(ctx).all.filterKeys { it.startsWith("into-") }
             .mapKeys { it.key.removePrefix("into-") }.mapValues { it.value.toString() }
         /** Entries (lengths of time) without asking: per app, into the metric it names. Listed by [allowed] as "<app> · entries". */
-        fun entriesAllowed(ctx: Context, app: String): Boolean = prefs(ctx).contains("into-$app$ENTRIES")
+        fun entriesAllowed(ctx: Context, app: String): Boolean = names(app).any { prefs(ctx).contains("into-$it$ENTRIES") }
         fun allowEntries(ctx: Context, app: String) = prefs(ctx).edit().putString("into-$app$ENTRIES", "*").apply()
         const val ENTRIES = " · entries"
     }

@@ -57,7 +57,8 @@ data class EuLink(
             val pathPart = rest.substringBefore('?').substringBefore('#')
             val query = rest.substringAfter('?', "").substringBefore('#')
             val segs = pathPart.split('/')
-            val app = segs.getOrNull(0)?.lowercase()?.takeIf { it.isNotBlank() && it.all { c -> c.isLetterOrDigit() || c == '-' } } ?: return null
+            // a link written before an app was renamed (eu://euclock/…) names the app as it is called now
+            val app = segs.getOrNull(0)?.lowercase()?.takeIf { it.isNotBlank() && it.all { c -> c.isLetterOrDigit() || c == '-' } }?.let(EuApps::current) ?: return null
             val kind = segs.getOrNull(1)?.let(::dec)?.takeIf { it.isNotBlank() } ?: return null
             // An id may hold slashes of its own (a path inside a folder): everything after the kind.
             val id = if (segs.size > 2) segs.drop(2).joinToString("/") { dec(it) } else ""

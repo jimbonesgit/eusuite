@@ -27,8 +27,9 @@ object TonesPref {
     @Volatile private var bound: String? = null
     @Volatile private var listener: ((Boolean) -> Unit)? = null
 
+    /** The app's choice; one kept under its former name (eulock, euclock) is read until a new one is written. */
     fun enabled(app: String): Boolean =
-        runCatching { TonesFamily.decode(file(app).takeIf { it.isFile }?.readText()) }.getOrNull() ?: true
+        runCatching { TonesFamily.decode(EuApps.everNamed(app).map(::file).firstOrNull { it.isFile }?.readText()) }.getOrNull() ?: true
 
     /** Keeps [on] for [app]; when [app] is this program (bound), shows it at once. */
     fun set(app: String, on: Boolean) {

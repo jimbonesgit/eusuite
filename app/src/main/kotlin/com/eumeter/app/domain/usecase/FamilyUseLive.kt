@@ -27,7 +27,7 @@ object FamilyUseLive {
     val STREAMS: Map<UseRows.Stream, EuApps.App> = linkedMapOf(
         UseRows.MESSAGES to EuApps.EUMESSAGES,
         UseRows.WEATHER to EuApps.EUWEATHER,
-        UseRows.CLOCK to EuApps.EUCLOCK,
+        UseRows.CLOCK to EuApps.EUTIME,
         com.eumeter.common.AppBlocks.BLOCK_STREAM to EuApps.EUHOME,
     )
 

@@ -39,7 +39,7 @@ class SeamCarryPort(private val ctx: Context, private val app: EuApps.App) : Car
         fun suite(ctx: Context, elsewhere: LocalTree): SuiteTree {
             val parts = EuApps.ALL.filter { it != EuApps.EUSYNC && it.androidPackage != null }
                 .filter { EuSeam.offers(ctx, it, "carryList") }
-                .associate { it.name to (PortTree(SeamCarryPort(ctx, it)) as LocalTree) }
+                .associate { it.carryName to (PortTree(SeamCarryPort(ctx, it)) as LocalTree) }   // carryName: a renamed app's files stay where they were carried
             return SuiteTree(parts, elsewhere)
         }
     }

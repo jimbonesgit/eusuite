@@ -9,7 +9,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 
-/** euclock's clock-use and euweather's weather-use rows sealed by eumeter desktop: the phone's files, day by day, once. */
+/** eutime's clock-use and euweather's weather-use rows sealed by eumeter desktop: the phone's files, day by day, once. */
 class DesktopFamilyUseTest {
     private val day = 86_400_000L
     private val hour = 3_600_000L
@@ -41,7 +41,7 @@ class DesktopFamilyUseTest {
         assertEquals(0, asks)
     }
 
-    @Test fun euclockAbsentOrOffSealsNothing() {
+    @Test fun eutimeAbsentOrOffSealsNothing() {
         val folder = Files.createTempDirectory("fam-use").toFile()
         val now = java.time.LocalDate.parse("2026-11-20").toEpochDay() * day
         assertEquals(emptySet<String>(), DesktopFamilyUse.seal(UseRows.CLOCK, folder, "desk1", now) { _, _ -> null })

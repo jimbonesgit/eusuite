@@ -14,7 +14,7 @@ import java.io.IOException
 import java.io.OutputStream
 
 /**
- * EUMETER'S BACKUP FOR EULOCK on the phone (docs/EULOCK_PROTECT.md): the
+ * EUMETER'S BACKUP FOR EUSAFE on the phone (docs/EUSAFE_PROTECT.md): the
  * record folder exactly as it stands — data.json, journals, rooms, cabinets,
  * phone-use and the other sealed use files, standing notes, audio — as a tar
  * stream, file by file through a small buffer. Nothing is read whole: the
@@ -23,7 +23,7 @@ import java.io.OutputStream
  *
  * Walked with DocumentsContract queries (one per folder, never a query per
  * file name — the lesson of BackupUseCase's O(n²) listings), in name order,
- * so an unchanged record gives the same bytes and eulock stores nothing new.
+ * so an unchanged record gives the same bytes and eusafe stores nothing new.
  * Each file's size is taken from the file as opened (statSize): data.json
  * replaced meanwhile is read whole as it was; a journal appended meanwhile
  * is cut at a line it already had.

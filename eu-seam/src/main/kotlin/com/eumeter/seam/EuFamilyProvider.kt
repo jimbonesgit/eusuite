@@ -58,7 +58,7 @@ class EuFamilyProvider : ContentProvider() {
                 com.eumeter.common.TonesFamily.OP -> TonesPref.answer(ctx, arg, callingPackage)?.apply {
                     putInt(EuSeam.KEY_VERSION, EuSeam.VERSION)
                 }
-                // how a restore handed over by eulock went (EuBackup)
+                // how a restore handed over by eusafe went (EuBackup)
                 EuBackup.RESTORE_STATUS -> EuBackup.answerStatus(callingPackage)
                 else -> offers()?.answer(ctx, method, arg, extras, callingPackage)?.apply {
                     if (!containsKey(EuSeam.KEY_VERSION)) putInt(EuSeam.KEY_VERSION, EuSeam.VERSION)
@@ -78,7 +78,7 @@ class EuFamilyProvider : ContentProvider() {
 
     /**
      * THE FILES THIS DOOR OPENS: `…/backup` (read) and `…/restore` (write),
-     * streamed through a pipe, for eulock alone ([EuBackup]); any other path
+     * streamed through a pipe, for eusafe alone ([EuBackup]); any other path
      * only when the app's [EuOffers.openFile] answers it (it checks the
      * caller), else absent.
      */

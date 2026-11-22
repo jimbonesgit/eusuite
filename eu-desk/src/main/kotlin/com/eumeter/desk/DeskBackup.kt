@@ -12,19 +12,19 @@ import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 
 /**
- * AN APP'S BACKUP, HANDED TO EULOCK ON THE DESKTOP (docs/EULOCK_PROTECT.md),
+ * AN APP'S BACKUP, HANDED TO EUSAFE ON THE DESKTOP (docs/EUSAFE_PROTECT.md),
  * over the family socket. A socket line carries at most 64 KB, so the data
- * itself never goes through it: eulock makes a private work folder
- * (`~/.cache/eulock/work/<random>`, 0700), and asks
+ * itself never goes through it: eusafe makes a private work folder
+ * (`~/.cache/eusafe/work/<random>`, 0700), and asks
  *
  *     {"op":"backup","dir":"<that folder>"}
  *
  * The app writes its export there as `backup.tar` (temp name first, renamed
  * when whole) through a small buffer, and answers `{ok, file, bytes}`.
- * eulock streams the file into its sealed pieces and deletes it. Restoring:
+ * eusafe streams the file into its sealed pieces and deletes it. Restoring:
  * `{"op":"restore","file":"<a tar in such a folder>"}` → `{ok, said}`.
  *
- * Both ops are answered only for a folder under eulock's work folder, so
+ * Both ops are answered only for a folder under eusafe's work folder, so
  * the socket can't be used to make an app write elsewhere or read an
  * arbitrary file. An app offers them by listing [BACKUP] / [RESTORE] in its
  * socket's offers and passing the requests to [answerBackup] / [answerRestore].
@@ -34,8 +34,8 @@ object DeskBackup {
     const val RESTORE = "restore"
     const val FILE = "backup.tar"
 
-    /** eulock's work folder, the only place the ops accept. */
-    fun workRoot(): File = File(System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() } ?: (System.getProperty("user.home") + "/.cache"), "eulock/work")
+    /** eusafe's work folder, the only place the ops accept. */
+    fun workRoot(): File = File(System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() } ?: (System.getProperty("user.home") + "/.cache"), "eusafe/work")
 
     private fun inside(f: File, root: File = workRoot()): Boolean =
         f.canonicalPath.startsWith(root.canonicalPath + File.separator)
@@ -82,7 +82,7 @@ object DeskBackup {
         EuRestoreStage.applyPending(File(home.path + ".restore"), if (settings != null) mapOf(DATA to home, SETTINGS to settings) else mapOf(DATA to home))
     }.getOrNull()
 
-    // ---- eulock's side -----------------------------------------------------------
+    // ---- eusafe's side -----------------------------------------------------------
 
     fun newWorkDir(root: File = workRoot()): File {
         root.mkdirs()

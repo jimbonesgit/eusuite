@@ -103,7 +103,7 @@ again — nothing is rewritten for them. Checked by hand against `is_on`
 were only on the launcher icon's right-click (`eubrowser.desktop`, where they
 stay). Now also inside the browser: the app menu (≡), right under Settings,
 and the menu bar's Tools menu (Alt), at its end. `desktop/layer/menu/
-EubrowserMenu.sys.mjs`, loaded by `eubrowser.cfg` like the eulock module —
+EubrowserMenu.sys.mjs`, loaded by `eubrowser.cfg` like the eusafe module —
 Firefox's files untouched; the items are added to the app menu's view
 (found through Firefox's own `PanelMultiView.getViewNode`, in its template
 or in the window) and one window-wide `command` listener acts on our ids.
@@ -129,23 +129,23 @@ Checked: the launcher lays the module beside a stand-in engine and passes
 **Not yet seen in a real eubrowser** (no install or launch was made):
 Jim, open ≡ and Tools after the next `install.sh`.
 
-## Filling logins from eulock (Jim, 2026-11-15)
+## Filling logins from eusafe (Jim, 2026-11-15)
 
 Two switches in the options window, area "Passwords", both off until chosen:
 
-- **Fill logins from eulock** (`eubrowser.eulock.fill`): an eulock toolbar
-  button and Ctrl+\ fill the page from eulock; a short list appears under a
-  focused login box (eulock's own setting can turn that off); signing in
-  somewhere new shows a bar "Save … to eulock?" / "Update the password of …".
-  Needs eulock running with "Let eubrowser fill and save logins" on; eubrowser
-  asks to connect once and the person allows it in eulock. Built in
+- **Fill logins from eusafe** (`eubrowser.eulock.fill`): an eusafe toolbar
+  button and Ctrl+\ fill the page from eusafe; a short list appears under a
+  focused login box (eusafe's own setting can turn that off); signing in
+  somewhere new shows a bar "Save … to eusafe?" / "Update the password of …".
+  Needs eusafe running with "Let eubrowser fill and save logins" on; eubrowser
+  asks to connect once and the person allows it in eusafe. Built in
   `layer/eulock/`; tested headless (`tests/eulock_fill_test.py`).
-- **Let eulock keep the passwords** (`signon.rememberSignons` false): Firefox's
+- **Let eusafe keep the passwords** (`signon.rememberSignons` false): Firefox's
   own password saving and filling off, as 1Password advises for itself.
 
 Android needs nothing: Firefox for Android hands login forms to Android's
 autofill (GeckoView `Autofill.java`: page domain, password/email hints), and
-eulock's autofill service answers there. The person may want to turn off
+eusafe's autofill service answers there. The person may want to turn off
 eubrowser's own "Save passwords" in its settings — not changed for them.
 
 **Other password managers on Android (1Password, 2026-11-18).** eubrowser

@@ -60,7 +60,7 @@
         </intent>
     </queries>
 
-    <!-- App: puts a backup handed back by eulock in place before anything opens (EuBackup) -->
+    <!-- App: puts a backup handed back by eusafe in place before anything opens (EuBackup) -->
     <application
         android:name=".App"
         android:allowBackup="false"

@@ -18,7 +18,7 @@ import java.util.Properties
  * (`history/`), and the carry folder eusync carries (`carry/`, picked up by
  * eusync desktop wherever it exists: DeskSuite). The settings — the phone's
  * SharedPreferences, the same keys — are `euweather.properties` in the SAME
- * folder, so a backup for eulock (the folder, whole) holds the places too.
+ * folder, so a backup for eusafe (the folder, whole) holds the places too.
  */
 object DeskFiles {
     val dir: File get() = File(XdgPaths.data, "euweather").apply { mkdirs() }

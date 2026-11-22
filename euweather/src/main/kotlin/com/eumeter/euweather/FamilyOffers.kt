@@ -11,7 +11,7 @@ import com.eumeter.seam.EuOffers
  *  - `use` — the weather lived through (core/History.kt) as weather-use rows,
  *    for eumeter to keep as its own data; only while More › Weather history
  *    keeps it AND "Let eumeter record these" is on. arg = "from..to" (epoch ms);
- *  - `backup` / `restore` for eulock's sealed backups (EuBackup).
+ *  - `backup` / `restore` for eusafe's sealed backups (EuBackup).
  */
 class FamilyOffers : EuOffers {
     override fun offers(ctx: Context): List<String> {
@@ -33,7 +33,7 @@ class FamilyOffers : EuOffers {
     }
 
     /**
-     * For eulock's sealed backups (docs/EULOCK_PROTECT.md): the places and
+     * For eusafe's sealed backups (docs/EUSAFE_PROTECT.md): the places and
      * settings (preferences), the weather history and the carry folder. The
      * last forecasts aren't kept: they are the service's, fetched again.
      */
@@ -43,7 +43,7 @@ class FamilyOffers : EuOffers {
         })
     }
 
-    /** Handed back by eulock: staged, put in place when euweather next starts (App). */
+    /** Handed back by eusafe: staged, put in place when euweather next starts (App). */
     override fun restore(ctx: Context): com.eumeter.seam.EuBackup.Sink =
         com.eumeter.seam.EuBackup.Sink { input -> com.eumeter.seam.EuBackup.stageRestore(ctx, input, "euweather") }
 }

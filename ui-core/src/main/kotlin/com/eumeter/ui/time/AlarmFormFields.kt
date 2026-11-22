@@ -29,7 +29,7 @@ typealias RingSoundSlot = @Composable (sound: String, onPick: (String) -> Unit, 
 
 /**
  * The ring-sound row a host provides for the fields below when it doesn't
- * pass one (euclock provides the phone's picker at its root). None = the
+ * pass one (eutime provides the phone's picker at its root). None = the
  * sound isn't offered (a desktop: the library lives on the phone that rings).
  */
 val LocalRingSoundRow = staticCompositionLocalOf<RingSoundSlot?> { null }
@@ -45,7 +45,7 @@ const val ALARM_FORM_FOOTER_EUMETER =
  * it back there.
  *
  * ONE EDITOR FOR ONE ALARM (Jim, 2026-11-20: alarms "are shared and the
- * same"): eumeter's metric editor and euclock's editor both draw THIS, so the
+ * same"): eumeter's metric editor and eutime's editor both draw THIS, so the
  * same alarm has the same words, the same options in the same order in
  * either app. Moved here unchanged from eumeter's ManageScreen
  * (AlarmTypeFields); the host binds its own state and lends the platform's
@@ -175,7 +175,7 @@ fun AlarmFormFields(
 /**
  * A TIMER'S FIELDS with its ring sound — the alarm form's shape: an optional
  * name, the length in view, the ring sound behind "More" (only a countdown
- * rings). eumeter's metric editor and euclock's editor both draw this
+ * rings). eumeter's metric editor and eutime's editor both draw this
  * (moved from eumeter's ManageScreen TimerTypeFields, 2026-11-20).
  */
 @Composable

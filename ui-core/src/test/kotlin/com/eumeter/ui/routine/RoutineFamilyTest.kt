@@ -43,7 +43,7 @@ class RoutineFamilyTest {
         assertTrue(Routines.matchesFire(routine(), fire()))
         assertFalse(Routines.matchesFire(routine(), fire(place = "work")))
         assertFalse(Routines.matchesFire(routine(), fire(trigger = "leave")))
-        assertFalse(Routines.matchesFire(routine(), fire(app = "euclock")))
+        assertFalse(Routines.matchesFire(routine(), fire(app = "eutime")))
         // any place
         assertTrue(Routines.matchesFire(routine(trigger = RoutineTrigger.Family("eumaps", "arrive")), fire(place = "work")))
     }
@@ -65,20 +65,31 @@ class RoutineFamilyTest {
             routine("a"),
             routine("b", RoutineTrigger.Family("eumaps", "arrive", mapOf("place" to "home"))),   // same want: once
             routine("c", RoutineTrigger.Family("eumaps", "leave", mapOf("place" to FamilyTriggers.ANY))),
-            routine("d", RoutineTrigger.Family("euclock", "stop")),
+            routine("d", RoutineTrigger.Family("eutime", "stop")),
             routine("e", RoutineTrigger.Family("eumaps", "arrive", mapOf("place" to "gym")), enabled = false),
         )
         assertEquals(
             listOf(FamilyTriggers.Want("arrive", mapOf("place" to "home")), FamilyTriggers.Want("leave")),
             Routines.wantsOf(all, "eumaps"),
         )
-        assertEquals(listOf(FamilyTriggers.Want("stop")), Routines.wantsOf(all, "euclock"))
+        assertEquals(listOf(FamilyTriggers.Want("stop")), Routines.wantsOf(all, "eutime"))
         assertTrue(Routines.wantsOf(all, "euweather").isEmpty())
+    }
+
+    /** A routine kept in the record under "euclock" (before the rename to eutime) is still eutime's: wanted, fired, and shown by today's name. */
+    @Test fun aRoutineKeptUnderTheFormerNameIsTheRenamedApps() {
+        val old = routine("old", RoutineTrigger.Family("euclock", "stop"))
+        assertEquals(listOf(FamilyTriggers.Want("stop")), Routines.wantsOf(listOf(old), "eutime"))
+        assertEquals(listOf(FamilyTriggers.Want("stop")), Routines.wantsOf(listOf(old), "euclock"))
+        assertTrue(Routines.matchesFire(old, FamilyTriggers.Fire("eutime", "stop", emptyMap(), 1_000L, "stop:run1", "Stopwatch stopped")))
+        assertEquals("eutime · stop", Routines.describe(old.trigger) { null })
+        // the row itself still says what was written: reading never rewrites it
+        assertEquals("euclock", (old.trigger as RoutineTrigger.Family).app)
     }
 
     @Test fun describesWithTheChosenWords() {
         assertEquals("eumaps · Arrive at a place · Home", Routines.describe(routine().trigger) { null })
-        assertEquals("euclock · stop", Routines.describe(RoutineTrigger.Family("euclock", "stop")) { null })
+        assertEquals("eutime · stop", Routines.describe(RoutineTrigger.Family("eutime", "stop")) { null })
     }
 
     @Test fun sameFiringSameEntryUidAcrossDevices() {

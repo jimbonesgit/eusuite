@@ -16,12 +16,12 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /**
- * AN APP'S BACKUP, HANDED TO EULOCK ON THE PHONE (docs/EULOCK_PROTECT.md).
+ * AN APP'S BACKUP, HANDED TO EUSAFE ON THE PHONE (docs/EUSAFE_PROTECT.md).
  *
  * A backup can be large (eumeter's data.json alone is ~12 MB, and holding
  * the record in memory has crashed the phone), so it never travels in a
  * Bundle. It STREAMS through a pipe, Android's own way of streaming between
- * apps: eulock opens
+ * apps: eusafe opens
  *
  *     content://com.eumeter.<app>.family/backup        (mode "r")
  *
@@ -29,16 +29,16 @@ import java.io.OutputStream
  * read end of a reliable pipe, writing its export into the other end on a
  * thread of its own, as a tar ([com.eumeter.common.EuTar]) through a small
  * buffer. If the export fails half-way the pipe is closed WITH the error, so
- * eulock's read fails too and no half-backup is ever kept as a whole one;
+ * eusafe's read fails too and no half-backup is ever kept as a whole one;
  * the tar's own end blocks make a cut-off stream evident besides.
  *
- * Restoring is the same, the other way: eulock opens `…/restore` (mode "w")
+ * Restoring is the same, the other way: eusafe opens `…/restore` (mode "w")
  * and writes the backup; the app reads it and does with it what its data
  * needs ([stageRestore] for app-private data: unpacked beside the data and
  * put in place the next time the app starts). `restoreStatus` (a call) then
  * says how it went.
  *
- * Only eulock (by the package Android names, never a claim) may open either.
+ * Only eusafe (by the package Android names, never a claim) may open either.
  * The provider's FAMILY_SEAM permission already keeps everyone else out.
  * An app offers `backup` / `restore` simply by answering [EuOffers.backup] /
  * [EuOffers.restore]; hello lists them by itself.
@@ -59,7 +59,7 @@ object EuBackup {
     @Volatile private var lastRestore: Bundle? = null
 
     internal fun open(ctx: Context, offers: EuOffers?, uri: Uri, mode: String, caller: String?): ParcelFileDescriptor {
-        if (caller != EuApps.EULOCK.androidPackage) throw SecurityException("only eulock")
+        if (caller != EuApps.EUSAFE.androidPackage) throw SecurityException("only eusafe")
         val o = offers ?: throw FileNotFoundException("absent")
         return when (uri.lastPathSegment) {
             BACKUP -> {
@@ -100,7 +100,7 @@ object EuBackup {
     }
 
     internal fun answerStatus(caller: String?): Bundle? =
-        if (caller != EuApps.EULOCK.androidPackage) null else (lastRestore ?: status("none", ""))
+        if (caller != EuApps.EUSAFE.androidPackage) null else (lastRestore ?: status("none", ""))
 
     private fun status(state: String, said: String) = Bundle().apply { putString("state", state); putString("said", said) }
 
@@ -165,7 +165,7 @@ object EuBackup {
      */
     fun applyPendingRestore(ctx: Context): File? = runCatching { EuRestoreStage.applyPending(stageDir(ctx), roots(ctx)) }.getOrNull()
 
-    // ---- eulock's side -----------------------------------------------------------
+    // ---- eusafe's side -----------------------------------------------------------
 
     fun uri(app: EuApps.App, what: String): Uri = Uri.parse("content://${EuSeam.authority(app)}/$what")
 

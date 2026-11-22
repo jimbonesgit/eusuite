@@ -1,0 +1,105 @@
+package com.eumeter.euclock
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import com.eumeter.ui.filesmanager.FolderLayout
+import com.eumeter.ui.grid.EditTileLook
+import com.eumeter.ui.grid.GRID_COLUMNS
+import com.eumeter.ui.grid.GridEdit
+import com.eumeter.ui.grid.PagedTile
+import com.eumeter.ui.grid.PagedTileGrid
+import com.eumeter.ui.grid.rememberGridUndo
+
+/** Whether a grid is being arranged, and the page on screen (the bar above shows Done while arranging). */
+@Stable
+class ClockGridState {
+    var arranging by mutableStateOf(false)
+    var page by mutableIntStateOf(0)
+}
+
+/** A stopwatch's or timer's tile until resized: half the grid's width, three of eumeter's rows tall. */
+private const val SPAN = 4
+private const val ROWS = 3
+
+/**
+ * Where every key stands: the arranged ones at their cells, and any new one
+ * (never arranged) at the first free cell of page 0 at the usual tile size —
+ * written back, so a tile, once shown, keeps its place as on eumeter's home.
+ */
+internal fun placeAll(keys: List<String>, arranged: Map<String, FolderLayout.Cell>): Map<String, FolderLayout.Cell> {
+    val known = arranged.filterKeys { it in keys.toHashSet() }
+    val out = LinkedHashMap(known)
+    val occupied = HashSet<Pair<Int, Int>>()
+    known.values.filter { it.page == 0 }.forEach { c -> for (dr in 0 until c.rowSpan) for (dc in 0 until c.colSpan) occupied += (c.col + dc) to (c.row + dr) }
+    for (k in keys) {
+        if (k in out) continue
+        val (col, row) = GridEdit.firstFreeCell(SPAN.coerceAtMost(GRID_COLUMNS), ROWS, occupied)
+        val c = FolderLayout.Cell(col, row, SPAN, ROWS, 0)
+        out[k] = c
+        for (dr in 0 until ROWS) for (dc in 0 until SPAN) occupied += (col + dc) to (row + dr)
+    }
+    return FolderLayout.place(keys, out)
+}
+
+/**
+ * THE STOPWATCHES' AND THE TIMERS' GRID — eumeter's home grid (FAMILY_UI §13),
+ * nothing of eutime's own: ui-core's [PagedTileGrid] (pages under eumeter's
+ * dots, a hold on empty space to arrange, eumeter's edit mode with its bump
+ * preview, pick bar and undo chip) and eufiles' placement rules
+ * ([FolderLayout]). This is only the adapter: [items] by [keyOf], the
+ * arrangement read and kept by the host ([layout] / [keep], this device's).
+ * A tile takes its own taps ([face]); a hold on it arranges too.
+ */
+@Composable
+fun <T> ClockGrid(
+    items: List<T>,
+    keyOf: (T) -> String,
+    labelOf: (T) -> String,
+    layout: String?,
+    keep: (String?) -> Unit,
+    state: ClockGridState,
+    onPhone: Boolean,
+    modifier: Modifier = Modifier,
+    face: @Composable (T, FolderLayout.Cell) -> Unit,
+) {
+    val keys = remember(items) { items.map(keyOf) }
+    var stored by remember { mutableStateOf(FolderLayout.decode(layout)) }
+    val placed = remember(keys, stored) { placeAll(keys, stored) }
+    // a new tile's place is written the first time it is shown
+    androidx.compose.runtime.LaunchedEffect(placed) { if (placed.keys.any { it !in stored }) { stored = placed; keep(FolderLayout.encode(placed)) } }
+    val undo = rememberGridUndo()
+    val byKey = remember(items) { items.associateBy(keyOf) }
+    fun change(after: Map<String, FolderLayout.Cell>, undoLabel: String) {
+        val before = stored
+        stored = after; keep(FolderLayout.encode(after))
+        undo.offer(undoLabel) { stored = before; keep(FolderLayout.encode(before)) }
+    }
+    val tiles = remember(items, placed) {
+        FolderLayout.boxes(keys, placed).map { b -> val k = keys[b.id.toInt()]; PagedTile(byKey.getValue(k), placed.getValue(k).page, b) }
+    }
+    fun keyAt(id: Long) = keys.getOrNull(id.toInt())
+    PagedTileGrid(
+        tiles = tiles,
+        currentPage = state.page,
+        onPageChange = { state.page = it },
+        editing = state.arranging,
+        onEdit = { state.arranging = true },
+        onDone = { state.arranging = false },
+        face = { t -> face(t, placed.getValue(keyOf(t))) },
+        editLook = { t -> EditTileLook(label = labelOf(t), face = { face(t, placed.getValue(keyOf(t))) }) },
+        onMove = { id, c, r -> keyAt(id)?.let { k -> change(FolderLayout.dropped(keys, placed, k, c, r), "Undo move") } },
+        onResize = { id, cs, rs, pushes -> keyAt(id)?.let { k -> change(FolderLayout.resized(keys, placed, k, cs, rs, pushes), "Undo resize") } },
+        onSizeAll = { ids, cs, rs -> change(FolderLayout.resizedAll(keys, placed, ids.mapNotNull { keyAt(it) }, cs, rs), "Undo resize") },
+        onMoveToPage = { id, dir -> keyAt(id)?.let { k -> val after = FolderLayout.movedToPage(keys, placed, k, dir); change(after, "Undo move"); after[k]?.let { state.page = it.page } } },
+        modifier = modifier,
+        undo = undo,
+        compactDots = onPhone,
+        pickHint = "Hold a tile to pick it too.",
+    )
+}

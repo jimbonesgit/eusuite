@@ -20,8 +20,8 @@ import org.json.JSONObject
  *    shows its OWN confirmation and replies at once: ok = it is showing,
  *    "not-found" = no such live thing, "busy" = it can't show one now.
  *    Nothing is deleted until the person says yes.
- *  - `backup {dir}` — eulock asks for the record, written as a tar into
- *    eulock's private work folder ([com.eumeter.desk.DeskBackup]).
+ *  - `backup {dir}` — eusafe asks for the record, written as a tar into
+ *    eusafe's private work folder ([com.eumeter.desk.DeskBackup]).
  *  - `triggers-wanted`, `trigger` — routine triggers from family desktop
  *    apps (docs/ROUTINES.md R2, [com.eumeter.desk.DeskTriggers]), vetted
  *    there and run by [com.eumeter.desktop.store.DesktopRoutineEngine]
@@ -31,7 +31,7 @@ import org.json.JSONObject
  *    or a reminder (eu-common FamilyCapture, [com.eumeter.desktop.store.DesktopCapture]):
  *    asked in eumeter's window the first time, "without asking" per app.
  *  - `clock-list`, `clock-edit`, `clock-arm`, `clock-delete`, `clock-timer`,
- *    `clock-answers` — euclock-desktop lists and edits eumeter's alarms,
+ *    `clock-answers` — eutime-desktop lists and edits eumeter's alarms,
  *    timers and reminders (eu-common FamilyClock, the phone's ops; answered
  *    by [com.eumeter.desktop.store.ClockDesk]): `{op, arg}` → `{ok, json}`.
  *
@@ -59,7 +59,7 @@ object FamilyDoor {
     @Volatile var onDelete: ((com.eumeter.ui.files.core.FamilyDeleteAsk.Request) -> String?)? = null
     /** The record navigator's ask (RecordAsk: rename, move, archive, unarchive, delete): the same contract as [onDelete]. */
     @Volatile var onRecordAsk: ((com.eumeter.ui.files.core.RecordAsk.Request) -> String?)? = null
-    /** euclock's clock ops (op, arg) → the reply JSON, or null; set by the UI once the record is open. */
+    /** eutime's clock ops (op, arg) → the reply JSON, or null; set by the UI once the record is open. */
     @Volatile var onClock: ((String, String?) -> String?)? = null
     /** The routine engine (set by the UI once the main record is open): what routines want, and running a firing. */
     @Volatile var routines: com.eumeter.desktop.store.DesktopRoutineEngine? = null
@@ -132,7 +132,7 @@ object FamilyDoor {
                 val error = runCatching { h(asked) }.getOrElse { "busy" }
                 if (error == null) { SelfWindow.raise(); FamilySocket.ok() } else FamilySocket.err(error)
             }
-            // the record folder for eulock, as a tar written into eulock's work folder (DeskBackup)
+            // the record folder for eusafe, as a tar written into eusafe's work folder (DeskBackup)
             com.eumeter.desk.DeskBackup.BACKUP -> {
                 val folder = com.eumeter.desk.EumeterDesktop.folder()?.let { java.io.File(it) }
                     ?: return@FamilySocket FamilySocket.err("failed").put("why", "eumeter has no folder chosen yet")
@@ -149,7 +149,7 @@ object FamilyDoor {
                 val store = captureStore ?: return@FamilySocket FamilySocket.err("busy")
                 com.eumeter.desktop.store.DesktopCapture.answer(store, app.name, req, { FamilySocket.ok() }, { FamilySocket.err(it) })
             }
-            // euclock: eumeter's alarms, timers and reminders (ClockDesk); "busy" until the record is open
+            // eutime: eumeter's alarms, timers and reminders (ClockDesk); "busy" until the record is open
             in com.eumeter.common.FamilyClock.OPS -> {
                 val h = onClock ?: return@FamilySocket FamilySocket.err("busy")
                 val json = runCatching { h(op, req.optString("arg").ifBlank { null }) }.getOrNull()
@@ -161,11 +161,11 @@ object FamilyDoor {
     }
 
     /**
-     * The record folder as a tar (docs/EULOCK_PROTECT.md): every file, in path
+     * The record folder as a tar (docs/EUSAFE_PROTECT.md): every file, in path
      * order, each through a small buffer — never the record in memory. Left
      * out: `eusuite/` (not eumeter's), dot-names (sync tools' own folders) and
      * the family's in-flight temp files. A restore comes back into a NEW
-     * folder, written by eulock, never over this one.
+     * folder, written by eusafe, never over this one.
      */
     fun writeRecord(folder: java.io.File, out: java.io.OutputStream) {
         val tar = com.eumeter.common.TarOut(out)

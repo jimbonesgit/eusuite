@@ -506,7 +506,8 @@ object Routines {
     /** "eumaps · Arrive at a place · Home" — the app, the trigger, the values chosen (any = left out). */
     fun familyLine(t: RoutineTrigger.Family): String {
         val values = t.params.values.filter { it.isNotBlank() && it != FamilyTriggers.ANY }.map { t.paramLabels[it] ?: it }
-        return (listOf(t.app, t.label.ifBlank { t.trigger }) + values).joinToString(" · ")
+        // the app as it is called now: a routine kept under a former name (euclock) is the renamed app's
+        return (listOf(com.eumeter.common.EuApps.current(t.app), t.label.ifBlank { t.trigger }) + values).joinToString(" · ")
     }
 
     // ── Family triggers (R2) ──────────────────────────────────────────────
@@ -527,7 +528,7 @@ object Routines {
     fun wantsOf(all: List<Routine>, app: String): List<FamilyTriggers.Want> =
         all.asSequence().filter { it.enabled && it.isGeneral }
             .mapNotNull { it.trigger as? RoutineTrigger.Family }
-            .filter { it.app == app }
+            .filter { com.eumeter.common.EuApps.current(it.app) == com.eumeter.common.EuApps.current(app) }   // a routine kept under the app's former name is still its
             .map { FamilyTriggers.Want(it.trigger, it.params.filterValues { v -> v.isNotBlank() && v != FamilyTriggers.ANY }) }
             .distinct().toList()
 

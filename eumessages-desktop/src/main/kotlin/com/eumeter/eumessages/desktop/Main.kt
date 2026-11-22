@@ -159,7 +159,7 @@ private object Instance {
         File(home, "show").delete()
         com.eumeter.desk.FamilySocket("eumessages", offers = listOf("open", com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE) + DeskBellKeeper.OPS) { op, req ->
             when (op) {
-                // eulock's sealed backups (docs/EULOCK_PROTECT.md): written into eulock's work folder; a restore is staged and used at the next start
+                // eusafe's sealed backups (docs/EUSAFE_PROTECT.md): written into eusafe's work folder; a restore is staged and used at the next start
                 com.eumeter.desk.DeskBackup.BACKUP -> com.eumeter.desk.DeskBackup.answerBackup(req) { out -> backup(out) }
                 com.eumeter.desk.DeskBackup.RESTORE -> com.eumeter.desk.DeskBackup.answerRestore(req) { input -> com.eumeter.desk.DeskBackup.stage(home, input, "eumessages") }
                 "show" -> { show(); com.eumeter.desk.FamilySocket.ok() }
@@ -173,7 +173,7 @@ private object Instance {
 }
 
 fun main(args: Array<String>) {
-    // a backup handed back by eulock is put in place now, before the folder is opened — only when no other copy runs on it
+    // a backup handed back by eusafe is put in place now, before the folder is opened — only when no other copy runs on it
     if (!com.eumeter.desk.FamilySocket.isRunning("eumessages")) com.eumeter.desk.DeskBackup.applyPending(Store.defaultHome())
     val store = Store(Store.defaultHome())
     // a family link handed in at launch (eumeter's tile, when eumessages wasn't running)

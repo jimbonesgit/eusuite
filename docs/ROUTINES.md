@@ -149,12 +149,12 @@ the app's choices in its own order; the app's note says when it fires.
   routines"; off, the triggers are offered with no places and a line saying
   where to turn it on. Only a place's id and name cross; coordinates stay in
   eumaps.
-- **euclock — "A stopwatch starts", "A stopwatch stops"**: the moment and
+- **eutime — "A stopwatch starts", "A stopwatch stops"**: the moment and
   the run's id only (never its name, tags or laps).
 
 **Desktop (2026-11-20):** routines run on eumeter desktop too
 (`DesktopRoutineEngine`): time triggers while it is open, family triggers from
-desktop apps over its socket (euclock desktop offers its stopwatch triggers),
+desktop apps over its socket (eutime desktop offers its stopwatch triggers),
 the same derived uids as the phone. The editor and list are the phone's
 screens, shared from ui-core. Alarm triggers fire on the phone only.
 
@@ -165,8 +165,8 @@ screens, shared from ui-core. Alarm triggers fire on the phone only.
    services, a new dependency) or background location
    (`ACCESS_BACKGROUND_LOCATION`, a new permission for eumaps): both are his
    call.
-2. Content-free triggers (euclock's) are sent whenever a routine uses them,
-   with no switch in euclock; eumaps' carry place names, so they sit behind
+2. Content-free triggers (eutime's) are sent whenever a routine uses them,
+   with no switch in eutime; eumaps' carry place names, so they sit behind
    eumaps' own switch. Is a routine naming a trigger enough consent for
    content-free triggers?
 3. Room-scoped routines (R3) will need the same matching with the room's
@@ -206,13 +206,13 @@ and skip it. Three parts, one small dialog (ui-core `RoutineBlockStep.kt`):
 `AppBlocks.ALWAYS_OPEN` plus the phone's own, `Blocks.essentials`): calls
 and emergency calls (the dialer, telecom, emergency info), texts (the
 default SMS app), the clock and alarms (the default clock app, eumeter,
-euclock), euhome, **Android's Settings** (Jim: "keep settings open"), the
+eutime), euhome, **Android's Settings** (Jim: "keep settings open"), the
 system's shade and permission screens, every home screen and every
 keyboard. Because Settings is open, a person can always switch euhome's
 App blocking off under Accessibility, even during a firm block: a firm
 block is a firm intention, not a lock the phone's owner cannot open. The chooser shows these in their own group,
-untickable. Alarms ring regardless: eumeter's and euclock's ring screens
-are in eumeter's and euclock's packages.
+untickable. Alarms ring regardless: eumeter's and eutime's ring screens
+are in eumeter's and eutime's packages.
 
 ### 8.2 Who does what
 
@@ -426,7 +426,7 @@ they don't know. These would slot in the same way:
 | Step | What | Who would do it |
 |---|---|---|
 | Do not disturb | On for N minutes / until a time, priority only or total silence | euhome (it already holds the DND grant) |
-| Start a timer | A countdown of N minutes, ringing like any timer | eumeter's timer engine (euclock's style when installed) |
+| Start a timer | A countdown of N minutes, ringing like any timer | eumeter's timer engine (eutime's style when installed) |
 | Open an app | Bring an app or a family link to the front at the end of the run | eumeter (only while in front) |
 | Enter a focus room | Enter a room and start its session; leave it at the end | eumeter (rooms) |
 | Quiet the bell | Notifications only in the bell for a while | euhome's bell |

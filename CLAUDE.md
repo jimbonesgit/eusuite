@@ -7,7 +7,7 @@ Jim names an app, find it here first. Names are always lowercase.
 |---|---|---|---|
 | **eumeter** | The main app ("know thyself"). No internet, ever. | `app/` (phone), `desktop/`, shared `ui-core/`, `core-sync/` | Gradle modules |
 | **eusync** | The only app that syncs eumeter's record over a network. | `eusync/` (phone), `eusync-desktop/`, `eusync-core/` | Gradle modules |
-| **euhome** | Home-screen accesses for eumeter (was eulock; app id still `com.eumeter.eulock`). | `euhome/` | Gradle module |
+| **euhome** | Home-screen accesses for eumeter. It carried the name eulock until 2026-10-29 and its app id is still `com.eumeter.eulock`: every `com.eumeter.eulock` in the repo is euhome's and must never be changed. Nothing to do with eusafe. | `euhome/` | Gradle module |
 | **eumaps** | Food-finder map. Has its own `eumaps/CLAUDE.md`. | `eumaps/` (web), `eumaps/android/` | Web app + Gradle module |
 | **euview** | File viewer. | `euview/` | Gradle module |
 | **eufiles** | File manager. | `eufiles/` | Gradle module |
@@ -15,8 +15,8 @@ Jim names an app, find it here first. Names are always lowercase.
 | **eumessages** | Chats and texts in one inbox: notifications from every app, plus its own clients (SMS as default SMS app, Signal as a linked device; Telegram/Matrix planned). Has internet (Jim, 2026-11-20). Mail is eumail's, shown here through the seam as the person chooses. WhatsApp stays notification/Web-based. Plan: `docs/EUMESSAGES_CLIENTS.md`. | `eumessages/` (phone), `eumessages-desktop/` (reads the desktop notification bus; same store layout) | Gradle modules |
 | **eubrowser** | Web browser = Firefox + a thin layer of ours. **Read `eubrowser/CLAUDE.md` before touching it** — it is NOT a Gradle module and Firefox's source lives outside this repo. | `eubrowser/` | Scripts + layer |
 | **eumail** | Mail = Thunderbird for Android + a thin layer of ours (family look, the family seam). **Read `eumail/CLAUDE.md` before touching it** — NOT a Gradle module; Thunderbird's source lives outside this repo. Plan: `docs/EUMAIL.md`. Mark: M12 (Jim, 2026-11-20). | `eumail/` | Scripts + layer |
-| **euclock** | The family's home for time: clock and world clocks, every alarm/timer/reminder in one list with the day strip, timers, stopwatches with laps, its own data page. With eumeter installed it shows and edits eumeter's alarms/timers/reminders through the seam and eumeter's engine rings; alone it rings with its own plain engine ("basics alone, richer together", docs/INTEGRATION.md §10.1). Mark C2. Plan + status: `docs/EUCLOCK.md`. | `euclock/` (phone; `core/` and `shared/` are also compiled by the desktop), `euclock-desktop/` | Gradle modules |
-| **eulock** | The keys app and security home of the family: 24-word recovery phrase, vault of logins / one-time codes / notes. v1 built, standalone (no other app talks to it yet). Android id `com.eumeter.keys`. Plan + status: `docs/EULOCK.md`. | `eulock-core/` (+ `recovery/Recover.java`), `eulock/` (phone), `eulock-desktop/`, shared screens `eulock-ui/` | Gradle modules |
+| **eutime** | (was euclock; Android id, namespace and Kotlin package still `com.eumeter.euclock`) The family's home for time: clock and world clocks, every alarm/timer/reminder in one list with the day strip, timers, stopwatches with laps, its own data page. With eumeter installed it shows and edits eumeter's alarms/timers/reminders through the seam and eumeter's engine rings; alone it rings with its own plain engine ("basics alone, richer together", docs/INTEGRATION.md §10.1). Mark C2. Plan + status: `docs/EUTIME.md`. | `eutime/` (phone; `core/` and `shared/` are also compiled by the desktop), `eutime-desktop/` | Gradle modules |
+| **eusafe** | (was eulock; Android id `com.eumeter.keys`) The family's security home, security in general and not only passwords: a vault of logins / one-time codes / notes, usable at once with a PIN, passphrase or fingerprint, with a 24-word recovery phrase behind it; sealed backups of the family's apps. Standalone but for those backups and eubrowser's filling. Names it wrote before the rename stay: the vault folder `eulock/`, `*.eulock` files, `eusuite/eulock`. Plan + status: `docs/EUSAFE.md`. | `eusafe-core/` (+ `recovery/Recover.java`), `eusafe/` (phone), `eusafe-desktop/`, shared screens `eusafe-ui/` | Gradle modules |
 | **euoffice** | Full office editing (documents, sheets, slides) = Collabora Office + a thin layer of ours, phone AND Linux desktop from one monorepo. **Read `euoffice/CLAUDE.md` before touching it** — NOT a Gradle module; Collabora's source lives outside this repo. Internet allowed, never required. euview keeps light editing. Microsoft formats and compatibility first; Zotero from the person's own Zotero on the desktop; UI in English, French, Japanese, German. Plan: `docs/EUOFFICE.md`. Mark: E3 (Jim). | `euoffice/` | Scripts + layer |
 
 Shared by the family (docs/INTEGRATION_BUILD.md): **`eu-common`** (plain
@@ -29,8 +29,16 @@ these before writing another copy; `eu-widget-kit` is the phone widget face.
 
 Installing: `install-phone.sh` and `install-desktop.sh` at the repo root
 install the whole family, or only the apps named (`./install-phone.sh
-euweather`, `./install-desktop.sh eufiles eulock`). Neither relaunches
+euweather`, `./install-desktop.sh eufiles eusafe`). Neither relaunches
 anything: apps are started from the menu or tray.
+
+Renamed 2026-11-22 (Jim): **eulock → eusafe**, **euclock → eutime**. Old
+names still read: `EuApps.FORMER_NAMES` (eu-common) is the one alias table
+(`eu://euclock/…` links, routines, consents), the install scripts take the
+old words, and the desktop apps take over `~/.config/<old>` and
+`~/.local/share/<old>` at first start (eu-desk `OldHome`). Android ids and
+anything already written to disk keep the old words on purpose; see the
+comments at each `applicationId` and in `EuApps.kt` before "fixing" one.
 
 A folder with its own `CLAUDE.md` (eumaps, eubrowser, eumail, euoffice) is governed by that
 file. Marks for every app are built from the same parts (the dial's dots,
