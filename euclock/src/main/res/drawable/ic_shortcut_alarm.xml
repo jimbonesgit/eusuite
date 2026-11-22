@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A launcher shortcut's glyph: the family's amber on the mark's ground. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#FF0D0A08" android:pathData="M24,24m-24,0a24,24 0 1,0 48,0a24,24 0 1,0 -48,0" />
+    <group android:translateX="12" android:translateY="12">
+        <path android:fillColor="#FFFBB82E" android:pathData="M12.5,8H11v6l4.75,2.85l0.75,-1.23l-4,-2.37V8z M17.34,1.81l4.6,3.86l-1.28,1.53l-4.61,-3.85L17.34,1.81z M6.66,1.81l1.28,1.53L3.34,7.2L2.06,5.67L6.66,1.81z M12,4c-4.97,0 -9,4.03 -9,9s4.03,9 9,9s9,-4.03 9,-9S16.97,4 12,4z M12,20c-3.86,0 -7,-3.14 -7,-7s3.14,-7 7,-7s7,3.14 7,7S15.86,20 12,20z" />
+    </group>
+</vector>

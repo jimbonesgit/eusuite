@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,9 +21,9 @@ import androidx.compose.material.icons.outlined.AlarmOff
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +40,7 @@ import com.eumeter.look.EuPalette
 import com.eumeter.look.EuSort
 import com.eumeter.look.EuSortButton
 import com.eumeter.look.EuSortKey
+import com.eumeter.look.EuSwitch
 import com.eumeter.look.rememberEuSort
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -52,8 +54,12 @@ private enum class RingSort { NEXT, NAME }
  * reminders"): eumeter's alarms, timers and reminders from eumeter's engine
  * — or euclock's own plain alarms where eumeter is absent. NEXT RING FIRST
  * (the family's sort control can put it by name), the day ahead drawn as a
- * strip, and a tap opens the item in euclock's editor. The switch is an
- * icon, the way eumeter's alarm tile draws it.
+ * strip, and a tap opens the item in euclock's editor.
+ *
+ * A ROW IS ITS TIME, LARGE, AND A REAL SWITCH AT THE RIGHT (usability
+ * 2026-11-21, U58: the on/off was an unlabelled icon at the row's left).
+ * Who rings them is not said here any more (U60): one line in Settings.
+ * A switch that didn't take is said ([say]) — it never just springs back.
  */
 @Composable
 fun ColumnScope.AlarmsTab(
@@ -61,6 +67,14 @@ fun ColumnScope.AlarmsTab(
     eumeter: Boolean?,
     ringing: Clocks,
     open: (FamilyClock.Item) -> Unit,
+    /** The quick dial (the bar's "+" does the same). */
+    onNewAlarm: () -> Unit = {},
+    /** A new reminder: only where eumeter keeps them (null = not offered, never offered and then refused). */
+    onNewReminder: (() -> Unit)? = null,
+    /** A word the person must see (a change that didn't take). */
+    say: (String) -> Unit = {},
+    /** What an own alarm can't do on this device, while it is euclock's own that would ring (the desktop: no sound, only while open). */
+    ownCaveat: String? = null,
 ) {
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -72,42 +86,51 @@ fun ColumnScope.AlarmsTab(
         val sorted = if (sort.value.key == RingSort.NAME) base.sortedBy { itemTitle(it).lowercase() } else base
         if (sort.value.ascending) sorted else sorted.reversed()
     }
+    fun arm(i: FamilyClock.Item, on: Boolean, index: Int? = null) {
+        scope.launch {
+            if (!ringing.arm(i.uid, on, index)) say(
+                "${itemTitle(i)} wasn't switched ${if (on) "on" else "off"}: " +
+                    (if (eumeter == true && !ringing.isOwn(i.uid)) "eumeter didn't take the change." else "the change couldn't be kept."))
+        }
+    }
     LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(if (eumeter == true) "The same alarms and reminders as in eumeter. eumeter rings them." else if (eumeter == false) "euclock rings these itself: eumeter isn't here." else "",
-                    style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                Spacer(Modifier.height(10.dp))
+                if (ownCaveat != null && eumeter == false) {
+                    Text(ownCaveat, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                }
                 DayStrip(listing, now)
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 EuSortButton(sort.value, keys, onSort = { sort.set(it) })
+                Spacer(Modifier.weight(1f))
+                if (onNewReminder != null) NewThingButton("Reminder", onNewReminder)
             }
             HorizontalDivider()
         }
         if (items != null && items.isEmpty()) item {
-            Text("Nothing will ring. Add an alarm with +.", color = c.onSurfaceVariant, modifier = Modifier.padding(16.dp))
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Nothing will ring.", color = c.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(onClick = onNewAlarm) { EuLabel("New alarm") }
+            }
         }
         items(items.orEmpty(), key = { it.uid }) { i ->
-            RingRow(i, now,
-                onToggle = { scope.launch { ringing.arm(i.uid, !i.armed) } },
-                onClick = { open(i) })
+            RingRow(i, now, onToggle = { arm(i, it) }, onClick = { open(i) })
             // A MANAGER IS A GROUP, ITS LINES ARE THE ENTRIES (Jim, 2026-11-21): each line
             // with its own next time, its own switch; next first, the ones with nothing to come last
             if (i.kind == FamilyClock.Kind.REMINDER && i.manager) for (l in i.lines.sortedWith(compareBy({ !it.armed || it.next == null }, { it.next ?: Long.MAX_VALUE }))) {
-                Row(Modifier.fillMaxWidth().clickable { open(i) }.padding(start = 56.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { open(i) }.padding(start = 44.dp, end = 16.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         EuLabel(l.text, style = MaterialTheme.typography.bodyLarge, color = if (l.armed) c.onSurface else c.onSurfaceVariant)
-                        EuLabel(l.time?.let { FamilyClock.describe(it) } ?: "No time",
-                            style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                        EuLabel(listOfNotNull(
+                            if (l.armed && l.next != null) whenText(l.next!!, now).substringAfter(" · ") else null,
+                            l.time?.let { FamilyClock.describe(it) } ?: "No time",
+                        ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = if (l.armed && l.next != null) c.primary else c.onSurfaceVariant)
                     }
-                    Text(if (l.armed && l.next != null) whenText(l.next!!, now).substringAfter(" · ") else "Off",
-                        style = MaterialTheme.typography.labelLarge, color = if (l.armed && l.next != null) c.primary else c.onSurfaceVariant)
-                    IconButton(onClick = { scope.launch { ringing.arm(i.uid, !l.armed, l.index) } }) {
-                        Icon(if (l.armed) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
-                            contentDescription = if (l.armed) "On — turn off" else "Off — turn on",
-                            tint = if (l.armed) c.primary else c.onSurfaceVariant)
-                    }
+                    Spacer(Modifier.width(8.dp))
+                    EuSwitch(checked = l.armed, onCheckedChange = { arm(i, it, l.index) })
                 }
             }
         }
@@ -115,37 +138,45 @@ fun ColumnScope.AlarmsTab(
 }
 
 @Composable
-private fun RingRow(i: FamilyClock.Item, now: Long, onToggle: () -> Unit, onClick: () -> Unit) {
+private fun RingRow(i: FamilyClock.Item, now: Long, onToggle: (Boolean) -> Unit, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+    val group = i.kind == FamilyClock.Kind.REMINDER && i.manager
+    // THE TIME IS THE ROW (an alarm with one plain time): large, in the figures the clock tab uses
+    val time = if (i.kind == FamilyClock.Kind.ALARM) i.times.singleOrNull()?.takeIf { i.other == 0 }?.hhmm else null
+    val title = itemTitle(i)
+    // the automatic name only repeats the time ("Alarm 07:00"): not said twice
+    val named = time == null || !title.endsWith(time)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        val (on, off) = when (i.kind) {
-            FamilyClock.Kind.ALARM -> Icons.Outlined.Alarm to Icons.Outlined.AlarmOff
-            FamilyClock.Kind.REMINDER -> Icons.Outlined.NotificationsActive to Icons.Outlined.NotificationsOff
-            FamilyClock.Kind.TIMER -> Icons.Outlined.Timer to Icons.Outlined.Timer
-        }
-        // THE ICON IS THE SWITCH (as on eumeter's alarm tile): lit = on
-        IconButton(onClick = onToggle, enabled = !(i.kind == FamilyClock.Kind.REMINDER && i.manager)) {
-            Icon(if (i.armed) on else off, contentDescription = if (i.armed) "On — turn off" else "Off — turn on",
-                tint = if (i.ringing) c.error else if (i.armed) c.primary else c.onSurfaceVariant)
-        }
-        val group = i.kind == FamilyClock.Kind.REMINDER && i.manager
+        // what kind of thing it is, not a control: the switch is at the right
+        Icon(when (i.kind) {
+            FamilyClock.Kind.ALARM -> if (i.armed) Icons.Outlined.Alarm else Icons.Outlined.AlarmOff
+            FamilyClock.Kind.REMINDER -> if (i.armed) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff
+            FamilyClock.Kind.TIMER -> Icons.Outlined.Timer
+        }, contentDescription = null, modifier = Modifier.size(20.dp),
+            tint = if (i.ringing) c.error else if (i.armed) c.primary else c.onSurfaceVariant)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            EuLabel(itemTitle(i), style = if (group) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,
+            if (time != null) Text(time, style = TabularFigures.merge(MaterialTheme.typography.headlineMedium), maxLines = 1, softWrap = false,
                 color = if (i.armed) c.onSurface else c.onSurfaceVariant)
-            Text(if (group) "${i.lines.size} ${if (i.lines.size == 1) "reminder" else "reminders"}" else i.summary,
-                style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.width(8.dp))
-        // a group's times are its lines' (below it), never the group's own
-        if (!group) Text(
-            when {
+            if (named) EuLabel(title, style = if (group) MaterialTheme.typography.titleSmall else if (time != null) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+                color = if (i.armed) c.onSurface else c.onSurfaceVariant)
+            // a group's times are its lines' (below it), never the group's own
+            val state = when {
+                group -> null
                 i.ringing -> "Ringing"
-                i.next != null -> whenText(i.next!!, now).substringAfter(" · ")
+                i.next != null -> whenText(i.next!!, now).substringAfter(" · ").replaceFirstChar { it.uppercase() }
                 else -> "Off"
-            },
-            style = MaterialTheme.typography.labelLarge, color = if (i.ringing) c.error else if (i.next != null) c.primary else c.onSurfaceVariant,
-        )
+            }
+            val about = if (group) "${i.lines.size} ${if (i.lines.size == 1) "reminder" else "reminders"}" else i.summary
+            Text(listOfNotNull(state, about.ifBlank { null }).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = if (i.ringing) c.error else if (i.next != null && !group) c.primary else c.onSurfaceVariant)
+        }
+        if (!group) {
+            Spacer(Modifier.width(8.dp))
+            EuSwitch(checked = i.armed, onCheckedChange = onToggle)
+        }
     }
 }
 

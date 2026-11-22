@@ -48,6 +48,31 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="eu" android:host="euclock" />
             </intent-filter>
+            <!-- "show my alarms / timers" from the launcher's clock, an assistant, another app: it only opens a tab -->
+            <intent-filter>
+                <action android:name="android.intent.action.SHOW_ALARMS" />
+                <action android:name="android.intent.action.SHOW_TIMERS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- the launcher's long-press: New alarm / Start a timer / Stopwatch (res/xml/shortcuts.xml) -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- "set an alarm for 7", "start a 5 minute timer" (SystemDoors.kt). No screen of its own: it makes
+             the thing and says so in one line when asked to skip the UI, else opens euclock with it filled in.
+             Guarded by Android's own SET_ALARM permission (held by the caller), as every clock app's is. -->
+        <activity
+            android:name=".SystemAskActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:permission="com.android.alarm.permission.SET_ALARM"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.SET_ALARM" />
+                <action android:name="android.intent.action.SET_TIMER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- Lap / Pause / Resume / Stop from a stopwatch's notification. Only
@@ -60,6 +85,14 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <!-- the clock changed under the alarms (a new time zone, the time set): the own engine sets its
+             signals again from the wall clock as it now reads (SystemDoors.kt). Both are system broadcasts. -->
+        <receiver android:name=".ClockChangeReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
             </intent-filter>
         </receiver>
         <service

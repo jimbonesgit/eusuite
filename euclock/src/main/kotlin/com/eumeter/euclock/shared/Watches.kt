@@ -156,7 +156,8 @@ fun ColumnScope.StopwatchesPage(
         ) { w, cell ->
             WatchTile(w, now, small = cell.rowSpan < 3 || cell.colSpan < 3, waiting = book.waiting(w.id).isNotEmpty(),
                 onOpen = { open(w.id) }, onHold = { grid.arranging = true },
-                onToggle = { if (w.running) host.keeper.pause(w.id) else host.start(w.id) })
+                onToggle = { if (w.running) host.keeper.pause(w.id) else host.start(w.id) },
+                onLap = { host.keeper.lap(w.id) }, onReset = { host.reset(w.id) })
         }
     }
     if (adding) NameDialog(title = "New stopwatch", name = "", confirm = "Add",
@@ -178,6 +179,16 @@ fun NewThingButton(label: String, onClick: () -> Unit) {
  * ONE TILE OF THE CLOCK GRIDS (stopwatches and timers alike): the name, the
  * time large, a quiet line under it, and one round button — start / pause —
  * on the right. Tap to open; hold to arrange the grid.
+ *
+ * [second] is the tile's other act, by its word, under the round button: a
+ * running stopwatch's **Lap**, a paused one's **Reset** (usability 2026-11-21,
+ * U57: both were only inside the page).
+ *
+ * A TILE TOO SMALL FOR ITS BUTTON STILL STARTS (U59): at rest a tap on it
+ * starts it; once it runs a tap opens it, where everything else is.
+ *
+ * The time never spills: its size comes down to what the tile's width holds
+ * (a large font setting, a narrow tile).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -194,21 +205,39 @@ fun ClockTile(
     onHold: () -> Unit,
     toggle: (() -> Unit)?,
     progress: Float? = null,
+    second: Pair<String, () -> Unit>? = null,
+    /** Nothing is running or paused on it: a tap on a tile too small for a button starts it. */
+    atRest: Boolean = false,
 ) {
     val c = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (alarm) c.errorContainer else c.surfaceContainer,
-        modifier = Modifier.fillMaxSize().combinedClickable(onClick = onOpen, onLongClick = onHold),
+        modifier = Modifier.fillMaxSize().combinedClickable(
+            onClick = if (small && atRest && toggle != null) toggle else onOpen,
+            onClickLabel = if (small && atRest && toggle != null) "Start" else "Open",
+            onLongClick = onHold, onLongClickLabel = "Arrange"),
     ) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 6.dp)) {
             val roomy = maxHeight >= 96.dp
-            Column(Modifier.fillMaxSize().padding(end = if (toggle != null && !small) 44.dp else 0.dp)) {
+            val buttons = toggle != null && !small
+            // the second act stands under the round button where the tile is tall enough for both, beside it otherwise
+            val stacked = maxHeight >= 82.dp
+            val side = when {
+                !buttons -> 0.dp
+                second == null -> 44.dp
+                stacked -> 60.dp
+                else -> 104.dp
+            }
+            val wanted = if (small) 18f else if (roomy) 30f else 24f
+            // figures are about 0.56 em wide: the size the width left can hold, in sp at the person's font scale
+            val fits = with(androidx.compose.ui.platform.LocalDensity.current) { (maxWidth - side).toPx() / (time.length.coerceAtLeast(4) * 0.56f) / (density * fontScale) }
+            Column(Modifier.fillMaxSize().padding(end = side)) {
                 EuLabel(title, style = MaterialTheme.typography.labelLarge, color = if (dim) c.onSurfaceVariant else c.onSurface)
                 Spacer(Modifier.weight(1f))
                 Text(
                     time, style = Tabular, maxLines = 1, softWrap = false,
-                    fontSize = if (small) 18.sp else if (roomy) 30.sp else 24.sp, fontWeight = FontWeight.Light,
+                    fontSize = wanted.coerceAtMost(fits).coerceAtLeast(11f).sp, fontWeight = FontWeight.Light,
                     color = if (dim) c.onSurfaceVariant else c.onSurface,
                 )
                 progress?.let {
@@ -216,17 +245,32 @@ fun ClockTile(
                 }
                 if (line != null && roomy) EuLabel(line, style = MaterialTheme.typography.labelSmall, color = if (lineAccent) c.primary else c.onSurfaceVariant)
             }
-            if (toggle != null && !small) FilledTonalIconButton(onClick = toggle, modifier = Modifier.align(Alignment.CenterEnd).size(40.dp)) {
-                Icon(if (running) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, contentDescription = if (running) "Pause" else "Start")
+            if (buttons) {
+                val round: @Composable () -> Unit = {
+                    FilledTonalIconButton(onClick = toggle!!, modifier = Modifier.size(40.dp)) {
+                        Icon(if (running) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, contentDescription = if (running) "Pause" else "Start")
+                    }
+                }
+                val other: @Composable () -> Unit = {
+                    second?.let { (word, act) ->
+                        TextButton(onClick = act, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(32.dp).width(56.dp)) { EuLabel(word, style = MaterialTheme.typography.labelLarge) }
+                    }
+                }
+                if (stacked) Column(Modifier.align(Alignment.CenterEnd), horizontalAlignment = Alignment.CenterHorizontally) { round(); other() }
+                else Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) { other(); round() }
             }
         }
     }
 }
 
 @Composable
-private fun WatchTile(w: Watch, now: Mark, small: Boolean, waiting: Boolean, onOpen: () -> Unit, onHold: () -> Unit, onToggle: () -> Unit) {
+private fun WatchTile(w: Watch, now: Mark, small: Boolean, waiting: Boolean, onOpen: () -> Unit, onHold: () -> Unit, onToggle: () -> Unit,
+                      onLap: () -> Unit, onReset: () -> Unit) {
     val line = when {
         w.paused -> "Paused" + (tieWords(w)?.let { " · $it" } ?: "")
+        // a lap taken on the tile shows on the tile (a button that changes nothing in sight reads as dead)
+        w.run != null && w.run.laps().isNotEmpty() -> w.run.currentLap(now).let { (n, ms) -> "Lap $n · " + TimeText.watch(ms, tenths = false) }
         tieWords(w) != null -> tieWords(w)
         waiting -> "Waiting for eumeter"
         w.run == null && w.last != null -> "Last " + TimeText.watch(w.last.elapsedMs, tenths = false)
@@ -235,7 +279,13 @@ private fun WatchTile(w: Watch, now: Mark, small: Boolean, waiting: Boolean, onO
     ClockTile(
         title = w.title, time = TimeText.watch(w.elapsed(now), tenths = w.run != null),
         line = line, lineAccent = w.tie != null && !w.paused, running = w.running, dim = w.run == null || w.paused, small = small,
-        onOpen = onOpen, onHold = onHold, toggle = onToggle,
+        onOpen = onOpen, onHold = onHold, toggle = onToggle, atRest = w.run == null,
+        // the page's own words: Lap while it runs; paused, Reset — "Record" when it is tied, since that is what it then does
+        second = when {
+            w.running -> "Lap" to onLap
+            w.paused -> (if (w.tie != null) "Record" else "Reset") to onReset
+            else -> null
+        },
     )
 }
 
@@ -543,7 +593,7 @@ fun MetricPickDialog(
 /** A name, asked for (Add / Save tonal, Cancel a text button). */
 @Composable
 fun NameDialog(title: String, name: String, confirm: String, about: String? = null, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    var n by remember { mutableStateOf(name) }
+    var n by rememberSaveable { mutableStateOf(name) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },

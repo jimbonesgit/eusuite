@@ -47,6 +47,11 @@ class Prefs(ctx: Context) {
         get() = p.getString("presets", null)?.split(",")?.mapNotNull { it.toLongOrNull() }?.filter { it > 0 } ?: DEFAULT_PRESETS
         set(v) = p.edit().putString("presets", v.distinct().joinToString(",")).apply()
 
+    /** The lengths last started once (s), newest first: the Timers page's one-tap row (shared/TimerRecent). */
+    var recentTimers: List<Long>
+        get() = p.getString("recentTimers", "").orEmpty().split(",").mapNotNull { it.toLongOrNull() }.filter { it > 0 }
+        set(v) = p.edit().putString("recentTimers", v.joinToString(",")).apply()
+
     /**
      * The ring sound of euclock's OWN countdowns (eumeter absent), in eumeter's
      * vocabulary: "" = random each ring (the default, as in eumeter),

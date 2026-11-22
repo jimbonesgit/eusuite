@@ -59,6 +59,11 @@ class DeskPrefs {
         get() = get("presets")?.split(",")?.mapNotNull { it.toLongOrNull() }?.filter { it > 0 } ?: DEFAULT_PRESETS
         set(v) = set("presets", v.distinct().joinToString(","))
 
+    /** The lengths last started once (s), newest first: the Timers page's one-tap row. */
+    var recentTimers: List<Long>
+        get() = get("recentTimers").orEmpty().split(",").mapNotNull { it.toLongOrNull() }.filter { it > 0 }
+        set(v) = set("recentTimers", v.joinToString(","))
+
     var tab: String
         get() = get("tab") ?: "clock"
         set(v) = set("tab", v)

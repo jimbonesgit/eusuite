@@ -45,15 +45,20 @@ object DeskUse {
     )
 
     /** The Data page's export: the system's own save dialog (native chrome), then a safe write. */
-    fun saveCsv(csv: String) {
+    fun saveCsv(csv: String, say: (String) -> Unit = {}) {
         val d = java.awt.FileDialog(null as java.awt.Frame?, "Export the rows", java.awt.FileDialog.SAVE)
         d.file = "euclock-clock-use.csv"
         d.isVisible = true
         val name = d.file ?: return
         val f = File(d.directory ?: return, if (name.endsWith(".csv")) name else "$name.csv")
+        // said either way: where it went, or why it didn't (a folder that can't be written used to fail without a word)
         runCatching { SafeFile.writeText(f, csv) }
+            .onSuccess { say("Saved as ${f.path}") }
+            .onFailure { say("The rows weren't saved to ${f.path}: ${it.message ?: it.javaClass.simpleName}") }
     }
 
     /** The one editor's desktop words and way into eumeter (shared/Editor.kt). */
-    fun editorPlace(clocks: DeskClocks) = EditorPlace.desktop { item, view -> clocks.openInEumeter(item.uid, item.name, view) }
+    fun editorPlace(clocks: DeskClocks, say: (String) -> Unit = {}) = EditorPlace.desktop { item, view ->
+        if (!clocks.openInEumeter(item.uid, item.name, view)) say("eumeter didn't open it. Is it still running?")
+    }
 }

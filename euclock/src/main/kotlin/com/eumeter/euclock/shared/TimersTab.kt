@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -37,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,31 +91,62 @@ fun ColumnScope.TimersTab(
     adding: Boolean, onAdding: (Boolean) -> Unit,
     /** A countdown was just started here (the phone asks for notifications the first time: a ring shows over the lock screen through one). */
     onStarted: () -> Unit = {},
+    /** The lengths last started once (s), newest first, and where a change is kept (this device's). */
+    savedRecent: List<Long> = emptyList(), keepRecent: (List<Long>) -> Unit = {},
+    /** A word the person must see (a start or a save that didn't take). */
+    say: (String) -> Unit = {},
+    /** What the new-timer sheet opens with (the system's "set a timer": a length, a name). */
+    prefill: Pair<Long?, String> = null to "",
 ) {
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val now = rememberSecond()
     var presets by remember { mutableStateOf(savedPresets) }
+    var recent by remember { mutableStateOf(savedRecent) }
     val timers = timersOf(listing)
-    fun startOnce(secs: Long, name: String? = null) { scope.launch { ringing.timer(FamilyClock.Act.QUICK, secs = secs, name = name) }; onStarted() }
+    val notTaken = if (eumeter == true) "eumeter didn't take it." else "it couldn't be kept."
+    fun startOnce(secs: Long, name: String? = null) {
+        scope.launch {
+            if (ringing.timer(FamilyClock.Act.QUICK, secs = secs, name = name)) {
+                // A LENGTH USED ONCE IS ONE TAP AWAY AGAIN (U56: a finished one-off left no trace)
+                recent = TimerRecent.used(recent, secs); keepRecent(recent)
+                onStarted()
+            } else say("The ${presetWords(secs)} timer didn't start: $notTaken")
+        }
+    }
+    fun act(a: FamilyClock.Act, t: FamilyClock.Item, secs: Long? = null) {
+        scope.launch {
+            if (!ringing.timer(a, t.uid, secs = secs, name = t.name)) say("${itemTitle(t)}: that didn't take — $notTaken")
+            else if (a == FamilyClock.Act.START) onStarted()
+        }
+    }
 
     if (listing != null && timers.isEmpty()) {
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text("Timers you keep stand here", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
-            Text(if (eumeter == true) "Each rings through eumeter, and can have a tile on eumeter's home too." else "Each rings when it's done. Start as many as you like.",
+            Text(if (eumeter == true) "Each rings when it's done, and can have a tile on eumeter's home too." else "Each rings when it's done. Start as many as you like.",
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
             Text("Start one now", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                for (s in presets) SuggestionChip(onClick = { startOnce(s) }, label = { EuLabel(presetWords(s)) })
+                for (s in TimerRecent.offered(recent, presets)) SuggestionChip(onClick = { startOnce(s) }, label = { EuLabel(presetWords(s)) })
             }
             Spacer(Modifier.height(12.dp))
             NewThingButton("New timer") { onAdding(true) }
         }
-    } else Box(Modifier.fillMaxWidth().weight(1f)) {
+    } else {
+        // THE PRESETS STAY IN REACH WHILE TIMERS RUN (usability 2026-11-21, U56: they vanished with the
+        // first timer, and a second cost "+", a chip and "Start once"). One tap starts a one-off; the
+        // lengths last used come first. Hidden while the grid is arranged (its own bar is there then).
+        if (!grid.arranging) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            EuLabel("Start once", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
+            for (s in TimerRecent.offered(recent, presets)) SuggestionChip(onClick = { startOnce(s) }, label = { EuLabel(presetWords(s)) })
+        }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
         ClockGrid(
             items = timers, keyOf = { it.uid }, labelOf = { itemTitle(it) },
             layout = layout, keep = keepLayout, state = grid, onPhone = onPhone, modifier = Modifier.fillMaxSize(),
@@ -131,26 +164,29 @@ fun ColumnScope.TimersTab(
                 },
                 lineAccent = finished, running = run?.running == true, dim = run == null || run.paused, alarm = finished,
                 small = cell.rowSpan < 3 || cell.colSpan < 3,
+                atRest = run == null,
                 progress = run?.targetMs?.takeIf { it > 0 && !finished }?.let { target -> ((run.remainingMs(now) ?: 0L).toFloat() / target).coerceIn(0f, 1f) },
-                onOpen = { if (finished) scope.launch { ringing.timer(FamilyClock.Act.STOP, t.uid) } else open(t) },
+                onOpen = { if (finished) act(FamilyClock.Act.STOP, t) else open(t) },
                 onHold = { grid.arranging = true },
                 toggle = if (finished) null else ({
-                    scope.launch {
-                        when {
-                            run == null -> { ringing.timer(FamilyClock.Act.START, t.uid, secs = t.timerSecs.takeIf { it > 0 && !t.stopwatch }, name = t.name); onStarted() }
-                            run.running -> ringing.timer(FamilyClock.Act.PAUSE, t.uid)
-                            else -> ringing.timer(FamilyClock.Act.RESUME, t.uid)
-                        }
+                    when {
+                        run == null -> act(FamilyClock.Act.START, t, t.timerSecs.takeIf { it > 0 && !t.stopwatch })
+                        run.running -> act(FamilyClock.Act.PAUSE, t)
+                        else -> act(FamilyClock.Act.RESUME, t)
                     }
                 }),
             )
         }
+        }
     }
     if (adding) NewTimerDialog(
-        presets = presets,
+        presets = presets, prefill = prefill,
         onAdd = { secs, name ->
             onAdding(false)
-            scope.launch { ringing.save(FamilyClock.Edit(kind = FamilyClock.Kind.TIMER, name = name, timerSecs = secs)) }
+            scope.launch {
+                if (!ringing.save(FamilyClock.Edit(kind = FamilyClock.Kind.TIMER, name = name, timerSecs = secs)))
+                    say("The ${name ?: presetWords(secs)} timer wasn't added: $notTaken")
+            }
         },
         onStartOnce = { secs, name -> onAdding(false); startOnce(secs, name) },
         onPresets = { presets = it; keepPresets(it) },
@@ -160,6 +196,15 @@ fun ColumnScope.TimersTab(
 
 /** A preset's words on its chip and in the kept list: "5 min", "1 h 30 min". */
 private fun presetWords(s: Long) = TimeText.length(s * 1000).replace(" 00 s", "").replace(" 00 min", "")
+
+/** The lengths last started once: a short list, newest first, kept by the host (this device's). */
+object TimerRecent {
+    const val KEPT = 3
+    /** [recent] with [secs] just used: first, once, and no more than [KEPT]. */
+    fun used(recent: List<Long>, secs: Long): List<Long> = (listOf(secs) + recent.filter { it != secs }).filter { it > 0 }.take(KEPT)
+    /** What the one-tap row offers: the recent lengths first, then the presets that aren't among them. */
+    fun offered(recent: List<Long>, presets: List<Long>): List<Long> = (recent.take(KEPT) + presets).filter { it > 0 }.distinct()
+}
 
 /**
  * "+ NEW TIMER": a length (the presets fill it with a tap), an optional
@@ -171,13 +216,15 @@ private fun presetWords(s: Long) = TimeText.length(s * 1000).replace(" 00 s", ""
 @Composable
 private fun NewTimerDialog(
     presets: List<Long>,
+    prefill: Pair<Long?, String>,
     onAdd: (secs: Long, name: String?) -> Unit,
     onStartOnce: (secs: Long, name: String?) -> Unit,
     onPresets: (List<Long>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var text by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
+    // kept with the screen: a length half typed is still there after a turn or a visit to another app (F2)
+    var text by rememberSaveable { mutableStateOf(prefill.first?.let { TimeText.watch(it * 1000, tenths = false) }.orEmpty()) }
+    var name by rememberSaveable { mutableStateOf(prefill.second) }
     var editing by remember { mutableStateOf(false) }
     val secs = TimeText.parseLength(text)
     AlertDialog(
@@ -201,6 +248,9 @@ private fun NewTimerDialog(
                     EuLabel(presetWords(p), modifier = Modifier.weight(1f))
                     IconButton(onClick = { onPresets(presets - p) }) { EuDeleteIcon("Remove the ${presetWords(p)} preset") }
                 }
+                // the two ways out, said by what each does (U56: "Add" against "Start once" was a guess)
+                Text("Add keeps it on this page to use again. Start once runs it now, and it goes when it's done.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             }
         },
         confirmButton = { FilledTonalButton(onClick = { secs?.let { onAdd(it, name.trim().ifBlank { null }) } }, enabled = secs != null) { EuLabel("Add") } },
@@ -222,6 +272,7 @@ private fun NewTimerDialog(
 fun ColumnScope.TimerPage(
     uid: String, listing: FamilyClock.Listing?, eumeter: Boolean?, ringing: Clocks,
     onEdit: (FamilyClock.Item) -> Unit, onBack: () -> Unit, onStarted: () -> Unit = {},
+    say: (String) -> Unit = {},
 ) {
     val c = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -231,7 +282,10 @@ fun ColumnScope.TimerPage(
     var deleting by remember { mutableStateOf(false) }
     val run = t.run
     val finished = run?.finishedAt != null
-    fun act(a: FamilyClock.Act, secs: Long? = null) { scope.launch { ringing.timer(a, uid, secs = secs, name = t.name) } }
+    val notTaken = if (eumeter == true) "eumeter didn't take it." else "it couldn't be kept."
+    fun act(a: FamilyClock.Act, secs: Long? = null) {
+        scope.launch { if (!ringing.timer(a, uid, secs = secs, name = t.name)) say("${itemTitle(t)}: that didn't take — $notTaken") }
+    }
     EuTopBar(itemTitle(t), onBack = onBack) {
         if (!t.quick) IconButton(onClick = { onEdit(t) }) { androidx.compose.material3.Icon(EuIcons.Edit, contentDescription = "Name, length and sound") }
         if (!t.quick) IconButton(onClick = { deleting = true }) { EuDeleteIcon("Delete this timer") }
@@ -277,13 +331,13 @@ fun ColumnScope.TimerPage(
                     eumeter == true -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             EuLabel("Only in euclock", style = MaterialTheme.typography.bodyLarge)
-                            Text("eumeter rings it. A tile on eumeter's home would be this same timer.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                            Text("A tile on eumeter's home would be this same timer.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                         }
-                        TextButton(onClick = { scope.launch { ringing.save(FamilyClock.Edit(uid = uid, kind = FamilyClock.Kind.TIMER, tile = true)) } }) {
+                        TextButton(onClick = { scope.launch { if (!ringing.save(FamilyClock.Edit(uid = uid, kind = FamilyClock.Kind.TIMER, tile = true))) say("It wasn't put on eumeter's home: eumeter didn't take it.") } }) {
                             EuLabel("Put on eumeter's home")
                         }
                     }
-                    else -> Text("euclock rings it.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+                    else -> {}   // who rings it is one line in Settings, not on every page (U60)
                 }
             }
         }
@@ -292,7 +346,7 @@ fun ColumnScope.TimerPage(
         title = "Delete ${itemTitle(t)}?",
         text = if (eumeter == true) "It goes from euclock and from eumeter's home; eumeter keeps it in its archive with its runs." else "It goes from the grid. This can't be undone.",
         confirm = "Delete", destructive = true,
-        onConfirm = { deleting = false; scope.launch { ringing.delete(t) }; onBack() },
+        onConfirm = { deleting = false; scope.launch { if (ringing.delete(t)) onBack() else say("${itemTitle(t)} wasn't deleted: $notTaken") } },
         onDismiss = { deleting = false },
     )
 }

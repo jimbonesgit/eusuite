@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">euclock</string>
+    <!-- the launcher's long-press shortcuts (res/xml/shortcuts.xml) -->
+    <string name="shortcut_alarm">New alarm</string>
+    <string name="shortcut_timer">Start a timer</string>
+    <string name="shortcut_stopwatch">Stopwatch</string>
 </resources>

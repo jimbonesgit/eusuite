@@ -35,9 +35,20 @@ class MainActivity : ComponentActivity() {
     private var wanted by mutableStateOf<String?>(null)
     private var wantedItem by mutableStateOf<String?>(null)
     private var wantedTab by mutableStateOf<String?>(null)
+    /** What the system, another app or the icon's long-press asked for (core/SystemAsk): taken by the screen once. */
+    private var wantedAsk by mutableStateOf<com.eumeter.euclock.core.SystemAsk?>(null)
 
     private fun takeLink(intent: Intent?) {
         intent?.getStringExtra(EXTRA_TAB)?.let { wantedTab = it }
+        // THE SYSTEM'S DOORS (usability F6): "show my alarms / timers", an alarm or timer asked for by an
+        // assistant or another app (handed on by SystemAskActivity — through a screen here, always: this
+        // activity never makes anything unseen), and the launcher's long-press shortcuts.
+        when (intent?.action) {
+            ACTION_NEW_ALARM -> wantedAsk = com.eumeter.euclock.core.SystemAsk.Alarm(null)
+            ACTION_START_TIMER -> wantedAsk = com.eumeter.euclock.core.SystemAsk.Timer(null)
+            ACTION_STOPWATCH -> wantedTab = "stopwatch"
+            else -> systemAskOf(intent, skipUi = false)?.let { wantedAsk = it }
+        }
         val link = EuSeam.linkOf(intent, EuApps.EUCLOCK) ?: return
         if (link.kind == LINK_RUN && ClockStore.get(this).keeper.history.value.run(link.id) != null) wanted = link.id
         if (link.kind == LINK_ITEM && link.id.isNotBlank()) wantedItem = link.id
@@ -92,7 +103,8 @@ class MainActivity : ComponentActivity() {
                         wantedRun = wanted,
                         wantedItem = wantedItem,
                         wantedTab = wantedTab,
-                        onWantedTaken = { wanted = null; wantedItem = null; wantedTab = null },
+                        wantedAsk = wantedAsk,
+                        onWantedTaken = { wanted = null; wantedItem = null; wantedTab = null; wantedAsk = null },
                     )
                   }
                 }
@@ -117,5 +129,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Opens euclock on a tab ("clock", "alarms", "timers", "stopwatch"): the own engine's notifications. */
         const val EXTRA_TAB = "tab"
+        /** The launcher's long-press shortcuts (res/xml/shortcuts.xml). */
+        const val ACTION_NEW_ALARM = "com.eumeter.euclock.NEW_ALARM"
+        const val ACTION_START_TIMER = "com.eumeter.euclock.START_TIMER"
+        const val ACTION_STOPWATCH = "com.eumeter.euclock.STOPWATCH"
     }
 }

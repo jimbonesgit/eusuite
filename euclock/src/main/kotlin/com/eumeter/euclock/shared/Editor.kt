@@ -31,6 +31,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +58,7 @@ import com.eumeter.ui.time.timerAutoName
 import com.eumeter.ui.time.timerFormProblem
 import com.eumeter.ui.util.AlarmEditItem
 import com.eumeter.ui.util.alarmItemsProblem
+import com.eumeter.ui.util.alarmSnoozeProblem
 import com.eumeter.ui.util.alarmsToJson
 import com.eumeter.ui.util.firstAlarmTime
 import com.eumeter.ui.util.parseAlarmEditItems
@@ -76,10 +79,13 @@ enum class EumeterView { EDIT, REMINDERS, DATA }
  * checks and saving are the same code ([EditorPage]).
  */
 class EditorPlace(
-    /** The line at the top when the item is eumeter's. */
-    val whoseEumeter: String,
-    /** …and when it is euclock's own (eumeter absent). */
-    val whoseOwn: String,
+    /**
+     * What an alarm or timer of euclock's OWN can't do on this device, said
+     * where it is set (null = nothing to warn of: the phone rings it). Who
+     * rings what is otherwise one line in Settings, not the top of every
+     * screen (usability 2026-11-21, U60).
+     */
+    val ownCaveat: String?,
     /** What deleting an own alarm does, said in the ask. */
     val ownDeleted: String,
     /** eumeter answered before but not now: "Is it still installed?" / "…running?" */
@@ -90,22 +96,28 @@ class EditorPlace(
     val openInEumeter: (FamilyClock.Item, EumeterView) -> Unit,
 ) {
     companion object {
+        /**
+         * THE DESKTOP'S OWN ALARM, SAID PLAINLY (usability U62): it is one
+         * notification, without a sound, and only while euclock is open —
+         * nothing like the phone's ring. Said in the editor and over the list
+         * for as long as it is euclock's own that would notify.
+         */
+        const val OWN_ON_DESKTOP = "On this computer an alarm or timer of euclock's own is a notification without a sound, and only while euclock is open. For one that must wake you, use the phone."
+
         /** The phone's words (they were the editor's own before it was shared). */
         fun phone(is24Hour: Boolean, open: (FamilyClock.Item, EumeterView) -> Unit) = EditorPlace(
-            whoseEumeter = "In eumeter's record — the same alarm eumeter shows. eumeter rings it.",
-            whoseOwn = "euclock's own: eumeter isn't on this phone, so euclock rings it.",
+            ownCaveat = null,
             ownDeleted = "It stops ringing and is removed from euclock.",
             eumeterGone = "eumeter didn't take the change. Is it still installed?",
-            needsEumeter = "Reminders and named timers are eumeter's: install eumeter to add one.",
+            needsEumeter = "Reminders are kept by eumeter, and eumeter isn't answering: this one can't be saved here.",
             is24Hour = is24Hour, openInEumeter = open,
         )
         /** The desktop's: a notification here (eumeter desktop's ticker, or euclock's own while eumeter isn't running). */
         fun desktop(open: (FamilyClock.Item, EumeterView) -> Unit) = EditorPlace(
-            whoseEumeter = "In eumeter's record — the same alarm eumeter shows. eumeter notifies for it here; the phone rings it.",
-            whoseOwn = "euclock's own: eumeter isn't running, so euclock notifies for it while euclock is open.",
+            ownCaveat = OWN_ON_DESKTOP,
             ownDeleted = "It stops and is removed from euclock.",
             eumeterGone = "eumeter didn't take the change. Is it still running?",
-            needsEumeter = "Reminders and named timers are eumeter's: start eumeter to add one.",
+            needsEumeter = "Reminders are kept by eumeter, and eumeter isn't running: this one can't be saved here.",
             is24Hour = true, openInEumeter = open,
         )
     }
@@ -141,19 +153,23 @@ object EditorLeave { @Volatile var ask: (() -> Boolean)? = null }
 fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean, clocks: Clocks, place: EditorPlace, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val c = MaterialTheme.colorScheme
-    var name by remember { mutableStateOf(item?.name.orEmpty()) }
+    // WHAT IS TYPED HERE OUTLIVES THE PROCESS (usability 2026-11-21, F2): every field is kept with the
+    // screen's saved state, so a half-set alarm is still there after Android ends euclock behind another app.
+    // keyed by WHAT is edited: a draft kept for one alarm can never come back in another's editor
+    val k = "editor:${kind.name}:${item?.uid.orEmpty()}:"
+    var name by rememberSaveable(key = k + "name") { mutableStateOf(item?.name.orEmpty()) }
     // a single reminder's one time (euclock's plain shape)
-    var times by remember { mutableStateOf(item?.times ?: listOf(FamilyClock.Time(7, 0, once = true))) }
+    var times by rememberSaveable(stateSaver = TimesSaver, key = k + "times") { mutableStateOf(item?.times ?: listOf(FamilyClock.Time(7, 0, once = true))) }
     // an alarm: eumeter's own edit items over its stored array, every kind of time
-    var alarmItems by remember { mutableStateOf(alarmItemsOf(item)) }
-    var message by remember { mutableStateOf(item?.message.orEmpty()) }
-    var sound by remember { mutableStateOf(item?.sound.orEmpty()) }
+    var alarmItems by rememberSaveable(stateSaver = AlarmItemsSaver, key = k + "alarmItems") { mutableStateOf(alarmItemsOf(item)) }
+    var message by rememberSaveable(key = k + "message") { mutableStateOf(item?.message.orEmpty()) }
+    var sound by rememberSaveable(key = k + "sound") { mutableStateOf(item?.sound.orEmpty()) }
     // eumeter's snooze field: minutes, comma for several; "" = no snooze. A new alarm: 10 (eumeter's default).
-    var snooze by remember { mutableStateOf(if (item == null) "10" else item.snooze.joinToString(",")) }
-    var armed by remember { mutableStateOf(item?.armed ?: true) }
-    var text by remember { mutableStateOf(item?.lines?.firstOrNull()?.text.orEmpty()) }
-    var timerMode by remember { mutableStateOf(if (item?.stopwatch == true) TIMER_MODE_STOPWATCH else TIMER_MODE_COUNTDOWN) }
-    var length by remember { mutableStateOf(formatTimerClock(item?.timerSecs?.takeIf { it > 0 } ?: TIMER_DEFAULT_SECS)) }
+    var snooze by rememberSaveable(key = k + "snooze") { mutableStateOf(if (item == null) "10" else item.snooze.joinToString(",")) }
+    var armed by rememberSaveable(key = k + "armed") { mutableStateOf(item?.armed ?: true) }
+    var text by rememberSaveable(key = k + "text") { mutableStateOf(item?.lines?.firstOrNull()?.text.orEmpty()) }
+    var timerMode by rememberSaveable(key = k + "timerMode") { mutableStateOf(if (item?.stopwatch == true) TIMER_MODE_STOPWATCH else TIMER_MODE_COUNTDOWN) }
+    var length by rememberSaveable(key = k + "length") { mutableStateOf(formatTimerClock(item?.timerSecs?.takeIf { it > 0 } ?: TIMER_DEFAULT_SECS)) }
     var picking by remember { mutableStateOf<Int?>(null) }
     var deleting by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -162,12 +178,14 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
     // LEAVING WITH CHANGES ASKS (before 2026-11-22 Back, the bar's arrow and Cancel all threw a half-set alarm away).
     // "Changed" = anything differs from what the editor opened with; an untouched editor still leaves at once.
     fun fields(): List<Any?> = listOf(name, times, alarmItems, message, sound, snooze, armed, text, timerMode, length)
-    val opened = remember { fields() }
+    // what it opened with, as a figure that is kept with the fields: after the process was ended, "changed" still means changed
+    val opened = rememberSaveable(key = k + "opened") { fields().hashCode() }
+    fun changed() = fields().hashCode() != opened
     var leaving by remember { mutableStateOf(false) }
-    val leave = { if (fields() != opened) leaving = true else onBack() }
+    val leave = { if (changed()) leaving = true else onBack() }
     // the shell's own Back (the phone's key, the desktop's Esc) asks here first
     androidx.compose.runtime.DisposableEffect(Unit) {
-        val ask = { if (fields() != opened) { leaving = true; true } else false }
+        val ask = { if (changed()) { leaving = true; true } else false }
         EditorLeave.ask = ask
         onDispose { if (EditorLeave.ask === ask) EditorLeave.ask = null }
     }
@@ -187,15 +205,16 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
     EuTopBar(title, onBack = leave) {
         if (item != null) IconButton(onClick = { deleting = true }) { EuDeleteIcon("Delete") }
     }
-    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).imePadding()) {
-        // WHOSE ALARM THIS IS, said once, at the top (the lists say it too)
-        Text(if (eumeter) place.whoseEumeter else place.whoseOwn, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-        // only eumeter keeps reminders and named timers: said before the fields, not after a failed save
-        if (!eumeter && kind != Kind.ALARM) {
-            Spacer(Modifier.height(4.dp))
+    // only eumeter keeps reminders (the lists offer a new one only while it answers; this is one opened as it went away)
+    val cannotSave = !eumeter && kind == Kind.REMINDER
+    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
+        if (cannotSave) {
             Text(place.needsEumeter, style = MaterialTheme.typography.bodySmall, color = c.error)
+            Spacer(Modifier.height(8.dp))
+        } else if (!eumeter && place.ownCaveat != null) {
+            Text(place.ownCaveat, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
         }
-        Spacer(Modifier.height(8.dp))
         when (kind) {
             Kind.ALARM -> AlarmFormFields(
                 name = name, onName = { name = it },
@@ -247,7 +266,6 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
             EuSwitchRow("On", armed, { armed = it })
         }
 
-        problem?.let { Spacer(Modifier.height(8.dp)); Text(it, color = c.error, style = MaterialTheme.typography.bodySmall) }
 
         if (eumeter && item != null) {
             Spacer(Modifier.height(20.dp))
@@ -261,13 +279,16 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
             }
         }
     }
-    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.End) {
+    // why it wasn't saved, beside the button that was pressed (inside the scrolling fields it could be out of sight)
+    problem?.let { Text(it, color = c.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) }
+    // SAVE IS NEVER UNDER THE KEYBOARD (U20): the bar itself rides above it, and the fields scroll in what is left
+    Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
         TextButton(onClick = leave) { EuLabel("Cancel") }
         Spacer(Modifier.padding(4.dp))
-        FilledTonalButton(onClick = {
-            // eumeter's own checks, word for word
+        FilledTonalButton(enabled = !cannotSave, onClick = {
+            // eumeter's own checks, word for word (a mistyped snooze — "ten" — used to save as NO snooze: U113)
             problem = when (kind) {
-                Kind.ALARM -> alarmItemsProblem(alarmItems)
+                Kind.ALARM -> alarmItemsProblem(alarmItems) ?: alarmSnoozeProblem(snooze)
                 Kind.TIMER -> timerFormProblem(timerMode, length)
                 Kind.REMINDER -> if (!manager && text.isBlank()) "Say what to remind you of." else null
             }
@@ -304,10 +325,26 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
         text = if (eumeter) "It is archived in eumeter and stops ringing. It can be brought back from eumeter's archive, with its history."
             else place.ownDeleted,
         confirm = "Delete", destructive = true,
-        onConfirm = { deleting = false; scope.launch { withContext(Dispatchers.IO) { clocks.delete(item) }; onBack() } },
+        onConfirm = {
+            deleting = false
+            // a delete that didn't take is said and the editor stays: it never looked deleted while it still rings
+            scope.launch { if (withContext(Dispatchers.IO) { clocks.delete(item) }) onBack() else problem = if (eumeter) place.eumeterGone else "Couldn't delete it." }
+        },
         onDismiss = { deleting = false },
     )
 }
+
+/** A single reminder's times, kept with the screen as the seam's own JSON. */
+private val TimesSaver = Saver<List<FamilyClock.Time>, String>(
+    save = { l -> org.json.JSONArray().apply { l.forEach { put(it.toJson()) } }.toString() },
+    restore = { t -> runCatching { org.json.JSONArray(t).let { a -> (0 until a.length()).mapNotNull { FamilyClock.Time.from(a.optJSONObject(it)) } } }.getOrNull() },
+)
+
+/** An alarm's edit items, kept with the screen as eumeter's stored `alarms` array (what Save writes). */
+private val AlarmItemsSaver = Saver<List<AlarmEditItem>, String>(
+    save = { alarmsToJson(it).toString() },
+    restore = { t -> parseAlarmEditItems(ClockConfig.withAlarms("{}", t)).ifEmpty { listOf(AlarmEditItem(type = "none")) } },
+)
 
 /**
  * An alarm's times as eumeter's own edit items: from its stored array (the

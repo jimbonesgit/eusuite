@@ -14,7 +14,7 @@ import androidx.compose.ui.platform.LocalContext
  * answers through its door, and Android's share sheet for the CSV.
  */
 @Composable
-fun ColumnScope.DataPage(store: ClockStore, prefs: Prefs, eumeter: Boolean?, onBack: () -> Unit) {
+fun ColumnScope.DataPage(store: ClockStore, prefs: Prefs, eumeter: Boolean?, onBack: () -> Unit, say: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val book by store.keeper.history.collectAsState()
     val watches by store.keeper.book.collectAsState()
@@ -27,6 +27,7 @@ fun ColumnScope.DataPage(store: ClockStore, prefs: Prefs, eumeter: Boolean?, onB
             val send = Intent(Intent.ACTION_SEND).setType("text/csv").putExtra(Intent.EXTRA_TEXT, csv)
                 .putExtra(Intent.EXTRA_SUBJECT, "euclock clock-use rows")
             runCatching { ctx.startActivity(Intent.createChooser(send, "Export the rows")) }
+                .onFailure { say("The rows couldn't be handed on: ${it.message ?: "nothing on this phone takes them"}.") }
         },
         onBack = onBack,
     )

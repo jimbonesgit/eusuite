@@ -13,14 +13,14 @@ import com.eumeter.euclock.ClockDataPage
  * answers eumeter's `use` while it is on), and a save dialog for the CSV.
  */
 @Composable
-fun ColumnScope.DeskDataPage(store: DeskStore, prefs: DeskPrefs, eumeter: Boolean?, clocks: DeskClocks, onBack: () -> Unit) {
+fun ColumnScope.DeskDataPage(store: DeskStore, prefs: DeskPrefs, eumeter: Boolean?, clocks: DeskClocks, onBack: () -> Unit, say: (String) -> Unit = {}) {
     val book by store.keeper.history.collectAsState()
     val watches by store.keeper.book.collectAsState()
     ClockDataPage(
         book = book, own = emptyList(), watches = watches, eumeter = eumeter,
         answersFrom = { from, to -> clocks.answers(from, to) },
         shareWithEumeter = prefs.shareWithEumeter, onShareWithEumeter = { prefs.shareWithEumeter = it },
-        onExport = { csv -> DeskUse.saveCsv(csv) },
+        onExport = { csv -> DeskUse.saveCsv(csv, say) },
         onBack = onBack,
     )
 }
