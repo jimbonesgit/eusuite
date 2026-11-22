@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
                 val style = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            val host = remember { PhoneHost(this@MainActivity) }
+            val host = remember { PhoneHost(this@MainActivity, store) }
             CompositionLocalProvider(LocalDark provides dark, LocalHost provides host) {
                 EuFamily(dark) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

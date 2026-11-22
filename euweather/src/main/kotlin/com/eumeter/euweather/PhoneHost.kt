@@ -38,12 +38,13 @@ import java.io.File
  * dialog, Back. Everything here is what the phone app always did; it was
  * only lifted out of the screens so the desktop can draw the same ones.
  */
-class PhoneHost(private val ctx: Context) : WeatherHost {
+class PhoneHost(private val ctx: Context, private val store: Store? = null) : WeatherHost {
     private val app: Context = ctx.applicationContext ?: ctx
 
     override val device = "phone"
     override val pointer = false
-    override val is24Hour: Boolean get() = android.text.format.DateFormat.is24HourFormat(ctx)
+    /** The phone's own clock setting, unless the person chose one in euweather (Settings › Units). */
+    override val is24Hour: Boolean get() = android.text.format.DateFormat.is24HourFormat(ctx).let { store?.h24(it) ?: it }
     override val background = true
     override val canLocate = true
     override val hasMap = true
@@ -124,8 +125,13 @@ class PhoneHost(private val ctx: Context) : WeatherHost {
         val widgets = remember { android.appwidget.AppWidgetManager.getInstance(ctx) }
         if (widgets != null && widgets.isRequestPinAppWidgetSupported) Fold("Widgets", "Now, or the next day as a graph, on a home screen", key = "more-widget") {
             Note("“Weather now”: the sky, the temperature and the one sentence — down to a single cell. “Weather graph”: the same over the next 24 hours as a graph, with the coming days under it. Either can be resized and given its own colours. While one is placed, the forecast is renewed about hourly.")
-            FilledTonalButton(onClick = { runCatching { widgets.requestPinAppWidget(android.content.ComponentName(ctx, WeatherWidget::class.java), null, null) } }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Add “Weather now”") }
-            FilledTonalButton(onClick = { runCatching { widgets.requestPinAppWidget(android.content.ComponentName(ctx, WeatherGraphWidget::class.java), null, null) } }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Add “Weather graph”") }
+            // A home screen that won't take the ask is SAID (the button did nothing, silently), with the other way in.
+            var refused by remember { mutableStateOf(false) }
+            fun pin(c: Class<*>) { refused = !runCatching { widgets.requestPinAppWidget(android.content.ComponentName(ctx, c), null, null) }.getOrDefault(false) }
+            FilledTonalButton(onClick = { pin(WeatherWidget::class.java) }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Add “Weather now”") }
+            FilledTonalButton(onClick = { pin(WeatherGraphWidget::class.java) }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("Add “Weather graph”") }
+            if (refused) Note("This home screen didn't take it from here. Hold an empty spot on the home screen, choose Widgets, and find euweather there.")
+            Note("A widget shows your home place (Places chooses which).")
         }
     }
 
@@ -201,7 +207,8 @@ private class PhonePrefs(private val p: SharedPreferences) : StorePrefs {
 internal fun rememberLocate(onFound: (Double, Double) -> Unit, onFail: (String) -> Unit): () -> Unit {
     val ctx = LocalContext.current
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) locate(ctx, onFound, onFail) else onFail("Location wasn't allowed.")
+        // Refused: said with the way on — the name search is right above, and the phone's settings can still allow it.
+        if (ok) locate(ctx, onFound, onFail) else onFail("Location wasn't allowed. Type a town's name above instead, or allow location for euweather in the phone's settings.")
     }
     return {
         if (ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) locate(ctx, onFound, onFail)
@@ -222,8 +229,8 @@ internal fun locate(ctx: Context, onFound: (Double, Double) -> Unit, onFail: (St
     // Each source in turn: one that is on but silent (the network one indoors with no Wi-Fi nearby, or on an emulator)
     // must not be the end of it while another could still answer.
     val order = listOf(LocationManager.NETWORK_PROVIDER, "fused", LocationManager.GPS_PROVIDER).filter { it in providers }
-    if (order.isEmpty()) return if (last != null) onFound(last.latitude, last.longitude) else onFail("Location is switched off.")
-    val gaveUp = { if (last != null) onFound(last.latitude, last.longitude) else onFail("Couldn't find where you are.") }
+    if (order.isEmpty()) return if (last != null) onFound(last.latitude, last.longitude) else onFail("Location is switched off on this phone. Switch it on, or type a town's name above.")
+    val gaveUp = { if (last != null) onFound(last.latitude, last.longitude) else onFail("Couldn't find where you are just now. Try again outdoors or near Wi-Fi, or type a town's name above.") }
     fun tryFrom(i: Int) {
         if (i >= order.size) return gaveUp()
         runCatching {

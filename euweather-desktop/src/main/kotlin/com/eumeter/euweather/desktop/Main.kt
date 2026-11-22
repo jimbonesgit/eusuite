@@ -128,7 +128,7 @@ private fun run() = application {
         },
     ) {
         val store = deskStore
-        val host = remember { DeskHost(back) }
+        val host = remember { DeskHost(back, store) }
         // "Coming back to the app" (the phone's onResume): the window gaining focus, or another family program asking for it
         var resumed by remember { mutableIntStateOf(0) }
         LaunchedEffect(Unit) {

@@ -65,21 +65,44 @@ interface StoreEnv {
  * place as the service sent it (a file each) — so the app opens on
  * something at once and still reads with no connection.
  */
-class Store(private val env: StoreEnv) {
+class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Locale.getDefault()) {
     private val prefs = env.prefs
+    /** Nothing has ever been kept here: the very first start (decides what a first run may assume, [units]). */
+    private val firstRun = prefs.getString("places", null) == null && prefs.getString("temp", null) == null
 
     var places by mutableStateOf(loadPlaces()); private set
     var selectedKey by mutableStateOf(prefs.getString("selected", null)); private set
     var lines by mutableStateOf(
         prefs.getStringSet("lines", emptySet()).orEmpty().mapNotNull { k -> Line.entries.firstOrNull { it.key == k } }.toSet(),
     ); private set
+    /**
+     * How figures are shown. On the very FIRST start they are the country's own
+     * convention ([com.eumeter.euweather.core.unitsFor]: °F, mph and inches in
+     * the United States, mph in Britain, metric elsewhere) and written down at
+     * once, so they never shift afterwards; a store from before this was so
+     * stays metric, as it has always read, until the person changes it.
+     */
     var units by mutableStateOf(
-        Units(
-            TempUnit.entries.firstOrNull { it.key == prefs.getString("temp", null) } ?: TempUnit.C,
-            WindUnit.entries.firstOrNull { it.key == prefs.getString("wind", null) } ?: WindUnit.KMH,
-            RainUnit.entries.firstOrNull { it.key == prefs.getString("rain", null) } ?: RainUnit.MM,
-        ),
+        (if (firstRun) com.eumeter.euweather.core.unitsFor(locale) else Units()).let { d ->
+            Units(
+                TempUnit.entries.firstOrNull { it.key == prefs.getString("temp", null) } ?: d.temp,
+                WindUnit.entries.firstOrNull { it.key == prefs.getString("wind", null) } ?: d.wind,
+                RainUnit.entries.firstOrNull { it.key == prefs.getString("rain", null) } ?: d.rain,
+            )
+        },
     ); private set
+
+    init { if (firstRun) useUnits(units) }
+
+    /**
+     * Times as 14:05 or 2:05 pm: as the device does ("system", the default),
+     * or the person's own choice whatever the device says (Settings › Units).
+     */
+    var clock by mutableStateOf(ClockMode.entries.firstOrNull { it.key == prefs.getString("clock", null) } ?: ClockMode.SYSTEM); private set
+    fun useClock(c: ClockMode) { clock = c; prefs.edit().putString("clock", c.key).apply() }
+
+    /** Is the 24-hour clock wanted, given what the device itself uses ([system])? */
+    fun h24(system: Boolean): Boolean = when (clock) { ClockMode.SYSTEM -> system; ClockMode.H24 -> true; ClockMode.H12 -> false }
 
     var theme by mutableStateOf(ThemeMode.entries.firstOrNull { it.key == prefs.getString("theme", null) } ?: ThemeMode.DARK); private set
 
@@ -133,11 +156,15 @@ class Store(private val env: StoreEnv) {
         prefs.edit().putStringSet("models_hidden", hiddenModels.map { it.id }.toSet()).apply()
     }
 
-    /** Every other model's line at once: all drawn, or all put away (the gear's switch). */
-    fun showModels(on: Boolean) {
-        hiddenModels = if (on) emptySet() else Model.entries.toSet()
-        prefs.edit().putStringSet("models_hidden", hiddenModels.map { it.id }.toSet()).apply()
-    }
+    /**
+     * "Compare models": the other models' lines over the forecast, and their
+     * chips under the graph. OFF until asked for (2026-11-22: five extra lines
+     * on a first look answered a question nobody had put) — and while it is
+     * off their request is not sent either. Which of them are drawn once it
+     * is on is [hiddenModels], kept as it was.
+     */
+    var compareModels by mutableStateOf(prefs.getBoolean("models_compare", false)); private set
+    fun useCompareModels(on: Boolean) { compareModels = on; prefs.edit().putBoolean("models_compare", on).apply() }
 
     /** Your conditions, in the order they were made. */
     var conditions by mutableStateOf(
@@ -154,6 +181,23 @@ class Store(private val env: StoreEnv) {
     val anyTelling: Boolean get() = tellRain || tellFrost || conditions.any { it.notify }
 
     val selected: Place? get() = places.firstOrNull { it.key == selectedKey } ?: places.firstOrNull()
+
+    /**
+     * HOME: the one place the widgets and the notices are about — chosen in
+     * Places, and no longer whichever page was last looked at (2026-11-22:
+     * a glance at another city moved the widget and the rain warning there).
+     * Kept as the place's [Place.page]. Until one is chosen — every store
+     * from before this, too — it is "Here" where there is one, else the first
+     * place in the person's order; a chosen home that is removed falls back
+     * to the same rule.
+     */
+    var homePage by mutableStateOf(prefs.getString("home", null)); private set
+    val home: Place? get() = places.firstOrNull { it.page == homePage } ?: places.firstOrNull { it.here } ?: places.firstOrNull()
+    fun useHome(p: Place) {
+        homePage = p.page; prefs.edit().putString("home", p.page).apply()
+        // the widgets and the refresh are about another place now
+        env.arm()
+    }
 
     fun select(p: Place) { selectedKey = p.key; prefs.edit().putString("selected", p.key).apply() }
 
@@ -200,6 +244,8 @@ class Store(private val env: StoreEnv) {
         if (places.none { it.key == p.key }) env.dir.listFiles()?.filter { it.name.contains("_${p.key}") }?.forEach { it.delete() }
         savePlaces()
         if (selectedKey == p.key) { selectedKey = places.firstOrNull()?.key; prefs.edit().putString("selected", selectedKey).apply() }
+        // A home taken away is not silently another place for good: back to the rule (here, else the first).
+        if (homePage == p.page) { homePage = null; prefs.edit().putString("home", null).apply() }
     }
 
     fun setLine(line: Line, on: Boolean) {
@@ -441,3 +487,9 @@ class Store(private val env: StoreEnv) {
 
 /** One lock for the history files across every Store (the app, the background refresh and the family door each make their own). */
 private val historyLock = Any()
+
+/** How times are written: as the device does, or always one way. */
+enum class ClockMode(val key: String) {
+    SYSTEM("system"), H24("24"), H12("12");
+    fun label(device: String): String = when (this) { SYSTEM -> "As the $device"; H24 -> "24-hour"; H12 -> "12-hour" }
+}

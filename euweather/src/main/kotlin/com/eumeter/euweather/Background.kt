@@ -44,8 +44,8 @@ object Refresher {
     private const val HOUR = 60 * 60_000L
     private const val HISTORY_EVERY = 6 * HOUR
 
-    /** Telling or a widget: the reasons that want the shown place's forecast about hourly. */
-    private fun hourlyReason(app: Context, store: Store) = store.selected != null && (store.anyTelling || WeatherWidget.count(app) > 0)
+    /** Telling or a widget: the reasons that want the HOME place's forecast about hourly. */
+    private fun hourlyReason(app: Context, store: Store) = store.home != null && (store.anyTelling || WeatherWidget.count(app) > 0)
 
     /** Keeping history: a reason of its own, every few hours. */
     private fun historyReason(store: Store) = store.keepingHistory && store.historyPlace != null
@@ -117,9 +117,9 @@ object Refresher {
     }
 
 
-    /** Fetches and keeps the shown place's forecast. Blocking; null when it can't be had. */
+    /** Fetches and keeps the HOME place's forecast (what the widgets and the notices are about). Blocking; null when it can't be had. */
     fun fetch(store: Store): Forecast? {
-        val p = store.selected ?: return null
+        val p = store.home ?: return null
         return try {
             val src = store.source
             val json = OpenMeteo.get(OpenMeteo.forecastUrl(p, src))
@@ -150,7 +150,7 @@ class RefreshJob : JobService() {
                 val store = Store(applicationContext)
                 // First where "here" is (when it may follow in the background), so all that follows is for that spot.
                 runCatching { Refresher.followHere(applicationContext, store) }
-                val place = store.selected
+                val place = store.home
                 // A pass armed for history alone leaves the shown forecast to the app.
                 if (place != null && Refresher.wantsForecast(applicationContext, store)) {
                     val kept = store.cached(place)
@@ -184,7 +184,7 @@ object Telling {
         if (!nm.areNotificationsEnabled()) return
         val nowF = f.indexAt(System.currentTimeMillis())
         if (nowF.isNaN()) return
-        val h24 = DateFormat.is24HourFormat(ctx)
+        val h24 = store.h24(DateFormat.is24HourFormat(ctx))
         val due = alertsDue(f, nowF.toInt(), store.tellRain, store.tellFrost, store.conditions, store.units) { clockText(it.hour, it.minute, h24) }
             .filterNot { store.told(it) }
         if (due.isEmpty()) return
@@ -193,7 +193,7 @@ object Telling {
             ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val place = store.selected?.name.orEmpty()
+        val place = store.home?.name.orEmpty()
         for (a in due) {
             val n = NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_weather)

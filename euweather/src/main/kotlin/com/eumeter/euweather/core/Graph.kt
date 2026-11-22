@@ -1,6 +1,7 @@
 package com.eumeter.euweather.core
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,7 +51,7 @@ enum class Line(val key: String, val title: String, val strip: Boolean) {
     HUMIDITY("humidity", "Humidity", true),
     UV("uv", "UV", true),
     AIR("air", "Air quality", true),
-    SPREAD("spread", "How sure (the runs' spread)", false),
+    SPREAD("spread", "Likely range (51 runs)", false),
 }
 
 class GraphColors(
@@ -92,10 +93,12 @@ private val TEMP_STEPS = doubleArrayOf(1.0, 2.0, 5.0)
 /**
  * THE GRAPH — euweather's whole plain case: [count] hours from [start], the
  * temperature as one line, rain as bars rising from the floor, night as a
- * darker band, sunrise and sunset marked on the hours they fall in. A touch
- * anywhere puts the cursor on that hour ([onCursor]); dragging sideways
- * scrubs. It does not pan: a sideways finger only ever means "what about
- * then?".
+ * darker band, sunrise and sunset marked on the hours they fall in. A TAP
+ * anywhere puts the cursor on that hour ([onCursor]). Scrubbing is PRESS
+ * AND HOLD, then drag ([holdToScrub], the phone): a plain sideways swipe
+ * over the graph is left to whatever is round it — the pages — so turning
+ * to the next place never changes the hour looked at (2026-11-22). With a
+ * mouse (the desktop, no swipe there) a plain drag scrubs. It does not pan.
  *
  * Both scales are explicit: temperature at the left (its unit above it),
  * rain at the right; every strip underneath carries its own two figures.
@@ -132,6 +135,8 @@ fun Meteogram(
     clock: ((LocalDateTime) -> String)? = null,
     /** The forecast's own line drawn faint: one of [models] is picked out, and it alone is to stand out. */
     mainDim: Boolean = false,
+    /** Scrub only after a press-and-hold (touch: a swipe belongs to the pages); false = any sideways drag scrubs (a mouse). */
+    holdToScrub: Boolean = true,
 ) {
     val h = f.hourly
     if (count < 2 || start < 0 || start + count > h.size) return
@@ -362,7 +367,7 @@ fun Meteogram(
                         Line.AIR -> if (v.isNaN()) "–" else "${v.roundToInt()} · ${aqiWord(v)}"
                         else -> percent(v)
                     }
-                    val unit = when (s) { Line.WIND -> units.wind.label; Line.PRESSURE -> "hPa"; Line.UV -> "index"; Line.AIR -> "European index"; else -> "%" }
+                    val unit = when (s) { Line.WIND -> units.wind.label; Line.PRESSURE -> "hPa"; Line.UV -> "index"; Line.AIR -> "EU index"; else -> "%" }
                     var sLo = Float.MAX_VALUE; var sHi = -Float.MAX_VALUE
                     for (arr in listOfNotNull(a, second)) for (i in start..end) if (!arr[i].isNaN()) { sLo = minOf(sLo, arr[i]); sHi = maxOf(sHi, arr[i]) }
                     val known = sLo <= sHi
@@ -395,8 +400,10 @@ fun Meteogram(
                     // Its figures at the right: drawn by the cursor's canvas (they follow the finger).
                     geo.strips += StripGeo(
                         top, if (known) ::y else null, a,
-                        rest = when { !known -> ""; s == Line.WIND && second != null -> "up to ${say(sHi)}"; else -> "${say(sLo)} – ${say(sHi)}" },
-                        at = { i -> if (!known) "" else say(a[i]) + if (second != null && !second[i].isNaN()) ", gusts ${say(second[i])}" else "" },
+                        // (The air's range is its two figures alone: with each one's word the line ran into the strip's name on a narrow phone.)
+                        rest = when { !known -> ""; s == Line.WIND && second != null -> "up to ${say(sHi)}"; s == Line.AIR -> "${sLo.roundToInt()} – ${sHi.roundToInt()}"; else -> "${say(sLo)} – ${say(sHi)}" },
+                        // (Wind with its gusts gives the two figures bare — the unit is in the strip's name — or the line ran into that name on a narrow phone.)
+                        at = { i -> if (!known) "" else if (second != null && !second[i].isNaN() && !a[i].isNaN()) "${units.windValue(a[i]).roundToInt()}, gusts ${units.windValue(second[i]).roundToInt()}" else say(a[i]) },
                     )
                     drawLine(colors.grid, Offset(padL, top + stripH), Offset(plotR, top + stripH), 1.dp.toPx())
                 }
@@ -420,9 +427,11 @@ fun Meteogram(
                 // pull-to-update that begins on the graph, and moved the hour under a finger that was only scrolling.
                 detectTapGestures(onTap = { send(idx(it.x)) })
             }
-            .pointerInput(start, count) {
+            .pointerInput(start, count, holdToScrub) {
                 fun idx(x: Float) = start + ((x - AXIS_GUTTER.toPx()) / ((size.width - AXIS_GUTTER.toPx() - RAIN_GUTTER.toPx()) / count.toFloat()) - 0.5f).roundToInt().coerceIn(0, count - 1)
-                detectHorizontalDragGestures { change, _ -> send(idx(change.position.x)) }
+                // The hold itself already answers (the hour under the finger), so it is felt to have taken before any drag.
+                if (holdToScrub) detectDragGesturesAfterLongPress(onDragStart = { send(idx(it.x)) }) { change, _ -> change.consume(); send(idx(change.position.x)) }
+                else detectHorizontalDragGestures { change, _ -> send(idx(change.position.x)) }
             },
     ) {
         androidx.compose.foundation.layout.Spacer(Modifier.matchParentSize().drawWithCache(build))

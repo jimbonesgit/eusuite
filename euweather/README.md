@@ -426,6 +426,46 @@ the explorer with real archive answers. The hourly archive columns
 names, which the archive is documented to share, NOT checked against the
 live archive; a wrong one fails only the hours request, said on screen.
 
+## Usability pass of 2026-11-22: the plain answer first
+
+After `docs/USABILITY_2026-11-21.md` (U49–U55, U110–U112, and its six
+recurring faults). Compiled, unit-tested and rendered at 360 dp / font 1.3
+(`PlacePagePreview`, into `build/preview/place-*.png`); not run on a phone.
+
+- **The top of a place's page** now answers in plain figures before the
+  graph: under the temperature, the day in one line ("Today: high 12° · low
+  4° · rain 60% · 2.4 mm", `core/Plain.kt` `dayLine`); the sentence, with a
+  **Radar** pill beside it (to the Map page); the next 24 hours as a strip
+  that scrolls sideways (time, sky, temperature, chance of rain in the hour
+  after; a tap reads that hour); and **Now**: wind, humidity, dew point, UV,
+  pressure, cloud, air, sun — the forecast's own value for the hour, each a
+  button that draws its line on the graph. Each block says whose figures
+  they are.
+- **A swipe over the graph turns the page.** A tap still reads an hour;
+  scrubbing is press-and-hold, then drag (a plain drag with a mouse). While
+  another hour is looked at its name is in the accent. The page marks are
+  larger. A day's row carries the fold arrow.
+- **Compare models** is one chip under the graph (and a gear switch), OFF
+  until asked for; while off the models' request is not sent. On, a tap on a
+  model's chip hides or shows it (the three-state pick-out is gone).
+- **Home** (Places › a place's ⋮ › Make home): the place the widgets and the
+  notices are about — no longer the page last looked at. Until chosen:
+  "Here" where there is one, else the first place (older stores too). On the
+  desktop the home place's forecast is renewed while the app is open even
+  when another page is shown, so its notices are still told.
+- **First run**: units from the country (°F / mph / in in the United States,
+  mph in Britain), written down at once; a store from before stays metric.
+  **Clock**: as the device, or 12- / 24-hour (Settings › Units and clock).
+- **Words**: Tell me → Notify me; Your conditions → Weather to look out for;
+  How sure → Likely range; Best match → Automatic; Around here → Nearby,
+  100 km around.
+- **Said, not silent**: a line switched on that could not be fetched (the
+  likely range, the air), the other models, the thirty years after "Get it",
+  a refused location (with the way on), a home screen that won't take a
+  widget. **Kept**: which view was open, a half-typed place name, and a
+  condition being edited outlive the app being ended; leaving that editor
+  with changes asks.
+
 ## Not built
 
 More map layers (satellite, model fields — the latter needs a bake of our

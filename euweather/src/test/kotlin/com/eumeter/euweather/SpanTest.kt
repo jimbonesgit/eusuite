@@ -90,7 +90,7 @@ class SpanTest {
     }
 
     @Test fun theForecastsOwnLineIsNamed() {
-        assertEquals("Best match", forecastLineName(null))
+        assertEquals("Automatic", forecastLineName(null))
         assertEquals("ECMWF", forecastLineName(Model.ECMWF))
     }
 }

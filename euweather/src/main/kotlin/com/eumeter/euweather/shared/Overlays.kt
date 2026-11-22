@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,7 +122,8 @@ internal fun rememberTelling(onAnswered: () -> Unit = {}): () -> Unit = LocalHos
 @Composable
 internal fun AddPlacePage(store: Store, onAdded: (Place) -> Unit, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
+    // A name half typed is kept across leaving and coming back (the system may end the app in between).
+    var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>?>(null) }
     var searching by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
@@ -163,7 +165,7 @@ internal fun AddPlacePage(store: Store, onAdded: (Place) -> Unit, modifier: Modi
             TextButton(onClick = { search() }, enabled = query.trim().length >= 2 && !searching) { EuLabel(if (searching) "Searching…" else "Search") }
         }
         results?.let { found ->
-            if (found.isEmpty()) Text("No place by that name.", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (found.isEmpty()) Text("No place by that name. Try the nearest larger town, or another spelling.", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             for (p in found) Column(
                 Modifier.fillMaxWidth().clickable { store.add(p); query = ""; results = null; onAdded(p) }.heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.Center,
@@ -177,7 +179,8 @@ internal fun AddPlacePage(store: Store, onAdded: (Place) -> Unit, modifier: Modi
             Pill(if (store.places.any { it.here }) "Update “Here”" else "Use my location", onClick = { note = null; locate() }, glyph = Glyph.HERE, filled = store.places.isEmpty())
         }
         if (host.canLocate && store.places.none { it.here }) Note("Once allowed, “Here” is the first page and follows the phone: its position is read when euweather is opened, rounded to about a kilometre before anything is asked for it.")
-        note?.let { Text(it, Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        // Why the location or the search gave nothing — with the way on, and in the colour of something that went wrong.
+        note?.let { SelectionContainer { Text(it, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error) } }
         if (host.hasMap) Note("A spot without a name can be held on the map (the page at the far left) and saved from there.")
         Spacer(Modifier.height(24.dp))
     }
@@ -218,6 +221,9 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {},
     val colors = graphColors()
     val host = LocalHost.current
     val places = store.places
+    // HOME: the one place the widgets and the notices are about — chosen here, not by whichever page was last looked at.
+    val home = store.home
+    val homeFor = if (host.background) "the widgets and the notices" else "the notices"
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
         Header("Places", onDone)
@@ -241,6 +247,7 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {},
                     // Today's range where known; else where the place is.
                     val today = f?.takeIf { !nowF.isNaN() }?.let { fc -> fc.days.firstOrNull { it.date == fc.hourly.time[nowF.toInt()].toLocalDate() } }
                     val under = listOfNotNull(
+                        if (p == home && places.size > 1) "Home" else null,
                         today?.takeIf { !it.min.isNaN() && !it.max.isNaN() }?.let { "${store.units.temp(it.min)} to ${store.units.temp(it.max)}" },
                         p.detail.takeIf { it.isNotBlank() },
                     ).joinToString(" · ")
@@ -252,6 +259,7 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {},
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         // the phone's home (eumeter, or any launcher): this place's page, one tap away
                         host.PlaceMenuItems(p) { menu = false }
+                        if (p != home) DropdownMenuItem(text = { EuLabel("Make home (for $homeFor)") }, onClick = { menu = false; store.useHome(p) })
                         // A place goes with everything kept for it (its forecasts, its thirty years): asked first, and said in red.
                         DropdownMenuItem(text = { EuLabel("Remove…", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; removing = p })
                     }
@@ -259,6 +267,7 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {},
             }
         }
         if (places.size > 1) Note("Drag a place by its grip to change the order of the pages." + if (places.any { it.here }) " “Here” stays first." else "")
+        if (places.size > 1 && home != null) Note("Home is ${if (home.here) "Here" else home.name}: $homeFor are about it, whichever page is being looked at. Another place's ⋮ › Make home changes that.")
         EuNavRow("Add a place", onClick = onAdd, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), about = "Also the page after your last place: swipe on past it")
         Spacer(Modifier.height(24.dp))
     }
@@ -284,15 +293,17 @@ fun PlacesScreen(store: Store, onDone: () -> Unit, onPick: (Place) -> Unit = {},
 @Composable
 fun MoreScreen(store: Store, onDone: () -> Unit) {
     val host = LocalHost.current
-    var editing by remember { mutableStateOf<Condition?>(null) }
+    // The condition being edited, kept as its JSON so the editor (and, in it, what was typed) outlives the app being ended.
+    var editingJson by rememberSaveable { mutableStateOf<String?>(null) }
+    val editing = editingJson?.let { runCatching { Condition.fromJson(org.json.JSONObject(it)) }.getOrNull() }
     var removing by remember { mutableStateOf<Condition?>(null) }
     // Bumped when the notification permission is answered, to re-read it.
     var asked by remember { mutableStateOf(0) }
     val tell = rememberTelling { asked++ }
 
     editing?.let { c ->
-        ConditionEditor(c, store.units, isNew = store.conditions.none { it.id == c.id }, onCancel = { editing = null }) { saved ->
-            store.putCondition(saved); editing = null
+        ConditionEditor(c, store.units, isNew = store.conditions.none { it.id == c.id }, onCancel = { editingJson = null }) { saved ->
+            store.putCondition(saved); editingJson = null
             if (saved.notify) tell() else host.arm()
         }
         return
@@ -305,52 +316,52 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
             ChipRow {
                 for (l in Line.entries) FilterChip(selected = l in store.lines, onClick = { store.setLine(l, l !in store.lines) }, label = { EuLabel(l.title) })
             }
-            // Which of the other models are drawn over the forecast — the same switches as the chips under the graph.
-            Note("The other models' lines:")
-            ChipRow {
+            // The other models over the forecast: one switch (off until asked for), then which of them — the same as under the graph.
+            SwitchRow("Compare models", store.compareModels) { store.useCompareModels(it) }
+            if (store.compareModels) ChipRow {
                 for (m in Model.entries) FilterChip(selected = m !in store.hiddenModels, onClick = { store.hideModel(m, m !in store.hiddenModels) }, label = { EuLabel(m.title) })
             }
             Note(
-                "A model's line can also be picked out or put away by its chip under the graph. " +
-                    "“How sure” draws where ECMWF's 51 ensemble runs lie around the forecast: the middle half, and nine in ten. " +
+                "“Compare models” draws each other model's temperature and rain thinly over the forecast (one more request beside it, only while it is on); a model is hidden or shown by its chip, here or under the graph. " +
+                    "“Likely range” draws where ECMWF's 51 ensemble runs lie around the forecast: the middle half, and nine in ten. " +
                     "“Air quality” is the European index from the Copernicus atmosphere models. Each is one more request beside the forecast, only while it is on.",
             )
         }
 
         // WHOSE forecast this is — said plainly, and the person's to choose.
-        Fold("Forecast from", store.source?.title ?: "Best match of models", key = "more-source") {
+        Fold("Forecast from", store.source?.title ?: com.eumeter.euweather.core.AUTO_MODEL_LONG, key = "more-source") {
             ChipRow {
-                FilterChip(selected = store.source == null, onClick = { store.useSource(null) }, label = { EuLabel("Best match") })
+                FilterChip(selected = store.source == null, onClick = { store.useSource(null) }, label = { EuLabel(com.eumeter.euweather.core.AUTO_MODEL) })
                 for (m in Model.entries) FilterChip(selected = store.source == m, onClick = { store.useSource(m) }, label = { EuLabel(m.title) })
             }
             Note(store.source?.about ?: BEST_MATCH_ABOUT)
             Note("Which has been closest at your place is measured under “Which model does best here” on the weather screen.")
         }
 
-        Fold("Your conditions", store.conditions.joinToString(", ") { it.name }.ifBlank { "Weather you care about, in your own terms" }, key = "more-conditions") {
-            for (c in store.conditions) Row(Modifier.fillMaxWidth().clickable { editing = c }.heightIn(min = 52.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Fold("Weather to look out for", store.conditions.joinToString(", ") { it.name }.ifBlank { "Say what you want (a run: 8–18°, dry) and see when it holds" }, key = "more-conditions") {
+            for (c in store.conditions) Row(Modifier.fillMaxWidth().clickable { editingJson = c.toJson().toString() }.heightIn(min = 52.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(c.name, style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        c.summary(store.units) + if (c.notify) " · tells you" else "",
+                        c.summary(store.units) + if (c.notify) " · notifies you" else "",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 TextButton(onClick = { removing = c }) { EuLabel("Remove", color = MaterialTheme.colorScheme.error) }
             }
-            FilledTonalButton(onClick = { editing = Condition(java.util.UUID.randomUUID().toString(), "") }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("New condition") }
-            if (store.conditions.isEmpty()) Note("Say, a run: 8–18°, dry, wind under 20. The graph marks the hours it holds, and the days name its windows.")
+            FilledTonalButton(onClick = { editingJson = Condition(java.util.UUID.randomUUID().toString(), "").toJson().toString() }, modifier = Modifier.padding(start = 8.dp)) { EuLabel("New…") }
+            if (store.conditions.isEmpty()) Note("Say, a run: 8–18°, dry, wind under 20. Give it a name; the graph then marks the hours it holds, the days name when it begins and ends, and it can notify you.")
         }
 
         val telling = listOfNotNull(if (store.tellRain) "rain within two hours" else null, if (store.tellFrost) "frost tonight" else null) + store.conditions.filter { it.notify }.map { it.name }
-        Fold("Tell me", telling.joinToString(", ").replaceFirstChar { it.uppercase() }.ifBlank { "Nothing" }, key = "more-tell") {
-            store.selected?.let { Note("About ${it.name}, the place shown. Worked out on this ${host.device} from the forecast it already has." +
-                if (host.background) "" else " Told while euweather is open, which renews the forecast about hourly.") }
+        Fold("Notify me", telling.joinToString(", ").replaceFirstChar { it.uppercase() }.ifBlank { "Nothing" }, key = "more-tell") {
+            store.home?.let { Note("About ${if (it.here) "Here" else it.name}, your home place (Places chooses it). Worked out on this ${host.device} from the forecast it already has." +
+                if (host.background) "" else " Notified while euweather is open, which renews the forecast about hourly.") }
             SwitchRow("Rain within two hours", store.tellRain) { store.useTellRain(it); if (it) tell() else host.arm() }
             SwitchRow("Frost tonight", store.tellFrost) { store.useTellFrost(it); if (it) tell() else host.arm() }
             val blocked = remember(asked, store.anyTelling) { store.anyTelling && host.notificationsBlocked() }
-            if (blocked) Note("Notifications are off for euweather in the ${host.device}'s settings, so nothing can be told yet.")
-            Note("A condition tells you when one of its windows opens — switch that on in the condition itself.")
+            if (blocked) Text("Notifications are off for euweather in the ${host.device}'s settings, so nothing can be shown yet. Allow them there, then come back.", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Note("Weather you look out for (the fold above) can notify you when it begins — switch that on in the one you made.")
         }
 
         // CARRIED BY EUSYNC (stage 8): the saved places on every device the person carries
@@ -411,7 +422,8 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
                 else Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Forget every kept hour?", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     TextButton(onClick = { forgetting = false }) { EuLabel("Keep") }
-                    FilledTonalButton(onClick = { store.clearHistory(); store.useKeepingHistory(false); forgetting = false }) {
+                    // what loses data is a red text button, never a tonal one (docs/FAMILY_UI.md §10)
+                    TextButton(onClick = { store.clearHistory(); store.useKeepingHistory(false); forgetting = false }) {
                         EuLabel("Forget", color = MaterialTheme.colorScheme.error)
                     }
                 }
@@ -419,7 +431,7 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
         }
 
         val u = store.units
-        Fold("Units","${u.temp.label} · ${u.wind.label} · ${u.rain.label}", key = "more-units") {
+        Fold("Units and clock", "${u.temp.label} · ${u.wind.label} · ${u.rain.label} · " + when (store.clock) { ClockMode.SYSTEM -> "clock as the ${host.device}"; ClockMode.H24 -> "24-hour clock"; ClockMode.H12 -> "12-hour clock" }, key = "more-units") {
             ChipRow {
                 for (t in TempUnit.entries) FilterChip(selected = u.temp == t, onClick = { store.useUnits(u.copy(temp = t)) }, label = { EuLabel(t.label) })
             }
@@ -428,6 +440,10 @@ fun MoreScreen(store: Store, onDone: () -> Unit) {
             }
             ChipRow {
                 for (r in RainUnit.entries) FilterChip(selected = u.rain == r, onClick = { store.useUnits(u.copy(rain = r)) }, label = { EuLabel(r.label) })
+            }
+            // 14:05 or 2:05 pm: the device's own way until chosen otherwise — everywhere a time is written, the widgets and notices too.
+            ChipRow {
+                for (c in ClockMode.entries) FilterChip(selected = store.clock == c, onClick = { store.useClock(c) }, label = { EuLabel(c.label(host.device)) })
             }
         }
 
@@ -508,22 +524,37 @@ internal fun SwitchRow(title: String, on: Boolean, set: (Boolean) -> Unit) {
 @Composable
 private fun ConditionEditor(c: Condition, units: Units, isNew: Boolean, onCancel: () -> Unit, onSave: (Condition) -> Unit) {
     fun shown(v: Float?): String = v?.let { it.roundToInt().toString() } ?: ""
-    var name by remember { mutableStateOf(c.name) }
-    var min by remember { mutableStateOf(shown(c.tempMin?.let(units::tempValue))) }
-    var max by remember { mutableStateOf(shown(c.tempMax?.let(units::tempValue))) }
-    var dry by remember { mutableStateOf(c.dry) }
-    var wind by remember { mutableStateOf(shown(c.windMax?.let(units::windValue))) }
-    var daylight by remember { mutableStateOf(c.daylight) }
-    var hours by remember { mutableStateOf(if (c.minHours > 1) c.minHours.toString() else "") }
-    var notify by remember { mutableStateOf(c.notify) }
+    // What is typed outlives the app being ended in the background (rememberSaveable), keyed by the condition.
+    val was = listOf(c.name, shown(c.tempMin?.let(units::tempValue)), shown(c.tempMax?.let(units::tempValue)), c.dry.toString(), shown(c.windMax?.let(units::windValue)), c.daylight.toString(), if (c.minHours > 1) c.minHours.toString() else "", c.notify.toString())
+    var name by rememberSaveable(c.id) { mutableStateOf(was[0]) }
+    var min by rememberSaveable(c.id) { mutableStateOf(was[1]) }
+    var max by rememberSaveable(c.id) { mutableStateOf(was[2]) }
+    var dry by rememberSaveable(c.id) { mutableStateOf(c.dry) }
+    var wind by rememberSaveable(c.id) { mutableStateOf(was[4]) }
+    var daylight by rememberSaveable(c.id) { mutableStateOf(c.daylight) }
+    var hours by rememberSaveable(c.id) { mutableStateOf(was[6]) }
+    var notify by rememberSaveable(c.id) { mutableStateOf(c.notify) }
     fun num(s: String): Float? = s.trim().replace(',', '.').replace('−', '-').toFloatOrNull()
-    BackHandler(onBack = onCancel)
+    // Back with something changed ASKS (the family's rule: work is never dropped silently); unchanged, it just leaves.
+    val changed = listOf(name, min, max, dry.toString(), wind, daylight.toString(), hours, notify.toString()) != was
+    var leaving by remember { mutableStateOf(false) }
+    val leave = { if (changed) leaving = true else onCancel() }
+    BackHandler(onBack = leave)
+    if (leaving) EuConfirm(
+        title = "Leave without saving?", text = "What you changed here is dropped.",
+        confirm = "Leave", dismiss = "Keep editing", onConfirm = { leaving = false; onCancel() }, onDismiss = { leaving = false },
+    )
+    // A limit that is not a number is SAID, not silently saved as "no limit".
+    val bad = listOfNotNull(
+        "From".takeIf { min.isNotBlank() && num(min) == null }, "Up to".takeIf { max.isNotBlank() && num(max) == null },
+        "Wind under".takeIf { wind.isNotBlank() && num(wind) == null }, "Shortest window".takeIf { hours.isNotBlank() && hours.trim().toIntOrNull() == null },
+    )
 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
         // Back leaves without saving (as the Back key does); Save is the bar's one action.
-        Header(if (isNew) "New condition" else "Condition", onCancel) {
+        Header(if (isNew) "New: look out for" else "Look out for", leave) {
             FilledTonalButton(
-                enabled = name.isNotBlank(),
+                enabled = name.isNotBlank() && bad.isEmpty(),
                 modifier = Modifier.padding(end = 8.dp),
                 onClick = {
                     onSave(
@@ -538,6 +569,9 @@ private fun ConditionEditor(c: Condition, units: Units, isNew: Boolean, onCancel
             ) { EuLabel("Save") }
         }
         val field = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+        // Why Save is greyed, in words: it was a dead button with no reason given.
+        if (name.isBlank()) Note("Give it a name to save it (say, “Run”).")
+        if (bad.isNotEmpty()) Text("Not a number: ${bad.joinToString(", ")}. Leave a limit empty for none.", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         OutlinedTextField(name, { name = it }, field, singleLine = true, label = { EuLabel("Name") })
         Row {
             // Plain text keyboards: a number pad has no minus, and frost has.
@@ -556,7 +590,7 @@ private fun ConditionEditor(c: Condition, units: Units, isNew: Boolean, onCancel
             hours, { hours = it }, field, singleLine = true, label = { Text("Shortest window (hours)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
-        SwitchRow("Tell me when a window opens", notify) { notify = it }
+        SwitchRow("Notify me when it begins", notify) { notify = it }
         Spacer(Modifier.height(24.dp))
     }
 }

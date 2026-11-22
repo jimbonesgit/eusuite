@@ -51,7 +51,8 @@ open class WeatherWidget : EuWidgetProvider() {
 
     override fun draw(ctx: Context, face: EuFace) {
         val store = Store(ctx)
-        val place = store.selected
+        // The HOME place (Places chooses it), not whichever page was last looked at.
+        val place = store.home
         val f = place?.let { store.cached(it) }
         face.tap(EuFace.open(ctx, MainActivity::class.java))
         val nowF = f?.indexAt(System.currentTimeMillis()) ?: Float.NaN
@@ -69,7 +70,7 @@ open class WeatherWidget : EuWidgetProvider() {
             return
         }
         val now = nowF.toInt()
-        val h24 = DateFormat.is24HourFormat(ctx)
+        val h24 = store.h24(DateFormat.is24HourFormat(ctx))
         val (nowSky, night) = skyAt(f, now)
         face.title(place.name)
         sky(nowSky, night)

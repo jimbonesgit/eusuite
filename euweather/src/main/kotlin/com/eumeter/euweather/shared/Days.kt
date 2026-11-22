@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.eumeter.euweather.core.DayDetail
 import com.eumeter.euweather.core.Forecast
 import com.eumeter.euweather.core.GraphColors
@@ -92,21 +93,29 @@ internal fun DayList(
     // Each day's mark, from its hours: what it is mostly like, not its worst hour.
     val skies = remember(f) { f.days.associate { it.date to daySky(f, it) } }
 
+    // THE ROW'S COLUMNS, as wide as their words at the person's text size (sp, so they grow with it): at 360 dp
+    // and large text the fixed dp columns cut "Today" and laid "100% 12.4" over the low (seen in PlacePagePreview,
+    // 2026-11-22). The rain's chance and amount stand one over the other; the bar takes whatever is left.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val nameW = with(density) { 48.sp.toDp() }; val rainW = with(density) { 40.sp.toDp() }; val tempW = with(density) { 36.sp.toDp() }
+    // With large text the track is too short to carry its two end figures: they are then in the explanation only.
+    val tight = density.fontScale > 1.15f
+
     // ── What the columns are: the bars' own scale, and the units. A tap says it in full. ──
     var explain by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { explain = !explain }.padding(horizontal = 8.dp).semantics { contentDescription = "What the day bars show" }) {
         Row(Modifier.fillMaxWidth().heightIn(min = 30.dp), verticalAlignment = Alignment.CenterVertically) {
             val small = MaterialTheme.typography.labelSmall
-            Box(Modifier.width(84.dp)) { GlyphIcon(Glyph.INFO, scheme.onSurfaceVariant.copy(alpha = 0.8f), Modifier.size(15.dp)) }
-            Text("rain %, ${units.rain.label}", Modifier.width(72.dp), style = small, color = colors.rain, textAlign = TextAlign.End, maxLines = 1, softWrap = false)
-            Text("low", Modifier.width(44.dp), style = small, color = scheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1)
+            Box(Modifier.width(nameW + 28.dp)) { GlyphIcon(Glyph.INFO, scheme.onSurfaceVariant.copy(alpha = 0.8f), Modifier.size(15.dp)) }
+            Text("rain %\n${units.rain.label}", Modifier.width(rainW), style = small, color = colors.rain, textAlign = TextAlign.End, maxLines = 2)
+            Text("low", Modifier.width(tempW), style = small, color = scheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1)
             // The track's two ends, as temperatures: where a bar lies along it can be read off.
-            Row(Modifier.weight(1f).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(units.temp(weekLo), style = small, color = scheme.onSurfaceVariant, maxLines = 1)
-                Text(units.temp.label, Modifier.weight(1f), style = small, color = scheme.onSurfaceVariant.copy(alpha = 0.7f), textAlign = TextAlign.Center, maxLines = 1)
-                Text(units.temp(weekHi), style = small, color = scheme.onSurfaceVariant, maxLines = 1)
+            Row(Modifier.weight(1f).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!tight) Text(units.temp(weekLo), style = small, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                Text(units.temp.label, Modifier.weight(1f), style = small, color = scheme.onSurfaceVariant.copy(alpha = 0.7f), textAlign = TextAlign.Center, maxLines = 1, softWrap = false)
+                if (!tight) Text(units.temp(weekHi), style = small, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
             }
-            Text("high", Modifier.width(44.dp), style = small, color = scheme.onSurfaceVariant, textAlign = TextAlign.Start, maxLines = 1)
+            Text("high", Modifier.width(tempW + 18.dp), style = small, color = scheme.onSurfaceVariant, textAlign = TextAlign.Start, maxLines = 1)
         }
         AnimatedVisibility(explain) {
             SelectionContainer {
@@ -115,9 +124,9 @@ internal fun DayList(
                         "(the range of these days" + (if (usual != null) " and of what is usual for them" else "") + "). A bar further right is a warmer day, a longer bar a wider swing between night and afternoon; " +
                         "its colour runs from gold at the cold end of the scale to orange at the warm end." +
                         (if (usual != null) " The thin grey line under a bar is the usual low to the usual high for that date (the medians of ${usual.firstYear}–${usual.lastYear})." else "") +
-                        " The blue figures are the day's rain: first its chance, the highest hourly chance of at least 0.1 mm that day " +
+                        " The blue figures are the day's rain: above, its chance, the highest hourly chance of at least 0.1 mm that day " +
                         (if (store.dayChanceFrom <= 0) "(shown whenever the service gives one" else "(shown from ${store.dayChanceFrom}%") +
-                        "; Settings › Chance of rain changes this), then the amount in ${units.rain.label}. Both are the weather service's daily figures " +
+                        "; Settings › Chance of rain changes this); under it the amount in ${units.rain.label}. Both are the weather service's daily figures " +
                         "(Open-Meteo, precipitation_probability_max and precipitation_sum); the chance is the service's, worked out from ensemble models, " +
                         "so it can be given while the forecast's own amount is dry, or be missing for a model that gives none. The mark is what most of the daylight hours are like. Tap a day for its hours.",
                     Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
@@ -134,20 +143,20 @@ internal fun DayList(
             Modifier.fillMaxWidth().padding(vertical = 1.dp).clip(RoundedCornerShape(12.dp))
                 .background(if (open) scheme.surfaceVariant.copy(alpha = 0.45f) else Color.Transparent),
         ) {
-            Column(Modifier.fillMaxWidth().clickable { st.openDays = if (open) st.openDays - d.date else st.openDays + d.date }.padding(horizontal = 8.dp)) {
+            Column(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Close the day" else "Open the day's hours") { st.openDays = if (open) st.openDays - d.date else st.openDays + d.date }.padding(horizontal = 8.dp)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (isToday) "Today" else words.weekday(d.date), Modifier.width(56.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
+                    Text(if (isToday) "Today" else words.weekday(d.date), Modifier.width(nameW), style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
                     val sky = skies.getValue(d.date)
                     SkyGlyph(sky.sky, colors.warmA, colors.warmB, colors.rain, Modifier.size(28.dp).semantics { contentDescription = sky.word }, trace = sky.trace)
                     // The day's chance of rain, then its amount: "will it rain Saturday" at a glance.
-                    Row(Modifier.width(72.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.width(rainW), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
                         val chance = dayChance(d.rainChance, store.dayChanceFrom)
                         if (chance.isNotEmpty()) Text(chance, style = MaterialTheme.typography.bodySmall, color = colors.rain.copy(alpha = 0.75f), maxLines = 1, softWrap = false)
                         val mm = if (!d.rain.isNaN() && d.rain >= WET_MM) units.rain(d.rain).substringBefore(' ') else ""
-                        if (mm.isNotEmpty()) Text(mm, Modifier.padding(start = if (chance.isNotEmpty()) 5.dp else 0.dp), style = MaterialTheme.typography.bodySmall, color = colors.rain, maxLines = 1, softWrap = false)
+                        if (mm.isNotEmpty()) Text(mm, style = MaterialTheme.typography.bodySmall, color = colors.rain, maxLines = 1, softWrap = false)
                     }
-                    Text(units.temp(d.min), Modifier.width(44.dp), color = scheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1)
-                    Canvas(Modifier.weight(1f).padding(horizontal = 10.dp).height(13.dp)) {
+                    Text(units.temp(d.min), Modifier.width(tempW), color = scheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, softWrap = false)
+                    Canvas(Modifier.weight(1f).padding(horizontal = 6.dp).height(13.dp)) {
                         val bar = 6.dp.toPx()
                         val r = CornerRadius(bar / 2)
                         drawRoundRect(scheme.surfaceVariant, size = Size(size.width, bar), cornerRadius = r)
@@ -171,7 +180,9 @@ internal fun DayList(
                             )
                         }
                     }
-                    Text(units.temp(d.max), Modifier.width(44.dp), textAlign = TextAlign.Start, maxLines = 1)
+                    Text(units.temp(d.max), Modifier.width(tempW), textAlign = TextAlign.Start, maxLines = 1, softWrap = false)
+                    // The row opens: said by the family's fold arrow (down while closed, up while open), not left to be found.
+                    GlyphIcon(if (open) Glyph.UP else Glyph.DOWN, scheme.onSurfaceVariant.copy(alpha = 0.8f), Modifier.size(18.dp))
                 }
                 // Your conditions' windows that open this day, ALL of them and only those still
                 // to come (the graph's bars, in words) — said only when there are any.
@@ -179,7 +190,7 @@ internal fun DayList(
                     conditions.mapNotNull { c -> c.dayText(h, d.date, nowIdx, words::clock, words::weekday)?.let { "${c.name} $it" } }
                 }
                 if (windows.isNotEmpty()) Text(
-                    windows.joinToString(" · "), Modifier.padding(start = 56.dp, bottom = 8.dp),
+                    windows.joinToString(" · "), Modifier.padding(start = nameW, bottom = 8.dp),
                     style = MaterialTheme.typography.bodySmall, color = colors.good,
                 )
             }
@@ -206,7 +217,7 @@ private fun DayDetailView(
         Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.layout.Box(Modifier.weight(1f), propagateMinConstraints = true) { SelectionContainer {
                 Text(
-                    if (look == null) "Touch the graph for an hour"
+                    if (look == null) (if (LocalHost.current.pointer) "Click or drag on the graph for an hour" else "Tap the graph for an hour · hold and drag to move along it")
                     else listOfNotNull(
                         words.clock(h.time[look]), units.temp(h.temp[look]), codeWord(h.code[look]).lowercase().takeIf { it.isNotBlank() },
                         h.rain.getOrNull(look + 1)?.takeIf { !it.isNaN() && it >= WET_MM }?.let { units.rain(it) },
@@ -224,6 +235,7 @@ private fun DayDetailView(
             hourTick = { hourTickText(it, words.h24) }, dayLabel = { words.weekday(it.toLocalDate()) }, colors = colors,
             conditions = store.conditions, models = modelLines, usual = usualOf,
             spread = st.spread, air = st.air?.aqi, clock = words::clock, mainDim = modelLines.any { it.strong },
+            holdToScrub = !LocalHost.current.pointer,
         )
         // The other lines, switched on and off right at the day's graph too.
         LineChips(store)

@@ -43,6 +43,28 @@ data class Units(val temp: TempUnit = TempUnit.C, val wind: WindUnit = WindUnit.
     }
 }
 
+/** Where temperatures are told in Fahrenheit: the United States and its territories, and the few countries that follow it. */
+private val FAHRENHEIT = setOf("US", "PR", "GU", "VI", "AS", "MP", "UM", "BS", "BZ", "KY", "PW", "FM", "MH", "LR")
+/** Where road signs and forecasts give miles an hour. */
+private val MILES = FAHRENHEIT + setOf("GB", "MM")
+/** Where rain is measured in inches. */
+private val INCHES = setOf("US", "PR", "GU", "VI", "AS", "MP", "UM", "LR")
+
+/**
+ * The units a first start assumes, from the device's COUNTRY (not its
+ * language: English is read in Celsius in most of the world): °F / mph / in
+ * in the United States, °C / mph / mm in Britain, °C / km/h / mm everywhere
+ * else and wherever the country is not said. Always changeable in the gear.
+ */
+fun unitsFor(locale: Locale): Units {
+    val c = locale.country.uppercase(Locale.ROOT)
+    return Units(
+        if (c in FAHRENHEIT) TempUnit.F else TempUnit.C,
+        if (c in MILES) WindUnit.MPH else WindUnit.KMH,
+        if (c in INCHES) RainUnit.IN else RainUnit.MM,
+    )
+}
+
 fun percent(v: Float): String = if (v.isNaN()) "–" else "${v.roundToInt()}%"
 
 /**

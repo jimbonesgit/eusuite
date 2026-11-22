@@ -43,6 +43,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +80,9 @@ import com.eumeter.euweather.core.airUrl
 import com.eumeter.euweather.core.aqiWord
 import com.eumeter.euweather.core.at
 import com.eumeter.euweather.core.codeWord
+import com.eumeter.euweather.core.dayLine
+import com.eumeter.euweather.core.hourStrip
+import com.eumeter.euweather.core.nowFigures
 import com.eumeter.euweather.core.compass
 import com.eumeter.euweather.core.ensembleUrl
 import com.eumeter.euweather.core.hourSpread
@@ -172,12 +176,18 @@ class PlaceState {
     var spread by mutableStateOf<Spread?>(null)
     var air by mutableStateOf<Air?>(null)
     var scores by mutableStateOf<List<ModelScore>>(emptyList())
+    /** Why the other models are not there, when "Compare models" asked for them and they could not be had. */
+    var runsProblem by mutableStateOf<String?>(null)
+    /** Why the thirty years could not be got, after "Get it" was tapped. */
+    var climateProblem by mutableStateOf<String?>(null)
+    /** Why a line that was switched on has nothing to draw (the likely range, the air), by the line's key. */
+    var extraProblems by mutableStateOf(mapOf<String, String>())
     /** The weather station [scores] were measured against, when it was one; null = the reanalysis. */
     var scoredBy by mutableStateOf<String?>(null)
 }
 
 /** A kept answer of [kind] if it is at least as new as [freshAfter] (or nothing may be [fetch]ed), else fetched from [url] and kept; the old one stands if that fails. */
-private suspend fun <T> keptOrFetched(store: Store, p: Place, kind: String, freshAfter: Long, url: String, fetch: Boolean, parse: (String) -> T?): T? {
+private suspend fun <T> keptOrFetched(store: Store, p: Place, kind: String, freshAfter: Long, url: String, fetch: Boolean, said: (String?) -> Unit = {}, parse: (String) -> T?): T? {
     val kept = withContext(Dispatchers.IO) { store.readKept(p, kind) }
     val had = kept?.let { k -> withContext(Dispatchers.Default) { runCatching { parse(k.first) }.getOrNull() } }
     if (!fetch || (had != null && kept.second >= freshAfter)) return had
@@ -185,10 +195,14 @@ private suspend fun <T> keptOrFetched(store: Store, p: Place, kind: String, fres
         val json = withContext(Dispatchers.IO) { OpenMeteo.get(url) }
         val got = withContext(Dispatchers.Default) { parse(json) }
         if (got != null) withContext(Dispatchers.IO) { store.keepAs(p, kind, json) }
+        // An answer with nothing in it for this place is said too: the line was switched on and draws nothing.
+        said(if (got == null && had == null) "the service has none for this place" else null)
         got ?: had
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        // The person switched this line on: with nothing kept to draw, why not is said under the chips.
+        said(if (had == null) OpenMeteo.whyFailed(e) else null)
         had
     }
 }
@@ -251,12 +265,14 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
     }
     LaunchedEffect(st.note) { if (st.note != null) { delay(3_000); st.note = null } }
 
-    // The other models — all of them, by default: one extra request beside
-    // each fresh forecast, kept like it. It is an extra — a failure here
-    // leaves the forecast exactly as it is.
-    LaunchedEffect(st.shownKey, st.forecast?.fetchedAt, active) {
+    // The other models — only while "Compare models" is on (off until asked
+    // for, 2026-11-22): then one extra request beside each fresh forecast,
+    // kept like it. It is an extra — a failure here leaves the forecast
+    // exactly as it is, and is SAID where the models' chips would be.
+    val compare = store.compareModels
+    LaunchedEffect(st.shownKey, st.forecast?.fetchedAt, active, compare) {
         val f = st.forecast
-        if (f == null || st.shownKey != wantKey) { st.runs = emptyList(); return@LaunchedEffect }
+        if (f == null || st.shownKey != wantKey || !compare) { st.runs = emptyList(); st.runsProblem = null; return@LaunchedEffect }
         val want = store.models
         val kept = withContext(Dispatchers.IO) { store.cachedModels(place, want, f) }
         st.runs = kept?.first.orEmpty()
@@ -269,17 +285,21 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
             val parsed = withContext(Dispatchers.Default) { parseModels(json, want, f) }
             withContext(Dispatchers.IO) { store.keepModels(place, json) }
             st.runs = parsed
+            st.runsProblem = if (parsed.none { it.known }) "The other models have nothing for this place." else null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Keep whatever was kept; say nothing over the forecast.
+            // Keep whatever was kept. With nothing kept the person asked for a comparison and got none: say why.
+            if (st.runs.none { it.known }) st.runsProblem = "The other models couldn't be fetched: " + OpenMeteo.whyFailed(e) + "."
         }
     }
 
     // The place's climate: read when it is kept; FETCHED only when asked for (the "Usual" fold's button, or Climate itself).
     LaunchedEffect(settled, st.wantClimate, active) {
         if (st.usual != null || !settled || (st.wantClimate && !active)) return@LaunchedEffect
-        st.climateBusy = st.wantClimate
+        val asked = st.wantClimate
+        st.climateBusy = asked
+        if (asked) st.climateProblem = null
         try {
             pastYears(store, place, LocalDate.now().year, fetch = st.wantClimate)?.let { (got, _) ->
                 st.usual = withContext(Dispatchers.Default) { normals(got) }
@@ -288,7 +308,8 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Not had; the fold still offers it.
+            // Not had; the fold still offers it — and, when it was asked for by hand, says why it didn't come.
+            if (asked) st.climateProblem = "The thirty years couldn't be fetched: " + OpenMeteo.whyFailed(e) + "."
         } finally {
             st.climateBusy = false; st.wantClimate = false
         }
@@ -314,13 +335,15 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
     LaunchedEffect(st.shownKey, st.forecast?.fetchedAt, wantSpread, active) {
         val f = st.forecast
         st.spread = if (f == null || st.shownKey != wantKey || !wantSpread) null
-        else keptOrFetched(store, place, "ensemble", f.fetchedAt - MANNERS_MS, ensembleUrl(place), active) { parseEnsemble(it, f) }
+        else keptOrFetched(store, place, "ensemble", f.fetchedAt - MANNERS_MS, ensembleUrl(place), active, said = { why -> st.extraProblems = if (why == null) st.extraProblems - Line.SPREAD.key else st.extraProblems + (Line.SPREAD.key to "The likely range couldn't be shown: $why.") }) { parseEnsemble(it, f) }
+        if (!wantSpread) st.extraProblems = st.extraProblems - Line.SPREAD.key
     }
     val wantAir = Line.AIR in store.lines
     LaunchedEffect(st.shownKey, st.forecast?.fetchedAt, wantAir, active) {
         val f = st.forecast
         st.air = if (f == null || st.shownKey != wantKey || !wantAir) null
-        else keptOrFetched(store, place, "air", f.fetchedAt - MANNERS_MS, airUrl(place), active) { parseAir(it, f) }
+        else keptOrFetched(store, place, "air", f.fetchedAt - MANNERS_MS, airUrl(place), active, said = { why -> st.extraProblems = if (why == null) st.extraProblems - Line.AIR.key else st.extraProblems + (Line.AIR.key to "Air quality couldn't be shown: $why.") }) { parseAir(it, f) }
+        if (!wantAir) st.extraProblems = st.extraProblems - Line.AIR.key
     }
 }
 
@@ -335,13 +358,15 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () -> Unit = {}, turn: PageTurn? = null) {
-    var overlay by remember { mutableStateOf(Overlay.NONE) }
+    // Which view lies over the pages — kept across the system ending the process too (rememberSaveable):
+    // someone deep in Settings or Explore who answers a call comes back to where they were, not to the first page.
+    var overlay by rememberSaveable { mutableStateOf(Overlay.NONE) }
     // Where Back (and Done) return to from a view: More if it was opened there, else the forecast.
-    var back by remember { mutableStateOf(Overlay.NONE) }
+    var back by rememberSaveable { mutableStateOf(Overlay.NONE) }
     fun open(view: Overlay, from: Overlay = Overlay.NONE) { back = from; overlay = view }
     // Back from a view: to where it was opened from (Explore, Settings) or the forecast; never round in a loop.
     fun goBack() { overlay = back; back = Overlay.NONE }
-    var climateDate by remember { mutableStateOf<LocalDate?>(null) }
+    var climateDate by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val host = LocalHost.current
     val h24 = host.is24Hour
     val states = remember { HashMap<String, PlaceState>() }
@@ -361,11 +386,11 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             Choice("Wind", WindUnit.entries.map { it.label }, u.wind.ordinal) { store.useUnits(u.copy(wind = WindUnit.entries[it])) }
             Choice("Rain", RainUnit.entries.map { it.label }, u.rain.ordinal) { store.useUnits(u.copy(rain = RainUnit.entries[it])) }
             Divider()
-            // All of the other models' lines at once; one at a time by its chip under the graph, or in settings.
-            Switch("Models' lines", store.hiddenModels.size < Model.entries.size) { store.showModels(it) }
+            // The other models' lines over the forecast: the same switch as the chip under the graph.
+            Switch("Compare models", store.compareModels) { store.useCompareModels(it) }
             Divider()
-            Switch("Tell me: rain", store.tellRain) { store.useTellRain(it); if (it) tell() else host.arm() }
-            Switch("Tell me: frost", store.tellFrost) { store.useTellFrost(it); if (it) tell() else host.arm() }
+            Switch("Notify me: rain", store.tellRain) { store.useTellRain(it); if (it) tell() else host.arm() }
+            Switch("Notify me: frost", store.tellFrost) { store.useTellFrost(it); if (it) tell() else host.arm() }
         }
     }
 
@@ -380,8 +405,27 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
         val had = store.places.any { it.here }
         host.locate(onFound = { lat, lon -> store.moveHere(roundCoord(lat), roundCoord(lon)); if (!had) goTo = "here" }, onFail = {})
     }
-    // A first place chosen can be what makes the background refresh wanted.
-    LaunchedEffect(store.selected?.key) { host.arm() }
+    // A first place chosen, or another home, can be what makes the background refresh wanted.
+    LaunchedEffect(store.selected?.key, store.home?.page) { host.arm() }
+    // THE HOME PLACE'S NOTICES where nothing refreshes while closed (the desktop): its forecast is kept
+    // current while euweather is open — also while ANOTHER page is the one looked at, which renews only
+    // itself — so rain at home is still told. At most once per coming-back, and only with something to tell.
+    LaunchedEffect(resumed, store.home?.page, store.anyTelling) {
+        val p = store.home ?: return@LaunchedEffect
+        if (host.background || !store.anyTelling || p.page == store.selected?.page) return@LaunchedEffect
+        val src = store.source
+        val kept = withContext(Dispatchers.IO) { store.cached(p, src) }
+        if (kept != null && System.currentTimeMillis() - kept.fetchedAt < STALE_MS) return@LaunchedEffect
+        try {
+            val json = withContext(Dispatchers.IO) { OpenMeteo.get(OpenMeteo.forecastUrl(p, src)) }
+            val f = withContext(Dispatchers.Default) { parseForecast(json, System.currentTimeMillis(), src) }
+            withContext(Dispatchers.IO) { store.keep(p, json, src); host.forecastKept(store, p, f) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Nobody asked for this one; the next coming-back looks again (and the home page itself says why when opened).
+        }
+    }
 
     val nowMs by produceState(System.currentTimeMillis(), resumed) {
         while (true) { value = System.currentTimeMillis(); delay(30_000) }
@@ -492,7 +536,11 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                             if (ps.problem != null && !ps.busy) {
                                 Text("No forecast yet — the weather service couldn't be reached (" + ps.problem.orEmpty().substringAfter(": ") + ").", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                                 FilledTonalButton(onClick = { ps.force = true; ps.asked++ }) { EuLabel("Try again") }
-                            } else Text("Getting the forecast…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                // Working is SHOWN working: the words alone read as a page that had stopped.
+                                androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+                                Text("Getting the forecast for ${place.name}…", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                            }
                         }
                         } else PlacePage(
                             place, pf, nowMs, store, ps,
@@ -550,7 +598,7 @@ private fun TopBar(
     val tm = androidx.compose.ui.text.rememberTextMeasurer()
     val statusW = with(androidx.compose.ui.platform.LocalDensity.current) { tm.measure(status, MaterialTheme.typography.bodySmall).size.width.toDp() }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val narrow = statusW + (pages * 14).dp + 48.dp * 4 > maxWidth
+    val narrow = statusW + (pages * 20).dp + 48.dp * 4 > maxWidth
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(
             Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onPlaces).padding(horizontal = 8.dp, vertical = 4.dp)
@@ -562,16 +610,17 @@ private fun TopBar(
                 GlyphIcon(Glyph.DOWN, scheme.onSurfaceVariant, Modifier.padding(start = 4.dp).size(18.dp))
             }
             Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                // The pages, as marks: the map, here, a dot a place, and the add page's plus. The one shown is in the accent.
+                // The pages, as marks: the map, here, a dot a place, and the add page's plus. The one shown is in the accent —
+                // and large enough to be read as "there are more pages, swipe" (they were 6–11 dp: 2026-11-22).
                 for (i in 0 until pages) {
                     val tint = if (i == page) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.45f)
                     // With a mouse (the desktop) a mark is clicked to turn to its page: no swipe there.
                     val turn = if (onPage == null) Modifier else Modifier.clip(CircleShape).clickable(role = Role.Tab) { onPage(i) }.padding(3.dp)
                     when (i) {
-                        0 -> GlyphIcon(Glyph.MAP, tint, turn.padding(end = 5.dp).size(11.dp))
-                        pages - 1 -> GlyphIcon(Glyph.ADD, tint, turn.padding(end = 5.dp).size(11.dp))
-                        herePage -> GlyphIcon(Glyph.HERE, tint, turn.padding(end = 5.dp).size(9.dp))
-                        else -> Box(turn.padding(end = 5.dp).size(6.dp).clip(CircleShape).background(tint))
+                        0 -> GlyphIcon(Glyph.MAP, tint, turn.padding(end = 6.dp).size(15.dp))
+                        pages - 1 -> GlyphIcon(Glyph.ADD, tint, turn.padding(end = 6.dp).size(15.dp))
+                        herePage -> GlyphIcon(Glyph.HERE, tint, turn.padding(end = 6.dp).size(13.dp))
+                        else -> Box(turn.padding(end = 6.dp).size(if (i == page) 10.dp else 8.dp).clip(CircleShape).background(tint))
                     }
                 }
                 // Beside the marks while there is room; else on its own line under them (a narrow phone, large text).
@@ -592,6 +641,11 @@ private fun TopBar(
 @Composable
 internal fun TopBarPreview(title: String, status: String, pages: Int) =
     TopBar(title, here = false, status = status, pages = pages, page = 2, herePage = 1, onPlaces = {}, onRefresh = {}, onExplore = {}, gear = { IconBtn(Glyph.GEAR, "Settings", onClick = {}) })
+
+/** A place's page as a preview draws it (euweather-desktop's PlacePagePreview): [f] as it stands at [nowMs], [st] holding what is laid over it. Nothing is fetched. */
+@Composable
+internal fun PlacePagePreview(place: Place, f: Forecast, nowMs: Long, store: Store, st: PlaceState) =
+    PlacePage(place, f, nowMs, store, st, onSource = {}, onClimate = {}, onAccuracy = {}, onExplore = {}, onMap = {})
 
 /** A colour per model — none of them the forecast's warm line, the rain's blue or the conditions' green. */
 internal fun modelColor(m: Model): Color = when (m) {
@@ -655,11 +709,13 @@ private fun PlacePage(
     val air = st.air?.takeIf { it.aqi.size == h.size }
     val conditions = store.conditions
     // The model the forecast itself comes from (Settings › Forecast from) is the forecast's own line — not drawn twice.
-    val known = st.runs.filter { it.known && it.model != store.source }
+    // The other models are there only while "Compare models" is on; inside it each is plainly shown or hidden.
+    val compare = store.compareModels
+    val known = if (compare) st.runs.filter { it.known && it.model != store.source } else emptyList()
     val hidden = store.hiddenModels
-    val focus = st.focus?.takeIf { m -> m !in hidden && known.any { it.model == m } }
     val drawn = known.filter { it.model !in hidden }
-    val modelLines = drawn.map { ModelLine(it.model.title, modelColor(it.model), it.temp, it.rain, strong = it.model == focus, dim = focus != null && it.model != focus) }
+    val modelLines = drawn.map { ModelLine(it.model.title, modelColor(it.model), it.temp, it.rain) }
+    val host = LocalHost.current
 
     val nowF = f.indexAt(nowMs)
     val nowIdx = if (nowF.isNaN()) -1 else nowF.toInt()
@@ -688,6 +744,11 @@ private fun PlacePage(
                     )
                     if (whole >= 0) SkyGlyph(skyOf(h.code[whole]), colors.warmA, colors.warmB, colors.rain, Modifier.size(64.dp), night = !h.isDay[whole])
                 }
+                // THE DAY IN ONE LINE, right under the temperature (2026-11-22: the high and low were a screen and a half down):
+                // today's — or, while another hour is looked at, that hour's day's. The service's daily figures (Source says which).
+                val dayOn = f.days.firstOrNull { it.date == seen }
+                val dayWords = dayOn?.let { dayLine(it, if (it.date == today) "Today" else weekday(it.date), units) }.orEmpty()
+                if (dayWords.isNotEmpty()) Text(dayWords, style = MaterialTheme.typography.titleMedium)
                 Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                     val line = when {
                         look != null -> listOf("${weekday(h.time[look].toLocalDate())} ${clock(h.time[look])}", codeWord(h.code[look]))
@@ -695,9 +756,11 @@ private fun PlacePage(
                         nowIdx >= 0 -> phrase(f, nowIdx, ::clock)
                         else -> ""
                     }
-                    Text(line, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    // Back to the present — there only while the finger has left it.
+                    // While another hour is looked at the line names it IN THE ACCENT: the big figure above is that hour's, not now's.
+                    Text(line, style = MaterialTheme.typography.bodyLarge, color = if (look != null) scheme.primary else scheme.onSurface, modifier = Modifier.weight(1f))
+                    // Back to the present — there only while the finger has left it. Otherwise the radar, one named tap from the top.
                     if (look != null) Pill("Now", onClick = { st.cursor = null }, glyph = Glyph.NOW, modifier = Modifier.padding(start = 8.dp))
+                    else Pill("Radar", onClick = onMap, glyph = Glyph.MAP, modifier = Modifier.padding(start = 8.dp))
                 }
                 if (whole >= 0) {
                     // Rain shown is the hour STARTING here — the bar to the cursor's right.
@@ -719,42 +782,52 @@ private fun PlacePage(
             }
         }
 
+        // ── The coming hours, plainly: time, sky, temperature, chance of rain. A tap reads that hour above. ──
+        if (nowIdx >= 0) HourStrip(f, nowIdx, look, units, colors, ::clock) { i -> st.cursor = i.takeIf { it != nowIdx } }
+        // ── The figures of now (or of the hour looked at); each draws itself on the graph below when tapped. ──
+        if (whole >= 0) NowBlock(f, whole, at, look != null, units, air, store, ::clock)
+
         Spacer(Modifier.height(10.dp))
         if (count >= 2) Meteogram(
             f, start, count, nowF, look, onCursor = { st.cursor = it }, lines = store.lines, units = units,
             hourTick = { hourTickText(it, words.h24) }, dayLabel = { weekday(it.toLocalDate()) }, colors = colors,
             conditions = conditions, models = modelLines, usual = usualOf,
-            spread = spread, air = air?.aqi, clock = ::clock, mainDim = focus != null,
+            spread = spread, air = air?.aqi, clock = ::clock, holdToScrub = !host.pointer,
+        )
+        // How the graph is read, said once under it: nothing here is found only by trying.
+        if (count >= 2) Text(
+            if (host.pointer) "Click or drag along the graph to read an hour."
+            else "Tap the graph to read an hour; hold, then drag, to move along it. A swipe turns to the next place.",
+            Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
         )
         // ── How wide the graph looks: half a day to the whole forecast. ──
         if (spans.size > 1) SpanSlider(spans, spanAt) { store.useGraphSpan(spans[it]) }
         // ── What else the graph can show: a chip per line, on and off right here (also in Settings). ──
         LineChips(store)
-        // ── The models, right at the graph: a chip each, with its reading at the hour looked at. ──
-        if (known.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                // The forecast's own line (the thick warm one), named among them: "Best match" or the model chosen
-                // in Settings. A tap on it puts back a model picked out, so the forecast is the line that stands out again.
-                ModelChip(
-                    forecastLineName(store.source), null, units.temp(h.temp.at(at)), ChipState.SHOWN,
-                    warm = Brush.horizontalGradient(listOf(colors.warmA, colors.warmB)), onClick = if (focus != null) ({ st.focus = null }) else null,
-                )
+        // A line switched on that has nothing to draw says why, right here (it was silence before).
+        for (why in st.extraProblems.values) Text(why, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = scheme.error)
+        // ── COMPARE MODELS: one control, off until asked for (2026-11-22). On, the other models' lines are drawn
+        // and each has a chip with its reading at the hour looked at; a tap on a chip hides or shows that model. ──
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.FilterChip(selected = compare, onClick = { store.useCompareModels(!compare) }, label = { EuLabel("Compare models") })
+            if (known.isNotEmpty()) {
+                // The forecast's own line (the thick warm one), named among them: "Automatic" or the model chosen in Settings.
+                ModelChip(forecastLineName(store.source), null, units.temp(h.temp.at(at)), ChipState.SHOWN, warm = Brush.horizontalGradient(listOf(colors.warmA, colors.warmB)), onClick = null)
                 for (r in known) {
-                    val state = when { r.model in hidden -> ChipState.HIDDEN; r.model == focus -> ChipState.PICKED; else -> ChipState.SHOWN }
+                    val off = r.model in hidden
                     val rain = r.rain.getOrNull(whole + 1)?.takeIf { !it.isNaN() && it >= WET_MM }
                     ModelChip(
-                        r.model.title, modelColor(r.model), units.temp(r.temp.at(at)) + (rain?.let { " · ${units.rain(it)}" } ?: ""), state,
-                        onClick = {
-                            // One tap picks the model out, the next puts it away, the next brings it back.
-                            when (state) {
-                                ChipState.SHOWN -> st.focus = r.model
-                                ChipState.PICKED -> { st.focus = null; store.hideModel(r.model, true) }
-                                ChipState.HIDDEN -> store.hideModel(r.model, false)
-                            }
-                        },
+                        r.model.title, modelColor(r.model), units.temp(r.temp.at(at)) + (rain?.let { " · ${units.rain(it)}" } ?: ""),
+                        if (off) ChipState.HIDDEN else ChipState.SHOWN, onClick = { store.hideModel(r.model, !off) },
                     )
                 }
             }
+        }
+        if (compare && known.isEmpty()) Text(
+            st.runsProblem ?: "Getting the other models…", Modifier.padding(horizontal = 8.dp),
+            style = MaterialTheme.typography.bodySmall, color = if (st.runsProblem != null) scheme.error else scheme.onSurfaceVariant,
+        )
+        if (known.isNotEmpty()) {
             SelectionContainer {
                 Column(Modifier.padding(horizontal = 8.dp)) {
                     if (whole >= 0) hourSpread(drawn, whole)?.let { sp ->
@@ -766,9 +839,8 @@ private fun PlacePage(
                         )
                     }
                     Text(
-                        "Thick warm line: the forecast — ${if (store.source == null) "Best match, the service's pick of the finest model for each hour" else "${store.source!!.title}, as chosen in Settings"}" +
-                            (if (focus != null) " (faint while ${focus.title} is picked out)" else "") + ". " +
-                            "Thin lines: each other model's temperature; thin steps over the rain bars: its rain. Tap a model to pick it out, again to hide it, again to bring it back.",
+                        "Thick warm line: the forecast — ${if (store.source == null) "Automatic, the service's pick of the finest model for each hour" else "${store.source!!.title}, as chosen in Settings"}. " +
+                            "Thin lines: each other model's temperature; thin steps over the rain bars: its rain. Tap a model to hide it or show it. All from Open-Meteo (Source, below).",
                         style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
                     )
                 }
@@ -813,6 +885,7 @@ private fun PlacePage(
                             "here, behind the graph, and under each day's bar.",
                     )
                     FilledTonalButton(onClick = { st.wantClimate = true }, enabled = !st.climateBusy, modifier = Modifier.padding(start = 8.dp)) { EuLabel(if (st.climateBusy) "Getting 30 years…" else "Get it (one large request)") }
+                    st.climateProblem?.let { Text(it, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = scheme.error) }
                 }
             }
         }
@@ -866,11 +939,10 @@ private fun PlacePage(
 
         // Radar round this place — on every device, for every place (the map page reaches anywhere else).
         Fold("Radar", "What has fallen within $RADAR_KM km, measured, the last two hours", key = "main-radar") {
-            val host = LocalHost.current
             RadarView(store, place, store.places, f.zone, onMap = if (host.hasMap) onMap else null)
         }
 
-        Fold("Around here", "The eight compass points 100 km away, hour by hour", key = "main-around") {
+        Fold("Nearby, 100 km around", "The forecast at the eight compass points 100 km away, hour by hour", key = "main-around") {
             AroundContent(store, place, f.zone)
         }
 
@@ -878,7 +950,7 @@ private fun PlacePage(
         val fetchedLocal = java.time.Instant.ofEpochMilli(f.fetchedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
         Fold(
             "Source",
-            "${store.source?.title ?: "Best match of models"} via Open-Meteo" + (if (f.elevation.isNaN()) "" else " · grid point ${coords(f.gridLat, f.gridLon)}, ${f.elevation.toInt()} m") + " · fetched ${clock(fetchedLocal)}",
+            "${store.source?.title ?: com.eumeter.euweather.core.AUTO_MODEL_LONG} via Open-Meteo" + (if (f.elevation.isNaN()) "" else " · grid point ${coords(f.gridLat, f.gridLon)}, ${f.elevation.toInt()} m") + " · fetched ${clock(fetchedLocal)}",
             key = "main-source",
         ) {
             ForecastFacts(store, place, f)
@@ -915,7 +987,7 @@ internal fun LineChips(store: Store) {
     ChipRow(Modifier.padding(vertical = 2.dp)) {
         for (l in Line.entries) androidx.compose.material3.FilterChip(
             selected = l in store.lines, onClick = { store.setLine(l, l !in store.lines) },
-            label = { EuLabel(if (l == Line.SPREAD) "How sure" else l.title) },
+            label = { EuLabel(if (l == Line.SPREAD) "Likely range" else l.title) },
         )
     }
 }
@@ -968,3 +1040,89 @@ internal fun clockText(hour: Int, minute: Int, h24: Boolean): String {
 /** The graph's hour ticks: "06", or "6a". */
 internal fun hourTickText(hour: Int, h24: Boolean): String =
     if (h24) String.format(Locale.ROOT, "%02d", hour) else "${if (hour % 12 == 0) 12 else hour % 12}${if (hour < 12) "a" else "p"}"
+
+/**
+ * THE COMING HOURS AS A STRIP (2026-11-22: "tomorrow afternoon" needed the
+ * graph read): the next day's hours side by side — the time, the sky, the
+ * temperature, and the chance of rain in the hour that follows (its amount
+ * where the service gives no chance). It scrolls sideways; a tap on an hour
+ * reads it in the header above, as a tap on the graph does ([look] is the
+ * hour looked at). Under it, what the figures are and whose — the rule that
+ * every claim carries its source.
+ */
+@Composable
+private fun HourStrip(f: Forecast, now: Int, look: Int?, units: com.eumeter.euweather.core.Units, colors: GraphColors, clock: (LocalDateTime) -> String, onPick: (Int) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val cells = remember(f, now, units) { hourStrip(f, now, units) }
+    if (cells.size < 2) return
+    androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(top = 6.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+        items(cells.size, key = { cells[it].index }) { k ->
+            val c = cells[k]
+            val on = c.index == look || (look == null && c.index == now)
+            Column(
+                Modifier.clip(RoundedCornerShape(12.dp)).background(if (on) scheme.surfaceVariant.copy(alpha = 0.6f) else Color.Transparent)
+                    .clickable(role = Role.Button, onClickLabel = "Read this hour") { onPick(c.index) }
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .semantics(mergeDescendants = true) {},
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val small = MaterialTheme.typography.labelMedium
+                Text(if (c.index == now) "Now" else clock(c.time), style = small, color = if (on) scheme.primary else scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                SkyGlyph(c.sky, colors.warmA, colors.warmB, colors.rain, Modifier.padding(vertical = 3.dp).size(26.dp), night = c.night)
+                Text(units.temp(c.temp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
+                // Always a line here, so the hours stand level whether or not rain is said.
+                Text(c.rain.ifEmpty { " " }, style = small, color = colors.rain.copy(alpha = if (c.likely) 1f else 0.45f), maxLines = 1, softWrap = false)
+            }
+        }
+    }
+    Text(
+        "Each hour: sky, temperature, chance of rain in the hour after (≥ 0.1 mm). The forecast's hourly figures, Open-Meteo. Tap an hour to read it.",
+        Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+    )
+}
+
+/**
+ * NOW, IN PLAIN FIGURES (2026-11-22: UV, humidity, pressure and the air were
+ * only ever graph strips, off until found): wind, humidity, dew point, UV,
+ * pressure, cloud, the air, the sun's times — the forecast's own value for
+ * the hour, never an average. Each figure that has a line on the graph is a
+ * button: a tap draws that line (again: takes it away), and the figure's
+ * frame is in the accent while it is drawn. The air is one more request,
+ * made when its figure is first tapped. They wrap; nothing is cut at any
+ * width or text size.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun NowBlock(f: Forecast, i: Int, at: Float, looking: Boolean, units: com.eumeter.euweather.core.Units, air: Air?, store: Store, clock: (LocalDateTime) -> String) {
+    val scheme = MaterialTheme.colorScheme
+    val figures = nowFigures(f, i, at, units, air, clock)
+    if (figures.isEmpty()) return
+    Text(
+        if (looking) "At ${clock(f.hourly.time[i])}" else "Now", Modifier.padding(start = 8.dp, top = 8.dp, bottom = 4.dp),
+        style = MaterialTheme.typography.labelLarge, color = if (looking) scheme.primary else scheme.onSurfaceVariant,
+    )
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for (fig in figures) {
+            val drawn = fig.line != null && fig.line in store.lines
+            val shape = RoundedCornerShape(12.dp)
+            Column(
+                Modifier.clip(shape).background(scheme.surfaceVariant.copy(alpha = 0.32f))
+                    .then(if (drawn) Modifier.border(1.dp, scheme.primary, shape) else Modifier)
+                    .then(if (fig.line != null) Modifier.clickable(role = Role.Switch, onClickLabel = if (drawn) "Take ${fig.name} off the graph" else "Draw ${fig.name} on the graph") { store.setLine(fig.line, !drawn) } else Modifier)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .semantics(mergeDescendants = true) {},
+            ) {
+                Text(fig.name, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                Text(fig.value, style = MaterialTheme.typography.bodyLarge, maxLines = 1, softWrap = false)
+                if (fig.more.isNotEmpty()) Text(fig.more, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+    Text(
+        "The forecast's figures for this hour, Open-Meteo (air: Copernicus, European index). Tap one to draw it on the graph.",
+        Modifier.padding(start = 8.dp, end = 8.dp, top = 4.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+    )
+}

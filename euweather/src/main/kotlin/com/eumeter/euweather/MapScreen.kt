@@ -127,7 +127,7 @@ private class Prediction(val patch: Patch, val motion: Motion, val base: RadarFr
 internal fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (Place) -> Unit, onClimate: (Place) -> Unit) {
     val zone = shown?.zone
     val ctx = LocalContext.current
-    val h24 = remember { DateFormat.is24HourFormat(ctx) }
+    val h24 = store.h24(DateFormat.is24HourFormat(ctx))
     val dark = LocalDark.current
     var frames by remember { mutableStateOf<List<RadarFrame>>(emptyList()) }
     var fetchedAt by remember { mutableStateOf(0L) }

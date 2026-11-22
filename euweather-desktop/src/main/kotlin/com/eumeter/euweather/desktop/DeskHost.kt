@@ -32,10 +32,12 @@ import java.util.Locale
  *  - A table is saved through the system's own save dialog; there is no
  *    share sheet.
  */
-class DeskHost(private val back: DeskBack) : WeatherHost {
+class DeskHost(private val back: DeskBack, private val store: Store? = null) : WeatherHost {
     override val device = "computer"
     override val pointer = true
-    override val is24Hour: Boolean = is24HourHere()
+    private val system24 = is24HourHere()
+    /** The locale's own clock, unless the person chose one in euweather (Settings › Units). */
+    override val is24Hour: Boolean get() = store?.h24(system24) ?: system24
     override val background = false
     override val canLocate = false
     override val hasMap = false
@@ -52,7 +54,8 @@ class DeskHost(private val back: DeskBack) : WeatherHost {
     override fun notificationsBlocked() = false
 
     override fun forecastKept(store: Store, place: Place, f: Forecast) {
-        if (place.page == store.selected?.page) DeskTelling.tell(store, f, is24Hour)
+        // Notices are about the HOME place (Places chooses it), whichever page is being looked at.
+        if (place.page == store.home?.page) DeskTelling.tell(store, f, is24Hour)
     }
 
     @Composable override fun Back(enabled: Boolean, onBack: () -> Unit) = back.Register(enabled, onBack)
@@ -132,7 +135,7 @@ object DeskTelling {
         if (nowF.isNaN()) return
         val due = alertsDue(f, nowF.toInt(), store.tellRain, store.tellFrost, store.conditions, store.units) { clockText(it.hour, it.minute, h24) }
             .filterNot { store.told(it) }
-        val place = store.selected?.name.orEmpty()
+        val place = store.home?.name.orEmpty()
         for (a in due) {
             DeskNotify.post(a.title, listOf(a.text.trimEnd('.'), place).filter { it.isNotBlank() }.joinToString(" · "))
             store.markTold(a)

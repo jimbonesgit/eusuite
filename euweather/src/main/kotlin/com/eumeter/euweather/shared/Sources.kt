@@ -53,7 +53,7 @@ fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
         item { Header("Source and numbers", onDone) }
         item {
-            Fold("Where this forecast comes from", "${source?.title ?: "Best match of models"} via Open-Meteo · fetched ${stamp(f.fetchedAt)}", initiallyOpen = true, key = "source-where") {
+            Fold("Where this forecast comes from", "${source?.title ?: com.eumeter.euweather.core.AUTO_MODEL_LONG} via Open-Meteo · fetched ${stamp(f.fetchedAt)}", initiallyOpen = true, key = "source-where") {
                 ForecastFacts(store, place, f)
             }
         }
@@ -114,7 +114,7 @@ fun SourceScreen(store: Store, place: Place, f: Forecast, runs: List<ModelRun>, 
                     },
                     first = 60.dp, look = { i -> RowLook(tint = if (hours[i] == now) nowTint else null) },
                     hiddenAtFirst = setOf("dir", "cloud", "hum", "dew", "hpa", "uv"), page = 30,
-                    about = listOf("euweather · ${place.name} · ${store.source?.title ?: "Best match"} via Open-Meteo (${OpenMeteo.ATTRIBUTION}, CC BY 4.0)", "Fetched ${stamp(f.fetchedAt)} · rain = the hour starting at the time shown"),
+                    about = listOf("euweather · ${place.name} · ${store.source?.title ?: com.eumeter.euweather.core.AUTO_MODEL} via Open-Meteo (${OpenMeteo.ATTRIBUTION}, CC BY 4.0)", "Fetched ${stamp(f.fetchedAt)} · rain = the hour starting at the time shown"),
                 )
             }
         }
@@ -141,7 +141,7 @@ internal fun ForecastFacts(store: Store, place: Place, f: Forecast) {
     }
     Facts(
         listOf(
-            "Model" to (source?.let { "${it.title} — ${it.about}" } ?: "Best match — $BEST_MATCH_ABOUT The service does not say which model each hour came from; choose one under Settings › Forecast from to know exactly."),
+            "Model" to (source?.let { "${it.title} — ${it.about}" } ?: "$BEST_MATCH_ABOUT The service does not say which model each hour came from; choose one under Settings › Forecast from to know exactly."),
             "Served by" to "${OpenMeteo.ATTRIBUTION} (CC BY 4.0), from the open data of the national weather services. No account, no key.",
             "Model grid point" to "${coords(f.gridLat, f.gridLon)}${if (f.elevation.isNaN()) "" else ", ${f.elevation.roundToInt()} m above sea level"} — the forecast is for this cell of the model, the nearest to the place.",
             "Place asked" to "${coords(place.lat, place.lon)} (${place.name}; rounded to two decimals, about a kilometre, before sending)",
