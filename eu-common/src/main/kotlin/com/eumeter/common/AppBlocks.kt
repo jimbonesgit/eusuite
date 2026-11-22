@@ -394,8 +394,9 @@ object AppBlocks {
     /**
      * A firm block's emergency end, counting down: begun at [startedAt],
      * done after [waitS] seconds. Plain state, so euhome's screen and the
-     * book read the same rule. Leaving the screen or "Keep the block"
-     * drops it; nothing is kept.
+     * book read the same rule. Leaving the screen for something else or
+     * "Keep the block" drops it (the screen going dark does not); nothing
+     * is kept.
      */
     data class EmergencyWait(val startedAt: Long, val waitS: Int = EMERGENCY_WAIT_S) {
         /** Whole seconds still to wait, rounded up (0 = done). */

@@ -112,6 +112,13 @@ class EditorPlace(
 }
 
 /**
+ * The open editor's say on Back: set while an editor is on screen; the shell's
+ * Back calls it first, and true means "I asked, stay". (Shared code has no
+ * Back key of its own: the phone's is the Activity's, the desktop's a key.)
+ */
+object EditorLeave { @Volatile var ask: (() -> Boolean)? = null }
+
+/**
  * EUCLOCK'S EDITOR for one alarm, reminder or timer — eumeter's (written
  * through eumeter's door; eumeter's engine re-arms from it) or, without
  * eumeter, euclock's own. [item] null = a new one of [kind]. ONE EDITOR on
@@ -152,11 +159,32 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
     var problem by remember { mutableStateOf<String?>(null) }
     val manager = item?.manager == true
 
+    // LEAVING WITH CHANGES ASKS (before 2026-11-22 Back, the bar's arrow and Cancel all threw a half-set alarm away).
+    // "Changed" = anything differs from what the editor opened with; an untouched editor still leaves at once.
+    fun fields(): List<Any?> = listOf(name, times, alarmItems, message, sound, snooze, armed, text, timerMode, length)
+    val opened = remember { fields() }
+    var leaving by remember { mutableStateOf(false) }
+    val leave = { if (fields() != opened) leaving = true else onBack() }
+    // the shell's own Back (the phone's key, the desktop's Esc) asks here first
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val ask = { if (fields() != opened) { leaving = true; true } else false }
+        EditorLeave.ask = ask
+        onDispose { if (EditorLeave.ask === ask) EditorLeave.ask = null }
+    }
+    if (leaving) com.eumeter.look.EuConfirm(
+        title = "Leave without saving?",
+        confirm = "Leave",
+        onConfirm = { leaving = false; onBack() },
+        onDismiss = { leaving = false },
+        text = "What you changed here hasn't been saved.",
+        dismiss = "Keep editing",
+    )
+
     val title = when {
         item == null -> when (kind) { Kind.ALARM -> "New alarm"; Kind.REMINDER -> "New reminder"; Kind.TIMER -> "New timer" }
         else -> itemTitle(item)
     }
-    EuTopBar(title, onBack = onBack) {
+    EuTopBar(title, onBack = leave) {
         if (item != null) IconButton(onClick = { deleting = true }) { EuDeleteIcon("Delete") }
     }
     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).imePadding()) {
@@ -234,7 +262,7 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
         }
     }
     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.End) {
-        TextButton(onClick = onBack) { EuLabel("Cancel") }
+        TextButton(onClick = leave) { EuLabel("Cancel") }
         Spacer(Modifier.padding(4.dp))
         FilledTonalButton(onClick = {
             // eumeter's own checks, word for word

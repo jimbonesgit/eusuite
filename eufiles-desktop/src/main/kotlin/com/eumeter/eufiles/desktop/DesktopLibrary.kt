@@ -447,10 +447,12 @@ class DesktopLibrary(private val scope: CoroutineScope, private val cfg: DeskCon
             lock.withLock {
                 withContext(Dispatchers.IO) {
                     busy = what
-                    val note = runCatching { block() }.getOrElse { problem = it.message ?: "That didn't work."; null }
+                    var failed: String? = null
+                    val note = runCatching { block() }.getOrElse { failed = it.message ?: "That didn't work."; null }
                     busy = null
                     browseVersion++
                     refreshNow()
+                    if (failed != null) problem = failed      // after the refresh, which clears `problem` first
                     lastNote = note
                 }
             }

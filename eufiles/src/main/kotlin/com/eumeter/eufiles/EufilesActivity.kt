@@ -413,7 +413,13 @@ class EufilesActivity : ComponentActivity() {
                 val tick: (String) -> Unit = { name -> done++
                     lib.progress(if (total > 0 && done <= total) "$verb %,d of %,d (%s) · %s".format(done, total, com.eumeter.ui.files.humanSize(bytes), name)
                         else "$verb %,d · %s".format(done, name)) }
-                val n = items.sumOf { storage.paste(it, into, move, tick) }
+                // one that fails stops the rest: say how far it got and where it stopped, not just the provider's words
+                var ok = 0
+                val n = items.sumOf { item ->
+                    runCatching { storage.paste(item, into, move, tick) }.getOrElse { e ->
+                        throw IllegalStateException("${if (move) "Moved" else "Copied"} $ok of ${items.size}, then stopped at “${item.name}”: ${e.message ?: "it couldn't be written"}")
+                    }.also { ok++ }
+                }
                 if (move) "Moved " + counted(items.size, "item") else "Copied " + counted(n, "file")
             }.let {}
         override fun renameItem(item: com.eumeter.ui.filesmanager.Item, newName: String) = lib.operate("Renaming…") { storage.rename(item, newName); "Renamed to $newName" }.let {}

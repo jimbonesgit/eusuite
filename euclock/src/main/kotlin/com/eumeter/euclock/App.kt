@@ -137,7 +137,9 @@ fun ClockApp(
         page = when (val p = page) { is Page.Run -> Page.History; is Page.Edit -> p.from; else -> Page.Home }
     }
     BackHandler(enabled = page != Page.Home || watchGrid.arranging || timerGrid.arranging) {
-        if (page == Page.Home) { watchGrid.arranging = false; timerGrid.arranging = false } else back()
+        if (page == Page.Home) { watchGrid.arranging = false; timerGrid.arranging = false }
+        else if (page is Page.Edit && EditorLeave.ask?.invoke() == true) Unit     // an editor with changes asks first
+        else back()
     }
 
     CompositionLocalProvider(LocalEuListMemory provides prefs.listMemory) {
@@ -186,6 +188,8 @@ fun ClockApp(
                             }
                         }
                     }
+                    // euclock rings these itself: anything that would stop the ring showing is said here, for as long as it is true
+                    if (eumeter == false && (tab == Tab.ALARMS || tab == Tab.TIMERS)) RingHealthBanner()
                     when (tab) {
                         Tab.CLOCK -> ClockTab(prefs.zones, { prefs.zones = it }, listing)
                         Tab.ALARMS -> AlarmsTab(listing, eumeter, ringing, open = { page = Page.Edit(it, it.kind) })

@@ -51,12 +51,19 @@ import kotlinx.coroutines.delay
 class BlockedActivity : ComponentActivity() {
     private var blockId by mutableStateOf("")
     private var pkg by mutableStateOf("")
-    /** The emergency end's countdown, while one runs (null = none). Leaving the screen drops it. */
+    /**
+     * The emergency end's countdown, while one runs (null = none). Leaving the
+     * screen for something else drops it; the screen going dark does not
+     * (Jim, 2026-11-22: "let the wait survive screen off" — a 5 or 15 minute
+     * wait could never finish on an ordinary screen timeout, which made the
+     * emergency end no end at all).
+     */
     private var emergency by mutableStateOf<AppBlocks.EmergencyWait?>(null)
 
     override fun onStop() {
         super.onStop()
-        emergency = null
+        val screenOn = getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+        if (screenOn) emergency = null
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -175,7 +182,7 @@ class BlockedActivity : ComponentActivity() {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "Every app opens again, and eumeter's record will say this block was ended early in an emergency. " +
-                            "Leaving this screen keeps the block.",
+                            "Opening anything else keeps the block. The screen may go dark while it counts.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

@@ -283,7 +283,7 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
 
 /** Escape = Back (the desktop's dismiss key, as eumeter desktop's LocalDismissHandler). */
 private fun Modifier.onEscape(back: () -> Unit): Modifier = this.onPreviewKeyEvent { e ->
-    if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { back(); true } else false
+    if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { if (com.eumeter.euclock.EditorLeave.ask?.invoke() != true) back(); true } else false
 }
 
 /** Settings: the theme, the own engine's notifications, and which engine is in charge. */

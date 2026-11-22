@@ -371,11 +371,14 @@ class Library(private val ctx: Context, private val scope: CoroutineScope) {
         lock.withLock {
             withContext(Dispatchers.IO) {
                 busy = what
-                val note = runCatching { block(saf) }.getOrElse { problem = it.message ?: "That didn't work."; null }
+                var failed: String? = null
+                val note = runCatching { block(saf) }.getOrElse { failed = it.message ?: "That didn't work."; null }
                 busy = null
                 opVersion++
                 refreshNow()
-                if (note != null) problem = null
+                // refreshNow() starts by clearing `problem`, which used to wipe this operation's own failure before
+                // it was ever drawn (disk full, a name taken, a provider refusing: nothing said). It is set after.
+                if (failed != null) problem = failed else if (note != null) problem = null
                 lastNote = note
             }
         }

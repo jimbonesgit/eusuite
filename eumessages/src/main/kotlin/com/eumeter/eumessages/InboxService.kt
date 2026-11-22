@@ -392,6 +392,7 @@ class InboxService : NotificationListenerService() {
 
         /** Opens the conversation in its own app (the thread itself while its notification lives, otherwise the app). */
         fun open(context: Context, pkg: String, key: String): Boolean {
+            if (pkg == Sms.PKG) return handOff(context, pkg, key, "")      // no such package: the phone's SMS app, at this number
             val pi = live[liveKey(pkg, key)]?.open
             if (pi != null) {
                 try {
@@ -457,6 +458,17 @@ class InboxService : NotificationListenerService() {
          * With nothing to hand over, just opens the conversation.
          */
         fun handOff(context: Context, pkg: String, key: String, text: String): Boolean {
+            // Texts brought in while another app is the phone's SMS app are filed under eumessages' own name for
+            // them (Sms.PKG), which is no package: the words go to the phone's SMS app, addressed to the number.
+            if (pkg == Sms.PKG) {
+                val addr = runCatching { Store.get(context).convByKey(pkg, key)?.addr }.getOrNull().orEmpty()
+                if (addr.isBlank()) return false
+                val send = Intent(Intent.ACTION_SENDTO, android.net.Uri.fromParts("smsto", addr, null))
+                    .putExtra("sms_body", text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val theirs = runCatching { android.provider.Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
+                if (theirs != null && theirs != context.packageName) send.setPackage(theirs)
+                return runCatching { context.startActivity(send) }.isSuccess
+            }
             // A conversation started here (under New) that its app has not yet named: the app's own link to that number's chat.
             if (key.startsWith("t:")) {
                 val addr = runCatching { Store.get(context).convByKey(pkg, key)?.addr }.getOrNull().orEmpty()

@@ -966,9 +966,25 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
     val elsewhere = loaded(store, id, initial = emptyList()) { store.conv(id)?.let { store.samePerson(it) }.orEmpty() }
     // Being looked at IS being read HERE. In the app it came from it stays unread — the other side is told
     // nothing — unless the person presses "mark read there" or has chosen that as the rule.
-    DisposableEffect(id) { store.openConv = id; Notifier.cancel(context, id); onDispose { store.openConv = -1 } }
-    LaunchedEffect(id, conv.unread) {
-        if (conv.unread > 0) {
+    // …and only while it IS looked at: with the app left (Home, another app, the screen off) this conversation is
+    // not open, so what arrives then counts and notifies like any other. (It used to stay "open" until the screen
+    // was disposed: a text for the thread last read came in without a sound.)
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var inFront by remember { mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) }
+    DisposableEffect(id, lifecycle) {
+        val watch = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> inFront = true
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> { inFront = false; if (store.openConv == id) store.openConv = -1 }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(watch)
+        onDispose { lifecycle.removeObserver(watch); if (store.openConv == id) store.openConv = -1 }
+    }
+    LaunchedEffect(id, inFront) { if (inFront) { store.openConv = id; Notifier.cancel(context, id) } }
+    LaunchedEffect(id, conv.unread, inFront) {
+        if (inFront && conv.unread > 0) {
             // what eumessages carries itself is read where the app keeps it; anything else only by the person's rule (Reading)
             withContext(Dispatchers.IO) { Reading.markRead(context, store, conv) }
         }
@@ -1081,7 +1097,7 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
                     when { p.waiting -> "Its time came, and it could not go from here"; left < 90 -> "Goes in $left s"; else -> "Goes ${momentLabel(context, p.due)}" },
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (p.waiting) TextButton(onClick = { if (InboxService.handOff(context, conv.pkg, conv.key, p.text)) scope.launch(Dispatchers.IO) { store.removePending(p.id) } }) { EuLabel("Send in $app") }
+                if (p.waiting) TextButton(onClick = { if (InboxService.handOff(context, conv.pkg, conv.key, p.text)) scope.launch(Dispatchers.IO) { store.removePending(p.id) } else chips.say("$app didn't open, so nothing was sent. It is kept here.") }) { EuLabel("Send in $app") }
                 else if (left >= 90) TextButton(onClick = { scope.launch(Dispatchers.IO) { store.removePending(p.id); Later.arm(context) }; goNow(p.text) }) { EuLabel("Send now") }
                 TextButton(onClick = {
                     // taken back: the words return to the composer if it is empty, and are never lost otherwise
@@ -1139,6 +1155,7 @@ private fun ThreadBody(store: Store, conv: Conv, openOther: (Long) -> Unit, back
                         onClick = {
                             if (canReply) send(draft.trim())
                             else if (InboxService.handOff(context, conv.pkg, conv.key, draft.trim())) draft = ""
+                            else chips.say("$app didn't open, so nothing was sent. Your words are still here.")
                         },
                         onLongClick = { if (ready) sendMenu = true },      // held: the same choice of when it goes
                     ),

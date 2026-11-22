@@ -773,10 +773,17 @@ private fun ThreadPane(store: Store, bus: Bus?, link: Link?, id: Long, send: (Co
         LaunchedEffect(failure) { if (failure != null && draft.isBlank()) draft = store.conv(id)?.draft.orEmpty() }
         val viaPhone = remember(v, id) { link?.web?.canSend(conv) != true && link?.canSend(conv) == true }
         // open here = seen here: the count goes, and so does whatever the desktop still shows for it
+        // …but only while the window is in front: hidden (closed to keep listening) or behind another window, the
+        // conversation is not open, so what arrives counts and notifies like any other.
+        val inFront = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(id, msgs.size, inFront) {
+            if (inFront) {
+                store.openConv = id
+                if (conv.unread > 0) { store.markRead(id); link?.read(conv) }
+                bus?.seen(id)
+            } else if (store.openConv == id) store.openConv = -1
+        }
         LaunchedEffect(id, msgs.size) {
-            store.openConv = id
-            if (conv.unread > 0) { store.markRead(id); link?.read(conv) }
-            bus?.seen(id)
             link?.wantFace(conv)
             if (rows.isNotEmpty()) list.scrollToItem(rows.size - 1)
         }

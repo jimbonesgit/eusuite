@@ -743,8 +743,15 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             NameDialog(if (file) "New file" else "New folder", name, { name = it }, if (file) "Make" else "Make",
                 ok = name.text.isNotBlank() && '/' !in name.text, onDismiss = { asking = null }) {
                 asking = null; val n = name.text.trim()
-                if (file) lib.newFile(loc, n) else lib.newFolder(loc, n)
-                prefs.did("Made “$n”") { lib.trashItems(listOf(Item(childLoc(loc, n), n, !file))) }
+                // A name already here makes nothing — and an Undo offered for it would bin what was there before
+                // (a linked folder hands back the existing one without a word). So: said, and nothing registered.
+                val there = listing?.getOrNull().orEmpty().firstOrNull { it.name.equals(n, ignoreCase = true) }
+                if (there != null) lib.problem = "“${there.name}” is already here."
+                else {
+                    if (file) lib.newFile(loc, n) else lib.newFolder(loc, n)
+                    // a dot-name may be hidden from this listing, so its being new can't be known: no Undo for it
+                    if (!n.startsWith(".")) prefs.did("Made “$n”") { lib.trashItems(listOf(Item(childLoc(loc, n), n, !file))) }
+                }
             }
         }
         "rename" -> targets.singleOrNull()?.let { it0 ->
@@ -753,8 +760,14 @@ internal fun BrowseScreen(lib: FilesHost, prefs: UiPrefs, loc: Loc, clip: Clip?,
             var name by remember(it0) { mutableStateOf(TextFieldValue(it0.name, TextRange(0, stem))) }
             NameDialog("Rename", name, { name = it }, "Rename", ok = name.text.isNotBlank() && name.text != it0.name && '/' !in name.text,
                 onDismiss = { asking = null }) {
-                asking = null; selected = emptySet(); val n = name.text.trim(); lib.renameItem(it0, n)
-                prefs.did("Renamed to “$n”") { lib.renameItem(it0.copy(loc = childLoc(parentOf(it0.loc) ?: loc, n), name = n), it0.name) }
+                asking = null; selected = emptySet(); val n = name.text.trim()
+                // a taken name renames nothing: said, and no Undo that would act on the other file
+                val taken = listing?.getOrNull().orEmpty().firstOrNull { it.loc != it0.loc && it.name.equals(n, ignoreCase = true) }
+                if (taken != null) lib.problem = "“${taken.name}” is already here."
+                else {
+                    lib.renameItem(it0, n)
+                    prefs.did("Renamed to “$n”") { lib.renameItem(it0.copy(loc = childLoc(parentOf(it0.loc) ?: loc, n), name = n), it0.name) }
+                }
             }
         } ?: run { asking = null }
         "delete" -> {
