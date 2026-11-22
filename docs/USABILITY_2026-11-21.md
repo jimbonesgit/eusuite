@@ -1024,11 +1024,13 @@ has been run on a phone or a desktop. Commits are on main.
 | eulock | 1115893 | U13, U14 (show the words; not "make new words"), U15, U16, U36–U43, U79 (eulock), U103–U106 |
 | eumessages | f06171c | U8, U17 (no MMS sending), U22 (no group names), U23–U27, U79 (eumessages), U94–U97 |
 | euview on the desktop | 73722c6 | U75 (PDF and media not yet) |
+| The renames: eulock → eusafe, euclock → eutime | a7f78b7 | U80 |
+| PDF pages in desktop euview (the system's poppler tools) | see git log, "euview on the desktop opens PDFs" | U75 |
 
 Already fixed before this pass started: U5.
 
-**In progress:** the renames eulock → eusafe and euclock → eutime (U80), and
-PDF pages in desktop euview (poppler tools, nothing bundled).
+From here on this file says eusafe and eutime for what the items above call
+eulock and euclock; the items themselves are left as written on the day.
 
 **The sweep for F1–F6** was each round's main instruction. What it found
 beyond the numbered items is in each commit message; in short: about thirty
