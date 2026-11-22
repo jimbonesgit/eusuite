@@ -67,6 +67,18 @@ for app in "${APPS[@]}"; do
   else DEB_APPS+=("$app"); fi
 done
 
+# THE PASSWORD IS ASKED FOR FIRST (Jim, 2026-11-22), not minutes in, after
+# the build: enter it once at the start and walk away. sudo forgets after a
+# while, so it is kept awake quietly until this script ends. eubrowser and
+# eumail need no password; a run of only those asks for none.
+if [ "${#DEB_APPS[@]}" -gt 0 ] || [ "$WANT_EUOFFICE" = 1 ]; then
+  echo "The installs need your password; asking now so the rest can run unattended."
+  sudo -v
+  ( while kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null || exit; sleep 50; done ) &
+  SUDO_KEEPALIVE=$!
+  trap 'kill "$SUDO_KEEPALIVE" 2>/dev/null || true' EXIT
+fi
+
 if [ "${#DEB_APPS[@]}" -gt 0 ]; then
   TASKS=()
   for app in "${DEB_APPS[@]}"; do TASKS+=(":$(module_of "$app"):packageDeb"); done
