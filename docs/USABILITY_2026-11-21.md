@@ -1006,17 +1006,122 @@ So F1–F6 are swept in every app, beyond the numbered items.
   not a second empty app); old `eu://euclock/…` links, desktop data folders
   and socket names keep being read under the old name.
 
-## Status of the numbered items
+## Status of the numbered items (2026-11-22, evening)
 
-- **Built 2026-11-22 (b36bd7d), compiled, not run on a device:** U1, U2, U3,
-  U4, U6, U7, U10.
-- **Already fixed by another round before this one started:** U5 (the notice
-  host is `#act-chips`).
-- Everything else: open; later entries are added here as they are built.
+Everything below is compiled and unit-tested where it says so, and NOTHING
+has been run on a phone or a desktop. Commits are on main.
+
+| Round | Commit | Items |
+|---|---|---|
+| The small trust-breaking ones | b36bd7d | U1, U2, U3, U4, U6, U7, U10 |
+| Install scripts | f91a894 | U82 (comment only), U90, U91, U127 |
+| euhome, desktop search keywords | 643ca7e | U44–U48, U77, U107–U109 |
+| euclock | 3cc1f77 | U20, U56, U57 (tile), U58–U62, U76, U79 (euclock), U113, U115 |
+| euweather | 8e68cf9 | U49–U55, U110–U112 |
+| eumaps | 7023ecd | U18, U19, U28–U33, U34 (label only), U35, U78, U79 (eumaps), U98–U101 |
+| euview | bf16dac | U9, U21 (no crop / set as), U70–U74 (no CSV cells, 1 MB limit kept), U121–U124 |
+| eufiles | 6cee888 | U63–U69, U79 (eufiles), U117, U118, U119 (partly), U120 |
+| eulock | 1115893 | U13, U14 (show the words; not "make new words"), U15, U16, U36–U43, U79 (eulock), U103–U106 |
+| eumessages | f06171c | U8, U17 (no MMS sending), U22 (no group names), U23–U27, U79 (eumessages), U94–U97 |
+| euview on the desktop | 73722c6 | U75 (PDF and media not yet) |
+
+Already fixed before this pass started: U5.
+
+**In progress:** the renames eulock → eusafe and euclock → eutime (U80), and
+PDF pages in desktop euview (poppler tools, nothing bundled).
+
+**The sweep for F1–F6** was each round's main instruction. What it found
+beyond the numbered items is in each commit message; in short: about thirty
+silent failures in eumessages, ten in euhome, the same again across euclock,
+euweather, eufiles, euview and eulock now end in a sentence on screen; editors
+and half-set forms in euclock, euweather, eufiles, euview and eumessages
+survive turning the phone and the process being ended; every list row that
+had only a long press has a menu; every app has launcher shortcuts.
+
+### Open: not built
+
+- **U11, U12** published builds and an update channel for eubrowser, eumail,
+  euoffice. Untouched: the biggest remaining item for anyone but Jim.
+- **U81** eumail's own Google / Microsoft sign-in clients; **U82** phone
+  telemetry off (only the false comment was corrected); **U83–U89, U92, U93**
+  the layer apps' smaller items; **U125, U126**.
+- **U14** "Make new recovery words": every key derives from the words, so it
+  needs its own design. "Show my recovery words" is built.
+- **U17** sending picture texts, and fetching a received one (the line in the
+  conversation can only say one arrived). **U22** Signal group names (the
+  messages carry only the group's key).
+- **U32** real driving directions (the Google Maps hand-off is built).
+- **U57** keep every stopwatch run by default: NOT changed, because the
+  euclock redesign records Jim saying "don't need history of every
+  stopwatch and timer by default".
+- **U102** eumaps' interface in other languages: about 600 strings in 8
+  files; several days plus the translations.
+- **U114, U116** a vibration setting (lives in the ring service) and ring
+  sound out from behind "More" (eumeter's shared alarm fields); a number
+  keyboard for the full editor's time box (ui-core's `QuietField`).
+- euview: crop and "set as" for pictures, CSV cell editing, a larger edit
+  limit. Desktop euview: audio / video, HEIC / AVIF, animated pictures.
+- euhome: a "test blocking" button, battery-optimisation guidance, one "turn
+  everything off". eumeter's own End for a gentle block still ends it at
+  once (it is in `app/`), and eumeter's words for a stalled blocking service
+  still say "switched off".
+- Part 6 (expected and absent) is otherwise as listed.
+
+### Waiting on Jim
+
+1. **eumaps:** should the list follow the map when panning in both cases, or
+   never? Is Call / Website / Save on a second line under the strip
+   acceptable (seven buttons don't fit a narrow phone)?
+2. **euclock:** the gear now holds Data, Earlier runs and Arrange, which
+   FAMILY_UI reserves for settings: keep, or another home? Keep every run by
+   default after all?
+3. **euweather:** the graph now sits about a screen down, under the strip and
+   the Now block (the Now block could fold). Picking out one model line is
+   gone with "Compare models". The new plain labels want a look.
+4. **eulock:** "phone PIN" was read as eulock's own PIN, not Android's screen
+   lock.
+5. **eumessages:** with Signal linked, Signal and eumessages both notify for
+   one-to-one text: silence which? A one-to-one Signal picture lands in a
+   second conversation for that person. Groups muted in Signal no longer
+   appear. Offer the SMS role before picture texts can be fetched? A Signal
+   message that can never be opened is now counted and let go (it was
+   redelivered for ever).
+6. **euview:** write access to Places folders, so pictures there can be
+   deleted and rotated in place? **eufiles:** two permissions for a
+   copy-progress notification? A menu on grid tiles too?
+7. **euhome:** close eumeter's instant End for gentle blocks the same way?
 
 ## Device checks for Jim
 
-Nothing here was run. These are the ones where reading could not settle it:
+Nothing here was run. First, what the builds of 2026-11-22 need seen on
+hardware (each round's commit message has the detail):
+
+- **eumessages:** read a thread, press Home, have a text sent to it: it must
+  notify. Airplane mode: "Not sent", then Retry. Hand a text and a picture to
+  WhatsApp. A real picture text as the SMS app. Save / share a picture.
+  Search, tap a hit. Delete, Undo.
+- **eulock:** first run (cancel the fingerprint prompt too). The PIN's time on
+  the lock screen. Add a fingerprint in Android, then open with the PIN. The
+  autofill sheet with a PIN. Export.
+- **euclock:** an alarm in four taps and its chip. An assistant's "set an
+  alarm" / "set a timer". Save above the keyboard. The red banner with
+  notifications refused. A zone change.
+- **euweather:** swipe against hold-and-drag on the graph. The widget staying
+  on the home place. First run with location refused.
+- **eufiles:** turn the phone mid-copy; cancel a big copy; attach one and
+  several files from another app; WhatsApp files in Recent; New folder with a
+  taken name.
+- **euview:** type, press Home, end the app, reopen. The same for a PDF
+  annotation. Rotate a camera photo.
+- **euhome:** a 5-minute emergency wait across the screen going dark. App
+  blocking switched off mid-block. Opening euhome cold.
+- **eumaps:** first open with location refused; the filter line and Clear;
+  Back through route, card, search; a navigation link from another app.
+- **Desktop:** menu search for "weather", "clock", "password", "viewer";
+  euview from the file manager twice (one process, two windows); type in a
+  text file, kill euview, reopen.
+
+Then the ones where reading could not settle the original finding:
 
 - U6: a 5-minute emergency wait across a screen timeout.
 - U20: the alarm time box's keyboard (letters or digits) and whether the
