@@ -13,9 +13,8 @@ import app.k9mail.legacy.mailstore.MessageListRepository
 import app.k9mail.legacy.mailstore.MessageMapper
 import app.k9mail.legacy.message.controller.MessageReference
 import com.fsck.k9.controller.MessagingController
-import com.fsck.k9.mail.Flag
-import net.thunderbird.core.android.account.LegacyAccount
-import net.thunderbird.core.android.account.LegacyAccountManager
+import net.thunderbird.core.common.mail.Flag
+import net.thunderbird.core.android.account.LegacyAccountDto
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -72,7 +71,7 @@ class EumailFamilyProvider : ContentProvider() {
 
     private val controller get() = DI.get(MessagingController::class.java)
 
-    private fun accountOf(ref: MessageReference): LegacyAccount? = accounts.firstOrNull { it.id.toString() == ref.accountUuid.toString() }
+    private fun accountOf(ref: MessageReference): LegacyAccountDto? = accounts.firstOrNull { it.uuid == ref.accountUuid }
 
     /** Every unread mail in the thread of each [ids] (a thread's newest mail, as the seam names it) read. */
     private fun markThreadsRead(ids: List<String>): ArrayList<String> {
@@ -82,12 +81,12 @@ class EumailFamilyProvider : ContentProvider() {
             val acct = accountOf(ref) ?: continue
             // the thread's unread mails: the same thread root as the named mail, in its folder
             val unread = repository.getMessages(
-                acct.id,
+                acct.uuid,
                 "messages.read = 0 AND messages.deleted = 0 AND messages.empty = 0 AND messages.folder_id = ? AND threads.root = " +
                     "(SELECT t.root FROM threads t JOIN messages m ON t.message_id = m.id WHERE m.folder_id = ? AND m.uid = ?)",
                 arrayOf(ref.folderId.toString(), ref.folderId.toString(), ref.uid),
                 "date DESC",
-                MessageMapper { m -> MessageReference(acct.id, m.folderId, m.messageServerId) },
+                MessageMapper { m -> MessageReference(acct.uuid, m.folderId, m.messageServerId) },
             )
             for (r in unread) {
                 controller.setFlag(acct, r.folderId, r.uid, Flag.SEEN, true)
@@ -109,12 +108,12 @@ class EumailFamilyProvider : ContentProvider() {
         return changed
     }
 
-    private val accounts get() = DI.get(LegacyAccountManager::class.java).findAll()
+    private val accounts get() = com.fsck.k9.Preferences.getPreferences().getAccounts()
     private val repository get() = DI.get(MessageListRepository::class.java)
 
     private fun accountsJson(): JSONArray = JSONArray().also { a ->
         for (acct in accounts) a.put(
-            JSONObject().put("id", acct.id.toString()).put("name", acct.name ?: acct.email).put("address", acct.email)
+            JSONObject().put("id", acct.uuid).put("name", acct.name ?: acct.email).put("address", acct.email)
                 .put("folders", JSONArray().apply {
                     acct.inboxFolderId?.let { put(JSONObject().put("id", it.toString()).put("name", "Inbox").put("inbox", true)) }
                     acct.archiveFolderId?.let { put(JSONObject().put("id", it.toString()).put("name", "Archive").put("inbox", false)) }
@@ -123,11 +122,11 @@ class EumailFamilyProvider : ContentProvider() {
     }
 
     /** One row as the seam names it. */
-    private fun mapper(acct: LegacyAccount) = MessageMapper { m ->
+    private fun mapper(acct: LegacyAccountDto) = MessageMapper { m ->
         val from = m.fromAddresses.firstOrNull()
         JSONObject()
-            .put("id", MessageReference(acct.id, m.folderId, m.messageServerId).toIdentityString())
-            .put("account", acct.id.toString()).put("folder", m.folderId.toString())
+            .put("id", MessageReference(acct.uuid, m.folderId, m.messageServerId).toIdentityString())
+            .put("account", acct.uuid).put("folder", m.folderId.toString())
             .put("subject", m.subject.orEmpty())
             .put("from", from?.personal ?: from?.address.orEmpty()).put("address", from?.address.orEmpty())
             .put("preview", if (m.preview.isPreviewTextAvailable) m.preview.previewText else "")
@@ -137,11 +136,11 @@ class EumailFamilyProvider : ContentProvider() {
     }
 
     /** The folders to read, per account: the chosen ones, or each account's Inbox. */
-    private fun folders(only: List<String>?): List<Pair<LegacyAccount, Long>> = accounts.flatMap { acct ->
+    private fun folders(only: List<String>?): List<Pair<LegacyAccountDto, Long>> = accounts.flatMap { acct ->
         if (only == null) listOfNotNull(acct.inboxFolderId?.let { acct to it })
         else only.mapNotNull { id ->
             val (a, f) = id.split('/', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNull null
-            if (a == acct.id.toString()) f.toLongOrNull()?.let { acct to it } else null
+            if (a == acct.uuid) f.toLongOrNull()?.let { acct to it } else null
         }
     }
 
@@ -149,9 +148,9 @@ class EumailFamilyProvider : ContentProvider() {
         val rows = ArrayList<JSONObject>()
         var unread = 0
         for ((acct, folder) in folders(only)) {
-            rows += repository.getThreadedMessages(acct.id, "messages.folder_id = ?", arrayOf(folder.toString()), "date DESC", mapper(acct)).take(max)
+            rows += repository.getThreadedMessages(acct.uuid, "messages.folder_id = ?", arrayOf(folder.toString()), "date DESC", mapper(acct)).take(max)
             // a mail deleted on the server but not yet expunged (deleted = 1) or a thread's placeholder (empty = 1) is not unread mail
-            unread += repository.getMessages(acct.id, "messages.folder_id = ? AND messages.read = 0 AND messages.deleted = 0 AND messages.empty = 0",
+            unread += repository.getMessages(acct.uuid, "messages.folder_id = ? AND messages.read = 0 AND messages.deleted = 0 AND messages.empty = 0",
                 arrayOf(folder.toString()), "date DESC", MessageMapper { 1 }).size
         }
         val json = JSONArray().apply { rows.sortedByDescending { it.optLong("time") }.take(max).forEach { put(it) } }
@@ -170,7 +169,7 @@ class EumailFamilyProvider : ContentProvider() {
             listOf(like, like, like)
         }.toTypedArray()
         val rows = accounts.flatMap { acct ->
-            repository.getThreadedMessages(acct.id, selection, args, "date DESC", mapper(acct)).take(max)
+            repository.getThreadedMessages(acct.uuid, selection, args, "date DESC", mapper(acct)).take(max)
         }
         return JSONArray().apply { rows.sortedByDescending { it.optLong("time") }.take(max).forEach { put(it) } }
     }

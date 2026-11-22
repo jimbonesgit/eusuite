@@ -22,10 +22,13 @@ SRC="$TB/src"
 
 python3 -I "$HERE/apply.py" "$SRC"
 
-( cd "$SRC" && ./gradlew --no-configuration-cache :app-thunderbird:assembleRelease )
-APK_DIR="$SRC/app-thunderbird/build/outputs/apk/release"
+# Upstream's own Gradle settings stand (its isolated projects need the configuration cache, so
+# --no-configuration-cache is refused). Of its two flavours the family takes "foss": no Google
+# Play billing or services inside; "full" differs only by those (first built 2026-11-22).
+( cd "$SRC" && ./gradlew :app-thunderbird:assembleFossRelease )
+APK_DIR="$SRC/app-thunderbird/build/outputs/apk/foss/release"
 UNSIGNED=$(ls "$APK_DIR"/*.apk 2>/dev/null | head -1 || true)
-[ -n "$UNSIGNED" ] || { echo "no release apk under $APK_DIR" >&2; exit 1; }
+[ -n "$UNSIGNED" ] || { echo "no foss release apk under $APK_DIR" >&2; exit 1; }
 
 prop() { sed -n "s/^$1=//p" "$REPO/keystore.properties" | tail -1; }
 if [ "$RELEASE" = 1 ]; then
