@@ -88,6 +88,27 @@ object Eumeter {
     fun removeEntry(ctx: Context, entryUid: String): com.eumeter.euclock.core.WatchKeeper.Sent =
         com.eumeter.euclock.core.RunEntry.removed(FamilyClock.parseOk(call(ctx, FamilyClock.OP_ENTRY_DELETE, FamilyClock.entryDeleteJson(entryUid))))
 
+    // ── a linked metric's entries, read and changed row by row (docs/EUTIME.md §11) ──
+
+    @Volatile private var readsKnown: Pair<Long, Boolean>? = null
+
+    /** eumeter answers `clock-entries` / `clock-row` (an older one doesn't: the list is then not shown). Cached a minute. */
+    fun reads(ctx: Context, fresh: Boolean = false): Boolean {
+        val now = System.currentTimeMillis()
+        readsKnown?.let { (at, v) -> if (!fresh && now - at < 60_000L) return v }
+        val v = EuSeam.installed(ctx, EuApps.EUMETER) &&
+            EuSeam.hello(ctx, EuApps.EUMETER, TIMEOUT)?.offers?.contains(FamilyClock.OP_ROW) == true
+        readsKnown = now to v
+        return v
+    }
+
+    /** A page of one linked metric's entries, newest first; null when eumeter doesn't answer or the metric is gone. */
+    fun entries(ctx: Context, metricUid: String, before: Long?): FamilyClock.EntryPage? =
+        FamilyClock.EntryPage.parse(call(ctx, FamilyClock.OP_ENTRIES, FamilyClock.EntriesAsk(metricUid, before).toJson()))
+
+    /** One row of that list changed or deleted by the person. */
+    fun rowAct(ctx: Context, act: FamilyClock.RowAct): Boolean = FamilyClock.parseOk(call(ctx, FamilyClock.OP_ROW, act.toJson()))?.ok == true
+
     // ── custom ring sounds: the audio goes to eumeter, which rings ──────────
 
     /** eumeter answers `clock-sound` (an older one doesn't: sounds then stay as they were). */

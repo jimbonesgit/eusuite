@@ -223,6 +223,12 @@ interface FilesHost {
      *  Android's pin request on a phone, eumeter's family socket on a computer. */
     val canPutOnHome: Boolean get() = false
     fun putOnHome(loc: Loc, label: String) {}
+    /**
+     * The ways onto a grid, by the words each menu item says: one "Put on home" by default; a phone where eumeter
+     * is installed but is not the home app gives two, "Add to eumeter" and "Add to home" (eu-seam EuPin.ways).
+     */
+    val homeWays: List<String> get() = if (canPutOnHome) listOf("Put on home") else emptyList()
+    fun putOnHome(loc: Loc, label: String, way: String) = putOnHome(loc, label)
     /** Every file of a kind across the device (Android: Images, Videos, Audio, Documents, Apps), browsed as "cat:<kind>" places. */
     val categories: List<BrowseRoot> get() = emptyList()
     /** Mount a drive that isn't ([BrowseRoot.mounted] false), then [then] with where it landed. */

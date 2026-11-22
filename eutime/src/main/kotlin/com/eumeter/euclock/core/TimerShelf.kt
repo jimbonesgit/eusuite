@@ -54,15 +54,19 @@ object TimerShelf {
             t?.let { taken += it.id }
             FamilyClock.Item(uid = d.id, kind = FamilyClock.Kind.TIMER, name = d.name, armed = true, next = t?.run?.dueAt,
                 rings = listOfNotNull(t?.run?.dueAt?.takeIf { it <= now + 86_400_000L }), timerSecs = d.secs, run = t?.run,
-                ringing = t != null && (t.id in ringing || t.run.finishedAt != null), sound = d.sound)
+                ringing = t != null && (t.id in ringing || t.run.finishedAt != null), sound = d.sound).linked(t?.tie)
         }
         val onceOff = own.timers.filter { it.id !in taken }.map { t ->
             FamilyClock.Item(uid = t.id, kind = FamilyClock.Kind.TIMER, name = t.name, armed = true, next = t.run.dueAt,
                 rings = listOfNotNull(t.run.dueAt?.takeIf { it <= now + 86_400_000L }), timerSecs = (t.run.targetMs ?: 0L) / 1000L,
-                run = t.run, quick = true, ringing = t.id in ringing || t.run.finishedAt != null, sound = t.sound)
+                run = t.run, quick = true, ringing = t.id in ringing || t.run.finishedAt != null, sound = t.sound).linked(t.tie)
         }
         return kept + onceOff
     }
+
+    /** The item saying where its run is recorded (an own countdown's link is its run's: [OwnTimer.tie]). */
+    private fun FamilyClock.Item.linked(tie: Tie?): FamilyClock.Item =
+        if (tie == null) this else copy(link = tie.metricUid, linkName = tie.metricName, linkUnit = tie.unit)
 
     /** [defs] with [e] made or changed (a create gets [newId]); the timer's length, name and sound. */
     fun edited(defs: List<TimerDef>, e: FamilyClock.Edit, newId: () -> String): Pair<List<TimerDef>, String> {

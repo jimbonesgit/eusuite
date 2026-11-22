@@ -8,6 +8,8 @@ import com.eumeter.ui.time.decodeTimerRuns
 import com.eumeter.ui.time.encodeTimerRuns
 import com.eumeter.ui.time.formatTimerClock
 import com.eumeter.ui.time.timerLink
+import com.eumeter.ui.time.timerLinkUnit
+import com.eumeter.ui.time.timerLinkValue
 import com.eumeter.ui.time.timerRunRecord
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -137,10 +139,10 @@ class DesktopTimers(
         val (store, metric) = find { it.renderId == run.metricId } ?: return null
         val config = metric.optString("config").ifBlank { null }
         val linkKey = (run.link ?: timerLink(config))?.takeIf { it.isNotBlank() }
-        // A link names a duration metric of the SAME record as the timer.
+        // A link names a duration or number metric of the SAME record as the timer.
         val target = linkKey?.let { k ->
             store.rows(T.METRICS).firstOrNull {
-                it.isLive && it.optString("uid") == k && it.optString("inputType") == "DURATION"
+                it.isLive && it.optString("uid") == k && it.optString("inputType") in com.eumeter.common.FamilyClock.RUN_TYPES
             }
         }
         val rec = timerRunRecord(run, endedAt, offAt = null, linkName = target?.optString("name")?.ifBlank { null })
@@ -148,8 +150,10 @@ class DesktopTimers(
             store, metric,
             valueInt = rec.ranSecs, valueText = rec.ending, note = rec.note, timestamp = rec.startedAt,
         )
+        // a duration metric takes the seconds; a number metric (linked from eutime) a number of the unit chosen there
         if (target != null && rec.ranSecs > 0) {
-            Ops.logEntry(store, target, valueInt = rec.ranSecs, timestamp = rec.endedAt)
+            val (whole, number) = timerLinkValue(target.optString("inputType"), rec.ranSecs, timerLinkUnit(config))
+            if (whole != null || number != null) Ops.logEntry(store, target, valueNumeric = number, valueInt = whole, timestamp = rec.endedAt)
         }
         return metric.optString("name").ifBlank { null }
     }

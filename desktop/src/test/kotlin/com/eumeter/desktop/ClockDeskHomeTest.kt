@@ -22,9 +22,10 @@ import java.nio.file.Files
 /**
  * MADE IN EUTIME ⇒ NO HOME TILE UNLESS ASKED (Jim, 2026-11-22: "eutime
  * timers and stopwatches on its own grid shouldn't automatically be forced
- * on home"). A timer made through the clock door, and a quick timer, have no
- * tile in eumeter and carry the mark that keeps every device's "no tile?
- * give it one" repair off them; "Put on home" (the family's pin, said yes to
+ * on home"; and of alarms and reminders: "also wait for put on home when
+ * new"). Whatever is made through the clock door has no tile in eumeter and
+ * carries the mark that keeps every device's "no tile? give it one" repair
+ * off it; a quick timer makes nothing in eumeter at all; "Put on home" (the family's pin, said yes to
  * in eumeter) gives a timer its own tile; taking that tile off again leaves
  * the timer where it was.
  */
@@ -59,12 +60,43 @@ class ClockDeskHomeTest {
         assertTrue(FamilyClock.homeUnasked(config(s, uid)))
     }
 
-    @Test fun `a quick timer has no tile and is marked too`() {
+    /** Jim, 2026-11-22: a "Quick timer" metric for every one-off was "the same offence" as the forced Stopwatch metric. */
+    @Test fun `a quick timer writes nothing to eumeter`() {
         val s = store()
         val d = desk(s)
-        val uid = FamilyClock.parseOk(d.answer(FamilyClock.OP_TIMER, FamilyClock.TimerAct(FamilyClock.Act.QUICK, secs = 60).toJson()))!!.uid!!
-        assertFalse(items(d).single { it.uid == uid }.tile)
-        assertTrue(FamilyClock.homeUnasked(config(s, uid)))
+        val before = s.rows(T.METRICS).size
+        val answer = FamilyClock.parseOk(d.answer(FamilyClock.OP_TIMER, FamilyClock.TimerAct(FamilyClock.Act.QUICK, secs = 60, name = "Tea").toJson()))!!
+        assertFalse(answer.ok)
+        assertEquals("quick", answer.why)
+        assertEquals(before, s.rows(T.METRICS).size)
+        assertTrue(s.rows(T.ENTRIES).isEmpty())
+        assertTrue(items(d).isEmpty())
+    }
+
+    /** Jim, 2026-11-22: "also wait for put on home when new." */
+    @Test fun `an alarm and a reminder made in eutime have no tile, are marked, and still ring from the list`() {
+        val s = store()
+        val d = desk(s)
+        val alarm = FamilyClock.parseOk(d.answer(FamilyClock.OP_EDIT, FamilyClock.Edit(kind = FamilyClock.Kind.ALARM, times = listOf(FamilyClock.Time(7, 30))).toJson()))!!.uid!!
+        val reminder = FamilyClock.parseOk(d.answer(FamilyClock.OP_EDIT,
+            FamilyClock.Edit(kind = FamilyClock.Kind.REMINDER, text = "Call the bank", times = listOf(FamilyClock.Time(17, 0))).toJson()))!!.uid!!
+        assertEquals(0, s.ownLayoutOrRoom()?.optJSONArray("panelMetrics")?.length() ?: 0)
+        for (uid in listOf(alarm, reminder)) {
+            val i = items(d).single { it.uid == uid }
+            assertFalse(i.tile)
+            assertTrue(FamilyClock.homeUnasked(config(s, uid)))
+            // armed, with a next ring: what rings is read from the metric, never from a tile
+            assertTrue(i.armed); assertNotNull(i.next)
+        }
+        // "Put on home", said yes to: the alarm's own tile, one row tall — and off again without the alarm going
+        assertTrue(ClockDesk.placePinned(s, EuLink.parse(FamilyClock.itemLink(alarm).format())!!, page = 0, drawerUid = null))
+        assertTrue(items(d).single { it.uid == alarm }.tile)
+        Ops.removePanelsOf(s, alarm)
+        assertFalse(items(d).single { it.uid == alarm }.tile)
+        assertNotNull(items(d).single { it.uid == alarm }.next)
+        // an older eutime's explicit ask for a tile is still answered
+        val asked = FamilyClock.parseOk(d.answer(FamilyClock.OP_EDIT, FamilyClock.Edit(kind = FamilyClock.Kind.ALARM, times = listOf(FamilyClock.Time(8, 0)), tile = true).toJson()))!!.uid!!
+        assertTrue(items(d).single { it.uid == asked }.tile)
     }
 
     @Test fun `put on home gives the timer its own tile, and taking it off leaves the timer`() {

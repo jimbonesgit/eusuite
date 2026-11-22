@@ -277,6 +277,13 @@ fun ColumnScope.EditorPage(item: FamilyClock.Item?, kind: Kind, eumeter: Boolean
                 }
                 TextButton(onClick = { place.openInEumeter(item, EumeterView.DATA) }) { EuLabel("Data in eumeter") }
             }
+            // AN ALARM OR REMINDER MADE HERE HAS NO TILE ON A HOME UNASKED (Jim, 2026-11-22: "also wait for put on home
+            // when new"): it is in eutime's list and rings from there; this is the way onto a home, as for a timer.
+            if (kind != Kind.TIMER) {
+                if (item.tile) Text("On eumeter's home too: its tile there is this same ${if (kind == Kind.ALARM) "alarm" else "reminder"}.",
+                    style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+                else PutOnHome(clocks, FamilyClock.itemLink(item.uid), itemTitle(item))
+            }
         }
     }
     // why it wasn't saved, beside the button that was pressed (inside the scrolling fields it could be out of sight)

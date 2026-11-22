@@ -36,6 +36,9 @@ separated."
   keeps a plain alarm and timer of its own, so it works alone. With
   eumeter, its own plain one steps aside and eumeter's engine does the
   ringing. There is never a second ringing engine on a phone that has both.
+  *(Narrowed 2026-11-22, §11: a timer started once is rung by eutime's own
+  engine in both cases, so that it makes nothing in eumeter's record. Each
+  thing is still rung by exactly one engine.)*
 
 ## 1. What eutime does
 
@@ -583,3 +586,160 @@ eu-common `FamilyClock` (`OWN_GRID_KEY`, `homeUnasked`, `itemLink`,
 (`PutOnHome`), `Watches`; phone `Ringing`, `MainActivity`, `App`; desktop
 `DeskClocks`, `Main`. Tests: `FamilyClockTest`, `ClockConfigTest`,
 `RepairOrphansTest` (app), `ClockDeskHomeTest` (desktop).
+
+## 11. Second round of 2026-11-22: Jim's answers, built
+
+His answers are in `docs/QUESTIONS_2026-11-22.md` (16–21, 26–28), in his
+words. What each became:
+
+1. **Discard on eumeter's running-timer notification** ("a discard button for
+   timers and stopwatches running is useful yes"). eumeter's notification for
+   a run in flight (phone `TimerEngine.showRunning`) has **Discard** beside
+   Pause / Resume and Stop: it sends `TIMER_DISCARD` to `TimeSignalReceiver`,
+   which calls `TimerEngine.discard` — the very act of the tile's own
+   discard (and of eutime's Reset through the door). Nothing else in the
+   engine's ring, schedule or fire code changed. eutime's own notifications
+   already had it (a stopwatch's Reset, an own timer's Cancel). eumeter
+   desktop shows no running-timer notification (only "Timer done"), so there
+   is nothing to add there.
+2. **A quick timer makes nothing in the person's record** ("it sounds like
+   the same offence to me"). "Start once" used to ask eumeter's door for a
+   `quick` timer, and the door made a TIMER metric called "Quick timer" (one
+   per one-off running at once) so that eumeter's engine rang it.
+   - Now a one-off ALWAYS runs on eutime's own engine, eumeter installed or
+     not (`ownTimerAct`, asked by the phone's `Ringing` and the desktop's
+     `DeskClocks`). The door's `quick` is refused on both devices and the
+     code that made the metric is gone; a countdown is no longer handed to
+     eumeter when eumeter arrives.
+   - **How it rings on the phone** (screen off, eutime in the background):
+     `OwnEngine.startTimer` writes the countdown to `files/clock/own.json`
+     at once and sets an exact alarm-clock signal for its due moment
+     (`AlarmManager.setAlarmClock`; eutime holds `USE_EXACT_ALARM`), the kind
+     Android delivers in doze and that lets a foreground service start from
+     the background. The signal reaches `SignalReceiver` → `OwnEngine.onSignal`
+     → `RingService` (a foreground service on the alarm stream, with the
+     full-screen ring notification) and `RingActivity` over the lock screen;
+     a guard signal 30 s later (then every minute) restarts a ring that is
+     not sounding; `BootReceiver` puts the signals back after a restart. It
+     is the path that has always rung every timer on a phone without eumeter
+     (C4), not a new one, and it does not ask whether eumeter is there. With
+     eumeter present `OwnEngine.reschedule` still hands ALARMS over first
+     and then arms whatever is in its book, which now always includes the
+     countdowns.
+   - It is listed beside eumeter's timers as a one-off ("Once"), with its
+     acts, and leaves the grid when it is done. The Timers tab shows the
+     ring-health banner (notifications refused, exact alarms refused, …) in
+     both modes now, since eutime itself rings there in both.
+   - The desktop: a one-off is eutime-desktop's own countdown in both modes
+     and is announced by its own loop ("Timer done"), as before only while
+     eutime runs.
+   - "Quick timer" metrics already in a record are left alone (Jim removes
+     them by hand). They stay off eutime's grid while idle and get no tile.
+3. **Timers are linked to a metric exactly as stopwatches are** ("of course.
+   thats the whole d*** point here."). On a timer's page: **Into <metric>**
+   with **Change** and **Remove**, or **Record into…** — the stopwatch's own
+   picker (any duration or number metric, minutes / seconds / hours for a
+   number metric, "Don't record", "New metric in eumeter…"). On the tile:
+   **Record** when linked, **Record into…** when not (`TimerActs`).
+   - ONE MECHANISM PER TIMER, never two: a timer eumeter keeps is linked by
+     eumeter's own `timerLink` — the link eumeter's timer tile already shows
+     and uses — carried by the seam (`Item.link` / `linkName` / `linkUnit`,
+     `Edit.link` / `linkUnit`). So the tile on eumeter's home and the tile
+     in eutime are the same timer with the same link. `timerLink` could only
+     name a duration metric; it now also names a number metric, with the
+     unit beside it (`timerLinkUnit`, ui-core `timerLinkValue`; phone
+     `TimerEngine.record` and desktop `DesktopTimers.record`).
+   - A countdown of eutime's own (a one-off, always) carries its link on its
+     run (`OwnTimer.tie`) and its run goes by the stopwatches' outbox
+     (`WatchKeeper.send`): the same entry, the same `eutime-<run>@<metric>`
+     uid, waiting if eumeter can't be reached.
+   - **When a run is recorded:** on **Record** (for a timer of eumeter's
+     this is its Stop, worded Record while it is linked — also on eumeter's
+     notification), and when a countdown that ran to its end is turned off.
+     **Reset never records.** This is how eumeter's linked timers have
+     behaved since 2026-11-14; the page says it in one line. *(Decision for
+     Jim, below: a finished timer records by itself, where a stopwatch
+     only records on Record.)*
+4. **The run history of a linked stopwatch or timer is read from eumeter**
+   ("default should be linking to eumeter. eutime can read eumeter."). Under
+   a linked stopwatch's or timer's page: **In <metric> in eumeter**, that
+   metric's entries newest first, a page at a time (`clock-entries`), each
+   with **change** (its value, when, tags, note) and **delete** (`clock-row`).
+   - Entries eutime wrote keep their uid rule and their own ops.
+   - Entries eutime did NOT write can be changed or deleted **only as one
+     shown row acted on by the person**, and only in a metric a link can
+     point at: the door takes `clock-row` when the entry belongs to the
+     metric named and that metric is a live duration or number metric; an
+     entry eumeter has locked stays locked. `clock-entry` and
+     `clock-entry-delete` still take eutime's own entries only. *(Limit, for
+     Jim below: the door cannot know which metrics eutime has linked.)*
+   - "Keep every run here" is unchanged (off by default): the standalone
+     store.
+5. **The capture ask no longer offers a new metric** ("yes"). "A new
+   duration metric “Stopwatch”" is gone from eumeter's ask on the phone
+   (`CaptureActivity`) and the desktop (`CaptureAskHost`, `DesktopCapture.addEntry`).
+   With no duration metric at all the ask says so and Add is off.
+6. **Alarms and reminders made in eutime wait for "Put on home" too** ("also
+   wait for put on home when new."). `clock-edit` gives nothing it makes a
+   tile; `ClockConfig.newConfig` puts the `eutimeGrid` mark on all three
+   kinds, so `RepairArchiveInvariantUseCase` skips them on every device (the
+   mark is in the metric's config, which syncs, and eumeter's own editor
+   carries unknown keys through). "Put on home" stands in the alarm's and
+   the reminder's editor in eutime, and gives it its own tile (an alarm one
+   row tall). **Ringing and reminding need no tile** (checked, unchanged):
+   the door calls `AlarmEngine.rescheduleAll` and `ReminderEngine.rescheduleAll`
+   after the save, and both arm from the metrics, never from panels; on the
+   desktop `ReminderTicker` reads metrics. Things made in eumeter itself are
+   as they were.
+7. **Two routes when eumeter is not the home app** ("eu apps should always
+   get a direct route to grid."). eu-seam `EuPin.ways`: eumeter is the home
+   app, or isn't installed → one **Put on home**, as before. eumeter is
+   installed and another launcher is the home → **Add to eumeter** and
+   **Add to home**. "Add to eumeter" starts eumeter's own ask
+   (`PinLinkActivity`, guarded by the family's signature permission; "Add to
+   eumeter?"), and on a yes the tile is placed by the same code as a pin
+   (`PinInbox` → `HomeViewModel.placePinned`), then eumeter opens so the
+   tile is seen to land. eutime, eumessages, euweather and eufiles all list
+   `EuPin.ways`. On a computer there is one home, eumeter's: "Put on home".
+
+**Nothing is cleaned up** (16, 28: Jim removes the forced "Stopwatch"
+metrics, "Quick timer" metrics and forced tiles by hand).
+
+**For Jim.**
+- (a) *A finished linked timer records itself.* A stopwatch records only on
+  Record. A countdown that runs to its end has no such moment, and eumeter's
+  own linked timers have always logged at the end, so a linked timer does
+  too (turning it off after it rang is the record; Reset before the end lets
+  it go). If a finished timer should instead only OFFER "Record last", that
+  is a change to eumeter's timer link itself.
+- (b) *The read and the row act trust eutime about which metric is linked.*
+  The door limits them to duration and number metrics and to one named
+  entry of the named metric, but eutime's stopwatch links live in eutime, so
+  the door cannot check that the metric is one eutime has linked. Tighter
+  would be: eutime tells eumeter its links and the door refuses any other
+  metric.
+- (c) *Two things can now sound at once*: an alarm of eumeter's and a
+  one-off timer of eutime's are rung by two apps. Each stops by its own Off.
+- (d) *An older eutime with this eumeter* cannot start a one-off (the door
+  says no and eutime says so); the family is installed together, so this is
+  only a half-updated phone.
+- (e) eumeter's own timer tile names a link only when it is to a duration
+  metric (its own picker lists those); a number-metric link set in eutime
+  works and is kept, but that tile's line doesn't name it yet.
+
+**Built (2026-11-22, evening), compiled and unit-tested, never run on a
+device:** eu-common `FamilyClock` (`clock-entries`, `clock-row`, `Item.link`,
+`Edit.link`), `FamilyCapture`; ui-core `Timers.kt` (`timerLinkUnit`,
+`timerLinkValue`), `ClockConfig`, `filesmanager/FilesHost` + `BrowseScreen`
+(the two routes); eu-seam `EuPin`; eumeter `ClockDoor`, `TimerEngine`
+(notification actions; the linked value), `TimeSignalReceiver`,
+`CaptureActivity`, `PinLinkActivity` (new) + manifest; desktop `ClockDesk`,
+`DesktopTimers`, `DesktopCapture`, `CaptureAskHost`; eutime core `Own.kt`
+(`OwnTimer.tie`, `runRow`), `TimerShelf`, `WatchKeeper.send`; shared
+`Clocks`, `TimersTab`, `LinkedRuns.kt` (new), `Watches`, `Editor`; phone
+`Ringing`, `OwnEngine`, `ActionReceiver`, `Eumeter`, `App`; desktop
+`DeskClocks`, `Main`; eumessages `MainActivity`, euweather `PhoneHost`,
+eufiles `EufilesActivity` (the menu items only). Tests: `FamilyClockTest`,
+`ClockConfigTest`, `EuPinTest` (new), `TimerLinkTest` (new, eutime and
+eutime-desktop), `LeftoverTest`, `RepairOrphansTest`, `ClockDeskHomeTest`,
+`ClockDeskRowsTest` (new).

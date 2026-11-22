@@ -63,6 +63,8 @@ class TimeSignalReceiver : BroadcastReceiver() {
                     ACTION_TIMER_PAUSE          -> if (metricId > 0) timerEngine.pause(metricId)
                     ACTION_TIMER_RESUME         -> if (metricId > 0) timerEngine.resume(metricId)
                     ACTION_TIMER_STOP           -> if (metricId > 0) timerEngine.stop(metricId)
+                    // the running-timer notification's Discard: the run let go, nothing recorded (TimerEngine.discard)
+                    ACTION_TIMER_DISCARD        -> if (metricId > 0) timerEngine.discard(metricId)
                     ACTION_ALARM_SNOOZE_FIRE    -> if (metricId > 0) alarmEngine.onSnoozeRing(metricId)
                     ACTION_ALARM_RING_GUARD     -> if (metricId > 0) alarmEngine.onRingGuard(metricId)
                     ACTION_ALARM_SNOOZE_REQUEST -> {
@@ -88,6 +90,7 @@ class TimeSignalReceiver : BroadcastReceiver() {
         const val ACTION_TIMER_PAUSE          = "com.eumeter.app.TIMER_PAUSE"
         const val ACTION_TIMER_RESUME         = "com.eumeter.app.TIMER_RESUME"
         const val ACTION_TIMER_STOP           = "com.eumeter.app.TIMER_STOP"
+        const val ACTION_TIMER_DISCARD        = "com.eumeter.app.TIMER_DISCARD"
         const val ACTION_ALARM_SNOOZE_FIRE    = "com.eumeter.app.ALARM_SNOOZE_FIRE"
         const val ACTION_ALARM_RING_GUARD     = "com.eumeter.app.ALARM_RING_GUARD"
         const val ACTION_ALARM_SNOOZE_REQUEST = "com.eumeter.app.ALARM_SNOOZE_REQUEST"

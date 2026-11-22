@@ -12,7 +12,10 @@ import kotlinx.coroutines.withContext
  * EVERYTHING THAT WILL RING, one way for the screens to see and change it,
  * whichever engine rings it:
  *  - eumeter present — eumeter's alarms, timers and reminders, read and
- *    changed through its door ([Eumeter]); eumeter's engine rings them;
+ *    changed through its door ([Eumeter]); eumeter's engine rings them.
+ *    A QUICK TIMER ("Start once") IS NEVER EUMETER'S (Jim, 2026-11-22):
+ *    it runs and rings on eutime's own engine in both modes and makes
+ *    nothing in the person's record;
  *  - eumeter absent — eutime's own plain alarms and timers ([OwnEngine]),
  *    shown in the very same shape ([FamilyClock.Item]) so the lists and the
  *    editor are one set of screens.
@@ -74,15 +77,39 @@ class Ringing private constructor(private val app: Context) : Clocks {
         _records.value = here && runCatching { Eumeter.records(app, fresh) }.getOrDefault(false)
         // runs reset while eumeter couldn't be reached go now
         if (_records.value) runCatching { ClockStore.get(app).flushNow() }
+        _reads = here && runCatching { Eumeter.reads(app, fresh) }.getOrDefault(false)
+    }
+
+    @Volatile private var _reads = false
+    override val reads: Boolean get() = _reads
+    override suspend fun entries(metricUid: String, before: Long?): FamilyClock.EntryPage? =
+        withContext(Dispatchers.IO) { runCatching { Eumeter.entries(app, metricUid, before) }.getOrNull() }
+    override suspend fun rowAct(act: FamilyClock.RowAct): Boolean =
+        withContext(Dispatchers.IO) { runCatching { Eumeter.rowAct(app, act) }.getOrDefault(false) }
+
+    /** A timer's link: eumeter's own `timerLink` for one of its timers (through the door), the run's own for a countdown of ours. */
+    override suspend fun link(item: FamilyClock.Item, tie: com.eumeter.euclock.core.Tie?): Boolean = withContext(Dispatchers.IO) {
+        val ok = if (isEumeter() && !isOwn(item.uid))
+            Eumeter.edit(app, FamilyClock.Edit(uid = item.uid, kind = FamilyClock.Kind.TIMER, link = tie?.metricUid.orEmpty(), linkUnit = tie?.unit?.ifBlank { null }))?.ok == true
+        else {
+            val run = shelf.firstOrNull { it.id == item.uid }?.runId ?: item.uid
+            own.setTie(run, tie); own.book.value.timer(run) != null
+        }
+        refresh(); ok
     }
 
     override suspend fun metrics(): List<FamilyClock.MetricChoice>? = withContext(Dispatchers.IO) { runCatching { Eumeter.metrics(app) }.getOrNull() }
     override suspend fun openNewMetric(): Boolean = withContext(Dispatchers.Main) { runCatching { Eumeter.openNewMetric(app) }.getOrDefault(false) }
 
-    // "Put on home": Android's own pin request to the phone's home app, as eumessages asks it (eu-seam EuPin)
-    override fun canPutOnHome(): Boolean = com.eumeter.seam.EuPin.supported(app)
-    override suspend fun putOnHome(link: com.eumeter.common.EuLink, label: String): String? = withContext(Dispatchers.Main) {
-        if (com.eumeter.seam.EuPin.request(app, link, label, R.mipmap.ic_launcher)) null else "The phone's home didn't take it."
+    // "Put on home": the family's ways (eu-seam EuPin.ways) — the home app's pin request, and straight to eumeter's grid when eumeter isn't the home
+    override fun homeWays(): List<String> = com.eumeter.seam.EuPin.ways(app).map { it.label }
+    override suspend fun putOnHome(link: com.eumeter.common.EuLink, label: String, way: String): String? = withContext(Dispatchers.Main) {
+        val w = com.eumeter.seam.EuPin.ways(app).firstOrNull { it.label == way } ?: return@withContext "That isn't offered here any more."
+        when {
+            com.eumeter.seam.EuPin.ask(app, w, link, label, R.mipmap.ic_launcher) -> null
+            w.route == com.eumeter.seam.EuPin.Route.EUMETER -> "eumeter didn't open."
+            else -> "The phone's home didn't take it."
+        }
     }
 
     override fun isOwn(uid: String?): Boolean = isEumeter() && (own.book.value.holds(uid) || shelf.any { it.id == uid })
@@ -131,9 +158,14 @@ class Ringing private constructor(private val app: Context) : Clocks {
         refresh(); ok
     }
 
-    /** A timer act: on one of eumeter's TIMER metrics, or on an own timer. */
+    /**
+     * A timer act: on one of eumeter's TIMER metrics, or on an own timer.
+     * QUICK IS ALWAYS OUR OWN ENGINE'S, eumeter here or not: until 2026-11-22
+     * a one-off went to eumeter, which made a TIMER metric named "Quick
+     * timer" for it. Nothing is asked of eumeter for a one-off now.
+     */
     override suspend fun timer(act: FamilyClock.Act, uid: String?, secs: Long?, name: String?): Boolean = withContext(Dispatchers.IO) {
-        val ok = if (isEumeter() && !isOwn(uid)) Eumeter.timer(app, FamilyClock.TimerAct(act, uid, secs, name))?.ok == true else {
+        val ok = if (!ownTimerAct(act, isEumeter(), isOwn(uid))) Eumeter.timer(app, FamilyClock.TimerAct(act, uid, secs, name))?.ok == true else {
             // a kept timer's acts go to its run in the own engine; a one-off's id is its run
             val def = shelf.firstOrNull { it.id == uid }
             val run = def?.runId ?: uid
@@ -146,8 +178,9 @@ class Ringing private constructor(private val app: Context) : Clocks {
                 FamilyClock.Act.PAUSE -> run?.let { own.pauseTimer(it) }
                 FamilyClock.Act.RESUME -> run?.let { own.resumeTimer(it) }
                 FamilyClock.Act.EXTEND -> run?.let { own.extendTimer(it, secs ?: 60) }
+                // STOP is Record (a linked run goes into its metric; an unlinked one just ends); DISCARD is Reset: nothing is recorded
                 FamilyClock.Act.STOP, FamilyClock.Act.DISCARD -> {
-                    run?.let { own.stopTimer(it) }
+                    run?.let { own.stopTimer(it, record = act == FamilyClock.Act.STOP) }
                     if (def != null) keepShelf(shelf.map { if (it.id == def.id) it.copy(runId = null) else it })
                 }
             }
@@ -168,7 +201,7 @@ class Ringing private constructor(private val app: Context) : Clocks {
                 FamilyClock.Act.PAUSE -> own.pauseTimer(runId)
                 FamilyClock.Act.RESUME -> own.resumeTimer(runId)
                 else -> {
-                    own.stopTimer(runId)
+                    own.stopTimer(runId, record = act == FamilyClock.Act.STOP)
                     if (def != null) keepShelf(shelf.map { if (it.id == def.id) it.copy(runId = null) else it })
                 }
             }

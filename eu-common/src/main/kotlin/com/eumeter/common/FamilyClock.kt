@@ -27,13 +27,14 @@ import org.json.JSONObject
  *  - [OP_DELETE]  arg `{uid}` → `{ok}`: ARCHIVED in eumeter (it comes back
  *                 from eumeter's archive; nothing is lost). eutime asks first.
  *  - [OP_TIMER]   arg [TimerAct] → `{ok, uid}`: start / pause / resume /
- *                 stop / discard / extend a TIMER metric's run, or `quick`:
- *                 a countdown of [TimerAct.secs] on one of eutime's quick
- *                 timers, kept in eumeter as TIMER metrics with no tile, so
- *                 it rings through eumeter's alarm path like any timer.
- *                 NO TILE UNASKED: a timer made through [OP_EDIT] and a
- *                 quick timer are marked ([OWN_GRID_KEY], [QUICK_KEY]) and
- *                 eumeter gives neither a home tile of its own accord.
+ *                 stop / discard / extend a TIMER metric's run. `quick` IS
+ *                 REFUSED (2026-11-22, Jim: "the same offence"): it made a
+ *                 TIMER metric called "Quick timer" in the person's record
+ *                 for every one-off countdown. A quick timer runs and rings
+ *                 on eutime's own engine now and writes nothing here.
+ *                 NO TILE UNASKED: everything made through [OP_EDIT] — an
+ *                 alarm, a timer, a reminder — is marked ([OWN_GRID_KEY])
+ *                 and eumeter gives it no home tile of its own accord.
  *  - [OP_ANSWERS] arg "<fromMs>..<toMs>" → [Answer] rows: each alarm ring in
  *                 the window — answered or not, how fast, how many snoozes
  *                 (eutime's data page).
@@ -57,6 +58,19 @@ import org.json.JSONObject
  *  - [OP_ENTRY_DELETE] arg `{entry}` → `{ok}`: deletes one entry eutime
  *                 wrote ([FamilyCapture.wroteEntry]; no other entry can be
  *                 named), as a delete in eumeter's own log does.
+ *  - [OP_ENTRIES] arg [EntriesAsk] → [EntryPage]: a page of ONE metric's
+ *                 recent entries, newest first (uid, value, time, tags,
+ *                 note) — the run history of a stopwatch or timer linked to
+ *                 that metric (Jim, 2026-11-22: "eutime can read
+ *                 eumeter"). Only a duration or number metric ([RUN_TYPES])
+ *                 can be named: the kinds a link can point at.
+ *  - [OP_ROW]     arg [RowAct] → `{ok}`: the person CHANGES or DELETES one
+ *                 row shown in that list — an explicit act on one entry, so
+ *                 it may be one eutime did not write. The entry must belong
+ *                 to the metric named, and that metric must be a duration
+ *                 or number metric; nothing else can be reached. Every other
+ *                 write keeps its guard ([OP_ENTRY] and [OP_ENTRY_DELETE]
+ *                 take eutime's own entries only).
  *
  * Replies carry their JSON under [KEY_JSON]. A null reply means "absent"
  * (eumeter not installed, older, or the caller not eutime) — eutime then
@@ -72,7 +86,9 @@ object FamilyClock {
     const val OP_METRICS = "clock-metrics"
     const val OP_ENTRY = "clock-entry"
     const val OP_ENTRY_DELETE = "clock-entry-delete"
-    val OPS = listOf(OP_LIST, OP_EDIT, OP_ARM, OP_DELETE, OP_TIMER, OP_ANSWERS, OP_METRICS, OP_ENTRY, OP_ENTRY_DELETE)
+    const val OP_ENTRIES = "clock-entries"
+    const val OP_ROW = "clock-row"
+    val OPS = listOf(OP_LIST, OP_EDIT, OP_ARM, OP_DELETE, OP_TIMER, OP_ANSWERS, OP_METRICS, OP_ENTRY, OP_ENTRY_DELETE, OP_ENTRIES, OP_ROW)
 
     /** A metric a run can go into: the length itself, or a number of minutes / seconds / hours. */
     const val TYPE_DURATION = "DURATION"
@@ -88,25 +104,31 @@ object FamilyClock {
 
     const val KEY_JSON = "json"
 
-    /** The config key that marks one of eutime's quick timers in eumeter (a TIMER metric with no tile). */
+    /**
+     * The config key that marks a "Quick timer" TIMER metric eutime made in eumeter before 2026-11-22 (one per
+     * one-off countdown running at once). None is made any more; the ones in a record are the person's to
+     * remove, and are still read here so they get no tile and stay off eutime's grid while idle.
+     */
     const val QUICK_KEY = "euclockQuick"
 
     /**
-     * The config key that marks a timer MADE IN EUTIME (Jim, 2026-11-22:
-     * "eutime timers and stopwatches on its own grid shouldn't automatically
-     * be forced on home"). It lives on eutime's grid; in eumeter it has NO
-     * tile until the person puts one there ("Put on home" in eutime, or
-     * eumeter's own "No tile here › Put here"). The mark travels with the
-     * metric, so no device's repair gives it a tile for want of one
-     * ([homeUnasked]); a tile, once put, is removed like any other and the
-     * timer stays.
+     * The config key that marks an alarm, timer or reminder MADE IN EUTIME
+     * (Jim, 2026-11-22: "eutime timers and stopwatches on its own grid
+     * shouldn't automatically be forced on home"; and of alarms and
+     * reminders, the same day: "also wait for put on home when new"). It
+     * lives in eutime; in eumeter it has NO tile until the person puts one
+     * there ("Put on home" in eutime, or eumeter's own "No tile here › Put
+     * here"). The mark travels with the metric, so no device's repair gives
+     * it a tile for want of one ([homeUnasked]); a tile, once put, is removed
+     * like any other and the thing stays — and rings: no engine reads tiles.
      */
     const val OWN_GRID_KEY = "eutimeGrid"
 
     /**
-     * Is this metric config one eumeter must NOT give a tile unasked — a
-     * timer made in eutime ([OWN_GRID_KEY]) or one of its quick timers
-     * ([QUICK_KEY])? Read by eumeter's "no tile? give it one" repair.
+     * Is this metric config one eumeter must NOT give a tile unasked —
+     * something made in eutime ([OWN_GRID_KEY]) or one of the quick timers
+     * it used to keep here ([QUICK_KEY])? Read by eumeter's "no tile? give
+     * it one" repair.
      */
     fun homeUnasked(config: String?): Boolean {
         if (config == null || (OWN_GRID_KEY !in config && QUICK_KEY !in config)) return false
@@ -285,10 +307,20 @@ object FamilyClock {
         val sound: String = "",
         /** It has a tile in eumeter (home or a cabinet): a timer's tile is then a widget of the same timer. */
         val tile: Boolean = false,
+        /**
+         * TIMER: the metric its runs are also logged into ("" = none) — eumeter's own `timerLink` for a timer
+         * eumeter keeps (ONE mechanism: the link set in eumeter's timer tile is this one), or eutime's own link
+         * for a countdown of its own engine. [linkName] is that metric's name now; [linkUnit] what one number
+         * is when it is a NUMBER metric ([FamilyCapture.UNITS]; "" for a duration metric).
+         */
+        val link: String = "",
+        val linkName: String = "",
+        val linkUnit: String = "",
     ) {
         fun toJson(): JSONObject = JSONObject().apply {
             put("uid", uid); put("kind", kind.name); put("name", name); put("armed", armed)
             if (tile) put("tile", true)
+            if (link.isNotBlank()) { put("link", link); put("linkName", linkName); if (linkUnit.isNotBlank()) put("linkUnit", linkUnit) }
             next?.let { put("next", it) }
             if (rings.isNotEmpty()) put("rings", JSONArray(rings))
             if (times.isNotEmpty()) put("times", JSONArray().apply { times.forEach { put(it.toJson()) } })
@@ -332,6 +364,9 @@ object FamilyClock {
                     alarms = o.optString("alarms", ""),
                     sound = o.optString("sound", ""),
                     tile = o.optBoolean("tile", false),
+                    link = o.optString("link", ""),
+                    linkName = o.optString("linkName", ""),
+                    linkUnit = o.optString("linkUnit", "").takeIf { it in FamilyCapture.UNITS }.orEmpty(),
                 )
             }
         }
@@ -387,10 +422,18 @@ object FamilyClock {
          * Still answered for an older eutime, where it was the person's tap.
          */
         val tile: Boolean? = null,
+        /**
+         * TIMER: the metric every run is also logged into — its record uid; "" REMOVES the link (nothing in
+         * the record changes); null leaves it. [linkUnit]: for a number metric, what one number is
+         * ([FamilyCapture.UNITS]); read only together with [link].
+         */
+        val link: String? = null,
+        val linkUnit: String? = null,
     ) {
         fun toJson(): String = JSONObject().apply {
             uid?.let { put("uid", it) }
             tile?.let { put("tile", it) }
+            link?.let { put("link", it); linkUnit?.let { u -> put("linkUnit", u) } }
             put("kind", kind.name)
             name?.let { put("name", it) }
             times?.let { t -> put("times", JSONArray().apply { t.forEach { put(it.toJson()) } }) }
@@ -423,6 +466,8 @@ object FamilyClock {
                     alarms = if (o.has("alarms")) o.optString("alarms") else null,
                     sound = if (o.has("sound")) o.optString("sound") else null,
                     tile = if (o.has("tile")) o.optBoolean("tile") else null,
+                    link = if (o.has("link")) o.optString("link").trim().take(200) else null,
+                    linkUnit = o.optString("linkUnit").takeIf { it in FamilyCapture.UNITS },
                 )
             }.getOrNull()
         }
@@ -479,11 +524,98 @@ object FamilyClock {
         FamilyCapture.Entry.parse(JSONObject(text ?: return null), now)?.takeIf { it.metricUid != null }
     }.getOrNull()
 
+    // ── a linked metric's entries, read ([OP_ENTRIES]) and one row changed or deleted ([OP_ROW]) ──
+
+    /** How many rows a page holds at most (the door clips an ask to this). */
+    const val PAGE_MAX = 100
+
+    /** [OP_ENTRIES]'s arg: [metric]'s entries older than [before] (ms; null = from the newest), [limit] of them. */
+    data class EntriesAsk(val metric: String, val before: Long? = null, val limit: Int = 30) {
+        fun toJson(): String = JSONObject().put("metric", metric).put("limit", limit).apply { before?.let { put("before", it) } }.toString()
+        companion object {
+            fun parse(text: String?): EntriesAsk? = runCatching {
+                val o = JSONObject(text ?: return null)
+                EntriesAsk(o.optString("metric").ifBlank { return null }, if (o.has("before")) o.optLong("before") else null,
+                    o.optInt("limit", 30).coerceIn(1, PAGE_MAX))
+            }.getOrNull()
+        }
+    }
+
+    /**
+     * ONE ENTRY OF A LINKED METRIC, as eumeter keeps it: [whole] is a duration
+     * metric's seconds or an INTEGER metric's number, [number] a NUMERIC
+     * metric's; [own] = eutime wrote it (a run it recorded).
+     */
+    data class EntryRow(val uid: String, val at: Long, val whole: Long? = null, val number: Double? = null,
+                        val tags: List<String> = emptyList(), val note: String = "") {
+        val own: Boolean get() = FamilyCapture.wroteEntry(EuApps.EUTIME.name, uid)
+        fun toJson(): JSONObject = JSONObject().put("uid", uid).put("at", at).apply {
+            whole?.let { put("int", it) }; number?.let { put("num", it) }
+            if (tags.isNotEmpty()) put("tags", JSONArray(tags)); if (note.isNotBlank()) put("note", note)
+        }
+        companion object {
+            fun from(o: JSONObject): EntryRow? {
+                val uid = o.optString("uid").ifBlank { return null }
+                return EntryRow(uid, o.optLong("at"), if (o.has("int")) o.optLong("int") else null,
+                    if (o.has("num")) o.optDouble("num").takeIf { !it.isNaN() } else null,
+                    o.optJSONArray("tags")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
+                    o.optString("note", ""))
+            }
+            /** eumeter's comma-separated tags as words. */
+            fun tagsOf(text: String?): List<String> = text?.split(',')?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+        }
+    }
+
+    /** [OP_ENTRIES]'s answer: the metric's [type] ([RUN_TYPES]) and name now, the rows newest first, and whether older ones remain. */
+    data class EntryPage(val metric: String, val name: String, val type: String, val rows: List<EntryRow>, val more: Boolean = false) {
+        fun toJson(): String = JSONObject().put("metric", metric).put("name", name).put("type", type).put("more", more)
+            .put("rows", JSONArray().apply { rows.forEach { put(it.toJson()) } }).toString()
+        companion object {
+            fun parse(text: String?): EntryPage? = runCatching {
+                val o = JSONObject(text ?: return null)
+                val a = o.optJSONArray("rows") ?: return null
+                EntryPage(o.optString("metric"), o.optString("name"), o.optString("type").takeIf { it in RUN_TYPES } ?: return null,
+                    (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(EntryRow::from) }, o.optBoolean("more", false))
+            }.getOrNull()
+        }
+    }
+
+    /**
+     * [OP_ROW]'s arg: ONE ROW of [metric]'s list, changed ([row] set: its
+     * value, time, tags and note as they are to be) or deleted ([row] null).
+     * The door takes it only when [entry] is an entry of [metric] and
+     * [metric] is a live duration or number metric.
+     */
+    data class RowAct(val metric: String, val entry: String, val row: EntryRow? = null) {
+        val delete: Boolean get() = row == null
+        fun toJson(): String = JSONObject().put("metric", metric).put("entry", entry).put("do", if (row == null) "delete" else "edit")
+            .apply { row?.let { put("row", it.copy(uid = entry).toJson()) } }.toString()
+        companion object {
+            fun parse(text: String?): RowAct? = runCatching {
+                val o = JSONObject(text ?: return null)
+                val metric = o.optString("metric").ifBlank { return null }
+                val entry = o.optString("entry").ifBlank { return null }
+                when (o.optString("do")) {
+                    "delete" -> RowAct(metric, entry, null)
+                    "edit" -> RowAct(metric, entry, (o.optJSONObject("row")?.let(EntryRow::from) ?: return null).let { r ->
+                        // clipped as an entry from eutime always is
+                        r.copy(uid = entry, note = r.note.trim().take(300),
+                            tags = r.tags.map { it.replace(',', ' ').trim().take(60) }.filter { it.isNotBlank() }.take(30))
+                    }.takeIf { it.at > 0 && (it.whole != null || it.number != null) } ?: return null)
+                    else -> null
+                }
+            }.getOrNull()
+        }
+    }
+
     enum class Act { START, PAUSE, RESUME, STOP, DISCARD, EXTEND, QUICK;
         companion object { fun of(s: String?): Act? = entries.firstOrNull { it.name.equals(s, ignoreCase = true) } }
     }
 
-    /** One timer act ([OP_TIMER]). [secs]: START's length (null = the timer's own), EXTEND's amount, QUICK's length. */
+    /**
+     * One timer act ([OP_TIMER]). [secs]: START's length (null = the timer's own), EXTEND's amount.
+     * QUICK is eutime's own word for a one-off ("Start once") on its own engine; eumeter's door refuses it.
+     */
     data class TimerAct(val act: Act, val uid: String? = null, val secs: Long? = null, val name: String? = null) {
         fun toJson(): String = JSONObject().apply {
             put("act", act.name); uid?.let { put("uid", it) }; secs?.let { put("secs", it) }; name?.let { put("name", it) }

@@ -157,7 +157,7 @@ class CaptureActivity : ComponentActivity() {
      *
      * Extras: `secs` (required, > 0), `at` (the moment it ended, ms; the
      * entry's time), `start` (ms, for the note), `metric` (a uid from before),
-     * `name` (what a new metric would be called), `note`.
+     * `name` (what was timed; no metric is ever made from it), `note`.
      * Result: RESULT_OK with `metric` (uid) and `metricName` when added.
      */
     private fun entry(app: EuApps.App) {
@@ -199,7 +199,9 @@ class CaptureActivity : ComponentActivity() {
                                 )
                                 Text("Into", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 for (m in choices) Choice(m.name, into == m.id) { into = m.id }
-                                Choice("A new duration metric, “$newName”", into == NEW) { into = NEW }
+                                // into a metric the person already has, nothing else: the "new duration metric “Stopwatch”" line is gone (Jim, 2026-11-22)
+                                if (choices.isEmpty()) Text("There is no duration metric to put it in yet. Make one in eumeter, then send it again.",
+                                    style = MaterialTheme.typography.bodyMedium)
                                 EuSwitchRow(
                                     "Let ${app.name} add entries without asking", always, { always = it },
                                     about = "Into the metric it names. Settings › Family turns it off.",
@@ -210,14 +212,14 @@ class CaptureActivity : ComponentActivity() {
                             TextButton(onClick = {
                                 lifecycleScope.launch {
                                     val (id, name) = withContext(Dispatchers.IO) {
-                                        val target = if (into == NEW) newDurationMetric(newName) else into
+                                        val target = into
                                         runCatching { logEntry(target, secs, at, note) }
                                         target to (metrics.getMetricById(target)?.name ?: newName)
                                     }
                                     if (always) Consent.allowEntries(this@CaptureActivity, app.name)
                                     entryDone(true, id, name)
                                 }
-                            }) { EuLabel("Add") }
+                            }, enabled = into != NEW) { EuLabel("Add") }
                         },
                         dismissButton = { TextButton(onClick = { setResult(Activity.RESULT_CANCELED); finish() }) { EuLabel("Not now") } },
                     )
@@ -229,13 +231,6 @@ class CaptureActivity : ComponentActivity() {
     /** Through eumeter's own entry path (LogMetricEntryUseCase decides the room, as for any live entry). */
     private suspend fun logEntry(metricId: Long, secs: Long, at: Long, note: String?) {
         logMetricEntry(metricId = metricId, valueInt = secs, note = note, timestamp = at)
-    }
-
-    /** A new DURATION metric, archived-free, with no tile: the person puts it on the home if they want it there. */
-    private suspend fun newDurationMetric(base: String): Long {
-        var name = base; var n = 2
-        while (metrics.getMetricByName(name) != null) name = "$base ·${n++}"
-        return metrics.insertMetric(Metric(name = name, inputType = Metric.InputType.DURATION, createdAt = System.currentTimeMillis()))
     }
 
     private suspend fun entryDone(ok: Boolean, metricId: Long, name: String) {

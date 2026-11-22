@@ -23,7 +23,51 @@ class ClockConfigTest {
     /** What arrives over the seam: the edit as eutime serialises it. */
     private fun viaSeam(e: FamilyClock.Edit): FamilyClock.Edit = FamilyClock.Edit.parse(e.toJson())!!
 
-    @Test fun `a timer made in eutime is marked to stay off eumeter's home, an alarm is not`() {
+    @Test fun `an alarm and a reminder made in eutime are marked to stay off eumeter's home too`() {
+        val alarm = ClockConfig.newConfig(viaSeam(FamilyClock.Edit(kind = Kind.ALARM, times = listOf(Time(7, 30)))))
+        val reminder = ClockConfig.newConfig(viaSeam(FamilyClock.Edit(kind = Kind.REMINDER, text = "Call the bank", times = listOf(Time(17, 0, once = true)))))
+        assertTrue(FamilyClock.homeUnasked(alarm)); assertTrue(FamilyClock.homeUnasked(reminder))
+        // the mark changes nothing the engines read: the alarm is on with its time, the reminder armed with its words
+        assertTrue(alarmsOn(alarm)); assertEquals(1, parseAlarmSpecs(alarm).size)
+        assertEquals("Call the bank", parseReminders(reminder).single().text)
+        // and it rides through every later change from eutime (a config is patched, never rebuilt)
+        assertTrue(FamilyClock.homeUnasked(ClockConfig.applyEdit(alarm, viaSeam(FamilyClock.Edit(uid = "a", kind = Kind.ALARM, armed = false)))))
+        assertTrue(FamilyClock.homeUnasked(ClockConfig.applyEdit(reminder, viaSeam(FamilyClock.Edit(uid = "r", kind = Kind.REMINDER, text = "Call them")))))
+        // what eumeter's own editor makes has no mark
+        assertFalse(FamilyClock.homeUnasked("""{"alarms":[{"anchor":"07:30"}],"alarmsOn":true}"""))
+    }
+
+    @Test fun `a timer's link through the seam is eumeter's own timerLink, with the unit of a number metric`() {
+        val timer = ClockConfig.newConfig(viaSeam(FamilyClock.Edit(kind = Kind.TIMER, name = "Pasta", timerSecs = 600)))
+        assertEquals("", ClockConfig.itemOf("t", Kind.TIMER, "Pasta", timer, 0, 0, 1).link)
+        val linked = ClockConfig.applyEdit(timer, viaSeam(FamilyClock.Edit(uid = "t", kind = Kind.TIMER, link = "m-cooking")))
+        assertEquals("m-cooking", timerLink(linked)); assertNull(timerLinkUnit(linked))
+        assertEquals("m-cooking", ClockConfig.itemOf("t", Kind.TIMER, "Pasta", linked, 0, 0, 1).link)
+        // changed to a number metric, in minutes
+        val minutes = ClockConfig.applyEdit(linked, viaSeam(FamilyClock.Edit(uid = "t", kind = Kind.TIMER, link = "m-minutes", linkUnit = "min")))
+        assertEquals("m-minutes", timerLink(minutes)); assertEquals("min", timerLinkUnit(minutes))
+        assertEquals("min", ClockConfig.itemOf("t", Kind.TIMER, "Pasta", minutes, 0, 0, 1).linkUnit)
+        // an edit that says nothing of the link leaves it; eumeter's own form saving the same link keeps the unit
+        assertEquals("m-minutes", timerLink(ClockConfig.applyEdit(minutes, viaSeam(FamilyClock.Edit(uid = "t", kind = Kind.TIMER, timerSecs = 120)))))
+        assertEquals("min", timerLinkUnit(configWithTimerLink(minutes, "m-minutes")))
+        // a different link set in eumeter's form drops the unit that belonged to the old one
+        assertNull(timerLinkUnit(configWithTimerLink(minutes, "m-other")))
+        // removed ("" over the seam): link and unit gone, the length, the mark and everything else kept
+        val removed = ClockConfig.applyEdit(minutes, viaSeam(FamilyClock.Edit(uid = "t", kind = Kind.TIMER, link = "")))
+        assertNull(timerLink(removed)); assertNull(timerLinkUnit(removed))
+        assertEquals(600L, timerSecs(removed)); assertTrue(FamilyClock.homeUnasked(removed))
+    }
+
+    @Test fun `a linked run's value is in the metric's own terms`() {
+        assertEquals(754L to null, timerLinkValue("DURATION", 754, null))
+        assertEquals(754L to null, timerLinkValue("DURATION", 754, "min"))
+        assertEquals(null to 12.57, timerLinkValue("NUMERIC", 754, "min"))
+        assertEquals(13L to null, timerLinkValue("INTEGER", 754, "min"))
+        assertEquals(null to 754.0, timerLinkValue("NUMERIC", 754, null))
+        assertEquals(null to null, timerLinkValue("TEXT", 754, "min"))
+    }
+
+    @Test fun `a timer made in eutime is marked to stay off eumeter's home`() {
         val timer = ClockConfig.newConfig(viaSeam(FamilyClock.Edit(kind = Kind.TIMER, name = "Pasta", timerSecs = 600)))
         assertTrue(FamilyClock.homeUnasked(timer))
         assertEquals(600L, timerSecs(timer))
@@ -31,8 +75,8 @@ class ClockConfigTest {
         assertTrue(FamilyClock.homeUnasked(ClockConfig.applyEdit(timer, viaSeam(FamilyClock.Edit(uid = "t", kind = Kind.TIMER, timerSecs = 300)))))
         // and so does eumeter's own timer form writing its length
         assertTrue(FamilyClock.homeUnasked(configWithTimer(timer, TIMER_MODE_COUNTDOWN, 120)))
-        assertTrue(FamilyClock.homeUnasked(ClockConfig.quickConfig(null, 60)))
-        assertFalse(FamilyClock.homeUnasked(ClockConfig.newConfig(viaSeam(FamilyClock.Edit(kind = Kind.ALARM, times = listOf(Time(7, 30)))))))
+        // a "Quick timer" metric left from before 2026-11-22 still reads as one to leave alone
+        assertTrue(FamilyClock.homeUnasked("""{"timerMode":"countdown","timerSecs":60,"euclockQuick":true}"""))
         // a timer made in eumeter's own editor has no mark
         assertFalse(FamilyClock.homeUnasked(configWithTimer("{}", TIMER_MODE_COUNTDOWN, 600)))
     }

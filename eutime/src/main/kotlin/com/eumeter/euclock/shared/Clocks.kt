@@ -48,22 +48,53 @@ interface Clocks {
     suspend fun openNewMetric(): Boolean
 
     /**
-     * "PUT ON HOME" IS OFFERED HERE: a home takes the family's pin ask — the
-     * phone's home app (eu-seam EuPin: eumeter, or any launcher that takes
-     * pin requests), eumeter desktop while it runs (its `pin`). The very ask
-     * eumessages, eufiles and euweather make. NOTHING OF EUTIME'S IS EVER ON
-     * A HOME UNASKED (Jim, 2026-11-22): a timer or stopwatch lives on
-     * eutime's grid; this is the one way onto a home, and the home asks the
-     * person itself before it places anything.
+     * THE WAYS ONTO A HOME OFFERED HERE, by the words each says (empty: none
+     * is shown). The family's pin ask, the very one eumessages, eufiles and
+     * euweather make: on the phone eu-seam EuPin.ways — "Put on home" when
+     * eumeter is the home app (or isn't installed), and BOTH "Add to eumeter"
+     * and "Add to home" when eumeter is installed but another launcher is the
+     * home (Jim, 2026-11-22: "eu apps should always get a direct route to
+     * grid"); on a computer "Put on home" while eumeter runs (its `pin`: its
+     * home is the only one there). NOTHING OF EUTIME'S IS EVER ON A HOME
+     * UNASKED: this is the one way there, and the home asks the person itself
+     * before it places anything.
      */
-    fun canPutOnHome(): Boolean = false
-    /** Asks the home to take [link] under [label]. Null when the ask was made; else the words for why it wasn't. */
-    suspend fun putOnHome(link: com.eumeter.common.EuLink, label: String): String? = "No home here takes it."
+    fun homeWays(): List<String> = emptyList()
+    /** Asks by [way] (one of [homeWays]) to take [link] under [label]. Null when the ask was made; else the words for why it wasn't. */
+    suspend fun putOnHome(link: com.eumeter.common.EuLink, label: String, way: String): String? = "No home here takes it."
+
+    /**
+     * A TIMER'S LINK to one of the person's duration or number metrics, set,
+     * changed or removed ([tie] null) — as a stopwatch's (docs/EUTIME.md §11).
+     * A timer eumeter keeps: eumeter's own `timerLink`, through the door (one
+     * mechanism: eumeter's timer tile shows and uses the same link). A
+     * countdown of eutime's own engine: its run's own link. False when it
+     * didn't take.
+     */
+    suspend fun link(item: FamilyClock.Item, tie: com.eumeter.euclock.core.Tie?): Boolean = false
+
+    /** A page of [metricUid]'s entries in eumeter, newest first, older than [before] (`clock-entries`); null = no answer. */
+    suspend fun entries(metricUid: String, before: Long? = null): FamilyClock.EntryPage? = null
+    /** The person changed or deleted one row of that list (`clock-row`). False when eumeter didn't take it. */
+    suspend fun rowAct(act: FamilyClock.RowAct): Boolean = false
+    /** eumeter reads a linked metric's entries here (`clock-entries` offered). */
+    val reads: Boolean get() = false
 
     companion object {
         const val DAY_MS = 86_400_000L
     }
 }
+
+/**
+ * WHOSE ENGINE TAKES A TIMER ACT (plain, tested; the phone's Ringing and the
+ * desktop's DeskClocks both ask this): eutime's own when eumeter isn't there,
+ * when the timer is one of eutime's own — and ALWAYS for a quick timer
+ * ("Start once"), eumeter there or not. Until 2026-11-22 a one-off went to
+ * eumeter, which made a TIMER metric called "Quick timer" in the person's
+ * record to ring it (Jim: "the same offence" as the forced Stopwatch
+ * metric). Nothing is asked of eumeter for a one-off, so nothing is written.
+ */
+fun ownTimerAct(act: FamilyClock.Act, eumeter: Boolean, own: Boolean): Boolean = act == FamilyClock.Act.QUICK || !eumeter || own
 
 /**
  * eutime's OWN plain alarms and timers (eumeter absent) read in the seam's
@@ -86,9 +117,10 @@ private fun ownItem(a: OwnAlarm, now: Long, ringing: Boolean) =
 const val OWN_LEFTOVER = "Still eutime's own: eumeter didn't take it"
 
 /**
- * EUMETER'S LISTING WITH WHAT IS STILL EUTIME'S OWN BESIDE IT. The
- * hand-over keeps an own alarm armed here when eumeter doesn't take it, and
- * a paused countdown is never handed over; before 2026-11-21 those went on
+ * EUMETER'S LISTING WITH WHAT IS EUTIME'S OWN BESIDE IT. The hand-over
+ * keeps an own alarm armed here when eumeter doesn't take it, and a
+ * countdown started once always runs here (it is never eumeter's: §11);
+ * before 2026-11-21 those went on
  * ringing (or sat in a notification) while the lists showed eumeter's items
  * only, so they could be neither seen nor switched off. Now they are listed,
  * said to be eutime's own, and changed in the own book ([Clocks.isOwn]).
@@ -99,7 +131,9 @@ fun withOwnLeftovers(eumeters: FamilyClock.Listing?, own: OwnBook, now: Long): F
     val base = eumeters ?: FamilyClock.Listing(now, emptyList())
     val taken = base.items.map { it.uid }.toSet()
     return base.copy(items = base.items + left.filter { it.uid !in taken }.map { i ->
-        i.copy(summary = if (i.summary.isBlank()) OWN_LEFTOVER else "$OWN_LEFTOVER · ${i.summary}")
+        // a one-off countdown is eutime's own BY DESIGN since 2026-11-22 (it makes nothing in eumeter): nothing to explain
+        if (i.kind == FamilyClock.Kind.TIMER) i
+        else i.copy(summary = if (i.summary.isBlank()) OWN_LEFTOVER else "$OWN_LEFTOVER · ${i.summary}")
     })
 }
 

@@ -38,12 +38,14 @@ class ActionReceiver : BroadcastReceiver() {
                     pending.finish()
                 }, "eutime-record").start()
             }
-            // an own timer (eumeter absent): pause, carry on, or let it go — without opening eutime
-            TIMER_PAUSE, TIMER_RESUME, TIMER_CANCEL -> {
+            // a countdown of eutime's own engine: pause, carry on, record, or let it go — without opening eutime
+            TIMER_PAUSE, TIMER_RESUME, TIMER_CANCEL, TIMER_RECORD -> {
                 val pending = goAsync()
                 val act = when (intent.action) {
                     TIMER_PAUSE -> com.eumeter.common.FamilyClock.Act.PAUSE
                     TIMER_RESUME -> com.eumeter.common.FamilyClock.Act.RESUME
+                    // Record: the run ends into the metric it is linked to (sent to eumeter off this thread, by the store)
+                    TIMER_RECORD -> com.eumeter.common.FamilyClock.Act.STOP
                     else -> com.eumeter.common.FamilyClock.Act.DISCARD
                 }
                 Thread({
@@ -69,5 +71,6 @@ class ActionReceiver : BroadcastReceiver() {
         const val TIMER_PAUSE = "com.eumeter.euclock.TIMER_PAUSE"
         const val TIMER_RESUME = "com.eumeter.euclock.TIMER_RESUME"
         const val TIMER_CANCEL = "com.eumeter.euclock.TIMER_CANCEL"
+        const val TIMER_RECORD = "com.eumeter.euclock.TIMER_RECORD"
     }
 }

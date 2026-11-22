@@ -255,4 +255,53 @@ class FamilyClockTest {
         assertTrue(UseRows.file(listOf(plain)).startsWith(UseRows.HEADER + "\n"))
         assertEquals(listOf(plain), UseRows.parse(UseRows.file(listOf(plain))))
     }
+
+    // ── 2026-11-22 evening: timer links, the linked metric read, one row changed or deleted ──
+
+    @Test fun aTimersLinkTravelsInItemAndEdit() {
+        val item = FamilyClock.Item("t1", FamilyClock.Kind.TIMER, "Pasta", true, null, timerSecs = 600, link = "m1", linkName = "Minutes cooked", linkUnit = "min")
+        assertEquals(item, FamilyClock.Item.from(item.toJson()))
+        // unlinked: nothing about a link is written
+        assertFalse(item.copy(link = "", linkName = "", linkUnit = "").toJson().has("link"))
+        val set = FamilyClock.Edit.parse(FamilyClock.Edit(uid = "t1", kind = FamilyClock.Kind.TIMER, link = "m1", linkUnit = "min").toJson())!!
+        assertEquals("m1", set.link); assertEquals("min", set.linkUnit)
+        // "" removes; absent leaves; a unit that isn't one is dropped
+        assertEquals("", FamilyClock.Edit.parse(FamilyClock.Edit(uid = "t1", kind = FamilyClock.Kind.TIMER, link = "").toJson())!!.link)
+        assertNull(FamilyClock.Edit.parse(FamilyClock.Edit(uid = "t1", kind = FamilyClock.Kind.TIMER, timerSecs = 60).toJson())!!.link)
+        assertNull(FamilyClock.Edit.parse("""{"uid":"t1","kind":"TIMER","link":"m1","linkUnit":"fortnights"}""")!!.linkUnit)
+    }
+
+    @Test fun aLinkedMetricsEntriesAreAskedForAndReadBack() {
+        assertTrue(FamilyClock.OP_ENTRIES in FamilyClock.OPS); assertTrue(FamilyClock.OP_ROW in FamilyClock.OPS)
+        val ask = FamilyClock.EntriesAsk.parse(FamilyClock.EntriesAsk("m1", before = 5_000L, limit = 20).toJson())!!
+        assertEquals(FamilyClock.EntriesAsk("m1", 5_000L, 20), ask)
+        // a page is never larger than the door allows, and an ask must name its metric
+        assertEquals(FamilyClock.PAGE_MAX, FamilyClock.EntriesAsk.parse("""{"metric":"m1","limit":100000}""")!!.limit)
+        assertNull(FamilyClock.EntriesAsk.parse("""{"limit":10}"""))
+        val mine = FamilyClock.EntryRow(FamilyCapture.entryUid("eutime", "run1", "m1"), 4_000L, whole = 754, tags = listOf("aloud", "evening"), note = "Reading · 18:02–18:15")
+        val theirs = FamilyClock.EntryRow("e-typed-in-eumeter", 3_000L, number = 12.5)
+        assertTrue(mine.own); assertFalse(theirs.own)
+        val page = FamilyClock.EntryPage("m1", "Reading", FamilyClock.TYPE_DURATION, listOf(mine, theirs), more = true)
+        assertEquals(page, FamilyClock.EntryPage.parse(page.toJson()))
+        assertNull(FamilyClock.EntryPage.parse(FamilyClock.okJson(false, why = "gone")))
+        assertEquals(listOf("a", "b c"), FamilyClock.EntryRow.tagsOf(" a, b c ,,"))
+    }
+
+    @Test fun aRowActNamesItsMetricAndItsEntryAndNothingElse() {
+        val row = FamilyClock.EntryRow("ignored", 9_000L, whole = 600, tags = listOf("a,b", " c "), note = " x ")
+        val edit = FamilyClock.RowAct.parse(FamilyClock.RowAct("m1", "e1", row).toJson())!!
+        assertFalse(edit.delete)
+        // the row is the entry named, never another one smuggled inside it; tags and note are cleaned
+        assertEquals("e1", edit.row!!.uid); assertEquals(listOf("a b", "c"), edit.row!!.tags); assertEquals("x", edit.row!!.note)
+        val del = FamilyClock.RowAct.parse(FamilyClock.RowAct("m1", "e1").toJson())!!
+        assertTrue(del.delete); assertEquals("m1", del.metric); assertEquals("e1", del.entry)
+        // no metric, no entry, no value, no time, an unknown act: not an act
+        assertNull(FamilyClock.RowAct.parse("""{"entry":"e1","do":"delete"}"""))
+        assertNull(FamilyClock.RowAct.parse("""{"metric":"m1","do":"delete"}"""))
+        assertNull(FamilyClock.RowAct.parse("""{"metric":"m1","entry":"e1","do":"edit","row":{"uid":"e1","at":5}}"""))
+        assertNull(FamilyClock.RowAct.parse("""{"metric":"m1","entry":"e1","do":"edit","row":{"uid":"e1","int":5}}"""))
+        assertNull(FamilyClock.RowAct.parse("""{"metric":"m1","entry":"e1","do":"purge"}"""))
+        // the old guard stands where it stood: clock-entry-delete still names eutime's own entries only
+        assertNull(FamilyClock.parseEntryDelete(FamilyClock.entryDeleteJson("e-typed-in-eumeter")))
+    }
 }

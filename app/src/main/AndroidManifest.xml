@@ -168,6 +168,23 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- "ADD TO EUMETER" FROM A FAMILY APP (family/PinLinkActivity): the
+             direct way onto eumeter's grid when another launcher is the
+             phone's home. Signed-alike apps only; eumeter asks the person
+             itself, as for a pinned shortcut. -->
+        <activity
+            android:name=".family.PinLinkActivity"
+            android:exported="true"
+            android:permission="com.eumeter.permission.FAMILY_SEAM"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.eumeter.app.family.PIN_LINK" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- SHARE INTO EUMETER: text shared from any app becomes a new note,
              opened at once (ShareInActivity). The person starts every share. -->
         <activity

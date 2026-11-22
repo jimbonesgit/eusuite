@@ -84,8 +84,10 @@ object DesktopCapture {
     // ── writing ──────────────────────────────────────────────────────────
 
     /**
-     * An entry into [metricUid], or a new DURATION metric of the main record
-     * named after the entry when null. A metric of [room]'s (while its
+     * An entry into [metricUid] — ONE THE PERSON ALREADY HAS. A null uid
+     * writes nothing: until 2026-11-22 it made a new DURATION metric named
+     * after the entry ("Stopwatch"), the line the ask offered; Jim had it
+     * removed ("yes"). A metric of [room]'s (while its
      * session runs) is written into the ROOM'S store; a general one into
      * [store], the main record. A named metric found in neither (a room
      * whose session ended) writes nothing. Returns (uid, name).
@@ -95,8 +97,8 @@ object DesktopCapture {
         val inRoom = metricUid?.let { u -> roomDurationMetrics(room).firstOrNull { it.optString("uid") == u } }
         val target = if (inRoom != null) room!! else store
         val metric = inRoom
-            ?: metricUid?.let { u -> durationMetrics(store).firstOrNull { it.optString("uid") == u } ?: return null }
-            ?: Ops.createMetric(store, Ops.freeMetricName(store, e.name), "DURATION")
+            ?: metricUid?.let { u -> durationMetrics(store).firstOrNull { it.optString("uid") == u } }
+            ?: return null
         // the room's store stamps the person's session (Ops.stampSession), as any live entry in the room
         Ops.logEntry(target, metric, valueInt = e.secs, note = e.note, timestamp = e.at)
         return metric.optString("uid") to metric.optString("name")

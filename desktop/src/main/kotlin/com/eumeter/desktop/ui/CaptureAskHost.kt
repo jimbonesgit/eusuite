@@ -76,7 +76,10 @@ fun CaptureAskHost(store: DesktopStore) {
                     }
                     Text("Into", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     for (m in choices) Choice(m.optString("name") + if (m in roomChoices) " · in $roomName" else "", into == m.optString("uid")) { into = m.optString("uid") }
-                    Choice(if (e != null) "A new duration metric, “${e.name}”" else "A new reminders tile on the home", into == newUid) { into = newUid }
+                    // an entry goes into a metric the person already has: the "new duration metric “Stopwatch”" line is gone (Jim, 2026-11-22)
+                    if (e == null) Choice("A new reminders tile on the home", into == newUid) { into = newUid }
+                    else if (choices.isEmpty()) Text("There is no duration metric to put it in yet. Make one in eumeter, then send it again.",
+                        style = MaterialTheme.typography.bodyMedium)
                     EuSwitchRow(
                         if (e != null) "Let ${ask.app} add entries without asking" else "Let ${ask.app} add reminders without asking",
                         always, { always = it },
@@ -100,7 +103,7 @@ fun CaptureAskHost(store: DesktopStore) {
                         }
                     }
                     DesktopCapture.done(ask, reply ?: FamilySocket.err("failed"))
-                }) { EuLabel("Add") }
+                }, enabled = e == null || into != newUid) { EuLabel("Add") }
             },
             dismissButton = { TextButton(onClick = ::decline) { EuLabel("Not now") } },
         )

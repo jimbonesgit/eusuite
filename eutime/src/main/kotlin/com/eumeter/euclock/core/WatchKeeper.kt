@@ -119,6 +119,14 @@ class WatchKeeper(
     }
 
     fun tie(id: String, tie: Tie?) = apply { it.tie(id, tie) }
+
+    /**
+     * A RUN THAT IS NO STOPWATCH'S — a countdown of eutime's own engine that
+     * ended linked to a metric (docs/EUTIME.md §11) — on its way into [tie]
+     * by the same outbox, the same entry and the same uid rule as a
+     * stopwatch's run.
+     */
+    fun send(run: RunRow, tie: Tie) = apply { it.recordRun(run, emptyList(), tie) }
     fun recordLast(id: String, tie: Tie) = apply { it.recordLast(id, tie) }
 
     /** Where the kept run [run] is recorded now (the done one), if anywhere. */

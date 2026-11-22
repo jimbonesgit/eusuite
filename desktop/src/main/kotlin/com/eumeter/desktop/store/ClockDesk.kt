@@ -67,6 +67,8 @@ class ClockDesk(
         FamilyClock.OP_METRICS -> FamilyClock.MetricsAsk.parse(arg)?.let { metrics(it) }
         FamilyClock.OP_ENTRY -> FamilyClock.parseEntry(arg, nowMs())?.let { entry(it) }
         FamilyClock.OP_ENTRY_DELETE -> FamilyClock.parseEntryDelete(arg)?.let { entryDelete(it) }
+        FamilyClock.OP_ENTRIES -> FamilyClock.EntriesAsk.parse(arg)?.let { entries(it) }
+        FamilyClock.OP_ROW -> FamilyClock.RowAct.parse(arg)?.let { row(it) }
         else -> null
     }
 
@@ -154,6 +156,57 @@ class ClockDesk(
         return FamilyClock.okJson(true, entryUid)
     }
 
+    /**
+     * `clock-entries`: a page of ONE duration or number metric's entries,
+     * newest first — the runs of a stopwatch or timer linked to it (the
+     * phone's ClockDoor.entries). Reset markers and summaries are not runs.
+     */
+    private fun entries(ask: FamilyClock.EntriesAsk): String {
+        if (store.roomMode) return FamilyClock.okJson(false, why = "busy")
+        val (target, metric) = storeOf(ask.metric) ?: return FamilyClock.okJson(false, why = "gone")
+        val upTo = ask.before ?: Long.MAX_VALUE
+        val all = target.entriesOf(ask.metric)
+            .filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") && it.optString("uid").isNotBlank() && it.optLong("timestamp") < upTo }
+            .sortedByDescending { it.optLong("timestamp") }
+        val rows = all.take(ask.limit).map { e ->
+            FamilyClock.EntryRow(e.optString("uid"), e.optLong("timestamp"),
+                if (e.has("valueInt") && !e.isNull("valueInt")) e.optLong("valueInt") else null,
+                if (e.has("valueNumeric") && !e.isNull("valueNumeric")) e.optDouble("valueNumeric") else null,
+                FamilyClock.EntryRow.tagsOf(if (e.isNull("tags")) null else e.optString("tags")),
+                if (e.isNull("note")) "" else e.optString("note"))
+        }
+        return FamilyClock.EntryPage(ask.metric, metric.optString("name"), metric.optString("inputType"), rows, more = all.size > rows.size).toJson()
+    }
+
+    /**
+     * `clock-row`: the person changed or deleted ONE ROW of that list in
+     * eutime — an explicit act on one entry shown to them, so it may be one
+     * eutime did not write. The entry must be an entry of the metric named,
+     * and that metric a live duration or number metric; a locked entry stays
+     * locked. Nothing else of the record can be reached (the phone's rule).
+     */
+    private fun row(a: FamilyClock.RowAct): String {
+        if (store.roomMode) return FamilyClock.okJson(false, why = "busy")
+        val (target, metric) = storeOf(a.metric) ?: return FamilyClock.okJson(false, why = "gone")
+        val had = target.row(T.ENTRIES, a.entry)?.takeIf { it.isLive && it.optString("metricUid") == a.metric && !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
+            ?: return FamilyClock.okJson(false, why = "entry")
+        if (had.has("editLockedAt") && !had.isNull("editLockedAt")) return FamilyClock.okJson(false, why = "locked")
+        val r = a.row
+        if (r == null) { target.tombstone(T.ENTRIES, a.entry); return FamilyClock.okJson(true, a.entry) }
+        val numeric = metric.optString("inputType") == FamilyClock.TYPE_NUMERIC
+        val number = if (numeric) (r.number ?: r.whole?.toDouble()) else null
+        val whole = if (numeric) null else (r.whole ?: r.number?.let { Math.round(it) })
+        if (whole == null && number == null) return FamilyClock.okJson(false, why = "value")
+        target.editRow(T.ENTRIES, a.entry) {
+            if (whole != null) put("valueInt", whole) else remove("valueInt")
+            if (number != null) put("valueNumeric", number) else remove("valueNumeric")
+            put("timestamp", r.at)
+            if (r.note.isBlank()) remove("note") else put("note", r.note)
+            r.tags.joinToString(", ").ifBlank { null }?.let { put("tags", it) } ?: put("tags", JSONObject.NULL)
+        }
+        return FamilyClock.okJson(true, a.entry)
+    }
+
     private fun kindOf(m: JSONObject) = KINDS[m.optString("inputType")]
 
     private fun live(): List<JSONObject> = store.rows(T.METRICS)
@@ -173,6 +226,8 @@ class ClockDesk(
             val run = runs[m.renderId]?.let { FamilyClock.Run(it.startedAt, it.targetMs, it.pausedAccum, it.pauseStartedAt, it.finishedAt) }
             ClockConfig.itemOf(m.optString("uid"), kindOf(m)!!, m.optString("name"), config(m), now, from, to, run)
                 .let { if (m.optString("uid") in tiled) it.copy(tile = true) else it }
+                // a timer's link, named as the metric is called now (gone: shown unlinked)
+                .let { i -> if (i.link.isBlank()) i else runMetric(store, i.link, general = true)?.let { i.copy(linkName = it.optString("name")) } ?: i.copy(link = "", linkUnit = "") }
         }
         return FamilyClock.Listing(now, items).toJson()
     }
@@ -200,6 +255,8 @@ class ClockDesk(
 
     private fun edit(e: FamilyClock.Edit): String {
         val uid = e.uid
+        // a timer's link names one of the person's duration or number metrics, or nothing
+        if (!e.link.isNullOrBlank() && runMetric(store, e.link!!, general = true) == null) return FamilyClock.okJson(false, why = "link")
         if (uid != null) {
             val m = byUid(uid) ?: return FamilyClock.okJson(false, why = "gone")
             if (kindOf(m) != e.kind) return FamilyClock.okJson(false, why = "kind")
@@ -216,14 +273,16 @@ class ClockDesk(
             }
             return FamilyClock.okJson(true, uid)
         }
-        // A NEW ONE: eumeter's defaults, then the edit; an alarm or reminder gets a tile on the main home (as on the phone).
-        // A TIMER GETS NONE (it lives on eutime's grid, marked FamilyClock.OWN_GRID_KEY by newConfig, so the phone's
-        // "no tile? give it one" repair leaves it alone too); `tile` is an older eutime's explicit ask.
+        // A NEW ONE: eumeter's defaults, then the edit. NO TILE, whatever it is (timers since the morning of 2026-11-22;
+        // alarms and reminders since that evening: "also wait for put on home when new"). It lives in eutime's lists,
+        // marked FamilyClock.OWN_GRID_KEY by newConfig so the phone's "no tile? give it one" repair leaves it alone too.
+        // It notifies all the same: ReminderTicker and DesktopTimers read metrics, never the layout.
+        // `tile` is an older eutime's explicit ask.
         val name = Ops.freeMetricName(store, ClockConfig.newName(e))
         val row = Ops.createMetric(store, name, e.kind.name)
         val newUid = row.optString("uid")
         store.editRow(T.METRICS, newUid) { put("config", ClockConfig.newConfig(e)) }
-        if (e.kind != FamilyClock.Kind.TIMER || e.tile == true) runCatching {
+        if (e.tile == true) runCatching {
             PanelOps.addPanelForMetric(store, newUid, row.optLong("id"), colSpan = 2,
                 rowSpan = if (e.kind == FamilyClock.Kind.ALARM) 1 else 2)
         }
@@ -260,12 +319,9 @@ class ClockDesk(
     }
 
     private fun timer(t: FamilyClock.TimerAct): String {
-        if (t.act == FamilyClock.Act.QUICK) {
-            val secs = t.secs?.takeIf { it in 1..(24 * 3600) } ?: return FamilyClock.okJson(false, why = "length")
-            val m = quickTimer(secs, t.name)
-            timers.start(m.renderId, secs * 1000L, null)
-            return FamilyClock.okJson(true, m.optString("uid"))
-        }
+        // A QUICK TIMER MAKES NOTHING HERE (the phone's ClockDoor.timer; Jim, 2026-11-22): it used to make a TIMER
+        // metric called "Quick timer" in the record. eutime runs a one-off itself now; an older one is told no.
+        if (t.act == FamilyClock.Act.QUICK) return FamilyClock.okJson(false, why = "quick")
         val uid = t.uid ?: return FamilyClock.okJson(false, why = "uid")
         val m = byUid(uid)?.takeIf { kindOf(it) == FamilyClock.Kind.TIMER } ?: return FamilyClock.okJson(false, why = "gone")
         val id = m.renderId
@@ -283,27 +339,5 @@ class ClockDesk(
             FamilyClock.Act.QUICK -> Unit
         }
         return FamilyClock.okJson(true, uid)
-    }
-
-    /** One of eutime's quick timers (a TIMER metric marked quick, no tile); an idle one is reused, as on the phone. */
-    private fun quickTimer(secs: Long, wanted: String?): JSONObject {
-        val running = timers.runs.value.keys
-        val idle = live().firstOrNull { kindOf(it) == FamilyClock.Kind.TIMER && it.renderId !in running && ClockConfig.isQuick(config(it)) }
-        if (idle != null) {
-            val uid = idle.optString("uid")
-            val name = wanted?.takeIf { it.isNotBlank() }?.let { Ops.freeMetricName(store, it, exceptUid = uid) }
-            store.editRow(T.METRICS, uid) {
-                put("config", ClockConfig.quickConfig(config(idle), secs))
-                name?.let { put("name", it) }
-            }
-            return store.row(T.METRICS, uid) ?: idle
-        }
-        val row = Ops.createMetric(store, Ops.freeMetricName(store, wanted?.takeIf { it.isNotBlank() } ?: "Quick timer"), "TIMER")
-        val uid = row.optString("uid")
-        store.editRow(T.METRICS, uid) {
-            put("config", ClockConfig.quickConfig(null, secs))
-            put("description", "A quick timer from eutime: it counts down in eumeter. No tile.")
-        }
-        return store.row(T.METRICS, uid) ?: row
     }
 }

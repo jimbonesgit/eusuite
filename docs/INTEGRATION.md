@@ -117,6 +117,13 @@ as eumeter's X11 code already does for APP tiles).
   that is a metric of eumeter's own record gets THAT METRIC'S OWN TILE (the
   same timer, its acts on its face) once the person has said yes
   (docs/EUTIME.md §10). Nothing of eutime's is on the home any other way.
+  **Two routes when eumeter is not the phone's home app** (Jim,
+  2026-11-22: "eu apps should always get a direct route to grid"): every
+  family app lists eu-seam `EuPin.ways` — one "Put on home" where eumeter is
+  the home app or isn't installed; "Add to eumeter" (eumeter's own ask,
+  `com.eumeter.app.family.PIN_LINK`, signed-alike callers only, then placed
+  as a pin is) and "Add to home" (the launcher's shortcut) where eumeter is
+  installed beside another launcher. A computer has the one home.
 - **In notes.** A link in a standing note is tappable. This is the largest
   gain: "eat here", "answer Anna", "this PDF, page 12" become live.
 - **On reminders and todos.** A reminder that opens the thing it is about.
@@ -664,6 +671,16 @@ written twice**, not a good idea appearing in more than one app.
   integration: richer editors, more kinds, its own home and views. The
   record and the single engine that acts don't change hands. Uninstalling
   the companion falls back to the basics, and nothing is lost.
+  *The clock seam as of 2026-11-22 (eu-common `FamilyClock`, docs/EUTIME.md
+  §11):* `clock-list` / `-edit` / `-arm` / `-delete` / `-timer` / `-answers`
+  / `-metrics` / `-entry` / `-entry-delete`, and two added that day:
+  `clock-entries` (a page of one duration or number metric's entries: the
+  run history of a stopwatch or timer linked to it) and `clock-row` (the
+  person changes or deletes one row of that list; only an entry of the
+  metric named). `clock-edit` carries a timer's link (eumeter's own
+  `timerLink`) and makes nothing with a tile; `clock-timer`'s `quick` is
+  refused (a one-off timer is the companion's own and writes nothing to the
+  record).
 - **Choice, not family first.** Where eumeter opens "the weather app" or
   "the browser", the person chooses which. A family app is one of the
   choices, never imposed.

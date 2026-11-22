@@ -126,6 +126,8 @@ class ClockDoor(private val ctx: Context) {
             FamilyClock.OP_METRICS -> FamilyClock.MetricsAsk.parse(arg)?.let { metrics(it) }
             FamilyClock.OP_ENTRY -> FamilyClock.parseEntry(arg)?.let { entry(it) }
             FamilyClock.OP_ENTRY_DELETE -> FamilyClock.parseEntryDelete(arg)?.let { entryDelete(it) }
+            FamilyClock.OP_ENTRIES -> FamilyClock.EntriesAsk.parse(arg)?.let { entries(it) }
+            FamilyClock.OP_ROW -> FamilyClock.RowAct.parse(arg)?.let { row(it) }
             else -> null
         }
         json?.let { Bundle().apply { putString(FamilyClock.KEY_JSON, it) } }
@@ -151,7 +153,11 @@ class ClockDoor(private val ctx: Context) {
         val rings = d.alarmEngine().pendingFires.value
         val runs = d.timerEngine().runs.value
         val tiled = tiled()
-        val items = live().map { (m, uid) -> itemOf(m, uid, now, from, to, rings, runs).let { if (m.id in tiled) it.copy(tile = true) else it } }
+        val items = live().map { (m, uid) ->
+            itemOf(m, uid, now, from, to, rings, runs).let { if (m.id in tiled) it.copy(tile = true) else it }
+                // a timer's link, named: the metric as it is called now ("" when it is gone: eutime then shows it unlinked)
+                .let { i -> if (i.link.isBlank()) i else runMetric(i.link)?.let { i.copy(linkName = it.name) } ?: i.copy(link = "", linkUnit = "") }
+        }
         return FamilyClock.Listing(now, items).toJson()
     }
 
@@ -228,6 +234,55 @@ class ClockDoor(private val ctx: Context) {
         return FamilyClock.okJson(true, uid)
     }
 
+    /** The live duration or number metric whose record uid is [uid] — the only kind a run, a link or a row act can name. */
+    private suspend fun runMetric(uid: String): Metric? {
+        val row = d.metricDao().getByUidLive(uid) ?: return null
+        return d.metricRepository().getMetricById(row.id)?.takeIf { runType(it.inputType) != null && !it.isArchived }
+    }
+
+    /**
+     * `clock-entries`: a page of ONE duration or number metric's entries,
+     * newest first — what a stopwatch or timer linked to it shows as its
+     * runs (Jim, 2026-11-22: "eutime can read eumeter"). Reset markers and
+     * period summaries are not runs and are left out.
+     */
+    private suspend fun entries(ask: FamilyClock.EntriesAsk): String? {
+        val m = runMetric(ask.metric) ?: return FamilyClock.okJson(false, why = "gone")
+        val upTo = (ask.before ?: Long.MAX_VALUE) - 1
+        val all = d.metricRepository().getRawEntriesInRange(m.id, 0L, upTo)
+            .filter { !it.isReset && !it.isSummary && !it.uid.isNullOrBlank() }.sortedByDescending { it.timestamp }
+        val rows = all.take(ask.limit).map { e ->
+            FamilyClock.EntryRow(e.uid!!, e.timestamp, e.valueInt, e.valueNumeric, FamilyClock.EntryRow.tagsOf(e.tags), e.note.orEmpty())
+        }
+        return FamilyClock.EntryPage(ask.metric, m.name, runType(m.inputType)!!, rows, more = all.size > rows.size).toJson()
+    }
+
+    /**
+     * `clock-row`: THE PERSON CHANGED OR DELETED ONE ROW of that list in
+     * eutime — one explicit act on one entry shown to them, so it may be an
+     * entry eutime did not write. What keeps it narrow: the entry must be an
+     * entry OF THE METRIC NAMED, that metric must be a live duration or
+     * number metric (what a link can point at), and an entry eumeter has
+     * locked stays locked. Nothing else of the record can be reached, and
+     * `clock-entry` / `clock-entry-delete` keep their own-entries-only guard.
+     */
+    private suspend fun row(a: FamilyClock.RowAct): String {
+        val m = runMetric(a.metric) ?: return FamilyClock.okJson(false, why = "gone")
+        val had = d.metricRepository().getEntryByUid(a.entry)?.takeIf { it.metricId == m.id && !it.isReset && !it.isSummary }
+            ?: return FamilyClock.okJson(false, why = "entry")
+        if (had.editLockedAt != null) return FamilyClock.okJson(false, why = "locked")
+        val r = a.row
+        if (r == null) { d.metricRepository().deleteEntry(had); return FamilyClock.okJson(true, a.entry) }
+        // the value in the metric's own terms: a NUMERIC metric's number, anything else a whole
+        val numeric = m.inputType == Metric.InputType.NUMERIC
+        val number = if (numeric) (r.number ?: r.whole?.toDouble()) else null
+        val whole = if (numeric) null else (r.whole ?: r.number?.let { Math.round(it) })
+        if (whole == null && number == null) return FamilyClock.okJson(false, why = "value")
+        d.metricRepository().updateEntry(had.copy(valueInt = whole, valueNumeric = number, timestamp = r.at,
+            note = r.note.ifBlank { null }, tags = r.tags.joinToString(", ").ifBlank { null }))
+        return FamilyClock.okJson(true, a.entry)
+    }
+
     /** `clock-entry-delete`: one entry eutime wrote (no other can be named), deleted as eumeter's own log deletes one. */
     private suspend fun entryDelete(entryUid: String): String {
         val had = d.metricRepository().getEntryByUid(entryUid) ?: return FamilyClock.okJson(false, why = "gone")
@@ -282,6 +337,8 @@ class ClockDoor(private val ctx: Context) {
     private suspend fun edit(e: FamilyClock.Edit): String {
         val repo = d.metricRepository()
         val editUid = e.uid
+        // a timer's link names one of the person's duration or number metrics, or nothing
+        if (!e.link.isNullOrBlank() && runMetric(e.link!!) == null) return FamilyClock.okJson(false, why = "link")
         if (editUid != null) {
             val m = byUid(editUid) ?: return FamilyClock.okJson(false, why = "gone")
             if (m.inputType != typeOf(e.kind)) return FamilyClock.okJson(false, why = "kind")
@@ -294,17 +351,18 @@ class ClockDoor(private val ctx: Context) {
             rearm()
             return FamilyClock.okJson(true, editUid)
         }
-        // A NEW ONE: eumeter's defaults, then the edit; an alarm or reminder gets a tile on the main home.
-        // A TIMER GETS NONE: it lives on eutime's grid. newConfig marks it (FamilyClock.OWN_GRID_KEY), so
-        // RepairArchiveInvariantUseCase — which until 2026-11-22 gave every tile-less timer made here, and the
-        // quick timer, a 2×2 tile at the next start or sync — leaves it alone. A tile comes from the person:
-        // eutime's "Put on home" (the family's pin ask, HomeViewModel.placePinned) or "No tile here › Put here".
-        // `tile` is an older eutime's explicit ask, still answered.
+        // A NEW ONE: eumeter's defaults, then the edit. IT GETS NO TILE, whatever it is — a timer (since the
+        // morning of 2026-11-22) and an alarm or a reminder too (Jim, that evening: "also wait for put on
+        // home when new"). It lives in eutime's lists. newConfig marks it (FamilyClock.OWN_GRID_KEY), so
+        // RepairArchiveInvariantUseCase — which gives a tile-less metric a 2×2 tile at the next start or
+        // sync — leaves it alone. A tile comes from the person: eutime's "Put on home" (the family's pin
+        // ask, HomeViewModel.placePinned) or "No tile here › Put here". IT RINGS ALL THE SAME: rearm() below
+        // arms it from the saved metric, and no engine reads tiles. `tile` is an older eutime's explicit ask.
         val type = typeOf(e.kind)
         val config = ClockConfig.newConfig(e)
         val name = d.names().freeName(ClockConfig.newName(e), null)
         val id = repo.insertMetric(Metric(name = name, inputType = type, config = config, createdAt = System.currentTimeMillis()))
-        if (e.kind != FamilyClock.Kind.TIMER || e.tile == true) homeTile(id, e.kind)
+        if (e.tile == true) homeTile(id, e.kind)
         rearm()
         return FamilyClock.okJson(true, repo.getMetricUid(id))
     }
@@ -349,12 +407,11 @@ class ClockDoor(private val ctx: Context) {
 
     private suspend fun timer(t: FamilyClock.TimerAct): String {
         val engine = d.timerEngine()
-        if (t.act == FamilyClock.Act.QUICK) {
-            val secs = t.secs?.takeIf { it in 1..(24 * 3600) } ?: return FamilyClock.okJson(false, why = "length")
-            val m = quickTimer(secs, t.name)
-            engine.start(m.id, secs * 1000L, null)
-            return FamilyClock.okJson(true, d.metricRepository().getMetricUid(m.id))
-        }
+        // A QUICK TIMER MAKES NOTHING HERE (Jim, 2026-11-22: "the same offence" as the forced Stopwatch
+        // metric). Until then this made a TIMER metric named "Quick timer" for every one-off countdown, so
+        // that this engine rang it. eutime rings a one-off on its own engine now; an older eutime that still
+        // asks is told no, and its own engine keeps the countdown.
+        if (t.act == FamilyClock.Act.QUICK) return FamilyClock.okJson(false, why = "quick")
         val uid = t.uid ?: return FamilyClock.okJson(false, why = "uid")
         val m = byUid(uid)?.takeIf { it.inputType == Metric.InputType.TIMER } ?: return FamilyClock.okJson(false, why = "gone")
         when (t.act) {
@@ -371,30 +428,5 @@ class ClockDoor(private val ctx: Context) {
             FamilyClock.Act.QUICK -> Unit
         }
         return FamilyClock.okJson(true, uid)
-    }
-
-    /**
-     * One of eutime's QUICK TIMERS: a TIMER metric marked [FamilyClock.QUICK_KEY],
-     * with no tile, so a preset tapped in eutime rings through eumeter's
-     * alarm path like any timer. An idle one is reused (only as many exist as
-     * have ever run at once); its runs are its rows, like every timer's.
-     */
-    private suspend fun quickTimer(secs: Long, wanted: String?): Metric {
-        val repo = d.metricRepository()
-        val running = d.timerEngine().runs.value.keys
-        val idle = live().map { it.first }.firstOrNull { m ->
-            m.inputType == Metric.InputType.TIMER && m.id !in running && ClockConfig.isQuick(m.config)
-        }
-        val config = ClockConfig.quickConfig(idle?.config, secs)
-        if (idle != null) {
-            val name = wanted?.takeIf { it.isNotBlank() }?.let { d.names().freeName(it, null, exceptId = idle.id) } ?: idle.name
-            val m = idle.copy(config = config, name = name)
-            repo.updateMetric(m)
-            return m
-        }
-        val name = d.names().freeName(wanted?.takeIf { it.isNotBlank() } ?: "Quick timer", null)
-        val id = repo.insertMetric(Metric(name = name, inputType = Metric.InputType.TIMER, config = config,
-            description = "A quick timer from eutime: it rings through eumeter's alarm path. No tile.", createdAt = System.currentTimeMillis()))
-        return repo.getMetricById(id)!!
     }
 }

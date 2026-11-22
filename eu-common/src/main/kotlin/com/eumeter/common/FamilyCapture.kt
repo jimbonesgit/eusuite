@@ -14,7 +14,7 @@ import org.json.JSONObject
  *  - kind [KIND_ENTRY]: a length of time ([KEY_SECS] > 0) for a DURATION
  *    metric — eutime's stopwatch run or lap. [KEY_AT] = when it ended (the
  *    entry's time), [KEY_START] for the note's line, [KEY_METRIC] = a uid
- *    eumeter gave before, [KEY_NAME] = what a new metric would be called,
+ *    eumeter gave before, [KEY_NAME] = what was timed (no metric is made from it),
  *    [KEY_NOTE]. Reply: `{ok, metric, metricName}`.
  *  - kind absent ([KIND_REMINDER]): [KEY_TEXT] (required), [KEY_AT] (ms;
  *    absent = no time), [KEY_LINK] (eu://…) → a reminder in a reminders tile.
@@ -76,9 +76,8 @@ object FamilyCapture {
         val start: Long? = null,
         val metricUid: String? = null,
         /**
-         * What the thing timed is called. Only the capture ASK (eumeter's own dialog, which no family app
-         * calls since 2026-11-21) offers a new metric of this name, and only when the person picks that
-         * line; `clock-entry` never makes a metric.
+         * What the thing timed is called (the note's first word). NO METRIC IS EVER MADE FROM IT: the capture
+         * ask's "A new duration metric “<name>”" line went on 2026-11-22, and `clock-entry` never made one.
          */
         val name: String = "Stopwatch",
         val note: String? = null,

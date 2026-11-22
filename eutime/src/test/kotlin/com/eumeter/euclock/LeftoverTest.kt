@@ -25,7 +25,10 @@ class LeftoverTest {
             .put(OwnTimer("t1", "", FamilyClock.Run(now - 60_000L, 300_000L, pauseStartedAt = now - 10_000L)))
         val l = withOwnLeftovers(eumeters, own, now)!!
         assertEquals(listOf("m1", "a1", "t1"), l.items.map { it.uid })
-        assertTrue(l.items.drop(1).all { it.summary.startsWith(OWN_LEFTOVER) })
+        // the alarm eumeter didn't take is said to be eutime's own; a countdown is eutime's own by design (§11) and says nothing
+        assertTrue(l.items[1].summary.startsWith(OWN_LEFTOVER))
+        assertFalse(l.items[2].summary.contains(OWN_LEFTOVER))
+        assertTrue(l.items[2].quick)
         assertEquals("Wake", l.items.first().name)
         assertTrue(own.holds("a1")); assertTrue(own.holds("t1"))
         assertFalse(own.holds("m1")); assertFalse(own.holds(null))

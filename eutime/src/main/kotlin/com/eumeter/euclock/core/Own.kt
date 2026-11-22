@@ -77,15 +77,38 @@ data class OwnAlarm(
     }
 }
 
-/** One of eutime's own countdowns. [run] is the seam's wall-clock-anchored run. */
-data class OwnTimer(val id: String, val name: String, val run: FamilyClock.Run, val sound: String = "") {
-    fun toJson(): JSONObject = JSONObject().apply { put("id", id); put("name", name); put("run", run.toJson()); if (sound.isNotBlank()) put("sound", sound) }
+/**
+ * One of eutime's own countdowns. [run] is the seam's wall-clock-anchored run.
+ * [tie]: the metric of the person's this run is recorded into when it ends
+ * (docs/EUTIME.md §11) — by Record, or by turning it off after it rang;
+ * Reset lets it go. Null = nowhere: nothing of it ever reaches eumeter.
+ */
+data class OwnTimer(val id: String, val name: String, val run: FamilyClock.Run, val sound: String = "", val tie: Tie? = null) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id); put("name", name); put("run", run.toJson()); if (sound.isNotBlank()) put("sound", sound)
+        tie?.let { put("tie", WatchJson.tie(it)) }
+    }
     companion object {
         fun from(o: JSONObject): OwnTimer? {
             val id = o.optString("id").ifBlank { return null }
             val run = FamilyClock.Run.from(o.optJSONObject("run")) ?: return null
-            return OwnTimer(id, o.optString("name"), run, o.optString("sound", ""))
+            return OwnTimer(id, o.optString("name"), run, o.optString("sound", ""), WatchJson.tie(o.optJSONObject("tie")))
         }
+    }
+
+    /**
+     * THIS RUN AS A RUN ROW, ended at [endedAt] — what goes into [tie]'s
+     * metric (the stopwatch's own shape, so one outbox and one entry path
+     * carry both). Null for a run under a second: a doubled tap is no run.
+     * A countdown that reached its end ran its whole length, whenever it was
+     * turned off.
+     */
+    fun runRow(endedAt: Long, zoneMin: Int): RunRow? {
+        val end = run.finishedAt ?: endedAt
+        val ran = run.elapsedMs(end)
+        if (ran < 1000) return null
+        val paused = run.pausedAccum + (run.pauseStartedAt?.takeIf { run.finishedAt == null }?.let { (end - it).coerceAtLeast(0L) } ?: 0L)
+        return RunRow(id, run.startedAt, end, ran, paused, zoneMin, name.ifBlank { "Timer" })
     }
 
     fun paused(now: Long) = if (!run.running) this else copy(run = run.copy(pauseStartedAt = now))

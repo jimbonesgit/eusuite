@@ -113,6 +113,8 @@ object ClockConfig {
                 text = configWithTimer(text, mode, secs)
                 edit.presets?.let { text = configWithTimerPresets(text, it) }
                 edit.sound?.let { snd -> text = cfg(text).also { withSound(it, snd) }.toString() }
+                // the link IS eumeter's own timerLink (one mechanism): "" removes it, null leaves it
+                edit.link?.let { text = configWithTimerLink(text, it.ifBlank { null }, edit.linkUnit) }
             }
             FamilyClock.Kind.REMINDER -> text = withSingleReminder(text, edit)
         }
@@ -266,6 +268,8 @@ object ClockConfig {
                 stopwatch = stopwatch, run = run,
                 quick = cfg(config).optBoolean(FamilyClock.QUICK_KEY, false),
                 ringing = ringing || run?.finishedAt != null, sound = soundOf(config),
+                // its name is the door's to fill (it knows the record); the key and the unit are the config's
+                link = timerLink(config).orEmpty(), linkUnit = timerLinkUnit(config).orEmpty(),
             )
         }
         FamilyClock.Kind.REMINDER -> {
@@ -289,13 +293,13 @@ object ClockConfig {
      * and the name it is given before the record makes it unique.
      */
     fun newConfig(edit: FamilyClock.Edit): String {
+        // MADE IN EUTIME, whatever it is: it lives there, and has a tile in eumeter only when the person puts one
+        // (FamilyClock.OWN_GRID_KEY; timers since the morning of 2026-11-22, alarms and reminders since that evening)
         val base = when (edit.kind) {
-            FamilyClock.Kind.ALARM -> JSONObject().put("alarms", JSONArray()).put("alarmsOn", true).toString()
-            // made in eutime: it lives on eutime's grid, and has a tile in eumeter only when the person puts one (FamilyClock.OWN_GRID_KEY)
+            FamilyClock.Kind.ALARM -> JSONObject().put("alarms", JSONArray()).put("alarmsOn", true)
             FamilyClock.Kind.TIMER -> JSONObject(configWithTimer("{}", TIMER_MODE_COUNTDOWN, edit.timerSecs ?: TIMER_DEFAULT_SECS))
-                .put(FamilyClock.OWN_GRID_KEY, true).toString()
-            FamilyClock.Kind.REMINDER -> JSONObject().put("reminders", JSONArray()).put("reminderMode", "single").toString()
-        }
+            FamilyClock.Kind.REMINDER -> JSONObject().put("reminders", JSONArray()).put("reminderMode", "single")
+        }.put(FamilyClock.OWN_GRID_KEY, true).toString()
         return applyEdit(base, edit)
     }
 
@@ -305,9 +309,6 @@ object ClockConfig {
         FamilyClock.Kind.REMINDER -> edit.text?.trim()?.takeIf { it.isNotBlank() } ?: reminderAutoName(edit.times?.firstOrNull()?.hhmm)
     }
 
-    /** A quick timer's config: [config] (an idle quick timer's, or none) as a countdown of [secs], marked quick. */
-    fun quickConfig(config: String?, secs: Long): String =
-        JSONObject(configWithTimer(config ?: "{}", TIMER_MODE_COUNTDOWN, secs)).put(FamilyClock.QUICK_KEY, true).toString()
-
+    /** One of the "Quick timer" metrics eutime made before 2026-11-22 (FamilyClock.QUICK_KEY); none is made any more. */
     fun isQuick(config: String?): Boolean = cfg(config).optBoolean(FamilyClock.QUICK_KEY, false)
 }

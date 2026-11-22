@@ -156,7 +156,8 @@ fun ClockApp(
     // eumeter's listing, looked at again every half minute while eutime is open (and after every change)
     LaunchedEffect(Unit) { while (true) { ringing.refresh(); delay(30_000L) } }
     // without eumeter, the own book is the listing: follow it as it changes
-    LaunchedEffect(ownBook, eumeter) { if (eumeter == false) ringing.refresh() }
+    // (with eumeter too: a countdown started once is the own engine's in both modes, and must leave the grid when it is done)
+    LaunchedEffect(ownBook, eumeter) { if (eumeter != null) ringing.refresh() }
 
     fun pickTab(t: Tab) { tab = t; prefs.tab = t.key; watchGrid.arranging = false; timerGrid.arranging = false }
     fun needsNotifications() = Build.VERSION.SDK_INT >= 33 &&
@@ -249,7 +250,8 @@ fun ClockApp(
                         }
                     }
                     // eutime rings these itself: anything that would stop the ring showing is said here, for as long as it is true
-                    if (eumeter == false && (tab == Tab.ALARMS || tab == Tab.TIMERS)) RingHealthBanner()
+                    // on Timers with eumeter too: a countdown started once rings from eutime's own engine in both modes (2026-11-22)
+                    if ((eumeter == false && tab == Tab.ALARMS) || tab == Tab.TIMERS) RingHealthBanner()
                     when (tab) {
                         Tab.CLOCK -> ClockTab(prefs.zones, { prefs.zones = it }, listing)
                         Tab.ALARMS -> AlarmsTab(listing, eumeter, ringing, open = { page = Page.Edit(it, it.kind) },

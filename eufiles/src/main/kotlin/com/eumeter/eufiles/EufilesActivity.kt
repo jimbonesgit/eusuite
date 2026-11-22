@@ -261,6 +261,12 @@ class EufilesActivity : ComponentActivity() {
         override fun putOnHome(loc: com.eumeter.ui.filesmanager.Loc, label: String) {
             com.eumeter.seam.EuPin.request(this@EufilesActivity, com.eumeter.ui.filesmanager.FolderLinks.of(loc, label), label, R.mipmap.ic_launcher)
         }
+        // the family's two routes when eumeter is installed but isn't the home app (eu-seam EuPin.ways)
+        override val homeWays: List<String> get() = com.eumeter.seam.EuPin.ways(this@EufilesActivity).map { it.label }
+        override fun putOnHome(loc: com.eumeter.ui.filesmanager.Loc, label: String, way: String) {
+            val w = com.eumeter.seam.EuPin.ways(this@EufilesActivity).firstOrNull { it.label == way } ?: return
+            com.eumeter.seam.EuPin.ask(this@EufilesActivity, w, com.eumeter.ui.filesmanager.FolderLinks.of(loc, label), label, R.mipmap.ic_launcher)
+        }
         override val deviceId: String get() = lib.store.deviceId
         override val deviceName: String get() = lib.deviceName
         override val deviceNoun = "phone"

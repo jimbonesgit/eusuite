@@ -15,6 +15,8 @@ import com.eumeter.ui.time.decodeTimerRuns
 import com.eumeter.ui.time.encodeTimerRuns
 import com.eumeter.ui.time.formatTimerClock
 import com.eumeter.ui.time.timerLink
+import com.eumeter.ui.time.timerLinkUnit
+import com.eumeter.ui.time.timerLinkValue
 import com.eumeter.ui.time.timerRunRecord
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -248,21 +250,22 @@ class TimerEngine @Inject constructor(
             note      = rec.note,
             timestamp = rec.startedAt,
         )
-        // The linked duration metric gets the same seconds as its own
-        // ordinary entry, at the moment the run ended — exactly what typing
-        // the duration in would have written.
+        // The linked metric gets the run as its own ordinary entry, at the
+        // moment the run ended — exactly what typing it in would have
+        // written: a duration metric the seconds; a number metric (linked
+        // from eutime's picker, 2026-11-22) a number of the unit chosen
+        // there (ui-core timerLinkValue).
         if (target != null && rec.ranSecs > 0) {
-            if (target.inputType == Metric.InputType.NUMERIC)
-                logMetricEntry(metricId = target.id, valueNumeric = rec.ranSecs.toDouble(), timestamp = rec.endedAt)
-            else
-                logMetricEntry(metricId = target.id, valueInt = rec.ranSecs, timestamp = rec.endedAt)
+            val (whole, number) = timerLinkValue(target.inputType.name, rec.ranSecs, timerLinkUnit(metric.config))
+            if (whole != null || number != null)
+                logMetricEntry(metricId = target.id, valueInt = whole, valueNumeric = number, timestamp = rec.endedAt)
         }
     }
 
-    /** The live duration metric whose key (its record uid) is [key]. */
+    /** The live duration or number metric whose key (its record uid) is [key]. */
     private suspend fun linkTarget(key: String): Metric? =
         metricRepository.observeActive().first()
-            .filter { it.inputType == Metric.InputType.DURATION }
+            .filter { it.inputType == Metric.InputType.DURATION || it.inputType == Metric.InputType.NUMERIC || it.inputType == Metric.InputType.INTEGER }
             .firstOrNull { metricRepository.getMetricUid(it.id) == key }
 
     /** A countdown that came due while the phone was off still rings when
@@ -278,7 +281,8 @@ class TimerEngine @Inject constructor(
 
     private suspend fun showRunning(run: TimerRun, now: Long) {
         if (run.isFinished) return
-        val name = metricRepository.getMetricById(run.metricId)?.name?.ifBlank { null } ?: "Timer"
+        val metric = metricRepository.getMetricById(run.metricId)
+        val name = metric?.name?.ifBlank { null } ?: "Timer"
         ensureTimeChannel(context)
         val id = notificationId(run.metricId, false)
         val open = PendingIntent.getActivity(
@@ -318,7 +322,12 @@ class TimerEngine @Inject constructor(
         }
         if (run.isRunning) b.addAction(0, "Pause", action(TimeSignalReceiver.ACTION_TIMER_PAUSE, 0x1000000))
         else b.addAction(0, "Resume", action(TimeSignalReceiver.ACTION_TIMER_RESUME, 0x2000000))
-        b.addAction(0, if (run.isCountdown) "Stop" else "Stop and record", action(TimeSignalReceiver.ACTION_TIMER_STOP, 0x3000000))
+        // the same act under the word that says what it does: a linked run's Stop IS its record (see [record])
+        val linked = !(run.link ?: timerLink(metric?.config)).isNullOrBlank()
+        b.addAction(0, if (linked) "Record" else if (run.isCountdown) "Stop" else "Stop and record", action(TimeSignalReceiver.ACTION_TIMER_STOP, 0x3000000))
+        // DISCARD (James, 2026-11-22: "a discard button for timers and stopwatches running is useful yes"):
+        // the tile's own "discard" — [discard], the run let go and nothing recorded — without opening eumeter.
+        b.addAction(0, "Discard", action(TimeSignalReceiver.ACTION_TIMER_DISCARD, 0x4000000))
         runCatching { NotificationManagerCompat.from(context).notify(id, b.build()) }
     }
 

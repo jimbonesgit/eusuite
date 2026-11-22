@@ -29,12 +29,20 @@ import java.util.TimeZone
 import java.util.UUID
 
 /**
- * EUTIME'S OWN PLAIN ALARM AND TIMER ENGINE — for a phone WITHOUT eumeter
- * (docs/EUTIME.md C4). There is exactly ONE ringing engine on a phone:
- * with eumeter installed and answering, this one STANDS ASIDE — it hands
- * its alarms (and any countdown still running) over to eumeter
- * ([handOverIfEumeter]) and keeps armed only what eumeter did not take
+ * EUTIME'S OWN PLAIN ALARM AND TIMER ENGINE (docs/EUTIME.md C4, §11).
+ *
+ * ALARMS: for a phone WITHOUT eumeter. One thing is rung by exactly one
+ * engine: with eumeter installed and answering, this one hands its alarms
+ * over ([handOverIfEumeter]) and keeps armed only what eumeter did not take
  * (and a ring under way, with its snooze): an alarm must ring.
+ *
+ * COUNTDOWNS: ITS OWN, ALWAYS, eumeter here or not (Jim, 2026-11-22). A
+ * "Start once" timer used to be handed to eumeter, which made a TIMER metric
+ * named "Quick timer" in the person's record to ring it. It makes nothing
+ * now: it is a row of this engine's own file, signalled, rung and guarded
+ * by the very path below — the one that has always rung every timer on a
+ * phone without eumeter — and it is never handed over. (A timer the person
+ * KEEPS is eumeter's metric when eumeter is there, and eumeter rings that.)
  *
  * Built on the lessons eumeter's alarm paid for (feedback_alarms_must_ring,
  * the silent alarm of 2026-10-27; eumeter's AlarmEngine/AlarmRingService):
@@ -126,8 +134,18 @@ class OwnEngine private constructor(private val app: Context) {
     fun resumeTimer(id: String) { change { b -> b.timer(id)?.let { b.put(it.resumed(System.currentTimeMillis())) } ?: b }; reschedule(); showTimers() }
     fun extendTimer(id: String, secs: Long) { change { b -> b.timer(id)?.let { b.put(it.extended(secs * 1000L)) } ?: b }; reschedule(); showTimers() }
 
-    /** A timer ended by hand (or turned off after it rang): recorded as the time it ran. */
-    fun stopTimer(id: String) {
+    /** Where this countdown's run is recorded when it ends ([OwnTimer.tie]); null = nowhere. Changed at any time while it runs. */
+    fun setTie(id: String, tie: com.eumeter.euclock.core.Tie?) { change { b -> b.timer(id)?.let { b.put(it.copy(tie = tie)) } ?: b }; showTimers() }
+
+    /**
+     * A timer ended by hand (or turned off after it rang): written to
+     * eutime's own clock-use rows as the time it ran. [record]: it is also
+     * sent into the metric it is linked to ([OwnTimer.tie]) — Record, or Off
+     * after it rang. Reset / Cancel pass false: the run is let go. Unlinked,
+     * nothing ever reaches eumeter. The sound is stopped FIRST; the record is
+     * made after, and a failure there never touches the ring.
+     */
+    fun stopTimer(id: String, record: Boolean = false) {
         stopRing(id)
         val t = _book.value.timer(id) ?: return
         val now = System.currentTimeMillis()
@@ -135,6 +153,14 @@ class OwnEngine private constructor(private val app: Context) {
         if (ran >= 1000) addEvents(listOf(row(ClockUse.TIMER, t.run.startedAt, t.run.finishedAt ?: now, ran / 1000, t.name.ifBlank { "Timer" })))
         change { it.dropTimer(id) }
         reschedule(); showTimers()
+        if (record && t.tie != null) runCatching {
+            t.runRow(now, TimeZone.getDefault().getOffset(t.run.startedAt) / 60_000)?.let { run ->
+                val store = ClockStore.get(app)
+                store.keeper.send(run, t.tie)
+                store.flushSoon()
+                log("timer: '${t.name.ifBlank { "Timer" }}' recorded into ${t.tie.metricName}")
+            }
+        }.onFailure { log("timer: record failed: $it") }
     }
 
     // ── signals ───────────────────────────────────────────────────────────
@@ -200,14 +226,15 @@ class OwnEngine private constructor(private val app: Context) {
 
     /**
      * EUMETER HAS ARRIVED: the plain own alarms become eumeter's (created
-     * through its door, the same times, name, message, snooze and switch),
-     * and a countdown still running becomes one of eumeter's quick timers
-     * for what is left of it. Only what eumeter accepted is dropped here; a
-     * ring under way is left to finish first.
+     * through its door, the same times, name, message, snooze and switch).
+     * Only what eumeter accepted is dropped here; a ring under way is left
+     * to finish first. A COUNTDOWN IS NOT HANDED OVER (until 2026-11-22 one
+     * still running became a "Quick timer" metric in eumeter): it stays in
+     * this book and rings from here.
      */
     fun handOverIfEumeter() {
         val b = _book.value
-        if (b.alarms.isEmpty() && b.timers.isEmpty()) return
+        if (b.alarms.isEmpty()) return
         if (!runCatching { Eumeter.present(app) }.getOrDefault(false)) return
         val ringing = b.rings.map { it.id }.toSet()
         b.alarms.filter { it.id !in ringing }.forEach { a ->
@@ -218,15 +245,6 @@ class OwnEngine private constructor(private val app: Context) {
             log("hand-over: alarm '${a.name.ifBlank { a.times.firstOrNull()?.hhmm ?: "?" }}' to eumeter — ${if (ok) "taken" else "NOT taken, kept here"}")
             if (ok) change { it.dropAlarm(a.id) }
         }
-        val now = System.currentTimeMillis()
-        b.timers.filter { it.id !in ringing && it.run.finishedAt == null }.forEach { t ->
-            val left = (t.run.remainingMs(now) ?: 0L) / 1000L
-            if (left <= 0) return@forEach
-            val ok = if (t.run.paused) false else Eumeter.timer(app, FamilyClock.TimerAct(FamilyClock.Act.QUICK, secs = left, name = t.name.ifBlank { null }))?.ok == true
-            log("hand-over: timer with ${left}s left — ${if (ok) "running in eumeter" else "kept here"}")
-            if (ok) change { it.dropTimer(t.id) }
-        }
-        showTimers()
     }
 
     // ── a signal arrives ──────────────────────────────────────────────────
@@ -324,7 +342,8 @@ class OwnEngine private constructor(private val app: Context) {
         stopRing(id)
         val r = _book.value.ring(id) ?: return
         val now = System.currentTimeMillis()
-        if (r.timer) { stopTimer(id); return }
+        // a countdown that ran to its end and was turned off: a finished run, recorded where it is linked
+        if (r.timer) { stopTimer(id, record = true); return }
         addEvents(listOf(row(ClockUse.ANSWER, r.firedAt, now, (now - r.firedAt) / 1000, labelOf(id, false))))
         change { it.dropRing(id) }
         log("off: ${titleOf(id, false)} after ${(now - r.firedAt) / 1000}s")
@@ -347,7 +366,7 @@ class OwnEngine private constructor(private val app: Context) {
     fun missed(id: String) {
         stopRing(id)
         val r = _book.value.ring(id) ?: return
-        if (r.timer) { stopTimer(id); return }
+        if (r.timer) { stopTimer(id, record = true); return }
         addEvents(listOf(row(ClockUse.MISSED, r.firedAt, System.currentTimeMillis(), 0, labelOf(id, false))))
         change { it.dropRing(id) }
         log("missed: ${titleOf(id, false)}")
@@ -361,7 +380,7 @@ class OwnEngine private constructor(private val app: Context) {
         _book.value.timers.filter { t -> t.run.dueAt?.let { now - it > LATE_MS } == true }.forEach { t ->
             log("boot: timer was due while the phone was off — recorded, not rung late")
             change { it.put(t.finished(t.run.dueAt!!)) }
-            stopTimer(t.id)
+            stopTimer(t.id, record = true)
         }
         // a ring still within the hour sounds again
         _book.value.rings.filter { it.snoozedUntil == null }.forEach { ring(it.id, it.timer, "after restart") }
@@ -386,13 +405,19 @@ class OwnEngine private constructor(private val app: Context) {
                 .setContentIntent(PendingIntent.getActivity(app, 8, Intent(app, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "timers"),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             val due = t.run.dueAt
+            val into = t.tie?.let { "into ${it.metricName}" }
             if (due != null) b.setUsesChronometer(true).setChronometerCountDown(true).setWhen(due).setShowWhen(true)
-            else b.setShowWhen(false).setContentText("Paused · " + com.eumeter.euclock.core.TimeText.watch(t.run.remainingMs(now) ?: 0L, tenths = false) + " left")
+            else b.setShowWhen(false)
+            b.setContentText(listOfNotNull(
+                if (due == null) "Paused · " + com.eumeter.euclock.core.TimeText.watch(t.run.remainingMs(now) ?: 0L, tenths = false) + " left" else null, into,
+            ).joinToString(" · ").ifBlank { null })
             // its acts in the shade (2026-11-22: it had none, so a running timer could only be stopped by opening eutime)
             fun act(what: String, word: String) = Notification.Action.Builder(null, word, PendingIntent.getBroadcast(app, (t.id + what).hashCode(),
                 Intent(app, ActionReceiver::class.java).setAction(what).putExtra(ActionReceiver.EXTRA_ID, t.id),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
             if (due != null) b.addAction(act(ActionReceiver.TIMER_PAUSE, "Pause")) else b.addAction(act(ActionReceiver.TIMER_RESUME, "Resume"))
+            // linked: Record ends it into its metric (the tile's and the page's Record); Cancel always lets it go
+            if (t.tie != null) b.addAction(act(ActionReceiver.TIMER_RECORD, "Record"))
             b.addAction(act(ActionReceiver.TIMER_CANCEL, "Cancel"))
             nm.notify(5000 + (t.id.hashCode() and 0xFFFFFF), b.build())
         }

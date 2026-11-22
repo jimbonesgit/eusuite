@@ -61,8 +61,41 @@ fun configWithTimerPresets(config: String?, presets: List<Long>): String =
 
 fun configWithTimerLink(config: String?, link: String?): String =
     cfgOf(config).apply {
+        // the unit belongs to the link it was chosen for: it stays while the link does, and goes with it
+        if (optString("timerLink") != link.orEmpty()) remove("timerLinkUnit")
         if (link.isNullOrBlank()) remove("timerLink") else put("timerLink", link)
     }.toString()
+
+/**
+ * The permanent link to a NUMBER metric, with what one of its numbers is
+ * ([unit]: "min", "s" or "h", eu-common FamilyCapture.UNITS) — set from
+ * eutime's picker, where the person chooses it (docs/EUTIME.md §11). A
+ * duration metric takes the length itself and has no unit.
+ */
+fun configWithTimerLink(config: String?, link: String?, unit: String?): String =
+    cfgOf(configWithTimerLink(config, link)).apply {
+        remove("timerLinkUnit")
+        if (!link.isNullOrBlank() && unit in com.eumeter.common.FamilyCapture.UNITS) put("timerLinkUnit", unit)
+    }.toString()
+
+/** What one number is in the linked NUMBER metric; null = none chosen. */
+fun timerLinkUnit(config: String?): String? =
+    cfgOf(config).optString("timerLinkUnit").takeIf { it in com.eumeter.common.FamilyCapture.UNITS }
+
+/**
+ * WHAT A RUN OF [secs] IS IN ITS LINKED METRIC, by that metric's stored type:
+ * a DURATION metric takes the seconds; a NUMERIC or INTEGER one a number of
+ * [unit]s (two decimals / the nearest whole — FamilyCapture, as a stopwatch's
+ * run). With no unit chosen a number metric takes the seconds, as it always
+ * did. (whole, number): exactly one is set; both null = not a metric a run
+ * can go into.
+ */
+fun timerLinkValue(type: String, secs: Long, unit: String?): Pair<Long?, Double?> = when (type) {
+    "DURATION" -> secs to null
+    "INTEGER" -> (if (unit == null) secs else com.eumeter.common.FamilyCapture.asWhole(secs, unit)) to null
+    "NUMERIC" -> null to (if (unit == null) secs.toDouble() else com.eumeter.common.FamilyCapture.asNumber(secs, unit))
+    else -> null to null
+}
 
 /** The name a timer left unnamed gets. */
 fun timerAutoName(mode: String): String =

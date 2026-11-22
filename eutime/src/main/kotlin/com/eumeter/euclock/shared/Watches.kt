@@ -587,6 +587,9 @@ fun ColumnScope.WatchPage(
             Text("${waiting.count { it.run.id != w.last?.id }} earlier ${if (waiting.size == 1) "run" else "runs"} waiting for eumeter",
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
+        // its runs, READ FROM THE METRIC THEY ARE RECORDED IN (Jim, 2026-11-22: "eutime can read eumeter"): every
+        // entry there can be changed or deleted here. The last run has its own section above.
+        if (records) w.tie?.let { tie -> item { LinkedRuns(clocks, tie, exclude = w.lastEntry, refresh = waiting.size to w.lastEntry) } }
         // it lives here, on eutime's grid; onto a home only by this ask (a link tile that opens this stopwatch)
         item {
             Spacer(Modifier.height(12.dp))

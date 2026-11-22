@@ -194,7 +194,13 @@ private fun run() = application {
         val prefs = remember { DeskPrefs() }
         val clocks = remember { DeskClocks(scope, prefs).also { it.startEngine() } }
         // a tied stopwatch's runs wait while eumeter isn't running, and go when it is (DeskClocks.refresh)
-        val store = remember { DeskStore(prefs, clocks).also { s -> clocks.onRecords = { s.flushSoon() } } }
+        val store = remember {
+            DeskStore(prefs, clocks).also { s ->
+                clocks.onRecords = { s.flushSoon() }
+                // a countdown of eutime's own that ended linked to a metric: by the stopwatches' outbox
+                clocks.onRun = { run, tie -> s.keeper.send(run, tie); s.flushSoon() }
+            }
+        }
         var theme by remember { mutableStateOf(prefs.theme) }
         val dark = when (theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
         com.eumeter.look.EuFamily(dark) {
