@@ -46,6 +46,10 @@ object Session {
 
     val drafts = DeskDrafts(DeskDraftStore(File(dataDir, "drafts")))
     private val recentStore = RecentStore(File(dataDir, "recents.json"))
+    /** The page a PDF was left on, per file (the phone's resume) — only while files opened are remembered at all. */
+    val resume = DeskResume(File(dataDir, "resume.json"), enabled = { keepRecents })
+    /** Working copies of PDFs opened from inside another file (poppler reads files by path); each removed as its PDF closes. */
+    val pdfTmp: File get() = File(dataDir, "pdf-tmp")
     val apps: DesktopApps by lazy { DesktopApps.system() }
     val ui = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -69,7 +73,7 @@ object Session {
         textScale = p.getProperty("textScale")?.toFloatOrNull()?.coerceIn(TEXT_MIN, TEXT_MAX) ?: 1f
         recents = if (keepRecents) recentStore.load() else emptyList()
         drafts.onFailure = { text -> ui.launch { front()?.chips?.say(text) } }
-        Thread({ drafts.store.prune() }, "euview-prune").apply { isDaemon = true }.start()
+        Thread({ drafts.store.prune(); PopplerDoc.prune(pdfTmp) }, "euview-prune").apply { isDaemon = true }.start()
     }
 
     private fun savePrefs() {
@@ -91,7 +95,7 @@ object Session {
         saveRecents()
     }
 
-    fun forget(path: String) { recents = recents.filter { it.path != path }; saveRecents() }
+    fun forget(path: String) { recents = recents.filter { it.path != path }; saveRecents(); ui.launch(Dispatchers.IO) { resume.forget(path) } }
 
     /** Clears the list; the returned call puts it back (the chip's Undo). */
     fun clearRecents(): () -> Unit {
@@ -102,7 +106,7 @@ object Session {
 
     fun changeKeepRecents(on: Boolean) {
         keepRecents = on
-        if (!on) { recents = emptyList(); saveRecents() }
+        if (!on) { recents = emptyList(); saveRecents(); ui.launch(Dispatchers.IO) { resume.clear() } }
         savePrefs()
     }
 
@@ -206,6 +210,8 @@ class Win(val id: Int) {
     val commands = FileCommands()
     val backs = Backs()
     val picture = PictureCtl()
+    /** The PDF on screen (PdfScreen.kt puts its controls here while it is shown): what the PDF keys move. */
+    var pdf by mutableStateOf<PdfCtl?>(null)
     var awt: java.awt.Window? = null
 
     class DiscardAsk(val text: String, val then: () -> Unit)
@@ -213,11 +219,11 @@ class Win(val id: Int) {
 
     var discardAsk by mutableStateOf<DiscardAsk?>(null)
     var openWithAsk by mutableStateOf<OpenWithAsk?>(null)
-    /** A picture's Info, asked from its ⋮: the lines to show (empty while they are read). */
+    /** A picture's or a PDF's Info, asked from its ⋮: the lines to show (empty while they are read). */
     var info by mutableStateOf<Pair<String, List<Pair<String, String>>>?>(null)
     var askDelete by mutableStateOf<PathSource?>(null)
     /** One of this window's own dialogs is up: the window's keys wait. */
-    val modal: Boolean get() = discardAsk != null || openWithAsk != null || info != null || askDelete != null
+    val modal: Boolean get() = discardAsk != null || openWithAsk != null || info != null || askDelete != null || pdf?.modal == true
 
     private val ui get() = Session.ui
 
@@ -437,11 +443,21 @@ class Win(val id: Int) {
                 // only where it can work: the folder must let the file go
                 if (src.file.parentFile?.canWrite() == true) add("Delete…" to { askDelete = src })
             }
+            // AN OPEN PDF: what its bar offers, in words here too, and the two things the bar has no room for.
+            // (No "Annotate": writing on a PDF is the phone's, through an engine the desktop doesn't have — not offered, rather than offered dead.)
+            val pdf = pdf?.takeIf { kind == FileKind.PDF && it.ready && it.source === src }
+            if (pdf != null) {
+                add("Info" to { pdf.showInfo() })
+                add("Go to page…   Ctrl+G" to { pdf.goAsk = true })
+                add("Find…   Ctrl+F" to { pdf.openFind() })
+                add("Copy this page's text   Ctrl+Shift+C" to { pdf.copyPageText() })
+                add("Show this page's text…" to { pdf.textAsk = pdf.page })
+            }
             add("Show in folder" to { showInFolder(src) })
             add("Copy path" to { copyText(src.path); chips.say("Copied: ${src.path}") })
             // the editor has its own "Save a copy…" (of what is typed); this one copies the file as it is on disk
             if (!commands.has(FileCommands.SAVE_COPY)) add("Save a copy…   Ctrl+Shift+S" to { saveCopyOfFile() })
-            if (!picture) {
+            if (!picture && kind != FileKind.PDF) {
                 add("Larger text   Ctrl +" to { Session.changeTextScale(Session.textScale * TEXT_STEP) })
                 add("Smaller text   Ctrl −" to { Session.changeTextScale(Session.textScale / TEXT_STEP) })
                 if (Session.textScale != 1f) add("Normal text size   Ctrl 0" to { Session.changeTextScale(1f) })
@@ -460,8 +476,10 @@ class Win(val id: Int) {
     /** What this window gives the shared viewers: files by path, the system's own doors, this window's chip and keys. */
     fun platform(): FilePlatform = FilePlatform(
         decodeImage = { bytes -> DeskImages.decode(bytes) },
-        // no PDF engine on the desktop yet (Unsupported in Pictures.kt says what it would take): PDFs get the plain sentence
-        openPdf = null,
+        // PDF: the system's poppler tools behind ui-core's PdfDoc (Poppler.kt). The desktop's own PDF screen (bodyFor ›
+        // DeskPdf: keys, sizes, find's marks, the password ask) is what shows one; this keeps the shared PdfView served too.
+        openPdf = { src -> runCatching { PopplerDoc.open(src, null, Session.pdfTmp) }.getOrNull() },
+        resume = Session.resume,
         renderMarkdown = { src, accent, onSurface, codeBg ->
             com.eumeter.ui.note.renderLiveMarkdown(src, accent, onSurface, codeBg, revealRange = null).text
         },
@@ -491,6 +509,6 @@ class Win(val id: Int) {
 
 /** Whether [name]'s kind is one euview draws on this computer; the start screen and the .desktop file's MimeType say the same. */
 fun shownHere(name: String, mime: String? = null): Boolean = when (FileKinds.of(name, mime)) {
-    FileKind.PDF, FileKind.AUDIO, FileKind.VIDEO -> false
+    FileKind.AUDIO, FileKind.VIDEO -> false
     else -> true
 }

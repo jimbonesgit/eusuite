@@ -247,7 +247,7 @@ class DeskLogicTest {
 
     @Test fun kindsEuviewShowsHere() {
         assertTrue(shownHere("notes.md")); assertTrue(shownHere("photo.JPG")); assertTrue(shownHere("report.docx")); assertTrue(shownHere("data.csv"))
-        assertFalse(shownHere("paper.pdf")); assertFalse(shownHere("song.mp3")); assertFalse(shownHere("clip.mkv"))
+        assertTrue(shownHere("paper.pdf")); assertFalse(shownHere("song.mp3")); assertFalse(shownHere("clip.mkv"))
         assertTrue(FolderWalk.isPicture("a.png")); assertFalse(FolderWalk.isPicture("a.svg")); assertFalse(FolderWalk.isPicture("a.txt"))
     }
 }

@@ -131,6 +131,7 @@ private fun EuviewWindow(win: Win) {
  *    which must work while the caret is in the text;
  *  - [unclaimed] sees what nothing focused wanted: Esc, the arrows, Page
  *    Up / Down, Home / End — so a text field keeps its own caret keys.
+ * An open PDF takes its own set (PdfCtl): pages, sizes, Go to page, find.
  * What a key does to the open file is asked of the shared viewers by name
  * (FileCommands): the key does exactly what the button on screen does.
  */
@@ -143,6 +144,18 @@ private object Keys {
         if (win.modal) return false
         val c = win.commands
         val src = win.source
+        // AN OPEN PDF has its own Ctrl keys (each one a button on its bar or an entry of its ⋮)
+        val pdf = win.pdf?.takeIf { it.ready }
+        if (pdf != null) when (e.key) {
+            Key.G -> { pdf.goAsk = true; return true }
+            Key.C -> if (e.isShiftPressed) { pdf.copyPageText(); return true }
+            Key.Equals, Key.Plus, Key.NumPadAdd -> { pdf.zoomIn(); return true }
+            Key.Minus, Key.NumPadSubtract -> { pdf.zoomOut(); return true }
+            Key.Zero, Key.NumPad0 -> { pdf.fitWidth(); return true }
+            Key.One, Key.NumPad1 -> { pdf.actual(); return true }
+            Key.Two, Key.NumPad2 -> { pdf.fitPage(); return true }
+            else -> {}
+        }
         return when (e.key) {
             Key.O -> { win.pickAndOpen(); true }
             Key.W -> { Session.requestClose(win); true }
@@ -210,6 +223,22 @@ private object Keys {
                 }
             }
             return false
+        }
+        // A PDF has no caret either (its find field takes its own keys first: these are what it left)
+        win.pdf?.takeIf { it.ready }?.let { pdf ->
+            when (e.key) {
+                Key.DirectionRight -> pdf.next()
+                Key.DirectionLeft -> pdf.previous()
+                Key.PageDown -> pdf.screen(forward = true)
+                Key.PageUp -> pdf.screen(forward = false)
+                Key.Spacebar -> pdf.screen(forward = !e.isShiftPressed)
+                Key.DirectionDown -> pdf.line(down = true)
+                Key.DirectionUp -> pdf.line(down = false)
+                Key.MoveHome -> pdf.first()
+                Key.MoveEnd -> pdf.last()
+                else -> return false
+            }
+            return true
         }
         return when (e.key) {
             Key.DirectionUp -> c.run(FileCommands.LINE_UP)

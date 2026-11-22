@@ -29,15 +29,22 @@ class ScreensHarnessTest {
             com.eumeter.look.EuFamily(dark = true) { WinContent(win) }
         }
         val t0 = System.currentTimeMillis()
+        // Each frame is drawn on the UI thread, as in the running program: what a window does by itself there (Session.ui:
+        // a PDF scrolled to a page, a folder's pictures arriving) must never touch the scene while another thread draws it.
+        fun frame(): org.jetbrains.skia.Image {
+            var img: org.jetbrains.skia.Image? = null
+            java.awt.EventQueue.invokeAndWait { img = scene.render((System.currentTimeMillis() - t0) * 1_000_000L) }
+            return img!!
+        }
         fun frames(ms: Long) {
             val end = System.currentTimeMillis() + ms
-            while (System.currentTimeMillis() < end) { scene.render((System.currentTimeMillis() - t0) * 1_000_000L); Thread.sleep(8) }
+            while (System.currentTimeMillis() < end) { frame(); Thread.sleep(8) }
         }
         try {
             frames(700)
             act(::frames)
             frames(300)
-            File(shots, "$shot.png").writeBytes(scene.render((System.currentTimeMillis() - t0 + 1) * 1_000_000L).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            File(shots, "$shot.png").writeBytes(frame().encodeToData(EncodedImageFormat.PNG)!!.bytes)
         } finally { scene.close() }
     }
 
@@ -121,12 +128,65 @@ class ScreensHarnessTest {
         }
     }
 
-    @Test fun aPdfGetsThePlainSentence() {
+    @Test fun aDamagedPdfGetsItsReasonAndNoDeadKeys() {
         val f = File(tmp, "paper.pdf").apply { writeText("%PDF-1.4 nothing real") }
         val win = Win(104)
         assertTrue(win.show(f))
-        drive(win, "pdf")
-        assertFalse(win.commands.has(FileCommands.FIND))
+        drive(win, "pdf-damaged") { frames ->
+            frames(1500)
+            // nothing was opened: Find, Go to page and the ⋮'s PDF entries answer nothing (and so aren't offered)
+            assertFalse(win.commands.has(FileCommands.FIND))
+            assertFalse(win.pdf?.ready == true)
+            assertFalse(win.moreFor(win.source!!, com.eumeter.ui.files.FileKind.PDF).any { it.first.startsWith("Go to page") })
+        }
+    }
+
+    @Test fun aPdfShowsItsPagesAndAnswersItsKeys() {
+        org.junit.Assume.assumeTrue("poppler-utils isn't installed on this machine", PopplerRun.has(PopplerCmd.INFO) && PopplerRun.has(PopplerCmd.RENDER) && PopplerRun.has(PopplerCmd.TEXT))
+        val f = File(tmp, "report.pdf").apply { writeBytes(tinyPdf("First page", "Second amber page", "Third page", "Fourth amber page, amber again")) }
+        val win = Win(106)
+        assertTrue(win.show(f))
+        fun until(frames: (Long) -> Unit, what: String, ok: () -> Boolean) { var n = 0; while (!ok() && n++ < 100) frames(100); assertTrue(what, ok()) }
+        drive(win, "pdf") { frames ->
+            until(frames, "the PDF opened") { win.pdf?.ready == true }
+            val pdf = win.pdf!!
+            assertEquals(4, pdf.count); assertEquals(0, pdf.page)
+            assertTrue(win.commands.has(FileCommands.FIND))
+            assertEquals(PdfZoom.Mode.WIDTH, pdf.mode)                     // opens as wide as the window
+            val fitted = pdf.shownPercent
+            assertTrue(fitted > 100f)                                      // (a letter page in a 1000-pixel window)
+            // the keys' acts: pages, sizes
+            pdf.next(); until(frames, "Next went to page 2") { pdf.page == 1 }
+            pdf.toPage(3); until(frames, "Go to page 4") { pdf.page == 3 }
+            pdf.next(); assertTrue(win.chips.notes.any { it.text.contains("last page") })                // the end is said, not silent
+            pdf.first(); until(frames, "Home") { pdf.page == 0 }
+            pdf.fitPage(); until(frames, "Whole page is smaller than Fit width") { pdf.shownPercent < fitted }
+            pdf.screen(forward = true); until(frames, "Page Down, whole page: the next page") { pdf.page == 1 }
+            pdf.actual(); until(frames, "100%") { Math.round(pdf.shownPercent) == 100 }
+            pdf.zoomIn(); until(frames, "Larger") { Math.round(pdf.shownPercent) == 110 }
+            assertEquals(1, pdf.page)                                      // a change of size keeps the page
+            pdf.fitWidth(); frames(300)
+            // find, across the document: from the page being read, round the end
+            pdf.openFind(); assertTrue(pdf.findOpen)
+            pdf.find("amber"); until(frames, "find counted every page") { pdf.scanned == 4 && pdf.current >= 0 }
+            assertEquals(3, pdf.hits.total)
+            assertEquals("1 of 3 · page 2", pdf.findLabel); assertEquals(1, pdf.page)
+            pdf.step(forward = true); until(frames, "Next match is on page 4") { pdf.page == 3 }
+            assertEquals("2 of 3 · page 4", pdf.findLabel)
+            pdf.step(forward = true); pdf.step(forward = true); until(frames, "round to the first") { pdf.page == 1 }
+            pdf.find("zebra"); until(frames, "not found is said") { pdf.findLabel == "Not found" }
+            assertTrue(win.backs.back()); frames(100); assertFalse(pdf.findOpen)                         // Esc closes find
+            // the ⋮ offers what the bar does, in words; nothing about annotating
+            val more = win.moreFor(win.source!!, com.eumeter.ui.files.FileKind.PDF).map { it.first }
+            assertTrue(more.any { it.startsWith("Go to page…") } && more.contains("Info") && more.none { it.contains("Annot") } && more.none { it.contains("Larger text") })
+            pdf.showInfo(); assertTrue(win.info!!.second.any { it.first == "Pages" && it.second == "4" }); win.info = null
+            pdf.goAsk = true; assertTrue(win.modal); frames(200); pdf.goAsk = false
+            pdf.toPage(2); until(frames, "page 3 for the shot") { pdf.page == 2 }
+            frames(800)
+        }
+        // the page left on is remembered for the next time
+        Thread.sleep(300)
+        assertEquals(2L, Session.resume.load(win.source!!, "pdf-page"))
     }
 
     @Test fun aFileThatIsGoneIsSaidAndTheWindowStays() {

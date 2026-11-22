@@ -158,9 +158,9 @@ fun StartScreen(win: Win) {
                 SelectionContainer {
                     Text(
                         (if (Session.keepRecents) "The files you open will be listed here, the latest first.\n\n" else "") +
-                            "euview opens text, Markdown, code and data files (and edits them), tables (CSV), pictures, Word and OpenDocument " +
+                            "euview opens text, Markdown, code and data files (and edits them), tables (CSV), pictures, PDFs, Word and OpenDocument " +
                             "documents, sheets and slides, books (EPUB), archives (zip, tar), saved mails, calendars and contact cards. " +
-                            "A PDF, sound or video is handed to the app you choose with Open with….",
+                            "Sound or video is handed to the app you choose with Open with….",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 16.dp),
                     )

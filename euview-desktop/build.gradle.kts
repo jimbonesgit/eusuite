@@ -5,9 +5,11 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 // phone's (ui-core/files, shared source): this module is only what a desktop
 // supplies to them — files by path, the system's own dialogs, Trash and
 // "Open with…", windows, keys, and a picture view for a mouse. No network,
-// like the phone app. What it shows is exactly what the shared viewers draw
-// without a phone-only engine: no PDF, sound or video here yet (see
-// Unsupported in Pictures.kt for what each would take).
+// like the phone app. What it shows is what the shared viewers draw without a
+// phone-only engine, plus PDF pages drawn by the system's poppler tools
+// (Poppler.kt: pdftoppm, pdfinfo, pdftotext — nothing bundled, the package
+// poppler-utils recommended by the .deb). No sound or video here yet (see
+// Unsupported in Pictures.kt for what it would take).
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.compose)
@@ -47,11 +49,11 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             ?: error("packageDeb produced no .deb in $debDir")
         // EXACTLY the kinds that open here (F6: the desktop can hand them over; and never a kind that would only
         // meet "can't be shown"): text and data, tables, pictures Skia or Java decode, the documents, sheets,
-        // decks, books, archives, mails and cards the shared readers read. No PDF, sound or video.
+        // decks, books, archives, mails and cards the shared readers read, and PDF. No sound or video.
         val mimes = listOf(
             "text/plain", "text/markdown", "text/x-markdown", "text/csv", "text/tab-separated-values", "text/x-log",
             "application/json", "application/xml", "text/xml", "application/yaml", "application/x-yaml", "application/toml",
-            "text/html", "application/xhtml+xml",
+            "text/html", "application/xhtml+xml", "application/pdf",
             "image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp", "image/x-icon", "image/vnd.microsoft.icon", "image/tiff", "image/svg+xml",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword",
             "application/vnd.oasis.opendocument.text", "application/rtf", "text/rtf", "application/epub+zip",
@@ -88,8 +90,18 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
             # What it is and does, so the desktop's app search finds it by that (U77); set afresh on every run.
             sed -i -e '/^GenericName=/d' -e '/^Comment=/d' -e '/^Keywords=/d' "${'$'}f"
             echo 'GenericName=File viewer' >> "${'$'}f"
-            echo 'Comment=Open and edit text, pictures, documents, tables and archives' >> "${'$'}f"
+            echo 'Comment=Open text, pictures, PDFs, documents, tables and archives, and edit text' >> "${'$'}f"
             echo 'Keywords=pdf;image;photo;text;markdown;viewer;editor;document;' >> "${'$'}f"
+            # PDF pages are drawn by the system's poppler tools (pdftoppm, pdfinfo, pdftotext). RECOMMENDED, not required:
+            # apt brings poppler-utils along, while a bare 'dpkg -i' still installs euview whole — which then says, on a
+            # PDF, exactly what to install. Idempotent; a control file it can't be written into fails the build, loudly.
+            c=patch-work/DEBIAN/control
+            if grep -q '^Recommends:' "${'$'}c"; then
+                grep -q '^Recommends:.*poppler-utils' "${'$'}c" || sed -i 's/^Recommends:\(.*\)${'$'}/Recommends:\1, poppler-utils/' "${'$'}c"
+            else
+                sed -i '0,/^Description:/ s/^Description:/Recommends: poppler-utils\nDescription:/' "${'$'}c"
+            fi
+            grep -q '^Recommends:.*poppler-utils' "${'$'}c" || { echo "DEBIAN/control took no Recommends: poppler-utils"; exit 1; }
             for s in postinst prerm; do
                 sed -i 's|euview-euview\.desktop|euview.desktop|g' "patch-work/DEBIAN/${'$'}s"
                 if ! grep -q -- '--novendor' "patch-work/DEBIAN/${'$'}s"; then
@@ -120,7 +132,7 @@ compose.desktop {
             targetFormats(TargetFormat.Deb)
             packageName = "euview"
             packageVersion = "0.1.0"
-            description = "euview — open and edit text, pictures, documents, tables and archives"
+            description = "euview — open text, pictures, PDFs, documents, tables and archives, and edit text"
             linux { iconFile.set(project.file("src/main/resources/euview-icon.png")) }
         }
     }

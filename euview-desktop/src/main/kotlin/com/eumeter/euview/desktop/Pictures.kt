@@ -59,15 +59,15 @@ import kotlin.math.pow
 /**
  * WHICH OF EUVIEW'S OWN BODIES SHOWS WHAT on the desktop, handed to the
  * shared frame as FilePlatform.bodyFor (the phone's Viewers.kt): a picture
- * view made for a mouse, and the plain sentence for the kinds no engine
- * here draws. Everything else stays on the shared viewers — and a picture
+ * view made for a mouse, PDF pages drawn by the system's poppler tools
+ * (PdfScreen.kt), and the plain sentence for the kinds no engine here draws. Everything else stays on the shared viewers — and a picture
  * inside an archive zooms the same way.
  */
 fun deskBodyFor(win: Win, source: FileSource, kind: FileKind): (@Composable (Modifier) -> Unit)? = when {
     // SVG keeps the shared viewer: it shows the drawing (DeskImages draws it) or edits its source
     DeskImages.isSvg(source) -> null
     kind == FileKind.IMAGE -> { m -> DeskPicture(win, source, m) }
-    kind == FileKind.PDF -> { m -> Unsupported(win, source, "euview on this computer can't show a PDF yet.", m) }
+    kind == FileKind.PDF -> { m -> DeskPdf(win, source, m) }
     kind == FileKind.AUDIO || kind == FileKind.VIDEO -> { m -> Unsupported(win, source, "euview on this computer doesn't play sound or video yet.", m) }
     else -> null
 }
@@ -77,11 +77,8 @@ fun deskBodyFor(win: Win, source: FileSource, kind: FileKind): (@Composable (Mod
  * system's choice of app ("Open with…": whatever the person has, family
  * apps listed among the rest and never put first), and its folder.
  *
- * What each would take (none is built: each is a new engine to bundle, a
- * decision for Jim):
- *  - PDF: a renderer behind ui-core's PdfDoc (the shared PdfView then pages,
- *    zooms and finds as on the phone) — Apache PDFBox (pure Java, ~10 MB),
- *    or the poppler tools most desktops already carry (pdftoppm, no bundle).
+ * What it would take (not built: a new engine to bundle, a decision for
+ * Jim):
  *  - sound and video: a player behind FilePlatform.media — libVLC/GStreamer
  *    bindings (native), or JavaFX media.
  */
