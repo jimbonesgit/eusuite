@@ -681,7 +681,7 @@ is there and our layer does not break it.
    the engine's configure asks for; none of bison/flex/gperf/nasm/libtool/npm
    are installed today).
 2. Phone only: the NDK the release names (`sdkmanager "ndk;29.0.14206865"`)
-   and Android platform 37 (`sdkmanager "platforms;android-37"`; build-tools
+   and Android platform 37 (`sdkmanager "platforms;android-37.0"`; build-tools
    37.0.0 is already there). Gradle may fetch the platform itself.
 3. The first builds use the network (the engine's third-party sources, the
    editor's npm packages, Gradle). euoffice itself never needs it afterwards.

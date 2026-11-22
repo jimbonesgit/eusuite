@@ -106,6 +106,8 @@ make -j "$JOBS"
 
 # 4 · the APK (upstream's Gradle project in android/), release, unsigned → signed with the family key
 cd "$TREE/android"
+# Gradle finds the SDK by ANDROID_HOME (or a local.properties we do not write into upstream's tree).
+export ANDROID_HOME="$SDK"
 ./gradlew --no-configuration-cache :app:assembleRelease
 APK_DIR="$(cd "$TREE/android" && pwd)/build/app/outputs/apk/release"
 UNSIGNED=$(ls "$APK_DIR"/*"$ABI"*release*.apk "$APK_DIR"/*release*.apk 2>/dev/null | head -1 || true)

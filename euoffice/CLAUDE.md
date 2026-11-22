@@ -118,3 +118,19 @@ bars; the deletion case worked through, docs/EUOFFICE.md §14.1; menu names
 stay upstream's) and the intro documents settled as ODF (§10). Laid cleanly
 on both trees, second run writes nothing. The C++ never compiled; still
 never built.
+
+**First builds, 2026-11-22** (overnight, no sudo: in an unprivileged Ubuntu
+24.04 build root beside the source, `../euoffice-collabora/buildroot/in.sh`,
+which holds the build packages and a Node 22, since the release wants Node
+20 or newer and 24.04 has 18).
+- **Phone: BUILT.** `android/out/euoffice.apk` (`com.eumeter.euoffice`,
+  arm64, family debug key). Engine about 70 minutes at 5 jobs. Two things
+  it needed: the `pocheck` patch (`layer.lay_cross_pocheck`: upstream's
+  cross build runs it but never builds it for the build machine) and
+  `ANDROID_HOME` exported in `build.sh`. Never installed or run on a phone.
+- **Desktop: the engine BUILT** (so the "Simple Markup" C++ compiles and
+  `euoffice.xcd` is laid), **the app did not**: Collabora's Qt app needs
+  Qt 6.6 or newer (`configure.ac`, and for real: `coda-qt.cpp` uses
+  `QWebEngineUrlScheme::FetchApiAllowed`), and Ubuntu 24.04 has Qt 6.4.2,
+  whatever upstream's qt/README says about 24.04. No .deb until Jim
+  chooses: a newer Qt carried inside the package, or a newer Ubuntu.

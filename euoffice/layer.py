@@ -122,6 +122,20 @@ def lay_simple_markup(t):
     ])
 
 
+ENGINE_BUILD_TOOLS = "engine/solenv/gbuild/extensions/pre_BuildTools.mk"
+
+
+def lay_cross_pocheck(t):
+    """PATCH (the phone tree, a build-system line): a cross build with translations runs the engine's
+    `pocheck` over the .po files, but upstream's list of tools built for the build machine leaves it
+    out, so the first phone build stopped at "pocheck: not found" (2026-11-22, coda-26.04.5.3-1)."""
+    t.patch(ENGINE_BUILD_TOOLS, [
+        ("pocheck is a build-side tool too",
+         "\t\tmakedepend \\\n",
+         "\t\tmakedepend \\\n\t\tpocheck \\\n"),
+    ])
+
+
 # The family's apps, for the phone's <queries> (eu-seam's list; euoffice may call them).
 FAMILY = ["com.eumeter.app", "com.eumeter.eufiles", "com.eumeter.euview", "com.eumeter.eumessages",
           "com.eumeter.keys", "com.eumeter.eulock", "com.eumeter.eumail"]

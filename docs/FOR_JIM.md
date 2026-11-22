@@ -266,7 +266,7 @@ needs the network afterwards.
 Then start euoffice from the menu.
 
 **Phone** (needs the NDK the release names, once:
-`~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-37"`):
+`~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-37.0"`):
 
     JAVA_HOME=~/.gradle/jdks/eclipse_adoptium-17-amd64-linux.2 nice euoffice/android/build.sh
     ./install-phone.sh euoffice

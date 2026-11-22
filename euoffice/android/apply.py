@@ -221,6 +221,7 @@ def main(src):
     # 7 · "Simple Markup" (Jim 2026-11-21, an engine change): the hidden view of tracked changes
     #     keeps its change bars in the margin, as Word's Simple Markup (docs/EUOFFICE.md §14.1).
     layer.lay_simple_markup(t)
+    layer.lay_cross_pocheck(t)
     print(f"euoffice Android layer laid ({t.changed} file(s) written).")
 
 
