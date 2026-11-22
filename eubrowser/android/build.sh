@@ -52,9 +52,31 @@ fi
 BT="$(ls -d "$MOZBUILD_STATE_PATH"/android-sdk-linux/build-tools/* | sort -V | tail -1)"
 mkdir -p "$HERE/out"
 "$BT/zipalign" -f -p 4 "$UNSIGNED" "$HERE/out/eubrowser-aligned.apk"
-"$BT/apksigner" sign --ks "$STORE" --ks-key-alias "$ALIAS" \
-  --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
-  --out "$HERE/out/eubrowser.apk" "$HERE/out/eubrowser-aligned.apk"
+# THE KEY CHANGE CARRIES ITS PROOF (2026-11-22). Until 2026-11-18 this script signed with the
+# release key; a phone that got eubrowser then refuses a build signed only with the family's
+# debug key ("signatures do not match"), and the only way round that was to uninstall, which
+# throws away the person's tabs, logins and history. Android has a proper answer (APK signature
+# v3 key rotation): the build is signed with the family key AND carries a proof, made with the
+# old key, that the old key hands over to it. Such a build installs over either kind of copy,
+# keeps everything, and from then on the app's key is the family's, so the seam reaches it.
+# Needs the release key (keystore.properties); without it the build is signed plainly.
+RSTORE="$(prop storeFile 2>/dev/null || true)"; case "$RSTORE" in ""|/*) ;; *) RSTORE="$REPO/$RSTORE" ;; esac
+if [ "$RELEASE" != 1 ] && [ -n "$RSTORE" ] && [ -f "$RSTORE" ]; then
+  RALIAS="$(prop keyAlias)"; export RKS_PASS="$(prop storePassword)" RKEY_PASS="$(prop keyPassword)"
+  LINEAGE="$HERE/out/release-to-debug.lineage"
+  [ -f "$LINEAGE" ] || "$BT/apksigner" rotate --out "$LINEAGE" \
+    --old-signer --ks "$RSTORE" --ks-key-alias "$RALIAS" --ks-pass env:RKS_PASS --key-pass env:RKEY_PASS \
+    --new-signer --ks "$STORE" --ks-key-alias "$ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS
+  "$BT/apksigner" sign \
+    --ks "$RSTORE" --ks-key-alias "$RALIAS" --ks-pass env:RKS_PASS --key-pass env:RKEY_PASS \
+    --next-signer --ks "$STORE" --ks-key-alias "$ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
+    --lineage "$LINEAGE" --rotation-min-sdk-version 28 \
+    --out "$HERE/out/eubrowser.apk" "$HERE/out/eubrowser-aligned.apk"
+else
+  "$BT/apksigner" sign --ks "$STORE" --ks-key-alias "$ALIAS" \
+    --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
+    --out "$HERE/out/eubrowser.apk" "$HERE/out/eubrowser-aligned.apk"
+fi
 rm -f "$HERE/out/eubrowser-aligned.apk"
 "$BT/apksigner" verify "$HERE/out/eubrowser.apk"
 echo "built: $HERE/out/eubrowser.apk"
