@@ -999,6 +999,12 @@ So F1–F6 are swept in every app, beyond the numbered items.
 - **U75, desktop euview:** yes, it should exist.
 - **U80, names:** open to a good rename of either. Where a subtitle is used,
   eulock is the family's security home in general, not only passwords.
+  **Decided later the same day: eulock → eusafe, euclock → eutime** ("would
+  remove the room for error on both sides"). To be done after the eulock and
+  euclock rounds land: the shown name, folders, modules, docs and install
+  arguments change; the Android app ids do NOT (the phone must see an update,
+  not a second empty app); old `eu://euclock/…` links, desktop data folders
+  and socket names keep being read under the old name.
 
 ## Status of the numbered items
 
