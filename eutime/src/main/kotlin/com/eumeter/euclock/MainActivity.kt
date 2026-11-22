@@ -34,6 +34,8 @@ class MainActivity : ComponentActivity() {
     /** A run a family link asked for. */
     private var wanted by mutableStateOf<String?>(null)
     private var wantedItem by mutableStateOf<String?>(null)
+    /** A stopwatch a family link asked for (eu://eutime/watch/<id>: its tile on a home, "Put on home"). */
+    private var wantedWatch by mutableStateOf<String?>(null)
     private var wantedTab by mutableStateOf<String?>(null)
     /** What the system, another app or the icon's long-press asked for (core/SystemAsk): taken by the screen once. */
     private var wantedAsk by mutableStateOf<com.eumeter.euclock.core.SystemAsk?>(null)
@@ -52,6 +54,10 @@ class MainActivity : ComponentActivity() {
         val link = EuSeam.linkOf(intent, EuApps.EUTIME) ?: return
         if (link.kind == LINK_RUN && ClockStore.get(this).keeper.history.value.run(link.id) != null) wanted = link.id
         if (link.kind == LINK_ITEM && link.id.isNotBlank()) wantedItem = link.id
+        // a stopwatch deleted since its tile was put on a home: the Stopwatch page, where the others are
+        if (link.kind == com.eumeter.common.FamilyClock.LINK_WATCH) {
+            if (ClockStore.get(this).keeper.book.value.watch(link.id) != null) wantedWatch = link.id else wantedTab = "stopwatch"
+        }
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); takeLink(intent) }
@@ -102,9 +108,10 @@ class MainActivity : ComponentActivity() {
                         setTheme = { prefs.theme = it; theme = it },
                         wantedRun = wanted,
                         wantedItem = wantedItem,
+                        wantedWatch = wantedWatch,
                         wantedTab = wantedTab,
                         wantedAsk = wantedAsk,
-                        onWantedTaken = { wanted = null; wantedItem = null; wantedTab = null; wantedAsk = null },
+                        onWantedTaken = { wanted = null; wantedItem = null; wantedWatch = null; wantedTab = null; wantedAsk = null },
                     )
                   }
                 }

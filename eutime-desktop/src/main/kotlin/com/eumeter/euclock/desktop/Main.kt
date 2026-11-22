@@ -103,14 +103,27 @@ private val handedItem = mutableStateOf<String?>(null)
 private fun itemOf(link: String?): String? =
     com.eumeter.common.EuLink.parse(link)?.takeIf { it.app == com.eumeter.common.EuApps.EUTIME.name && it.kind == "item" }?.id?.ifBlank { null }
 
+/** A stopwatch a home's tile asked to show (eu://eutime/watch/<id>, "Put on home"): opened at once; one deleted since shows the Stopwatch page. */
+private val handedWatch = mutableStateOf<String?>(null)
+
+private fun watchOf(link: String?): String? =
+    com.eumeter.common.EuLink.parse(link)?.takeIf { it.app == com.eumeter.common.EuApps.EUTIME.name && it.kind == FamilyClock.LINK_WATCH }?.id?.ifBlank { null }
+
+/** Takes a family link in; false when it is none of eutime's kinds. */
+private fun handLink(link: String?): Boolean {
+    itemOf(link)?.let { handedItem.value = it; return true }
+    watchOf(link)?.let { handedWatch.value = it; return true }
+    return false
+}
+
 /** eutime's family socket (eu-desk): `show` (a second launch brings this one forward), `open {link}`, `hello`, `tones`. */
 private val door = com.eumeter.desk.FamilySocket("eutime", offers = listOf("open", com.eumeter.common.FamilyTriggers.OP_OFFER,
     com.eumeter.desk.DeskBackup.BACKUP, com.eumeter.desk.DeskBackup.RESTORE)) { op, req ->
     when (op) {
         "show" -> { raiseCount.value++; com.eumeter.desk.SelfWindow.raise(); com.eumeter.desk.FamilySocket.ok() }
         "open" -> {
-            val uid = itemOf(req.optString("link")) ?: return@FamilySocket com.eumeter.desk.FamilySocket.err("not-a-link")
-            handedItem.value = uid; raiseCount.value++; com.eumeter.desk.SelfWindow.raise(); com.eumeter.desk.FamilySocket.ok()
+            if (!handLink(req.optString("link"))) return@FamilySocket com.eumeter.desk.FamilySocket.err("not-a-link")
+            raiseCount.value++; com.eumeter.desk.SelfWindow.raise(); com.eumeter.desk.FamilySocket.ok()
         }
         "status" -> com.eumeter.desk.FamilySocket.ok()
         // eumeter's routines (docs/ROUTINES.md §7): the stopwatch triggers, as on the phone
@@ -156,7 +169,7 @@ fun main(args: Array<String>) {
     }
     // a backup handed back by eusafe is put in place now, before the book is read (this copy holds the socket: no other runs)
     com.eumeter.desk.DeskBackup.applyPending(DeskFiles.dir, settingsDir)
-    handedItem.value = itemOf(link)
+    handLink(link)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eutime") { com.eumeter.look.EuTide.enabled = it }
     run()
 }
@@ -227,6 +240,13 @@ private fun ClockDesktop(clocks: DeskClocks, store: DeskStore, prefs: DeskPrefs,
         val item = wanted?.let { w -> listing?.items?.firstOrNull { it.uid == w } } ?: return@LaunchedEffect
         tab = if (item.kind == FamilyClock.Kind.TIMER) Tab.TIMERS else Tab.ALARMS
         page = if (item.kind == FamilyClock.Kind.TIMER) Page.Timer(item.uid) else Page.Edit(item, item.kind); handedItem.value = null
+    }
+    val wantedWatch = handedWatch.value
+    LaunchedEffect(wantedWatch) {
+        val id = wantedWatch ?: return@LaunchedEffect
+        tab = Tab.STOPWATCH
+        page = if (store.keeper.book.value.watch(id) != null) Page.Watch(id) else Page.Home
+        handedWatch.value = null
     }
     fun back() { page = when (val p = page) { is Page.Run -> Page.History; is Page.Edit -> p.from; else -> Page.Home } }
 

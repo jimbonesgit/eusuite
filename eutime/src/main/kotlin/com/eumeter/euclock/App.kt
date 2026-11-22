@@ -117,6 +117,8 @@ fun ClockApp(
     /** What the system (or the icon's long-press) asked for: an alarm, a timer, a tab (core/SystemAsk). */
     wantedAsk: SystemAsk?,
     onWantedTaken: () -> Unit,
+    /** A stopwatch a family link asked for (its tile on a home). */
+    wantedWatch: String? = null,
 ) {
     val ctx = LocalContext.current
     val ringing = remember { Ringing.get(ctx) }
@@ -167,7 +169,7 @@ fun ClockApp(
         }
     }
 
-    LaunchedEffect(wantedRun, wantedItem, wantedTab, wantedAsk, listing) {
+    LaunchedEffect(wantedRun, wantedItem, wantedWatch, wantedTab, wantedAsk, listing) {
         when {
             wantedAsk != null -> {
                 page = Page.Home; watchGrid.arranging = false; timerGrid.arranging = false
@@ -180,6 +182,7 @@ fun ClockApp(
                 onWantedTaken()
             }
             wantedRun != null -> { tab = Tab.STOPWATCH; page = if (history.run(wantedRun) != null) Page.Run(wantedRun) else Page.Home; onWantedTaken() }
+            wantedWatch != null -> { tab = Tab.STOPWATCH; page = Page.Watch(wantedWatch); onWantedTaken() }
             wantedItem != null -> listing?.items?.firstOrNull { it.uid == wantedItem }?.let { item ->
                 tab = if (item.kind == FamilyClock.Kind.TIMER) Tab.TIMERS else Tab.ALARMS
                 page = if (item.kind == FamilyClock.Kind.TIMER) Page.Timer(item.uid) else Page.Edit(item, item.kind); onWantedTaken()

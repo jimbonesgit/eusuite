@@ -30,6 +30,17 @@ class RepairArchiveInvariantUseCase @Inject constructor(
     private val roomDao: RoomDao,
     private val settings: com.eumeter.app.data.local.SettingsDataStore,
 ) {
+    companion object {
+        /** The live metrics this repair gives a tile: on no panel, not left so on purpose, not an app, not eutime's own. */
+        fun orphansOf(
+            active: List<com.eumeter.app.domain.model.Metric>, onPanels: Set<Long>, unpanelled: Set<Long>,
+        ): List<com.eumeter.app.domain.model.Metric> = active.filter {
+            it.id !in onPanels && it.id !in unpanelled &&
+                it.inputType != com.eumeter.app.domain.model.Metric.InputType.WIDGET &&
+                !com.eumeter.common.FamilyClock.homeUnasked(it.config)
+        }
+    }
+
     suspend operator fun invoke() {
         val activeMetrics = metricRepository.observeActive().first()
         if (activeMetrics.isEmpty()) return
@@ -45,7 +56,14 @@ class RepairArchiveInvariantUseCase @Inject constructor(
         // had lost came back as twelve 2×2 slabs across home — "a mess").
         // An app is still in the app drawer; a panel-less one is listed
         // under the gear's "No panel here" to be put back by hand.
-        val orphans = activeMetrics.filter { it.id !in onHome && it.id !in unpanelled && it.inputType != com.eumeter.app.domain.model.Metric.InputType.WIDGET }
+        // NEVER A TIMER MADE IN EUTIME (Jim, 2026-11-22: "eutime timers and
+        // stopwatches on its own grid shouldn't automatically be forced on
+        // home"). The clock door makes those with no tile on purpose, and
+        // this repair then gave each one — every kept timer, and the "Quick
+        // timer" a preset runs on — a 2×2 slab at the next start or sync.
+        // They carry their mark in the config (FamilyClock.homeUnasked), on
+        // whichever device they were made.
+        val orphans = orphansOf(activeMetrics, onHome, unpanelled)
         if (orphans.isEmpty()) return
 
         val drawers = drawerDao.getLive()

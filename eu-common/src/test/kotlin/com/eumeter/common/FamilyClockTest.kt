@@ -217,6 +217,34 @@ class FamilyClockTest {
         assertEquals(i, FamilyClock.Item.from(i.toJson()))
     }
 
+    @Test fun whatEutimeMadeIsNeverGivenAHomeTileUnasked() {
+        // a timer made in eutime, and one of its quick timers: eumeter's "no tile? give it one" repair skips both
+        assertTrue(FamilyClock.homeUnasked("{\"timerMode\":\"countdown\",\"timerSecs\":600,\"${FamilyClock.OWN_GRID_KEY}\":true}"))
+        assertTrue(FamilyClock.homeUnasked("{\"${FamilyClock.QUICK_KEY}\":true}"))
+        // anything the person made in eumeter keeps its tile: no mark, a mark set false, no config, a broken one
+        assertFalse(FamilyClock.homeUnasked("{\"timerMode\":\"countdown\",\"timerSecs\":600}"))
+        assertFalse(FamilyClock.homeUnasked("{\"${FamilyClock.OWN_GRID_KEY}\":false}"))
+        assertFalse(FamilyClock.homeUnasked("{\"note\":\"about ${FamilyClock.OWN_GRID_KEY}\"}"))
+        assertFalse(FamilyClock.homeUnasked(null))
+        assertFalse(FamilyClock.homeUnasked("{${FamilyClock.OWN_GRID_KEY}"))
+    }
+
+    @Test fun putOnHomeLinksNameTheirThing() {
+        // a timer's link, as it travels in the pin (text, with its label): eumeter reads the uid back
+        val timer = EuLink.parse(FamilyClock.itemLink("abc123", "Pasta").format())!!
+        assertEquals("abc123", FamilyClock.pinnedItem(timer))
+        assertEquals("Pasta", timer.label)
+        // written before the rename: still eutime's
+        assertEquals("abc123", FamilyClock.pinnedItem(EuLink.parse("eu://euclock/item/abc123")))
+        // a stopwatch is eutime's own (no metric): a link tile; so is anything from another app, or with no id
+        val watch = EuLink.parse(FamilyClock.watchLink("w1", "Reading").format())!!
+        assertEquals(FamilyClock.LINK_WATCH, watch.kind); assertEquals("w1", watch.id)
+        assertNull(FamilyClock.pinnedItem(watch))
+        assertNull(FamilyClock.pinnedItem(EuLink("eumessages", "item", "abc123")))
+        assertNull(FamilyClock.pinnedItem(EuLink("eutime", "item")))
+        assertNull(FamilyClock.pinnedItem(null))
+    }
+
     @Test fun useRowsCarryTheNameOnlyWhereThereIsOne() {
         val named = UseRows.Row(ClockUse.RUN, "", 1000L, 61_000L, 60, "Europe/Paris", 60, label = "Reading, aloud")
         val text = UseRows.file(listOf(named))

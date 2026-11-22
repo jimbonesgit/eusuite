@@ -291,7 +291,9 @@ object ClockConfig {
     fun newConfig(edit: FamilyClock.Edit): String {
         val base = when (edit.kind) {
             FamilyClock.Kind.ALARM -> JSONObject().put("alarms", JSONArray()).put("alarmsOn", true).toString()
-            FamilyClock.Kind.TIMER -> configWithTimer("{}", TIMER_MODE_COUNTDOWN, edit.timerSecs ?: TIMER_DEFAULT_SECS)
+            // made in eutime: it lives on eutime's grid, and has a tile in eumeter only when the person puts one (FamilyClock.OWN_GRID_KEY)
+            FamilyClock.Kind.TIMER -> JSONObject(configWithTimer("{}", TIMER_MODE_COUNTDOWN, edit.timerSecs ?: TIMER_DEFAULT_SECS))
+                .put(FamilyClock.OWN_GRID_KEY, true).toString()
             FamilyClock.Kind.REMINDER -> JSONObject().put("reminders", JSONArray()).put("reminderMode", "single").toString()
         }
         return applyEdit(base, edit)

@@ -109,8 +109,10 @@ object TimerActs {
  * tile each with its acts on its face ([TimerActs]: start / pause, +1 min,
  * Stop, Reset — as many as the tile holds), a tap opens the timer.
  * Standalone, eutime keeps them and rings them; with eumeter each is one
- * of eumeter's TIMER metrics (eumeter's engine rings it), and a timer put on
- * eumeter's home is a tile there of this same timer — never a second set.
+ * of eumeter's TIMER metrics (eumeter's engine rings it) WITH NO TILE THERE:
+ * it lives on this grid. "Put on home" on its page ([PutOnHome]) is the one
+ * way onto eumeter's home, where its tile is this same timer — never a
+ * second set — and comes off again without the timer going anywhere.
  *
  * "+ New timer" (in the bar) opens one sheet with the presets inside it.
  * Only while there are no timers yet do the presets stand on the page.
@@ -162,7 +164,7 @@ fun ColumnScope.TimersTab(
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Text("Timers you keep stand here", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
-            Text(if (eumeter == true) "Each rings when it's done, and can have a tile on eumeter's home too." else "Each rings when it's done. Start as many as you like.",
+            Text("Each rings when it's done. Start as many as you like.",
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
             Text("Start one now", style = MaterialTheme.typography.labelLarge, color = c.onSurfaceVariant)
@@ -237,6 +239,25 @@ fun ColumnScope.TimersTab(
     )
 }
 
+/**
+ * "PUT ON HOME" — the family's ask, in eumessages' words (its thread menu),
+ * for one timer or stopwatch. The home asks the person before it places
+ * anything (eumeter: "Add to your home?"); eumeter gives one of its own
+ * timers that timer's own tile, anything else a link tile that opens it
+ * here. Taking the tile off the home again deletes nothing: it stays on
+ * eutime's grid. Shown only where a home takes the ask ([Clocks.canPutOnHome]).
+ */
+@Composable
+internal fun PutOnHome(clocks: Clocks, link: com.eumeter.common.EuLink, label: String) {
+    if (!remember(link) { clocks.canPutOnHome() }) return
+    val scope = rememberCoroutineScope()
+    var problem by remember(link) { mutableStateOf<String?>(null) }
+    Column {
+        TextButton(onClick = { scope.launch { problem = clocks.putOnHome(link, label) } }, contentPadding = PaddingValues(horizontal = 4.dp)) { EuLabel("Put on home") }
+        problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
 /** A preset's words on its chip and in the kept list: "5 min", "1 h 30 min". */
 private fun presetWords(s: Long) = TimeText.length(s * 1000).replace(" 00 s", "").replace(" 00 min", "")
 
@@ -309,8 +330,8 @@ private fun NewTimerDialog(
 /**
  * ONE TIMER, OPENED (depth; its acts are on its tile too): the time large,
  * the same acts (Start · Pause / Resume · +1 min · Stop · Reset; Off when it
- * rings), its length, whether it stands on
- * eumeter's home too, Edit (name, length, sound: the one editor) and Delete.
+ * rings), its length, whether it stands on eumeter's home too — or "Put on
+ * home" — Edit (name, length, sound: the one editor) and Delete.
  */
 @Composable
 fun ColumnScope.TimerPage(
@@ -374,16 +395,8 @@ fun ColumnScope.TimerPage(
                         EuLabel("On eumeter's home too", style = MaterialTheme.typography.bodyLarge)
                         Text("Its tile there is this same timer: start it there or here.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                     }
-                    eumeter == true -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            EuLabel("Only in eutime", style = MaterialTheme.typography.bodyLarge)
-                            Text("A tile on eumeter's home would be this same timer.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                        }
-                        TextButton(onClick = { scope.launch { if (!ringing.save(FamilyClock.Edit(uid = uid, kind = FamilyClock.Kind.TIMER, tile = true))) say("It wasn't put on eumeter's home: eumeter didn't take it.") } }) {
-                            EuLabel("Put on eumeter's home")
-                        }
-                    }
-                    else -> {}   // who rings it is one line in Settings, not on every page (U60)
+                    // it lives here, on eutime's grid; onto a home only by this ask, which the home answers itself
+                    else -> PutOnHome(ringing, FamilyClock.itemLink(uid), itemTitle(t))
                 }
             }
         }

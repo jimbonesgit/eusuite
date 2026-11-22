@@ -23,6 +23,20 @@ class ClockConfigTest {
     /** What arrives over the seam: the edit as eutime serialises it. */
     private fun viaSeam(e: FamilyClock.Edit): FamilyClock.Edit = FamilyClock.Edit.parse(e.toJson())!!
 
+    @Test fun `a timer made in eutime is marked to stay off eumeter's home, an alarm is not`() {
+        val timer = ClockConfig.newConfig(viaSeam(FamilyClock.Edit(kind = Kind.TIMER, name = "Pasta", timerSecs = 600)))
+        assertTrue(FamilyClock.homeUnasked(timer))
+        assertEquals(600L, timerSecs(timer))
+        // every later change through the seam keeps the mark (a config is patched, never rebuilt)
+        assertTrue(FamilyClock.homeUnasked(ClockConfig.applyEdit(timer, viaSeam(FamilyClock.Edit(uid = "t", kind = Kind.TIMER, timerSecs = 300)))))
+        // and so does eumeter's own timer form writing its length
+        assertTrue(FamilyClock.homeUnasked(configWithTimer(timer, TIMER_MODE_COUNTDOWN, 120)))
+        assertTrue(FamilyClock.homeUnasked(ClockConfig.quickConfig(null, 60)))
+        assertFalse(FamilyClock.homeUnasked(ClockConfig.newConfig(viaSeam(FamilyClock.Edit(kind = Kind.ALARM, times = listOf(Time(7, 30)))))))
+        // a timer made in eumeter's own editor has no mark
+        assertFalse(FamilyClock.homeUnasked(configWithTimer("{}", TIMER_MODE_COUNTDOWN, 600)))
+    }
+
     @Test fun `a new alarm from eutime is what eumeter's engine reads`() {
         val edit = viaSeam(FamilyClock.Edit(kind = Kind.ALARM, times = listOf(Time(7, 30, setOf(1, 2, 3, 4, 5)), Time(6, 0, once = true)),
             message = "Up", snooze = listOf(5, 10), armed = true))

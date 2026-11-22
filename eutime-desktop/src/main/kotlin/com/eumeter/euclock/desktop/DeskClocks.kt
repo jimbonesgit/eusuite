@@ -91,6 +91,13 @@ class DeskClocks(private val scope: CoroutineScope, private val prefs: DeskPrefs
         FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", "open").put("link", link.format()))?.optBoolean("ok") == true
     }
 
+    // "Put on home": eumeter's family socket takes the pin and asks there, as for eufiles. Offered while eumeter runs.
+    override fun canPutOnHome(): Boolean = com.eumeter.desk.XdgPaths.socket(EuApps.EUMETER.name).exists()
+    override suspend fun putOnHome(link: EuLink, label: String): String? = withContext(Dispatchers.IO) {
+        val ok = FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", "pin").put("link", link.format()).put("label", label), 3_000)?.optBoolean("ok") == true
+        if (ok) null else "eumeter isn't running — open it, then try again."
+    }
+
     private fun ask(op: String, arg: String): FamilyClock.Ok? =
         FamilySocket.ask(EuApps.EUMETER, JSONObject().put("op", op).put("arg", arg), 4_000)
             ?.let { FamilyClock.parseOk(it.optString(FamilyClock.KEY_JSON).ifBlank { null }) }

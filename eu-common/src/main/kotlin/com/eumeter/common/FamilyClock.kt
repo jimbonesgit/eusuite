@@ -31,6 +31,9 @@ import org.json.JSONObject
  *                 a countdown of [TimerAct.secs] on one of eutime's quick
  *                 timers, kept in eumeter as TIMER metrics with no tile, so
  *                 it rings through eumeter's alarm path like any timer.
+ *                 NO TILE UNASKED: a timer made through [OP_EDIT] and a
+ *                 quick timer are marked ([OWN_GRID_KEY], [QUICK_KEY]) and
+ *                 eumeter gives neither a home tile of its own accord.
  *  - [OP_ANSWERS] arg "<fromMs>..<toMs>" → [Answer] rows: each alarm ring in
  *                 the window — answered or not, how fast, how many snoozes
  *                 (eutime's data page).
@@ -87,6 +90,49 @@ object FamilyClock {
 
     /** The config key that marks one of eutime's quick timers in eumeter (a TIMER metric with no tile). */
     const val QUICK_KEY = "euclockQuick"
+
+    /**
+     * The config key that marks a timer MADE IN EUTIME (Jim, 2026-11-22:
+     * "eutime timers and stopwatches on its own grid shouldn't automatically
+     * be forced on home"). It lives on eutime's grid; in eumeter it has NO
+     * tile until the person puts one there ("Put on home" in eutime, or
+     * eumeter's own "No tile here › Put here"). The mark travels with the
+     * metric, so no device's repair gives it a tile for want of one
+     * ([homeUnasked]); a tile, once put, is removed like any other and the
+     * timer stays.
+     */
+    const val OWN_GRID_KEY = "eutimeGrid"
+
+    /**
+     * Is this metric config one eumeter must NOT give a tile unasked — a
+     * timer made in eutime ([OWN_GRID_KEY]) or one of its quick timers
+     * ([QUICK_KEY])? Read by eumeter's "no tile? give it one" repair.
+     */
+    fun homeUnasked(config: String?): Boolean {
+        if (config == null || (OWN_GRID_KEY !in config && QUICK_KEY !in config)) return false
+        val c = runCatching { JSONObject(config) }.getOrNull() ?: return false
+        return c.optBoolean(OWN_GRID_KEY, false) || c.optBoolean(QUICK_KEY, false)
+    }
+
+    // ── "Put on home" (the family's own ask: eu-seam EuPin on the phone, eumeter's `pin` on the desktop) ──
+
+    /** eu://eutime/item/<uid>: one alarm, timer or reminder, opened in eutime. */
+    const val LINK_ITEM = "item"
+    /** eu://eutime/watch/<id>: one of eutime's stopwatches. */
+    const val LINK_WATCH = "watch"
+
+    fun itemLink(uid: String, label: String? = null) = EuLink(EuApps.EUTIME.name, LINK_ITEM, uid, label)
+    fun watchLink(id: String, label: String? = null) = EuLink(EuApps.EUTIME.name, LINK_WATCH, id, label)
+
+    /**
+     * The uid a link asked onto the home names when it is eutime's link to
+     * an alarm, timer or reminder ([itemLink]), else null. eumeter, asked to
+     * pin one that is a metric of its own record, puts THAT METRIC'S OWN TILE
+     * on the page (the same timer, with its acts on its face) rather than a
+     * link to it; anything else stays a link tile like every family pin.
+     */
+    fun pinnedItem(link: EuLink?): String? =
+        link?.takeIf { EuApps.byName(it.app)?.name == EuApps.EUTIME.name && it.kind == LINK_ITEM }?.id?.takeIf { it.isNotBlank() }
 
     enum class Kind { ALARM, TIMER, REMINDER;
         companion object { fun of(s: String?): Kind? = entries.firstOrNull { it.name.equals(s, ignoreCase = true) } }
@@ -335,7 +381,11 @@ object FamilyClock {
         val alarms: String? = null,
         /** The ring sound (alarm or timer), eumeter's `alarmSound` vocabulary ([Item.sound]); "" = back to random. */
         val sound: String? = null,
-        /** true: give it a tile on eumeter's main home when it has none (a timer "On eumeter's home"). */
+        /**
+         * true: give it a tile on eumeter's main home when it has none. NOT SENT BY EUTIME ANY MORE (2026-11-22):
+         * its "Put on home" is the family's pin ask ([pinnedItem]), answered by the home with its own question.
+         * Still answered for an older eutime, where it was the person's tap.
+         */
         val tile: Boolean? = null,
     ) {
         fun toJson(): String = JSONObject().apply {

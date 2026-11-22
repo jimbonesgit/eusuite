@@ -28,6 +28,9 @@ import com.eumeter.ui.widget.WidgetSpec
  *  - A FAMILY app's shortcut carries its `eu://` link (eu-seam's EuPin puts
  *    it in the shortcut's extras): it becomes a LINK tile, which every
  *    device opens in its own copy of that app.
+ *    One exception, eutime's link to an alarm, timer or reminder that is
+ *    a metric of this record: the home puts that metric's OWN tile there
+ *    (HomeViewModel.placePinned) — the same timer, its acts on its face.
  *  - Anyone else's becomes a SHORTCUT tile, started the way a launcher
  *    starts one, on this phone only.
  *
@@ -66,7 +69,8 @@ class PinShortcutActivity : ComponentActivity() {
                         TextButton(onClick = {
                             val accepted = runCatching { req.accept() }.getOrDefault(false)
                             if (accepted) {
-                                PinInbox.offer(PinInbox.Pending(label, spec, null))
+                                // eutime's own alarm, timer or reminder: the home places the thing's own tile, not a link to it
+                                PinInbox.offer(PinInbox.Pending(label, spec, null, metricUid = com.eumeter.common.FamilyClock.pinnedItem(link)))
                                 Toast.makeText(this, "$label is on your home", Toast.LENGTH_SHORT).show()
                             } else {
                                 Toast.makeText(this, "Couldn't add $label", Toast.LENGTH_SHORT).show()

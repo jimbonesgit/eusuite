@@ -108,10 +108,10 @@ eumeter's. Uninstalling eutime leaves eumeter's items as they are.
 | Op | What |
 |---|---|
 | `clock-list` | every live alarm, timer, reminder: next ring, rings in a window (the strip), plain times + count of richer ones, snoozes, words, timer run, reminder lines, ringing |
-| `clock-edit` | create (alarm/reminder get a tile on the main home's first page; timers none) or change |
+| `clock-edit` | create (alarm/reminder get a tile on the main home's first page; timers none, and marked `eutimeGrid` so no repair gives them one: §10) or change |
 | `clock-arm` | the switch (a reminder line by index, through ReminderEngine.setArmed) |
 | `clock-delete` | ARCHIVES in eumeter (ArchiveNoteUseCase: back from the archive with history); eutime asks first |
-| `clock-timer` | start / pause / resume / stop / discard / extend through TimerEngine; `quick` = one of eutime's quick timers, a TIMER metric marked `euclockQuick` with no tile, reused when idle |
+| `clock-timer` | start / pause / resume / stop / discard / extend through TimerEngine; `quick` = one of eutime's quick timers, a TIMER metric marked `euclockQuick` with no tile (the mark keeps eumeter's repair off it too: §10), reused when idle |
 | `clock-answers` | each alarm ring in a window from eumeter's alarm entries (outcome, latency, snoozes from the ring's note) |
 
 Also in eumeter: a tile's double-tap opens the item's history, as before
@@ -340,8 +340,9 @@ timers can". Not edge-trimming: the model changed.
    leaves when it is done. Presets show on the page itself only while there
    are no timers yet. With eumeter installed each timer is one of eumeter's
    TIMER metrics (so eumeter's engine rings it, the one engine rule), and
-   **On eumeter's home** gives it a tile there — the tile is then a widget
-   of the same timer, never a second set. Without eumeter eutime keeps the
+   **Put on home** gives it a tile there — the tile is then a widget
+   of the same timer, never a second set. *(How, and why nothing reaches
+   the home unasked: §10.)* Without eumeter eutime keeps the
    timers itself and rings them with its own engine; when eumeter arrives
    they are handed to it. Stopwatches and timers are one design: the same
    grid (ui-core's `PagedTileGrid`, hold to arrange, eumeter's edit mode),
@@ -489,3 +490,96 @@ unit + entry); shared `Watches.kt`, `TimersTab.kt`, `Clocks.kt`; phone
 `WatchBookTest`, `WatchKeeperTest`, `TileActsTest` (eutime, also run by
 eutime-desktop), `FamilyClockTest`, `ClockDeskTieTest`. The alarm and timer
 ring path is unchanged.
+
+## 10. Nothing of eutime's is on eumeter's home unasked (2026-11-22)
+
+Jim, 2026-11-22: "eutime timers and stopwatches on its own grid shouldn't
+automatically be forced on home, just like how eumessage works can have its
+own grid and add those to eumeter home grid if desired or not".
+
+**What forced them there.** Not the clock door: `clock-edit` has made a
+timer with no tile since §8, and a quick timer never had one. It was
+eumeter's own repair on the phone, `RepairArchiveInvariantUseCase` ("a live
+metric on no tile gets a 2×2 one on the home"), which runs at every start of
+eumeter and after every sync ingest. It skipped only metrics the person had
+taken a tile off on that phone (the device's "no tile" marks) and apps. A
+timer made in eutime — on the phone, or on the desktop and then synced — and
+the "Quick timer" a preset runs on were each just "a live metric on no tile",
+so each got a slab on the home the next time eumeter started or synced. The
+desktop has no such repair; it got the tiles when it followed the phone's
+arrangement.
+
+**What changed.**
+
+1. **The mark.** A timer made through the clock door carries `eutimeGrid`
+   in its config (`FamilyClock.OWN_GRID_KEY`, set by ui-core
+   `ClockConfig.newConfig`); a quick timer already carried `euclockQuick`.
+   `FamilyClock.homeUnasked(config)` reads either, and the repair's choice of
+   what to give a tile (`RepairArchiveInvariantUseCase.orphansOf`, plain and
+   tested) leaves those out. The mark is in the metric, so it syncs: a timer
+   made in eutime on one device gets no tile on any other. Configs are
+   patched, never rebuilt (the door's `applyEdit`, eumeter's own timer form),
+   so the mark stays. A timer made in eumeter itself has no mark and keeps
+   its tile, as does everything else.
+2. **"Put on home" is the family's ask**, the one eumessages (a thread's
+   menu), eufiles and euweather make, in the same words — the same code, not
+   a copy: on the phone eu-seam `EuPin.request` (Android's pin request to the
+   home app; eumeter's `PinShortcutActivity` asks "Add to your home?"); on
+   the desktop `pin` on eumeter's family socket (the same question in its
+   window). In eutime it stands on a timer's page and on a stopwatch's page
+   (shared `PutOnHome`, through `Clocks.canPutOnHome` / `putOnHome`), shown
+   only where a home takes the ask: a phone whose home app takes pin
+   requests, a computer where eumeter is running.
+   - **A timer that is one of eumeter's** (`eu://eutime/item/<uid>`,
+     `FamilyClock.itemLink`): eumeter, having been told yes, puts THAT
+     TIMER'S OWN TILE on the page being looked at — its acts on its face, the
+     same timer, never a second one (phone `HomeViewModel.placePinned`,
+     desktop `ClockDesk.placePinned`; `FamilyClock.pinnedItem` reads the
+     link). Inside a room it is a link tile instead: a tile of the metric
+     there would move a personal thing into the room.
+   - **A stopwatch** (eutime's own; no metric) and a timer eumeter doesn't
+     hold (`eu://eutime/watch/<id>`, `FamilyClock.watchLink`): a link tile,
+     as for an eumessages thread; a tap opens it in eutime (phone
+     `MainActivity.takeLink`, desktop the door's `open`). One deleted since
+     opens the Stopwatch page.
+   - `Edit.tile` (the old "Put on eumeter's home", which placed a tile on
+     the first page without eumeter asking) is no longer sent; the doors
+     still answer it for an older eutime.
+3. **Taking it off again deletes nothing.** In eumeter a tile is removed in
+   edit mode like any other; the metric is neither archived nor deleted
+   ("panel removal never archives") and is listed under the gear's **No tile
+   here**, with Put here / Archive / Delete. The timer stays on eutime's
+   grid, and rings.
+
+**The ring does not need a tile** (checked in code, nothing changed there).
+Phone: `TimerEngine` looks its run's metric up by id and stops only when the
+metric is gone, archived or no longer a TIMER, then rings through
+`AlarmEngine.ringTimer`; neither reads panels. Desktop: `DesktopTimers` keeps
+runs by metric and notifies; it never reads the layout.
+
+**Tiles already forced there (nothing is removed automatically).**
+- "Quick timer" tiles: tellable by their mark (`euclockQuick`); none was ever
+  placed by hand unless through "No tile here › Put here".
+- Kept timers made in eutime before today: NOT tellable from a timer made in
+  eumeter — same type, no mark, and the repair's 2×2 tile is what "Put here"
+  makes too. (They gain no mark now either: a tile once taken off stays off
+  by the device's own "no tile" mark.)
+- The "Stopwatch" / "Stopwatch (2)" DURATION metrics of §9.4: ordinary
+  metrics with ordinary tiles; nothing marks them.
+- To clear one: hold a tile on eumeter's home (edit mode) and remove it. It
+  goes to **No tile here** on that device, the timer stays in eutime.
+
+**Open (for Jim):** an ALARM or REMINDER made in eutime still gets a tile
+on eumeter's home at once (`ClockDoor.edit` / `ClockDesk.edit`, as built in
+C2). His words were timers and stopwatches, and alarms are a list in eutime,
+not a grid; left as it was until he says.
+
+**Built (2026-11-22), compiled and unit-tested, never run on a device:**
+eu-common `FamilyClock` (`OWN_GRID_KEY`, `homeUnasked`, `itemLink`,
+`watchLink`, `pinnedItem`); ui-core `ClockConfig.newConfig`; eumeter
+`RepairArchiveInvariantUseCase`, `PinInbox`, `PinShortcutActivity`,
+`HomeViewModel.placePinned`, `HomeScreen`; desktop `ClockDesk.placePinned`,
+`HomeScreen` (the pin's Add); eutime shared `Clocks`, `TimersTab`
+(`PutOnHome`), `Watches`; phone `Ringing`, `MainActivity`, `App`; desktop
+`DeskClocks`, `Main`. Tests: `FamilyClockTest`, `ClockConfigTest`,
+`RepairOrphansTest` (app), `ClockDeskHomeTest` (desktop).

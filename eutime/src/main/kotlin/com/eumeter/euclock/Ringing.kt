@@ -79,6 +79,12 @@ class Ringing private constructor(private val app: Context) : Clocks {
     override suspend fun metrics(): List<FamilyClock.MetricChoice>? = withContext(Dispatchers.IO) { runCatching { Eumeter.metrics(app) }.getOrNull() }
     override suspend fun openNewMetric(): Boolean = withContext(Dispatchers.Main) { runCatching { Eumeter.openNewMetric(app) }.getOrDefault(false) }
 
+    // "Put on home": Android's own pin request to the phone's home app, as eumessages asks it (eu-seam EuPin)
+    override fun canPutOnHome(): Boolean = com.eumeter.seam.EuPin.supported(app)
+    override suspend fun putOnHome(link: com.eumeter.common.EuLink, label: String): String? = withContext(Dispatchers.Main) {
+        if (com.eumeter.seam.EuPin.request(app, link, label, R.mipmap.ic_launcher)) null else "The phone's home didn't take it."
+    }
+
     override fun isOwn(uid: String?): Boolean = isEumeter() && (own.book.value.holds(uid) || shelf.any { it.id == uid })
 
     /** The own book read as the seam's listing (eumeter absent) — shared/Clocks.kt, the same on the desktop. */

@@ -104,6 +104,19 @@ questions from work still running are added at the end.
 25. **Phone widget** still says "unread in Messages" when mail is off. Plain
     "unread conversations" then?
 
+## eutime and eumeter's home
+
+26. **Alarms and reminders made in eutime** still get a tile on eumeter's home
+    at once (you said "timers and stopwatches", so they were left). Should
+    they also wait for "Put on home"?
+27. **When eumeter is not the phone's home app**, "Put on home" goes to the
+    other launcher as a shortcut (as for eumessages); the timer then reaches
+    eumeter's grid only through eumeter's own "No tile here › Put here".
+    Acceptable, or should eutime keep a direct way onto eumeter's grid?
+28. **Tiles already forced onto your home**: only "Quick timer" tiles can be
+    told apart from ones you placed. Remove those in a one-time cleanup (the
+    tile only; nothing is deleted), or leave them for you to remove by hand?
+
 ## Still to come
 
 Work running now will add questions here: eutime tiles already placed on your

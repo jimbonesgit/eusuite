@@ -17,7 +17,16 @@ import kotlinx.coroutines.flow.update
  */
 object PinInbox {
     /** One bound widget: the panel's name, what it shows, its span in eumeter's grid. */
-    data class Pending(val name: String, val spec: WidgetSpec, val span: Pair<Int, Int>?)
+    data class Pending(
+        val name: String, val spec: WidgetSpec, val span: Pair<Int, Int>?,
+        /**
+         * The pin names one of the record's own alarms, timers or reminders
+         * (eutime's "Put on home", eu-common FamilyClock.pinnedItem): the home
+         * puts THAT METRIC'S OWN TILE on the page; [spec] (a link to it in
+         * eutime) is what it places when the metric isn't one it can put here.
+         */
+        val metricUid: String? = null,
+    )
 
     private val waiting = MutableStateFlow<List<Pending>>(emptyList())
     val pending: StateFlow<List<Pending>> = waiting

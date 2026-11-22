@@ -587,6 +587,11 @@ fun ColumnScope.WatchPage(
             Text("${waiting.count { it.run.id != w.last?.id }} earlier ${if (waiting.size == 1) "run" else "runs"} waiting for eumeter",
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
+        // it lives here, on eutime's grid; onto a home only by this ask (a link tile that opens this stopwatch)
+        item {
+            Spacer(Modifier.height(12.dp))
+            PutOnHome(clocks, com.eumeter.common.FamilyClock.watchLink(id), w.title)
+        }
     }
 
     picking?.let { why -> WatchPick(host, clocks, w, why) { picking = null } }

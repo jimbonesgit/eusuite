@@ -773,6 +773,38 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /**
+     * WHAT THE PERSON SAID YES TO IN "Add to your home?" (PinInbox). A pin
+     * that names one of the personal record's own alarms, timers or
+     * reminders — eutime's "Put on home" — gets THAT METRIC'S OWN TILE on the
+     * page being looked at (an alarm one row tall, the others two): the same
+     * thing, never a second one, and taking the tile off again leaves it in
+     * eutime. Inside a room it stays a link tile like every other pin: a tile
+     * of the metric there would move a personal thing into the room.
+     */
+    fun placePinned(p: com.eumeter.app.widget.PinInbox.Pending) {
+        viewModelScope.launch {
+            val surface = activeSurface()
+            val own = p.metricUid?.takeIf { surface.roomId == null }
+                ?.let { metricDao.getByUidLive(it) }
+                ?.takeIf { !it.isArchived && it.inputType in setOf(Metric.InputType.ALARM.name, Metric.InputType.TIMER.name, Metric.InputType.REMINDER.name) }
+                // a room's own thing stays in its room: never a tile of it on the personal home
+                ?.takeIf { nameScope.scopeRoomIdOf(it.id) == null }
+            if (own == null) { createWidget(p.name, p.spec, p.span); return@launch }
+            settingsDataStore.clearUnpanelled(listOf(own.id))
+            val page = currentPage.value
+            val rows = if (own.inputType == Metric.InputType.ALARM.name) 1 else 2
+            val (col, row) = firstFreeOn(surface, page, 2, rows)
+            panelRepository.insertPanel(
+                Panel(
+                    gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = rows,
+                    gridPage = page, roomId = surface.roomId, drawerUid = surface.drawerUid,
+                ),
+                listOf(own.id),
+            ).also(activeRoomStore::askReveal)   // home brings it into view
+        }
+    }
+
     /** SEVERAL WIDGETS AT ONCE (the app picker's batch add): one coroutine,
      *  one after another, so each lands on the next free spot rather than
      *  all of them on the same one. */

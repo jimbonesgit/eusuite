@@ -295,6 +295,11 @@ class ClockDoor(private val ctx: Context) {
             return FamilyClock.okJson(true, editUid)
         }
         // A NEW ONE: eumeter's defaults, then the edit; an alarm or reminder gets a tile on the main home.
+        // A TIMER GETS NONE: it lives on eutime's grid. newConfig marks it (FamilyClock.OWN_GRID_KEY), so
+        // RepairArchiveInvariantUseCase — which until 2026-11-22 gave every tile-less timer made here, and the
+        // quick timer, a 2×2 tile at the next start or sync — leaves it alone. A tile comes from the person:
+        // eutime's "Put on home" (the family's pin ask, HomeViewModel.placePinned) or "No tile here › Put here".
+        // `tile` is an older eutime's explicit ask, still answered.
         val type = typeOf(e.kind)
         val config = ClockConfig.newConfig(e)
         val name = d.names().freeName(ClockConfig.newName(e), null)

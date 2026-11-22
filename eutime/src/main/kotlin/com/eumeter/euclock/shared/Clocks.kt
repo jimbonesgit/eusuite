@@ -47,6 +47,19 @@ interface Clocks {
      */
     suspend fun openNewMetric(): Boolean
 
+    /**
+     * "PUT ON HOME" IS OFFERED HERE: a home takes the family's pin ask — the
+     * phone's home app (eu-seam EuPin: eumeter, or any launcher that takes
+     * pin requests), eumeter desktop while it runs (its `pin`). The very ask
+     * eumessages, eufiles and euweather make. NOTHING OF EUTIME'S IS EVER ON
+     * A HOME UNASKED (Jim, 2026-11-22): a timer or stopwatch lives on
+     * eutime's grid; this is the one way onto a home, and the home asks the
+     * person itself before it places anything.
+     */
+    fun canPutOnHome(): Boolean = false
+    /** Asks the home to take [link] under [label]. Null when the ask was made; else the words for why it wasn't. */
+    suspend fun putOnHome(link: com.eumeter.common.EuLink, label: String): String? = "No home here takes it."
+
     companion object {
         const val DAY_MS = 86_400_000L
     }

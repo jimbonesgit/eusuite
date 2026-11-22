@@ -99,6 +99,7 @@ a device where the app is absent.
 | euview | a file at a position (page, line, time in audio) |
 | eusafe | an entry by name (opening it asks for the unlock) |
 | eubrowser | a page (plain `https:` already serves) |
+| eutime | an alarm, timer or reminder (`item`), a stopwatch (`watch`), an ended run (`run`) |
 | eusync | a room's sync page, the conflicts page |
 
 **How:** on the phone each app takes VIEW for scheme `eu` with its own host.
@@ -112,6 +113,10 @@ as eumeter's X11 code already does for APP tiles).
   to eumeter with a link, a label and an icon. eumeter then shows its own
   placement step; nothing lands silently. One new panel kind (LINK) beside
   APP and WEB, per-device ghosting as now.
+  One pin is more than a link: eutime's link to an alarm, timer or reminder
+  that is a metric of eumeter's own record gets THAT METRIC'S OWN TILE (the
+  same timer, its acts on its face) once the person has said yes
+  (docs/EUTIME.md §10). Nothing of eutime's is on the home any other way.
 - **In notes.** A link in a standing note is tappable. This is the largest
   gain: "eat here", "answer Anna", "this PDF, page 12" become live.
 - **On reminders and todos.** A reminder that opens the thing it is about.

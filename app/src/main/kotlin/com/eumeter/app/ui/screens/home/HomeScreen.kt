@@ -371,7 +371,7 @@ fun HomeScreen(
     // screen", or the picker) lands on the page being looked at.
     val pinnedWidgets by com.eumeter.app.widget.PinInbox.pending.collectAsStateWithLifecycle()
     LaunchedEffect(pinnedWidgets) {
-        if (pinnedWidgets.isNotEmpty()) com.eumeter.app.widget.PinInbox.take().forEach { viewModel.createWidget(it.name, it.spec, it.span) }
+        if (pinnedWidgets.isNotEmpty()) com.eumeter.app.widget.PinInbox.take().forEach { viewModel.placePinned(it) }
     }
     // The app drawer's long-press "Put on home" lands on the surface you
     // are looking at, through the same path as "New widget".

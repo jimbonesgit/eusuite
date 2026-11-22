@@ -2036,6 +2036,9 @@ fun LayoutGridScreen(
                 text = { Text("${link.title()}, from ${link.app}, on the page you are on.") },
                 confirmButton = {
                     androidx.compose.material3.TextButton(onClick = {
+                        // eutime's "Put on home" for an alarm, timer or reminder that is a metric of this record: its OWN
+                        // tile (the same thing, never a second one; taking the tile off again leaves it in eutime)
+                        if (com.eumeter.desktop.store.ClockDesk.placePinned(contentStore, link, page, drawerUid)) { pinAsk = null; return@TextButton }
                         val pkg = com.eumeter.common.EuApps.byName(link.app)?.androidPackage.orEmpty()
                         val spec = com.eumeter.ui.widget.WidgetSpec(com.eumeter.ui.widget.WidgetKind.LINK, packageName = pkg, url = link.format())
                         val m = com.eumeter.desktop.store.Ops.createMetric(contentStore, link.title(), "WIDGET")

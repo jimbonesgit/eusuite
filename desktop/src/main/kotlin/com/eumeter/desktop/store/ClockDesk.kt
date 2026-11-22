@@ -33,9 +33,27 @@ class ClockDesk(
     private val timers: DesktopTimers,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
 ) {
-    private companion object {
-        val KINDS = mapOf("ALARM" to FamilyClock.Kind.ALARM, "TIMER" to FamilyClock.Kind.TIMER, "REMINDER" to FamilyClock.Kind.REMINDER)
-        const val DAY_MS = 86_400_000L
+    companion object {
+        private val KINDS = mapOf("ALARM" to FamilyClock.Kind.ALARM, "TIMER" to FamilyClock.Kind.TIMER, "REMINDER" to FamilyClock.Kind.REMINDER)
+        private const val DAY_MS = 86_400_000L
+
+        /**
+         * "PUT ON HOME" FROM EUTIME, SAID YES TO (the family's `pin`, asked in
+         * eumeter's window like every pin): when [link] names an alarm, timer
+         * or reminder that is a live metric of [store]'s record
+         * (FamilyClock.pinnedItem), THAT METRIC'S OWN TILE goes on [page] of
+         * the surface being looked at — the phone's HomeViewModel.placePinned.
+         * False when it names nothing of this record: the caller then makes
+         * the link tile every other pin gets.
+         */
+        fun placePinned(store: DesktopStore, link: com.eumeter.common.EuLink, page: Int, drawerUid: String?): Boolean {
+            val uid = FamilyClock.pinnedItem(link) ?: return false
+            val m = store.rows(T.METRICS).firstOrNull { it.optString("uid") == uid && it.isLive && !it.optBoolean("isArchived") } ?: return false
+            val kind = KINDS[m.optString("inputType")] ?: return false
+            Prefs.clearUnpanelled(listOf(uid))
+            return PanelOps.addPanelForMetric(store, uid, m.optLong("id"), colSpan = 2,
+                rowSpan = if (kind == FamilyClock.Kind.ALARM) 1 else 2, page = page, drawerUid = drawerUid)
+        }
     }
 
     /** The JSON reply of [op] (under FamilyClock.KEY_JSON), or null when the op or its arg isn't one. */
@@ -199,6 +217,8 @@ class ClockDesk(
             return FamilyClock.okJson(true, uid)
         }
         // A NEW ONE: eumeter's defaults, then the edit; an alarm or reminder gets a tile on the main home (as on the phone).
+        // A TIMER GETS NONE (it lives on eutime's grid, marked FamilyClock.OWN_GRID_KEY by newConfig, so the phone's
+        // "no tile? give it one" repair leaves it alone too); `tile` is an older eutime's explicit ask.
         val name = Ops.freeMetricName(store, ClockConfig.newName(e))
         val row = Ops.createMetric(store, name, e.kind.name)
         val newUid = row.optString("uid")
