@@ -338,6 +338,8 @@ private fun RichDocView(doc: RichDoc, source: FileSource, docx: ByteArray?, onDo
     val byItem = remember(matches) { matches.withIndex().groupBy { it.value.chunk } }
     val list = rememberLazyListState()
     platform.backHandler?.invoke(find.open) { find.close() }
+    OnFileCommand(FileCommands.FIND) { find.open = true }
+    FileScrollKeys(list)
     LaunchedEffect(matches, find.current) { matches.getOrNull(find.current)?.let { m -> if (list.layoutInfo.visibleItemsInfo.none { it.index == m.chunk }) list.animateScrollToItem(m.chunk) } }
     LaunchedEffect(part) { list.scrollToItem(0) }
 

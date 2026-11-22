@@ -8,6 +8,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.gestures.scrollBy
+import kotlinx.coroutines.launch
 
 /**
  * A FILE TO LOOK AT (docs/FILES_ROADMAP.md §3). Where the bytes come from is
@@ -152,6 +154,94 @@ class FilePlatform(
      * Info, Rotate, Delete). Read during composition, each time the menu opens.
      */
     val moreFor: ((FileSource, FileKind) -> List<Pair<String, () -> Unit>>)? = null,
+    /**
+     * The host's KEYS (a desktop's Ctrl+S, Ctrl+F, Page Down…): whatever is
+     * on screen says here what it can do just now ([FileCommands]), and the
+     * host runs it by name when the key is pressed. null = a platform with
+     * no such keys (the phone): nothing registers.
+     */
+    val commands: FileCommands? = null,
+)
+
+/**
+ * WHAT THE OPEN VIEWER CAN DO RIGHT NOW, BY NAME — so a host with a keyboard
+ * (desktop euview) can give every visible button its key without knowing
+ * which viewer is up: the editor answers [SAVE], [UNDO], [FIND]…, a reading
+ * view answers [FIND], [EDIT] and the scrolling ones. The newest answer wins
+ * (an editor over a page), as with the host's Back. Main thread only.
+ */
+class FileCommands {
+    private val handlers = HashMap<String, ArrayList<() -> Unit>>()
+
+    /** Answers [name] until the returned call is made. */
+    fun on(name: String, run: () -> Unit): () -> Unit {
+        handlers.getOrPut(name) { ArrayList() }.add(run)
+        return { handlers[name]?.remove(run) }
+    }
+
+    /** Whether anything on screen answers [name] just now. */
+    fun has(name: String): Boolean = !handlers[name].isNullOrEmpty()
+
+    /** Runs [name]; false when nothing on screen answers it (the host may then say so, or do its own). */
+    fun run(name: String): Boolean {
+        val h = handlers[name]?.lastOrNull() ?: return false
+        h()
+        return true
+    }
+
+    companion object {
+        const val SAVE = "save"
+        const val SAVE_COPY = "save-copy"
+        const val FIND = "find"
+        const val REPLACE = "replace"
+        const val UNDO = "undo"
+        const val REDO = "redo"
+        const val EDIT = "edit"
+        const val LINE_UP = "line-up"
+        const val LINE_DOWN = "line-down"
+        const val PAGE_UP = "page-up"
+        const val PAGE_DOWN = "page-down"
+        const val TO_START = "to-start"
+        const val TO_END = "to-end"
+    }
+}
+
+/** While it is composed (and [enabled]), this viewer answers the host's command [name] ([FilePlatform.commands]). */
+@Composable
+internal fun OnFileCommand(name: String, enabled: Boolean = true, run: () -> Unit) {
+    val commands = LocalFilePlatform.current.commands
+    val now = androidx.compose.runtime.rememberUpdatedState(run)
+    if (commands != null && enabled) androidx.compose.runtime.DisposableEffect(commands, name) {
+        val off = commands.on(name) { now.value() }
+        onDispose { off() }
+    }
+}
+
+/**
+ * A reading view answers the host's scrolling keys (arrows, Page Up / Down,
+ * Home, End): [by] scrolls by so many pixels, [page] is the height in view.
+ */
+@Composable
+internal fun FileScrollKeys(page: () -> Int, by: suspend (Float) -> Unit, toStart: suspend () -> Unit, toEnd: suspend () -> Unit) {
+    if (LocalFilePlatform.current.commands == null) return
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val line = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.toPx() }
+    fun go(run: suspend () -> Unit) { scope.launch { runCatching { run() } } }
+    OnFileCommand(FileCommands.LINE_UP) { go { by(-line) } }
+    OnFileCommand(FileCommands.LINE_DOWN) { go { by(line) } }
+    OnFileCommand(FileCommands.PAGE_UP) { go { by(-page() * 0.9f) } }
+    OnFileCommand(FileCommands.PAGE_DOWN) { go { by(page() * 0.9f) } }
+    OnFileCommand(FileCommands.TO_START) { go { toStart() } }
+    OnFileCommand(FileCommands.TO_END) { go { toEnd() } }
+}
+
+/** [FileScrollKeys] for a lazy list. */
+@Composable
+internal fun FileScrollKeys(list: androidx.compose.foundation.lazy.LazyListState) = FileScrollKeys(
+    page = { list.layoutInfo.viewportSize.height },
+    by = { list.scrollBy(it) },
+    toStart = { list.scrollToItem(0) },
+    toEnd = { list.scrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0), Int.MAX_VALUE / 2) },
 )
 
 /**

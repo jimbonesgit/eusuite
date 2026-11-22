@@ -18,7 +18,7 @@ class TonesFamilyTest {
     }
 
     @Test fun desktopTargetsAreTheDesktopProgramsOnly() {
-        assertEquals(listOf("eusync", "eufiles", "euweather", "eumessages", "eulock", "euclock"), TonesFamily.desktopTargets().map { it.name })
+        assertEquals(listOf("eusync", "euview", "eufiles", "euweather", "eumessages", "eulock", "euclock"), TonesFamily.desktopTargets().map { it.name })
     }
 
     @Test fun valueRoundTripsAndNeverGuesses() {

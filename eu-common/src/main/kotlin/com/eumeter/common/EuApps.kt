@@ -28,8 +28,9 @@ object EuApps {
     /** euhome's application id is still com.eumeter.eulock (it was eulock once). */
     val EUHOME = App("euhome", "com.eumeter.eulock", null, "home-screen accesses for eumeter")
     val EUMAPS = App("eumaps", "com.eumeter.eumaps", null, "food and places on a map")
-    val EUVIEW = App("euview", "com.eumeter.euview", null, "file viewer")
-    /** eufiles' desktop program also opens files (euview's viewers live in it there). */
+    /** euview has its own desktop program since 2026-11-22 (euview-desktop). */
+    val EUVIEW = App("euview", "com.eumeter.euview", "euview", "file viewer")
+    /** eufiles' desktop program also opens files (the same shared viewers). */
     val EUFILES = App("eufiles", "com.eumeter.eufiles", "eufiles", "file manager")
     val EUWEATHER = App("euweather", "com.eumeter.euweather", "euweather", "weather, with its figures shown")
     val EUMESSAGES = App("eumessages", "com.eumeter.eumessages", "eumessages", "every app's messages in one inbox")

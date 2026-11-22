@@ -46,6 +46,8 @@ include(":euweather")
 include(":eumessages")
 include(":eumessages-desktop")
 include(":eufiles-desktop")
+// euview desktop: the phone viewer's Linux twin over ui-core's shared viewers (docs/EUVIEW.md).
+include(":euview-desktop")
 // eulock — the keys app (docs/EULOCK.md). Android id com.eumeter.keys: euhome kept com.eumeter.eulock.
 include(":eulock-core")
 include(":eulock-desktop")

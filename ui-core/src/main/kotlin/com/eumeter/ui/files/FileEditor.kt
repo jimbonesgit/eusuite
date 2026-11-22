@@ -200,6 +200,7 @@ internal fun EditChip(state: EditState, caretAt: () -> Int? = { null }) {
         if (open != null) TextButton(onClick = { open(state.source) }) { EuLabel("Open with…") }
         return
     }
+    OnFileCommand(FileCommands.EDIT) { state.begin(caretAt()) }
     TextButton(onClick = { state.begin(caretAt()) }) {
         Icon(EuIcons.Edit, contentDescription = null, modifier = Modifier.padding(end = 6.dp))
         EuLabel("Edit text")
@@ -399,6 +400,17 @@ internal fun TextEditor(state: EditState, mono: Boolean, closeAfterSave: Boolean
             }
         }
     }
+
+    // THE HOST'S KEYS (desktop: Ctrl+S, Ctrl+Shift+S, Ctrl+F, Ctrl+H, Ctrl+Z, Ctrl+Shift+Z) do what the buttons below do,
+    // under the same conditions: nothing here is reachable by key alone, and no key does what its button wouldn't.
+    OnFileCommand(FileCommands.SAVE, enabled = !state.saving) {
+        if (state.writable) { if (state.dirty) saveFile() } else if (canCopy && state.dirty) saveCopy()
+    }
+    OnFileCommand(FileCommands.SAVE_COPY, enabled = canCopy && !state.saving) { saveCopy() }
+    OnFileCommand(FileCommands.FIND) { find.open = true }
+    OnFileCommand(FileCommands.REPLACE) { find.open = true }
+    OnFileCommand(FileCommands.UNDO, enabled = !state.saving) { step(history.undo()) }
+    OnFileCommand(FileCommands.REDO, enabled = !state.saving) { step(history.redo()) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {

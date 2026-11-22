@@ -1,0 +1,496 @@
+package com.eumeter.euview.desktop
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import com.eumeter.common.SafeFile
+import com.eumeter.desk.DesktopApps
+import com.eumeter.desk.XdgPaths
+import com.eumeter.look.EuChips
+import com.eumeter.ui.files.FileCommands
+import com.eumeter.ui.files.FileKind
+import com.eumeter.ui.files.FileKinds
+import com.eumeter.ui.files.FilePlatform
+import com.eumeter.ui.files.FileSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+
+/**
+ * THE RUNNING EUVIEW: its windows (one file each, or the start screen), what
+ * it remembers (recents, the text size) and where unsaved typing is parked.
+ * Everything here is touched on the UI thread only; work that waits (a
+ * dialog, a disk) goes to [io] and comes back.
+ *
+ * One file, one window: each file keeps its own unsaved state, Back and
+ * title, the window manager arranges them, and closing one never asks about
+ * another. A file already open comes forward instead of opening twice.
+ */
+object Session {
+    /** euview's own folders (eu-desk's XDG paths): data = recents and parked drafts, config = the few settings. */
+    val dataDir: File get() = testDir?.let { File(it, "data") } ?: File(XdgPaths.data, "euview")
+    private val prefsFile: File get() = File(testDir?.let { File(it, "config") } ?: File(XdgPaths.config, "euview"), "euview.properties")
+    /** Tests that drive the real screens must never write into the folders of whoever runs them (build.gradle.kts sets this for tests only). */
+    private val testDir: File? = System.getProperty("euview.testDir")?.let(::File)
+
+    val drafts = DeskDrafts(DeskDraftStore(File(dataDir, "drafts")))
+    private val recentStore = RecentStore(File(dataDir, "recents.json"))
+    val apps: DesktopApps by lazy { DesktopApps.system() }
+    val ui = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    val windows = mutableStateListOf<Win>()
+    private var nextId = 1
+
+    var recents by mutableStateOf<List<DeskRecent>>(emptyList())
+        private set
+    /** Whether files opened are remembered at all (the start screen's own switch). */
+    var keepRecents by mutableStateOf(true)
+        private set
+    /** The viewers' text size (Ctrl + / Ctrl − / Ctrl 0), kept between runs. */
+    var textScale by mutableFloatStateOf(1f)
+        private set
+    /** A failure to write euview's own files is said once a run, not on every file opened. */
+    private var saidStoreFailure = false
+
+    fun load() {
+        val p = SafeFile.readProperties(prefsFile)
+        keepRecents = p.getProperty("keepRecents") != "false"
+        textScale = p.getProperty("textScale")?.toFloatOrNull()?.coerceIn(TEXT_MIN, TEXT_MAX) ?: 1f
+        recents = if (keepRecents) recentStore.load() else emptyList()
+        drafts.onFailure = { text -> ui.launch { front()?.chips?.say(text) } }
+        Thread({ drafts.store.prune() }, "euview-prune").apply { isDaemon = true }.start()
+    }
+
+    private fun savePrefs() {
+        val p = java.util.Properties().apply { setProperty("keepRecents", keepRecents.toString()); setProperty("textScale", textScale.toString()) }
+        runCatching { prefsFile.parentFile.mkdirs(); SafeFile.writeProperties(prefsFile, p, "euview desktop") }.onFailure { storeFailed(prefsFile) }
+    }
+
+    private fun storeFailed(f: File) {
+        if (saidStoreFailure) return
+        saidStoreFailure = true
+        front()?.chips?.say("euview couldn't write its own file ${f.path}: recents and settings won't be kept after it closes.")
+    }
+
+    private fun saveRecents() { val list = recents; ui.launch(Dispatchers.IO) { runCatching { recentStore.save(list) }.onFailure { ui.launch { storeFailed(File(dataDir, "recents.json")) } } } }
+
+    fun remember(src: PathSource) {
+        if (!keepRecents) return
+        recents = RecentRules.add(recents, DeskRecent(src.path, src.name, src.size, System.currentTimeMillis()))
+        saveRecents()
+    }
+
+    fun forget(path: String) { recents = recents.filter { it.path != path }; saveRecents() }
+
+    /** Clears the list; the returned call puts it back (the chip's Undo). */
+    fun clearRecents(): () -> Unit {
+        val was = recents
+        recents = emptyList(); saveRecents()
+        return { recents = was; saveRecents() }
+    }
+
+    fun changeKeepRecents(on: Boolean) {
+        keepRecents = on
+        if (!on) { recents = emptyList(); saveRecents() }
+        savePrefs()
+    }
+
+    fun changeTextScale(to: Float) { textScale = to.coerceIn(TEXT_MIN, TEXT_MAX); savePrefs() }
+
+    // ── windows ──────────────────────────────────────────────────────────────
+
+    private fun newWindow(): Win = Win(nextId++).also { windows += it }
+
+    /** The window the person is most likely looking at: the focused one, else the newest. */
+    fun front(): Win? = windows.firstOrNull { it.awt?.isFocused == true } ?: windows.lastOrNull()
+
+    /**
+     * Opens what a launch, a second launch, "Open a file…" or a drop asked
+     * for. Each file gets a window: [from] itself when it is still on its
+     * start screen, a file already open comes forward, every other file a
+     * new window — so a window with unsaved typing is never replaced. With
+     * nothing to open, euview comes forward on its start screen.
+     */
+    fun open(ask: OpenAsk, from: Win? = null) {
+        var spare = from?.takeIf { it.source == null }
+        var last: Win? = null
+        for (f in ask.files) {
+            val already = windows.firstOrNull { it.source?.path == f.absolutePath }
+            if (already != null) { already.raise(); last = already; continue }
+            val w = spare ?: windows.firstOrNull { it.source == null } ?: newWindow()
+            spare = null
+            // a file that won't open leaves its window on the start screen, with the reason said there
+            w.show(f, edit = ask.edit)
+            w.raise(); last = w
+        }
+        val target = last ?: from ?: windows.firstOrNull { it.source == null } ?: front() ?: newWindow()
+        for (d in ask.folders) target.chips.say("${d.name} is a folder: euview opens files, one window each.")
+        if (ask.files.isEmpty()) target.raise()
+    }
+
+    /** Closing [win]: unsaved changes ask first (the window comes forward to ask). */
+    fun requestClose(win: Win) {
+        if (win.unsaved) {
+            win.raise()
+            win.discardAsk = Win.DiscardAsk("${win.source?.name ?: "This file"} has unsaved changes.") { close(win) }
+        } else close(win)
+    }
+
+    private fun close(win: Win) {
+        win.awt = null
+        windows.remove(win)
+    }
+
+    /** Ctrl+Q: every window closes; each with unsaved changes asks for itself, and euview stays until they are answered. */
+    fun quit() { windows.toList().forEach { requestClose(it) } }
+
+    const val TEXT_MIN = 0.7f
+    const val TEXT_MAX = 2.5f
+}
+
+/**
+ * The host's Back for the shared viewers ([FilePlatform.backHandler]): Esc
+ * on the desktop. As with the phone's back handlers, the one composed last
+ * (the find bar over the editor over the page) answers first.
+ */
+class Backs {
+    private val handlers = ArrayList<() -> Unit>()
+
+    @Composable
+    fun Handler(enabled: Boolean, onBack: () -> Unit) {
+        val now = rememberUpdatedState(onBack)
+        if (enabled) DisposableEffect(Unit) {
+            val h: () -> Unit = { now.value() }
+            handlers += h
+            onDispose { handlers -= h }
+        }
+    }
+
+    fun back(): Boolean {
+        val h = handlers.lastOrNull() ?: return false
+        h()
+        return true
+    }
+}
+
+/** One window: the file it shows (null = the start screen) and everything the person may be in the middle of there. */
+@Stable
+class Win(val id: Int) {
+    var source by mutableStateOf<PathSource?>(null)
+        private set
+    /** Opened with `--edit`: start in the editor (when the file can be edited). */
+    var startEdit by mutableStateOf(false)
+        private set
+    /** The open file has unsaved edits (the shared editor says so). */
+    var unsaved by mutableStateOf(false)
+    /** The folder's pictures, when the open file is one of them: walked with the arrow keys. */
+    var album by mutableStateOf<List<File>?>(null)
+        private set
+    var full by mutableStateOf(false)
+    /** A picture rewritten here (Rotate) is read again from its file, not from memory. */
+    var pictureVersion by mutableIntStateOf(0)
+        private set
+
+    val chips = EuChips()
+    val commands = FileCommands()
+    val backs = Backs()
+    val picture = PictureCtl()
+    var awt: java.awt.Window? = null
+
+    class DiscardAsk(val text: String, val then: () -> Unit)
+    class OpenWithAsk(val file: File, val choice: DesktopApps.Choice?)
+
+    var discardAsk by mutableStateOf<DiscardAsk?>(null)
+    var openWithAsk by mutableStateOf<OpenWithAsk?>(null)
+    /** A picture's Info, asked from its ⋮: the lines to show (empty while they are read). */
+    var info by mutableStateOf<Pair<String, List<Pair<String, String>>>?>(null)
+    var askDelete by mutableStateOf<PathSource?>(null)
+    /** One of this window's own dialogs is up: the window's keys wait. */
+    val modal: Boolean get() = discardAsk != null || openWithAsk != null || info != null || askDelete != null
+
+    private val ui get() = Session.ui
+
+    fun raise() {
+        val w = awt ?: return
+        java.awt.EventQueue.invokeLater {
+            runCatching {
+                (w as? java.awt.Frame)?.let { f -> if (f.extendedState and java.awt.Frame.ICONIFIED != 0) f.extendedState = f.extendedState and java.awt.Frame.ICONIFIED.inv() }
+                w.toFront(); w.requestFocus()
+            }
+        }
+    }
+
+    val isPicture: Boolean get() = source?.let { FolderWalk.isPicture(it.name) } == true
+
+    /**
+     * Shows [file] in this window. A file that can't be opened is SAID, with
+     * what is wrong, and the window stays as it was; false then.
+     * [walking]: a step to the folder's next picture (the album stays, and
+     * the step isn't a new entry on Recent).
+     */
+    fun show(file: File, edit: Boolean = false, walking: Boolean = false): Boolean {
+        val problem = when {
+            file.isDirectory -> "${file.name} is a folder: euview opens files."
+            !file.exists() -> "${file.name} is no longer where it was (${file.absoluteFile.parent ?: "?"}): it may have been moved, renamed or deleted."
+            !file.canRead() -> "This computer doesn't let you read ${file.name}: it belongs to someone else, or is locked."
+            else -> null
+        }
+        if (problem != null) {
+            if (Session.recents.any { it.path == file.absolutePath }) chips.offer(problem, "Remove from recents") { Session.forget(file.absolutePath) }
+            else chips.say(problem)
+            return false
+        }
+        val src = PathSource(file.absoluteFile)
+        unsaved = false
+        startEdit = edit
+        source = src
+        if (!walking) {
+            album = null
+            Session.remember(src)
+            // A PICTURE OPENED ALONE walks to the folder's other pictures: looked up off the UI thread, and only
+            // taken if that picture is still the one open.
+            if (isPicture) ui.launch {
+                val list = withContext(Dispatchers.IO) { runCatching { FolderWalk.siblings(src.file) }.getOrNull() }
+                if (source === src && list != null) album = list
+            }
+        }
+        if (!isPicture) full = false
+        return true
+    }
+
+    /** Back to this window's start screen (the header's arrow, Esc): unsaved changes ask first. */
+    fun toStart() {
+        if (unsaved) discardAsk = DiscardAsk("${source?.name ?: "This file"} has unsaved changes.") { clear() }
+        else clear()
+    }
+
+    private fun clear() { source = null; album = null; full = false; unsaved = false; startEdit = false }
+
+    /** "Discard changes?" answered Discard: thrown away on purpose, so not offered back the next time the file opens. */
+    fun discard(ask: DiscardAsk) {
+        discardAsk = null
+        source?.let { Session.drafts.discard(it) }
+        unsaved = false
+        ask.then()
+    }
+
+    // ── the folder's pictures ────────────────────────────────────────────────
+
+    fun step(forward: Boolean) {
+        val cur = source ?: return
+        val list = album
+        if (list == null) { chips.say("${cur.name} is the only picture in its folder."); return }
+        val next = FolderWalk.step(list, cur.file, forward)
+        if (next == null) chips.say(if (forward) "That was the last picture in this folder." else "This is the first picture in this folder.")
+        else if (!show(next, walking = true)) album = list.filter { it != next }      // gone since the folder was read: said by show, and stepped over next time
+    }
+
+    // ── what the header's ⋮ and the keys do ──────────────────────────────────
+
+    fun pickAndOpen() {
+        val start = source?.file?.parentFile ?: Session.recents.firstOrNull()?.let { File(it.path).parentFile }
+        ui.launch {
+            val picked = withContext(Dispatchers.IO) { runCatching { Native.pickFiles(start) } }
+            picked.onSuccess { files -> if (files.isNotEmpty()) Session.open(OpenAsk(files.filter { !it.isDirectory }, files.filter { it.isDirectory }, false), from = this@Win) }
+                .onFailure { chips.say("Couldn't show the file dialog: ${it.message ?: "this computer has none euview can start"}. Drop a file on this window instead.") }
+        }
+    }
+
+    /** The system's "save as" for [bytes]; [done] hears whether a copy was written. Cancelling is not a failure: nothing is said. */
+    fun saveCopyAs(name: String, bytes: ByteArray, done: ((Boolean) -> Unit)?) {
+        val dir = source?.file?.parentFile
+        ui.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val to = Native.pickSave(name, dir) ?: return@runCatching null
+                    PathSource(to.absoluteFile).write(bytes)
+                    to
+                }
+            }
+            r.onSuccess { to ->
+                if (to != null) chips.say("Saved a copy: ${to.name}, in ${to.absoluteFile.parent}")
+                done?.invoke(to != null)
+            }.onFailure { e ->
+                chips.say(e.message?.takeIf { it.isNotBlank() }?.replace("Couldn't save ", "Couldn't save the copy ") ?: "Couldn't save the copy.")
+                done?.invoke(false)
+            }
+        }
+    }
+
+    /** "Save a copy…" of the file as it is on disk (a picture, a document: anything not open in the editor). */
+    fun saveCopyOfFile() {
+        val src = source ?: return
+        ui.launch {
+            val bytes = withContext(Dispatchers.IO) { runCatching { src.file.readBytes() } }
+            bytes.onSuccess { saveCopyAs(src.name, it, null) }
+                .onFailure { chips.say("Couldn't read ${src.name} to save a copy of it: ${it.message ?: "it is no longer readable"}.") }
+        }
+    }
+
+    fun askOpenWith(src: PathSource) {
+        val ask = OpenWithAsk(src.file, null)
+        openWithAsk = ask
+        ui.launch {
+            val choice = withContext(Dispatchers.IO) {
+                runCatching {
+                    val c = Session.apps.choiceFor(src.mime ?: "application/octet-stream")
+                    // never back to euview itself
+                    fun others(l: List<DesktopApps.App>) = l.filter { it.id != "euview.desktop" }
+                    c.copy(default = c.default?.takeIf { it.id != "euview.desktop" }, forType = others(c.forType), others = others(c.others))
+                }.getOrNull()
+            }
+            if (openWithAsk === ask) {
+                if (choice != null) openWithAsk = OpenWithAsk(src.file, choice)
+                else { openWithAsk = null; chips.say("Couldn't read which apps this computer has for ${src.name}.") }
+            }
+        }
+    }
+
+    fun openWithApp(app: DesktopApps.App) {
+        val f = openWithAsk?.file ?: return
+        openWithAsk = null
+        Session.apps.launch(app, f)
+            .onSuccess { chips.say("Handed ${f.name} to ${app.name}.") }
+            .onFailure { chips.say("Couldn't open ${f.name} with ${app.name}" + (it.message?.let { m -> ": $m" } ?: ".")) }
+    }
+
+    fun showInFolder(src: PathSource) {
+        ui.launch {
+            withContext(Dispatchers.IO) { runCatching { Native.showInFolder(src.file) } }
+                .onFailure { chips.say(it.message ?: "Couldn't show ${src.name} in its folder.") }
+        }
+    }
+
+    fun toggleFull() {
+        full = !full
+        // never a screen with no way out in sight: the keys that leave it are said as it begins
+        if (full) chips.say("Full screen: Esc or F11 brings the window back.")
+    }
+
+    // ── a picture's ⋮: Info, Rotate, Delete ──────────────────────────────────
+
+    fun pictureInfo(src: PathSource) {
+        info = src.name to emptyList()
+        ui.launch {
+            val lines = withContext(Dispatchers.IO) { runCatching { DeskImages.info(src) }.getOrDefault(listOf("Name" to src.name)) }
+            if (info?.first == src.name) info = src.name to lines
+        }
+    }
+
+    fun rotate(src: PathSource, clockwise: Boolean) {
+        val over = src.writable
+        ui.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = DeskImages.turn(src, clockwise)
+                    if (over) { src.write(bytes); null } else bytes
+                }
+            }
+            r.onSuccess { copy ->
+                if (copy == null) { if (source === src) pictureVersion++; chips.say("Turned: ${src.name} itself was changed.") }
+                else saveCopyAs(src.name, copy, null)
+            }.onFailure { e -> chips.say(e.message?.takeIf { it.isNotBlank() } ?: "Couldn't turn ${src.name}.") }
+        }
+    }
+
+    fun delete(src: PathSource) {
+        val toTrash = Native.hasTrash
+        ui.launch {
+            withContext(Dispatchers.IO) { runCatching { Native.delete(src.file) } }
+                .onSuccess {
+                    chips.say(if (toTrash) "Moved ${src.name} to the Trash." else "Deleted ${src.name}, forever.")
+                    Session.forget(src.path)
+                    Session.drafts.discard(src)
+                    if (source !== src) return@onSuccess
+                    // on to the folder's next picture; with none left, back to the start screen
+                    val list = album
+                    val next = list?.let { FolderWalk.afterRemoving(it, src.file) }
+                    val rest = list?.filter { it.absolutePath != src.path }
+                    if (next != null && show(next, walking = true)) album = rest?.takeIf { it.size > 1 } else clear()
+                }
+                .onFailure { e -> chips.say(e.message?.takeIf { it.isNotBlank() } ?: "Couldn't delete ${src.name}.") }
+        }
+    }
+
+    /** The host's own entries for a file's ⋮, in words, each with its key where it has one. */
+    fun moreFor(src: FileSource, kind: FileKind): List<Pair<String, () -> Unit>> {
+        if (src !is PathSource) return emptyList()
+        val picture = kind == FileKind.IMAGE && !DeskImages.isSvg(src)
+        return buildList {
+            if (picture) {
+                add("Info" to { pictureInfo(src) })
+                // written over the file where this computer lets euview; else turned as a copy the person places
+                val how = if (src.writable) "" else " (as a copy…)"
+                add("Rotate right$how" to { rotate(src, clockwise = true) })
+                add("Rotate left$how" to { rotate(src, clockwise = false) })
+                // only where it can work: the folder must let the file go
+                if (src.file.parentFile?.canWrite() == true) add("Delete…" to { askDelete = src })
+            }
+            add("Show in folder" to { showInFolder(src) })
+            add("Copy path" to { copyText(src.path); chips.say("Copied: ${src.path}") })
+            // the editor has its own "Save a copy…" (of what is typed); this one copies the file as it is on disk
+            if (!commands.has(FileCommands.SAVE_COPY)) add("Save a copy…   Ctrl+Shift+S" to { saveCopyOfFile() })
+            if (!picture) {
+                add("Larger text   Ctrl +" to { Session.changeTextScale(Session.textScale * TEXT_STEP) })
+                add("Smaller text   Ctrl −" to { Session.changeTextScale(Session.textScale / TEXT_STEP) })
+                if (Session.textScale != 1f) add("Normal text size   Ctrl 0" to { Session.changeTextScale(1f) })
+            }
+            add((if (full) "Leave full screen" else "Full screen") + "   F11" to { toggleFull() })
+            add("Open a file…   Ctrl+O" to { pickAndOpen() })
+            add("Close   Ctrl+W" to { Session.requestClose(this@Win) })
+        }
+    }
+
+    fun copyText(text: String) {
+        runCatching { java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(java.awt.datatransfer.StringSelection(text), null) }
+            .onFailure { chips.say("Couldn't reach the clipboard: ${it.message ?: "it is held by another program"}.") }
+    }
+
+    /** What this window gives the shared viewers: files by path, the system's own doors, this window's chip and keys. */
+    fun platform(): FilePlatform = FilePlatform(
+        decodeImage = { bytes -> DeskImages.decode(bytes) },
+        // no PDF engine on the desktop yet (Unsupported in Pictures.kt says what it would take): PDFs get the plain sentence
+        openPdf = null,
+        renderMarkdown = { src, accent, onSurface, codeBg ->
+            com.eumeter.ui.note.renderLiveMarkdown(src, accent, onSurface, codeBg, revealRange = null).text
+        },
+        openWith = { src ->
+            (src as? PathSource)?.let { askOpenWith(it) }
+                ?: chips.say("${src.name} lies inside another file: there is nothing to hand to another app yet. Its ⋮ › Save a copy… puts it in a folder first.")
+        },
+        backHandler = { enabled, onBack -> backs.Handler(enabled, onBack) },
+        save = { src, bytes -> (src as? PathSource)?.write(bytes) ?: throw IOException("This isn't a file on this computer: there is nothing to save it to.") },
+        canSave = { it is PathSource },
+        onUnsavedChange = { unsaved = it },
+        saveCopy = { name, _, bytes -> saveCopyAs(name, bytes, null) },
+        immersive = { full },
+        bodyFor = { src, kind -> deskBodyFor(this, src, kind) },
+        // a file this computer won't let you change says so on entering the editor, and keeps changes as a copy
+        writable = { (it as? PathSource)?.writable == true },
+        saveCopyThen = { name, _, bytes, done -> saveCopyAs(name, bytes, done) },
+        drafts = Session.drafts,
+        say = { chips.say(it) },
+        offer = { text, action, run -> chips.offer(text, action, run) },
+        moreFor = { src, kind -> moreFor(src, kind) },
+        commands = commands,
+    )
+
+    companion object { const val TEXT_STEP = 1.1f }
+}
+
+/** Whether [name]'s kind is one euview draws on this computer; the start screen and the .desktop file's MimeType say the same. */
+fun shownHere(name: String, mime: String? = null): Boolean = when (FileKinds.of(name, mime)) {
+    FileKind.PDF, FileKind.AUDIO, FileKind.VIDEO -> false
+    else -> true
+}

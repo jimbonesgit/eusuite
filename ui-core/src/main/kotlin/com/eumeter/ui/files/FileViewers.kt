@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -297,6 +298,9 @@ internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean,
     val lead = with(LocalDensity.current) { 48.dp.roundToPx() }
     val back = LocalFilePlatform.current.backHandler
     if (back != null) back(find.open) { find.close() }
+    // the host's keys (desktop): find, and the list under the arrows and Page Up / Down
+    OnFileCommand(FileCommands.FIND) { find.open = true }
+    FileScrollKeys(list)
     // Bring the current match into view: its chunk, then its line (a third down), then its column.
     LaunchedEffect(matches, find.current) {
         val m = matches.getOrNull(find.current) ?: return@LaunchedEffect
@@ -455,6 +459,8 @@ internal fun MarkdownBody(source: FileSource, startEditing: Boolean, onSaved: (L
     var viewport by remember { mutableStateOf(0) }
     val back = LocalFilePlatform.current.backHandler
     if (back != null) back(find.open) { find.close() }
+    OnFileCommand(FileCommands.FIND) { find.open = true }
+    FileScrollKeys(page = { viewport }, by = { scroll.scrollBy(it) }, toStart = { scroll.scrollTo(0) }, toEnd = { scroll.scrollTo(scroll.maxValue) })
     LaunchedEffect(matches, find.current) {
         val m = matches.getOrNull(find.current) ?: return@LaunchedEffect
         val lay = layout ?: return@LaunchedEffect
@@ -553,6 +559,10 @@ internal fun TableGrid(rows: List<List<String>>, tools: @Composable () -> Unit =
     val gutter = (body.size.toString().length * 8 + 20).dp
     val total = widths.fold(gutter) { a, b -> a + b }
     val cellStyle = MaterialTheme.typography.bodyMedium.scaled(LocalFileViewerPrefs.current.textScale)
+    // the host's keys (desktop): Find opens the rows' filter; the arrows and Page Up / Down move the rows
+    val tableList = rememberLazyListState()
+    OnFileCommand(FileCommands.FIND) { filterOpen = true }
+    FileScrollKeys(tableList)
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.padding(horizontal = 12.dp),
@@ -579,7 +589,7 @@ internal fun TableGrid(rows: List<List<String>>, tools: @Composable () -> Unit =
         val muted = MaterialTheme.colorScheme.onSurfaceVariant
         Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
             SelectionContainer {
-                LazyColumn(Modifier.width(total)) {
+                LazyColumn(Modifier.width(total), state = tableList) {
                     // the column names stay at the top while the rows scroll under them
                     stickyHeader {
                         Row(Modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
