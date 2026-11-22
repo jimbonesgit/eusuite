@@ -214,13 +214,21 @@ Checked without starting eubrowser:
 - The launcher lays `layer/newtab/` beside a stand-in engine; a second start
   writes nothing.
 
-**Not yet run in a real eubrowser** — everything on the browser side is read
-from Firefox 160's source, not exercised: that the page loads from
-`resource://eubrowser-newtab/` in a web process, that the actor pair talks,
-the address-bar hand-off, the shortcuts and favicons, private windows, the
-home page. `tests/newtab_browser_test.py` checks exactly those on a COPY of
-the engine with a temporary profile (the model of `eulock_fill_test.py`);
-it is written and has never been run.
+Run on a COPY of the engine with a temporary profile, headless
+(`tests/newtab_browser_test.py`, 17 checks pass, 2026-11-22): with the switch
+on a new tab loads the page in its own web process
+(`webIsolated=resource://eubrowser-newtab`), the address bar is empty and
+typing goes to it (the same steps on Firefox's own page are the control), the
+page reaches the browser side and draws the suggested arrangement, a private
+window keeps `about:privatebrowsing`, the default home page follows; with it
+off everything is Firefox's. (The test first failed its focus check: a new
+profile's first-run dialog opens a moment after the window reports ready and
+took the focus — Firefox's own new tab lost it the same way. The test now
+closes it first; a real profile has no such dialog.)
+
+**Not yet seen**: shortcuts and favicons with a real history (a new profile
+has none, on either page), the search field's hand-off, the feel of the hold,
+the mark image, Settings › Home's wording.
 
 ### Phone: designed, not built — Jim's choice
 

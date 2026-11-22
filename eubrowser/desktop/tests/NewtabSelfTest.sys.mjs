@@ -48,21 +48,47 @@ async function run(win) {
   out.newTabURL = AboutNewTab.newTabURL;
   out.windowNewTabURL = win.BROWSER_NEW_TAB_URL;
   out.homeDefault = Services.prefs.getDefaultBranch("").getStringPref("browser.startup.homepage", "");
-  for (let i = 0; i < 20 && win.gDialogBox?.isOpen; i++) { win.gDialogBox.dialog?.close(); await sleep(250); }
 
+  // Let the window finish starting first. A fresh profile opens a first-run
+  // dialog over the window a moment AFTER it reports ready; a tab opened
+  // before it is closed either loses the address bar's focus to the page
+  // (Firefox's own about:newtab did too) or is not brought to the front at
+  // all. A real profile has no such dialog.
+  await sleep(3000);
+  out.dialogOpen = !!win.gDialogBox?.isOpen;
+  for (let i = 0; i < 20 && win.gDialogBox?.isOpen; i++) { win.gDialogBox.dialog?.close(); await sleep(250); }
+  out.windowState = [win.windowState, win.document.visibilityState, Services.focus.activeWindow === win, win.document.documentElement.getAttribute("sizemode")];
+  out.focusBefore = win.document.activeElement?.localName + "#" + (win.document.activeElement?.id || "");
   // A new tab, opened as Ctrl+T opens it.
   win.BrowserCommands.openTab();
-  const browser = win.gBrowser.selectedBrowser;
-  await waitFor("the new tab", () => browser.currentURI.spec === win.BROWSER_NEW_TAB_URL && !browser.webProgress.isLoadingDocument);
+  let browser;
+  try {
+    await waitFor("the new tab", () => {
+      browser = win.gBrowser.selectedBrowser;
+      return browser.currentURI.spec === win.BROWSER_NEW_TAB_URL && !browser.webProgress?.isLoadingDocument;
+    });
+  } catch (e) {
+    throw new Error(e.message + ": tabs " + JSON.stringify(win.gBrowser.tabs.map(t => [t.linkedBrowser.currentURI.spec, t.selected, !!t.linkedBrowser.webProgress?.isLoadingDocument])));
+  }
   await sleep(1500);
   out.loaded = browser.currentURI.spec;
   out.remoteType = browser.remoteType;
   out.principal = browser.contentPrincipal.origin;
   out.urlbarValue = win.gURLBar.value;
   out.urlbarFocused = win.gURLBar.focused;
+  // Where the typing goes, whether or not the window itself is the active one
+  // (a headless window may never be): the element that holds focus in it.
+  out.urlbarHoldsFocus = win.document.activeElement === win.gURLBar.inputField;
+  out.windowActive = Services.focus.activeWindow === win;
+  out.focusedTag = win.document.activeElement?.localName + "#" + (win.document.activeElement?.id || "");
   out.tabTitle = win.gBrowser.selectedTab.label;
   out.live = liveCount();
-  if (out.on) out.seen = await look(browser);
+  if (out.on) {
+    out.seen = await look(browser);
+    // Shortcuts come when Firefox has gathered them, which on a start can be after the page drew.
+    for (let i = 0; i < 16 && out.seen && !out.seen.shortcuts; i++) { await sleep(500); out.seen = await look(browser); }
+  }
+  out.firefoxShortcuts = AboutNewTab.getTopSites().filter(s => s && s.url).length;
 
   // A private window keeps Firefox's own page.
   const priv = win.OpenBrowserWindow({ private: true });
