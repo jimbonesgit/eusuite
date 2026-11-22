@@ -124,11 +124,12 @@ internal class FindState {
  * Enter (or the keyboard's search key) goes to the next match.
  */
 @Composable
-internal fun FindBar(state: FindState, count: Int, modifier: Modifier = Modifier) {
+internal fun FindBar(state: FindState, count: Int, modifier: Modifier = Modifier, onStep: ((Int) -> Unit)? = null) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    val next = { if (count > 0) state.current = TextFind.step(state.current, count, forward = true) }
-    val prev = { if (count > 0) state.current = TextFind.step(state.current, count, forward = false) }
+    // [onStep]: a host that acts on a step itself (the editor selects the match in its text)
+    val next = { if (count > 0) { state.current = TextFind.step(state.current, count, forward = true); onStep?.invoke(state.current) } }
+    val prev = { if (count > 0) { state.current = TextFind.step(state.current, count, forward = false); onStep?.invoke(state.current) } }
     Row(
         modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

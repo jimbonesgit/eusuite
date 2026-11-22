@@ -63,10 +63,28 @@ object Pictures {
     }
 }
 
+/**
+ * What a picture asks of the window (docs/USABILITY_2026-11-21.md U21): a
+ * tap on it fills the screen — the name line and the system's bars step
+ * aside, another tap or Back brings them back — and a picture rewritten
+ * here (Rotate) is read again from its file, not from memory.
+ */
+@androidx.compose.runtime.Stable
+class PictureHost {
+    var full by mutableStateOf(false)
+    private val versions = androidx.compose.runtime.mutableStateMapOf<String, Int>()
+    fun version(link: String): Int = versions[link] ?: 0
+    fun rewritten(link: String) { versions[link] = version(link) + 1 }
+}
+
+val LocalPictureHost = androidx.compose.runtime.staticCompositionLocalOf<PictureHost?> { null }
+
 /** A picture, zoomable to its last pixel. [source] is a link (sub-sampled from the file) or bytes (an archive's entry). */
 @Composable
 fun PictureBody(source: FileSource, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
+    val host = LocalPictureHost.current
+    val version = (source as? UriSource)?.let { host?.version(it.uri.toString()) } ?: 0
     // a link is handed to Coil as is (Telephoto then reads it tile by tile); bytes are read once, off the main thread
     var data by remember(source) { mutableStateOf<Any?>((source as? UriSource)?.uri) }
     var failed by remember(source) { mutableStateOf(false) }
@@ -97,10 +115,16 @@ fun PictureBody(source: FileSource, modifier: Modifier = Modifier) {
                 val state = rememberZoomableImageState(rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 16f)))
                 ZoomableAsyncImage(
                     // Coil's failure would otherwise leave the screen blank: it turns into the words above
-                    model = remember(d) { ImageRequest.Builder(ctx).data(d).listener(onError = { _, _ -> failed = true }).build() },
+                    // (a picture turned here is a new request: decoded from the file again, never from what memory held)
+                    model = remember(d, version) {
+                        ImageRequest.Builder(ctx).data(d).listener(onError = { _, _ -> failed = true })
+                            .apply { if (version > 0) memoryCachePolicy(coil3.request.CachePolicy.DISABLED) }.build()
+                    },
                     contentDescription = source.name,
                     modifier = Modifier.fillMaxSize(),
                     state = state,
+                    // A TAP FILLS THE SCREEN with the picture (the bars step aside); another brings them back
+                    onClick = if (host != null) ({ _ -> host.full = !host.full }) else null,
                 )
             }
         }
@@ -131,7 +155,8 @@ fun AlbumPager(
         androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), key = { i -> (pictures[i] as? UriSource)?.uri?.toString() ?: i }) { i ->
             page(pictures[i])
         }
-        androidx.compose.material3.Surface(
+        // (a picture filling the screen is the picture alone: the count steps aside with the bars)
+        if (LocalPictureHost.current?.full != true) androidx.compose.material3.Surface(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),

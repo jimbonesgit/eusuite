@@ -139,6 +139,14 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     var editing by remember(source) { mutableStateOf(false) }
     var changed by remember(source) { mutableStateOf(false) }
     var saving by remember(source) { mutableStateOf(false) }
+    // WHAT WAS CHANGED AND NOT SAVED LAST TIME (Drafts.kt): the file with those changes in it, parked as euview was
+    // left, is what opens — said, with Discard — and counts as unsaved until it is saved.
+    val drafts = platform.drafts
+    var restoredFrom by remember(source) { mutableStateOf<FileSource?>(null) }
+    var draftChecked by remember(source) { mutableStateOf(drafts == null) }
+    /** Changes typed into the page since it opened (a draft put back holds none until something more is typed). */
+    var pageDirty by remember(source) { mutableStateOf(false) }
+    fun dropDraft() { drafts?.let { d -> runCatching { d.park(source, "office", null) } } }
     var findTotal by remember(source) { mutableIntStateOf(0) }
     val find = remember(source) { FindState() }
     var view by remember { mutableStateOf<WebView?>(null) }
@@ -149,11 +157,23 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     var openDark by remember(source) { mutableStateOf(dark) }
     LaunchedEffect(dark, changed, editing) { if (!changed && !editing) openDark = dark }
     // open (and, for a locked file, open again with its password) off the main thread
-    LaunchedEffect(source, password, openDark) {
+    LaunchedEffect(source, password, openDark, restoredFrom) {
         state = OfficeState.Opening
-        state = withContext(Dispatchers.IO) { openOffice(ctx, source, password, openDark, editable = canSave) }
+        if (!draftChecked && drafts != null) {
+            val bytes = withContext(Dispatchers.IO) { runCatching { drafts.load(source, "office") }.getOrNull() }
+            draftChecked = true
+            if (bytes != null && bytes.isNotEmpty()) {
+                changed = true
+                val back = "What you hadn't saved is back. Save to keep it."
+                platform.offer?.invoke(back, "Discard") { dropDraft(); changed = false; pageDirty = false; restoredFrom = null } ?: euviewSay(ctx, back)
+                // (opens again, from the draft: this run ends here)
+                restoredFrom = com.eumeter.ui.files.BytesSource(source.name, bytes, source.mime)
+                return@LaunchedEffect
+            }
+        }
+        state = withContext(Dispatchers.IO) { openOffice(ctx, restoredFrom ?: source, password, openDark, editable = canSave) }
     }
-    DisposableEffect(source, password, openDark) {
+    DisposableEffect(source, password, openDark, restoredFrom) {
         onDispose { (state as? OfficeState.Ready)?.d?.let { d -> synchronized(d.lock) { d.close() } } }
     }
     LaunchedEffect(changed) { platform.onUnsavedChange?.invoke(changed) }
@@ -187,7 +207,7 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
         EngineBridge { type, d ->
             when (type) {
                 "find" -> findTotal = d.optInt("count").coerceAtLeast(0)
-                "changed" -> changed = true
+                "changed" -> { changed = true; pageDirty = true }
                 "editing" -> editing = d.optBoolean("editing")
             }
         }
@@ -215,10 +235,11 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                 result.onSuccess { bytes ->
                     val mime = source.mime ?: "application/octet-stream"
                     // a copy written: the edits are kept (in the copy), so leaving no longer asks
-                    if (asCopy) controls?.saveCopy?.invoke(source.name, mime, bytes) { ok -> if (ok) changed = false }
+                    if (asCopy) controls?.saveCopy?.invoke(source.name, mime, bytes) { ok -> if (ok) { changed = false; pageDirty = false; dropDraft() } }
                         ?: platform.saveCopy?.invoke(source.name, mime, bytes)
-                    else withContext(Dispatchers.IO) { runCatching { platform.save?.invoke(source, bytes) } }.onSuccess {
-                        changed = false
+                    else withContext(Dispatchers.IO) { runCatching { platform.save?.invoke(source, bytes) ?: throw java.io.IOException("Couldn't save.") } }.onSuccess {
+                        changed = false; pageDirty = false
+                        dropDraft()
                         euviewSay(ctx, "Saved: ${source.name} itself was changed, where it came from.")
                     }.onFailure { e -> euviewSay(ctx, e.message ?: "Couldn't save.") }
                 }.onFailure { e -> euviewSay(ctx, "Couldn't save: ${e.message ?: "the engine refused the edit"}") }
@@ -226,33 +247,63 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
         }
     }
 
-    Column(modifier.fillMaxSize()) {
-        val ready = (state as? OfficeState.Ready)?.d
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            // pages (the engine's layout) or text (euview's own reader); not while there are edits — leaving the
-            // pages would close them, and the edits with them
-            if (!changed) {
-                FilterChip(selected = !textView, onClick = { textView = false }, label = { EuLabel("Pages") })
-                Spacer(Modifier.padding(start = 6.dp))
-                FilterChip(selected = textView, onClick = { textView = true }, label = { EuLabel("Text") })
-            }
-            Spacer(Modifier.weight(1f))
-            if (!textView && ready != null) {
-                EuIconAction(EuIcons.Search, "Find", onClick = { find.open = !find.open })
-                if (ready.doc != null && ready.editable) EuIconAction(
-                    EuIcons.Edit, if (editing) "Stop editing" else "Edit",
-                    onClick = { call(if (editing) "odr.editing.disable()" else "odr.editing.enable()"); editing = !editing },
-                    tint = if (editing) scheme.primary else Color.Unspecified,
-                )
-                if (changed) {
-                    TextButton(onClick = { save(asCopy = true) }, enabled = !saving) { EuLabel("Save a copy…") }
-                    if (writable) FilledTonalButton(onClick = { save(asCopy = false) }, enabled = !saving) { EuLabel(if (saving) "Saving…" else "Save") }
+    // AS THE WINDOW STOPS SHOWING: the document with its unsaved changes is asked of the engine and parked (the same
+    // two steps a Save takes — the page's changes into the document, the document to bytes — written to euview's
+    // own files instead of over the person's).
+    if (drafts != null) DisposableEffect(source) {
+        val off = drafts.onFlush {
+            val d = (state as? OfficeState.Ready)?.d
+            val doc = d?.doc
+            val w = view
+            if (pageDirty && changed && !saving && d != null && doc != null && w != null) {
+                w.evaluateJavascript("JSON.stringify(window.odr && odr.generateDiff ? odr.generateDiff() : null)") { raw ->
+                    Thread {
+                        runCatching {
+                            val diff = runCatching { org.json.JSONTokener(raw).nextValue() as? String }.getOrNull()
+                            val bytes = synchronized(d.lock) {
+                                if (!diff.isNullOrEmpty() && diff != "null") doc.edit(diff)
+                                doc.saveToMemory()
+                            }
+                            drafts.park(source, "office", bytes)
+                        }
+                    }.start()
                 }
             }
         }
-        // said once, before the first change: where an edit will go
-        if (!textView && editing && !writable) Text(
-            "This file was lent to euview to read: your changes are kept with Save a copy, in a place you choose.",
+        onDispose { off() }
+    }
+
+    Column(modifier.fillMaxSize()) {
+        val ready = (state as? OfficeState.Ready)?.d
+        // Nothing is squeezed out on a narrow phone with big type: the view chips give way (they scroll), Find and
+        // the edit switch always show — in words, "Edit in page" (the pencil alone means three things across the
+        // viewers) — and Save has a row of its own.
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                // pages (the engine's layout) or text (euview's own reader); not while there are edits — leaving the
+                // pages would close them, and the edits with them
+                if (!changed) {
+                    FilterChip(selected = !textView, onClick = { textView = false }, label = { EuLabel("Pages") })
+                    Spacer(Modifier.padding(start = 6.dp))
+                    FilterChip(selected = textView, onClick = { textView = true }, label = { EuLabel("Text") })
+                }
+            }
+            if (!textView && ready != null) {
+                EuIconAction(EuIcons.Search, "Find", onClick = { find.open = !find.open })
+                if (ready.doc != null && ready.editable) TextButton(
+                    onClick = { call(if (editing) "odr.editing.disable()" else "odr.editing.enable()"); editing = !editing },
+                ) { EuLabel(if (editing) "Stop editing" else "Edit in page", color = if (editing) scheme.primary else Color.Unspecified) }
+            }
+        }
+        if (!textView && ready != null && changed) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (restoredFrom != null && !pageDirty) "Put back, not saved yet" else "Changes not saved", Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2)
+            TextButton(onClick = { save(asCopy = true) }, enabled = !saving) { EuLabel("Save a copy…") }
+            if (writable) FilledTonalButton(onClick = { save(asCopy = false) }, enabled = !saving) { EuLabel(if (saving) "Saving…" else "Save") }
+        }
+        // said on entering, before the first change: where an edit will go
+        if (!textView && (editing || changed) && !writable) Text(
+            "Lent to read: your changes save as a copy, in a place you choose.",
             style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
         )
@@ -289,7 +340,15 @@ fun OfficeEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                             factory = { c ->
                                 Engines.webView(
                                     c, source, source.mime ?: "application/octet-stream", scheme.background, bridge,
-                                    onGone = { state = OfficeState.Failed("The page engine stopped — this file may be too big for the phone's memory.") },
+                                    onGone = {
+                                        // never silent (U122): what was typed into the page since euview was last left went with
+                                        // the engine; what was parked then is offered back when the file opens again
+                                        val lost = pageDirty
+                                        changed = false; pageDirty = false; editing = false
+                                        state = OfficeState.Failed("The page engine stopped — this file may be too big for the phone's memory." +
+                                            if (lost) " The changes you had not saved were lost with it." else "")
+                                        if (lost) euviewSay(ctx, "The page engine stopped, and the changes not yet saved were lost with it.")
+                                    },
                                     extra = mapOf("/office/" to OfficePages(d)),
                                     onPage = { wv -> wv.evaluateJavascript(HOOKS, null) },
                                 ).also { wv ->

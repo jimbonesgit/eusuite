@@ -41,6 +41,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -316,7 +318,19 @@ private fun RichDocView(doc: RichDoc, source: FileSource, docx: ByteArray?, onDo
     val shown = items ?: return Loading()
     val canEdit = docx != null && platform.save != null && platform.canSave(source) && shown.any { it is Block.Para && it.editKey >= 0 }
     var editing by remember(doc) { mutableStateOf(false) }
-    if (editing && docx != null) return DocxEditor(shown, source, docx, onDone = { editing = false }, onSaved = onDocxSaved)
+    // WHAT WAS TYPED AND NOT SAVED LAST TIME (parked by the host as the editor was left): put back, and said
+    var parked by remember(doc) { mutableStateOf<Map<Int, String>?>(null) }
+    if (canEdit && docx != null) LaunchedEffect(doc, docx) {
+        val drafts = platform.drafts ?: return@LaunchedEffect
+        val got = withContext(Dispatchers.IO) { runCatching { drafts.load(source, DRAFT_DOCX)?.let { DocxDraft.read(it) } }.getOrNull() } ?: return@LaunchedEffect
+        if (got.first == TextEdit.mark(docx) && got.second.isNotEmpty()) { parked = got.second; editing = true }
+        else {
+            // the paragraphs are found by their place in the file: in a file that has changed they would land elsewhere
+            runCatching { drafts.park(source, DRAFT_DOCX, null) }
+            platform.say?.invoke("What you had typed into ${source.name} can't be put back: the file has changed since.")
+        }
+    }
+    if (editing && docx != null) return DocxEditor(shown, source, docx, onDone = { editing = false; parked = null }, onSaved = onDocxSaved, parked = parked)
 
     val find = remember { FindState() }
     val chunks = remember(shown) { shown.map(::findText) }
@@ -330,7 +344,8 @@ private fun RichDocView(doc: RichDoc, source: FileSource, docx: ByteArray?, onDo
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             ToolIcon(EuIcons.Search, "Find", on = find.open) { if (find.open) find.close() else find.open = true }
-            if (canEdit) ToolIcon(EuIcons.Edit, "Edit the text") { find.close(); editing = true }
+            // in words: the pencil alone means three things across the viewers
+            if (canEdit) TextButton(onClick = { find.close(); editing = true }) { EuLabel("Edit text") }
             Spacer(Modifier.weight(1f))
             platform.saveCopy?.let { copy ->
                 var menu by remember { mutableStateOf(false) }
@@ -338,7 +353,8 @@ private fun RichDocView(doc: RichDoc, source: FileSource, docx: ByteArray?, onDo
                 fun save(markdown: Boolean) {
                     menu = false
                     scope.launch {
-                        val text = withContext(Dispatchers.Default) { runCatching { if (markdown) doc.toMarkdown() else doc.toText() }.getOrNull() } ?: return@launch
+                        val text = withContext(Dispatchers.Default) { runCatching { if (markdown) doc.toMarkdown() else doc.toText() }.getOrNull() }
+                            ?: run { platform.say?.invoke("Couldn't turn ${source.name} into ${if (markdown) "markdown" else "text"}: nothing was saved."); return@launch }
                         copy(baseName(source.name) + if (markdown) ".md" else ".txt", if (markdown) "text/markdown" else "text/plain", text.toByteArray(Charsets.UTF_8))
                     }
                 }
@@ -410,18 +426,38 @@ private fun PartChooser(titles: List<String>, current: Int, onPick: (Int) -> Uni
  * writes. A failed save keeps everything typed.
  */
 @Composable
-private fun DocxEditor(items: List<Any>, source: FileSource, original: ByteArray, onDone: () -> Unit, onSaved: (ByteArray) -> Unit) {
+private fun DocxEditor(items: List<Any>, source: FileSource, original: ByteArray, onDone: () -> Unit, onSaved: (ByteArray) -> Unit, parked: Map<Int, String>? = null) {
     val platform = LocalFilePlatform.current
     val save = platform.save ?: return
     val prefs = LocalFileViewerPrefs.current
     val scope = rememberCoroutineScope()
-    val edits = remember { mutableStateMapOf<Int, String>() }
+    val edits = remember { mutableStateMapOf<Int, String>().apply { parked?.let { putAll(it) } } }
     val base = remember(items) { items.filterIsInstance<Block.Para>().filter { it.editKey >= 0 }.associate { it.editKey to it.text } }
-    val dirty = edits.any { (k, v) -> base[k] != v }
+    /** What a copy already holds: a saved copy counts as saved. */
+    var kept by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    val changedNow = { edits.filter { (k, v) -> base[k] != v } }
+    val dirty = changedNow().let { it.isNotEmpty() && it != kept }
     var saving by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf(false) }
-    val leave = { if (!saving) { if (dirty) asking = true else onDone() } }
+    val writable = remember(source) { platform.writable(source) }
+    val drafts = platform.drafts
+    val dropDraft: () -> Unit = { drafts?.let { d -> runCatching { d.park(source, DRAFT_DOCX, null) } } }
+    val leave: () -> Unit = { if (!saving) { if (dirty) asking = true else { dropDraft(); onDone() } } }
+    // PARKED AS IT IS TYPED and as the window stops showing (FilePlatform.drafts): never lost to another app or a restart
+    if (drafts != null) {
+        val park = { runCatching { drafts.park(source, DRAFT_DOCX, changedNow().takeIf { it.isNotEmpty() && it != kept }?.let { DocxDraft.bytes(TextEdit.mark(original), it) }) } }
+        LaunchedEffect(Unit) {
+            androidx.compose.runtime.snapshotFlow { edits.toMap() }.collectLatest { delay(700); withContext(Dispatchers.IO) { park() } }
+        }
+        DisposableEffect(Unit) { val off = drafts.onFlush { park() }; onDispose { off() } }
+    }
+    LaunchedEffect(Unit) {
+        if (parked != null) {
+            val back = "What you hadn't saved is back. Save to keep it."
+            platform.offer?.invoke(back, "Discard") { dropDraft(); edits.clear(); onDone() } ?: platform.say?.invoke(back)
+        }
+    }
     platform.backHandler?.invoke(true, leave)
     val tell = rememberUpdatedState(platform.onUnsavedChange)
     LaunchedEffect(dirty) { tell.value?.invoke(dirty) }
@@ -429,20 +465,24 @@ private fun DocxEditor(items: List<Any>, source: FileSource, original: ByteArray
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(note ?: "Text only — formatting, tables and pictures stay as they are.", style = MaterialTheme.typography.bodySmall,
+            Text(note ?: if (writable) "Text only — formatting, tables and pictures stay as they are." else "Lent to read: your changes save as a copy.", style = MaterialTheme.typography.bodySmall,
                 color = if (note != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(start = 4.dp))
             TextButton(onClick = leave, enabled = !saving) { EuLabel(if (dirty) "Cancel" else "Done") }
-            // a Save that failed (lent read-only): the edits can still be kept as a new file (the host's save-as)
+            // A FILE LENT TO READ keeps its edits as a new file (the host's save-as): offered from the start, and
+            // after any Save that failed. A copy that was written counts as saved.
             val copy = platform.saveCopy
-            if (copy != null && dirty && note != null && !saving) TextButton(onClick = {
-                val changed = edits.filter { (k, v) -> base[k] != v }
+            val copyThen = platform.saveCopyThen
+            if ((copy != null || copyThen != null) && dirty && (!writable || note != null) && !saving) TextButton(onClick = {
+                val changed = changedNow()
                 scope.launch {
                     val out = withContext(Dispatchers.Default) { runCatching { Docx.withEdits(original, changed) }.getOrNull() }
-                    if (out != null) copy(source.name, source.mime ?: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", out)
-                    else note = "Couldn't build the copy."
+                    val mime = source.mime ?: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    if (out == null) note = "Couldn't build the copy."
+                    else if (copyThen != null) copyThen(source.name, mime, out) { ok -> if (ok) { kept = changed; note = null; dropDraft() } }
+                    else copy?.invoke(source.name, mime, out)
                 }
             }) { EuLabel("Save a copy…") }
-            FilledTonalButton(enabled = dirty && !saving, onClick = {
+            if (writable) FilledTonalButton(enabled = dirty && !saving, onClick = {
                 val changed = edits.filter { (k, v) -> base[k] != v }
                 saving = true; note = null
                 scope.launch {
@@ -457,7 +497,7 @@ private fun DocxEditor(items: List<Any>, source: FileSource, original: ByteArray
                         }
                     }
                     saving = false
-                    r.onSuccess { edits.clear(); onSaved(it); onDone() }
+                    r.onSuccess { dropDraft(); edits.clear(); onSaved(it); onDone() }
                         .onFailure { note = it.message?.takeIf { m -> m.isNotBlank() } ?: "Couldn't save." }
                 }
             }) { EuLabel(if (saving) "Saving…" else "Save") }
@@ -491,7 +531,7 @@ private fun DocxEditor(items: List<Any>, source: FileSource, original: ByteArray
     if (asking) AlertDialog(
         onDismissRequest = { asking = false },
         title = { Text("Discard changes?") },
-        confirmButton = { TextButton(onClick = { asking = false; onDone() }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton(onClick = { asking = false; dropDraft(); onDone() }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { asking = false }) { EuLabel("Keep editing") } },
     )
 }
@@ -796,5 +836,42 @@ internal fun HexView(source: FileSource, bytes: ByteArray, reason: String?) {
                 }
             }
         } }
+    }
+}
+
+/** The kind of work the .docx text editor parks under ([DraftKeeper]). */
+internal const val DRAFT_DOCX = "docx"
+
+/**
+ * A .docx editor's unsaved paragraphs as parked bytes: a mark of the file
+ * they were typed into (they are found again by their place in it), then
+ * one line a paragraph — its key, a tab, its text with `\`, newline and
+ * tab escaped. Pure: tested without a screen.
+ */
+internal object DocxDraft {
+    fun bytes(mark: Long, edits: Map<Int, String>): ByteArray = buildString {
+        append("eudocx1\n").append(mark).append('\n')
+        for ((k, v) in edits) append(k).append('\t').append(v.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t")).append('\n')
+    }.toByteArray(Charsets.UTF_8)
+
+    fun read(bytes: ByteArray): Pair<Long, Map<Int, String>>? {
+        val lines = String(bytes, Charsets.UTF_8).split('\n')
+        if (lines.size < 2 || lines[0] != "eudocx1") return null
+        val mark = lines[1].toLongOrNull() ?: return null
+        val out = LinkedHashMap<Int, String>()
+        for (line in lines.drop(2)) {
+            val tab = line.indexOf('\t')
+            if (tab <= 0) continue
+            val key = line.substring(0, tab).toIntOrNull() ?: continue
+            val sb = StringBuilder()
+            var i = tab + 1
+            while (i < line.length) {
+                val c = line[i]
+                if (c == '\\' && i + 1 < line.length) { sb.append(when (line[i + 1]) { 'n' -> '\n'; 't' -> '\t'; else -> line[i + 1] }); i += 2 }
+                else { sb.append(c); i++ }
+            }
+            out[key] = sb.toString()
+        }
+        return mark to out
     }
 }

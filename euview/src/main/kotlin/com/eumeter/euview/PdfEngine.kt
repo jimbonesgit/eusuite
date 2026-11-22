@@ -10,6 +10,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -112,6 +114,12 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val prefs = remember { ctx.getSharedPreferences("euview_engines", android.content.Context.MODE_PRIVATE) }
 
+    // WHAT WAS ANNOTATED AND NOT SAVED LAST TIME (Drafts.kt): the PDF with those annotations in it, parked as euview
+    // was left, is what opens — said, with Discard — and counts as unsaved until it is saved.
+    val drafts = platform.drafts
+    var restoredFrom by remember(source) { mutableStateOf<FileSource?>(null) }
+    var draftChecked by remember(source) { mutableStateOf(drafts == null) }
+
     var pages by remember(source) { mutableIntStateOf(0) }
     var page by remember(source) { mutableIntStateOf(platform.resume?.load(source, "pdf-page")?.toInt() ?: 1) }
     var outline by remember(source) { mutableStateOf<List<OutlineItem>?>(null) }
@@ -123,11 +131,11 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     var panel by remember(source) { mutableStateOf(Panel.NONE) }
     var findTotal by remember(source) { mutableIntStateOf(0) }
     /** The page sits at its fit (as opened, or after "Fit width"); false once pinched or double-tapped closer. */
-    var fitted by remember(source, gone, retry) { mutableStateOf(true) }
+    var fitted by remember(source, gone, retry, restoredFrom) { mutableStateOf(true) }
     val find = remember(source) { FindState() }
     val thumbs = remember(source) { mutableStateMapOf<Int, ImageBitmap>() }
     var view by remember { mutableStateOf<WebView?>(null) }
-    var ready by remember(source, gone, retry) { mutableStateOf(false) }
+    var ready by remember(source, gone, retry, restoredFrom) { mutableStateOf(false) }
     /** Set while pdf.js's own "current match" is copied into the find bar, so the copy isn't sent back as a step. */
     val syncingFind = remember(source) { java.util.concurrent.atomic.AtomicBoolean(false) }
 
@@ -138,13 +146,19 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val canSave = platform.save != null && platform.canSave(source)
     val writable = canSave && (source as? UriSource)?.writable == true
-    var annotating by remember(source, gone, retry) { mutableStateOf(false) }
-    var tool by remember(source, gone, retry) { mutableStateOf("none") }
-    var canUndo by remember(source, gone, retry) { mutableStateOf(false) }
-    var canRedo by remember(source, gone, retry) { mutableStateOf(false) }
+    var annotating by remember(source, gone, retry, restoredFrom) { mutableStateOf(false) }
+    var tool by remember(source, gone, retry, restoredFrom) { mutableStateOf("none") }
+    var canUndo by remember(source, gone, retry, restoredFrom) { mutableStateOf(false) }
+    var canRedo by remember(source, gone, retry, restoredFrom) { mutableStateOf(false) }
     /** Annotations (or filled-in form fields) not yet saved anywhere. */
-    var changed by remember(source, gone, retry) { mutableStateOf(false) }
-    var saving by remember(source, gone, retry) { mutableStateOf(false) }
+    /** The draft put back is not saved anywhere but euview's own parking yet. */
+    var draftPending by remember(source, gone, retry, restoredFrom) { mutableStateOf(restoredFrom != null) }
+    var changed by remember(source, gone, retry, restoredFrom) { mutableStateOf(restoredFrom != null) }
+    var saving by remember(source, gone, retry, restoredFrom) { mutableStateOf(false) }
+    /** pdf.js itself holds changes not yet written anywhere (a draft put back holds none until something more is drawn). */
+    var engineDirty by remember(source, gone, retry, restoredFrom) { mutableStateOf(false) }
+    /** The PDF is being handed over to be parked (the window stopped showing): not a save the person asked for. */
+    var parking by remember(source, gone, retry, restoredFrom) { mutableStateOf(false) }
     val saved = remember(source) { java.io.ByteArrayOutputStream() }
     val picks = remember(source) { PickedPictures(ctx.applicationContext) }
     LaunchedEffect(changed) { platform.onUnsavedChange?.invoke(changed) }
@@ -152,6 +166,29 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
 
     fun call(js: String) { if (ready) view?.evaluateJavascript(js, null) }
     fun toast(text: String) = euviewSay(ctx, text) // the family chip (docs/FAMILY_UI.md §14)
+
+    /** Saved, or thrown away: nothing is offered back next time. */
+    fun dropDraft() { drafts?.let { d -> runCatching { d.park(source, "pdf", null) } } }
+    if (drafts != null) {
+        // (asked again after the engine was rebuilt: what was parked the last time euview was left is then put back)
+        LaunchedEffect(source, gone) {
+            val bytes = withContext(Dispatchers.IO) { runCatching { drafts.load(source, "pdf") }.getOrNull() }
+            // (the same draft already showing: nothing to put back twice)
+            if (bytes != null && bytes.isNotEmpty() && restoredFrom?.size != bytes.size.toLong()) {
+                restoredFrom = com.eumeter.ui.files.BytesSource(source.name, bytes, "application/pdf")
+                val back = "What you hadn't saved is back. Save to keep it."
+                platform.offer?.invoke(back, "Discard") { dropDraft(); restoredFrom = null } ?: toast(back)
+            }
+            draftChecked = true
+        }
+        // AS THE WINDOW STOPS SHOWING: the PDF with its unsaved annotations is asked of the page and parked
+        DisposableEffect(source, gone, retry, restoredFrom) {
+            val off = drafts.onFlush {
+                if (engineDirty && changed && !saving && !parking && ready) { parking = true; call("euHost.save('park')") }
+            }
+            onDispose { off() }
+        }
+    }
 
     // a picture for the picture tool: the system's own picker (no permission), handed to the page at /pick/…
     val pickPicture = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
@@ -165,7 +202,7 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     fun keep(bytes: ByteArray, asCopy: Boolean) {
         if (asCopy) {
             val copy = controls?.saveCopy
-            if (copy != null) copy(source.name, "application/pdf", bytes) { ok -> saving = false; if (ok) changed = false else notKept() }
+            if (copy != null) copy(source.name, "application/pdf", bytes) { ok -> saving = false; if (ok) { changed = false; engineDirty = false; draftPending = false; dropDraft() } else notKept() }
             else { saving = false; platform.saveCopy?.invoke(source.name, "application/pdf", bytes) ?: notKept() }
             return
         }
@@ -186,14 +223,15 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
             }
             saving = false
             r.onSuccess {
-                changed = false
+                changed = false; engineDirty = false; draftPending = false
+                dropDraft()
                 toast("Saved: the annotations are in ${source.name} itself, where it came from.")
             }.onFailure { e -> notKept(); toast(e.message ?: "Couldn't save.") }
         }
     }
 
     fun save(asCopy: Boolean) {
-        if (saving || !ready) return
+        if (saving || parking || !ready) return
         saving = true
         saved.reset()
         call("euHost.save(${Engines.js(if (asCopy) "copy" else "file")})")
@@ -213,7 +251,7 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
     }
 
     // the engine's messages
-    val bridge = remember(source, gone, retry) {
+    val bridge = remember(source, gone, retry, restoredFrom) {
         EngineBridge { type, d ->
             when (type) {
                 "ready" -> ready = true
@@ -239,17 +277,28 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
                 "link" -> openLinkElsewhere(ctx, d.optString("url"))
                 "tools" -> { tool = d.optString("tool", "none"); canUndo = d.optBoolean("undo"); canRedo = d.optBoolean("redo") }
                 // (while saving, pdf.js marks itself clean before euview has written anything: euview decides then)
-                "modified" -> if (!saving) changed = d.optBoolean("on")
+                "modified" -> if (!saving && !parking) {
+                    engineDirty = d.optBoolean("on")
+                    // (a draft put back stays unsaved whatever pdf.js thinks of its own, still untouched, copy)
+                    changed = engineDirty || draftPending
+                }
                 "pickImage" -> if (runCatching { pickPicture.launch("image/*") }.isFailure) call("euHost.picked(null)")
                 "pickFailed" -> toast("That picture can't go into a PDF here: PNG, JPEG, WebP and GIF can.")
                 "saveStart" -> saved.reset()
                 "saveChunk" -> runCatching { saved.write(Base64.decode(d.optString("data"), Base64.DEFAULT)) }
-                "saveEnd" -> {
+                "saveEnd" -> if (d.optString("tag") == "park") {
+                    // parked, not saved: the annotations still count as unsaved, here and in the page
+                    val bytes = saved.toByteArray(); saved.reset()
+                    parking = false
+                    call("euHost.modifiedAgain()")
+                    if (bytes.size.toLong() == d.optLong("size", -1) && drafts != null) Thread { runCatching { drafts.park(source, "pdf", bytes) } }.start()
+                } else {
                     val bytes = saved.toByteArray(); saved.reset()
                     if (bytes.size.toLong() != d.optLong("size", -1)) { saving = false; notKept(); toast("Couldn't save: the PDF came back incomplete. Nothing was written.") }
                     else keep(bytes, asCopy = d.optString("tag") == "copy")
                 }
-                "saveFailed" -> { saving = false; saved.reset(); notKept(); toast("Couldn't save the annotations (${d.optString("message")}). Nothing was written.") }
+                "saveFailed" -> if (d.optString("tag") == "park") { parking = false; saved.reset(); call("euHost.modifiedAgain()") }
+                    else { saving = false; saved.reset(); notKept(); toast("Couldn't save the annotations (${d.optString("message")}). Nothing was written.") }
                 "error" -> if (pages == 0) failed = pdfProblem(d.optString("kind"), d.optString("message"), source.size)
             }
         }
@@ -289,36 +338,48 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
 
     Column(modifier.fillMaxSize()) {
         // ── the bar: where you are, and the page's tools ──
+        // Nothing is squeezed out on a narrow phone with big type (U71): the page count and "Fit width" give way
+        // (they scroll), Find / Annotate / ⋮ always show, and Save has a row of its own. Every tool is also in the
+        // ⋮ IN WORDS (U74): "Go to page…" is not only a tap on the count, and the pencil here is "Annotate".
+        var goTo by remember { mutableStateOf(false) }
+        val toggleAnnotate: () -> Unit = {
+            if (annotating) { call("euHost.tool('none')"); tool = "none"; annotating = false }
+            else { annotating = true; find.close(); panel = Panel.NONE }
+        }
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            var goTo by remember { mutableStateOf(false) }
-            TextButton(onClick = { if (pages > 0) goTo = true }, enabled = pages > 0) {
-                EuLabel(if (pages > 0) "$page / $pages" else "…", color = scheme.onSurfaceVariant)
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { if (pages > 0) goTo = true }, enabled = pages > 0) {
+                    EuLabel(if (pages > 0) "$page / $pages" else "…", color = scheme.onSurfaceVariant)
+                }
+                // after a pinch (or a double-tap closer): one tap back to the page's width (a double-tap does the same)
+                if (!fitted && pages > 0) TextButton(onClick = { call("euHost.zoom('page-width')") }) { EuLabel("Fit width") }
             }
-            if (goTo) GoToPageDialog(pages, page, onDismiss = { goTo = false }) { n -> goTo = false; call("euHost.goTo($n)") }
-            Spacer(Modifier.weight(1f))
-            // after a pinch (or a double-tap closer): one tap back to the page's width (a double-tap does the same)
-            if (!fitted && pages > 0 && !changed) TextButton(onClick = { call("euHost.zoom('page-width')") }) { EuLabel("Fit width") }
-            if (changed) {
-                TextButton(onClick = { save(asCopy = true) }, enabled = !saving) { EuLabel("Save a copy…") }
-                if (writable) FilledTonalButton(onClick = { save(asCopy = false) }, enabled = !saving) { EuLabel(if (saving) "Saving…" else "Save") }
-            }
-            // while annotating, the reading tools step aside for the annotating ones (they come back with the pen)
-            if (!annotating) {
-                EuIconAction(EuIcons.Search, "Find in this PDF", onClick = { find.open = !find.open; panel = Panel.NONE }, enabled = pages > 0)
-                EuIconAction(Icons.AutoMirrored.Outlined.List, "Contents", onClick = { panel = if (panel == Panel.OUTLINE) Panel.NONE else Panel.OUTLINE },
-                    enabled = !outline.isNullOrEmpty(), tint = if (panel == Panel.OUTLINE) scheme.primary else Color.Unspecified)
-                EuIconAction(EuIcons.GridView, "Pages", onClick = { panel = if (panel == Panel.PAGES) Panel.NONE else Panel.PAGES },
-                    enabled = pages > 0, tint = if (panel == Panel.PAGES) scheme.primary else Color.Unspecified)
-                EuIconAction(EngineGlyphs.Night, if (night) "Night: on" else "Night: off",
-                    onClick = { night = !night; prefs.edit().putBoolean("pdf-night", night).apply() },
-                    tint = if (night) scheme.primary else Color.Unspecified)
-            }
-            EuIconAction(EuIcons.Edit, if (annotating) "Stop annotating" else "Annotate",
-                onClick = {
-                    if (annotating) { call("euHost.tool('none')"); tool = "none"; annotating = false }
-                    else { annotating = true; find.close(); panel = Panel.NONE }
-                },
+            if (!annotating) EuIconAction(EuIcons.Search, "Find in this PDF", onClick = { find.open = !find.open; panel = Panel.NONE }, enabled = pages > 0)
+            EuIconAction(EuIcons.Edit, if (annotating) "Stop annotating" else "Annotate", onClick = toggleAnnotate,
                 enabled = pages > 0 && !saving, tint = if (annotating) scheme.primary else Color.Unspecified)
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                EuIconAction(EuIcons.More, "More", onClick = { menu = true })
+                androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    @Composable fun entry(label: String, enabled: Boolean = true, act: () -> Unit) =
+                        androidx.compose.material3.DropdownMenuItem(text = { EuLabel(label) }, enabled = enabled, onClick = { menu = false; act() })
+                    entry("Go to page…", pages > 0) { goTo = true }
+                    entry("Find in this PDF", pages > 0) { if (annotating) toggleAnnotate(); find.open = true; panel = Panel.NONE }
+                    entry("Contents", !outline.isNullOrEmpty()) { panel = if (panel == Panel.OUTLINE) Panel.NONE else Panel.OUTLINE }
+                    entry("Pages", pages > 0) { panel = if (panel == Panel.PAGES) Panel.NONE else Panel.PAGES }
+                    entry(if (night) "Night pages: on" else "Night pages: off") { night = !night; prefs.edit().putBoolean("pdf-night", night).apply() }
+                    entry("Fit width", pages > 0) { call("euHost.zoom('page-width')") }
+                    entry(if (annotating) "Stop annotating" else "Annotate (highlight, write, draw)", pages > 0 && !saving) { toggleAnnotate() }
+                }
+            }
+        }
+        if (goTo) GoToPageDialog(pages, page, onDismiss = { goTo = false }) { n -> goTo = false; call("euHost.goTo($n)") }
+        // SAVE HAS ITS OWN ROW, only while there is something to save
+        if (changed) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (draftPending && !engineDirty) "Put back, not saved yet" else "Annotations not saved", Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = { save(asCopy = true) }, enabled = !saving && !parking) { EuLabel("Save a copy…") }
+            if (writable) FilledTonalButton(onClick = { save(asCopy = false) }, enabled = !saving && !parking) { EuLabel(if (saving) "Saving…" else "Save") }
         }
         if (annotating) AnnotateBar(
             tool = tool, canUndo = canUndo, canRedo = canRedo, enabled = !saving, prefs = prefs,
@@ -337,17 +398,21 @@ fun PdfEngineBody(source: FileSource, modifier: Modifier = Modifier) {
         HorizontalDivider()
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (failed == null) {
+            if (!draftChecked) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            else if (failed == null) {
                 val ground = scheme.background
-                val startPage = remember(source, gone, retry) { page }
-                androidx.compose.runtime.key(source, gone, retry) {
+                val startPage = remember(source, gone, retry, restoredFrom) { page }
+                // the file itself, or the draft put back in its place (the same PDF with the unsaved annotations in it)
+                val shownDoc = restoredFrom ?: source
+                androidx.compose.runtime.key(source, gone, retry, restoredFrom) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { c ->
-                            Engines.webView(c, source, "application/pdf", ground, bridge, onGone = {
+                            Engines.webView(c, shownDoc, "application/pdf", ground, bridge, onGone = {
                                 view = null; ready = false
-                                // never silent: annotations the engine held are gone with it
-                                if (changed) toast("The page engine stopped, and the annotations not yet saved were lost with it.")
+                                // never silent: annotations the engine held are gone with it (what was parked the last
+                                // time euview was left comes back when the page is rebuilt)
+                                if (engineDirty) toast("The page engine stopped, and the annotations made since euview was last left were lost with it.")
                                 if (gone >= 2) failed = "The page engine stopped — this PDF may be too big for the phone's memory." else gone++
                             }, extra = mapOf("/pick/" to picks)).also { wv ->
                                 view = wv

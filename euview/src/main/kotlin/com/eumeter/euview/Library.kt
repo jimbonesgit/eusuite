@@ -24,6 +24,13 @@ data class Recent(
     val openedAt: Long,
     /** A small picture of it in euview's own files (Thumbs), when one could be made. */
     val thumb: String? = null,
+    /**
+     * The app it came from lent it for one look (no lasting grant, not under an added folder): once euview
+     * restarts it will mostly not open again, and its row says so instead of failing on the tap.
+     */
+    val lent: Boolean = false,
+    /** That app's name ("WhatsApp"), when the system said which it was. */
+    val from: String? = null,
 )
 
 /** A folder added from the system picker: a tree link euview holds a lasting grant for. */
@@ -49,6 +56,16 @@ object LibraryRules {
      * How far a file was read, for its Recent row: a PDF's page ("p. 42 of 310"), a book's share
      * ("37%"); null when nothing is known or it is still at its start.
      */
+    /** The recents whose name holds every word of [query] (any case); all of them for an empty query. */
+    fun search(list: List<Recent>, query: String): List<Recent> {
+        val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return list
+        return list.filter { r -> words.all { w -> r.name.contains(w, ignoreCase = true) } }
+    }
+
+    /** What a lent file's row says in place of when it was opened: where to ask for it again. */
+    fun lentLabel(r: Recent): String? = if (!r.lent) null else "Lent for one look: ask for it again in ${r.from ?: "the app it came from"}"
+
     fun progressLabel(page: Long?, pages: Long?, percent: Long?): String? = when {
         page != null && page > 1 && pages != null && pages >= page -> "p. $page of $pages"
         page != null && page > 1 -> "p. $page"
@@ -135,7 +152,8 @@ class Library(private val ctx: Context) {
         val r = JSONArray()
         recents.forEach { x ->
             r.put(JSONObject().put("uri", x.uri).put("name", x.name).put("mime", x.mime ?: JSONObject.NULL)
-                .put("size", x.size ?: JSONObject.NULL).put("at", x.openedAt).put("thumb", x.thumb ?: JSONObject.NULL))
+                .put("size", x.size ?: JSONObject.NULL).put("at", x.openedAt).put("thumb", x.thumb ?: JSONObject.NULL)
+                .put("lent", x.lent).put("from", x.from ?: JSONObject.NULL))
         }
         val p = JSONArray()
         places.forEach { x -> p.put(JSONObject().put("uri", x.uri).put("name", x.name).put("at", x.addedAt)) }
@@ -150,6 +168,7 @@ class Library(private val ctx: Context) {
                 uri = o.getString("uri"), name = o.getString("name"),
                 mime = o.optStringOrNull("mime"), size = if (o.isNull("size")) null else o.optLong("size"),
                 openedAt = o.optLong("at"), thumb = o.optStringOrNull("thumb"),
+                lent = o.optBoolean("lent", false), from = o.optStringOrNull("from"),
             )
         }
     }.getOrDefault(emptyList())

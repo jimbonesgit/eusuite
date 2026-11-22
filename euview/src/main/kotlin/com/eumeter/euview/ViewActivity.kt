@@ -46,6 +46,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import com.eumeter.look.EuIcons
 import com.eumeter.look.EuLabel
+import com.eumeter.ui.files.FileKinds
+import androidx.compose.foundation.verticalScroll
 import com.eumeter.ui.files.FilePlatform
 import com.eumeter.ui.files.FileSource
 import com.eumeter.ui.files.FileViewer
@@ -86,6 +88,14 @@ class ViewActivity : ComponentActivity() {
     private var askLeave by mutableStateOf(false)
     /** A recent or a folder's file that would not open: why, said in a dialog that can also take it off Recent. */
     private var cantOpen by mutableStateOf<CantOpen?>(null)
+    /** What was typed and not saved, parked in euview's own files (Drafts.kt) and offered back when the file opens again. */
+    private lateinit var drafts: EuviewDrafts
+    /** A picture shown full screen (a tap on it), and which pictures were rewritten here (Pictures.kt). */
+    private val pictureHost = PictureHost()
+    /** A picture's Info, asked from its ⋮: the lines to show (empty while they are read). */
+    private var pictureInfo by mutableStateOf<Pair<String, List<Pair<String, String>>>?>(null)
+    /** "Delete…" on a picture: waiting on the ask. */
+    private var askDelete by mutableStateOf<UriSource?>(null)
     /** "Save a copy": the bytes waiting for the place the person chooses. */
     private var copyToSave: ByteArray? = null
     /** Who waits to hear whether the copy was written (the office editor: its edits are then kept). */
@@ -129,6 +139,8 @@ class ViewActivity : ComponentActivity() {
         Pictures.install()
         Viewers.init(this)
         resumeStore = PrefsResumeStore(this)
+        drafts = EuviewDrafts(this)
+        Thread { drafts.store.prune() }.start()
         library = Library(this)
         val lists = getSharedPreferences("eu_lists", MODE_PRIVATE)
         listMemory = com.eumeter.look.EuListMemory.of({ lists.getString(it, null) }, { k, v -> lists.edit().putString(k, v).apply() })
@@ -167,7 +179,7 @@ class ViewActivity : ComponentActivity() {
             }
             // FULL SCREEN (a video asked, or picture-in-picture): the system bars step aside, swiped back
             // in for a moment; a landscape video asked for from upright turns the window.
-            val immersive = playerHost.fullscreen || playerHost.inPip
+            val immersive = playerHost.fullscreen || playerHost.inPip || pictureHost.full
             LaunchedEffect(immersive, playerHost.forceLandscape) {
                 val c = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
                 if (immersive) {
@@ -183,16 +195,14 @@ class ViewActivity : ComponentActivity() {
             com.eumeter.look.EuFamily(dark, accent = if (dark) s.accent.dark else s.accent.light) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     val controls = remember {
-                        EuviewControls(settings, openSettings = { showSettings = true }, saveCopy = { name, _, bytes, done ->
-                            copyToSave = bytes; copyDone = done
-                            if (runCatching { saveCopyTo.launch(name) }.isFailure) { copyToSave = null; copyDone = null; done(false) }
-                        })
+                        EuviewControls(settings, openSettings = { showSettings = true }, saveCopy = { name, _, bytes, done -> saveCopyAs(name, bytes, done) })
                     }
                     CompositionLocalProvider(
                         LocalEuview provides controls,
                         LocalFilePlatform provides remember { platform() },
                         LocalFileViewerPrefs provides s.viewerPrefs(),
                         LocalPlayerHost provides playerHost,
+                        LocalPictureHost provides pictureHost,
                     ) {
                         val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                             if (uri != null) {
@@ -211,12 +221,17 @@ class ViewActivity : ComponentActivity() {
                         // BACK: a file opened from euview's own first screen goes back to it — unsaved typing asks first
                         // (the editor's own Back is composed inside the viewer, after this one, so it is asked before this).
                         // (the bar's arrow can be tapped mid-edit: typing is never dropped without an ask)
-                        val toStart = { if (unsaved) askLeave = true else { current = null; pickedHere = false } }
+                        val toStart = { if (unsaved) askLeave = true else { current = null; pickedHere = false; album = null } }
                         BackHandler(enabled = src != null && pickedHere) { toStart() }
                         // a file another app handed over leaves to that app with Back: unsaved changes ask first there too
                         BackHandler(enabled = src != null && !pickedHere && unsaved) { askLeave = true }
                         // inside the start screen (a folder) Back steps up one level
                         BackHandler(enabled = src == null && !homeNav.atTop) { homeNav.back() }
+                        // a picture filling the screen: Back brings the bars back first. It only fills the screen while
+                        // a picture is what is open.
+                        val isPicture = src != null && remember(src) { FileKinds.of(src.name, src.mime) == com.eumeter.ui.files.FileKind.IMAGE }
+                        LaunchedEffect(isPicture) { if (!isPicture) pictureHost.full = false }
+                        BackHandler(enabled = pictureHost.full) { pictureHost.full = false }
                         val viewerMod = if (immersive) Modifier else Modifier.safeDrawingPadding()
                         val al = album
                         if (src != null && al != null && al.any { it === src }) {
@@ -236,8 +251,9 @@ class ViewActivity : ComponentActivity() {
                                 }) },
                                 progress = { r -> resumeStore.progress(r) },
                                 onOpenAlbum = { list, i -> openAlbum(list, i) },
-                                onPickFile = { pick.launch(arrayOf("*/*")) },
-                                onAddFolder = { runCatching { addFolder.launch(null) } },
+                                // (a phone with no file picker at all: said, not a crash or a dead button)
+                                onPickFile = { if (runCatching { pick.launch(arrayOf("*/*")) }.isFailure) chips.say(NO_PICKER) },
+                                onAddFolder = { if (runCatching { addFolder.launch(null) }.isFailure) chips.say(NO_PICKER) },
                                 // The family's gear: the few settings worth a quick change, then the full page.
                                 gear = { EuviewGear(controls, withWrap = true) },
                                 modifier = Modifier.safeDrawingPadding(),
@@ -271,8 +287,10 @@ class ViewActivity : ComponentActivity() {
                             confirmButton = {
                                 TextButton(onClick = {
                                     askLeave = false; unsaved = false
+                                    // thrown away on purpose: not offered back the next time the file opens
+                                    current?.let { drafts.discard(it) }
                                     // back where Back leads: the start screen for a file opened here, else the app that sent it
-                                    if (pickedHere) { current = null; pickedHere = false } else finish()
+                                    if (pickedHere) { current = null; pickedHere = false; album = null } else finish()
                                 }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) }
                             },
                             dismissButton = { TextButton(onClick = { askLeave = false }) { EuLabel("Keep editing") } },
@@ -285,6 +303,7 @@ class ViewActivity : ComponentActivity() {
                                 confirmButton = {
                                     TextButton(onClick = {
                                         pending = null; unsaved = false
+                                        current?.let { drafts.discard(it) }
                                         album = pendingAlbum; pendingAlbum = null
                                         current = next; startEdit = edit; showSettings = false; pickedHere = false
                                     }) { EuLabel("Discard", color = MaterialTheme.colorScheme.error) }
@@ -293,6 +312,7 @@ class ViewActivity : ComponentActivity() {
                             )
                         }
                     }
+                    PictureDialogs()
                     // THE FAMILY'S CHIP, bottom centre over whatever is open (eumeter's place for it)
                     androidx.compose.foundation.layout.Box(
                         Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 24.dp, start = 16.dp, end = 16.dp),
@@ -307,6 +327,16 @@ class ViewActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         val src = current as? UriSource
         if (src != null && pickedHere) { outState.putString(STATE_URI, src.uri.toString()); outState.putString(STATE_MIME, src.mime) }
+    }
+
+    /**
+     * THE WINDOW STOPS SHOWING (another app, the home screen, the screen off, a rebuild for a new font size): the
+     * last moment sure to run before the system may end euview. Whatever is typed, annotated or changed and not
+     * saved is parked now (Drafts.kt), and offered back when the file opens again.
+     */
+    override fun onStop() {
+        if (::drafts.isInitialized) drafts.flush()
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -326,6 +356,20 @@ class ViewActivity : ComponentActivity() {
         album = null
         current = src; startEdit = false; pickedHere = true
         opened(src)
+        withSiblings(src)
+    }
+
+    /**
+     * A PICTURE OPENED ALONE swipes to the folder's other pictures whenever euview can read the folder (a
+     * file:// path, a folder added to Places): looked up off the main thread, and only taken if that picture is
+     * still the one open. Where the folder can't be read it stays one picture, as before.
+     */
+    private fun withSiblings(src: UriSource) {
+        if (FileKinds.of(src.name, src.mime) != com.eumeter.ui.files.FileKind.IMAGE) return
+        Thread {
+            val list = PictureActs.siblings(this, src) ?: return@Thread
+            runOnUiThread { if (current === src && album == null) album = list }
+        }.start()
     }
 
     /** A folder's picture, with the folder's other pictures to swipe to (only the one tapped goes to Recent). */
@@ -347,7 +391,7 @@ class ViewActivity : ComponentActivity() {
             val problem: String? = try {
                 if (contentResolver.openInputStream(uri)?.use { it.read() } == null) GONE else null
             } catch (e: SecurityException) {
-                folderLost ?: LENT
+                folderLost ?: library.recents.firstOrNull { it.uri == uri.toString() }?.from?.let { "$it lent it to euview for one look only. Ask for it again in $it." } ?: LENT
             } catch (e: Exception) {
                 GONE
             }
@@ -364,11 +408,29 @@ class ViewActivity : ComponentActivity() {
         val key = src.uri.toString()
         Thread {
             val name = src.name; val size = src.size
-            runOnUiThread { library.remember(Recent(key, name, src.mime, size, System.currentTimeMillis())) }
+            // lent for one look (no lasting grant, not under an added folder): its row says where to ask for it again
+            val lent = !lasting(src.uri)
+            val from = if (lent) senderName() else null
+            runOnUiThread { library.remember(Recent(key, name, src.mime, size, System.currentTimeMillis(), lent = lent, from = from)) }
             val thumb = Thumbs.make(this, src.uri, name, src.mime)
             if (thumb != null) runOnUiThread { library.putThumb(key, thumb) }
         }.start()
     }
+
+    /** Whether euview can open [uri] again after a restart: a file path, a grant it holds, or a file under an added folder. */
+    private fun lasting(uri: Uri): Boolean = runCatching {
+        uri.scheme == "file" ||
+            contentResolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission } ||
+            (android.provider.DocumentsContract.isTreeUri(uri) && library.places.any { p ->
+                runCatching { android.provider.DocumentsContract.getTreeDocumentId(Uri.parse(p.uri)) == android.provider.DocumentsContract.getTreeDocumentId(uri) }.getOrDefault(false)
+            })
+    }.getOrDefault(false)
+
+    /** The name of the app that handed the open file over ("WhatsApp"), when the system says which it was. */
+    private fun senderName(): String? = runCatching {
+        val pkg = referrer?.takeIf { it.scheme == "android-app" }?.host?.takeIf { it != packageName } ?: return null
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString().takeIf { it.isNotBlank() }
+    }.getOrNull()
 
     /**
      * SEVERAL PICTURES SHARED AT ONCE (ACTION_SEND_MULTIPLE, a gallery's selection): their links, from the
@@ -422,7 +484,7 @@ class ViewActivity : ComponentActivity() {
         renderMarkdown = { src, accent, onSurface, codeBg ->
             com.eumeter.ui.note.renderLiveMarkdown(src, accent, onSurface, codeBg, revealRange = null).text
         },
-        openWith = { src -> (src as? UriSource)?.let { openElsewhere(it) } },
+        openWith = { src -> (src as? UriSource)?.let { openElsewhere(it) } ?: chips.say("${src.name} isn't a file on this phone: there is nothing to hand to another app. Share sends its text.") },
         media = { src, video, modifier -> MediaView(src, video, modifier) },
         share = { src -> shareElsewhere(src) },
         print = { src -> Printing.actionFor(this, src) },
@@ -432,13 +494,120 @@ class ViewActivity : ComponentActivity() {
         canSave = { it is UriSource },
         onUnsavedChange = { unsaved = it },
         web = { content, mime, modifier -> OfflinePage(content, mime, modifier) },
-        saveCopy = { name, _, bytes -> copyToSave = bytes; copyDone = null; runCatching { saveCopyTo.launch(name) } },
+        saveCopy = { name, _, bytes -> saveCopyAs(name, bytes, null) },
         resume = resumeStore,
         immersive = { playerHost.fullscreen || playerHost.inPip },
         // euview's own engines for the kinds they do better (Viewers.kt): deep-zoom pictures, pdf.js, foliate-js
         bodyFor = { src, kind -> Viewers.bodyFor(src, kind) },
         highlight = { code, ext, dark -> CodeColours.colour(code, ext, dark) },
+        // a file lent to read says so on entering the editor, and keeps changes as a copy (U70)
+        writable = { (it as? UriSource)?.writable == true },
+        saveCopyThen = { name, _, bytes, done -> saveCopyAs(name, bytes, done) },
+        drafts = drafts,
+        say = { chips.say(it) },
+        offer = { text, action, run -> chips.offer(text, action, run) },
+        moreFor = { src, kind -> pictureMenu(src, kind) },
     )
+
+    /** The system's "save as" for [bytes]; [done] hears whether a copy was written. No picker on this phone: said. */
+    private fun saveCopyAs(name: String, bytes: ByteArray, done: ((Boolean) -> Unit)?) {
+        copyToSave = bytes; copyDone = done
+        if (runCatching { saveCopyTo.launch(name) }.isFailure) {
+            copyToSave = null; copyDone = null
+            chips.say("Couldn't save a copy: this phone has no file picker to choose a place with.")
+            done?.invoke(false)
+        }
+    }
+
+    // ── a picture's ⋮: Info, Rotate, Delete (PictureActs.kt) ───────────────────
+
+    private fun pictureMenu(src: FileSource, kind: com.eumeter.ui.files.FileKind): List<Pair<String, () -> Unit>> {
+        if (kind != com.eumeter.ui.files.FileKind.IMAGE || src !is UriSource) return emptyList()
+        if (FileKinds.extensionOf(src.name) == "svg" || src.mime?.startsWith("image/svg") == true) return emptyList()
+        return buildList {
+            add("Info" to {
+                pictureInfo = src.name to emptyList()
+                Thread { val lines = PictureActs.info(this@ViewActivity, src); runOnUiThread { if (pictureInfo?.first == src.name) pictureInfo = src.name to lines } }.start()
+                Unit
+            })
+            // written over the file where euview may; a picture lent to read is turned as a copy the person places
+            val how = if (src.writable) "" else " (as a copy…)"
+            add("Rotate right$how" to { rotate(src, clockwise = true) })
+            add("Rotate left$how" to { rotate(src, clockwise = false) })
+            // only where it can work: a picture lent to look at is deleted in the app that holds it
+            if (src.writable) add("Delete…" to { askDelete = src })
+        }
+    }
+
+    private fun rotate(src: UriSource, clockwise: Boolean) {
+        chips.say("Turning ${src.name}…")
+        Thread {
+            val r = runCatching {
+                val bytes = PictureActs.turn(this, src, clockwise)
+                if (src.writable) { src.write(bytes); null } else bytes
+            }
+            runOnUiThread {
+                r.onSuccess { copy ->
+                    if (copy == null) { pictureHost.rewritten(src.uri.toString()); chips.say("Turned: ${src.name} itself was changed.") }
+                    else saveCopyAs(src.name, copy, null)
+                }.onFailure { e -> chips.say(e.message?.takeIf { it.isNotBlank() } ?: "Couldn't turn ${src.name}.") }
+            }
+        }.start()
+    }
+
+    private fun deletePicture(src: UriSource) {
+        Thread {
+            val r = runCatching { PictureActs.delete(this, src) }
+            runOnUiThread {
+                r.onSuccess {
+                    chips.say("Deleted ${src.name}, forever.")
+                    library.recents.firstOrNull { it.uri == src.uri.toString() }?.let { library.forget(it) }
+                    drafts.discard(src)
+                    // on to the folder's next picture; with none left, back where Back leads
+                    val al = album
+                    val at = al?.indexOfFirst { it === src } ?: -1
+                    val rest = al?.filter { it !== src }.orEmpty()
+                    if (at >= 0 && rest.isNotEmpty()) { current = rest[at.coerceAtMost(rest.lastIndex)]; album = rest.takeIf { it.size > 1 } }
+                    else if (current === src) { album = null; if (pickedHere) { current = null; pickedHere = false } else finish() }
+                }.onFailure { e -> chips.say(e.message?.takeIf { it.isNotBlank() } ?: "Couldn't delete ${src.name}.") }
+            }
+        }.start()
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun PictureDialogs() {
+        pictureInfo?.let { (name, lines) ->
+            AlertDialog(
+                onDismissRequest = { pictureInfo = null },
+                title = { Text(name, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                text = {
+                    // everything shown can be selected and copied; a long list scrolls
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (lines.isEmpty()) Text("Reading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            lines.forEach { (label, value) ->
+                                Column {
+                                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(value, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { pictureInfo = null }) { EuLabel("Close") } },
+            )
+        }
+        askDelete?.let { src ->
+            com.eumeter.look.EuConfirm(
+                title = "Delete “${src.name}” forever?",
+                // honest about where it goes: euview has no trash, and can't reach another app's
+                text = "It is removed from where it is kept, at once. euview has no trash: this can't be undone.",
+                confirm = "Delete forever", destructive = true,
+                onConfirm = { askDelete = null; deletePicture(src) },
+                onDismiss = { askDelete = null },
+            )
+        }
+    }
 
     // ── picture-in-picture ──────────────────────────────────────────────────
 
@@ -481,12 +650,13 @@ class ViewActivity : ComponentActivity() {
             send.clipData = ClipData.newRawUri(src.name, src.uri)
         } else {
             // Shared text that never was a file: send it on as text.
-            val text = runCatching { String(src.read(1024 * 1024), Charsets.UTF_8) }.getOrNull() ?: return
+            val text = runCatching { String(src.read(1024 * 1024), Charsets.UTF_8) }.getOrNull()
+                ?: run { chips.say("Couldn't read ${src.name} to share it."); return }
             send.setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         }
         val chooser = Intent.createChooser(send, null)
             .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this, ViewActivity::class.java)))
-        runCatching { startActivity(chooser) }
+        if (runCatching { startActivity(chooser) }.isFailure) chips.say("Couldn't share ${src.name}: no app on this phone takes it.")
     }
 
     /** Hand the file on to another app — never back to euview itself. */
@@ -495,7 +665,7 @@ class ViewActivity : ComponentActivity() {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         val chooser = Intent.createChooser(view, null)
             .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this, ViewActivity::class.java)))
-        runCatching { startActivity(chooser) }
+        if (runCatching { startActivity(chooser) }.isFailure) chips.say("No other app on this phone opens ${src.name}.")
     }
 
     /** Decodes no bigger than ~4096 px on the long side (a 50 MP photo would not fit in memory). */
@@ -674,6 +844,7 @@ class UriSource(private val ctx: android.content.Context, val uri: Uri, override
 private class CantOpen(val name: String, val reason: String, val recent: Recent?)
 
 private const val LENT = "The app it came from lent it to euview for one look only. Open it again from that app."
+private const val NO_PICKER = "This phone has no file picker to choose with. Open the file from another app instead (its Open with… or Share)."
 private const val GONE = "It is no longer where it was: it may have been moved, renamed or deleted."
 private const val FOLDER_LOST = "euview can no longer read this folder. Remove it from Places and add it again."
 

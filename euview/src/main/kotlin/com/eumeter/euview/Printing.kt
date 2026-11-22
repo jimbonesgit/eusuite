@@ -50,7 +50,8 @@ object Printing {
         }
         return {
             val pm = activity.getSystemService(Activity.PRINT_SERVICE) as? PrintManager
-            runCatching { pm?.print(source.name, adapter(), null) }
+            // never silent: a phone with no print service says so, as the other kinds' Print does
+            if (pm == null || runCatching { pm.print(source.name, adapter(), null) }.isFailure) toast(activity, "Printing isn't available on this phone.")
         }
     }
 

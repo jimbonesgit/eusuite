@@ -123,7 +123,57 @@ class FilePlatform(
      * null = code is shown plain (eumeter).
      */
     val highlight: ((code: String, ext: String, dark: Boolean) -> AnnotatedString?)? = null,
+    /**
+     * Whether [save] can write over THIS file. false = the file was lent to
+     * read (a mail's attachment, most "Open with"): the editor says so on
+     * entering and keeps changes with "Save a copy…" instead of a Save that
+     * can only fail.
+     */
+    val writable: (FileSource) -> Boolean = { true },
+    /**
+     * [saveCopy] that tells back whether the copy was written (false: the
+     * person cancelled, or it failed): a saved copy counts as saved, so
+     * leaving no longer asks "Discard changes?". null = [saveCopy] is used
+     * and nothing is known.
+     */
+    val saveCopyThen: ((name: String, mime: String, bytes: ByteArray, done: (Boolean) -> Unit) -> Unit)? = null,
+    /**
+     * Where what was typed and not saved is PARKED when the editor is left
+     * without a word (another app, the system ending the process), to be
+     * offered back when the file opens again. null = nothing is parked.
+     */
+    val drafts: DraftKeeper? = null,
+    /** A sentence for the person after an act (the host's chip): what happened, or why it didn't. null = said nowhere. */
+    val say: ((String) -> Unit)? = null,
+    /** [say] with one way back on it ("Discard", "Undo"). null = the viewer says it in its own line instead. */
+    val offer: ((text: String, action: String, run: () -> Unit) -> Unit)? = null,
+    /**
+     * The host's own entries for a file's ⋮, in words (euview: a picture's
+     * Info, Rotate, Delete). Read during composition, each time the menu opens.
+     */
+    val moreFor: ((FileSource, FileKind) -> List<Pair<String, () -> Unit>>)? = null,
 )
+
+/**
+ * PARKED DRAFTS (the family's rule: work is never lost on leaving). The host
+ * keeps opaque bytes per file and kind of work ([what]: "text", "pdf",
+ * "office") in its own private storage; a viewer parks while there are
+ * unsaved changes and clears on save or discard.
+ */
+abstract class DraftKeeper {
+    /** What was parked for [source], or null. Blocking: called off the main thread. */
+    abstract fun load(source: FileSource, what: String): ByteArray?
+    /** Parks [bytes] (blocking), or with null clears what was parked (quick: may be called on the main thread). */
+    abstract fun park(source: FileSource, what: String, bytes: ByteArray?)
+
+    private val flushers = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    /** A viewer with unsaved work registers how to park it NOW; the returned call takes the registration back. */
+    fun onFlush(flush: () -> Unit): () -> Unit { flushers += flush; return { flushers -= flush } }
+
+    /** The host calls this as its window stops showing (the last moment that is sure to run). */
+    fun flush() { for (f in flushers) runCatching { f() } }
+}
 
 /** A remembered place in a file, per [what] ("pdf-page", "media-ms"): see [FilePlatform.resume]. */
 interface ResumeStore {

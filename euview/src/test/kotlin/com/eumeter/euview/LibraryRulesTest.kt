@@ -37,4 +37,19 @@ class LibraryRulesTest {
         assertEquals("application/wasm", Engines.mimeOf("x/openjpeg.wasm"))
         assertEquals("application/octet-stream", Engines.mimeOf("cmaps/Adobe-GB1-0.bcmap"))
     }
+
+    @Test fun recentsAreSearchedByEveryWordOfTheirName() {
+        fun n(name: String) = Recent(name, name, null, null, 0)
+        val list = listOf(n("Tax return 2025.pdf"), n("holiday.jpg"), n("return ticket.PDF"))
+        assertEquals(list, LibraryRules.search(list, "  "))
+        assertEquals(listOf("Tax return 2025.pdf", "return ticket.PDF"), LibraryRules.search(list, "RETURN").map { it.name })
+        assertEquals(listOf("return ticket.PDF"), LibraryRules.search(list, "pdf ticket").map { it.name })
+        assertEquals(emptyList<Recent>(), LibraryRules.search(list, "nothing"))
+    }
+
+    @Test fun aLentFileSaysWhereToAskForItAgain() {
+        assertNull(LibraryRules.lentLabel(Recent("u", "a", null, null, 0)))
+        assertEquals("Lent for one look: ask for it again in WhatsApp", LibraryRules.lentLabel(Recent("u", "a", null, null, 0, lent = true, from = "WhatsApp")))
+        assertEquals("Lent for one look: ask for it again in the app it came from", LibraryRules.lentLabel(Recent("u", "a", null, null, 0, lent = true)))
+    }
 }

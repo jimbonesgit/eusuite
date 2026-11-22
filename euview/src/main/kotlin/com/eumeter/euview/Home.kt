@@ -134,7 +134,9 @@ private fun HomeList(
     val scheme = MaterialTheme.colorScheme
     val sort = rememberEuSort("recents", recentKeys, EuSort(RecentKey.OPENED, false))
     val listView = rememberEuListView("recents", defaultList = false)
-    val recents = remember(library.recents, sort.value) { sortRecents(library.recents, sort.value) }
+    // SEARCH the recents by name (60 of them is a long scroll): the field shows once there is something to search
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val recents = remember(library.recents, sort.value, query) { sortRecents(LibraryRules.search(library.recents, query), sort.value) }
     Column(modifier.fillMaxSize()) {
         EuTopBar("euview", onBack = null) { gear() }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -143,9 +145,19 @@ private fun HomeList(
             }
             // ── recent ──
             item { SectionHead("Recent") }
+            if (library.recents.size > 6 || query.isNotEmpty()) item {
+                androidx.compose.material3.OutlinedTextField(
+                    value = query, onValueChange = { query = it.replace("\n", "") }, singleLine = true,
+                    placeholder = { Text("Search recent files") },
+                    leadingIcon = { Icon(EuIcons.Search, contentDescription = null) },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(EuIcons.Close, contentDescription = "Clear the search") } },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             if (recents.isEmpty()) item {
                 Text(
-                    if (library.keepRecents) "Files you open appear here." else "Recent files are off (Settings).",
+                    if (query.isNotBlank()) "No recent file is called that. “Open a file” above reaches the rest of the phone."
+                    else if (library.keepRecents) "Files you open appear here." else "Recent files are off (Settings).",
                     style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
@@ -157,9 +169,10 @@ private fun HomeList(
                 tiles(recents, listView.value, key = { it.uri }) { r ->
                     FileCell(
                         name = r.name, mime = r.mime, picture = r.thumb?.let { java.io.File(it) },
-                        sub = listOfNotNull(relativeTime(r.openedAt), progress(r)).joinToString(" · "), list = listView.value,
+                        // a file lent for one look says where to ask for it again, instead of failing on the tap (U124)
+                        sub = LibraryRules.lentLabel(r) ?: listOfNotNull(relativeTime(r.openedAt), progress(r)).joinToString(" · "), list = listView.value,
                         // a tile has room for one quiet line: how far it was read, when known (the grid is the default view)
-                        gridSub = progress(r),
+                        gridSub = if (r.lent) "Lent for one look" else progress(r),
                         onClick = { onOpen(Uri.parse(r.uri), r.mime, r.name) },
                         menu = listOf("Remove from recents" to { library.forget(r) }),
                     )
@@ -167,6 +180,11 @@ private fun HomeList(
             }
             // ── places ──
             item { SectionHead("Places", top = 20.dp) }
+            // an empty section says what it is for (the next step is the button under it)
+            if (library.places.isEmpty()) item {
+                Text("Add a folder to browse it here, and to swipe through its pictures.", style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
             items(library.places, key = { "p" + it.uri }) { p ->
                 NavRow(p.name, "Folder", onClick = { nav.place = p; nav.path = emptyList() },
                     menu = listOf("Remove from places" to { library.removePlace(p) }))
@@ -219,7 +237,8 @@ private fun FolderScreen(place: Place, nav: HomeNav, library: Library, onOpen: O
     Column(modifier.fillMaxSize()) {
         EuTopBar(here?.second ?: place.name, onBack = { nav.back() })
         when {
-            shown == null -> Box(Modifier.fillMaxSize())
+            // being read (a big folder on a slow card takes a moment): said with the family's spinner, not a blank page
+            shown == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator() }
             // said plainly, with the way out on the spot (removing a place is otherwise the row's ⋮ on the start screen)
             unreadable -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -319,7 +338,7 @@ internal fun FileCell(
             Thumb(name, mime, picture, folder, Modifier.size(44.dp))
             Column(Modifier.padding(start = 14.dp).weight(1f)) {
                 Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1)
+                if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             // rows in a list keep their ⋮ (FAMILY_UI §11): "Remove from recents" is found without knowing to hold
             if (menu.isNotEmpty()) IconButton(onClick = { showMenu = true }) {
@@ -327,7 +346,14 @@ internal fun FileCell(
             }
         } else Column(click.fillMaxWidth()) {
             Thumb(name, mime, picture, folder, Modifier.fillMaxWidth().aspectRatio(0.8f))
-            Text(name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            // a tile's acts are in sight too (a small ⋮ beside its name): the hold is a shortcut, never the only way (F5)
+            if (menu.isEmpty()) Text(name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            else Row(verticalAlignment = Alignment.Top) {
+                Text(name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(top = 4.dp))
+                IconButton(onClick = { showMenu = true }, modifier = Modifier.size(32.dp)) {
+                    Icon(EuIcons.More, contentDescription = "More for $name", tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                }
+            }
             if (!gridSub.isNullOrEmpty()) Text(gridSub, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {

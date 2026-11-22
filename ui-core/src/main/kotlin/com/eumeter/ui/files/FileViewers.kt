@@ -174,7 +174,8 @@ private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatfor
         val settings = platform.onSettings
         val copy = platform.saveCopy.takeIf { inside }
         val print = remember(source) { platform.print?.invoke(source) }
-        if (share != null || settings != null || copy != null || print != null) {
+        val more = platform.moreFor.takeIf { !inside }
+        if (share != null || settings != null || copy != null || print != null || more != null) {
             // The rest behind one quiet overflow: share, a copy of a file from inside another, the host's settings.
             var menu by remember { mutableStateOf(false) }
             val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -183,13 +184,21 @@ private fun FileHeader(source: FileSource, kind: FileKind, platform: FilePlatfor
                     androidx.compose.material3.Icon(EuIcons.More, contentDescription = "More", tint = tint)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    // "Open with…" in words too: the bar's icon alone is not one everyone knows
+                    if (!inside) platform.openWith?.let { open -> DropdownMenuItem(text = { EuLabel("Open with…") }, onClick = { menu = false; open(source) }) }
                     if (share != null) DropdownMenuItem(text = { EuLabel("Share") }, onClick = { menu = false; share(source) })
+                    // the host's own acts on this kind of file (euview: a picture's Info, Rotate, Delete), in words
+                    if (menu) more?.invoke(source, kind)?.forEach { (label, act) ->
+                        DropdownMenuItem(text = { EuLabel(label) }, onClick = { menu = false; act() })
+                    }
                     if (print != null) DropdownMenuItem(text = { EuLabel("Print") }, onClick = { menu = false; print() })
                     if (copy != null) DropdownMenuItem(text = { EuLabel("Save a copy…") }, onClick = {
                         menu = false
                         scope.launch {
                             val bytes = withContext(Dispatchers.IO) { runCatching { source.read(FileLimits.DOC_BYTES) }.getOrNull() }
                             if (bytes != null) copy(source.name, source.mime ?: "application/octet-stream", bytes)
+                            // never silent: the file inside could not be read out (damaged archive, too big)
+                            else platform.say?.invoke("Couldn't read ${source.name} to save a copy of it.")
                         }
                     })
                     if (settings != null) DropdownMenuItem(text = { EuLabel("Settings") }, onClick = { menu = false; settings() })
@@ -212,27 +221,39 @@ internal fun ToolIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, des
 }
 
 /** What a viewer read: the text (or null for binary), whether it stopped short, and whether reading failed. */
-internal class Loaded(val text: String?, val truncated: Boolean, val bytes: ByteArray, val failed: Boolean = false)
+internal class Loaded(
+    val text: String?, val truncated: Boolean, val bytes: ByteArray, val failed: Boolean = false,
+    /** The encoding [text] was read in: found by [TextEdit.detect], or the person's own choice. */
+    val charset: java.nio.charset.Charset = Charsets.UTF_8,
+)
 
 @Composable
-internal fun rememberLoaded(source: FileSource, limit: Int): Loaded? {
-    val state by produceState<Loaded?>(null, source) {
+internal fun rememberLoaded(source: FileSource, limit: Int, charset: java.nio.charset.Charset? = null): Loaded? {
+    val state by produceState<Loaded?>(null, source, limit, charset) {
         value = withContext(Dispatchers.IO) {
             val read = runCatching { source.read(limit + 1) }
             val bytes = read.getOrDefault(ByteArray(0))
             val truncated = bytes.size > limit
             val body = if (truncated) bytes.copyOf(limit) else bytes
-            Loaded(decodeText(body), truncated, body, failed = read.isFailure)
+            // the person's choice of encoding, else the likeliest (TextEdit.detect): never mojibake without a way out
+            val cs = charset ?: TextEdit.detect(body, cut = truncated)
+            Loaded(decodeText(body, cs), truncated, body, failed = read.isFailure, charset = cs)
         }
     }
     return state
 }
 
-/** UTF-8 text, or null when the bytes are clearly binary (a NUL early on). */
-internal fun decodeText(bytes: ByteArray): String? {
-    val probe = minOf(bytes.size, 8192)
-    for (i in 0 until probe) if (bytes[i] == 0.toByte()) return null
-    return String(bytes, Charsets.UTF_8)
+/**
+ * The text of [bytes] in [charset] (found by [TextEdit.detect] when not
+ * given), or null when the bytes are clearly binary (a NUL early on, in an
+ * encoding that has none).
+ */
+internal fun decodeText(bytes: ByteArray, charset: java.nio.charset.Charset = TextEdit.detect(bytes)): String? {
+    if (charset != Charsets.UTF_16LE && charset != Charsets.UTF_16BE) {
+        val probe = minOf(bytes.size, 8192)
+        for (i in 0 until probe) if (bytes[i] == 0.toByte()) return null
+    }
+    return String(bytes, charset)
 }
 
 @Composable
@@ -252,7 +273,9 @@ internal fun TruncatedNote(limit: Int) = Text(
 internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean, onSaved: (Long) -> Unit) {
     // A long log or dump: the first 2 MB, and "Show more" reads on (×4 a time, to 16 MB).
     var limit by remember(source) { androidx.compose.runtime.mutableIntStateOf(FileLimits.TEXT_BYTES) }
-    val loaded = rememberLoaded(source, limit) ?: return Loading()
+    // THE ENCODING: guessed (UTF-8, UTF-16, else Windows-1252), and the person's to change when the guess reads wrong
+    var encoding by remember(source) { mutableStateOf<java.nio.charset.Charset?>(null) }
+    val loaded = rememberLoaded(source, limit, encoding) ?: return Loading()
     val edit = rememberEditState(source, loaded, startEditing, onSaved)
     val raw = edit.text ?: return InfoBody(source, kind)
     if (edit.editing) return TextEditor(edit, mono = kind != FileKind.TEXT, closeAfterSave = false)
@@ -299,6 +322,21 @@ internal fun TextBody(source: FileSource, kind: FileKind, startEditing: Boolean,
             FilterChip(selected = mono, onClick = { mono = !mono }, label = { EuLabel("Mono") })
             if (canPretty) FilterChip(selected = pretty, onClick = { pretty = !pretty }, label = { EuLabel("Tidy") })
             ToolIcon(EuIcons.Search, "Find", on = find.open) { if (find.open) find.close() else find.open = true }
+            // only where it matters: a file that isn't plain UTF-8 says what it was read as, and offers the others
+            if (loaded.charset != Charsets.UTF_8 || encoding != null) {
+                var pick by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { pick = true }) { EuLabel("Read as ${TextEdit.charsetLabel(loaded.charset)}") }
+                    DropdownMenu(expanded = pick, onDismissRequest = { pick = false }) {
+                        TextEdit.CHARSETS.forEach { c ->
+                            DropdownMenuItem(
+                                text = { EuLabel(TextEdit.charsetLabel(c), color = if (c == loaded.charset) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified) },
+                                onClick = { pick = false; encoding = c },
+                            )
+                        }
+                    }
+                }
+            }
             // Edit puts the caret on the line in the middle of what is being read; a file all in view (or tidied): at its end.
             EditChip(edit) {
                 if (pretty || (!list.canScrollBackward && !list.canScrollForward)) null else runCatching {
