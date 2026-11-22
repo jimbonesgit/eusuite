@@ -249,4 +249,124 @@ sure try it this way to start.
 
 sure.
 
+# Second round (evening of 2026-11-22)
+
+Questions from the work done on your answers above. Already answered in chat
+and acted on: eubrowser's three (own-size site tiles: yes; phone "remove"
+hides: yes; search shortcuts kept), routines' four (Run now overrides Only if;
+any number of routines per room event; "today" follows eumeter's day; has-run-
+today my judgement), hide-clock's first four (icons covered too; plain patch
+fine; hidden in all family apps).
+
+## euoffice
+
+37. **The editor's menu was not moved.** You said the location was the
+    problem, but every family app puts its one menu last at the top right, so
+    the bar was rearranged around it instead (way out, undo, redo at the
+    start; tools and the three dots at the end). Which did you mean: (1) this;
+    (2) the menu button right after the back arrow; (3) where the menu OPENS
+    (it opens as a sheet from the bottom, far from its button; making it drop
+    down under the button means changing Collabora's code)?
+
+## euview
+
+38. **A file now starts playing as it opens** (it used to open paused); a
+    switch in Settings, on by default. Keep on?
+39. **Subtitle files beside a video show by default.** Keep, or start off?
+40. **Opening from eufiles gives euview only the one file**, so no
+    next/previous, folder swipe or subtitle pickup from there. May eufiles
+    hand euview the folder's list of files?
+
+## eumaps layers
+
+41. **Geography restyling below city zoom** is on by default. Right, or a
+    switch?
+42. **"Standard"** as the name of that base map? And there are three doors to
+    the base-map choice (Layers, the gear menu, Settings): keep all three?
+43. **Real terrain** needs a second provider (the current one has no elevation
+    data). Wanted? (Candidates noted in eumaps' DECISIONS; terms unread.)
+44. **"Relief far out"**: an off-by-default option that makes a few extra
+    requests to the same host. Acceptable?
+45. **Which overlays next?** Buildings were left out; bus, cycle and hiking
+    routes and contours are not in this map data at all.
+46. **Languages** for the Layers sheet: it is in English, German, French and
+    Japanese; 22 others show English.
+
+## eumessages
+
+47. **No-duplicates rule** uses no clock now: a mail notification row is
+    hidden whenever eumail lists a thread from the same sender. Cost: mail to
+    an account eumail does not hold, from someone who also writes to one it
+    does, can be hidden (not deleted). Acceptable, or a time limit again
+    (which brings back occasional duplicates)?
+48. **Desktop**: also show the one-time "Mail is still shown here" line with
+    "Stop showing mail here"?
+
+## eutime
+
+49. **A linked timer that runs to its end records itself** when turned off
+    (as eumeter's own linked timers always have). Or should it only offer
+    "Record last"?
+50. **eutime can read and edit runs of any duration or number metric** opened
+    from it (eumeter cannot tell which ones are linked). Tighten to linked
+    metrics only?
+51. **eumeter's own timer link picker** lists only duration metrics. List
+    number metrics too?
+
+## euweather
+
+52. **Weather "today" and the 4:00 day**: the sentence's "tomorrow" follows
+    it now. The day rows and "Today: high · low · rain" are the provider's
+    midnight-to-midnight figures. (a) leave; (b) compute each day from hourly
+    data over 04:00–04:00 and say so (needs yesterday's hours; between
+    midnight and 04:00 the first row is no longer the calendar date);
+    (c) only relabel (misstates the figures; advised against).
+53. **Per-place arrangements are per device**, not carried by eusync. Right?
+54. The reset under "Only <place>" reads "Start again from the arrangement
+    for every place". Keep, reword, or remove?
+
+## Hiding the clock
+
+55. **"Show the clock"** in the other family apps is on the slim strip (tap
+    "Clock hidden"). Enough, or also in each app's gear?
+56. **eumaps** does not follow yet (its map is a web page; needs a bridge).
+    Build it? And keep opening hours while hiding arrival times?
+57. **Home-screen widgets** redraw on their own schedule, so a time can linger
+    after hiding. Force a redraw the moment the clock is hidden or shown?
+58. **Routines, "Days of the week" in a condition** is the weekday on the
+    clock (so it agrees with a time trigger's own days), not the 4:00 day.
+    Right?
+
+## Phone test for hiding the clock (the freeze risk comes first)
+
+1. **eumeter.** Run a routine with "Hide the clock" for 5 minutes. Expect:
+   Android's bar slides away; a slim bar shows "Clock hidden" at the left and
+   signal/battery at the right; nothing below jumps. Then enter and leave a
+   room, open Settings and the files screen, rotate. FAILURE: any freeze or
+   stall (especially on leaving a room), a double gap under the bar, content
+   under the camera, or the bar not returning after "Show the clock".
+2. **Other family apps.** With the clock hidden open eutime, eumessages,
+   euweather, eufiles, euview, eusafe, eusync and euhome. Expect the same slim
+   bar and no clock time anywhere; dates and durations still there. FAILURE:
+   any readable time of day, a broken top of the screen, a bar over
+   full-screen video in euview.
+3. **Way back.** In any of them tap "Clock hidden" › "Show the clock": times
+   return there at once and in eumeter within a moment.
+4. **End on time.** Let a step run out with eumeter swiped away, then open
+   eutime: times are back.
+5. **Other apps.** Turn on "…and in other apps (euhome)" (euhome explains,
+   then Android's switch for "euhome · Hide the clock"). Open a non-family app
+   with a few notifications pending. Expect one patch over the clock and the
+   notification icons; signal, Wi-Fi and battery fully visible; touches pass
+   through. FAILURE: a status icon covered, the patch across the whole bar, a
+   readable clock, the patch lingering over full-screen video. Read what
+   euhome's page says it found; if it says "by hand", try the side buttons.
+6. **Shade and lock.** Pull the shade; lock and wake. Note what is and is not
+   covered (the lock-screen part is the least certain).
+7. **Desktop.** With eumeter desktop hiding the clock, open eutime or
+   eumessages on the desktop: "Clock hidden · Show the clock" above the
+   content and no times. Quit eumeter desktop: times return within seconds.
+8. **Speed.** With euhome's access on and no hide active, other apps should
+   feel no slower.
+
 Older open points are in `docs/USABILITY_2026-11-21.md` ("Waiting on Jim").
