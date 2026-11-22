@@ -80,7 +80,7 @@ class ModelLine(val name: String, val color: Color, val temp: FloatArray, val ra
     fun fits(hours: Int): Boolean = temp.size == hours && (rain == null || rain.size == hours)
 }
 
-private val MAIN_H = 214.dp
+internal val MAIN_H = 214.dp
 private val STRIP_H = 58.dp
 private val AXIS_H = 20.dp
 private val COND_H = 24.dp
@@ -137,6 +137,8 @@ fun Meteogram(
     mainDim: Boolean = false,
     /** Scrub only after a press-and-hold (touch: a swipe belongs to the pages); false = any sideways drag scrubs (a mouse). */
     holdToScrub: Boolean = true,
+    /** The plot's height (the tile resized while arranging the page); the strips under it keep theirs. */
+    mainHeight: androidx.compose.ui.unit.Dp = MAIN_H,
 ) {
     val h = f.hourly
     if (count < 2 || start < 0 || start + count > h.size) return
@@ -166,7 +168,7 @@ fun Meteogram(
     val usualKey = usual?.let { u -> (start until start + count).map { h.time[it].toLocalDate() }.distinct().map { u(it) } }
     val words = listOf(hourTick(13), dayLabel(h.time[start]), clock?.invoke(h.time[start]))
     val build: androidx.compose.ui.draw.CacheDrawScope.() -> androidx.compose.ui.draw.DrawResult =
-        remember(f, start, count, now, lines, units, colors, conditions, modelsKey, usualKey, spread, air, mainDim, sunH, words) { {
+        remember(f, start, count, now, lines, units, colors, conditions, modelsKey, usualKey, spread, air, mainDim, sunH, words, mainHeight) { {
             val layer = obtainGraphicsLayer()
             layer.record {
                 val end = start + count - 1
@@ -175,7 +177,7 @@ fun Meteogram(
                 val step = (plotR - padL) / count
                 geo.padL = padL; geo.step = step; geo.start = start; geo.end = end; geo.tempY = null; geo.strips.clear()
                 fun x(i: Float) = padL + (i - start + 0.5f) * step
-                val mainH = MAIN_H.toPx()
+                val mainH = mainHeight.toPx()
                 val stripH = STRIP_H.toPx()
                 val condH = COND_H.toPx()
                 val stripsTop = mainH + condH * conditions.size
@@ -420,7 +422,7 @@ fun Meteogram(
             onDrawBehind { drawLayer(layer) }
         } }
     androidx.compose.foundation.layout.Box(
-        modifier.fillMaxWidth().height(MAIN_H + COND_H * conditions.size + STRIP_H * strips.size + AXIS_H + sunH)
+        modifier.fillMaxWidth().height(mainHeight + COND_H * conditions.size + STRIP_H * strips.size + AXIS_H + sunH)
             .pointerInput(start, count) {
                 fun idx(x: Float) = start + ((x - AXIS_GUTTER.toPx()) / ((size.width - AXIS_GUTTER.toPx() - RAIN_GUTTER.toPx()) / count.toFloat()) - 0.5f).roundToInt().coerceIn(0, count - 1)
                 // A TAP picks an hour — not a press: a press is also the start of every scroll and every

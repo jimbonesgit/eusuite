@@ -99,4 +99,44 @@ class PlacePagePreview {
             home.deleteRecursively()
         }
     }
+
+    /**
+     * The page AS TILES (2026-11-22): being arranged on a phone (the tiles by name on eumeter's edit grid, one
+     * taken off and listed to put back), and an arrangement of the person's own on a wide window — the days
+     * beside the graph. Into place-arrange.png and place-wide.png.
+     */
+    @Test fun arranged() {
+        val dir = File("../euweather/build/preview").apply { mkdirs() }
+        val f = forecast()
+        val now = t0.plusHours(10).plusMinutes(30).atZone(zone).toInstant().toEpochMilli()
+        for (shot in listOf("arrange", "wide")) {
+            val home = kotlin.io.path.createTempDirectory("euweather-place").toFile()
+            val store = Store(DeskEnv(home), java.util.Locale.GERMANY)
+            val st = PlaceState().apply { forecast = f }
+            val A = com.eumeter.euweather.core.Arrangement
+            if (shot == "arrange") store.arrange(A.removed(store.arrangement, "nearby"))
+            else {
+                var c = A.resized(store.arrangement, "graph", 5, 5, 976f)
+                c = A.resized(c, "days", 3, 4, 976f)
+                store.arrange(A.moved(c, "days", 5, c.getValue("graph").row))
+            }
+            val host = DeskHost(DeskBack(), store)
+            val (w, h) = if (shot == "arrange") 360 to 1900 else 1000 to 1500
+            val scene = ImageComposeScene(width = 2 * w, height = 2 * h, density = Density(2f, if (shot == "arrange") 1.3f else 1f)) {
+                CompositionLocalProvider(LocalDark provides true, LocalHost provides host) {
+                    com.eumeter.look.EuFamily(true) {
+                        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                            if (shot == "arrange") ArrangePage(store, com.eumeter.ui.grid.GridUndoState(), onDone = {})
+                            else PlacePagePreview(place, f, now, store, st)
+                        }
+                    }
+                }
+            }
+            var t = 0L
+            repeat(12) { scene.render(t); t += 50_000_000L }
+            File(dir, "place-$shot.png").writeBytes(scene.render(t).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+            scene.close()
+            home.deleteRecursively()
+        }
+    }
 }

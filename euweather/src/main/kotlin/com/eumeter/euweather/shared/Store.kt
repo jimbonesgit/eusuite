@@ -140,6 +140,17 @@ class Store(private val env: StoreEnv, locale: java.util.Locale = java.util.Loca
     fun useGraphSpan(hours: Int) { graphSpan = hours; prefs.edit().putInt("graph_span", hours).apply() }
 
     /**
+     * HOW A PLACE'S PAGE IS ARRANGED (Jim, 2026-11-22: "a default grid arrangement by default but let users
+     * customise"): which tiles are on it and where ([com.eumeter.euweather.core.Arrangement]). One arrangement
+     * for every place, on this device; nothing is kept while it is the suggested one.
+     */
+    var arrangement by mutableStateOf(com.eumeter.euweather.core.Arrangement.decode(prefs.getString("page_arrangement", null))); private set
+    fun arrange(cells: Map<String, com.eumeter.ui.filesmanager.FolderLayout.Cell>) {
+        arrangement = com.eumeter.euweather.core.Arrangement.normal(cells)
+        prefs.edit().putString("page_arrangement", com.eumeter.euweather.core.Arrangement.encode(arrangement)).apply()
+    }
+
+    /**
      * The models drawn over the forecast: ALL of them, by default (Jim,
      * 2026-11-17) — one request beside each fresh forecast. A model with
      * nothing for a place simply has no line there.

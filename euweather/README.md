@@ -488,6 +488,42 @@ different models were shown and the info was also clearer before".
   the gear. "Compare models" (off by default) is gone, and so is its
   setting (`models_compare` is no longer read).
 
+## The page is tiles (2026-11-22)
+
+Jim: "can be made a default grid arrangement by default but let users
+customise. The elements are already there". A place's page is thirteen
+tiles (`core/Arrangement.kt`: Now · Graph · How far ahead · Lines and their
+figures · Models · Days · Explore the past · the six folds); the
+**suggested arrangement** is the graph-first page above, every tile the full
+width — nothing looks different until someone arranges.
+
+- **Arrange**: the gear's "Arrange", or a hold on the empty space under the
+  last tile (right-click there with a mouse). Never from inside a tile: a
+  hold in the graph moves along it, a hold on words selects them.
+- While arranging the page is a plan, each tile by name on eumeter's edit
+  grid (ui-core `EditTileGrid`, `EditPickBar`, `UndoChip`, `EditDoneButton`
+  in the bar): move, resize (width within each tile's least width; the
+  graph's height 3–10 rows, its plot with it), ✕ to take off; under the
+  grid "Not on the page" to put back and "Back to the suggested
+  arrangement". Every change has its undo.
+- Side by side (a wide window) only while each tile keeps its least width;
+  narrower, one under another in reading order.
+- Kept per device (`page_arrangement`), one arrangement for every place;
+  nothing is kept while it is the suggested one.
+- The page is DRAWN by `shared/Arrange.kt` `PageTiles`, not by ui-core's
+  `PanelGridLayout` (fixed 36 dp rows; these tiles are as tall as what they
+  say). Why, and the change to shared code that would close the gap:
+  `docs/GRID_PRINCIPLE.md` §1.
+
+Compiled for phone and desktop, unit-tested (`ArrangementTest`), and
+rendered: `place-plain/full/hour.png` compared pixel by pixel with those
+made before (nothing moved: no pixel differs by more than 3 in 255 — the
+whole picture, background included, came out one shade darker, cause not
+found), `place-arrange.png` (arranging, 360 dp, font
+1.3), `place-wide.png` (the days beside the graph, 1000 dp). Not on a phone:
+dragging and resizing by finger, the hold under the page against the
+scroll and the pull-down, the undo chip's place over the system bar.
+
 ## Not built
 
 More map layers (satellite, model fields — the latter needs a bake of our

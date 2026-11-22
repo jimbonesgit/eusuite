@@ -58,6 +58,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.euweather.core.Air
+import com.eumeter.euweather.core.GRAPH_ROWS
+import com.eumeter.euweather.core.PageTile
 import com.eumeter.euweather.core.DailySeries
 import com.eumeter.euweather.core.Forecast
 import com.eumeter.euweather.core.GraphColors
@@ -373,6 +375,10 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
     // a page asked for from outside: a family link (eu://euweather/place/<key>)
     LaunchedEffect(wanted) { if (wanted != null) { goTo = wanted; overlay = Overlay.NONE; onWantedTaken() } }
     var note by remember { mutableStateOf<String?>(null) }
+    // THE PAGE BEING ARRANGED (shared/Arrange.kt): the place pages show their tiles on eumeter's edit grid, the
+    // bar says Done. The undo of a change outlives Done for its ten seconds, as on every grid of the family.
+    var arranging by rememberSaveable { mutableStateOf(false) }
+    val layoutUndo = com.eumeter.ui.grid.rememberGridUndo()
 
     // THE GEAR (docs/FAMILY_UI.md §6): the few settings worth changing without leaving the weather —
     // each of them also on the settings page — and "Open settings" under them.
@@ -389,6 +395,9 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             Divider()
             Switch("Notify me: rain", store.tellRain) { store.useTellRain(it); if (it) tell() else host.arm() }
             Switch("Notify me: frost", store.tellFrost) { store.useTellFrost(it); if (it) tell() else host.arm() }
+            Divider()
+            // The page's tiles: moved, resized, taken off, put back (also: a hold on the empty space under the last tile).
+            Action("Arrange", enabled = store.places.isNotEmpty()) { overlay = Overlay.NONE; goTo = store.selected?.page; arranging = true }
         }
     }
 
@@ -475,6 +484,8 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
             val st = shown?.let { stateOf(it) }
             // Back from the map is back to the weather, not out of the app.
             BackHandler(enabled = (page == 0 || adding) && overlay == Overlay.NONE) { scope.launch { pager.animateScrollToPage(1 + max(0, places.indexOf(store.selected))) } }
+            // Back from arranging is Done.
+            BackHandler(enabled = arranging && overlay == Overlay.NONE) { arranging = false }
 
             Column(Modifier.fillMaxSize()) {
                 val f = st?.forecast
@@ -499,9 +510,12 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                     onExplore = { open(Overlay.EXPLORE) },
                     gear = gear,
                     onPage = if (host.pointer) ({ i -> scope.launch { pager.animateScrollToPage(i) } }) else null,
+                    onDone = if (arranging) ({ arranging = false }) else null,
                 )
                 HorizontalPager(
                     state = pager, modifier = Modifier.fillMaxWidth().weight(1f),
+                    // while arranging, a drag moves a tile: it never turns the page
+                    userScrollEnabled = !arranging,
                     key = { if (it == 0) MAP else if (it == places.size + 1) ADD else places.getOrNull(it - 1)?.page ?: "gone$it" },
                 ) { n ->
                     if (n == 0) {
@@ -517,6 +531,7 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                         val ps = stateOf(place)
                         PlaceLoader(store, place, ps, active = pager.settledPage == n, resumed = resumed, settled = overlay == Overlay.NONE)
                         val pf = ps.forecast
+                        if (arranging) ArrangePage(store, layoutUndo, onDone = { arranging = false }) else {
                         // DRAG DOWN TO UPDATE (Jim, 2026-11-18), the same as the bar's button, on EVERY state of the
                         // page — the empty one too, where it is wanted most. Its own pull state per page, so a pull
                         // half-made on one page is never shown on the next.
@@ -547,12 +562,19 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                             onAccuracy = { open(Overlay.ACCURACY) },
                             onExplore = { open(Overlay.EXPLORE) },
                             onMap = { goTo = MAP },
+                            onArrange = { arranging = true },
                         )
+                        }
                         }
                         }
                     }
                 }
             }
+        }
+
+        // A change to the arrangement made just before Done keeps its undo at hand (ui-core's chip, as on eumeter's home).
+        if (!arranging && overlay == Overlay.NONE) layoutUndo.current?.let { u ->
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)) { com.eumeter.ui.grid.UndoChip(u.label, onClick = { layoutUndo.take() }, onDismiss = { layoutUndo.dismiss() }) }
         }
 
         // Places and More lie OVER the pages, so they are as they were on return.
@@ -590,6 +612,8 @@ private fun TopBar(
     title: String, here: Boolean, status: String, pages: Int, page: Int, herePage: Int,
     onPlaces: () -> Unit, onRefresh: (() -> Unit)?, onExplore: () -> Unit, gear: @Composable () -> Unit,
     onPage: ((Int) -> Unit)? = null,
+    /** While the page is being arranged: the icons give way to eumeter's Done (ui-core's EditDoneButton). */
+    onDone: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     // The status has its own line when the marks and it would not fit beside each other (measured at the person's text size).
@@ -626,11 +650,14 @@ private fun TopBar(
             }
             if (status.isNotBlank() && narrow) Text(status, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        if (onDone != null) com.eumeter.ui.grid.EditDoneButton(onDone, Modifier.padding(end = 8.dp))
+        else {
         if (page != 0 && page != pages - 1) IconBtn(Glyph.REFRESH, "Update the forecast", onClick = { onRefresh?.invoke() }, enabled = onRefresh != null)
         // Explore: the past of any places, asked any way (the map is the page at the far left).
         IconBtn(Glyph.CHART, "Explore the past", onClick = onExplore)
         // The gear is the LAST action: a tap drops the quick settings down, "Open settings" under them.
         gear()
+        }
     }
     }
 }
@@ -643,7 +670,7 @@ internal fun TopBarPreview(title: String, status: String, pages: Int) =
 /** A place's page as a preview draws it (euweather-desktop's PlacePagePreview): [f] as it stands at [nowMs], [st] holding what is laid over it. Nothing is fetched. */
 @Composable
 internal fun PlacePagePreview(place: Place, f: Forecast, nowMs: Long, store: Store, st: PlaceState) =
-    PlacePage(place, f, nowMs, store, st, onSource = {}, onClimate = {}, onAccuracy = {}, onExplore = {}, onMap = {})
+    PlacePage(place, f, nowMs, store, st, onSource = {}, onClimate = {}, onAccuracy = {}, onExplore = {}, onMap = {}, onArrange = {})
 
 /** A colour per model — none of them the forecast's warm line, the rain's blue or the conditions' green. */
 internal fun modelColor(m: Model): Color = when (m) {
@@ -689,6 +716,7 @@ private fun PlacePage(
     onAccuracy: () -> Unit,
     onExplore: () -> Unit,
     onMap: () -> Unit,
+    onArrange: () -> Unit,
 ) {
     val usual = st.usual
     val is24 = LocalHost.current.is24Hour
@@ -726,11 +754,17 @@ private fun PlacePage(
     val usualOf: ((LocalDate) -> Pair<Float, Float>?)? = usual?.let { n -> { date: LocalDate -> slot(date).let { k -> n.lowQ[2][k] to n.highQ[2][k] } } }
 
     // (Drag down to update is round the whole page, in App.)
+    val at = look?.toFloat() ?: nowF
+    val whole = look ?: nowIdx
+    val seen = if (whole >= 0) h.time[whole].toLocalDate() else null          // the date being looked at
+    fun dayMonth(d: LocalDate) = "${d.dayOfMonth} ${d.month.getDisplayName(DateTextStyle.FULL_STANDALONE, locale)}"
+    // THE PAGE IS TILES (shared/Arrange.kt), laid out as the person arranged them — or, until they do, as
+    // suggested: in the order written here, each the full width (the graph-first page of 2026-11-22).
+    val cells = store.arrangement
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 8.dp)) {
+        PageTiles(cells) { tile -> when (tile) {
         // ── Now, or the hour under the finger. ──
-        val at = look?.toFloat() ?: nowF
-        val whole = look ?: nowIdx
-        val seen = if (whole >= 0) h.time[whole].toLocalDate() else null          // the date being looked at
+        PageTile.HEAD ->
         SelectionContainer {
             Column(Modifier.padding(horizontal = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -781,26 +815,33 @@ private fun PlacePage(
 
         // ── THE GRAPH, straight under the head: nothing stands between the temperature and the forecast drawn
         // (Jim, 2026-11-22: an hourly strip and a "Now" block above it said the graph's own figures again, crowded). ──
+        PageTile.GRAPH -> {
         Spacer(Modifier.height(10.dp))
         if (count >= 2) Meteogram(
             f, start, count, nowF, look, onCursor = { st.cursor = it }, lines = store.lines, units = units,
             hourTick = { hourTickText(it, words.h24) }, dayLabel = { weekday(it.toLocalDate()) }, colors = colors,
             conditions = conditions, models = modelLines, usual = usualOf,
             spread = spread, air = air?.aqi, clock = ::clock, mainDim = focus != null, holdToScrub = !host.pointer,
+            // the tile made taller or lower while arranging: the plot with it
+            mainHeight = com.eumeter.euweather.core.MAIN_H * ((cells[PageTile.GRAPH.key]?.rowSpan ?: GRAPH_ROWS).toFloat() / GRAPH_ROWS),
         )
         // The one thing about the graph that trying does not find (touch only: a plain drag is the pages' swipe).
         if (count >= 2 && !host.pointer) Text(
             "Tap the graph for an hour; hold, then drag, to move along it.",
             Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
         )
+        }
         // ── How wide the graph looks: half a day to the whole forecast. ──
-        if (spans.size > 1) SpanSlider(spans, spanAt) { store.useGraphSpan(spans[it]) }
+        PageTile.SPAN -> if (spans.size > 1) SpanSlider(spans, spanAt) { store.useGraphSpan(spans[it]) }
         // ── What else the graph can show: ONE row, a chip per line — it draws the line and says its figure
         // at the hour looked at (also in Settings). ──
+        PageTile.LINES -> {
         LineChips(store) { l -> if (whole >= 0) lineFigure(l, f, whole, at, units, air, spread) else "" }
         // A line switched on that has nothing to draw says why, right here (it was silence before).
         for (why in st.extraProblems.values) Text(why, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = scheme.error)
+        }
         // ── The models, right at the graph: a chip each, with its reading at the hour looked at. ──
+        PageTile.MODELS ->
         if (known.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The forecast's own line (the thick warm one), named among them: "Best match" or the model chosen
@@ -849,18 +890,21 @@ private fun PlacePage(
         }
 
         // ── The days: Today first, always; a tap opens a day into its hours, in place. ──
+        PageTile.DAYS -> {
         Spacer(Modifier.height(8.dp))
         DayList(f, st, store, colors, words, nowF, nowIdx, today, modelLines, drawn, usualOf)
+        }
 
         // ── Explore the past here (and anywhere): years along, summers, first frosts, any quantity since 1940. ──
+        PageTile.EXPLORE -> {
         Spacer(Modifier.height(8.dp))
         EuNavRow("Explore the past of ${place.name}", onClick = onExplore, modifier = Modifier.padding(horizontal = 8.dp), about = "Getting warmer? Every summer since 1940 · first frost · days over 30° · any quantity, any way")
+        }
 
         // ── A level deeper, for whoever wants it. Closed, each fold is one line with its own key figure. ──
-        Spacer(Modifier.height(4.dp))
-        fun dayMonth(d: LocalDate) = "${d.dayOfMonth} ${d.month.getDisplayName(DateTextStyle.FULL_STANDALONE, locale)}"
-
         // Climate, IN the weather: what this date usually brings, with the forecast set in it.
+        PageTile.USUAL -> {
+        Spacer(Modifier.height(4.dp))
         if (seen != null) {
             val k = slot(seen)
             val on = f.days.firstOrNull { it.date == seen }
@@ -891,7 +935,10 @@ private fun PlacePage(
             }
         }
 
+        }
+
         // The sun, from the forecast's own figures.
+        PageTile.SUN -> {
         val sunDay = f.days.firstOrNull { it.date == seen && it.sunrise != null && it.sunset != null }
         if (sunDay != null) {
             Fold("Sun", "Up ${clock(sunDay.sunrise!!)}, down ${clock(sunDay.sunset!!)} · ${words.length(sunDay.sunrise, sunDay.sunset)} of day", key = "main-sun") {
@@ -913,7 +960,10 @@ private fun PlacePage(
             }
         }
 
+        }
+
         // Which model has been closest here — once measured; offered until then.
+        PageTile.BEST -> {
         val ahead = st.scores.filter { it.lead == 1 }.sortedBy { it.mae }
         if (ahead.isNotEmpty()) {
             val best = ahead.first()
@@ -938,16 +988,19 @@ private fun PlacePage(
             EuNavRow("Measure them", onClick = onAccuracy, modifier = Modifier.padding(horizontal = 8.dp))
         }
 
+        }
+
         // Radar round this place — on every device, for every place (the map page reaches anywhere else).
-        Fold("Radar", "What has fallen within $RADAR_KM km, measured, the last two hours", key = "main-radar") {
+        PageTile.RADAR -> Fold("Radar", "What has fallen within $RADAR_KM km, measured, the last two hours", key = "main-radar") {
             RadarView(store, place, store.places, f.zone, onMap = if (host.hasMap) onMap else null)
         }
 
-        Fold("Nearby, 100 km around", "The forecast at the eight compass points 100 km away, hour by hour", key = "main-around") {
+        PageTile.NEARBY -> Fold("Nearby, 100 km around", "The forecast at the eight compass points 100 km away, hour by hour", key = "main-around") {
             AroundContent(store, place, f.zone)
         }
 
         // WHOSE forecast, for WHICH grid point, fetched WHEN.
+        PageTile.SOURCE -> {
         val fetchedLocal = java.time.Instant.ofEpochMilli(f.fetchedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
         Fold(
             "Source",
@@ -957,7 +1010,10 @@ private fun PlacePage(
             ForecastFacts(store, place, f)
             EuNavRow("Every hour as numbers", onClick = onSource, modifier = Modifier.padding(horizontal = 8.dp), about = "The sentence, the models, the requests")
         }
-        Spacer(Modifier.height(20.dp))
+        }
+        } }
+        // The empty space under the last tile: a hold here (a right-click with a mouse) arranges the page.
+        Spacer(Modifier.fillMaxWidth().height(96.dp).holdToArrange(onArrange))
     }
 }
 

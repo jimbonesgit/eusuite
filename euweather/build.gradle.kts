@@ -68,6 +68,22 @@ android {
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
 }
 
+// ONE GRID, EVERYWHERE (docs/FAMILY_UI.md §13; docs/GRID_PRINCIPLE.md): a place's page is arranged in
+// eumeter's own edit mode — ui-core's grid files, as eufiles, eumessages and eutime take them, with
+// eufiles' placement rules (filesmanager/FolderLayout.kt). The rest of ui-core is eumeter's.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    if (!name.contains("UnitTest")) source(
+        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/grid/GridEdit.kt"),
+        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/grid/PanelGridLayout.kt"),
+        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/grid/EditTileGrid.kt"),
+        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/grid/BumpPreview.kt"),
+        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/grid/PageIndicatorDots.kt"),
+        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/grid/TilePages.kt"),
+        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/gesture/GestureSpec.kt"),
+        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/model/PanelModels.kt"),
+        rootProject.file("ui-core/src/main/kotlin/com/eumeter/ui/filesmanager/FolderLayout.kt"),
+    )
+}
 
 dependencies {
     // the family seam: one permission, one provider, one client (eu-seam)
@@ -78,6 +94,8 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
+    // the edit grid's own icons (ui-core grid/EditTileGrid.kt)
+    implementation(libs.compose.material.icons.ext)
     implementation(libs.coroutines.android)
     // The family's widget face and tone picker (the home-screen widgets, Widget.kt).
     implementation(project(":eu-widget-kit"))

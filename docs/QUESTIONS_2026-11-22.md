@@ -133,10 +133,24 @@ questions from work still running are added at the end.
 31. **Resizing our shortcuts tile** writes Firefox's own "rows of shortcuts"
     setting (so Firefox's page agrees). Right, or keep ours separate?
 
-## Still to come
+## The grid principle (euweather first; survey in `docs/GRID_PRINCIPLE.md`)
 
-Work running now will add questions here: eutime tiles already placed on your
-home, euweather as a grid, eumessages' mail switches, eubrowser's new-tab grid
-on the phone.
+32. **The shared grid has fixed-height rows**; euweather's parts are as tall as
+    their content. So arranging uses the family's shared grid code, but
+    DRAWING the page is euweather's own small layout (a departure from "one
+    grid everywhere"). May the shared grid get an opt-in "content rows" mode
+    (about 30 lines, off by default, eumeter's home untouched) so it draws
+    euweather's page too?
+33. **Arranging shows a plan of named tiles**, not the live graph and figures.
+    Acceptable, or should arranging show the live faces (a larger change to
+    the shared grid's edit code)?
+34. **One arrangement for all places** (as built), or one per place?
+35. **Entering arranging**: gear › Arrange, or a hold on the empty space under
+    the last tile. Never from inside a tile, because a hold in the graph
+    scrubs and a hold on words selects them. Enough?
+36. **Which app next?** Suggested order: live with euweather first; then
+    eutime's Clock tab; eumeter's metric data page (where would its
+    arrangement be kept: in the record, or per device?); euweather's Climate
+    and model screens; euview's start screen.
 
 Older open points are in `docs/USABILITY_2026-11-21.md` ("Waiting on Jim").
