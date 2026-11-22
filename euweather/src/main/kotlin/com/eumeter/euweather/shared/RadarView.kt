@@ -267,7 +267,7 @@ internal fun RadarView(store: Store, place: Place, others: List<Place>, zone: Zo
             Column(Modifier.padding(horizontal = 8.dp)) {
                 if (frame != null) {
                     val ago = ((System.currentTimeMillis() / 1000 - frame.time) / 60).toInt()
-                    Text("Radar at ${clockOf(frame.time)}" + if (ago <= 0) "" else " · measured $ago min ago", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("Radar at ${clockOf(frame.time)}" + if (ago <= 0) "" else com.eumeter.look.EuClock.ago(" · measured $ago min ago"), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 read?.let { r -> Text(radarWords(r, store), style = MaterialTheme.typography.bodyMedium) }
                 motion?.let { (m, sp) ->

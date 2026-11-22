@@ -80,7 +80,8 @@ fun ColumnScope.ClockTab(savedZones: List<String>, keepZones: (List<String>) -> 
         item {
             ClockFace(Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio(1f).padding(8.dp))
             Spacer(Modifier.height(12.dp))
-            Text(DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(now)), fontSize = 44.sp, fontWeight = FontWeight.Light, style = TabularFigures)
+            // the clock hidden (eu-look EuClock; docs/FAMILY_UI.md §15): "–:–", the date stays
+            Text(com.eumeter.look.EuClock.time(DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(now))), fontSize = 44.sp, fontWeight = FontWeight.Light, style = TabularFigures)
             Text(DateFormat.getDateInstance(DateFormat.FULL).format(Date(now)), style = MaterialTheme.typography.bodyLarge, color = c.onSurfaceVariant)
             next?.let { n ->
                 Spacer(Modifier.height(8.dp))
@@ -111,7 +112,7 @@ fun ColumnScope.ClockTab(savedZones: List<String>, keepZones: (List<String>) -> 
                     EuLabel(Zones.city(id), style = MaterialTheme.typography.bodyLarge)
                     EuLabel(Zones.relative(z, TimeZone.getDefault(), now), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 }
-                Text(Zones.timeIn(z, now), style = TabularFigures.merge(MaterialTheme.typography.headlineSmall))
+                Text(com.eumeter.look.EuClock.time(Zones.timeIn(z, now)), style = TabularFigures.merge(MaterialTheme.typography.headlineSmall))
                 IconButton(onClick = { zones = zones - id; keepZones(zones) }) { EuDeleteIcon("Remove ${Zones.city(id)}") }
             }
             }
@@ -165,6 +166,7 @@ fun ClockFace(modifier: Modifier = Modifier) {
     val rim = MaterialTheme.colorScheme.outlineVariant
     val tick = MaterialTheme.colorScheme.onSurfaceVariant
     val second = MaterialTheme.colorScheme.onSurface
+    val clockHidden = com.eumeter.look.EuClock.hidden
     Canvas(modifier) {
         val r = size.minDimension / 2f
         val ctr = Offset(size.width / 2f, size.height / 2f)
@@ -178,6 +180,8 @@ fun ClockFace(modifier: Modifier = Modifier) {
             val quarter = h % 3 == 0
             drawCircle(brush, if (quarter) r * 0.05f else r * 0.03f, at(h / 12.0, r * 0.84f))
         }
+        // the clock hidden: the face stays, without its hands
+        if (clockHidden) { drawCircle(EuPalette.LogoOrange, r * 0.045f, ctr); return@Canvas }
         val cal = Calendar.getInstance().apply { timeInMillis = now }
         val sec = cal.get(Calendar.SECOND) + cal.get(Calendar.MILLISECOND) / 1000.0
         val min = cal.get(Calendar.MINUTE) + sec / 60.0
@@ -202,6 +206,8 @@ fun whenText(at: Long, now: Long): String {
     val sameDay = a.get(Calendar.YEAR) == n.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == n.get(Calendar.DAY_OF_YEAR)
     val hhmm = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at))
     val day = if (sameDay) hhmm else java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault()).format(Date(at)) + " " + hhmm
+    // the clock hidden (EuClock): the day alone; neither the time nor how long until it
+    if (com.eumeter.look.EuClock.hidden) return if (sameDay) "today" else java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault()).format(Date(at))
     val mins = ((at - now) / 60_000L).coerceAtLeast(0L)
     val d = mins / 1440; val h = (mins % 1440) / 60; val m = mins % 60
     val gap = when { d > 0 -> "$d d $h h"; h > 0 -> "$h h $m min"; m > 0 -> "$m min"; else -> "under a minute" }

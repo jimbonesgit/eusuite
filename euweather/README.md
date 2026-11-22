@@ -436,6 +436,22 @@ After `docs/USABILITY_2026-11-21.md` (U49–U55, U110–U112, and its six
 recurring faults). Compiled, unit-tested and rendered at 360 dp / font 1.3
 (`PlacePagePreview`, into `build/preview/place-*.png`); not run on a phone.
 
+- **"Tomorrow" in the sentence follows the family's day** (Jim,
+  2026-11-22: "follow eumeter custom times, default 4:00-4:00 … including
+  euweather"). The person's day turns at eumeter's day change (told to the
+  family in its context, `FamilyContext.dayChangeMinute`; 04:00 when eumeter
+  is absent or silent): eu-common `FamilyDay`. So at 22:00 rain at 02:00 is
+  "rain from 02:00" (still tonight) and rain at 06:00 is "rain from tomorrow
+  06:00" (`core/Words.kt` `phrase`). That is the one place a "today" here is
+  worked out from hourly data. **What did not move, on purpose:** the day
+  rows, the "Today: high · low · rain" line, sunrise and sunset, the climate
+  pages: those are the service's daily figures, midnight to midnight in the
+  place's own zone, and are still labelled by their calendar date. Calling a
+  midnight-to-midnight high "today's" under a 04:00 day would misstate it.
+  To make them follow, a day's high, low and rain would have to be computed
+  here from the hourly figures over 04:00 to 04:00 (and said to be so), with
+  yesterday's hours fetched for the hours before 04:00: not done.
+
 - **The top of a place's page** (as corrected the same day, below): under
   the sentence, the day in one quiet line ("Today: high 12° · low 4° · rain
   60% · 2.4 mm", `core/Plain.kt` `dayLine`), and a **Radar** pill beside the

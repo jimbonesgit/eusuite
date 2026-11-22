@@ -317,7 +317,9 @@ class RoutineEngine @Inject constructor(
      */
     private suspend fun facts(r: Routine, at: Long): com.eumeter.ui.routine.ConditionFacts {
         val zone = zone()
-        val (start, end) = com.eumeter.ui.routine.Conditions.dayOf(at, zone)
+        // "today" is the person's own day (the record's day-change setting, 04:00 unless set): eu-common FamilyDay
+        val dayChange = com.eumeter.ui.time.DayStart.minuteOfDay
+        val (start, end) = com.eumeter.ui.routine.Conditions.dayOf(at, zone, dayChange)
         val metrics = HashMap<String, com.eumeter.ui.routine.MetricFact>()
         for (uid in com.eumeter.ui.routine.Conditions.metricUids(r.onlyIf)) {
             val (m, _) = catalog.generalMetric(uid) ?: continue
@@ -338,8 +340,24 @@ class RoutineEngine @Inject constructor(
             at = at, zone = zone, selfUid = r.uid, runningRooms = running, metrics = metrics,
             lastRun = { com.eumeter.ui.routine.RoutineRuns.lastRun(it) },
             clockHidden = com.eumeter.ui.time.ClockHide.state.hidden(System.currentTimeMillis()),
+            dayChangeMinute = dayChange,
+            // "has run today" also from what a routine RECORDED today, on any device
+            ranInRecord = com.eumeter.ui.routine.Conditions.ranUids(r.onlyIf).map { it ?: r.uid }
+                .filter { uid -> (if (uid == r.uid) r else store.get(uid))?.let { ranInRecord(it, start, end) } == true }.toSet(),
         )
     }
+
+    /** Does the record hold a row [r]'s firing wrote in [start, end), from any device? (Routines.firedInRecord) */
+    private suspend fun ranInRecord(r: Routine, start: Long, end: Long): Boolean = runCatching {
+        val rows = HashMap<String, List<Routines.FiredRow>>()
+        for (uid in Routines.recordMetrics(r)) {
+            val (m, _) = catalog.generalMetric(uid) ?: continue
+            rows[uid] = metricRepository.getRawEntriesInRange(m.id, start, end - 1).mapNotNull { e ->
+                e.uid?.let { Routines.FiredRow(it, e.note, e.timestamp) }
+            }
+        }
+        Routines.firedInRecord(r, rows, start, end, zone())
+    }.getOrDefault(false)
 
     /** Does [r]'s "Only if" hold right now? Null when it has none. For what is SAID about it; never stored. */
     suspend fun conditionHolds(r: Routine): Boolean? =
@@ -348,7 +366,13 @@ class RoutineEngine @Inject constructor(
     /** "Not run today: condition not met", or null (Routines.notRunNote). */
     suspend fun notRunNote(r: Routine): String? {
         if (r.onlyIf == null) return null
-        return Routines.notRunNote(r, com.eumeter.ui.routine.RoutineRuns.lastRun(r.uid), conditionHolds(r), System.currentTimeMillis(), zone())
+        val now = System.currentTimeMillis()
+        val dayChange = com.eumeter.ui.time.DayStart.minuteOfDay
+        val (start, end) = com.eumeter.ui.routine.Conditions.dayOf(now, zone(), dayChange)
+        return Routines.notRunNote(
+            r, com.eumeter.ui.routine.RoutineRuns.lastRun(r.uid), conditionHolds(r), now, zone(),
+            dayChangeMinute = dayChange, ranInRecord = ranInRecord(r, start, end),
+        )
     }
 
     /**

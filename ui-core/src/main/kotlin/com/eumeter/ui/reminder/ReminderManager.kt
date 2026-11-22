@@ -498,7 +498,7 @@ fun ReminderManagerContent(
                                     reminderTimesSummary(item).takeIf { it.isNotBlank() },
                                     when {
                                         !item.armed    -> null
-                                        nextAt != null -> "next " + formatWaitShort(nextAt - now) +
+                                        nextAt != null -> if (com.eumeter.look.EuClock.hidden) null else "next " + formatWaitShort(nextAt - now) +
                                             " (" + timeFmt.format(Date(nextAt)) + ")"
                                         hasTime        -> "nothing coming up"
                                         else           -> null
@@ -688,7 +688,8 @@ fun ReminderManagerContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
-                val whenFmt = remember { SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault()) }
+                val clockHidden = com.eumeter.look.EuClock.hidden
+                val whenFmt = remember(clockHidden) { SimpleDateFormat(if (clockHidden) "EEE d MMM" else "EEE d MMM HH:mm", Locale.getDefault()) }
                 history.forEach { f ->
                     val canNote = onHistoryNote != null && f.uid.isNotBlank()
                     val open = canNote && noteOpen == f.uid

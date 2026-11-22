@@ -503,8 +503,8 @@ fun ColumnScope.WatchPage(
                 }
                 Text(when {
                     w.run == null -> if (w.last == null) "Ready" else "At 0 · ready again"
-                    w.paused -> "Paused · started ${clockTime(w.run.started.wall)}"
-                    else -> "Started ${clockTime(w.run.started.wall)}"
+                    w.paused -> "Paused" + com.eumeter.look.EuClock.phrase(" · started ${clockTime(w.run.started.wall)}")
+                    else -> if (com.eumeter.look.EuClock.hidden) "Running" else "Started ${clockTime(w.run.started.wall)}"
                 }, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                 Spacer(Modifier.height(16.dp))
                 // the tile's own acts (WatchActs), by their words
@@ -647,7 +647,7 @@ private fun RunFacts(run: RunRow, large: Boolean) {
         Column {
             if (large) Text(TimeText.watch(run.elapsedMs), style = Tabular, fontSize = 56.sp, fontWeight = FontWeight.Light)
             else Text(TimeText.watch(run.elapsedMs), style = Tabular.merge(MaterialTheme.typography.headlineSmall))
-            Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(run.started)) + " · ${clockTime(run.started)}–${clockTime(run.ended)}" +
+            Text(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(run.started)) + com.eumeter.look.EuClock.phrase(" · ${clockTime(run.started)}–${clockTime(run.ended)}") +
                 (if (run.pausedMs >= 1000) " · paused ${TimeText.length(run.pausedMs)}" else ""),
                 style = if (large) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             if (run.tags.isNotEmpty()) Text(run.tags.joinToString(", "), style = if (large) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall, color = c.primary)
@@ -933,12 +933,13 @@ private fun RunRowView(r: RunRow, laps: Int, into: String?, onClick: () -> Unit)
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             EuLabel(r.name.ifBlank { "Stopwatch" }, style = MaterialTheme.typography.bodyLarge, color = if (r.name.isBlank()) c.onSurfaceVariant else c.onSurface)
-            EuLabel(buildString {
-                append("${clockTime(r.started)}–${clockTime(r.ended)}")
-                if (laps > 0) append(" · $laps ${if (laps == 1) "lap" else "laps"}")
-                if (into != null) append(" · in $into")
-                if (r.tags.isNotEmpty()) append(" · ${r.tags.joinToString(", ")}")
-            }, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            // the clock hidden (EuClock): the run's length stands at the right; its start and end times go
+            EuLabel(listOfNotNull(
+                "${clockTime(r.started)}–${clockTime(r.ended)}".takeIf { !com.eumeter.look.EuClock.hidden },
+                if (laps > 0) "$laps ${if (laps == 1) "lap" else "laps"}" else null,
+                into?.let { "in $it" },
+                r.tags.takeIf { it.isNotEmpty() }?.joinToString(", "),
+            ).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
         Spacer(Modifier.width(12.dp))
         Text(TimeText.watch(r.elapsedMs), style = Tabular.merge(MaterialTheme.typography.titleMedium))

@@ -476,7 +476,7 @@ internal fun ExploreMap(store: Store, place: Place, shown: Forecast?, onOpen: (P
                     f != null -> {
                         val ago = ((System.currentTimeMillis() / 1000 - f.time) / 60).toInt()
                         Text(
-                            if (f.forecast) "Forecast for ${clockOf(f.time)} — not measured" else "Radar at ${clockOf(f.time)}" + if (ago <= 0) "" else " · measured $ago min ago",
+                            if (f.forecast) "Forecast for ${clockOf(f.time)} — not measured" else "Radar at ${clockOf(f.time)}" + if (ago <= 0) "" else com.eumeter.look.EuClock.ago(" · measured $ago min ago"),
                             style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         if (f.forecast) Text("One of RainViewer's own forecast frames (its extrapolation of the radar), drawn grey to keep it apart from what was measured.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

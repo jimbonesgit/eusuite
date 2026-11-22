@@ -1338,8 +1338,8 @@ fun PulseOverlay(
                                     .padding(vertical = 4.dp),
                             ) {
                                 Text(
-                                    text  = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-                                        .format(java.util.Date(ae.originTimestamp)),
+                                    text  = com.eumeter.look.EuClock.time(java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                                        .format(java.util.Date(ae.originTimestamp))),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

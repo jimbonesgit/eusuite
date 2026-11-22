@@ -225,7 +225,7 @@ fun AlarmPanelContent(
                                 modifier           = Modifier.size(if (compact) 14.dp else 18.dp),
                             )
                             Text(
-                                text  = if (snoozedTill != null) timeFmt.format(Date(snoozedTill))
+                                text  = if (snoozedTill != null) com.eumeter.look.EuClock.time(timeFmt.format(Date(snoozedTill)))
                                         else formatDurationSecs(waitingSecs),
                                 style = if (compact) MaterialTheme.typography.titleMedium
                                         else MaterialTheme.typography.titleLarge,
@@ -234,7 +234,7 @@ fun AlarmPanelContent(
                         }
                         if (!compact) {
                             Text(
-                                text  = if (snoozedTill != null) "snoozed" else "rang ${alarmRing.timeLabel}",
+                                text  = if (snoozedTill != null) "snoozed" else if (com.eumeter.look.EuClock.hidden) "ringing" else "rang ${alarmRing.timeLabel}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = contentColor.copy(alpha = 0.75f),
                             )
@@ -278,7 +278,8 @@ fun AlarmPanelContent(
                             )
                             Text(
                                 text     = if (next == null) "--:--"
-                                           else (if (day != null && dayFits) "$day " else "") + timeFmt.format(Date(next.first)),
+                                           // the clock hidden (EuClock): the alarm's own time is not shown on its tile either; the dial still sets it
+                                           else (if (day != null && dayFits) "$day " else "") + com.eumeter.look.EuClock.time(timeFmt.format(Date(next.first))),
                                 style    = if (tiny) MaterialTheme.typography.titleSmall
                                            else if (compact) MaterialTheme.typography.titleMedium
                                            else MaterialTheme.typography.titleLarge,

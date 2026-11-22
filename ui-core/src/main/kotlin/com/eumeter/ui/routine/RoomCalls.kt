@@ -7,7 +7,7 @@ import org.json.JSONObject
  * A ROOM CALLS A ROUTINE (docs/ROUTINES.md §11.3; Jim, 2026-11-22:
  * "routines once defined can be called by anything, a room starting a
  * session"). The room names the routine in its own house rules
- * (HouseRules.startRoutine / endRoutine); the routine is an ordinary one
+ * (HouseRules.startRoutines / endRoutines: any number); each is an ordinary one
  * of the general record and runs as it always does, so what it records
  * goes to the general record and nothing of the room goes with it.
  *
@@ -46,11 +46,12 @@ object RoomCalls {
         for (s in now.sortedBy { it.startedAt }) {
             if (s.sessionUid in seen) continue
             if (at - s.startedAt > lateMs) continue
-            rulesOf(s.roomUid).startRoutine?.let { out += Call(it, s.roomUid, s.sessionUid, start = true, at = maxOf(s.startedAt, at - lateMs)) }
+            // every routine the room's start calls, in the room's order: each once per session (its own derived rows)
+            rulesOf(s.roomUid).startRoutines.forEach { out += Call(it, s.roomUid, s.sessionUid, start = true, at = maxOf(s.startedAt, at - lateMs)) }
         }
         if (!firstLook) for (s in seen.values.sortedBy { it.startedAt }) {
             if (s.sessionUid in live) continue
-            rulesOf(s.roomUid).endRoutine?.let { out += Call(it, s.roomUid, s.sessionUid, start = false, at = at) }
+            rulesOf(s.roomUid).endRoutines.forEach { out += Call(it, s.roomUid, s.sessionUid, start = false, at = at) }
         }
         return out
     }

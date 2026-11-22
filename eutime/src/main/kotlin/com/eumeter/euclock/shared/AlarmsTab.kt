@@ -100,7 +100,8 @@ fun ColumnScope.AlarmsTab(
                     Text(ownCaveat, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                     Spacer(Modifier.height(10.dp))
                 }
-                DayStrip(listing, now)
+                // the clock hidden (EuClock): the strip is a clock in itself, so it goes with it
+                if (!com.eumeter.look.EuClock.hidden) DayStrip(listing, now)
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 EuSortButton(sort.value, keys, onSort = { sort.set(it) })
@@ -157,7 +158,7 @@ private fun RingRow(i: FamilyClock.Item, now: Long, onToggle: (Boolean) -> Unit,
             tint = if (i.ringing) c.error else if (i.armed) c.primary else c.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            if (time != null) Text(time, style = TabularFigures.merge(MaterialTheme.typography.headlineMedium), maxLines = 1, softWrap = false,
+            if (time != null) Text(com.eumeter.look.EuClock.time(time), style = TabularFigures.merge(MaterialTheme.typography.headlineMedium), maxLines = 1, softWrap = false,
                 color = if (i.armed) c.onSurface else c.onSurfaceVariant)
             if (named) EuLabel(title, style = if (group) MaterialTheme.typography.titleSmall else if (time != null) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                 color = if (i.armed) c.onSurface else c.onSurfaceVariant)

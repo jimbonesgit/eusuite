@@ -303,7 +303,7 @@ internal fun HideClockStepDialog(
         title = { Text("Hide the clock") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Note("eumeter shows no time of day on $device meanwhile: the clock tile, when things ran or came, its notifications' times. On a phone, eumeter's own screens also show a slim bar of their own (battery, signal) in place of the status bar. Alarms and timers still ring, and a running timer still counts.")
+                Note("No family app shows the time of day on $device meanwhile: eumeter, eutime, eumessages, euweather and the others show “–:–” or leave the time out; dates and lengths stay. On a phone a slim bar of their own (battery, signal) stands in for the status bar. Alarms and timers still ring, a running timer still counts, and a time you are setting still shows in its own field.")
                 Spacer(Modifier.height(8.dp))
                 HowLongFields(step.id, s.length, s.minutes, s.until, "A day at most.") { l, m, u -> s = s.copy(length = l, minutes = m, until = u) }
                 Spacer(Modifier.height(8.dp))
@@ -311,7 +311,7 @@ internal fun HideClockStepDialog(
                 com.eumeter.ui.time.ClockHideOutsideRow(s.outside, { s = s.copy(outside = it) })
                 Note(
                     (if (s.outside) "" else "Outside eumeter the system's own clock (other apps' status bar, the lock screen) and other apps' notifications still show the time: those are Android's. ") +
-                        "The gear on home has \u201cShow the clock\u201d to end it early.",
+                        "“Show the clock” ends it early: in the gear on home, and on that bar in every family app.",
                 )
             }
         },
@@ -504,7 +504,8 @@ internal fun ActiveBlocksLine(routineUid: String, blocking: RoutineBlocking) {
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(
-                AppBlocks.line(b, end) + if (b.firm) " · firm" else "",
+                // the clock hidden (EuClock): euhome's own words for an end with no time
+                AppBlocks.line(b, com.eumeter.look.EuClock.time(end, "its time is up")) + if (b.firm) " · firm" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f).padding(vertical = 4.dp),

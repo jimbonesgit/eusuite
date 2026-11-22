@@ -354,7 +354,7 @@ fun formatListDate(at: Long?, now: Long = System.currentTimeMillis()): String {
     val today = Calendar.getInstance().apply { timeInMillis = now }
     val sameDay = cal.get(Calendar.YEAR) == today.get(Calendar.YEAR) &&
         cal.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)
-    if (sameDay) return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))
+    if (sameDay) return com.eumeter.look.EuClock.time(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at)), "Today")
     val yesterday = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
     if (cal.get(Calendar.YEAR) == yesterday.get(Calendar.YEAR) &&
         cal.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR)

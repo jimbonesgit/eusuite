@@ -80,6 +80,8 @@ object FamilyDoor {
     init {
         // a routine's "Hide the clock" starting or ending, or the clock brought back by hand
         com.eumeter.ui.time.ClockHide.listeners += { _ -> setContext(asked) }
+        // the day change moved: the family's "today" moves with it
+        com.eumeter.ui.time.DayStart.listeners += { _ -> setContext(asked) }
     }
 
     /** The room changed (or its session, or its rules): keep it, and write $XDG_RUNTIME_DIR/eu/context.json for followers that read files. */
@@ -89,8 +91,15 @@ object FamilyDoor {
         // (ui-core ClockHide); what followers hear is what holds now, a routine's step included.
         val roomAsks = base.rulesOn && base.rules.hideClock
         com.eumeter.ui.time.ClockHide.update { it.copy(roomAsks = roomAsks) }
-        val hidden = com.eumeter.ui.time.ClockHide.state.hidden(System.currentTimeMillis())
-        val now = base.copy(rules = base.rules.copy(hideClock = base.rules.hideClock && hidden), hideClock = hidden && !roomAsks)
+        val at = System.currentTimeMillis()
+        val hidden = com.eumeter.ui.time.ClockHide.state.hidden(at)
+        val now = base.copy(
+            rules = base.rules.copy(hideClock = base.rules.hideClock && hidden), hideClock = hidden && !roomAsks,
+            // the other desktop family apps follow this file (eu-desk DeskClock), and end on time by themselves
+            hideClockUntil = com.eumeter.ui.time.ClockHide.state.until(at),
+            // the family's "today" follows eumeter's day change (eu-common FamilyDay)
+            dayChangeMinute = com.eumeter.ui.time.DayStart.minuteOfDay,
+        )
         if (now == context) return
         context = now
         runCatching {
@@ -102,7 +111,7 @@ object FamilyDoor {
     private val socket = FamilySocket(
         EuApps.EUMETER.name,
         offers = listOf(
-            "open", "pin", "context",
+            "open", "pin", "context", com.eumeter.desk.DeskClock.OP_SHOW_CLOCK,
             com.eumeter.ui.files.core.EumeterAsks.DELETE_NOTE,
             com.eumeter.ui.files.core.EumeterAsks.DELETE_ROOM,
             com.eumeter.ui.files.core.EumeterAsks.DELETE_CABINET,
@@ -118,6 +127,8 @@ object FamilyDoor {
             "status" -> FamilySocket.ok()
             // where the person is: room uid and name, session, house rules — nothing else of the record
             "context" -> FamilySocket.ok().put("context", context.toJson())
+            // "Show the clock" pressed in another desktop family app (eu-desk DeskClock): the same act as the gear's
+            com.eumeter.desk.DeskClock.OP_SHOW_CLOCK -> { com.eumeter.ui.time.ClockHide.showAgain(); FamilySocket.ok() }
             "open" -> {
                 val link = EuLink.parse(req.optString("link"))?.takeIf { it.app == EuApps.EUMETER.name }
                     ?: return@FamilySocket FamilySocket.err("not-a-link")

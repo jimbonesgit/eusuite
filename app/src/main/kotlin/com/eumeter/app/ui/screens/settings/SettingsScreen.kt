@@ -1261,7 +1261,8 @@ fun SettingsScreen(
                     val mins = (System.currentTimeMillis() - lastAt) / 60_000
                     Text(
                         text  = "eusync is carrying your record \u2014 last " +
-                            when {
+                            // the clock hidden (EuClock): under a day, how long ago is the hour
+                            if (mins < 60 * 24 && com.eumeter.look.EuClock.hidden) "today" else when {
                                 mins < 1 -> "moments ago"
                                 mins < 60 -> "$mins min ago"
                                 mins < 60 * 24 -> "${mins / 60} h ago"
@@ -1388,7 +1389,7 @@ fun SettingsScreen(
             carry?.takeIf { !it.running && lastWriteAt <= it.at + 5_000 }?.let { status ->
                 val (ok, note, at) = status
                 val mins = ((System.currentTimeMillis() - at) / 60_000L)
-                val whenText = when {
+                val whenText = if (mins < 60 * 24 && com.eumeter.look.EuClock.hidden) "today" else when {
                     mins < 1 -> "just now"
                     mins < 60 -> "$mins min ago"
                     mins < 60 * 48 -> "${mins / 60} h ago"

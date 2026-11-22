@@ -137,7 +137,7 @@ internal fun LinkedRuns(clocks: Clocks, tie: Tie, exclude: String = "", refresh:
                         SelectionContainer(Modifier.weight(1f)) {
                             Column {
                                 Text(LinkedRows.value(r, p.type, tie.unit), style = TabularFigures.merge(MaterialTheme.typography.bodyLarge))
-                                Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(r.at)) +
+                                Text((if (com.eumeter.look.EuClock.hidden) DateFormat.getDateInstance(DateFormat.MEDIUM) else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)).format(Date(r.at)) +
                                     (if (r.tags.isEmpty()) "" else " · " + r.tags.joinToString(", ")),
                                     style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                                 if (r.note.isNotBlank()) Text(r.note, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)

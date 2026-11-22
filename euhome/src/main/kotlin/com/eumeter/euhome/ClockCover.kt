@@ -35,7 +35,12 @@ object ClockCover {
     }
 
     /** The cover's place when the phone doesn't say where its clock is: which end of the status bar, and how wide. */
-    data class ByHand(val side: Side = Side.LEFT, val widthDp: Int = DEFAULT_WIDTH_DP) {
+    data class ByHand(
+        val side: Side = Side.LEFT,
+        val widthDp: Int = DEFAULT_WIDTH_DP,
+        /** "…and the icons beside it": the cover runs on from the clock over the notification icons, to the middle of the bar. */
+        val icons: Boolean = true,
+    ) {
         fun wider(): ByHand = copy(widthDp = (widthDp + STEP_DP).coerceAtMost(MAX_WIDTH_DP))
         fun narrower(): ByHand = copy(widthDp = (widthDp - STEP_DP).coerceAtLeast(MIN_WIDTH_DP))
     }
@@ -45,6 +50,15 @@ object ClockCover {
     val BAR_IDS = listOf("clock")
     /** The lock screen's clock, by the names Android's system bar has given it over its versions. */
     val LOCK_IDS = listOf("lockscreen_clock_view", "lockscreen_clock_view_large", "animatable_clock_view", "animatable_clock_view_large")
+
+    /**
+     * The notification icons' own area in the status bar (Jim, 2026-11-22:
+     * "notification icons from other apps also dont want, just in bell"), by
+     * the names Android's system bar gives it. Only its place is read.
+     */
+    val ICON_IDS = listOf("notification_icon_area", "notificationIcons", "notification_icon_area_inner")
+    /** What must STAY visible: the status icons (signal, Wi-Fi, battery) at the bar's other end. Found so the cover can be kept off them. */
+    val KEEP_IDS = listOf("system_icons", "statusIcons", "battery", "system_icon_area")
 
     const val DEFAULT_WIDTH_DP = 64
     const val MIN_WIDTH_DP = 40
@@ -91,6 +105,46 @@ object ClockCover {
         return sane.filter { clockSized(it, screen) }
     }
 
+    /**
+     * THE STATUS BAR'S ONE COVER: from the [clock] across the notification
+     * [icons] beside it, and never over what is to [keep] (signal, Wi-Fi,
+     * battery). The clock is always inside it. Left, centre and right clocks
+     * are the same case: the cover grows from the clock towards wherever the
+     * icon area is, and is cut back from the side a status icon stands on.
+     *
+     * When the phone names no status icons to keep clear of, the cover is
+     * held to the clock's own half of the bar (a centred clock: the clock
+     * and what lies to its start side, no further). An icon area that is
+     * not a strip in the bar (taller than two bars) is ignored.
+     */
+    fun barCover(clock: Box, icons: List<Box>, keep: List<Box>, screen: Screen): Box {
+        val band = icons.filter { !it.empty && it.height <= screen.barHeight * 2 && it.top < clock.bottom && it.bottom > clock.top }
+        if (band.isEmpty()) return clock
+        var left = minOf(clock.left, band.minOf { it.left })
+        var right = maxOf(clock.right, band.maxOf { it.right })
+        val gap = screen.px(6)
+        val guards = keep.filter { !it.empty && it.top < clock.bottom && it.bottom > clock.top }
+        if (guards.isNotEmpty()) {
+            for (k in guards) {
+                if (k.right <= left || k.left >= right) continue
+                // a status icon inside the stretch: the cover stops short of it, on the side away from the clock
+                if (k.left >= clock.right) right = minOf(right, k.left - gap)
+                else if (k.right <= clock.left) left = maxOf(left, k.right + gap)
+                else return clock   // it overlaps the clock itself: nothing can be told apart, the clock alone
+            }
+        } else {
+            val mid = screen.width / 2
+            val centre = (clock.left + clock.right) / 2
+            when {
+                centre < screen.width * 2 / 5 -> right = minOf(right, maxOf(clock.right, mid))
+                centre > screen.width * 3 / 5 -> left = maxOf(left, minOf(clock.left, mid))
+                else -> right = clock.right
+            }
+        }
+        left = minOf(left, clock.left); right = maxOf(right, clock.right)
+        return Box(left, clock.top, right, clock.bottom)
+    }
+
     /** Small enough to be a clock: at most a third of the screen's height and a fifth of its area, and never a full-width band taller than the bar. */
     fun clockSized(b: Box, screen: Screen): Boolean {
         if (b.height > screen.height * 35 / 100) return false
@@ -119,7 +173,15 @@ object ClockCover {
             Side.RIGHT -> bar.right - edge - w
             Side.MIDDLE -> bar.left + (bar.width - w) / 2
         }.coerceIn(bar.left, (bar.right - w).coerceAtLeast(bar.left))
-        return Box(left, bar.top, left + w, bar.bottom)
+        val clock = Box(left, bar.top, left + w, bar.bottom)
+        if (!hand.icons) return clock
+        // "…and the icons beside it": on from the clock to the middle of the bar (a middle clock: from the start edge to the clock)
+        val mid = bar.left + bar.width / 2
+        return when (hand.side) {
+            Side.LEFT -> clock.copy(right = maxOf(clock.right, mid))
+            Side.RIGHT -> clock.copy(left = minOf(clock.left, mid))
+            Side.MIDDLE -> clock.copy(left = bar.left + edge)
+        }
     }
 
     /**
@@ -143,8 +205,8 @@ object ClockCover {
     /** What the page says the service has found on this phone. [looked]: it has looked at least once. */
     fun foundLine(looked: Boolean, bar: Boolean, lock: Boolean): String? = when {
         !looked -> null
-        bar && lock -> "This phone says where its clock is, in the status bar and on the lock screen: the cover follows it."
-        bar -> "This phone says where its status-bar clock is: the cover follows it. It has not named a lock-screen clock so far, so that one isn't covered (it is looked for each time the lock screen shows)."
+        bar && lock -> "This phone says where its clock is, in the status bar and on the lock screen: the cover follows it, and runs over the notification icons beside the clock."
+        bar -> "This phone says where its status-bar clock is: the cover follows it, and runs over the notification icons beside it. It has not named a lock-screen clock so far, so that one isn't covered (it is looked for each time the lock screen shows)."
         lock -> "This phone has named its lock-screen clock, but not the status bar's: that one is covered where you place it below."
         else -> "This phone hasn't said where its clock is, so the cover sits where you place it below, over the status bar only. The lock screen's clock isn't covered."
     }

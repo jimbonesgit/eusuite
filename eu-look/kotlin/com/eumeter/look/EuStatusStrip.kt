@@ -48,6 +48,8 @@ fun EuStatusStrip(
     wifi: Int?,
     modifier: Modifier = Modifier,
     endInset: Dp = 0.dp,
+    /** What stands at the bar's start (the phone host: "Clock hidden", the way back). */
+    start: @Composable () -> Unit = {},
 ) {
     val ink = MaterialTheme.colorScheme.onSurface
     val faint = ink.copy(alpha = 0.28f)
@@ -58,11 +60,13 @@ fun EuStatusStrip(
         wifi?.let { "Wi-Fi $it of 4" },
         battery?.let { "Battery $it percent" + if (charging) ", charging" else "" },
     ).joinToString(", ")
-    Row(
-        modifier.padding(start = 16.dp, end = 16.dp + endInset).clearAndSetSemantics { contentDescription = said },
+    Row(modifier.padding(start = 16.dp, end = 16.dp + endInset), verticalAlignment = Alignment.CenterVertically) {
+      start()
+      Row(
+        Modifier.weight(1f).clearAndSetSemantics { contentDescription = said },
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
-    ) {
+      ) {
         if (airplane) {
             Text("Airplane", style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1)
             Spacer(Modifier.width(8.dp))
@@ -115,5 +119,6 @@ fun EuStatusStrip(
             Spacer(Modifier.width(4.dp))
             Text((if (charging) "+" else "") + "$battery%", style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1)
         }
+    }
     }
 }

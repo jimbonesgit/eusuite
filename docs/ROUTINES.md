@@ -565,12 +565,43 @@ from the record and the clock:
 | Time of day | `{"kind":"between","from":"09:00","to":"17:00"}` | from `from` up to, not including, `to`; `to` before `from` crosses midnight |
 | A room's session | `{"kind":"session","room":"<uid>"\|"any"}` | a session is running in that room, or in any room (paused counts). The record's running sessions, whichever device started them |
 | A metric | `{"kind":"metric","metric":"<uid>","of":"latest"\|"today","is":…}` | `"is":"true"` / `"false"`: its latest value is yes / no. `"is":{"kind":"over"\|"under"\|"equals","value":n}` (or `"between"`, `[lo,hi]`): its latest value, or today's total, compared with a number. `"is":"recorded"`: something was recorded today |
-| A routine ran | `{"kind":"ran"}` / `{"kind":"ran","routine":"<uid>"}` | this routine, or that one, has run today **on this device**. With "not": once a day at most |
+| A routine ran | `{"kind":"ran"}` / `{"kind":"ran","routine":"<uid>"}` | this routine, or that one, has run today: on this device, or on any device by what it recorded (below). With "not": once a day at most |
 | The clock | `{"kind":"clockHidden"}` | eumeter's clock is hidden right now (§11.4) |
 
-"Today" is the firing's local calendar day on the device that judges
-(midnight to midnight; the record's own day-change setting is not used
-here).
+**"Today" is the person's own day** (Jim, 2026-11-22: "follow eumeter
+custom times, default 4:00-4:00, whenever possible"). It turns at the
+record's day-change setting (the synced `dayChangeTime` row, 04:00 unless
+set), in the zone of the device that judges: at 02:00, what happened at
+23:00 was today. This holds for every "today" in routines: today's total,
+"recorded today", "has run today", "Not run today", and the tile's "Ran
+23:00" / "Ran yesterday". The rule is in one place for the whole family,
+eu-common `FamilyDay` (which day an instant belongs to, and when that day
+starts and ends, on 23- and 25-hour days too); ui-core's `dayLabelOf`
+(random alarms' day) now reads it instead of holding its own copy.
+
+Two things deliberately did **not** move:
+
+- **A firing's slot** stays named after the calendar date and time of its
+  trigger (`t@2026-11-20@17:00`). The slot is an identity: every row a
+  firing writes derives its uid from it. Renaming slots would give the same
+  firing two names on two builds (two rows for one slot on the day it
+  ships), and the reset-identity lesson stands: an identity never follows
+  a setting that can change. Nothing about "today" needs it to move.
+- **The Days leaf and a time trigger's days** are the weekday of the clock
+  moment itself (01:00 on Saturday is Saturday), so that a trigger "01:00
+  on Saturdays" and a condition "on Saturdays" mean the same day.
+
+**"Has run today", across devices, with no new synced data.** It is true
+when this device's own list says the routine ran today, **or the record
+already holds a row that routine's firing wrote today**, from any device:
+an entry in one of its Record steps' metrics, in today's span, whose uid is
+a routine firing's (`SyncStamp.isRoutineUid`) and is this routine's. "This
+routine's" is exact for a time slot (the uid its slot derives) and by the
+note it writes ("↻ Evening") for a firing whose slot cannot be listed (by
+hand, an alarm, a room, another app or routine). An undone row no longer
+counts. A routine with **no Record step** leaves nothing in the record, so
+it stays known per device; the "Only if" chooser says so in one quiet line
+when such a routine is chosen (`Routines.firedInRecord`).
 
 **The comparison is the goals' own**: a number is compared by ui-core
 `NumericValueFilter`, the filter goals and reports already use and store
@@ -619,8 +650,8 @@ condition not met"** on its home tile and in the routines list
 
 **Across devices.** A time slot is judged on each device that fires it.
 Record, metric and session leaves read the synced record, so devices that
-are in sync agree. "Has run today" and "the clock is hidden" are each
-device's own. Where two devices disagree, the one whose condition holds
+are in sync agree. "Has run today" follows the record for a routine that records (above);
+"the clock is hidden" is each device's own. Where two devices disagree, the one whose condition holds
 writes the slot's row and the other writes nothing: the record has the row
 once.
 
@@ -665,14 +696,23 @@ ends, run …"**, each a button naming a routine or "nothing".
   session options (`houseRules.startRoutine` / `endRoutine`, a routine's
   uid; eu-common `HouseRules`). The room points at the routine; nothing
   about the room is stored in the routine. Never told to the family apps.
-- **Shown from both sides:** the room's settings name the routine, and the
-  routine's editor lists "Also: when a session of Lab starts" among what
-  starts it (More). Either side can set or remove it; both write the
-  room's house rule (`RoutineHost.setRoomCall`). A room calls **one**
-  routine at each end of a session, so choosing a room that already calls
-  another says so in the chooser before it is replaced ("Runs “Morning”
-  now; choosing it runs this one instead"). To run several, that routine
-  runs the others.
+- **Any number of routines** (Jim, 2026-11-22: "routines are triggered
+  by anything including rooms starting ending sessions"). A session's start
+  and its end may each call several, in the order they were added. Stored
+  in the same house rules as a list, with the first repeated in the single
+  field from before the list:
+  `"startRoutine":"<uid>","startRoutines":["<uid>","<uid>"]` (and
+  `endRoutine` / `endRoutines`). The list is what is read; a room set
+  before the list (the single field alone) reads as a list of one. A change
+  inside the room's own config JSON: no schema change, no merge rule.
+- **Shown from both sides, one list:** the room's settings ("When a session
+  starts, run": a button naming the routines, whose menu ticks any number)
+  and each routine's editor ("Also: when a session of Lab starts", under
+  More, with ✕) show and edit the same list (`HouseRules.withStart` /
+  `withEnd`, `RoutineHost.setRoomCall`). The routine's room chooser says
+  what a room already runs ("Also runs “Morning”").
+- **Each called routine fires once per session and event**, across devices:
+  its rows derive from itself and the session's slot.
 - **Its condition counts:** the routine's "Only if" (§11.2) is judged when
   the room calls it, as for any trigger.
 - **What runs:** the routine is an ordinary general one and runs exactly as
@@ -698,7 +738,7 @@ Code: ui-core `RoomCalls` (pure, `RoutineTest`), phone `RoutineEngine.onSessions
 desktop `DesktopRoutineEngine.onSessions`, the editor in ui-core
 `HouseRulesEditor`.
 
-### 11.4 Hide the clock (built: eumeter's own surfaces, its own status bar, and euhome's cover in other apps; the cover is not yet tried on a phone)
+### 11.4 Hide the clock (built: every family app's own surfaces and status bar, and euhome's cover in other apps; none of it tried on a phone yet)
 
 Two ways in, either is enough:
 
@@ -710,7 +750,12 @@ Two ways in, either is enough:
   in the bell": in force while the room's session runs
   (`houseRules.hideClock`, and `houseRules.hideClockOutside`).
 
-**"Hide the clock" means our own surfaces.** Under it, only on a phone that
+**"Hide the clock" means every family app's own surfaces** (Jim,
+2026-11-22: "hidden across all apps, all all"): eumeter, euhome, eutime,
+eumessages, euweather, eufiles, euview, eusafe and eusync, on the phone and
+on the desktop, through one rule and one helper (docs/FAMILY_UI.md §15;
+eu-common `HiddenClock`, eu-look `EuClock`). Each learns it from eumeter's
+family context, with no setting of its own. Under it, only on a phone that
 has euhome, sits one more plain choice: **"…and in other apps (euhome)"**
 (ui-core `ClockHideOutsideRow`). There is no further switch of ours: the
 only other step is Android's own grant screen (below).
@@ -724,12 +769,21 @@ only other step is Android's own grant screen (below).
 | The bell | no "since 14:05", no "5 minutes ago" on what it holds |
 | eumeter's reminder and routine notifications | no timestamp, and a reminder's line leaves out its time |
 | euhome's block notification, block screen and page | "until its time is up" instead of "until 18:30" (it hears through the family context, `hideClock`) |
-| **Android's status bar over eumeter** (every eumeter screen) | hidden; eumeter draws its own slim bar in its place: mobile signal, Wi-Fi, battery. No time, no notification icons (Jim, answer 14) |
+| An alarm's or reminder's time on its tile or in a list; "Rings at…", "in 2 h" | "–:–", or left out: a set time is hidden where it is merely listed, and shown in the field where it is set |
+| The log, session views, notes' and to-dos' histories, data pages, surveys | the date alone, or "–:–" where the time has a column of its own; lengths stay. Nothing recorded changes |
+| eumeter's alarm and snooze notifications | "Alarm", "Snoozed": the words lose the time; how and when they ring is untouched |
+| eutime | the clock and world clocks read "–:–" and the face loses its hands; alarm rows, "rings at", "started 14:05" and the next-24-hours strip go; stopwatches and timers still count |
+| eumessages | no time under a message or in the inbox ("Today" stands for today's time); its notifications carry no timestamp |
+| euweather | every clock time reads "–:–" (the sentence, sunrise and sunset, "updated"), the graph keeps its shape and days but not its hour labels |
+| eufiles, euview, eusafe, eusync | "modified", "last opened", "last changed", "last carried": the date alone; a video's position and a one-time code's seconds stay |
+| **Android's status bar over any family app** | hidden; the app draws the family's slim bar in its place: mobile signal, Wi-Fi, battery. No time, no notification icons (Jim, answer 14). It says "Clock hidden", and a tap offers "Show the clock" |
 
-**eumeter's own status bar** (app `OwnStatusBar`, eu-look `EuStatusStrip`,
-eu-seam `PhoneBar`). Android cannot take only the clock out of its bar, so
-eumeter hides the whole bar over its own window (no permission) and draws
-the family's. What it can show with no permission in eumeter: battery
+**The family's own status bar** (eu-look/android `EuClockBar`, the one host
+every phone app's screen is wrapped in; eu-look `EuStatusStrip`; eu-seam
+`PhoneBar`). Android cannot take only the clock out of its bar, so each
+family app hides the whole bar over its own window (no permission) and
+draws the family's. An app that holds the network-state permission reads
+Wi-Fi itself; eumeter holds none and asks euhome. What it can show with no permission in eumeter: battery
 level and charging (Android's sticky broadcast), airplane mode (a public
 setting), the mobile signal's level 0–4 (`TelephonyManager.getSignalStrength`
 asks for none). Wi-Fi's level comes from euhome over the seam (`quick`
@@ -740,7 +794,11 @@ A swipe down from the top edge still brings Android's bar back for a few
 seconds, with its clock: that gesture is the system's, and is the way to the
 shade. The bar is one box above the whole app whose height is "the status
 bar's full height minus what of it shows now": no insets modifier is added,
-removed or made conditional (the 2026-09-16 freeze). **Not tried on a
+removed or made conditional (the 2026-09-16 freeze). With Android's bar gone
+a camera cut-out would still push a "safe drawing" screen down under our
+bar, so while our bar is drawn the cut-out's top inset is taken out of what
+the screen below is told (at the window's content view, Android 11+: values
+only). euview draws no bar over a full-screen video. **Not tried on a
 phone.**
 
 **In other apps: euhome's cover** (euhome `ClockCoverService`, `ClockCover`,
@@ -760,8 +818,8 @@ documentation:
   names, and reads whether each shows and where. It reads no text. That makes
   left, centre and right clocks, cut-outs and landscape the same case. A
   phone whose system bar does not answer gets a cover **placed by hand** on
-  euhome's page (left / middle / right, narrower / wider), over the status
-  bar only, and only while a status bar shows (not over a full-screen app,
+  euhome's page (left / middle / right, narrower / wider, "…and the icons
+  beside it"), over the status bar only, and only while a status bar shows (not over a full-screen app,
   the shade or the lock screen).
 - A box too large to be a clock is never covered (some phones give the name
   to a container): at most 35% of the screen's height and a fifth of its
@@ -790,8 +848,8 @@ access on.
 
 | Where | What happens |
 |---|---|
-| Status bar in other apps | the clock is covered by a plain patch; battery and signal stay. The patch is black in dark mode and on the lock screen, white otherwise: the bar's real colour cannot be known without reading the screen, which euhome does not do |
-| Notification icons in other apps' status bar | **not covered**: the system bar gives no tight place for them (their container runs the width of the bar). With "Hold notifications in the bell" they are taken down instead |
+| Status bar in other apps | one plain patch from the clock across the notification icons beside it (Jim: "notification icons from other apps also dont want"); signal, Wi-Fi and battery stay. The system bar is asked where its icon area and its status icons are, and the patch is cut back from any status icon (`ClockCover.barCover`); where the phone names no status icons the patch keeps to the clock's half of the bar. Black in dark mode and on the lock screen, white otherwise (Jim: plain patches are acceptable) |
+| Times inside other apps' own screens | **not covered**, the layer apps included (eubrowser's history, eumail's timestamps, a clock in an euoffice document): the option says so |
 | Full-screen apps | no status bar, no cover; it returns with the bar, up to half a second later |
 | The pulled-down shade | its header clock is covered where the phone names it. **Notification times in the shade are not covered** (a patch per row would half-cover them): "Hold notifications in the bell" takes those notifications down |
 | Lock screen | the clock is covered where the phone names it, looked for as the screen goes dark so the cover is there on waking; otherwise the real clock shows first. Whether this phone names its lock-screen clock is shown on euhome's page |
@@ -807,7 +865,11 @@ exactly as before; no ring path was touched**, which also means the alarm
 and timer notifications keep Android's timestamp, and the alarm's own ring
 screen keeps Android's status bar.
 
-**Never a trap:** the gear on home has "Show the clock" while it is hidden.
+**Never a trap:** the gear on home has "Show the clock" while it is hidden,
+and so does every family app: on the phone the family's bar says "Clock
+hidden" and a tap offers it; on the desktop a slim line above the window
+does. Any of them asks eumeter (`show-clock`, family apps only), which
+brings the time back everywhere.
 It ends a routine's step outright, and sets a room's rule aside until that
 session ends. While euhome covers the clock its own notification has "Show
 the clock" too: the cover lifts at once, in euhome, and eumeter is told
@@ -815,10 +877,17 @@ the clock" too: the cover lifts at once, in euhome, and eumeter is told
 routine's step also tells euhome its end, so the cover goes on time even if
 eumeter is not running.
 
-**Not yet covered inside eumeter** (plain follow-up work, no access
-needed): times printed on metric tiles ("last 14:05"), the log, session
-views, euweather's and eutime's own screens; euhome's own screens keep
-Android's status bar (covered there too once its cover is on).
+**Judged and left as they are:** a time the person is setting (an alarm's
+dial and time field, an entry's time button, eumessages' "later" chooser,
+the confirmation right after setting a quick alarm); a metric whose *value*
+is a time of day (what was recorded is content, not the clock); the alarm's
+ring screen, which is its own activity and keeps Android's status bar.
+
+**Not yet following:** eumaps (its Android shell learns the state, but the
+map is a web page: opening hours and arrival times would need the state
+passed into it); home-screen widgets redraw on their own schedule, so a
+widget can show a time for a while after the clock is hidden; a desktop's
+own panel clock is the system's.
 
 **Still out of reach for any app on a stock phone:** the always-on display,
 other apps' notification times (other than taking the notifications down),
@@ -833,8 +902,10 @@ there; what that would take is noted in
 
 Code: ui-core `ClockHide` (+ `ClockHideTest`), `ClockHideOutsideRow`;
 eu-common `HouseRules.hideClockOutside`, `FamilyContext.hideClockOutside`
-(+ `FamilyContextTest`); app `OwnStatusBar`, `FamilyAnnouncer`,
-`EumeterOffers.OP_SHOW_CLOCK`; euhome `ClockCover` (pure, `ClockCoverTest`),
+(+ `FamilyContextTest`); app `FamilyAnnouncer`,
+`EumeterOffers.OP_SHOW_CLOCK`; eu-common `HiddenClock` (+ `HiddenClockTest`),
+eu-look `EuClock`, `EuStatusStrip`, eu-look/android `EuClockBar`, eu-seam
+`ClockFollow`, `PhoneBar`, eu-desk `DeskClock`; euhome `ClockCover` (pure, `ClockCoverTest`),
 `ClockCoverService`, `ClockHiding`, `ClockShowReceiver`.
 
 ### 11.5 Open for Jim
@@ -843,21 +914,24 @@ eu-common `HouseRules.hideClockOutside`, `FamilyContext.hideClockOutside`
    routine writes that routine's Record steps to the general record at a
    moment the room's session set.
 2. ANSWERED (Jim, 2026-11-22: build conditions now, before routines reach
-   more users): built, §11.1–11.2. What is left open there:
-   - **Run now with a condition.** By hand runs regardless of "Only if"
-     (the press is taken as the person's word, and a tile that did nothing
-     would look broken). Should a by-hand run respect the condition
-     instead, or ask?
-   - **One routine per room and end of session.** The room's house rule
-     holds one routine for a session's start and one for its end. Several
-     would mean changing the house rules' stored shape (a list), which is
-     the room's record: not done without his word.
-   - **"Today".** Conditions use the device's calendar day, midnight to
-     midnight, not the record's day-change setting. Should they follow it?
-   - **"Has run today" is each device's own** (the list of when routines
-     last ran is not synced). A once-a-day routine that only *asks* (records
-     nothing) can therefore ask once on the phone and once on the computer.
-     Syncing the runs would be new record data.
+   more users): built, §11.1–11.2. The four points it left, and his answers
+   the same evening ("run now overrides only if. 2 not sure what you mean
+   but routines are triggered by anything including rooms starting ending
+   sessions. 3. follow eumeter custom times, default 4:00-4:00, whenever
+   possible so yes including euweather. 4 unclear question use your
+   judgement."):
+   - **Run now with a condition:** ANSWERED, as built: by hand overrides
+     "Only if".
+   - **One routine per room and end of session:** ANSWERED: a session is
+     one more trigger for any number of routines. Built (§11.3).
+   - **"Today":** ANSWERED: eumeter's day, 04:00 to 04:00 unless set.
+     Built for routines (§11.2) and as the family's one rule (eu-common
+     `FamilyDay`; eumeter tells the family its day change in
+     `FamilyContext.dayChangeMinute`). euweather: its sentence's "tomorrow"
+     follows it; what its day rows would take is in euweather's README.
+   - **"Has run today" across devices:** left to judgement: read from the
+     record's own rows, no new synced data (§11.2). A routine that records
+     nothing stays per device.
 3. Hiding the status bar over eumeter's home while the clock is hidden:
    wanted? (No permission; needs a test on the phone.)
 4. Lock screen and other apps: is euhome allowed to draw over them for this

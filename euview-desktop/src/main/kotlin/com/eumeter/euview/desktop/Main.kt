@@ -62,6 +62,8 @@ fun main(args: Array<String>) {
     }
     // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("euview") { com.eumeter.look.EuTide.enabled = it }
+    // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
+    com.eumeter.desk.DeskClock.follow()
     // THE LAST MOMENT THAT IS SURE TO RUN (logout, a kill from the install script): what is typed and unsaved is
     // parked now. It is parked a beat after every key anyway; this covers the beat.
     Runtime.getRuntime().addShutdownHook(Thread({ runCatching { Session.drafts.flush() } }, "euview-park"))
@@ -120,7 +122,8 @@ private fun EuviewWindow(win: Win) {
             window.addWindowListener(l)
             onDispose { window.removeWindowListener(l); if (win.awt === window) win.awt = null }
         }
-        com.eumeter.look.EuFamily(isSystemInDarkTheme()) { WinContent(win) }
+        // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
+        com.eumeter.look.EuFamily(isSystemInDarkTheme()) { com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { WinContent(win) } }
     }
 }
 

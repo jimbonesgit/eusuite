@@ -84,11 +84,11 @@ object ClockHiding {
     // ── Placing by hand, and what this phone has named (euhome's page) ────
 
     fun hand(ctx: Context): ClockCover.ByHand = prefs(ctx).let {
-        ClockCover.ByHand(ClockCover.Side.of(it.getString("side", null)), it.getInt("width", ClockCover.DEFAULT_WIDTH_DP))
+        ClockCover.ByHand(ClockCover.Side.of(it.getString("side", null)), it.getInt("width", ClockCover.DEFAULT_WIDTH_DP), it.getBoolean("icons", true))
     }
 
     fun setHand(ctx: Context, hand: ClockCover.ByHand) {
-        prefs(ctx).edit().putString("side", hand.side.key).putInt("width", hand.widthDp).apply()
+        prefs(ctx).edit().putString("side", hand.side.key).putInt("width", hand.widthDp).putBoolean("icons", hand.icons).apply()
         ClockCoverService.settle()
     }
 

@@ -126,10 +126,11 @@ fun randomDrawMinute(seed: String, periodKey: String, fromMinute: Int, toMinute:
  * midnight to midnight and another's 04:00 to 04:00 (Jim, 2026-10-09).
  */
 fun dayLabelOf(at: Calendar, dayStartMinute: Int): Calendar {
+    // THE RULE ITSELF is the family's, in one place: eu-common FamilyDay (before the day change = the date before).
+    val date = com.eumeter.common.FamilyDay.dateOf(at.timeInMillis, at.timeZone.toZoneId(), dayStartMinute)
     val c = (at.clone() as Calendar)
-    val minute = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
-    c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0)
-    if (minute < dayStartMinute) c.add(Calendar.DAY_OF_MONTH, -1)
+    c.set(date.year, date.monthValue - 1, date.dayOfMonth, 0, 0, 0)
+    c.set(Calendar.MILLISECOND, 0)
     return c
 }
 
@@ -405,5 +406,7 @@ fun alarmSetNotice(config: String?, now: Long = System.currentTimeMillis()): Str
         m > 0     -> "$m min"
         else      -> "under a minute"
     }
+    // the clock hidden (EuClock): that it is set, and the day; neither the time nor how long until it
+    if (com.eumeter.look.EuClock.hidden) return if (sameDay) "Set for today" else "Set for " + java.text.SimpleDateFormat("EEE", java.util.Locale.US).format(java.util.Date(next))
     return "Rings $when_ · in $gap"
 }

@@ -752,7 +752,8 @@ object FamilyClock {
             t.days == setOf(6, 7) -> "Weekends"
             else -> t.days.sorted().joinToString(", ") { DAY_WORDS[it - 1] }
         }
-        return "$days ${t.hhmm}"
+        // the clock hidden (HiddenClock): a list says which days, never at what time (an editor's own field still shows it)
+        return if (HiddenClock.hidden) days else "$days ${t.hhmm}"
     }
 
     private val DAY_WORDS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")

@@ -26,7 +26,11 @@ class EuFamilyProvider : ContentProvider() {
     @Volatile private var offers: EuOffers? = null
     @Volatile private var looked = false
 
-    override fun onCreate(): Boolean = true
+    override fun onCreate(): Boolean {
+        // every family app follows eumeter's "Hide the clock" from its first moment (ClockFollow)
+        context?.let { c -> runCatching { ClockFollow.start(c) } }
+        return true
+    }
 
     private fun offers(): EuOffers? {
         if (looked) return offers

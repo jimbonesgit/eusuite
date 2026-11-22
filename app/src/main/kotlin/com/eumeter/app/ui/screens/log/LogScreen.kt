@@ -622,7 +622,7 @@ private fun PulseRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text  = timeFormat.format(Date(pulse.timestamp)),
+                text  = com.eumeter.look.EuClock.time(timeFormat.format(Date(pulse.timestamp))),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 12.dp),
@@ -740,8 +740,8 @@ private fun PulseEditDetail(pulse: LogPulse, viewModel: LogViewModel) {
                     .padding(vertical = 6.dp),
             ) {
                 Text(
-                    text  = SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-                        .format(Date(pulse.timestamp)),
+                    text  = com.eumeter.look.EuClock.time(SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                        .format(Date(pulse.timestamp))),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -843,7 +843,7 @@ private fun MetricEntryRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text  = timeFormat.format(Date(entry.timestamp)),
+                text  = com.eumeter.look.EuClock.time(timeFormat.format(Date(entry.timestamp))),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 12.dp),
@@ -1148,7 +1148,7 @@ private fun NoteRow(
             verticalAlignment = Alignment.Top,
         ) {
             Text(
-                text     = timeFormat.format(Date(note.timestamp)),
+                text     = com.eumeter.look.EuClock.time(timeFormat.format(Date(note.timestamp))),
                 style    = MaterialTheme.typography.labelSmall,
                 color    = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 12.dp, top = 2.dp),
@@ -1246,7 +1246,7 @@ private fun AudioRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text     = timeFormat.format(Date(audio.timestamp)),
+                text     = com.eumeter.look.EuClock.time(timeFormat.format(Date(audio.timestamp))),
                 style    = MaterialTheme.typography.labelSmall,
                 color    = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 12.dp),
@@ -1499,7 +1499,7 @@ private fun SessionRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text     = timeFormat.format(Date(sess.startedAt)),
+                text     = com.eumeter.look.EuClock.time(timeFormat.format(Date(sess.startedAt))),
                 style    = MaterialTheme.typography.labelSmall,
                 color    = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 12.dp),
@@ -1586,7 +1586,7 @@ private fun HueRow(hue: LogHue, timeFormat: SimpleDateFormat, viewModel: LogView
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text     = timeFormat.format(Date(hue.timestamp)),
+            text     = com.eumeter.look.EuClock.time(timeFormat.format(Date(hue.timestamp))),
             style    = MaterialTheme.typography.labelSmall,
             color    = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(end = 12.dp),
@@ -1687,7 +1687,7 @@ private fun LifecycleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text     = timeFormat.format(Date(logEntry.timestamp)),
+            text     = com.eumeter.look.EuClock.time(timeFormat.format(Date(logEntry.timestamp))),
             style    = MaterialTheme.typography.labelSmall,
             color    = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(end = 12.dp),
@@ -1733,7 +1733,7 @@ private fun SurveyResponseRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text     = timeFormat.format(Date(logEntry.response.timestamp)),
+            text     = com.eumeter.look.EuClock.time(timeFormat.format(Date(logEntry.response.timestamp))),
             style    = MaterialTheme.typography.labelSmall,
             color    = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(end = 12.dp),
@@ -2397,7 +2397,8 @@ private fun HabitGridView(
     val detail = detailCell
     if (detail != null) {
         val (metric, cell) = detail
-        val timeFormat = remember { SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault()) }
+        val clockHidden = com.eumeter.look.EuClock.hidden
+        val timeFormat = remember(clockHidden) { SimpleDateFormat(if (clockHidden) "MMM d" else "MMM d, HH:mm", java.util.Locale.getDefault()) }
         androidx.compose.material3.ModalBottomSheet(
             onDismissRequest = { detailCell = null },
         ) {
@@ -2438,7 +2439,7 @@ private fun HabitGridView(
                                 verticalAlignment     = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text  = timeFormat.format(Date(entry.timestamp)),
+                                    text  = com.eumeter.look.EuClock.time(timeFormat.format(Date(entry.timestamp))),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

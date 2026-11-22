@@ -91,6 +91,8 @@ fun main(args: Array<String>) {
     DeskBackup.applyPending(DeskFiles.dir)
     wantedPage.value = pageOf(link)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("euweather") { com.eumeter.look.EuTide.enabled = it }
+    // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
+    com.eumeter.desk.DeskClock.follow()
     // places another device carried here (eusync), taken in at start — and again each time the window is come back to
     runCatching { deskStore.carryIn() }
     run()
@@ -145,7 +147,8 @@ private fun run() = application {
         CompositionLocalProvider(LocalDark provides dark, LocalHost provides host) {
             com.eumeter.look.EuFamily(dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    App(store, resumed, wantedPage.value, onWantedTaken = { wantedPage.value = null }, turn = turn)
+                    // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
+                    com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { App(store, resumed, wantedPage.value, onWantedTaken = { wantedPage.value = null }, turn = turn) }
                 }
             }
         }

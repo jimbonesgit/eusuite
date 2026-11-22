@@ -70,7 +70,7 @@ fun DesktopTrayBell(size: Dp = 32.dp, tint: androidx.compose.ui.graphics.Color? 
         },
         onFix = { open = false; r?.problem?.let { p -> Thread { DesktopBell.fix(p) }.start() }; poke++ },
         ago = ::ago,
-        clock = { clockFmt.format(java.util.Date(it)) },
+        clock = { com.eumeter.look.EuClock.phrase(clockFmt.format(java.util.Date(it))) },
         tint = tint ?: androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
         size = size,
     )

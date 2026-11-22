@@ -53,7 +53,7 @@ private class DeskRoutineHost(private val store: DesktopStore) : RoutineHost {
         val engine = com.eumeter.desktop.FamilyDoor.routines ?: com.eumeter.desktop.store.DesktopRoutineEngine(store)
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { runCatching { engine.runNow(r) } }
     }
-    override fun setRoomCall(roomUid: String, start: Boolean, routineUid: String?) = DesktopRoutines.setRoomCall(store, roomUid, start, routineUid)
+    override fun setRoomCall(roomUid: String, start: Boolean, routineUid: String, on: Boolean) = DesktopRoutines.setRoomCall(store, roomUid, start, routineUid, on)
     private fun engine() = com.eumeter.desktop.FamilyDoor.routines ?: com.eumeter.desktop.store.DesktopRoutineEngine(store)
     override suspend fun conditionHolds(r: Routine): Boolean? = withContext(Dispatchers.IO) { engine().conditionHolds(r) }
     /** "Not run today: condition not met" for the list (judged when shown, never stored). */

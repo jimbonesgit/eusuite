@@ -184,6 +184,8 @@ fun main(args: Array<String>) {
     Look.load(store)
     // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eumessages") { com.eumeter.look.EuTide.enabled = it }
+    // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
+    com.eumeter.desk.DeskClock.follow()
     val bus = Bus(store)
     // eumeter's bell on this computer (docs/DESKTOP_PARITY.md #2): every notification passes it first
     // …and while it holds, the desktop's do-not-disturb (GNOME; left alone elsewhere), put back after
@@ -341,6 +343,8 @@ fun App(
     EuTheme(look) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
           androidx.compose.runtime.CompositionLocalProvider(LocalChips provides chips) {
+          // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
+          com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) {
           Box(Modifier.fillMaxSize().onKeyEvent(::onKey)) {
             Row {
                 Inbox(store, bus, link, mail, (pane as? Pane.Thread)?.id, selection, searchFocus, Modifier.width(380.dp).fillMaxHeight(),
@@ -362,6 +366,7 @@ fun App(
             }
             // THE FAMILY'S CHIP (eu-look EuChip), as the phone shows it: bottom centre, Undo where there is one
             com.eumeter.look.EuChipHost(chips, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), lifeMs = com.eumeter.eumessages.HeldReads.HOLD_MS)
+          }
           }
           }
         }
@@ -1160,7 +1165,8 @@ private fun BubbleRow(
                 }
                 if (l.last || m.star) Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     if (m.star) { Icon(Icons.Outlined.Bookmark, "Kept", Modifier.size(12.dp), tint = c.primary); Spacer(Modifier.width(4.dp)) }
-                    if (l.last) Text(clock(m.time), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+                    // the clock hidden (eu-look EuClock; docs/FAMILY_UI.md §15): no time under a message
+                    if (l.last && !com.eumeter.look.EuClock.hidden) Text(clock(m.time), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
                 }
             }
             if (!m.out) BubbleMore(hovered || picked, pick)
@@ -1241,7 +1247,7 @@ private fun ReactionChips(lines: List<Msg>, out: Boolean) {
     }
     if (open) Column(Modifier.widthIn(max = 460.dp).padding(horizontal = 8.dp, vertical = 2.dp), horizontalAlignment = if (out) Alignment.End else Alignment.Start) {
         for (r in lines) SelectionContainer {
-            Text((if (r.out) "You" else r.sender) + ": " + r.text + " · " + clock(r.time), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
+            Text((if (r.out) "You" else r.sender) + ": " + r.text + com.eumeter.look.EuClock.phrase(" · " + clock(r.time)), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
         }
     }
 }
@@ -1436,7 +1442,7 @@ internal fun shortWhen(t: Long): String {
     if (t <= 0) return ""
     val d = dateOf(t); val today = LocalDate.now(zone)
     return when {
-        d == today -> clock(t)
+        d == today -> com.eumeter.look.EuClock.time(clock(t), "Today")
         d.isAfter(today.minusDays(6)) -> DateTimeFormatter.ofPattern("EEE").format(d)
         else -> DateTimeFormatter.ofPattern("d MMM").format(d)
     }

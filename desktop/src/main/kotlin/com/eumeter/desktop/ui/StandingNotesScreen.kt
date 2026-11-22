@@ -97,7 +97,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eumeter.desktop.model.metricLabel
 import com.eumeter.desktop.model.T
-import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.showAt
 import com.eumeter.desktop.model.intOrNull
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.rowUid
@@ -2697,7 +2697,7 @@ private fun StandingEditor(
                         }
                         LazyColumn(Modifier.heightIn(max = 420.dp)) {
                             items(rows, key = { it.first.rowUid }) { (entry, rowLabel, content) ->
-                                val dateStr = formatAt(entry.timestampMs, entry.intOrNull("tzOffsetMin"))
+                                val dateStr = showAt(entry.timestampMs, entry.intOrNull("tzOffsetMin"))
                                 Column(
                                     Modifier.fillMaxWidth().handCursor()
                                         .clickable {

@@ -308,6 +308,8 @@ fun main() {
     // One eusafe per person: opening it again brings the running one forward.
     if (Bridge.showRunning()) return
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eusafe") { com.eumeter.look.EuTide.enabled = it }
+    // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
+    com.eumeter.desk.DeskClock.follow()
     application {
         val scope = rememberCoroutineScope()
         var visible by remember { mutableStateOf(true) }
@@ -347,7 +349,10 @@ fun main() {
             state = rememberWindowState(size = DpSize(560.dp, 760.dp)),
         ) {
             LaunchedEffect(raised) { if (raised > 0) { window.isMinimized = false; window.toFront(); window.requestFocus() } }
-            EulockApp(model)
+            // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
+            com.eumeter.look.EuFamily(androidx.compose.foundation.isSystemInDarkTheme()) {
+                androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) { com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { EulockApp(model) } }
+            }
         }
     }
 }

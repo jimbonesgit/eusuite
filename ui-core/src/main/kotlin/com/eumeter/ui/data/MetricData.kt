@@ -144,7 +144,7 @@ fun buildBuckets(
         (period.rollingWindowMs ?: Long.MAX_VALUE) < 24 * 3_600_000L
     val fmt = SimpleDateFormat(
         when {
-            subDaily -> "MMM d HH:mm"
+            subDaily -> com.eumeter.look.EuClock.pattern("MMM d HH:mm", "MMM d")
             grouping == DataGrouping.MONTH -> "MMM yyyy"
             else -> "MMM d"
         },

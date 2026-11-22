@@ -66,6 +66,8 @@ android {
     sourceSets["main"].kotlin.srcDir("../ui-core/src/main/kotlin/com/eumeter/ui/files")
     // the family look (eu-look/kotlin), used by the viewers
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+    // the phone's one host for the family's own status bar while the clock is hidden (EuClockBar)
+    sourceSets["main"].kotlin.srcDir("../eu-look/android")
     // the shared eufiles screens (FilesManager over FilesHost) — the same files the desktop app compiles
     sourceSets["main"].kotlin.srcDir("../ui-core/src/main/kotlin/com/eumeter/ui/filesmanager")
 }

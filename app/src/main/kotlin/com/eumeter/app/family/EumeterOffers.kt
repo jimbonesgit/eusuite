@@ -49,8 +49,8 @@ interface RoutineDoorEntryPoint {
 class EumeterOffers : EuOffers {
     override fun offers(ctx: Context): List<String> = listOf(
         "context",
-        // euhome's notification "Show the clock" while it covers the clock in other apps
-        // (docs/ROUTINES.md §11.4): the same act as the gear's, so every surface shows it again
+        // "Show the clock" pressed in another family app (its own bar, euhome's notification;
+        // docs/ROUTINES.md §11.4): the same act as the gear's, so every surface shows it again
         OP_SHOW_CLOCK,
         // Asks to delete (docs/EUFILES_RECORD_OPS.md): they come as an
         // eu://eumeter link with do=delete, which MainActivity always
@@ -73,7 +73,8 @@ class EumeterOffers : EuOffers {
 
     override fun answer(ctx: Context, method: String, arg: String?, extras: Bundle?, caller: String?): Bundle? = when (method) {
         OP_SHOW_CLOCK ->
-            if (caller != EuApps.EUHOME.androidPackage) null
+            // any family app (the door is already signature-guarded): each shows "Show the clock" while it hides times
+            if (caller == null || EuApps.byPackage(caller) == null) null
             else { com.eumeter.ui.time.ClockHide.showAgain(); Bundle().apply { putBoolean("ok", true) } }
         FamilyTriggers.OP_WANTED, FamilyTriggers.OP_FIRE -> runCatching { triggers(ctx, method, arg, caller) }.getOrNull()
         in com.eumeter.common.FamilyClock.OPS ->
@@ -113,7 +114,7 @@ class EumeterOffers : EuOffers {
         if (RecordBackup.tree(ctx) == null) null else com.eumeter.seam.EuBackup.Source { out -> RecordBackup.write(ctx, out) }
 
     companion object {
-        /** euhome alone: the person pressed "Show the clock" on its notification. */
-        const val OP_SHOW_CLOCK = "show-clock"
+        /** A family app: the person pressed "Show the clock" there (euhome's notification, any app's own bar). */
+        const val OP_SHOW_CLOCK = com.eumeter.seam.ClockFollow.OP_SHOW_CLOCK
     }
 }

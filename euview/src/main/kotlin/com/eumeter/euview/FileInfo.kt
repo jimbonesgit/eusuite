@@ -20,7 +20,7 @@ object FileInfo {
         src.size?.takeIf { it >= 0 }?.let { out += "Size" to com.eumeter.ui.files.humanSize(it) + " (" + com.eumeter.ui.files.counted(it, "byte") + ")" }
         out += "Kind" to listOfNotNull(kind.label, src.mime?.takeIf { it.isNotBlank() && it != "application/octet-stream" }).joinToString(" · ")
         PictureActs.modified(ctx, src.uri)?.let {
-            out += "Modified" to java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it))
+            out += "Modified" to (if (com.eumeter.look.EuClock.hidden) java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM) else java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)).format(java.util.Date(it))
         }
         if (kind == FileKind.AUDIO || kind == FileKind.VIDEO) runCatching {
             val r = MediaMetadataRetriever()

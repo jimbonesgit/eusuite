@@ -189,18 +189,23 @@ class ClockCoverService : AccessibilityService() {
             val inBar = r.height() <= scr.barHeight * 2
             wins += ClockCover.Win(true, ClockCover.Box(r.left, r.top, r.right, r.bottom))
             val root = runCatching { w.root }.getOrNull() ?: continue
-            for (id in ClockCover.BAR_IDS + ClockCover.LOCK_IDS) {
-                val nodes = runCatching { root.findAccessibilityNodeInfosByViewId("${ClockCover.SYSTEM_UI}:id/$id") }.getOrNull() ?: continue
-                for (n in nodes) {
-                    // whether it shows, and where: nothing else of it is read
-                    if (!n.isVisibleToUser) continue
-                    n.getBoundsInScreen(r)
-                    val box = ClockCover.Box(r.left, r.top, r.right, r.bottom)
-                    if (box.empty || !ClockCover.clockSized(box, scr)) continue
-                    found += box
-                    if (id in ClockCover.LOCK_IDS) lock = true else if (inBar) bar = true
-                }
+            /** The views of this system window with one of [ids], that show: where each is. Nothing else of them is read. */
+            fun where(ids: List<String>): List<Pair<String, ClockCover.Box>> = ids.flatMap { id ->
+                runCatching { root.findAccessibilityNodeInfosByViewId("${ClockCover.SYSTEM_UI}:id/$id") }.getOrNull().orEmpty()
+                    .filter { it.isVisibleToUser }
+                    .map { n -> n.getBoundsInScreen(r); id to ClockCover.Box(r.left, r.top, r.right, r.bottom) }
+                    .filter { !it.second.empty }
             }
+            val clocks = where(ClockCover.BAR_IDS + ClockCover.LOCK_IDS).filter { ClockCover.clockSized(it.second, scr) }
+            if (clocks.any { it.first in ClockCover.LOCK_IDS }) lock = true
+            if (inBar && clocks.any { it.first in ClockCover.BAR_IDS }) {
+                bar = true
+                // IN THE STATUS BAR the cover runs on from the clock over the notification icons, and is kept
+                // off the status icons (signal, battery): their places are asked for too, for that only
+                val icons = where(ClockCover.ICON_IDS).map { it.second }
+                val keep = if (icons.isEmpty()) emptyList() else where(ClockCover.KEEP_IDS).map { it.second }
+                for ((id, box) in clocks) found += if (id in ClockCover.BAR_IDS) ClockCover.barCover(box, icons, keep, scr) else box
+            } else found += clocks.map { it.second }
         }
         ClockHiding.sawClocks(this, bar, lock)
         val keyguard = runCatching { getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true }.getOrDefault(false)

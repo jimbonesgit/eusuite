@@ -59,7 +59,7 @@ class DesktopRoutineConditionsTest {
     private fun uid(name: String) = "cond-$name-${System.nanoTime()}-${n++}"
 
     private fun engine(s: DesktopStore, running: Set<String>? = emptySet(), clock: () -> Long) =
-        DesktopRoutineEngine(s, notify = { _, _ -> }, stateFile = File(state, "e${n++}.json"), now = clock, zone = { zone }, runningRooms = { running })
+        DesktopRoutineEngine(s, notify = { _, _ -> }, stateFile = File(state, "e${n++}.json"), now = clock, zone = { zone }, runningRooms = { running }, dayChangeMinute = { 4 * 60 })
 
     private fun entriesOf(s: DesktopStore, metric: JSONObject) =
         s.rows(T.ENTRIES).filter { it.optString("metricUid") == metric.getString("uid") && it.isNull("deletedAt") }
@@ -234,9 +234,9 @@ class DesktopRoutineConditionsTest {
             put("config", """{"requireSession":true,"colour":"#123456","houseRules":{"onlyInBell":true,"laterRule":"kept"}}""")
         }
         val roomUid = room.getString("uid")
-        assertNull(DesktopRoutines.rooms(s).single().startRoutine)
+        assertTrue(DesktopRoutines.rooms(s).single().startRoutines.isEmpty())
 
-        DesktopRoutines.setRoomCall(s, roomUid, start = true, routineUid = id)
+        DesktopRoutines.setRoomCall(s, roomUid, start = true, routineUid = id, on = true)
         val config = s.row(T.ROOMS, roomUid)!!.getString("config")
         // exactly what the room's settings read and write
         val rules = HouseRules.of(config)
@@ -249,22 +249,73 @@ class DesktopRoutineConditionsTest {
         val seen = DesktopRoutines.rooms(s).single()
         assertEquals("Lab", seen.name)
         assertTrue(seen.usesSessions)
-        assertEquals(id, seen.startRoutine)
+        assertEquals(listOf(id), seen.startRoutines)
 
-        // the session starts: one row, however many of the person's computers follow it
+        // a SECOND routine on the same room's start (a session is one more trigger, for any number of routines)
+        val logged = Ops.createMetric(s, "Sessions", "INTEGER")
+        val id2 = uid("room2")
+        save(s, Routine(uid = id2, name = "Count sessions", trigger = RoutineTrigger.Hand(), createdAt = at(1, 0),
+            steps = listOf(RoutineStep.Record("s1", logged.getString("uid"), RecordMode.ADD, number = 1.0))))
+        DesktopRoutines.setRoomCall(s, roomUid, start = true, routineUid = id2, on = true)
+        assertEquals(listOf(id, id2), DesktopRoutines.rooms(s).single().startRoutines)
+        val both = JSONObject(s.row(T.ROOMS, roomUid)!!.getString("config")).getJSONObject("houseRules")
+        assertEquals(id, both.getString("startRoutine"))                 // the first, for a build that only knows one
+        assertEquals(2, both.getJSONArray("startRoutines").length())
+
+        // the session starts: each routine fires once, however many of the person's computers follow it
         val rulesOf = { uid: String -> HouseRules.of(s.row(T.ROOMS, uid)?.optString("config")) }
         val live = listOf(com.eumeter.ui.routine.RoomCalls.Live("sess-${System.nanoTime()}", roomUid, at(10, 0)))
         engine(s) { at(10, 0) + 1_000 }.onSessions(live, rulesOf)
         engine(s) { at(10, 0) + 9_000 }.onSessions(live, rulesOf)
         assertEquals(1, entriesOf(s, focus).size)
+        assertEquals(1, entriesOf(s, logged).size)
 
-        // taken away from the routine's side: the room calls nothing, its other rules stand
-        DesktopRoutines.setRoomCall(s, roomUid, start = true, routineUid = null)
+        // taken away from the routine's side: the room no longer calls it, the other routine and the other rules stand
+        DesktopRoutines.setRoomCall(s, roomUid, start = true, routineUid = id2, on = false)
+        assertEquals(listOf(id), HouseRules.of(s.row(T.ROOMS, roomUid)!!.getString("config")).startRoutines)
+        DesktopRoutines.setRoomCall(s, roomUid, start = true, routineUid = id, on = false)
         val after = s.row(T.ROOMS, roomUid)!!.getString("config")
         assertNull(HouseRules.of(after).startRoutine)
         assertTrue(HouseRules.of(after).onlyInBell)
         assertEquals("kept", JSONObject(after).getJSONObject("houseRules").getString("laterRule"))
         assertFalse(JSONObject(after).getJSONObject("houseRules").has("startRoutine"))
+    }
+
+    @Test
+    fun `has run today is known from the record's rows, and today is the person's day`() {
+        val s = store()
+        val done = Ops.createMetric(s, "Evening done", "BOOLEAN")
+        val mark = Ops.createMetric(s, "Follow-up", "BOOLEAN")
+        val evening = uid("evening"); val follow = uid("follow")
+        save(s, Routine(uid = evening, name = "Evening", trigger = RoutineTrigger.Hand(), createdAt = at(1, 0),
+            steps = listOf(RoutineStep.Record("s1", done.getString("uid"), RecordMode.TRUE))))
+        // "Follow-up" runs only if Evening has run today
+        val r = Routine(uid = follow, name = "Follow-up", trigger = RoutineTrigger.Hand(), createdAt = at(1, 0),
+            steps = listOf(RoutineStep.Record("s1", mark.getString("uid"), RecordMode.TRUE)),
+            onlyIf = RoutineCondition.Ran(evening))
+        save(s, r)
+        var clock = at(23, 30)
+        val e = engine(s) { clock }
+        assertEquals(false, e.conditionHolds(r))          // this computer never ran Evening, and the record has no row of it
+
+        // ANOTHER DEVICE ran Evening at 23:00 by hand: its row arrives by sync (the phone's uid and note), nothing else does
+        val phoneRow = SyncStamp.routineFireUid(evening, "s1", Routines.handSlotLabel(at(23, 0)))
+        Ops.logEntry(s, done, valueBool = true, note = Routines.NOTE_MARK + "Evening", timestamp = at(23, 0), uid = phoneRow)
+        assertNull(RoutineRuns.lastRun(evening))
+        assertEquals(true, e.conditionHolds(r))
+        // 02:00 the same night: still today (the day turns at 04:00)
+        clock = at(2, 0, day = 21)
+        assertEquals(true, e.conditionHolds(r))
+        // 04:00: a new day, in which Evening has not run
+        clock = at(4, 0, day = 21)
+        assertEquals(false, e.conditionHolds(r))
+        // someone whose day turns at midnight: at 02:00 last night's run is already yesterday's
+        val midnight = DesktopRoutineEngine(s, notify = { _, _ -> }, stateFile = File(state, "midnight.json"), now = { at(2, 0, day = 21) }, zone = { zone }, runningRooms = { emptySet() }, dayChangeMinute = { 0 })
+        assertEquals(false, midnight.conditionHolds(r))
+        // undone on the other device (the row is deleted): it no longer counts
+        DesktopRoutines.undo(s, phoneRow)
+        clock = at(23, 45)
+        assertEquals(false, e.conditionHolds(r))
     }
 
     @Test

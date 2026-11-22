@@ -146,7 +146,7 @@ private fun AlarmView(entries: List<PanelEntry>) {
         }
     }
     // Typical turn-off clock time: mean time-of-day of (ring + latency).
-    s.typicalOffMinuteOfDay?.let { avg ->
+    s.typicalOffMinuteOfDay?.takeIf { !com.eumeter.look.EuClock.hidden }?.let { avg ->
         Spacer(Modifier.height(8.dp))
         SmallCaption(
             "typical turn-off time %02d:%02d — each entry sits at its ring time; off = ring + response"

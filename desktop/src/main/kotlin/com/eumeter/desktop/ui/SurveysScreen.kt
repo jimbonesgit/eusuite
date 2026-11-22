@@ -39,7 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.showAt
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.SurveyOps
 import com.eumeter.ui.survey.Survey
@@ -617,7 +617,7 @@ private fun SurveyResponsesScreen(store: DesktopStore, surveyUid: String, onBack
             ) {
                 Column(Modifier.padding(12.dp)) {
                     Text(
-                        formatAt(response.completedAt, null),
+                        showAt(response.completedAt, null),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Spacer(Modifier.height(6.dp))

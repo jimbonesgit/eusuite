@@ -49,6 +49,8 @@ object ClockHide {
         /** Hidden, and the system's own clock is to be covered in other apps too. */
         fun outside(now: Long): Boolean = hidden(now) && ((roomAsks && roomOutside) || routineOutsideUntil > now)
         /** When covering outside ends by itself: a routine's end, or 0 while a room's session holds it (no set end). */
+        /** When hiding ends by itself: a routine's end, or 0 while a room's session holds it (or nothing is hidden). */
+        fun until(now: Long): Long = if (!hidden(now) || roomAsks) 0L else routineUntil
         fun outsideUntil(now: Long): Long = if (!outside(now) || (roomAsks && roomOutside)) 0L else routineOutsideUntil
         /** As it stands at [now]: a by-hand "show" is forgotten once nothing asks, a routine's end once passed. */
         fun settled(now: Long): State = copy(
@@ -85,6 +87,9 @@ object ClockHide {
 
     @Volatile var outsideHost: Outside? = null
 
+    /** This process feeds the state ([update]: eumeter). Otherwise it follows eumeter's word (HiddenClock). */
+    @Volatile private var owner = false
+
     /** Told after [hidden] or [outside] changed, with [hidden] (each app: tell the family, keep the state). */
     val listeners = java.util.concurrent.CopyOnWriteArrayList<(Boolean) -> Unit>()
 
@@ -93,6 +98,9 @@ object ClockHide {
         state = change(state).settled(now)
         val h = state.hidden(now)
         val o = state.outside(now)
+        // this process decides (eumeter): the family's one rule for showing a time follows this state
+        owner = true
+        com.eumeter.common.HiddenClock.set(h, state.until(now))
         if (h != hidden || o != outside) {
             if (h != hidden) hidden = h
             outside = o
@@ -124,4 +132,13 @@ object ClockHide {
 
     /** [time] (a time of day, or words holding one), or [instead] while the clock is hidden. */
     fun time(time: String, instead: String = ""): String = if (hidden) instead else time
+
+    init {
+        // A FOLLOWER (eutime, a desktop app: any process that is not eumeter) is told by eumeter
+        // through HiddenClock; faces that read [hidden] here redraw the same way.
+        com.eumeter.common.HiddenClock.listeners += {
+            val h = com.eumeter.common.HiddenClock.hidden
+            if (!owner && h != hidden) hidden = h
+        }
+    }
 }

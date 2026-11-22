@@ -828,7 +828,7 @@ fun TodoEditorScreen(
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             )
                                             Text(
-                                                text  = formatAtRecordedOffset(c.timestamp, c.tzOffsetMin),
+                                                text  = com.eumeter.app.domain.showAtRecordedOffset(c.timestamp, c.tzOffsetMin),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -853,7 +853,7 @@ fun TodoEditorScreen(
                                         SelectionContainer {
                                             Column {
                                                 Text(
-                                                    text  = formatAtRecordedOffset(v.timestamp, v.tzOffsetMin),
+                                                    text  = com.eumeter.app.domain.showAtRecordedOffset(v.timestamp, v.tzOffsetMin),
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = MaterialTheme.colorScheme.onSurface,
                                                 )
@@ -884,7 +884,7 @@ fun TodoEditorScreen(
                 onDismissRequest = { openVersion = null },
                 title            = {
                     Text(
-                        formatAtRecordedOffset(v.timestamp, v.tzOffsetMin),
+                        com.eumeter.app.domain.showAtRecordedOffset(v.timestamp, v.tzOffsetMin),
                         style = MaterialTheme.typography.titleSmall,
                     )
                 },

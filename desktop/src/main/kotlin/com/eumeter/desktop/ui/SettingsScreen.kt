@@ -38,7 +38,7 @@ import com.eumeter.app.domain.sync.SyncStamp
 import com.eumeter.ui.cabinet.pathLabel
 import androidx.compose.foundation.clickable
 import com.eumeter.desktop.store.EusyncCall
-import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.showAt
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.Prefs
 import kotlinx.coroutines.Dispatchers
@@ -69,8 +69,8 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         // there is nothing to announce, and the times only matter on the
         // occasions you come looking. Same placement as the phone.
         Text(
-            "last read ${formatAt(store.lastLoadedAt, null, "HH:mm:ss")}" +
-                (if (store.lastSavedAt > 0) "  ·  last saved ${formatAt(store.lastSavedAt, null, "HH:mm:ss")}" else ""),
+            "last read ${showAt(store.lastLoadedAt, null, "HH:mm:ss")}" +
+                (if (store.lastSavedAt > 0) "  ·  last saved ${showAt(store.lastSavedAt, null, "HH:mm:ss")}" else ""),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -396,7 +396,7 @@ fun ColumnScope.TimerPage(
                 finished -> "Done"
                 run == null -> if (t.stopwatch) "Counts up" else "Length ${TimeText.length(t.timerSecs * 1000)}"
                 run.paused -> "Paused · of ${TimeText.watch(run.targetMs ?: 0, tenths = false)}"
-                run.targetMs != null -> "Of ${TimeText.watch(run.targetMs!!, tenths = false)} · rings at ${clockTime(run.dueAt ?: now)}"
+                run.targetMs != null -> "Of ${TimeText.watch(run.targetMs!!, tenths = false)}" + com.eumeter.look.EuClock.phrase(" · rings at ${clockTime(run.dueAt ?: now)}")
                 else -> "Counting up"
             }, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             Spacer(Modifier.height(16.dp))

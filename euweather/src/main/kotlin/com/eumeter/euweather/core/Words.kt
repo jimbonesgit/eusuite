@@ -132,11 +132,18 @@ fun daySky(f: Forecast, d: Day): DaySky {
  * rain from 21:00", "Clear". [now] is a whole hourly index; [clock] words an
  * hour the way this device shows time.
  */
-fun phrase(f: Forecast, now: Int, clock: (LocalDateTime) -> String): String {
+fun phrase(f: Forecast, now: Int, clock: (LocalDateTime) -> String): String =
+    phrase(f, now, com.eumeter.common.FamilyDay.minute, clock)
+
+/** [phrase] for a person whose day turns at [dayChangeMinute] (minutes after midnight): what "tomorrow" means in it. */
+fun phrase(f: Forecast, now: Int, dayChangeMinute: Int, clock: (LocalDateTime) -> String): String {
     val h = f.hourly
     if (now !in 0 until h.size) return ""
-    val today = h.time[now].toLocalDate()
-    fun at(i: Int): String = (if (h.time[i].toLocalDate() == today) "" else "tomorrow ") + clock(h.time[i])
+    // "TOMORROW" BY THE PERSON'S OWN DAY (eu-common FamilyDay: it turns at eumeter's day change, 04:00 unless
+    // set): said at 22:00, rain at 02:00 is still tonight, so "from 02:00"; rain at 06:00 is "tomorrow 06:00".
+    // Only this wording follows it: the hours are the place's own clock, and the days' figures stay the service's.
+    val today = com.eumeter.common.FamilyDay.dateOf(h.time[now], dayChangeMinute)
+    fun at(i: Int): String = (if (com.eumeter.common.FamilyDay.dateOf(h.time[i], dayChangeMinute) == today) "" else "tomorrow ") + clock(h.time[i])
     val horizon = minOf(h.size - 1, now + 24)
 
     // The hour ENDING at now+1 is the one we are in.

@@ -47,10 +47,10 @@ fun ClockHideOutsideRow(checked: Boolean, onChange: (Boolean) -> Unit, modifier:
                 if (on && here) { ready = host?.ready() == true; if (!ready) host?.setUp() }
             },
             about = when {
-                !checked -> "euhome can cover the status bar's clock while other apps are open, and the lock screen's."
+                !checked -> "euhome can cover the status bar's clock and notification icons while other apps are open, and the lock screen's clock."
                 !here -> "On a phone with euhome. Nothing is covered on this device."
                 !ready -> "euhome's “Hide the clock” access is off, so nothing is covered in other apps yet. Everything else works without it."
-                else -> "euhome covers the clock in the status bar while other apps are open, and on the lock screen and in the pulled-down shade where this phone lets it find the clock. Battery and signal stay. Not covered: the always-on display, and the times on other apps' notifications (“Hold notifications in the bell” takes those down). euhome's notification has “Show the clock”."
+                else -> "euhome covers the clock in the status bar, and the notification icons beside it, while other apps are open, and the clock on the lock screen and in the pulled-down shade where this phone lets it find it. Battery and signal stay. Not covered: times shown inside other apps' own screens (eubrowser, eumail and euoffice too: a mail's time, a page's clock), the always-on display, and the times on other apps' notifications (“Hold notifications in the bell” takes those down). euhome's notification has “Show the clock”."
             },
         )
         if (checked && here && !ready) TextButton(onClick = { host?.setUp() }, contentPadding = PaddingValues(0.dp)) { EuLabel("Turn on in euhome…") }

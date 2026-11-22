@@ -94,9 +94,9 @@ data class RoutineRoom(
     val uid: String,
     val name: String,
     val usesSessions: Boolean = true,
-    /** HouseRules.startRoutine / endRoutine: a routine's uid, or null. */
-    val startRoutine: String? = null,
-    val endRoutine: String? = null,
+    /** HouseRules.startRoutines / endRoutines: the routines' uids, in the room's order. */
+    val startRoutines: List<String> = emptyList(),
+    val endRoutines: List<String> = emptyList(),
 )
 
 /** What a routine recorded on this device (never synced), for its editor's Undo. */
@@ -139,11 +139,12 @@ interface RoutineHost {
     val blocking: RoutineBlocking? get() = null
     /**
      * A ROOM CALLS A ROUTINE (§11.3), set from the routine's side: the room
-     * [roomUid]'s session start ([start]) or end runs [routineUid], or
-     * nothing when null. Written where it lives, in the room's own house
-     * rules, so the room's settings and the routine's editor show one fact.
+     * [roomUid]'s session start ([start]) or end also runs [routineUid]
+     * ([on]), or no longer does. Written where it lives, in the room's own
+     * house rules (a list: a session may call any number of routines), so
+     * the room's settings and the routine's editor show one fact.
      */
-    fun setRoomCall(roomUid: String, start: Boolean, routineUid: String?) {}
+    fun setRoomCall(roomUid: String, start: Boolean, routineUid: String, on: Boolean) {}
     /** Does [r]'s "Only if" hold right now (null = it has none, or it can't be told)? For what is said about it; never stored. */
     suspend fun conditionHolds(r: Routine): Boolean? = null
 }
@@ -232,7 +233,7 @@ internal fun conditionNames(names: Map<String, String>, rooms: List<RoutineRoom>
 
 /** The rooms whose session's start (true) or end (false) call the routine [uid]: the room's own house rules, read from the routine's side. */
 internal fun roomCallsOf(rooms: List<RoutineRoom>, uid: String): List<Pair<RoutineRoom, Boolean>> =
-    rooms.flatMap { r -> listOfNotNull((r to true).takeIf { r.startRoutine == uid }, (r to false).takeIf { r.endRoutine == uid }) }
+    rooms.flatMap { r -> listOfNotNull((r to true).takeIf { uid in r.startRoutines }, (r to false).takeIf { uid in r.endRoutines }) }
 
 internal fun roomCallLine(room: RoutineRoom, start: Boolean): String =
     "When a session of ${room.name.ifBlank { "a room" }} " + if (start) "starts" else "ends"
@@ -412,7 +413,7 @@ fun RoutineEditorScreen(
                         "Also: " + roomCallLine(room, start).replaceFirstChar { it.lowercase() },
                         about = "Set in the room's settings too.",
                         removeLabel = "Stop the room calling it",
-                        onRemove = { host.setRoomCall(room.uid, start, null) },
+                        onRemove = { host.setRoomCall(room.uid, start, d.uid, false) },
                     )
                 }
                 // a step of the other routine: the same fact its own "Then" shows
@@ -572,13 +573,13 @@ fun RoutineEditorScreen(
         RoomPickDialog(
             title = if (start) "When a session starts in" else "When a session ends in",
             rooms = rooms.filter { it.usesSessions },
-            // one routine per room and end of a session: what a room runs now is said, so nothing is replaced unseen
+            // a session may call any number of routines: what a room already runs is said, and this one is added after them
             detail = { room ->
-                (if (start) room.startRoutine else room.endRoutine)?.takeIf { it != d.uid }
-                    ?.let { "Runs “" + (routineNames[it] ?: "another routine") + "” now; choosing it runs this one instead" } ?: ""
+                (if (start) room.startRoutines else room.endRoutines).filter { it != d.uid }.takeIf { it.isNotEmpty() }
+                    ?.let { l -> "Also runs " + l.joinToString(", ") { "“" + (routineNames[it] ?: "another routine") + "”" } } ?: ""
             },
             onPick = { room ->
-                if (room != null) { saveForOthers(); host.setRoomCall(room.uid, start, d.uid) }
+                if (room != null) { saveForOthers(); host.setRoomCall(room.uid, start, d.uid, true) }
                 pickRoomCall = null
             },
             onDismiss = { pickRoomCall = null },
@@ -881,7 +882,8 @@ private fun RecentRow(item: RoutineRecent, host: RoutineHost) {
     var tick by remember { mutableStateOf(0) }
     val live by produceState<Boolean?>(null, item.entryUid, tick) { value = host.entryLive(item.entryUid) }
     var ask by remember { mutableStateOf(false) }
-    val time = remember(item.at) { java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(item.at)) }
+    val clockHidden = com.eumeter.look.EuClock.hidden
+    val time = remember(item.at, clockHidden) { java.text.SimpleDateFormat(if (clockHidden) "EEE d MMM" else "EEE d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(item.at)) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         SelectionContainer(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Column {

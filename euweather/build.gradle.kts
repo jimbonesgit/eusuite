@@ -66,6 +66,8 @@ android {
     // (the family's Compose code is shared as source: JetBrains and AndroidX
     // Compose jars collide). Plain Compose + Material, nothing else of eumeter's.
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+    // the phone's one host for the family's own status bar while the clock is hidden (EuClockBar)
+    sourceSets["main"].kotlin.srcDir("../eu-look/android")
 }
 
 // ONE GRID, EVERYWHERE (docs/FAMILY_UI.md §13; docs/GRID_PRINCIPLE.md): a place's page is arranged in

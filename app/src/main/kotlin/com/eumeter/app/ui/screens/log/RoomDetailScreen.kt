@@ -214,9 +214,10 @@ fun RoomDetailScreen(
         }
         data.sessions.forEachIndexed { i, sess ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-            val start = formatAtRecordedOffset(sess.startedAt, sess.tzOffsetMin, "yyyy-MM-dd HH:mm")
+            // the clock hidden (EuClock): the day and the length, not the times
+            val start = com.eumeter.app.domain.showAtRecordedOffset(sess.startedAt, sess.tzOffsetMin, "yyyy-MM-dd HH:mm")
                 .substringBeforeLast(' ')
-            val end = sess.endedAt?.let {
+            val end = sess.endedAt?.takeIf { !com.eumeter.look.EuClock.hidden }?.let {
                 formatAtRecordedOffset(it, sess.tzOffsetMin, "HH:mm").substringBeforeLast(' ')
             }
             val durMs = sess.endedAt?.let { (it - sess.startedAt - sess.pausedAccumMs).coerceAtLeast(0L) }

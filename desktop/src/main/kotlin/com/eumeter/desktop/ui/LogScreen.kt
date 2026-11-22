@@ -42,7 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
-import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.showAt
 import com.eumeter.desktop.model.intOrNull
 import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.store.AudioPlayer
@@ -232,7 +232,7 @@ fun LogScreen(
                     state.days.flatMap { it.entries }
                         .filterIsInstance<LogEntry.SessionLogEntry>()
                         .firstOrNull { it.session.id == id }
-                        ?.let { "${it.session.roomName} · ${formatAt(it.session.startedAt, it.session.tzOffsetMin)}" }
+                        ?.let { "${it.session.roomName} · ${showAt(it.session.startedAt, it.session.tzOffsetMin)}" }
                 },
                 onNarrowSession = { sessionId ->
                     filter = filter.copy(sessionIdNarrow = sessionId)
@@ -301,7 +301,7 @@ private fun BrowseView(
                             // No sessions = just a room (the phone's wording).
                             (if (room.sessionCount == 0) "room"
                             else "room · ${room.sessionCount} session${if (room.sessionCount == 1) "" else "s"}") +
-                                (room.latestTs?.let { " · latest ${formatAt(it, null)}" } ?: ""),
+                                (room.latestTs?.let { " · latest ${showAt(it, null)}" } ?: ""),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -346,7 +346,7 @@ private fun BrowseCard(
             }
             cat.latestTs?.let {
                 Text(
-                    "latest ${formatAt(it, null)}",
+                    "latest ${showAt(it, null)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -681,7 +681,7 @@ private fun TimelineRow(
                 ) { EuLabel(if (playing) "Stop" else if (playable) "Play" else "Missing") }
             }
             Text(
-                formatAt(entry.timestamp, tzOf(entry), "HH:mm"),
+                showAt(entry.timestamp, tzOf(entry), "HH:mm"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

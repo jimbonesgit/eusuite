@@ -185,8 +185,80 @@ class RoutineConditionTest {
         assertEquals(Tri.TRUE, eval(RoutineCondition.Not(self)))                        // "once a day" lets the first one through
         assertEquals(Tri.TRUE, eval(self, facts(runs = mapOf("self" to at(20, 7, 0)))))
         assertEquals(Tri.FALSE, eval(self, facts(runs = mapOf("self" to at(19, 23, 59)))))   // yesterday
-        assertEquals(Tri.TRUE, eval(other, facts(runs = mapOf("r-morning" to at(20, 0, 0)))))
+        // "today" is the person's own day: it turns at 04:00 (eu-common FamilyDay), not at midnight
+        assertEquals(Tri.TRUE, eval(other, facts(runs = mapOf("r-morning" to at(20, 4, 0)))))
+        assertEquals(Tri.FALSE, eval(other, facts(runs = mapOf("r-morning" to at(20, 3, 59)))))
         assertEquals(Tri.FALSE, eval(other, facts(runs = mapOf("self" to at(20, 7, 0)))))
+        // at 02:00 the next night it is still the same day, so a run at 23:00 was "today"
+        assertEquals(Tri.TRUE, eval(self, facts(at = at(21, 2, 0), runs = mapOf("self" to at(20, 23, 0)))))
+        // someone whose day turns at midnight
+        assertEquals(Tri.FALSE, eval(self, ConditionFacts(at(21, 2, 0), berlin, "self", lastRun = { at(20, 23, 0) }, dayChangeMinute = 0)))
+    }
+
+    @Test fun `today's total and recorded today follow the person's day`() {
+        // 23:00 and 01:30 are one evening; judged at 02:00 with the day turning at 04:00 both are today's
+        val entries = listOf(entry(at(20, 23, 0), i = 2), entry(at(21, 1, 30), i = 1))
+        val own = Conditions.dayOf(at(21, 2, 0), berlin)
+        assertEquals(at(20, 4, 0) to at(21, 4, 0), own)
+        assertEquals(3.0, MetricFact.of(entries, own.first, own.second).todayTotal, 0.0)
+        val midnight = Conditions.dayOf(at(21, 2, 0), berlin, dayChangeMinute = 0)
+        assertEquals(1.0, MetricFact.of(entries, midnight.first, midnight.second).todayTotal, 0.0)
+        // and after 04:00 the new day has nothing yet
+        val next = Conditions.dayOf(at(21, 4, 0), berlin)
+        assertEquals(0, MetricFact.of(entries, next.first, next.second).todayCount)
+    }
+
+    @Test fun `has run today is also known from what the routine recorded, on any device`() {
+        val r = Routine(
+            uid = "r1", name = "Evening", trigger = RoutineTrigger.Time(17, 0),
+            steps = listOf(RoutineStep.Record("s1", "m1", RecordMode.TRUE), RoutineStep.Ask("s2", "m2")), createdAt = at(2, 9, 0),
+        )
+        val (start, end) = Conditions.dayOf(now, berlin)
+        fun fired(vararg rows: Routines.FiredRow) = Routines.firedInRecord(r, mapOf("m1" to rows.toList()), start, end, berlin)
+        val slotUid = com.eumeter.app.domain.sync.SyncStamp.routineFireUid("r1", "s1", Routines.timeSlotLabel(java.time.LocalDate.of(2026, 11, 20), RoutineTrigger.Time(17, 0)))
+        val handUid = com.eumeter.app.domain.sync.SyncStamp.routineFireUid("r1", "s1", Routines.handSlotLabel(at(20, 9, 0)))
+        assertEquals(listOf("m1"), Routines.recordMetrics(r))
+        assertFalse(fired())
+        // the 17:00 slot's own row, written by any device (even after the routine was renamed)
+        assertTrue(fired(Routines.FiredRow(slotUid, "↻ Old name", at(20, 17, 0))))
+        // a run by hand (its slot cannot be listed): a routine-fire row with this routine's mark
+        assertTrue(fired(Routines.FiredRow(handUid, "↻ Evening", at(20, 9, 0))))
+        // not today; not a routine's row; another routine's row in the same metric
+        assertFalse(fired(Routines.FiredRow(handUid, "↻ Evening", at(19, 9, 0))))
+        assertFalse(fired(Routines.FiredRow("0123456789abcdef0123456789abcdef", "↻ Evening", at(20, 9, 0))))
+        assertFalse(fired(Routines.FiredRow(com.eumeter.app.domain.sync.SyncStamp.routineFireUid("r2", "s1", "h@1"), "↻ Morning", at(20, 9, 0))))
+        // a routine that records nothing leaves nothing to find: per device only
+        val asks = r.copy(steps = listOf(RoutineStep.Ask("s2", "m2")))
+        assertTrue(Routines.recordMetrics(asks).isEmpty())
+        assertFalse(Routines.firedInRecord(asks, mapOf("m2" to listOf(Routines.FiredRow(handUid, "↻ Evening", at(20, 9, 0)))), start, end, berlin))
+
+        // judged: this device never ran it, the record says it ran
+        val ran = RoutineCondition.Ran("r1")
+        val here = ConditionFacts(now, berlin, "self")
+        val elsewhere = ConditionFacts(now, berlin, "self", ranInRecord = setOf("r1"))
+        assertEquals(Tri.FALSE, Conditions.eval(ran, here))
+        assertEquals(Tri.TRUE, Conditions.eval(ran, elsewhere))
+        assertEquals(Tri.FALSE, Conditions.eval(RoutineCondition.Not(ran), elsewhere))
+        assertEquals(Tri.TRUE, Conditions.eval(RoutineCondition.Ran(null), ConditionFacts(now, berlin, "self", ranInRecord = setOf("self"))))
+    }
+
+    @Test fun `a room's session start calls every routine it names, each once`() {
+        val rules = com.eumeter.common.HouseRules().withStart(listOf("rA", "rB")).withEnd(listOf("rC", "rA"))
+        val rulesOf = { _: String -> rules }
+        val late = 30 * 60_000L
+        val t0 = 10_000_000L
+        val s = RoomCalls.Live("sess1", "room1", t0)
+        val started = RoomCalls.calls(emptyMap(), firstLook = false, now = listOf(s), rulesOf = rulesOf, at = t0 + 1_000, lateMs = late)
+        assertEquals(listOf("rA", "rB"), started.map { it.routineUid })
+        assertTrue(started.all { it.start && it.slot == "r@room1@sess1@start" })
+        // each routine's rows are its own under the one slot, so two devices following the session write the same rows
+        assertTrue(com.eumeter.app.domain.sync.SyncStamp.routineFireUid("rA", "s1", started[0].slot) != com.eumeter.app.domain.sync.SyncStamp.routineFireUid("rB", "s1", started[1].slot))
+        val look = RoomCalls.remember(listOf(s))
+        assertTrue(RoomCalls.calls(look, false, listOf(s), rulesOf, t0 + 60_000, late).isEmpty())
+        assertTrue(RoomCalls.calls(RoomCalls.decode(RoomCalls.encode(look)), true, listOf(s), rulesOf, t0 + 120_000, late).isEmpty())
+        val ended = RoomCalls.calls(look, false, emptyList(), rulesOf, t0 + 3_600_000, late)
+        assertEquals(listOf("rC", "rA"), ended.map { it.routineUid })
+        assertTrue(ended.none { it.start })
     }
 
     @Test fun `the clock hidden, and a leaf this build does not know`() {
@@ -448,5 +520,14 @@ class RoutineConditionTest {
         assertNull(Routines.notRunNote(guarded, null, holds = true, now = now, zone = berlin))            // it would run
         assertNull(Routines.notRunNote(guarded, null, holds = null, now = now, zone = berlin))            // not known yet
         assertNull(Routines.notRunNote(evening(), null, holds = false, now = now, zone = berlin))         // no condition
+        // "today" is the person's day: at 02:00, a run at 23:00 was today; and another device's run, seen in the record, counts
+        assertNull(Routines.notRunNote(guarded, at(20, 23, 0), holds = false, now = at(21, 2, 0), zone = berlin))
+        assertEquals(Routines.NOT_RUN_NOTE, Routines.notRunNote(guarded, at(20, 23, 0), holds = false, now = at(21, 2, 0), zone = berlin, dayChangeMinute = 0))
+        assertNull(Routines.notRunNote(guarded, null, holds = false, now = now, zone = berlin, ranInRecord = true))
+        // the tile's own line: "Ran 23:00" at 02:00 the same night, "Ran yesterday" once the day has turned at 04:00
+        assertEquals("Ran 23:00", RoutineRuns.label(at(20, 23, 0), at(21, 2, 0), berlin, dayChangeMinute = 240))
+        assertEquals("Ran today", RoutineRuns.label(at(20, 23, 0), at(21, 2, 0), berlin, clock = false, dayChangeMinute = 240))
+        assertEquals("Ran yesterday 23:00", RoutineRuns.label(at(20, 23, 0), at(21, 4, 0), berlin, dayChangeMinute = 240))
+        assertEquals("Ran yesterday 23:00", RoutineRuns.label(at(20, 23, 0), at(21, 2, 0), berlin, dayChangeMinute = 0))
     }
 }

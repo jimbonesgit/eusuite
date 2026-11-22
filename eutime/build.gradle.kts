@@ -73,6 +73,8 @@ android {
     buildFeatures { compose = true }
     // the family look (eu-look/kotlin), compiled as source like every family app
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+    // the phone's one host for the family's own status bar while the clock is hidden (EuClockBar)
+    sourceSets["main"].kotlin.srcDir("../eu-look/android")
     // ONE ALARM, ONE EDITOR (Jim, 2026-11-20: alarms "are shared and the
     // same … dont want duplicating work"): eumeter's own time vocabulary and
     // alarm/timer fields (ui-core time/ + reminder/, the schedule rows they

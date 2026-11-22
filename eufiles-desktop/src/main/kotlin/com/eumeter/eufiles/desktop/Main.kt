@@ -66,6 +66,8 @@ fun main(args: Array<String>) {
     }
     // this app's own "Tones follow the day and seasons" (eu-desk TonesPref; eumeter may set it for all)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eufiles") { com.eumeter.look.EuTide.enabled = it }
+    // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
+    com.eumeter.desk.DeskClock.follow()
     run(args)
 }
 
@@ -102,9 +104,12 @@ private fun run(args: Array<String>) = application {
         }
         com.eumeter.look.EuFamily(isSystemInDarkTheme()) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
+                com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.fillMaxSize()) { FilesManager(host, start = placeArg(args)?.let { com.eumeter.ui.filesmanager.Loc(it.root, it.path.substringBeforeLast('/', "")) } ?: linkArg(args) ?: startLoc(args),
                         open = handedFolder.value, onOpened = { handedFolder.value = null }) }
+                }
                 }
                 OpenWithDialog(host)
             }

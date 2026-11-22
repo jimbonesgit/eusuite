@@ -81,7 +81,8 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalDark provides dark, LocalHost provides host) {
                 EuFamily(dark) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        App(store, resumed, wanted, onWantedTaken = { wanted = null })
+                        // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
+                        com.eumeter.look.EuClockBar(window) { App(store, resumed, wanted, onWantedTaken = { wanted = null }) }
                     }
                 }
             }

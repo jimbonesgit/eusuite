@@ -224,6 +224,12 @@ fun momentShort(context: Context, t: Long): String {
 
 fun momentLabel(context: Context, t: Long): String {
     val time = DateFormat.getTimeFormat(context).format(Date(t))
+    // the clock hidden (eu-look EuClock; docs/FAMILY_UI.md §15): the day, not the time (the chooser itself still names its times)
+    if (com.eumeter.look.EuClock.hidden) return when {
+        android.text.format.DateUtils.isToday(t) -> "later today"
+        android.text.format.DateUtils.isToday(t - android.text.format.DateUtils.DAY_IN_MILLIS) -> "tomorrow"
+        else -> DateFormat.format("EEE d MMM", t).toString()
+    }
     return when {
         android.text.format.DateUtils.isToday(t) -> time
         android.text.format.DateUtils.isToday(t - android.text.format.DateUtils.DAY_IN_MILLIS) -> "tomorrow $time"

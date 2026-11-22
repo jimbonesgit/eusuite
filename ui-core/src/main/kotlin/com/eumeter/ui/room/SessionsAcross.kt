@@ -163,6 +163,8 @@ object SessionsAcross {
         val age = now - lastSyncAt
         if (age < SYNC_GAP_MS) return null
         val mins = age / 60_000L
+        // the clock hidden (EuClock): under a day, how long ago is the hour
+        if (mins < 24 * 60 && com.eumeter.look.EuClock.hidden) return "Last synced a while ago"
         return when {
             mins < 60 -> "Last synced $mins min ago"
             mins < 48 * 60 -> "Last synced ${mins / 60} h ago"

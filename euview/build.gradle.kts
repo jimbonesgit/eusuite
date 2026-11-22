@@ -71,6 +71,8 @@ android {
     sourceSets["main"].kotlin.srcDir("../ui-core/src/main/kotlin/com/eumeter/ui/files")
     // the family look (eu-look/kotlin), used by the viewers
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+    // the phone's one host for the family's own status bar while the clock is hidden (EuClockBar)
+    sourceSets["main"].kotlin.srcDir("../eu-look/android")
     sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/sharedNoteMarkdown"))
     // THE UPSTREAM ENGINES (pdf.js, foliate-js; docs/EUVIEW.md "Engines"): fetched at pinned releases by
     // euview/fetch.sh into ../euview-engines, beside the repo, never committed. Shipped when present; when

@@ -30,7 +30,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.dayKeyOf
-import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.showAt
 import com.eumeter.desktop.model.intOrNull
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.rowUid
@@ -131,7 +131,7 @@ fun PulseScreen(store: DesktopStore) {
                             // The DATE as well as the time: once the list is
                             // the whole record rather than today, "14:20" on
                             // its own says nothing about which day.
-                            Text(formatAt(p.timestampMs, p.intOrNull("tzOffsetMin")),
+                            Text(showAt(p.timestampMs, p.intOrNull("tzOffsetMin")),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             p.strOrNull("note")?.let {

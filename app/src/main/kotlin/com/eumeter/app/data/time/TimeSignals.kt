@@ -472,7 +472,8 @@ fun buildAlarmNotification(
     val builder = NotificationCompat.Builder(context, ALARM_CHANNEL_ID)
         .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
         .setContentTitle(metricName)
-        .setContentText(message?.takeIf { it.isNotBlank() } ?: "Alarm $timeLabel")
+        // the clock hidden (eu-common HiddenClock): the WORDS only; nothing about how or when it rings changes
+        .setContentText(message?.takeIf { it.isNotBlank() } ?: ("Alarm" + com.eumeter.common.HiddenClock.phrase(" $timeLabel")))
         .setContentIntent(ringScreen)
         .setFullScreenIntent(ringScreen, true)
         // A RINGING ALARM CANNOT BE SWIPED AWAY: it stays until Off, a
@@ -578,7 +579,8 @@ fun postSnoozedNotification(
     val builder = NotificationCompat.Builder(context, ALARM_SNOOZED_CHANNEL_ID)
         .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
         .setContentTitle(metricName)
-        .setContentText("Snoozed until $untilLabel")
+        // the clock hidden (eu-common HiddenClock): the words only
+        .setContentText("Snoozed" + com.eumeter.common.HiddenClock.phrase(" until $untilLabel"))
         .setContentIntent(alarmScreenIntent(context, metricId))
         // Like the ring it stands in for, it cannot be swiped away: it
         // goes when the alarm is answered or rings again.

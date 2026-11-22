@@ -377,9 +377,10 @@ fun RandomFields(
             }
     }
     Spacer(Modifier.height(2.dp))
-    val next = remember(item.randomFrom, item.randomTo, item.randomSeed, item.randomEach) {
+    val clockHidden = com.eumeter.look.EuClock.hidden
+    val next = remember(item.randomFrom, item.randomTo, item.randomSeed, item.randomEach, clockHidden) {
         item.toSpec()?.nextAt(System.currentTimeMillis())?.let {
-            java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))
+            java.text.SimpleDateFormat(if (clockHidden) "EEE" else "EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))
         }
     }
     Text(
@@ -462,6 +463,12 @@ fun scheduleSummary(item: AlarmEditItem): String {
         "MON" to "Mo", "TUE" to "Tu", "WED" to "We", "THU" to "Th",
         "FRI" to "Fr", "SAT" to "Sa", "SUN" to "Su",
     )
+    // the clock hidden (EuClock): a list says how often, never at what time (the editor's own field still shows it)
+    if (com.eumeter.look.EuClock.hidden) return when (item.type) {
+        "none", "once" -> if (item.date.isBlank()) "" else isoDateLabel(item.date)
+        "random" -> "Random" + when (item.randomEach) { "week" -> ", new each week"; "month" -> ", new each month"; else -> "" }
+        else -> repeatLabel(item)
+    }
     return when (item.type) {
         "none"    -> if (item.date.isBlank()) "" else isoDateLabel(item.date)
         "once"    -> if (item.date.isBlank()) "At ${item.time}"

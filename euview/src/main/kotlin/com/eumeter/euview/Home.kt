@@ -420,4 +420,6 @@ internal fun sizeLabel(b: Long): String = when {
 }
 
 internal fun relativeTime(at: Long): String =
+    // the clock hidden (eu-look EuClock): under a day, how long ago is the hour; "today" stands for it
+    if (com.eumeter.look.EuClock.hidden && System.currentTimeMillis() - at < android.text.format.DateUtils.DAY_IN_MILLIS) "today" else
     android.text.format.DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()

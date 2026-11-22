@@ -52,7 +52,7 @@ sealed class RoutineCondition {
         override val raw: String? = null,
     ) : RoutineCondition()
 
-    /** The routine [routineUid] (this one when null) has run today on this device. */
+    /** The routine [routineUid] (this one when null) has run today: on this device, or on any by what it recorded. */
     data class Ran(val routineUid: String?, override val raw: String? = null) : RoutineCondition()
 
     /** eumeter's clock is hidden right now (ui-core ClockHide). */
@@ -146,14 +146,24 @@ class ConditionFacts(
     /** When a routine last ran on this device (RoutineRuns), or null. */
     val lastRun: (String) -> Long? = { null },
     val clockHidden: Boolean? = null,
+    /** When the person's day turns (the record's day-change setting; eu-common FamilyDay): what "today" means. */
+    val dayChangeMinute: Int = com.eumeter.common.FamilyDay.DEFAULT_MINUTE,
+    /**
+     * The routines the RECORD shows ran today, on any device: one of their
+     * Record steps' rows is there ([Routines.firedInRecord]). A routine
+     * that records nothing can only be known from [lastRun], per device.
+     */
+    val ranInRecord: Set<String> = emptySet(),
 )
 
 object Conditions {
-    /** The local calendar day of [at]: [start, end). "Today" for every condition. */
-    fun dayOf(at: Long, zone: ZoneId): Pair<Long, Long> {
-        val d = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
-        return d.atStartOfDay(zone).toInstant().toEpochMilli() to d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-    }
+    /**
+     * The person's day [at] falls in, as [start, end): "today" for every
+     * condition. Their day turns at the record's day-change time (04:00
+     * unless they set another), not at midnight: eu-common FamilyDay.
+     */
+    fun dayOf(at: Long, zone: ZoneId, dayChangeMinute: Int = com.eumeter.common.FamilyDay.DEFAULT_MINUTE): Pair<Long, Long> =
+        com.eumeter.common.FamilyDay.boundsAt(at, zone, dayChangeMinute)
 
     // ── Judging ───────────────────────────────────────────────────────────
 
@@ -197,9 +207,11 @@ object Conditions {
         // a metric that is not in the general record here (deleted, archived, a room's) cannot be judged at all
         is RoutineCondition.Metric -> f.metrics[c.metricUid]?.let { metric(c, it) } ?: Tri.UNKNOWN
         is RoutineCondition.Ran -> {
-            val last = f.lastRun(c.routineUid ?: f.selfUid)
-            val (start, end) = dayOf(f.at, f.zone)
-            tri(last != null && last >= start && last < end)
+            val uid = c.routineUid ?: f.selfUid
+            val last = f.lastRun(uid)
+            val (start, end) = dayOf(f.at, f.zone, f.dayChangeMinute)
+            // here, by this device's own list; or anywhere, by what it recorded today
+            tri((last != null && last >= start && last < end) || uid in f.ranInRecord)
         }
         is RoutineCondition.ClockHidden -> f.clockHidden?.let(::tri) ?: Tri.UNKNOWN
         is RoutineCondition.Unknown -> Tri.UNKNOWN

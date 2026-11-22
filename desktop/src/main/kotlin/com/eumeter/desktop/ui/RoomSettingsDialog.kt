@@ -327,7 +327,7 @@ internal fun RoomSettingsDialog(
                                 "change from anyone in it." +
                                 (newest?.let { o ->
                                     "\nNewest arrangement: ${store.displayNameFor(o.optString("writerId"))} · " +
-                                        java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
+                                        java.text.SimpleDateFormat(com.eumeter.look.EuClock.pattern("MMM d, HH:mm", "MMM d"), java.util.Locale.getDefault())
                                             .format(java.util.Date(com.eumeter.app.domain.sync.MergeCore.stampOf(o)))
                                 } ?: ""),
                             style = MaterialTheme.typography.bodySmall,

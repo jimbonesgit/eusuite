@@ -70,7 +70,8 @@ object NoteElsewhere {
         }
         val device = who?.takeIf { it.isNotBlank() } ?: "another device"
         val tail = lastSynced?.let { " · ${it.replaceFirstChar { c -> c.lowercase() }}" } ?: ""
-        return "Also open in a session on $device (written $ago)$tail"
+        // the clock hidden (EuClock): how long ago it was written is the hour, with any clock seen later
+        return "Also open in a session on $device" + com.eumeter.look.EuClock.ago(" (written $ago)") + "$tail"
     }
 
     // ── Asked once (per note per session), on this device, this run ─────

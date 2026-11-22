@@ -110,6 +110,8 @@ android {
             kotlin.srcDir("../ui-core/src/phone/kotlin")
             // the family look (eu-look), which ui-core's screens use
             kotlin.srcDir("../eu-look/kotlin")
+            // the phone's one host for the family's own status bar while the clock is hidden (EuClockBar)
+            kotlin.srcDir("../eu-look/android")
         }
     }
 }

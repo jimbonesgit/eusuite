@@ -292,9 +292,10 @@ fun QuietScheduleFields(
         // a random window says its own next moment). The engine's own reading
         // of the schedule (AlarmSpec.nextAt), so the line and the ring agree.
         if (item.type != "random") {
-            val next = remember(item) {
+            val clockHidden = com.eumeter.look.EuClock.hidden
+            val next = remember(item, clockHidden) {
                 item.toSpec()?.nextAt(System.currentTimeMillis())?.let {
-                    java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))
+                    java.text.SimpleDateFormat(if (clockHidden) "EEE d MMM" else "EEE d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))
                 }
             }
             if (next != null) Text(

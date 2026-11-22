@@ -35,7 +35,8 @@ import com.eumeter.look.EuSwitchRow
  * "without asking" for that app from now on. Not now = nothing written.
  */
 
-private val whenFmt = java.text.SimpleDateFormat("EEE d MMM, HH:mm")
+// the clock hidden (EuClock): the day alone
+private val whenFmt get() = java.text.SimpleDateFormat(com.eumeter.look.EuClock.pattern("EEE d MMM, HH:mm", "EEE d MMM"))
 
 @Composable
 fun CaptureAskHost(store: DesktopStore) {

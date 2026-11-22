@@ -73,6 +73,8 @@ object EusyncRooms {
                 else -> "carried ${mins / (60 * 24)} days ago"
             }
         } else "not carried yet"
-        return "Shared through eusync on $where — $role · $ago"
+        // the clock hidden (EuClock): under two days, how long ago is the hour
+        val coarse = c.lastSyncAt <= 0L || System.currentTimeMillis() - c.lastSyncAt >= 48 * 3_600_000L
+        return "Shared through eusync on $where — $role" + com.eumeter.look.EuClock.ago(" · $ago", coarse = coarse)
     }
 }

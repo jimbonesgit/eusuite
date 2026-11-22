@@ -329,6 +329,8 @@ private fun agoText(ms: Long): String {
     val mins = delta / 60_000
     val hours = mins / 60
     val days = hours / 24
+    // the clock hidden (eu-look EuClock): under a day, how long ago is the hour; "today" stands for it
+    if (hours < 24 && com.eumeter.look.EuClock.hidden) return "today"
     return when {
         delta < 0 -> "just now"
         mins < 2 -> "just now"

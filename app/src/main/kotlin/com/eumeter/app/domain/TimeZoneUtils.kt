@@ -65,6 +65,18 @@ fun offsetLabel(offsetMin: Int): String {
     return "%s%02d:%02d".format(sign, a / 60, a % 60)
 }
 
+/**
+ * FOR SCREENS (never an export or a file: those use [formatAtRecordedOffset]
+ * and always carry the time): the same words, or the date alone
+ * ([dateOnly]) while the clock is hidden (eu-look EuClock; docs/FAMILY_UI.md §15).
+ */
+fun showAtRecordedOffset(
+    ts: Long,
+    offsetMin: Int?,
+    pattern: String = "yyyy-MM-dd HH:mm:ss",
+    dateOnly: String = "yyyy-MM-dd",
+): String = formatAtRecordedOffset(ts, offsetMin, com.eumeter.look.EuClock.pattern(pattern, dateOnly))
+
 fun formatAtRecordedOffset(
     ts: Long,
     offsetMin: Int?,

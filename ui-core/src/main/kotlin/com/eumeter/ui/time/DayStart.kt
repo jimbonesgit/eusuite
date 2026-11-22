@@ -13,6 +13,17 @@ object DayStart {
 
     /** Accepts "HH:mm"; anything else leaves the value as it was. */
     fun set(hhmm: String?) {
-        hhmmToMinutes(hhmm ?: return)?.let { minuteOfDay = it }
+        val m = hhmmToMinutes(hhmm ?: return) ?: return
+        // the family's one rule reads it too (eu-common FamilyDay)
+        com.eumeter.common.FamilyDay.follow(m)
+        if (m == minuteOfDay) return
+        minuteOfDay = m
+        listeners.forEach { l -> runCatching { l(m) } }
     }
+
+    /**
+     * Told when the day change moved (each app: tell the family, whose own
+     * "today" follows it: eu-common FamilyDay, FamilyContext.dayChangeMinute).
+     */
+    val listeners = java.util.concurrent.CopyOnWriteArrayList<(Int) -> Unit>()
 }

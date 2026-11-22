@@ -790,3 +790,79 @@ chip stack would sit under that window).
 | eumessages desktop | "Marked N read \| Undo" | `Selecting.kt` | (a) |
 | eumessages desktop | inbox filter `Chip`, link status line | `Main.kt`, `Link.kt` | (c) filters (§12: Jim's call), status line |
 | everywhere | `FilterChip` rows, euweather `Pill` / `ModelChip`, `StatChip`, euview `SpeedChip`, `EditPickBar` size chips | | (c) choices and figures |
+
+## 15. Times of day, and hiding them
+
+Jim, 2026-11-22: "when time is hidden i mean hidden across all apps, all
+all." eumeter decides when the clock is hidden (a room's rule, a routine's
+step: docs/ROUTINES.md §11.4). While it is, **no family surface shows a
+time of day**, and no app has a setting of its own for it.
+
+### The one rule
+
+Every place that prints a time of day asks the same helper before it does;
+no screen has an `if` of its own.
+
+| Helper | For | While hidden |
+|---|---|---|
+| `EuClock.time(text)` | a time in a slot of its own: a clock face, a column, a tile's value | "–:–" (the slot stays, and it is plain a time is withheld) |
+| `EuClock.phrase(text)` | a time inside a line of other words ("· rings at 14:05") | nothing; the line is written to read whole without it |
+| `EuClock.dateTime(date, time)`, `EuClock.pattern(with, dateOnly)` | a date with its time | the date alone |
+| `EuClock.ago(text)` | "5 minutes ago", "in 2 hours" | gone, or "today"; a day or more ("3 days ago", "yesterday") stays |
+
+`EuClock` (eu-look) is the Compose face: reading it makes a screen redraw
+when the state changes. The rule and the state are `HiddenClock` (eu-common,
+plain Kotlin), which code with no screen calls directly (a notification's
+words, a widget).
+
+### What counts
+
+- **Hidden:** a clock reading; a time inside a date-time; an age or a wait
+  under a day (with any later glimpse of a clock it *is* the hour); a time
+  set earlier, where it is merely listed (an alarm's 07:30 on its tile or in
+  a list, a routine's "at 09:00", a message's "answer later" time); a strip
+  or dial that draws the day's hours (eutime's "next 24 hours", the hands of
+  its clock face, the hour labels under euweather's graph).
+- **Stays:** dates ("today", "3 Mar", "Tue"); durations and counters (time
+  left on a timer or a block, a stopwatch, a session's length, a video's
+  position, a one-time code's seconds); an offset between zones ("3 h
+  ahead"); and **a time the person is setting**, in the field where they set
+  it (an alarm's time picker, an entry's time button, a "later" chooser):
+  they chose it, and a blank field cannot be used.
+- **Never touched:** what is *recorded*. Entries, exports, history notes,
+  backups and logs keep their times exactly; only what a screen prints
+  changes. Alarms and timers ring as ever.
+
+### How every app learns it
+
+- **Phone:** eumeter's FamilyContext (`hideClockNow`, `hideClockUntil`),
+  the word the family already uses for rooms. eu-seam `ClockFollow` is
+  started by the family door every app has: it hears eumeter's broadcast
+  while the process lives, asks eumeter's `context` when one of the app's
+  screens comes to the front, and keeps the last word (with its end) for
+  what is drawn with no screen open. No process is woken for it. Without
+  eumeter installed nothing is hidden.
+- **Desktop:** eumeter writes `$XDG_RUNTIME_DIR/eu/context.json`; eu-desk
+  `DeskClock.follow()` (one line in each app's `main`) reads it every few
+  seconds and believes "hidden" only while a running eumeter confirms it.
+  The desktop's own panel clock is the system's and stays.
+- A set end (a routine's step) travels with the word, so every app shows
+  the time again on time with nobody to tell it.
+
+### The bar, and the way back
+
+On the phone, while the clock is hidden each family app hides Android's
+status bar over its own window and draws the family's (`EuStatusStrip`:
+signal, Wi-Fi, battery; no time, no notification icons) through ONE host,
+`EuClockBar` (eu-look/android, compiled as source by every phone app). At
+its start it says "Clock hidden"; a tap offers **Show the clock**, which
+asks eumeter (`show-clock`) and brings the time back everywhere. On the
+desktop the same words are one slim line above the window's content
+(`EuClockNote`). eumeter's gear has it too. Never a trap.
+
+### Outside the rule
+
+The layer apps (eubrowser, eumail, euoffice) are other people's code: times
+inside their own screens stay, and the option that covers the system's
+clock says so. eumaps' web app does not follow yet (it would need the
+state passed into the page). What Android itself draws is §11.4's subject.

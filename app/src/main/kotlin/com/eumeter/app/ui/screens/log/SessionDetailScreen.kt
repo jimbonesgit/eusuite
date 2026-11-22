@@ -236,9 +236,10 @@ fun SessionDetailScreen(
         }
 
         // ── Header facts ─────────────────────────────────────────────────
-        val started = formatAtRecordedOffset(sess.startedAt, sess.tzOffsetMin, "yyyy-MM-dd HH:mm")
+        // the clock hidden (EuClock): the day and the length, not the times
+        val started = com.eumeter.app.domain.showAtRecordedOffset(sess.startedAt, sess.tzOffsetMin, "yyyy-MM-dd HH:mm")
             .substringBeforeLast(' ')
-        val ended = sess.endedAt?.let {
+        val ended = sess.endedAt?.takeIf { !com.eumeter.look.EuClock.hidden }?.let {
             formatAtRecordedOffset(it, sess.tzOffsetMin, "HH:mm").substringBeforeLast(' ')
         }
         val durMs = sess.endedAt?.let { (it - sess.startedAt - sess.pausedAccumMs).coerceAtLeast(0L) }
@@ -461,7 +462,7 @@ fun SessionDetailScreen(
 }
 
 internal fun captureTime(ts: Long, tzOffsetMin: Int?): String =
-    formatAtRecordedOffset(ts, tzOffsetMin, "HH:mm:ss").substringBeforeLast(' ')
+    com.eumeter.look.EuClock.time(formatAtRecordedOffset(ts, tzOffsetMin, "HH:mm:ss").substringBeforeLast(' '))
 
 @Composable
 private fun SessionEntryRow(

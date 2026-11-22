@@ -697,7 +697,9 @@ private fun HistorySection(model: LockModel, h: EntryHistory) {
         IconLabel(Icons.Outlined.History, (if (open) "Hide" else "Show") + " history (${counted(h.versions.size, "version", "versions")})")
     }
     if (!open) return
-    val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    // the clock hidden (eu-look EuClock; docs/FAMILY_UI.md §15): the day a version was made, not its time
+    val clockHidden = com.eumeter.look.EuClock.hidden
+    val fmt = remember(clockHidden) { if (clockHidden) DateFormat.getDateInstance(DateFormat.MEDIUM) else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
     h.versions.asReversed().forEachIndexed { i, v ->
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp)).padding(10.dp)) {
             SelectionContainer {

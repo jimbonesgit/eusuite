@@ -57,6 +57,17 @@ fun formatAt(epochMs: Long, tzOffsetMin: Int?, pattern: String = "yyyy-MM-dd HH:
         .format(Instant.ofEpochMilli(epochMs).atZone(zone))
 }
 
+/**
+ * FOR SCREENS: [formatAt], or the date alone while the clock is hidden
+ * (eu-look EuClock; docs/FAMILY_UI.md §15); a pattern that is only a time
+ * shows "–:–".
+ */
+fun showAt(epochMs: Long, tzOffsetMin: Int?, pattern: String = "yyyy-MM-dd HH:mm"): String {
+    if (!com.eumeter.look.EuClock.hidden) return formatAt(epochMs, tzOffsetMin, pattern)
+    val date = com.eumeter.common.HiddenClock.dateOnly(pattern)
+    return if (date.isBlank()) com.eumeter.common.HiddenClock.DASH else formatAt(epochMs, tzOffsetMin, date)
+}
+
 fun dayKeyOf(epochMs: Long, tzOffsetMin: Int?): String = formatAt(epochMs, tzOffsetMin, "yyyy-MM-dd")
 
 /** Current-capture timezone stamps for new rows. */

@@ -85,6 +85,8 @@ android {
     // (the family's Compose code is shared as source: JetBrains and AndroidX
     // Compose jars collide). Plain Compose + Material, nothing else of eumeter's.
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+    // the phone's one host for the family's own status bar while the clock is hidden (EuClockBar)
+    sourceSets["main"].kotlin.srcDir("../eu-look/android")
 }
 
 // eumeter's grid and its EDIT MODE (Jim, 2026-11-20: "why are not all the grids sharing the code"): the people grid

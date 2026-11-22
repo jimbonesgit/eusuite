@@ -76,7 +76,7 @@ class ClockCoverTest {
     }
 
     @Test fun byHandOnlyOverAStatusBarThatShows() {
-        val hand = ByHand(Side.LEFT, 64)
+        val hand = ByHand(Side.LEFT, 64, icons = false)
         // an app with the status bar: the left end, from the bar's own padding
         assertEquals(listOf(Box(24, 0, 216, 72)), ClockCover.place(scr, listOf(bar, app, nav), emptyList(), everFound = false, keyguard = false, hand = hand))
         // no status bar (full screen): nothing
@@ -88,15 +88,67 @@ class ClockCoverTest {
 
     @Test fun byHandSitsAtTheChosenEndAndInsideTheBar() {
         val b = bar.bounds
-        assertEquals(Box(864, 0, 1056, 72), ClockCover.byHand(b, ByHand(Side.RIGHT, 64), scr))
-        assertEquals(Box(444, 0, 636, 72), ClockCover.byHand(b, ByHand(Side.MIDDLE, 64), scr))
+        assertEquals(Box(864, 0, 1056, 72), ClockCover.byHand(b, ByHand(Side.RIGHT, 64, icons = false), scr))
+        assertEquals(Box(444, 0, 636, 72), ClockCover.byHand(b, ByHand(Side.MIDDLE, 64, icons = false), scr))
         // turned on its side: the bar is wider, the cover keeps its end
         val wide = Box(0, 0, 2400, 72)
-        assertEquals(Box(2184, 0, 2376, 72), ClockCover.byHand(wide, ByHand(Side.RIGHT, 64), Screen(2400, 1080, 72, 3f)))
+        assertEquals(Box(2184, 0, 2376, 72), ClockCover.byHand(wide, ByHand(Side.RIGHT, 64, icons = false), Screen(2400, 1080, 72, 3f)))
         // never wider than allowed, never outside the bar
-        val huge = ClockCover.byHand(b, ByHand(Side.LEFT, 900), scr)
+        val huge = ClockCover.byHand(b, ByHand(Side.LEFT, 900, icons = false), scr)
         assertEquals(ClockCover.MAX_WIDTH_DP * 3, huge.width)
         assertTrue(huge.left >= 0 && huge.right <= 1080)
+    }
+
+    // ── the notification icons beside the clock (Jim, 2026-11-22: "also dont want") ──
+
+    private val iconArea = Box(180, 0, 700, 72)          // a stock bar: the icon area runs from the clock to the status icons
+    private val statusIcons = Box(760, 0, 1040, 72)
+
+    @Test fun theBarCoverRunsFromTheClockOverTheIconsAndStopsBeforeTheStatusIcons() {
+        assertEquals(Box(48, 9, 700, 63), ClockCover.barCover(barClock, listOf(iconArea), listOf(statusIcons), scr))
+        // an icon area that reaches under the status icons is cut back, with a gap
+        val greedy = Box(180, 0, 1080, 72)
+        val out = ClockCover.barCover(barClock, listOf(greedy), listOf(statusIcons), scr)
+        assertEquals(Box(48, 9, 760 - 18, 63), out)
+        // and through covers() it is one patch, still clear of signal and battery
+        val drawn = ClockCover.covers(listOf(out), scr).single()
+        assertTrue(drawn.right < statusIcons.left)
+        assertTrue(drawn.left <= barClock.left && drawn.right >= barClock.right)
+    }
+
+    @Test fun aClockAtTheRightOrInTheMiddleIsTheSameCase() {
+        // clock right, icons to its left, status icons at the far left
+        val rightClock = Box(900, 9, 1020, 63)
+        val leftStatus = Box(40, 0, 300, 72)
+        assertEquals(Box(300 + 18, 9, 1020, 63), ClockCover.barCover(rightClock, listOf(Box(200, 0, 900, 72)), listOf(leftStatus), scr))
+        // clock in the middle, icons left of it, status icons right of it: the right side is untouched
+        val midClock = Box(480, 9, 600, 63)
+        val out = ClockCover.barCover(midClock, listOf(Box(24, 0, 480, 72)), listOf(statusIcons), scr)
+        assertEquals(Box(24, 9, 600, 63), out)
+    }
+
+    @Test fun withNoStatusIconsNamedTheCoverKeepsToTheClocksHalf() {
+        val greedy = Box(180, 0, 1080, 72)
+        assertEquals(Box(48, 9, 540, 63), ClockCover.barCover(barClock, listOf(greedy), emptyList(), scr))
+        val rightClock = Box(900, 9, 1020, 63)
+        assertEquals(Box(540, 9, 1020, 63), ClockCover.barCover(rightClock, listOf(Box(0, 0, 900, 72)), emptyList(), scr))
+        // a centred clock: its start side only, never past the clock
+        val midClock = Box(480, 9, 600, 63)
+        assertEquals(Box(0, 9, 600, 63), ClockCover.barCover(midClock, listOf(Box(0, 0, 1080, 72)), emptyList(), scr))
+    }
+
+    @Test fun theClockAloneWhenTheIconAreaCannotBeTrusted() {
+        // none named; one that is not a strip in the bar; a status icon lying over the clock itself
+        assertEquals(barClock, ClockCover.barCover(barClock, emptyList(), listOf(statusIcons), scr))
+        assertEquals(barClock, ClockCover.barCover(barClock, listOf(Box(0, 0, 1080, 2400)), listOf(statusIcons), scr))
+        assertEquals(barClock, ClockCover.barCover(barClock, listOf(iconArea), listOf(Box(100, 0, 300, 72)), scr))
+    }
+
+    @Test fun byHandTheIconsBesideTheClockRunToTheMiddle() {
+        val b = bar.bounds
+        assertEquals(Box(24, 0, 540, 72), ClockCover.byHand(b, ByHand(Side.LEFT, 64, icons = true), scr))
+        assertEquals(Box(540, 0, 1056, 72), ClockCover.byHand(b, ByHand(Side.RIGHT, 64, icons = true), scr))
+        assertEquals(Box(24, 0, 636, 72), ClockCover.byHand(b, ByHand(Side.MIDDLE, 64, icons = true), scr))
     }
 
     @Test fun widerAndNarrowerStayWithinBounds() {

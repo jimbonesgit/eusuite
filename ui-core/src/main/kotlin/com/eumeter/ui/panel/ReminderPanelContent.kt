@@ -174,7 +174,8 @@ fun ReminderPanelContent(
                         text  = when {
                             item.schedules.isEmpty() -> ""
                             !item.armed    -> "off · tap to arm"
-                            nextAt != null -> "in ${formatWaitShort(nextAt - now)} · " + timeFmt.format(Date(nextAt))
+                            // the clock hidden (EuClock): neither the time nor how long until it
+                            nextAt != null -> if (com.eumeter.look.EuClock.hidden) "coming up" else "in ${formatWaitShort(nextAt - now)} · " + timeFmt.format(Date(nextAt))
                             else           -> "nothing coming up"
                         },
                         style = MaterialTheme.typography.labelSmall,
@@ -229,8 +230,8 @@ fun ReminderPanelContent(
                             !hasTime       -> ""
                             !item.armed    -> "off"
                             nextAt != null ->
-                                if (nextAt - now < 24 * 3_600_000L) timeFmt.format(Date(nextAt))
-                                else dayFmt.format(Date(nextAt))
+                                if (nextAt - now < 24 * 3_600_000L) com.eumeter.look.EuClock.time(timeFmt.format(Date(nextAt)))
+                                else if (com.eumeter.look.EuClock.hidden) SimpleDateFormat("EEE", Locale.US).format(Date(nextAt)) else dayFmt.format(Date(nextAt))
                             else           -> "—"
                         }
                         if (right.isNotEmpty()) Text(

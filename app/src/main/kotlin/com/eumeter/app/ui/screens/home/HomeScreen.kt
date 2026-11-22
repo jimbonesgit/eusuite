@@ -6189,7 +6189,7 @@ private fun RoomSettingsDialog(
                                 "change from anyone in it." +
                                 (newest?.let { o ->
                                     "\nNewest arrangement: ${o.by ?: "another participant"} · " +
-                                        java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
+                                        java.text.SimpleDateFormat(com.eumeter.look.EuClock.pattern("MMM d, HH:mm", "MMM d"), java.util.Locale.getDefault())
                                             .format(java.util.Date(o.updatedAt))
                                 } ?: ""),
                             style = MaterialTheme.typography.bodySmall,
@@ -6330,7 +6330,7 @@ private fun RoomSettingsDialog(
                             }
                         }.getOrDefault("unreadable config")
                         val at = room.updatedAt.takeIf { it > 0L }?.let {
-                            java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))
+                            java.text.SimpleDateFormat(com.eumeter.look.EuClock.pattern("EEE HH:mm", "EEE"), java.util.Locale.getDefault()).format(java.util.Date(it))
                         } ?: "unknown time"
                         val by = room.writerId.takeIf { it.isNotBlank() }?.take(8) ?: "unknown writer"
                         "Stored: $stored · written $at by $by" +

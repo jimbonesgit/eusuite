@@ -83,8 +83,11 @@ class EufilesActivity : ComponentActivity() {
         setContent {
             com.eumeter.look.EuFamily(isSystemInDarkTheme()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Box(Modifier.safeDrawingPadding()) {
-                        FilesManager(host, start = start, open = handed, onOpened = { handed = null }, openInTab = false)
+                    // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
+                    com.eumeter.look.EuClockBar(window) {
+                        Box(Modifier.safeDrawingPadding()) {
+                            FilesManager(host, start = start, open = handed, onOpened = { handed = null }, openInTab = false)
+                        }
                     }
                     // THE ONE CONSENT, when eufiles can already reach the folder by path
                     askConnectPath?.let { path ->

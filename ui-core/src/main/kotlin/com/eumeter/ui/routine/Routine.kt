@@ -591,7 +591,8 @@ object Routines {
 
     /** One line for a list: "17:00 every day", "When Wake up is turned off". */
     fun describe(t: RoutineTrigger, alarmName: (String) -> String?): String = when (t) {
-        is RoutineTrigger.Time -> "${t.hhmm} ${daysLabel(t.days)}"
+        // the clock hidden (EuClock): a list says which days, never at what time (the editor's own field still shows it)
+        is RoutineTrigger.Time -> (com.eumeter.look.EuClock.phrase(t.hhmm + " ") + daysLabel(t.days))
         is RoutineTrigger.Alarm -> if (t.alarmUid == null) "When any alarm is turned off"
             else "When ${alarmName(t.alarmUid) ?: "an alarm"} is turned off"
         is RoutineTrigger.Family -> familyLine(t)
@@ -704,11 +705,50 @@ object Routines {
      * and the condition does not hold right now ([holds]; null = not known
      * yet). Computed when shown. A routine that did not run records nothing.
      */
-    fun notRunNote(r: Routine, lastRun: Long?, holds: Boolean?, now: Long, zone: ZoneId): String? {
-        if (r.onlyIf == null || holds != false) return null
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        if (lastRun != null && lastRun > 0 && Instant.ofEpochMilli(lastRun).atZone(zone).toLocalDate() == today) return null
+    fun notRunNote(
+        r: Routine, lastRun: Long?, holds: Boolean?, now: Long, zone: ZoneId,
+        /** When the person's day turns (eu-common FamilyDay): "today" is theirs, not midnight's. */
+        dayChangeMinute: Int = com.eumeter.common.FamilyDay.DEFAULT_MINUTE,
+        /** The record shows it ran today on some device ([firedInRecord]). */
+        ranInRecord: Boolean = false,
+    ): String? {
+        if (r.onlyIf == null || holds != false || ranInRecord) return null
+        if (lastRun != null && lastRun > 0 && com.eumeter.common.FamilyDay.sameDay(lastRun, now, zone, dayChangeMinute)) return null
         return NOT_RUN_NOTE
+    }
+
+    // ── "Has run today", from the record (§11.2) ──────────────────────────
+
+    /** An entry as [firedInRecord] needs it. */
+    data class FiredRow(val uid: String, val note: String?, val at: Long)
+
+    /** The metrics [r]'s Record steps write into: where its firings leave rows. */
+    fun recordMetrics(r: Routine): List<String> =
+        r.steps.filterIsInstance<RoutineStep.Record>().map { it.metricUid }.filter { it.isNotBlank() }.distinct()
+
+    /**
+     * DID [r] RUN IN [start, end) ON ANY DEVICE, by what the record holds?
+     * No new synced data: a Record step's entry already travels, with a uid
+     * only a routine's firing makes (SyncStamp.routineFireUid). [rows] =
+     * the live entries of [recordMetrics] in that span. One counts when it
+     * is a routine's firing AND is this routine's: its uid is the one this
+     * routine's time slot of that day derives, or (a firing by hand, an
+     * alarm, a room, another app or routine, whose slot cannot be listed)
+     * its note is the mark this routine writes. A routine with no Record
+     * step leaves nothing to find: it stays known per device.
+     */
+    fun firedInRecord(r: Routine, rows: Map<String, List<FiredRow>>, start: Long, end: Long, zone: ZoneId): Boolean {
+        val steps = r.steps.filterIsInstance<RoutineStep.Record>()
+        if (steps.isEmpty()) return false
+        val slots = timeSlots(r, start - 1, end - 1, zone)
+        val mark = NOTE_MARK + r.name.ifBlank { "Routine" }
+        return steps.any { step ->
+            val exact = slots.map { com.eumeter.app.domain.sync.SyncStamp.routineFireUid(r.uid, step.id, it.label) }.toSet()
+            rows[step.metricUid].orEmpty().any { row ->
+                row.at >= start && row.at < end && com.eumeter.app.domain.sync.SyncStamp.isRoutineUid(row.uid) &&
+                    (row.uid in exact || row.note?.trim() == mark.trim())
+            }
+        }
     }
 
     const val NOT_RUN_NOTE = "Not run today: condition not met"

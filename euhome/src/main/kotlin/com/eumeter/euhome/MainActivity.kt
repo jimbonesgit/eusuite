@@ -155,7 +155,8 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             EuFamily(dark = dark) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { Screen() }
+                // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { com.eumeter.look.EuClockBar(window) { Screen() } }
             }
         }
     }
@@ -669,7 +670,7 @@ class MainActivity : ComponentActivity() {
                         if (clock == Service.OFF) {
                             Gap(4)
                             Text(
-                                "For one thing only: while a routine or room in eumeter hides the clock “and in other apps”, euhome covers the clock in Android's status bar and on the lock screen. " +
+                                "For one thing only: while a routine or room in eumeter hides the clock “and in other apps”, euhome covers the clock in Android's status bar, with the notification icons beside it, and the clock on the lock screen. " +
                                     "Battery and signal stay. Android's warning will say this access can see what is on screen; that is true of the access. " +
                                     "euhome uses it only to ask Android's own system bar where its clock is, reads no text and no app's content, and does nothing while no clock is hidden. " +
                                     "Everything else in euhome and eumeter works without it; without it the clock is hidden on eumeter's own screens only.",
@@ -707,6 +708,10 @@ class MainActivity : ComponentActivity() {
                                 Spacer(Modifier.width(24.dp))
                                 TextButton(onClick = { ClockHiding.setHand(this@MainActivity, clockHand.wider()); live() }, contentPadding = PaddingValues(0.dp)) { EuLabel("Wider") }
                             }
+                            Row(Modifier.fillMaxWidth().clickable { ClockHiding.setHand(this@MainActivity, clockHand.copy(icons = !clockHand.icons)); live() }, verticalAlignment = Alignment.CenterVertically) {
+                                Text("\u2026and the icons beside it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                com.eumeter.look.EuSwitch(checked = clockHand.icons, onCheckedChange = { ClockHiding.setHand(this@MainActivity, clockHand.copy(icons = it)); live() })
+                            }
                             Hint("The cover moves at once while a clock is hidden: set it with another app open, until it sits over the clock and clear of battery and signal.")
                         }
                         Gap(8)
@@ -724,11 +729,11 @@ class MainActivity : ComponentActivity() {
                         }
                         InEumeter("Switched on per routine or room in eumeter: “Hide the clock”, then “…and in other apps (euhome)”. To bring the clock back early: “Show the clock” here, on euhome's notification, or in the gear on eumeter's home.")
                         About(
-                            "While eumeter hides the clock “and in other apps”, euhome draws a small plain patch over the clock in Android's status bar, " +
+                            "While eumeter hides the clock “and in other apps”, euhome draws a plain patch over the clock in Android's status bar and the notification icons beside it, " +
                                 "in the header of the pulled-down shade and on the lock screen, wherever this phone says where that clock is. Touches go through it.\n\n" +
                                 "The access: Android only lets an accessibility service draw over its status bar, and such a service is able to look at what is on screen; Android's warning says so. " +
                                 "What euhome does with it: while a clock is hidden it is told that the windows on screen changed, never what is in them, " +
-                                "and asks Android's own system bar, never an app, where its clock is; it reads the place, not the text. " +
+                                "and asks Android's own system bar, never an app, where its clock, its notification icons and its status icons are (the last so the patch stays off them); it reads their places, not what they show. " +
                                 "While no clock is hidden it asks Android for nothing. It keeps nothing, and euhome has no internet access.\n\n" +
                                 "What it can't cover: the always-on display; the times on other apps' notifications in the shade (eumeter's “Hold notifications in the bell” takes those down instead); " +
                                 "a clock an app draws itself, such as a clock widget; and the blink between the screen changing and the patch following. " +
@@ -820,7 +825,7 @@ class MainActivity : ComponentActivity() {
                     endingId = null
                     val a = runCatching { Blocks.stop(this@MainActivity, b.id) }.getOrNull()
                     live()
-                    chips.say(if (a?.ok == true) "“${b.routineName}” ended." else "That didn't end “${b.routineName}”. It still runs until ${Blocks.hhmm(b.endAt)}.")
+                    chips.say(if (a?.ok == true) "“${b.routineName}” ended." else "That didn't end “${b.routineName}”. It still runs until ${Blocks.endWord(this@MainActivity, b.endAt)}.")
                 },
                 onDismiss = { endingId = null },
             )

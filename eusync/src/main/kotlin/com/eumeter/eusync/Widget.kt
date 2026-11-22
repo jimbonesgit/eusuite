@@ -29,6 +29,8 @@ class SyncWidget : EuWidgetProvider() {
         face.title("eusync")
         if (main == null) { face.side("Open to set up"); return }
         val whenText = if (main.lastSyncAt <= 0L) "Not synced yet"
+            // the clock hidden (eu-common HiddenClock): under a day, "today"
+            else if (com.eumeter.common.HiddenClock.hidden && System.currentTimeMillis() - main.lastSyncAt < DateUtils.DAY_IN_MILLIS) "Synced today"
             else DateUtils.getRelativeTimeSpanString(main.lastSyncAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString()
         face.side(whenText)
         if (face.size.h >= 100) face.detail(main.lastSyncNote)

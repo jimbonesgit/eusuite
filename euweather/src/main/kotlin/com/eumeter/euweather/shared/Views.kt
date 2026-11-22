@@ -137,7 +137,7 @@ internal fun coords(lat: Double, lon: Double): String =
     if (lat.isNaN() || lon.isNaN()) "–" else String.format(Locale.ROOT, "%.2f°%s %.2f°%s", abs(lat), if (lat >= 0) "N" else "S", abs(lon), if (lon >= 0) "E" else "W")
 
 internal fun stamp(millis: Long): String =
-    DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.getDefault()).format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
+    DateTimeFormatter.ofPattern(com.eumeter.look.EuClock.pattern("d MMM yyyy, HH:mm", "d MMM yyyy"), Locale.getDefault()).format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
 
 /**
  * WHERE SOMETHING COMES FROM, as plain label → value rows, all selectable.
@@ -220,7 +220,7 @@ fun AroundContent(store: Store, place: Place, zone: ZoneId?) {
     val hr = hour.coerceIn(0, a.time.size - 1)
     val local = a.time[hr].atOffset(ZoneOffset.UTC).atZoneSameInstant(zone ?: ZoneId.systemDefault()).toLocalDateTime()
     Text(
-        "${local.dayOfWeek.getDisplayName(DateTextStyle.FULL, Locale.getDefault())} ${clockText(local.hour, local.minute, h24)}",
+        local.dayOfWeek.getDisplayName(DateTextStyle.FULL, Locale.getDefault()) + com.eumeter.look.EuClock.phrase(" " + clockText(local.hour, local.minute, h24)),
         Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.titleSmall,
     )
     // North at the top, as on a map: three rows of three.

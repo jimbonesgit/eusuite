@@ -193,7 +193,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             EusyncTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    EusyncApp(store)
+                    // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
+                    com.eumeter.look.EuClockBar(window) { EusyncApp(store) }
                 }
             }
         }
@@ -2969,7 +2970,7 @@ internal fun SyncHistoryDialogs(
                             Hint(
                                 rows.firstOrNull()?.let { newest ->
                                     "last checked " + java.text.SimpleDateFormat(
-                                        "MMM d, HH:mm", java.util.Locale.getDefault(),
+                                        com.eumeter.look.EuClock.pattern("MMM d, HH:mm", "MMM d"), java.util.Locale.getDefault(),
                                     ).format(
                                         java.util.Date(
                                             if (newest.lastAt > 0) newest.lastAt else newest.at,
@@ -2992,7 +2993,7 @@ internal fun SyncHistoryDialogs(
                                     // the row says WHEN, HOW LONG, and — the
                                     // moment there is more than one device —
                                     // WHICH ONE did it.
-                                    java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
+                                    java.text.SimpleDateFormat(com.eumeter.look.EuClock.pattern("MMM d, HH:mm", "MMM d"), java.util.Locale.getDefault())
                                         .format(java.util.Date(e.at)) +
                                         (if (e.device.isNotBlank()) " · ${e.device}" else "") +
                                         (if (e.tookMs > 0) " · ${"%.1f".format(e.tookMs / 1000.0)}s" else ""),
@@ -3039,7 +3040,7 @@ internal fun SyncHistoryDialogs(
                 ) {
                     Hint(
                         java.text.SimpleDateFormat(
-                            "EEEE d MMMM, HH:mm:ss", java.util.Locale.getDefault(),
+                            com.eumeter.look.EuClock.pattern("EEEE d MMMM, HH:mm:ss", "EEEE d MMMM"), java.util.Locale.getDefault(),
                         ).format(java.util.Date(e.at)) + " · " + e.room +
                             (if (e.device.isNotBlank()) " · on ${e.device}" else "") +
                             (if (e.tookMs > 0) " · took ${"%.1f".format(e.tookMs / 1000.0)}s" else ""),
@@ -3052,7 +3053,7 @@ internal fun SyncHistoryDialogs(
                             "${e.repeats} consecutive runs with the same result, " +
                                 "most recently " +
                                 java.text.SimpleDateFormat(
-                                    "EEEE d MMMM, HH:mm:ss", java.util.Locale.getDefault(),
+                                    com.eumeter.look.EuClock.pattern("EEEE d MMMM, HH:mm:ss", "EEEE d MMMM"), java.util.Locale.getDefault(),
                                 ).format(java.util.Date(if (e.lastAt > 0) e.lastAt else e.at)) +
                                 ". Runs that carried something are never folded together.",
                         )

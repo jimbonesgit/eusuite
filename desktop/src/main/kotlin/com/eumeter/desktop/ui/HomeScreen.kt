@@ -79,7 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.showAt
 import com.eumeter.desktop.model.intOrNull
 import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.model.isLive
@@ -1494,7 +1494,7 @@ fun LayoutGridScreen(
                                     (if (inRoom) "Use " else "Import layout from ") +
                                         store.displayNameFor(other.optString("writerId")) +
                                         (if (inRoom) "'s arrangement" else "") +
-                                        " · ${formatAt(other.optLong("updatedAt"), null)}",
+                                        " · ${showAt(other.optLong("updatedAt"), null)}",
                                         maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 )
                             },
@@ -3590,7 +3590,7 @@ private fun RoomLayoutOffers(
             ) {
                 Text(
                     "Use ${store.displayNameFor(other.optString("writerId"))}'s arrangement" +
-                        " · ${formatAt(other.optLong("updatedAt"), null)}",
+                        " · ${showAt(other.optLong("updatedAt"), null)}",
                         maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -3665,9 +3665,9 @@ internal fun RecentActionsStrip(recent: com.eumeter.desktop.store.RecentActions)
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    remember(e.shownAt) {
+                    com.eumeter.look.EuClock.time(remember(e.shownAt) {
                         java.text.SimpleDateFormat("HH:mm").format(java.util.Date(e.shownAt))
-                    },
+                    }),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(end = 8.dp),

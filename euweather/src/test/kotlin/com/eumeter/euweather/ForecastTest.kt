@@ -163,7 +163,12 @@ class ForecastTest {
 
     @Test fun phraseTomorrowIsSaid() {
         val f = forecast { if (it == 28) 1.0 else 0.0 }         // 03:00–04:00 next day
-        assertEquals("Overcast, rain from tomorrow 03:00", phrase(f, 10, clock))
+        // the person's day turns at 04:00 (the family's day, eu-common FamilyDay): 03:00 tonight is still today
+        assertEquals("Overcast, rain from 03:00", phrase(f, 10, 4 * 60, clock))
+        // someone whose day turns at midnight
+        assertEquals("Overcast, rain from tomorrow 03:00", phrase(f, 10, 0, clock))
+        val later = forecast { if (it == 30) 1.0 else 0.0 }     // 05:00–06:00 next day
+        assertEquals("Overcast, rain from tomorrow 05:00", phrase(later, 10, 4 * 60, clock))
     }
 
     @Test fun phrasePlainWhenNothingComes() {

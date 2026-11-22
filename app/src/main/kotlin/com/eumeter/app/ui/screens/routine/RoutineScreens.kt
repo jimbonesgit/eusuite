@@ -88,7 +88,7 @@ private class PhoneRoutineHost(private val vm: RoutinesViewModel, context: andro
     override suspend fun entryLive(uid: String) = vm.entryLive(uid)
     override fun undo(entryUid: String, done: () -> Unit) = vm.undo(entryUid, done)
     override fun runNow(r: Routine) = vm.runNow(r)
-    override fun setRoomCall(roomUid: String, start: Boolean, routineUid: String?) = vm.setRoomCall(roomUid, start, routineUid)
+    override fun setRoomCall(roomUid: String, start: Boolean, routineUid: String, on: Boolean) = vm.setRoomCall(roomUid, start, routineUid, on)
     override suspend fun conditionHolds(r: Routine) = vm.conditionHolds(r)
 }
 

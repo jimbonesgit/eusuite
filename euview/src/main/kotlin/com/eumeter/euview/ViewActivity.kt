@@ -187,12 +187,14 @@ class ViewActivity : ComponentActivity() {
             // FULL SCREEN (a video asked, or picture-in-picture): the system bars step aside, swiped back
             // in for a moment; a landscape video asked for from upright turns the window.
             val immersive = playerHost.fullscreen || playerHost.inPip || pictureHost.full
-            LaunchedEffect(immersive, playerHost.forceLandscape) {
+            // while the clock is hidden Android's status bar stays away (the family's own stands in: EuClockBar below)
+            val clockHidden = com.eumeter.look.EuClock.hidden
+            LaunchedEffect(immersive, playerHost.forceLandscape, clockHidden) {
                 val c = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
                 if (immersive) {
                     c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                } else c.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                } else c.show(if (clockHidden) androidx.core.view.WindowInsetsCompat.Type.navigationBars() else androidx.core.view.WindowInsetsCompat.Type.systemBars())
                 requestedOrientation = if (playerHost.fullscreen && playerHost.forceLandscape)
                     android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -201,6 +203,8 @@ class ViewActivity : ComponentActivity() {
             // THE FAMILY LOOK (eumeter's palette, type and shapes), in the chosen accent
             com.eumeter.look.EuFamily(dark, accent = if (dark) s.accent.dark else s.accent.light) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                  // the family's own status bar while the clock is hidden; none over a full-screen video or picture
+                  com.eumeter.look.EuClockBar(window, immersive = immersive) {
                     val controls = remember {
                         EuviewControls(settings, openSettings = { showSettings = true }, saveCopy = { name, _, bytes, done -> saveCopyAs(name, bytes, done) })
                     }
@@ -327,6 +331,7 @@ class ViewActivity : ComponentActivity() {
                         Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 24.dp, start = 16.dp, end = 16.dp),
                         contentAlignment = Alignment.BottomCenter,
                     ) { com.eumeter.look.EuChipHost(chips) }
+                  }
                 }
             }
         }

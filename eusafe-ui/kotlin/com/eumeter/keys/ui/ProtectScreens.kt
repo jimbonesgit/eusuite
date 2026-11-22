@@ -202,8 +202,8 @@ class ProtectModel(private val lock: LockModel, val runner: ProtectRunner, priva
             val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(t))
             return when {
                 java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).toLocalDate() ==
-                    java.time.LocalDate.now() -> time
-                now - t < 7 * day -> DateFormat.getDateInstance(DateFormat.SHORT).format(Date(t)) + " " + time
+                    java.time.LocalDate.now() -> com.eumeter.look.EuClock.time(time, "today")
+                now - t < 7 * day -> DateFormat.getDateInstance(DateFormat.SHORT).format(Date(t)) + com.eumeter.look.EuClock.phrase(" " + time)
                 else -> DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(t))
             }
         }
@@ -319,12 +319,12 @@ fun RestorePage(model: LockModel, back: () -> Unit) {
                 open.problems.forEach { Warning(it) }
                 if (open.versions.isEmpty()) Hint("No version of it can be read here.")
                 // Each version is a row that leads on, with the arrow that says so (it was bare text that happened to be tappable).
-                for (v in open.versions) NavRow(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(v.created)),
+                for (v in open.versions) NavRow((if (com.eumeter.look.EuClock.hidden) DateFormat.getDateInstance(DateFormat.MEDIUM) else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)).format(Date(v.created)),
                     "${v.deviceName.ifEmpty { v.device }} · ${ProtectModel.sizeWords(v.size)}") { chosen = v }
             }
             else -> {
                 val v = chosen!!
-                SelectionContainer { Text("${v.app}, ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(v.created))}", style = MaterialTheme.typography.titleMedium) }
+                SelectionContainer { Text("${v.app}, ${(if (com.eumeter.look.EuClock.hidden) DateFormat.getDateInstance(DateFormat.MEDIUM) else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)).format(Date(v.created))}", style = MaterialTheme.typography.titleMedium) }
                 if (v.app == EuApps.EUMETER.name) {
                     Hint("The record comes back into a NEW, empty folder, never over the one eumeter uses. Then, in eumeter, choose that folder to use it.")
                     p.FolderButton("Choose a new, empty folder and restore", "", weighty = true) { ref, _ -> pm.restore(v, open.store, ref) }

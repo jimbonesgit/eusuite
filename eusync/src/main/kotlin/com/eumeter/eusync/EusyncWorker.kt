@@ -64,7 +64,7 @@ class EusyncWorker(
             // Since when this run has been going — a carrying line with
             // no time on it cannot be told from one that is stuck.
             .setWhen(RoomSync.runningSince.takeIf { it > 0L } ?: System.currentTimeMillis())
-            .setShowWhen(true)
+            .setShowWhen(!com.eumeter.common.HiddenClock.hidden)
             .setOngoing(true)
             .build()
         return if (Build.VERSION.SDK_INT >= 29) {
@@ -663,7 +663,7 @@ class EusyncWorker(
         }
         val sinceText = if (since > 0L) {
             " Last carried " + java.text.SimpleDateFormat(
-                "EEE d MMM, HH:mm", java.util.Locale.getDefault(),
+                com.eumeter.look.EuClock.pattern("EEE d MMM, HH:mm", "EEE d MMM"), java.util.Locale.getDefault(),
             ).format(java.util.Date(since)) + "."
         } else ""
         val note = Notification.Builder(context, ATTENTION_CHANNEL)
@@ -673,7 +673,7 @@ class EusyncWorker(
             .setSmallIcon(R.drawable.ic_plane).setColor(0xFFFD5F3A.toInt())
             // The time it was posted, shown — so the shade says from when.
             .setWhen(System.currentTimeMillis())
-            .setShowWhen(true)
+            .setShowWhen(!com.eumeter.common.HiddenClock.hidden)
             // Re-posting the same id must not re-sound it.
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)

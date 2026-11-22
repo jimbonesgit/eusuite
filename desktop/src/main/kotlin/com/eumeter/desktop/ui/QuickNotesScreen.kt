@@ -45,7 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
-import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.showAt
 import com.eumeter.desktop.model.intOrNull
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.rowUid
@@ -325,7 +325,7 @@ private fun StickyNoteCard(note: JSONObject, onOpen: () -> Unit) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = formatAt(note.timestampMs, note.intOrNull("tzOffsetMin"), "MMM d, HH:mm") +
+                text = showAt(note.timestampMs, note.intOrNull("tzOffsetMin"), "MMM d, HH:mm") +
                     (if (roomKept) "  ·  room-kept" else ""),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (roomKept) MaterialTheme.colorScheme.tertiary
@@ -400,7 +400,7 @@ private fun QuickNoteDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(formatAt(note.timestampMs, note.intOrNull("tzOffsetMin"), "MMM d yyyy, HH:mm"))
+            Text(showAt(note.timestampMs, note.intOrNull("tzOffsetMin"), "MMM d yyyy, HH:mm"))
         },
         text = {
             // A long note, or the tag picker expanded, must scroll rather

@@ -40,7 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
-import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.showAt
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.metricLabel
 import com.eumeter.desktop.model.strOrNull
@@ -224,8 +224,8 @@ fun MetricDataScreen(
         }
         entries.takeIf { it.isNotEmpty() }?.let { list ->
             Text(
-                text = formatAt(list.last().optLong("timestamp"), null, "MMM d, yyyy") +
-                    "  →  " + formatAt(list.first().optLong("timestamp"), null, "MMM d, yyyy"),
+                text = showAt(list.last().optLong("timestamp"), null, "MMM d, yyyy") +
+                    "  →  " + showAt(list.first().optLong("timestamp"), null, "MMM d, yyyy"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 48.dp),
@@ -469,7 +469,7 @@ private fun EntryRow(
                     .let { if (editable) it.clickable { onEdit() }.handCursor() else it }
                     .padding(end = 12.dp, top = 2.dp),
                 text = run {
-                    val base = formatAt(ts, tzOffsetMin, "MMM d, HH:mm")
+                    val base = showAt(ts, tzOffsetMin, "MMM d, HH:mm")
                     val here = java.time.ZonedDateTime.now().offset.totalSeconds / 60
                     if (tzOffsetMin != null && tzOffsetMin != here) "$base (${zoneShortLabel(e.strOrNull("tzId"), tzOffsetMin)})" else base
                 },

@@ -56,7 +56,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             // Back on a page with a "‹ Back" goes back a page; on the list it leaves eusafe.
             CompositionLocalProvider(LocalBackKey provides { onBack -> BackHandler(onBack = onBack) }) {
-                Box(Modifier.safeDrawingPadding()) { EulockApp(model) }
+                // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
+                com.eumeter.look.EuFamily(androidx.compose.foundation.isSystemInDarkTheme()) {
+                    com.eumeter.look.EuClockBar(window) { Box(Modifier.safeDrawingPadding()) { EulockApp(model) } }
+                }
             }
         }
     }

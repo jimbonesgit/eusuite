@@ -44,13 +44,17 @@ object RoutineRuns {
      * The tile's line: "Ran 17:02" today, "Ran yesterday 17:02", "Ran Mon
      * 17:02" this week, "Ran 3 Nov" before; "Not run here yet".
      */
-    fun label(at: Long?, now: Long, zone: ZoneId, clock: Boolean = true): String {
+    fun label(
+        at: Long?, now: Long, zone: ZoneId, clock: Boolean = true,
+        /** When the person's day turns: "today" and "yesterday" are theirs (eu-common FamilyDay), so 01:30 last night is still today at 02:00. */
+        dayChangeMinute: Int = com.eumeter.ui.time.DayStart.minuteOfDay,
+    ): String {
         if (at == null || at <= 0) return "Not run here yet"
         val z = Instant.ofEpochMilli(at).atZone(zone)
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val today = com.eumeter.common.FamilyDay.dateOf(now, zone, dayChangeMinute)
         // the clock hidden (ui-core ClockHide): the day, never the time of day
         val hhmm = if (clock) "%02d:%02d".format(z.hour, z.minute) else ""
-        val days = ChronoUnit.DAYS.between(z.toLocalDate(), today)
+        val days = ChronoUnit.DAYS.between(com.eumeter.common.FamilyDay.dateOf(at, zone, dayChangeMinute), today)
         return when {
             days <= 0L -> if (clock) "Ran $hhmm" else "Ran today"
             days == 1L -> "Ran yesterday $hhmm".trimEnd()

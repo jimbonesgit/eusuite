@@ -130,11 +130,14 @@ object PreparedStartSurveys {
         val n = Calendar.getInstance().apply { timeInMillis = now }
         val sameDay = a.get(Calendar.YEAR) == n.get(Calendar.YEAR) &&
             a.get(Calendar.DAY_OF_YEAR) == n.get(Calendar.DAY_OF_YEAR)
+        // the clock hidden (EuClock): the day alone
+        val hidden = com.eumeter.look.EuClock.hidden
+        if (hidden && sameDay) return "today"
         val pattern = when {
             sameDay -> "HH:mm"
-            now - answeredAt in 0 until 6L * 24 * 3_600_000 -> "EEE HH:mm"
-            a.get(Calendar.YEAR) == n.get(Calendar.YEAR) -> "d MMM HH:mm"
-            else -> "d MMM yyyy HH:mm"
+            now - answeredAt in 0 until 6L * 24 * 3_600_000 -> if (hidden) "EEE" else "EEE HH:mm"
+            a.get(Calendar.YEAR) == n.get(Calendar.YEAR) -> if (hidden) "d MMM" else "d MMM HH:mm"
+            else -> if (hidden) "d MMM yyyy" else "d MMM yyyy HH:mm"
         }
         return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(answeredAt))
     }

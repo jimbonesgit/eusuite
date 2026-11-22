@@ -388,6 +388,8 @@ internal fun clockWithDay(at: Long, now: Long): String {
     val sameDay = ring.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR) &&
         ring.get(java.util.Calendar.DAY_OF_YEAR) == today.get(java.util.Calendar.DAY_OF_YEAR)
     val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(at))
+    // the clock hidden (eu-common HiddenClock): the widget shows the day, or "–:–"
+    if (com.eumeter.common.HiddenClock.hidden) return if (sameDay) com.eumeter.common.HiddenClock.DASH else java.text.SimpleDateFormat("EEE", java.util.Locale.US).format(java.util.Date(at))
     return if (sameDay) time else java.text.SimpleDateFormat("EEE", java.util.Locale.US).format(java.util.Date(at)) + " " + time
 }
 

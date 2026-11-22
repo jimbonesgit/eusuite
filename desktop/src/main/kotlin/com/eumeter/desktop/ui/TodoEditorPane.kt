@@ -55,7 +55,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
-import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.showAt
 import com.eumeter.desktop.model.intOrNull
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.metricLabel
@@ -480,7 +480,7 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
                                 Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                                     Text(c.label, style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface)
-                                    Text(formatAt(c.timestamp, c.tzOffsetMin),
+                                    Text(showAt(c.timestamp, c.tzOffsetMin),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -499,7 +499,7 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
                                     // COPYABLE; a click still opens.
                                     androidx.compose.foundation.text.selection.SelectionContainer {
                                     Column {
-                                    Text(formatAt(v.timestampMs, v.intOrNull("tzOffsetMin")),
+                                    Text(showAt(v.timestampMs, v.intOrNull("tzOffsetMin")),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurface)
                                     Text(
@@ -524,7 +524,7 @@ IconButton(onClick = { addTask(newTask); newTask = "" }) {
             AlertDialog(
                 onDismissRequest = { openVersion = null },
                 title = {
-                    Text(formatAt(v.timestampMs, v.intOrNull("tzOffsetMin")),
+                    Text(showAt(v.timestampMs, v.intOrNull("tzOffsetMin")),
                         style = MaterialTheme.typography.titleSmall)
                 },
                 text = {

@@ -45,20 +45,41 @@ data class HouseRules(
      * nothing without [hideClock].
      */
     val hideClockOutside: Boolean = false,
+    /**
+     * A session's start / end may call SEVERAL routines (Jim, 2026-11-22:
+     * "routines are triggered by anything including rooms starting ending
+     * sessions"): [startRoutine] / [endRoutine] is the first, these the
+     * rest, in the order added. Read them together: [startRoutines],
+     * [endRoutines]. Stored as a list ("startRoutines") with the first
+     * repeated in the single field a build before the list reads.
+     */
+    val startMore: List<String> = emptyList(),
+    val endMore: List<String> = emptyList(),
 ) {
+    /** Every routine a session's start calls, in order, each once. */
+    val startRoutines: List<String> get() = (listOfNotNull(startRoutine) + startMore).filter { it.isNotBlank() }.distinct()
+    /** Every routine a session's end calls, in order, each once. */
+    val endRoutines: List<String> get() = (listOfNotNull(endRoutine) + endMore).filter { it.isNotBlank() }.distinct()
+
+    /** These rules with a session's start calling exactly [uids]. */
+    fun withStart(uids: List<String>): HouseRules = uids.filter { it.isNotBlank() }.distinct().let { copy(startRoutine = it.firstOrNull(), startMore = it.drop(1)) }
+    /** These rules with a session's end calling exactly [uids]. */
+    fun withEnd(uids: List<String>): HouseRules = uids.filter { it.isNotBlank() }.distinct().let { copy(endRoutine = it.firstOrNull(), endMore = it.drop(1)) }
+
     /** Anything the family apps are asked to do (sessionWindow and the routines are eumeter's own). */
     val asksFamily: Boolean get() = onlyInBell || hideClock
 
     /** Nothing is set at all. */
-    val none: Boolean get() = !asksFamily && !sessionWindow && startRoutine == null && endRoutine == null
+    val none: Boolean get() = !asksFamily && !sessionWindow && startRoutines.isEmpty() && endRoutines.isEmpty()
 
     fun toJson(withOwn: Boolean = true): JSONObject = JSONObject().apply {
         if (onlyInBell) put("onlyInBell", true)
         if (hideClock) put("hideClock", true)
         if (hideClock && hideClockOutside) put("hideClockOutside", true)
         if (withOwn && sessionWindow) put("sessionWindow", true)
-        if (withOwn) startRoutine?.let { put("startRoutine", it) }
-        if (withOwn) endRoutine?.let { put("endRoutine", it) }
+        // the list is what is read; the single field repeats its first for a build that only knows that one
+        if (withOwn) startRoutines.takeIf { it.isNotEmpty() }?.let { l -> put("startRoutine", l.first()); put("startRoutines", org.json.JSONArray(l)) }
+        if (withOwn) endRoutines.takeIf { it.isNotEmpty() }?.let { l -> put("endRoutine", l.first()); put("endRoutines", org.json.JSONArray(l)) }
     }
 
     companion object {
@@ -72,7 +93,12 @@ data class HouseRules(
                 o.optBoolean("onlyInBell") || legacy, o.optBoolean("sessionWindow"), o.optBoolean("hideClock"),
                 o.optString("startRoutine").takeIf { it.isNotBlank() }, o.optString("endRoutine").takeIf { it.isNotBlank() },
                 o.optBoolean("hideClock") && o.optBoolean("hideClockOutside"),
-            )
+            ).let { r ->
+                // a list when there is one; the single field alone is a room set before the list (a one-item list)
+                fun list(k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { (a.opt(it) as? String)?.takeIf { s -> s.isNotBlank() } } }
+                val start = list("startRoutines"); val end = list("endRoutines")
+                (if (start != null) r.withStart(start) else r).let { if (end != null) it.withEnd(end) else it }
+            }
         }
 
         /** The rules in a room's config JSON (none when absent or unreadable). */
@@ -81,7 +107,7 @@ data class HouseRules(
         }.getOrDefault(NONE)
 
         /** The rules this build knows by name: [into] rewrites these and keeps any other (a later build's rule). */
-        private val KNOWN = listOf("onlyInBell", "hideClock", "hideClockOutside", "sessionWindow", "startRoutine", "endRoutine", "hold", "holdMessages", "quiet")
+        private val KNOWN = listOf("onlyInBell", "hideClock", "hideClockOutside", "sessionWindow", "startRoutine", "endRoutine", "startRoutines", "endRoutines", "hold", "holdMessages", "quiet")
 
         /**
          * [roomConfig] with [rules] set (other keys untouched; no key at all
@@ -146,6 +172,21 @@ data class FamilyContext(
      * eumeter is not running to say so.
      */
     val hideClockOutsideUntil: Long = 0L,
+    /**
+     * When the hiding itself ([hideClockNow]) ends by itself, ms: a routine's
+     * step; 0 = no set end (a room's session). Every family app follows it
+     * (HiddenClock), so its own screens show the time again on time even if
+     * eumeter is not running to say so.
+     */
+    val hideClockUntil: Long = 0L,
+    /**
+     * WHEN THE PERSON'S DAY TURNS, minutes after midnight: eumeter's "day
+     * change" setting (Jim, 2026-11-22: "follow eumeter custom times,
+     * default 4:00-4:00, whenever possible"). Every family app's "today"
+     * follows it ([FamilyDay]); one that has not heard from eumeter uses
+     * [FamilyDay.DEFAULT_MINUTE].
+     */
+    val dayChangeMinute: Int = FamilyDay.DEFAULT_MINUTE,
 ) {
     val inRoom: Boolean get() = roomUid != null
     /** Notifications only in the bell, right now. */
@@ -164,10 +205,12 @@ data class FamilyContext(
         if (since > 0) put("since", since)
         put("rules", rules.toJson(withOwn = false))
         if (hideClock) put("hideClock", true)
+        if (hideClockNow && hideClockUntil > 0) put("hideClockUntil", hideClockUntil)
         if (hideClockOutsideNow) {
             put("hideClockOutside", true)
             if (hideClockOutsideUntil > 0) put("hideClockOutsideUntil", hideClockOutsideUntil)
         }
+        if (dayChangeMinute != FamilyDay.DEFAULT_MINUTE) put("dayChangeMinute", dayChangeMinute)
         // version 1's words, for a follower built before version 2
         put("holdMessages", onlyInBellNow)
         put("quiet", onlyInBellNow)
@@ -183,19 +226,22 @@ data class FamilyContext(
         fun parse(text: String?): FamilyContext = runCatching {
             val o = JSONObject(text ?: return NONE)
             val uid = o.optString("roomUid").takeIf { it.isNotBlank() }
-            if (o.has("rules")) FamilyContext(
+            (if (o.has("rules")) FamilyContext(
                 uid, o.optString("roomName").takeIf { it.isNotBlank() }, o.optBoolean("inSession"),
                 o.optBoolean("rulesOn"), o.optLong("since", 0L),
                 // the family is never told eumeter's own rules, and never keeps them from another's word
                 HouseRules.parse(o.optJSONObject("rules")).copy(sessionWindow = false, startRoutine = null, endRoutine = null),
                 o.optBoolean("hideClock"),
                 o.optBoolean("hideClockOutside"), o.optLong("hideClockOutsideUntil", 0L),
+                o.optLong("hideClockUntil", 0L),
             ) else FamilyContext(
                 // version 1: in force while in the room
                 uid, o.optString("roomName").takeIf { it.isNotBlank() }, o.optBoolean("inSession"),
                 rulesOn = uid != null,
                 rules = HouseRules(onlyInBell = o.optBoolean("holdMessages") || o.optBoolean("quiet")),
-            )
+            )).copy(dayChangeMinute = o.optInt("dayChangeMinute", FamilyDay.DEFAULT_MINUTE).takeIf { it in 0 until 24 * 60 } ?: FamilyDay.DEFAULT_MINUTE)
+                // every follower reads eumeter's word through here: its "today" follows from now on (FamilyDay.minute)
+                .also { FamilyDay.follow(it.dayChangeMinute) }
         }.getOrDefault(NONE)
     }
 }

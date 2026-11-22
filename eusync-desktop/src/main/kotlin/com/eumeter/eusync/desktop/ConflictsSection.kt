@@ -403,7 +403,7 @@ private fun lines(n: Int) = if (n == 1) "line" else "lines"
 
 /** "26 Aug, 14:03" — a date a person can place, not a raw stamp. */
 private fun whenText(ms: Long): String = runCatching {
-    java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault())
+    java.text.SimpleDateFormat(com.eumeter.look.EuClock.pattern("d MMM, HH:mm", "d MMM"), java.util.Locale.getDefault())
         .format(java.util.Date(ms))
 }.getOrDefault("")
 

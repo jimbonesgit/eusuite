@@ -96,13 +96,14 @@ object Notifier {
             // the system ticks it from here: "when" is the moment the watch would have read zero
             b.setUsesChronometer(true).setShowWhen(true).setWhen(System.currentTimeMillis() - elapsed)
                 .setContentText(buildString {
-                    append("Started $started")
+                    // the clock hidden (eu-common HiddenClock): no "started 14:05"
+                    append(if (com.eumeter.common.HiddenClock.hidden) "Running" else "Started $started")
                     if (laps > 0) append(" · lap ${laps + 1}")
                     w.tie?.let { append(" · into ${it.metricName}") }
                 })
         } else {
             b.setShowWhen(false)
-                .setContentText("Paused at ${TimeText.watch(elapsed)} · started $started" + (w.tie?.let { " · into ${it.metricName}" } ?: ""))
+                .setContentText("Paused at ${TimeText.watch(elapsed)}" + com.eumeter.common.HiddenClock.phrase(" · started $started") + (w.tie?.let { " · into ${it.metricName}" } ?: ""))
         }
         // three buttons at most: the ones kept first on a narrow tile (WatchActs.keep), in the tile's order
         val linked = w.tie != null

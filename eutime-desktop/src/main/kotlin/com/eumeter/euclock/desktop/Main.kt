@@ -171,6 +171,8 @@ fun main(args: Array<String>) {
     com.eumeter.desk.DeskBackup.applyPending(DeskFiles.dir, settingsDir)
     handLink(link)
     com.eumeter.look.EuTones.save = com.eumeter.desk.TonesPref.bind("eutime") { com.eumeter.look.EuTide.enabled = it }
+    // eumeter's "Hide the clock" is followed here too (eu-desk DeskClock; docs/ROUTINES.md §11.4)
+    com.eumeter.desk.DeskClock.follow()
     run()
 }
 
@@ -205,7 +207,8 @@ private fun run() = application {
         val dark = when (theme) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
         com.eumeter.look.EuFamily(dark) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                ClockDesktop(clocks, store, prefs, theme) { theme = it; prefs.theme = it }
+                // "Clock hidden · Show the clock" while eumeter hides it (eu-look EuClockNote)
+                com.eumeter.look.EuClockNote({ com.eumeter.desk.DeskClock.showAgain() }) { ClockDesktop(clocks, store, prefs, theme) { theme = it; prefs.theme = it } }
             }
         }
     }

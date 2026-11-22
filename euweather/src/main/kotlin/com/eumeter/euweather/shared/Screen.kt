@@ -240,7 +240,7 @@ private fun PlaceLoader(store: Store, place: Place, st: PlaceState, active: Bool
         val age = if (have == null) Long.MAX_VALUE else System.currentTimeMillis() - have.fetchedAt
         if (age < MANNERS_MS) {
             // Asked by hand, and the forecast is under a minute old: nothing is sent — but it is SAID, not silently dropped.
-            if (wanted) st.note = "Up to date — updated ${(age / 1000).coerceAtLeast(1)} s ago"
+            if (wanted) st.note = "Up to date" + com.eumeter.look.EuClock.ago(" — updated ${(age / 1000).coerceAtLeast(1)} s ago")
             return@LaunchedEffect
         }
         if (!wanted && age < STALE_MS) return@LaunchedEffect
@@ -499,7 +499,9 @@ fun App(store: Store, resumed: Int, wanted: String? = null, onWantedTaken: () ->
                     else -> {
                         val at = java.time.Instant.ofEpochMilli(f.fetchedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
                         val stamp = (if (at.toLocalDate() == LocalDate.now()) "" else at.dayOfWeek.getDisplayName(DateTextStyle.SHORT, Locale.getDefault()) + " ") + clockText(at.hour, at.minute, h24)
-                        if (st.problem != null) "${st.problem} · from $stamp" else "Updated $stamp"
+                        // the clock hidden: "Updated today" / "Updated Tue", never the time
+                        val said = if (com.eumeter.look.EuClock.hidden) (if (at.toLocalDate() == LocalDate.now()) "today" else at.dayOfWeek.getDisplayName(DateTextStyle.SHORT, Locale.getDefault())) else stamp
+                        if (st.problem != null) "${st.problem} · from $said" else "Updated $said"
                     }
                 }
                 TopBar(
@@ -1094,6 +1096,10 @@ internal fun ModelChip(name: String, color: Color?, value: String, state: ChipSt
 
 /** An hour as this device words time: "16:00" or "4 pm". */
 internal fun clockText(hour: Int, minute: Int, h24: Boolean): String {
+    // THE CLOCK HIDDEN (eu-look EuClock; docs/FAMILY_UI.md §15): every clock time euweather words goes
+    // through here (the sentence, sunrise and sunset, "updated", the radar's frame, the widget), and
+    // reads "–:–" while eumeter hides the clock. Days, amounts and lengths stay.
+    if (com.eumeter.look.EuClock.hidden) return com.eumeter.common.HiddenClock.DASH
     if (h24) return String.format(Locale.ROOT, "%02d:%02d", hour, minute)
     val h12 = if (hour % 12 == 0) 12 else hour % 12
     val half = if (hour < 12) "am" else "pm"
@@ -1102,4 +1108,5 @@ internal fun clockText(hour: Int, minute: Int, h24: Boolean): String {
 
 /** The graph's hour ticks: "06", or "6a". */
 internal fun hourTickText(hour: Int, h24: Boolean): String =
-    if (h24) String.format(Locale.ROOT, "%02d", hour) else "${if (hour % 12 == 0) 12 else hour % 12}${if (hour < 12) "a" else "p"}"
+    // the clock hidden (EuClock): the graph keeps its shape and its days; the hours under it are not named
+    if (com.eumeter.look.EuClock.hidden) "" else if (h24) String.format(Locale.ROOT, "%02d", hour) else "${if (hour % 12 == 0) 12 else hour % 12}${if (hour < 12) "a" else "p"}"

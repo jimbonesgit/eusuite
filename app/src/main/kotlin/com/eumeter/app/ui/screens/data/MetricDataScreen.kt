@@ -280,7 +280,8 @@ fun MetricDataScreen(
     val entries = loaded?.entries.orEmpty()
 
     val dateFmt     = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
-    val dateTimeFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+    val clockHidden = com.eumeter.look.EuClock.hidden
+    val dateTimeFmt = remember(clockHidden) { SimpleDateFormat(if (clockHidden) "MMM d" else "MMM d, HH:mm", Locale.getDefault()) }
     val inputType   = m?.inputType
     val isNumeric   = inputType == Metric.InputType.NUMERIC || inputType == Metric.InputType.INTEGER ||
                       inputType == Metric.InputType.DURATION || inputType == Metric.InputType.TIMER
@@ -686,8 +687,8 @@ private fun EntryRow(
                 // "Jul 12, 14:30 (+09:00)" — offset, not an acronym (acronyms
                 // are ambiguous and not derivable from a stored offset).
                 text     = run {
-                    val base = com.eumeter.app.domain.formatAtRecordedOffset(
-                        e.timestamp, e.tzOffsetMin, "MMM d, HH:mm",
+                    val base = com.eumeter.app.domain.showAtRecordedOffset(
+                        e.timestamp, e.tzOffsetMin, "MMM d, HH:mm", "MMM d",
                     ).substringBeforeLast(' ')
                     val away = e.tzOffsetMin != null &&
                         e.tzOffsetMin != com.eumeter.app.domain.currentTzOffsetMin(e.timestamp)

@@ -76,11 +76,12 @@ object VersionSides {
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val hm = if (seconds) "%02d:%02d:%02d".format(z.hour, z.minute, z.second) else "%02d:%02d".format(z.hour, z.minute)
         val days = ChronoUnit.DAYS.between(z.toLocalDate(), today)
+        // the clock hidden (EuClock): the day alone
         return when {
-            days == 0L -> "today $hm"
-            days == 1L -> "yesterday $hm"
-            days in 2L..6L -> z.dayOfWeek.name.take(1) + z.dayOfWeek.name.substring(1, 3).lowercase() + " " + hm
-            else -> "${z.dayOfMonth} ${MONTHS[z.monthValue - 1]}" + (if (z.year != today.year) " ${z.year}" else "") + ", $hm"
+            days == 0L -> com.eumeter.look.EuClock.dateTime("today", hm, " ")
+            days == 1L -> com.eumeter.look.EuClock.dateTime("yesterday", hm, " ")
+            days in 2L..6L -> com.eumeter.look.EuClock.dateTime(z.dayOfWeek.name.take(1) + z.dayOfWeek.name.substring(1, 3).lowercase(), hm, " ")
+            else -> com.eumeter.look.EuClock.dateTime("${z.dayOfMonth} ${MONTHS[z.monthValue - 1]}" + (if (z.year != today.year) " ${z.year}" else ""), hm)
         }
     }
 

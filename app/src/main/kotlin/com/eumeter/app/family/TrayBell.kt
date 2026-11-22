@@ -282,4 +282,4 @@ fun NotificationsSettings() {
     )
 }
 
-private fun clock(ctx: Context, t: Long): String = android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date(t))
+private fun clock(ctx: Context, t: Long): String = com.eumeter.look.EuClock.phrase(android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date(t)))

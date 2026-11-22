@@ -43,6 +43,8 @@ class FamilyAnnouncer @Inject constructor(
         // HIDE THE CLOCK (docs/ROUTINES.md §11.4): a routine's step starting or ending, or the
         // person bringing the clock back by hand, is told to the family like a change of room.
         com.eumeter.ui.time.ClockHide.listeners += { _ -> clockTick.value++ }
+        // the day change moved: the family's "today" moves with it
+        com.eumeter.ui.time.DayStart.listeners += { _ -> clockTick.value++ }
         // "…and in other apps": on a phone that is euhome's cover, behind its own access
         // (asked on euhome's page the moment the person turns the option on; eumeter holds none)
         com.eumeter.ui.time.ClockHide.outsideHost = object : com.eumeter.ui.time.ClockHide.Outside {
@@ -89,6 +91,10 @@ class FamilyAnnouncer @Inject constructor(
                 rules = base.rules.copy(hideClock = base.rules.hideClock && hidden), hideClock = hidden && !roomAsks,
                 // euhome's cover in other apps: whether, and when it ends by itself (a routine's step)
                 hideClockOutside = st.outside(at), hideClockOutsideUntil = st.outsideUntil(at),
+                // every family app's own screens follow (eu-common HiddenClock), and end on time by themselves
+                hideClockUntil = st.until(at),
+                // the family's "today" follows eumeter's day change (eu-common FamilyDay)
+                dayChangeMinute = com.eumeter.ui.time.DayStart.minuteOfDay,
             )
         }.distinctUntilChanged().onEach { now ->
             latest = now

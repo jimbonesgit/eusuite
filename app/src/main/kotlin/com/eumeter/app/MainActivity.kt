@@ -484,12 +484,15 @@ open class MainActivity : ComponentActivity() {
             // the tutorial while DataStore loads.
             val tutorialSeen by settings.tutorialSeen.collectAsState(initial = true)
             EumeterTheme(darkTheme = isDark, accentHex = accentHex) {
-                // EUMETER'S OWN STATUS BAR while the clock is hidden (OwnStatusBar.kt): one box
-                // above the whole app, always in place, 0 high while Android's bar shows. No
-                // insets modifier is involved (the 2026-09-16 freeze: HomeScreen's comment).
-                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
-                com.eumeter.app.ui.OwnStatusBar(window)
-                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f).fillMaxWidth()) {
+                // THE FAMILY'S OWN STATUS BAR while the clock is hidden (eu-look/android EuClockBar,
+                // the one host every family app uses): one box above the whole app, always in
+                // place, 0 high while Android's bar shows. No insets modifier is involved (the
+                // 2026-09-16 freeze: HomeScreen's comment). Wi-Fi's level is euhome's to read.
+                com.eumeter.look.EuClockBar(
+                    window,
+                    wifi = { com.eumeter.app.data.launcher.Euhome.barWifi(this@MainActivity) },
+                    onShow = { com.eumeter.ui.time.ClockHide.showAgain() },
+                ) {
                 com.eumeter.app.ui.ProvideTimerHost {
                 EumeterRoot(
                     pendingSurveyId  = pendingSurveyId,
@@ -507,7 +510,6 @@ open class MainActivity : ComponentActivity() {
                         overridePendingTransition(0, android.R.anim.fade_out)
                     },
                 )
-                }
                 }
                 }
                 // eumeter's own confirmation for a family app's delete ask.

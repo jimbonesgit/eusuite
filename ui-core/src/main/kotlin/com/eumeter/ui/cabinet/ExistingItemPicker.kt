@@ -278,7 +278,8 @@ fun RemovedPanelsList(
     onRestore: (RemovedPanelItem) -> Unit,
     maxHeight: Dp = 440.dp,
 ) {
-    val fmt = remember { java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault()) }
+    val clockHidden = com.eumeter.look.EuClock.hidden
+    val fmt = remember(clockHidden) { java.text.SimpleDateFormat(if (clockHidden) "d MMM" else "d MMM, HH:mm", java.util.Locale.getDefault()) }
     Column(
         Modifier.fillMaxWidth().heightIn(max = maxHeight)
             .verticalScroll(androidx.compose.foundation.rememberScrollState()),

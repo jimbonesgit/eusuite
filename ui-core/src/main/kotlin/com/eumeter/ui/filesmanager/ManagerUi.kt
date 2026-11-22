@@ -1346,6 +1346,8 @@ internal fun Section(title: String) = Column(Modifier.fillMaxWidth().padding(top
 internal fun ago(ms: Long): String {
     if (ms <= 0) return "never"
     val d = System.currentTimeMillis() - ms
+    // the clock hidden (EuClock): under a day, an age is the hour; "today" stands for it
+    if (d < 86_400_000 && com.eumeter.look.EuClock.hidden) return "today"
     return when {
         d < 90_000 -> "just now"
         d < 3_600_000 -> "${d / 60_000} min ago"

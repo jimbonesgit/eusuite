@@ -79,22 +79,23 @@ class RoutinesViewModel @Inject constructor(
                 com.eumeter.ui.routine.RoutineRoom(
                     uid = room.uid, name = title,
                     usesSessions = runCatching { org.json.JSONObject(room.config).optBoolean("requireSession", true) }.getOrDefault(true),
-                    startRoutine = rules.startRoutine, endRoutine = rules.endRoutine,
+                    startRoutines = rules.startRoutines, endRoutines = rules.endRoutines,
                 )
             }
     }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
-     * A room's session start or end calls [routineUid] (null = nothing):
+     * A room's session start or end also calls [routineUid] ([on]), or no longer does:
      * written into the room's own house rules through the room's one update
      * path, exactly as its settings write it (HouseRules.into keeps every
      * other rule and key).
      */
-    fun setRoomCall(roomUid: String, start: Boolean, routineUid: String?) {
+    fun setRoomCall(roomUid: String, start: Boolean, routineUid: String, on: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             val room = roomDao.getAllRoomsForBackup().firstOrNull { it.uid == roomUid && it.deletedAt == null } ?: return@launch
             val rules = com.eumeter.common.HouseRules.of(room.config)
-            val next = if (start) rules.copy(startRoutine = routineUid) else rules.copy(endRoutine = routineUid)
+            fun changed(l: List<String>) = if (on) l + routineUid else l - routineUid
+            val next = if (start) rules.withStart(changed(rules.startRoutines)) else rules.withEnd(changed(rules.endRoutines))
             if (next != rules) roomDao.updateRoom(room.copy(config = com.eumeter.common.HouseRules.into(room.config, next)))
         }
     }

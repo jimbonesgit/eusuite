@@ -206,8 +206,11 @@ class MainActivity : ComponentActivity() {
             }
             EuTheme(look) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
+                    com.eumeter.look.EuClockBar(window) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalChips provides chips) {
                         App(store, access.value, ::askAccess, shared.value, { shared.value = it }, goTo.value, want.value, { want.value = "" }) { goTo.value = -1 }
+                    }
                     }
                 }
             }
@@ -645,7 +648,8 @@ private fun Inbox(
         if (held > 0 && nextRound != null && picking == null) Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("$held held for ${clock(context, nextRound)}", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // the clock hidden (eu-look EuClock; docs/FAMILY_UI.md §15): held, without the round's time
+            Text(if (com.eumeter.look.EuClock.hidden) "$held held for the next round" else "$held held for ${clock(context, nextRound)}", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { scope.launch(Dispatchers.IO) { Later.bringRound(context, store) }; unreadOnly = true }) { EuLabel("Open now") }
         }
         if (hits?.isNotEmpty() == true || filtered) Row(
@@ -1588,7 +1592,7 @@ private fun BubbleRow(
             // under EVERY message: when it came, and what became of it — small and muted
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 if (m.star) { Icon(Icons.Outlined.Bookmark, "Kept", Modifier.size(12.dp), tint = c.primary); Spacer(Modifier.width(4.dp)) }
-                val marks = listOfNotNull(stateLine, "Deleted by sender".takeIf { m.gone }, "Edited".takeIf { m.was != null }, clock(context, m.time))
+                val marks = listOfNotNull(stateLine, "Deleted by sender".takeIf { m.gone }, "Edited".takeIf { m.was != null }, clock(context, m.time).takeIf { !com.eumeter.look.EuClock.hidden })
                 Text(
                     marks.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = if (m.out && m.state == Sending.FAILED) c.error else c.onSurfaceVariant.copy(alpha = 0.8f), maxLines = 1,
                     modifier = if (m.was != null) Modifier.clickable { showWas = !showWas } else Modifier,
@@ -1663,7 +1667,7 @@ private fun ReactionChips(lines: List<Msg>, out: Boolean) {
     if (open) Column(Modifier.widthIn(max = 320.dp).padding(horizontal = 8.dp, vertical = 2.dp), horizontalAlignment = if (out) Alignment.End else Alignment.Start) {
         for (r in lines) SelectionContainer {
             Text(
-                (if (r.out) "You" else r.sender) + ": " + r.text + " · " + clock(context, r.time),
+                (if (r.out) "You" else r.sender) + ": " + r.text + com.eumeter.look.EuClock.phrase(" · " + clock(context, r.time)),
                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant,
             )
         }
@@ -1886,7 +1890,7 @@ private fun SettingsScreen(store: Store, access: Boolean, askAccess: () -> Unit,
                 SelectionContainer {
                     Text(
                         if (list.isEmpty()) "Nothing yet. When an app eumessages listens to posts a notification that looks like a message and is not taken as one (a community's announcements, say), it is listed here with how the app described it."
-                        else list.joinToString("\n\n") { k -> "${appLabel(context, k.pkg)} · ${DateFormat.format("d MMM HH:mm", k.time)}\n${k.why}\n${k.what.trim()}" },
+                        else list.joinToString("\n\n") { k -> "${appLabel(context, k.pkg)} · ${DateFormat.format(com.eumeter.look.EuClock.pattern("d MMM HH:mm", "d MMM"), k.time)}\n${k.why}\n${k.what.trim()}" },
                         Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -1998,7 +2002,8 @@ internal fun shortWhen(context: Context, t: Long): String {
     if (t <= 0) return ""
     val now = System.currentTimeMillis()
     return when {
-        DateUtils.isToday(t) -> clock(context, t)
+        // the clock hidden (EuClock): the day stands for today's time
+        DateUtils.isToday(t) -> com.eumeter.look.EuClock.time(clock(context, t), "Today")
         now - t < 6 * DateUtils.DAY_IN_MILLIS -> DateFormat.format("EEE", t).toString()
         else -> DateFormat.format("d MMM", t).toString()
     }

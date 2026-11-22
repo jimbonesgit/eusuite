@@ -272,10 +272,14 @@ private fun LineDialog(
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
-                if (l is RoutineCondition.Ran) Text(
-                    "Counted on this device, by its own day. “This routine” with Not makes it run once a day at most.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (l is RoutineCondition.Ran) {
+                    // known from any device by what it recorded today; one that records nothing leaves nothing to find
+                    val target = if (l.routineUid == null) self else routines.firstOrNull { it.uid == l.routineUid }
+                    if (target != null && Routines.recordMetrics(target).isEmpty()) Text(
+                        "It records nothing, so each device counts its own runs.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         confirmButton = { FilledTonalButton(onClick = { onDone(made) }, enabled = ready) { EuLabel("Done") } },
@@ -375,7 +379,7 @@ private fun MetricLineFields(
             )
         }
         Text(
-            if (c.of == MetricOf.TODAY) "Today's entries added up, by this device's own day; nothing yet today counts as 0."
+            if (c.of == MetricOf.TODAY) "Today's entries added up; today turns at eumeter's day change. Nothing yet today counts as 0."
             else "The value it holds now. After its period's reset it holds none, so no comparison is so.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

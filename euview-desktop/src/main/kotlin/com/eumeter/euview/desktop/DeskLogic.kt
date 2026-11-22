@@ -123,8 +123,9 @@ object RecentRules {
         val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val hm = String.format(java.util.Locale.ROOT, "%02d:%02d", t.hour, t.minute)
         return when (t.toLocalDate()) {
-            today -> "Today $hm"
-            today.minusDays(1) -> "Yesterday $hm"
+            // the clock hidden (eu-common HiddenClock): the day alone
+            today -> com.eumeter.common.HiddenClock.dateTime("Today", hm, " ")
+            today.minusDays(1) -> com.eumeter.common.HiddenClock.dateTime("Yesterday", hm, " ")
             else -> t.toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH))
         }
     }

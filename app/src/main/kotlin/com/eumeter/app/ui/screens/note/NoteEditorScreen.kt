@@ -748,7 +748,7 @@ fun NoteEditorScreen(
                         }
                         LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                             items(rows, key = { it.first.id }) { (entry, rowLabel, content) ->
-                                val dateStr = formatAtRecordedOffset(entry.timestamp, entry.tzOffsetMin)
+                                val dateStr = com.eumeter.app.domain.showAtRecordedOffset(entry.timestamp, entry.tzOffsetMin)
                                 Column(
                                     Modifier
                                         .fillMaxWidth()

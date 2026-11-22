@@ -71,6 +71,8 @@ android {
     sourceSets["main"].kotlin.srcDir("../eusafe-ui/kotlin")
     // the family's colours (eu-look), which eusafe's theme reads
     sourceSets["main"].kotlin.srcDir("../eu-look/kotlin")
+    // the phone's one host for the family's own status bar while the clock is hidden (EuClockBar)
+    sourceSets["main"].kotlin.srcDir("../eu-look/android")
 }
 
 dependencies {

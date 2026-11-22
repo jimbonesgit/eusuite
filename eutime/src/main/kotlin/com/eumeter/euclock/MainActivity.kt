@@ -95,6 +95,8 @@ class MainActivity : ComponentActivity() {
             }
             EuFamily(dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                  // the family's own status bar while the clock is hidden (eu-look/android EuClockBar)
+                  com.eumeter.look.EuClockBar(window) {
                   // the phone's ring-sound picker for eumeter's alarm and timer fields (ui-core/src/phone, eumeter's own)
                   androidx.compose.runtime.CompositionLocalProvider(
                       com.eumeter.ui.time.LocalRingSoundRow provides { sound, onPick, onClear -> com.eumeter.ui.phone.RingSoundRow(sound, onPick, onClear) },
@@ -113,6 +115,7 @@ class MainActivity : ComponentActivity() {
                         wantedAsk = wantedAsk,
                         onWantedTaken = { wanted = null; wantedItem = null; wantedWatch = null; wantedTab = null; wantedAsk = null },
                     )
+                  }
                   }
                 }
             }
