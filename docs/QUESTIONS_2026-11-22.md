@@ -117,6 +117,22 @@ questions from work still running are added at the end.
     told apart from ones you placed. Remove those in a one-time cleanup (the
     tile only; nothing is deleted), or leave them for you to remove by hand?
 
+## eubrowser's new tab
+
+29. **Desktop**: our arrangeable new tab is built behind a switch that ships
+    OFF, because it has no stories and no weather (Mozilla network services)
+    and shortcuts cannot yet be pinned/edited/dismissed from it. Once shortcut
+    editing is wired, should it become the default, or stay a switch?
+30. **Phone** (Firefox's home is its own native code): (a) long hold gives a
+    list to drag the existing sections into order and switch them on/off:
+    about 40 changed lines of Firefox's code plus about 200 of ours, redone
+    when Mozilla reshapes that screen; (b) a real free grid: replaces
+    Firefox's home screen, redone at every release, against the layer rule;
+    (c) leave the phone's new tab as Firefox's. Recommended: (c) now, (a) if
+    you want the phone to follow the principle.
+31. **Resizing our shortcuts tile** writes Firefox's own "rows of shortcuts"
+    setting (so Firefox's page agrees). Right, or keep ours separate?
+
 ## Still to come
 
 Work running now will add questions here: eutime tiles already placed on your
